@@ -1,92 +1,35 @@
 module gunbc.live_deploy.desired
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_path }
-import std.keyed_row { KeyedRow, keyed_row_find }
-import std.keyed_roster {
-  keyed_roster_build,
-  KeyedRosterBuilt,
-  KeyedRosterBuildDuplicateKey,
-}
-import gunbc.fleet.fleet_intent { srv2_host }
-import gunbc.fleet.fleet_intent_network {
-  srv2_tailscale_endpoint,
-  fleet_intent_network,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  DeploymentId,
-  HostDashboardInstance,
-  ProdRoleRealization,
-  ProdRoleRealizedBy,
-  ProdRoleRealizationRefused,
-  ProdRoleRealizationRefusal,
-  prod_role_realization_refusal_detail,
-  ProdRoleHolderUnactuatable,
-  prod_role_realization,
-  prod_role_realization_in,
-  public_builtin_dashboard_instances,
-  srv1_live_dashboard_instance,
-  srv1_lab_dashboard_instance,
-  srv2_deploy_dashboard_instance,
-  dispatch_base_branch,
-}
-import std.optional { Present, Absent }
-import gunbc.deployment_risk { ProdRoleSelection }
-import gunbc.live_deploy.spec {
-  DeploymentSpec,
-  DeploymentHostTarget,
-  DeploymentNames,
-  DeploymentArtifactStep,
-  deployment_spec_for,
-  PairDelivery, PairDelivered, NotPairDelivered,
-  deployment_srv1_target,
-  srv1_live_deployment_names,
-  derived_deployment_names,
-  srv1_lab_deployment_names,
-  deployment_plan_host_identity,
-  deployment_plan_listen_port,
-  deployment_owned_steps_retract_order,
-}
-import gunbc.live_deploy.lab_host_plan { lab_deploy_plan_for_compute_host }
-import gunbc.host.host_software_surface {
-  host_software_surface_for_identity,
-  host_os_package_manager_optional,
-  host_tailscale_client,
-}
 
-data production_admitted_branch: NonEmptyStr = "main"
+data production_admitted_branch: std.types.NonEmptyStr = "main"
 
 type DesiredDeployment {
-  instance: HostDashboardInstance
-  target: DeploymentHostTarget
-  names: DeploymentNames
-  selected_identity: DeclarationRef
-  admitted_branch: NonEmptyStr
-  pair_delivery: PairDelivery
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance
+  target: gunbc.live_deploy.spec.DeploymentHostTarget
+  names: gunbc.live_deploy.spec.DeploymentNames
+  selected_identity: std.decl_ref.DeclarationRef
+  admitted_branch: std.types.NonEmptyStr
+  pair_delivery: gunbc.live_deploy.spec.PairDelivery
 }
 
 fn desired_module_path() -> String {
   "gunbc.live_deploy.desired"
 }
 
-fn srv1_production_selected_identity() -> DeclarationRef {
-  decl_ref(module_path: desired_module_path(), decl_name: "srv1_production_desired_deployment")
+fn srv1_production_selected_identity() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: desired_module_path(), decl_name: "srv1_production_desired_deployment")
 }
 
-fn srv1_lab_selected_identity() -> DeclarationRef {
-  decl_ref(module_path: desired_module_path(), decl_name: "srv1_lab_desired_deployment")
+fn srv1_lab_selected_identity() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: desired_module_path(), decl_name: "srv1_lab_desired_deployment")
 }
 
-fn srv2_deploy_selected_identity() -> DeclarationRef {
-  decl_ref(module_path: desired_module_path(), decl_name: "srv2_deploy_desired_deployment")
+fn srv2_deploy_selected_identity() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: desired_module_path(), decl_name: "srv2_deploy_desired_deployment")
 }
 
-fn selected_deployment_spec(row: DesiredDeployment) -> DeploymentSpec {
-  deployment_spec_for(
+fn selected_deployment_spec(row: DesiredDeployment) -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.spec.deployment_spec_for(
     realization: prod_role_actuated_realization(),
     instance: row.instance,
     target: row.target,
@@ -96,89 +39,89 @@ fn selected_deployment_spec(row: DesiredDeployment) -> DeploymentSpec {
 }
 
 fn srv1_production_desired_deployment() -> DesiredDeployment {
-  let instance = srv1_live_dashboard_instance()
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   DesiredDeployment {
     instance: instance,
-    target: deployment_srv1_target(),
-    names: srv1_live_deployment_names(instance: instance),
+    target: gunbc.live_deploy.spec.deployment_srv1_target(),
+    names: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: instance),
     selected_identity: srv1_production_selected_identity(),
     admitted_branch: production_admitted_branch,
-    pair_delivery: NotPairDelivered,
+    pair_delivery: gunbc.live_deploy.spec.NotPairDelivered,
   }
 }
 
 fn srv1_lab_desired_deployment() -> DesiredDeployment {
-  let instance = srv1_lab_dashboard_instance()
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   DesiredDeployment {
     instance: instance,
-    target: deployment_srv1_target(),
-    names: srv1_lab_deployment_names(instance: instance),
+    target: gunbc.live_deploy.spec.deployment_srv1_target(),
+    names: gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: instance),
     selected_identity: srv1_lab_selected_identity(),
-    admitted_branch: dispatch_base_branch(instance: instance),
-    pair_delivery: NotPairDelivered,
+    admitted_branch: gunbc.roadmap.roadmap_dashboard_instance.dispatch_base_branch(instance: instance),
+    pair_delivery: gunbc.live_deploy.spec.OperatorAdmittedPair { base_root: instance.instance_root as String as std.types.NonEmptyStr },
   }
 }
 
-fn deployment_srv2_target() -> DeploymentHostTarget {
-  let surface = host_software_surface_for_identity(identity: srv2_host.identity)
-  DeploymentHostTarget {
-    host: srv2_host,
-    ssh_host: operator_host_srv2 as NonEmptyStr,
-    tailscale_endpoint: srv2_tailscale_endpoint,
-    tailnet_domain: fleet_intent_network.tailnet_domain,
-    lab_plan: lab_deploy_plan_for_compute_host(host: srv2_host),
-    os_package_manager: host_os_package_manager_optional(surface: surface),
-    tailscale_client: host_tailscale_client(surface: surface),
+fn deployment_srv2_target() -> gunbc.live_deploy.spec.DeploymentHostTarget {
+  let surface = gunbc.host.host_software_surface.host_software_surface_for_identity(identity: gunbc.fleet.fleet_intent.srv2_host.identity)
+  gunbc.live_deploy.spec.DeploymentHostTarget {
+    host: gunbc.fleet.fleet_intent.srv2_host,
+    ssh_host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr,
+    tailscale_endpoint: gunbc.fleet.fleet_intent_network.srv2_tailscale_endpoint,
+    tailnet_domain: gunbc.fleet.fleet_intent_network.fleet_intent_network.tailnet_domain,
+    lab_plan: gunbc.live_deploy.lab_host_plan.lab_deploy_plan_for_compute_host(host: gunbc.fleet.fleet_intent.srv2_host),
+    os_package_manager: gunbc.host.host_software_surface.host_os_package_manager_optional(surface: surface),
+    tailscale_client: gunbc.host.host_software_surface.host_tailscale_client(surface: surface),
     host_directories: [],
   }
 }
 
-fn deployment_spec_srv1() -> DeploymentSpec {
+fn deployment_spec_srv1() -> gunbc.live_deploy.spec.DeploymentSpec {
   selected_deployment_spec(row: srv1_production_desired_deployment())
 }
 
 fn srv2_deploy_desired_deployment() -> DesiredDeployment {
-  let instance = srv2_deploy_dashboard_instance()
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
   DesiredDeployment {
     instance: instance,
     target: deployment_srv2_target(),
-    names: derived_deployment_names(instance: instance),
+    names: gunbc.live_deploy.spec.derived_deployment_names(instance: instance),
     selected_identity: srv2_deploy_selected_identity(),
     admitted_branch: production_admitted_branch,
-    pair_delivery: NotPairDelivered,
+    pair_delivery: gunbc.live_deploy.spec.NotPairDelivered,
   }
 }
 
-fn prod_role_actuated_realization_over(realization: ProdRoleRealization, rows: List<DesiredDeployment>) -> ProdRoleRealization {
+fn prod_role_actuated_realization_over(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, rows: std.types.List<DesiredDeployment>) -> gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization {
   match realization {
-    ProdRoleRealizedBy { holder } =>
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } =>
       if any(rows, r => r.instance.deployment == holder.instance.deployment) { realization }
-      else { ProdRoleRealizationRefused { cause: ProdRoleHolderUnactuatable { deployment: holder.instance.deployment } } }
-    ProdRoleRealizationRefused { cause: _ } => realization
+      else { gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderUnactuatable { deployment: holder.instance.deployment } } }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => realization
   }
 }
 
-fn prod_role_actuated_realization_in(selection: ProdRoleSelection) -> ProdRoleRealization {
+fn prod_role_actuated_realization_in(selection: gunbc.deployment_risk.ProdRoleSelection) -> gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization {
   prod_role_actuated_realization_over(
-    realization: prod_role_realization_in(selection: selection, instances: public_builtin_dashboard_instances()),
+    realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: selection, instances: gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances()),
     rows: desired_deployment_roster(),
   )
 }
 
-fn prod_role_actuated_realization() -> ProdRoleRealization {
-  prod_role_actuated_realization_over(realization: prod_role_realization(), rows: desired_deployment_roster())
+fn prod_role_actuated_realization() -> gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization {
+  prod_role_actuated_realization_over(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), rows: desired_deployment_roster())
 }
 
 type ProdRoleDeployment
   = ProdRoleDeploymentSelected { deployment: DesiredDeployment }
-  | ProdRoleDeploymentRefused { cause: ProdRoleRealizationRefusal }
+  | ProdRoleDeploymentRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal }
   | ProdRoleDeploymentRosterRefused { refusal: DesiredRosterRefusal }
-  | ProdRoleDeploymentHolderRowMismatch { holder: DeploymentId, rostered: DeploymentId }
+  | ProdRoleDeploymentHolderRowMismatch { holder: gunbc.deployment_risk.DeploymentId, rostered: gunbc.deployment_risk.DeploymentId }
 
-fn prod_role_desired_deployment_over(realization: ProdRoleRealization, rows: List<DesiredDeployment>) -> ProdRoleDeployment {
+fn prod_role_desired_deployment_over(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, rows: std.types.List<DesiredDeployment>) -> ProdRoleDeployment {
   match realization {
-    ProdRoleRealizationRefused { cause } => ProdRoleDeploymentRefused { cause: cause }
-    ProdRoleRealizedBy { holder } =>
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause } => ProdRoleDeploymentRefused { cause: cause }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } =>
       prod_role_holder_row_checked(
         holder: holder.instance.deployment,
         lookup: desired_deployment_for_instance_id_over(rows: rows, instance_id: instance_id_text(id: holder.instance.instance_id)),
@@ -186,11 +129,11 @@ fn prod_role_desired_deployment_over(realization: ProdRoleRealization, rows: Lis
   }
 }
 
-fn prod_role_holder_row_checked(holder: DeploymentId, lookup: DesiredDeploymentLookup) -> ProdRoleDeployment {
+fn prod_role_holder_row_checked(holder: gunbc.deployment_risk.DeploymentId, lookup: DesiredDeploymentLookup) -> ProdRoleDeployment {
   match lookup {
     DesiredDeploymentRosterRefused { refusal } => ProdRoleDeploymentRosterRefused { refusal: refusal }
     DesiredDeploymentUnknownInstanceId { instance_id: _ } =>
-      ProdRoleDeploymentRefused { cause: ProdRoleHolderUnactuatable { deployment: holder } }
+      ProdRoleDeploymentRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderUnactuatable { deployment: holder } }
     DesiredDeploymentFound { row } =>
       if row.instance.deployment == holder {
         ProdRoleDeploymentSelected { deployment: row }
@@ -207,7 +150,7 @@ fn desired_roster_refusal_detail(refusal: DesiredRosterRefusal) -> String {
   }
 }
 
-fn prod_role_deployment_mismatch_detail(holder: DeploymentId, rostered: DeploymentId) -> String {
+fn prod_role_deployment_mismatch_detail(holder: gunbc.deployment_risk.DeploymentId, rostered: gunbc.deployment_risk.DeploymentId) -> String {
   join(["prod role refused: the roster row for holder ", holder.name as String, "'s instance names deployment ", rostered.name as String], "")
 }
 
@@ -215,7 +158,7 @@ fn prod_role_desired_deployment() -> ProdRoleDeployment {
   prod_role_desired_deployment_over(realization: prod_role_actuated_realization(), rows: desired_deployment_roster())
 }
 
-fn desired_deployment_roster() -> List<DesiredDeployment> {
+fn desired_deployment_roster() -> std.types.List<DesiredDeployment> {
   [
     srv1_production_desired_deployment(),
     srv1_lab_desired_deployment(),
@@ -223,34 +166,34 @@ fn desired_deployment_roster() -> List<DesiredDeployment> {
   ]
 }
 
-fn instance_id_text(id: NonEmptyStr) -> String {
+fn instance_id_text(id: std.types.NonEmptyStr) -> String {
   join([id as String], "")
 }
 
-fn deployment_owned_identity(spec: DeploymentSpec, step: DeploymentArtifactStep) -> String {
-  join([deployment_plan_host_identity(spec: spec), ":", step.path as String], "")
+fn deployment_owned_identity(spec: gunbc.live_deploy.spec.DeploymentSpec, step: gunbc.live_deploy.spec.DeploymentArtifactStep) -> String {
+  join([gunbc.live_deploy.spec.deployment_plan_host_identity(spec: spec), ":", step.path as String], "")
 }
 
-fn spec_owned_identities(spec: DeploymentSpec) -> List<String> {
+fn spec_owned_identities(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<String> {
   map(
-    deployment_owned_steps_retract_order(spec: spec),
+    gunbc.live_deploy.spec.deployment_owned_steps_retract_order(spec: spec),
     s => deployment_owned_identity(spec: spec, step: s),
   )
 }
 
 fn spec_same_host_surface_collision(
-  a: DeploymentSpec,
-  b: DeploymentSpec,
-  a_owned: List<String>,
-  b_owned: List<String>,
+  a: gunbc.live_deploy.spec.DeploymentSpec,
+  b: gunbc.live_deploy.spec.DeploymentSpec,
+  a_owned: std.types.List<String>,
+  b_owned: std.types.List<String>,
 ) -> Bool {
-  if !(deployment_plan_host_identity(spec: a) == deployment_plan_host_identity(spec: b)) {
+  if !(gunbc.live_deploy.spec.deployment_plan_host_identity(spec: a) == gunbc.live_deploy.spec.deployment_plan_host_identity(spec: b)) {
     false
   } else {
-    deployment_plan_listen_port(spec: a) == deployment_plan_listen_port(spec: b)
+    gunbc.live_deploy.spec.deployment_plan_listen_port(spec: a) == gunbc.live_deploy.spec.deployment_plan_listen_port(spec: b)
       || a.service.unit_name == b.service.unit_name
       || a.service.repo_root == b.service.repo_root
-      || fixed_serve_binary_path(binary: a.service.serve_binary) == fixed_serve_binary_path(binary: b.service.serve_binary)
+      || gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: a.service.serve_binary) == gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: b.service.serve_binary)
       || a.service.serve_function == b.service.serve_function
       || a.names.tree_sync_unit_name == b.names.tree_sync_unit_name
       || a.names.tree_sync_env_path == b.names.tree_sync_env_path
@@ -261,8 +204,8 @@ fn spec_same_host_surface_collision(
 
 type DesiredDeploymentSurface {
   row: DesiredDeployment
-  spec: DeploymentSpec
-  owned_identities: List<String>
+  spec: gunbc.live_deploy.spec.DeploymentSpec
+  owned_identities: std.types.List<String>
 }
 
 fn desired_deployment_surface(row: DesiredDeployment) -> DesiredDeploymentSurface {
@@ -279,7 +222,7 @@ type DesiredRosterRefusal
   | DesiredRosterDuplicateInstanceId { instance_id: String }
 
 type DesiredRosterStanding
-  = DesiredRosterAdmitted { keyed: List<KeyedRow<String, DesiredDeployment>> }
+  = DesiredRosterAdmitted { keyed: std.types.List<std.keyed_row.KeyedRow<String, DesiredDeployment>> }
   | DesiredRosterRefused { refusal: DesiredRosterRefusal }
 
 type DesiredDeploymentLookup
@@ -291,13 +234,13 @@ fn string_key_eq(a: String, b: String) -> Bool {
   a == b
 }
 
-fn desired_row_keyed(row: DesiredDeployment) -> KeyedRow<String, DesiredDeployment> {
-  KeyedRow { row_key: instance_id_text(id: row.instance.instance_id), value: row }
+fn desired_row_keyed(row: DesiredDeployment) -> std.keyed_row.KeyedRow<String, DesiredDeployment> {
+  std.keyed_row.KeyedRow { row_key: instance_id_text(id: row.instance.instance_id), value: row }
 }
 
 fn desired_roster_surface_standing(
-  rows: List<DesiredDeployment>,
-  keyed: List<KeyedRow<String, DesiredDeployment>>,
+  rows: std.types.List<DesiredDeployment>,
+  keyed: std.types.List<std.keyed_row.KeyedRow<String, DesiredDeployment>>,
 ) -> DesiredRosterStanding {
   let surfaces = map(rows, r => desired_deployment_surface(row: r))
   let admitted = DesiredRosterAdmitted { keyed: keyed }
@@ -326,7 +269,7 @@ fn desired_roster_surface_standing(
                     ) {
                       DesiredRosterRefused {
                         refusal: DesiredRosterSameHostCollision {
-                          host: deployment_plan_host_identity(spec: a.spec),
+                          host: gunbc.live_deploy.spec.deployment_plan_host_identity(spec: a.spec),
                         },
                       }
                     } else {
@@ -339,13 +282,13 @@ fn desired_roster_surface_standing(
   )
 }
 
-fn desired_roster_standing(rows: List<DesiredDeployment>) -> DesiredRosterStanding {
-  match keyed_roster_build(incomings: map(rows, r => desired_row_keyed(row: r)), key_eq: string_key_eq) {
-    KeyedRosterBuildDuplicateKey { key, first: _, duplicate: _ } =>
+fn desired_roster_standing(rows: std.types.List<DesiredDeployment>) -> DesiredRosterStanding {
+  match std.keyed_roster.keyed_roster_build(incomings: map(rows, r => desired_row_keyed(row: r)), key_eq: string_key_eq) {
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key, first: _, duplicate: _ } =>
       DesiredRosterRefused {
         refusal: DesiredRosterDuplicateInstanceId { instance_id: key },
       }
-    KeyedRosterBuilt { rows: keyed } => desired_roster_surface_standing(rows: rows, keyed: keyed)
+    std.keyed_roster.KeyedRosterBuilt { rows: keyed } => desired_roster_surface_standing(rows: rows, keyed: keyed)
   }
 }
 
@@ -353,17 +296,17 @@ fn desired_deployment_for_instance_id(instance_id: String) -> DesiredDeploymentL
   desired_deployment_for_instance_id_over(rows: desired_deployment_roster(), instance_id: instance_id)
 }
 
-fn desired_deployment_for_instance_id_over(rows: List<DesiredDeployment>, instance_id: String) -> DesiredDeploymentLookup {
+fn desired_deployment_for_instance_id_over(rows: std.types.List<DesiredDeployment>, instance_id: String) -> DesiredDeploymentLookup {
   match desired_roster_standing(rows: rows) {
     DesiredRosterRefused { refusal } => DesiredDeploymentRosterRefused { refusal: refusal }
     DesiredRosterAdmitted { keyed } =>
-      match keyed_row_find(
+      match std.keyed_row.keyed_row_find(
         rows: keyed,
         wanted_key: instance_id,
         key_eq: string_key_eq,
       ) {
-        Present { value: found } => DesiredDeploymentFound { row: found.value }
-        Absent => DesiredDeploymentUnknownInstanceId { instance_id: instance_id }
+        std.optional.Present { value: found } => DesiredDeploymentFound { row: found.value }
+        std.optional.Absent => DesiredDeploymentUnknownInstanceId { instance_id: instance_id }
       }
   }
 }
@@ -372,7 +315,7 @@ type DesiredSelectedIdentityBind
   = DesiredSelectedIdentityBound { row: DesiredDeployment }
   | DesiredSelectedIdentityUnknownInstance { instance_id: String }
   | DesiredSelectedIdentityRosterRefused { refusal: DesiredRosterRefusal }
-  | DesiredSelectedIdentityMismatch { carried: DeclarationRef, rostered: DeclarationRef }
+  | DesiredSelectedIdentityMismatch { carried: std.decl_ref.DeclarationRef, rostered: std.decl_ref.DeclarationRef }
 
 fn bind_desired_selected_identity(desired: DesiredDeployment) -> DesiredSelectedIdentityBind {
   match desired_deployment_for_instance_id(instance_id: instance_id_text(id: desired.instance.instance_id)) {
@@ -381,7 +324,7 @@ fn bind_desired_selected_identity(desired: DesiredDeployment) -> DesiredSelected
     DesiredDeploymentRosterRefused { refusal } =>
       DesiredSelectedIdentityRosterRefused { refusal: refusal }
     DesiredDeploymentFound { row } =>
-      if declaration_ref_eq(a: desired.selected_identity, b: row.selected_identity) {
+      if std.decl_ref.declaration_ref_eq(a: desired.selected_identity, b: row.selected_identity) {
         DesiredSelectedIdentityBound { row: row }
       } else {
         DesiredSelectedIdentityMismatch {
@@ -392,11 +335,11 @@ fn bind_desired_selected_identity(desired: DesiredDeployment) -> DesiredSelected
   }
 }
 
-data apply_script_only_path_discrimination_unproven_dissolution: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: a CONVERGENCE-ONE C8 wet receipt that exhibits lab and production apply-script paths as disjoint on the residual class — the CreateRoot owned directory roots and other install paths the serve unit never names. The capability is that receipt, not a wet entry point. A declaration named live_deploy_apply_lab_wet, a dispatch of a lab apply, or any apply that does not compare those script paths against production's, is not this trigger and does not retire this row. SUFFICIENT FOR: an executed C8 receipt whose evidence is the two apply scripts, or the host paths they created, showing those residual path classes pairwise disjoint. Nothing less is sufficient." as NonEmptyStr
+data apply_script_only_path_discrimination_unproven_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: a CONVERGENCE-ONE C8 wet receipt that exhibits lab and production apply-script paths as disjoint on the residual class — the CreateRoot owned directory roots and other install paths the serve unit never names. The capability is that receipt, not a wet entry point. A declaration named live_deploy_apply_lab_wet, a dispatch of a lab apply, or any apply that does not compare those script paths against production's, is not this trigger and does not retire this row. SUFFICIENT FOR: an executed C8 receipt whose evidence is the two apply scripts, or the host paths they created, showing those residual path classes pairwise disjoint. Nothing less is sufficient." as std.types.NonEmptyStr
 )
 
-data apply_script_only_path_discrimination_unproven: FrontierRow = frontier_row_path(
+data apply_script_only_path_discrimination_unproven: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "gunbc.live_deploy.apply_legs.deploy_apply_plan_legs",
   reason: "paths that appear in the apply plan's legs but not in the serve unit are unproven at the floor; every path the unit names is already discriminated there",
   dissolution: apply_script_only_path_discrimination_unproven_dissolution,

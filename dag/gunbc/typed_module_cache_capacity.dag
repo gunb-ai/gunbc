@@ -1,63 +1,40 @@
 module gunbc.typed_module_cache_capacity
 
-import std.types { NonEmptyStr, Int, String }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.realization_width { int_min, int_max }
-import std.disposition { Disposition, Terminal, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, DissolutionUnbound, DissolutionPending, DissolutionFired, unbound_dissolution, dissolution_status }
-import gunbc.host.host_budget_source {
-  HostBudgetResolution,
-  HostBudgetResolved,
-  HostBudgetDeclaredUnverified,
-  HostBudgetUnreadable,
-  HostBudgetExternallyBounded,
-}
 
-data typed_module_bytes_per_entry_estimate: ByteSize = byte_size(count: 3145728)
+data typed_module_bytes_per_entry_estimate: std.measure.ByteSize = std.measure.byte_size(count: gunbc.host.memory_policy.typed_cache_bytes_per_entry())
 
-data typed_module_cache_entries_floor: Int = 100
+data typed_module_cache_entries_floor: Int = gunbc.host.memory_policy.typed_cache_floor()
 
-data typed_module_cache_entries_ceiling: Int = 4000
+data typed_module_cache_entries_ceiling: Int = gunbc.host.memory_policy.typed_cache_ceiling()
 
-data typed_module_cache_externally_bounded_dissolves_on: DissolutionCondition = unbound_dissolution(
+data typed_module_cache_externally_bounded_dissolves_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "the BuildBuddy (or other ExternallyBoundedExecutor) namespace exposes a readable cgroup memory.max or memory.high, so typed_module_cache_entry_cap derives CapEntries from HostBudgetResolved and CapEntriesExternallyBounded deletes"
 )
 
 type TypedModuleCacheCap
   = CapEntries { entries: Int }
-  | CapEntryRefused { reason: NonEmptyStr }
-  | CapEntriesExternallyBounded { entries: Int, run_id: NonEmptyStr }
+  | CapEntryRefused { reason: std.types.NonEmptyStr }
+  | CapEntriesExternallyBounded { entries: Int, run_id: std.types.NonEmptyStr }
 
-fn typed_module_cache_entry_cap(r: HostBudgetResolution) -> TypedModuleCacheCap {
+fn typed_module_cache_entry_cap(r: gunbc.host.host_budget_source.HostBudgetResolution) -> TypedModuleCacheCap {
   match r {
-    HostBudgetResolved { effective_bytes: b, requested_bytes: _, observation: _ } =>
-      CapEntries { entries: clamp_to_declared_band(raw: raw_entry_cap(budget: b)) }
-    HostBudgetDeclaredUnverified { requested_bytes: requested, reason: _ } =>
-      CapEntries { entries: clamp_to_declared_band(raw: raw_entry_cap(budget: requested)) }
-    HostBudgetUnreadable { reason: why } => CapEntryRefused { reason: why }
-    HostBudgetExternallyBounded { run_id: id } =>
+    gunbc.host.host_budget_source.HostBudgetResolved { effective_bytes: b, requested_bytes: _, observation: _ } =>
+      CapEntries { entries: gunbc.host.memory_policy.typed_cache_from_bytes(budget_bytes: std.measure.byte_size_count(b: b)) }
+    gunbc.host.host_budget_source.HostBudgetDeclaredUnverified { requested_bytes: requested, reason: _ } =>
+      CapEntries { entries: gunbc.host.memory_policy.typed_cache_from_bytes(budget_bytes: std.measure.byte_size_count(b: requested)) }
+    gunbc.host.host_budget_source.HostBudgetUnreadable { reason: why } => CapEntryRefused { reason: why }
+    gunbc.host.host_budget_source.HostBudgetExternallyBounded { run_id: id } =>
       CapEntriesExternallyBounded { entries: typed_module_cache_entries_floor, run_id: id }
   }
 }
 
-fn raw_entry_cap(budget: ByteSize) -> Int {
-  byte_size_count(b: budget) / byte_size_count(b: typed_module_bytes_per_entry_estimate)
-}
-
-fn clamp_to_declared_band(raw: Int) -> Int {
-  int_min(
-    a: int_max(a: raw, b: typed_module_cache_entries_floor),
-    b: typed_module_cache_entries_ceiling
-  )
-}
-
 fn typed_module_cache_entry_cap_with_override(
   override_entries: Int,
-  r: HostBudgetResolution
+  r: gunbc.host.host_budget_source.HostBudgetResolution
 ) -> TypedModuleCacheCap {
-  if override_entries > 0 {
-    CapEntries { entries: int_min(a: override_entries, b: typed_module_cache_entries_ceiling) }
+  let override_cap = gunbc.host.memory_policy.typed_cache_override(entries: override_entries)
+  if override_cap > 0 {
+    CapEntries { entries: override_cap }
   } else {
     typed_module_cache_entry_cap(r: r)
   }
@@ -71,31 +48,22 @@ fn typed_module_cache_cap_is_refused(c: TypedModuleCacheCap) -> Bool {
   }
 }
 
-data typed_module_cache_externally_bounded_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data typed_module_cache_externally_bounded_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.typed_module_cache_capacity",
     decl_name: "CapEntriesExternallyBounded",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 fn cap_entries_externally_bounded_still_interim() -> Bool {
-  match dissolution_status(
+  match std.dissolution.dissolution_status(
     condition: typed_module_cache_externally_bounded_dissolves_on,
     present_decls: [],
   ) {
-    DissolutionUnbound => true
-    DissolutionPending => false
-    DissolutionFired => false
-  }
-}
-
-data typed_module_cache_capacity_seed_mirror_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
-    module_path: "gunbc.typed_module_cache_capacity",
-    decl_name: "typed_module_cache_entry_cap",
-    field: WholeDeclaration
+    std.dissolution.DissolutionUnbound => true
+    std.dissolution.DissolutionPending => false
+    std.dissolution.DissolutionFired => false
   }
 }

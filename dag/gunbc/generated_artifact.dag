@@ -1,12 +1,6 @@
 
 module gunbc.generated_artifact
 
-import gunbc.os_install { HostAutoinstall }
-import gunbc.ci.release_bins_consumer_check_location { release_bins_consumer_check_script_directory, release_bins_consumer_check_script_name }
-import gunbc.fleet.fleet_intent { ComputeHost }
-import product.host_identity { HostIdentity }
-import std.algebra { FreeMonoid, contains, for_all }
-import v2.std.text { string_eq }
 
 type GeneratedArtifact
   = WitnessFloorYamlArtifact
@@ -36,10 +30,12 @@ type GeneratedArtifact
   | ReleaseLocusSeedConstantsGeneratedRsArtifact
   | FileTransportRealizationGeneratedRsArtifact
   | NativeRouteSeedBoundaryGeneratedRsArtifact
+  | CitationSiteRosterSeedProjectionGeneratedRsArtifact
+  | SourceLayoutSeedProjectionGeneratedRsArtifact
   | InstrumentRegistryGeneratedRsArtifact
   | Fci1BoundedExecutionContextArtifact
-  | AutoinstallUserDataArtifact { spec: HostAutoinstall }
-  | RunnerHostSudoersArtifact { host: HostIdentity }
+  | AutoinstallUserDataArtifact { spec: gunbc.os_install.HostAutoinstall }
+  | RunnerHostSudoersArtifact { host: product.host_identity.HostIdentity }
   | CouponCadQueryProgramArtifact
   | WholeCorpusCompileMeasuredRootDemandsArtifact
   | ApprovalDeviceVectorsArtifact
@@ -114,7 +110,7 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     GithooksPrePushArtifact => ArtifactLocation { directory: ".githooks", name: "pre-push" }
     GithooksPreCommitArtifact => ArtifactLocation { directory: ".githooks", name: "pre-commit" }
     ReleaseBinsConsumerCheckScriptArtifact =>
-      ArtifactLocation { directory: release_bins_consumer_check_script_directory, name: release_bins_consumer_check_script_name }
+      ArtifactLocation { directory: gunbc.ci.release_bins_consumer_check_location.release_bins_consumer_check_script_directory, name: gunbc.ci.release_bins_consumer_check_location.release_bins_consumer_check_script_name }
     GeneratedArtifactMergeDriverArtifact => ArtifactLocation { directory: ".githooks", name: "generated-artifact-merge" }
     RunnerDeployArtifact => ArtifactLocation { directory: ".github", name: "fleet-runner-deploy.manifest" }
     CouponCadQueryProgramArtifact =>
@@ -129,11 +125,11 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     ApproveIosOperationErrorsSwiftArtifact => ArtifactLocation { directory: "apps/approve-ios/Approve", name: "OperationErrors.swift" }
     ApproveIosEnrolmentMachineTestsSwiftArtifact => ArtifactLocation { directory: "apps/approve-ios/ApproveTests", name: "EnrolmentMachineTests.swift" }
     ApproveIosOperationErrorsTestsSwiftArtifact => ArtifactLocation { directory: "apps/approve-ios/ApproveTests", name: "OperationErrorsTests.swift" }
-    RoadmapAuthorityAcceptedScenarioAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-scenario-accepted", name: "01-acceptance.json" }
-    RoadmapAuthoritySupersededScenarioAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-scenario-superseded", name: "01-acceptance.json" }
-    RoadmapAuthoritySupersededScenarioRevocationArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-scenario-superseded", name: "02-revocation.json" }
-    RoadmapAuthoritySupersededScenarioRetiredArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-scenario-superseded", name: "03-retired.json" }
-    RoadmapAuthorityAbsentNodeAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-scenario-absent-node", name: "01-acceptance.json" }
+    RoadmapAuthorityAcceptedScenarioAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-accepted", name: "01-acceptance.json" }
+    RoadmapAuthoritySupersededScenarioAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-superseded", name: "01-acceptance.json" }
+    RoadmapAuthoritySupersededScenarioRevocationArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-superseded", name: "02-revocation.json" }
+    RoadmapAuthoritySupersededScenarioRetiredArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-superseded", name: "03-retired.json" }
+    RoadmapAuthorityAbsentNodeAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-absent-node", name: "01-acceptance.json" }
     Stage0CrateLayoutGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_crate_layout_generated.dag" }
     Stage0CratePartitionGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_crate_partition_generated.dag" }
     Stage0ExecutableAssemblyGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_executable_assembly_generated.dag" }
@@ -143,6 +139,8 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     ReleaseLocusSeedConstantsGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "release_locus_seed_constants_generated.rs" }
     FileTransportRealizationGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "gunbc_file_transport_generated.rs" }
     NativeRouteSeedBoundaryGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "native_route_seed_boundary_generated.rs" }
+    CitationSiteRosterSeedProjectionGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "citation_site_roster_seed_projection_generated.rs" }
+    SourceLayoutSeedProjectionGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "source_layout_seed_projection_generated.rs" }
     InstrumentRegistryGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "instrument_registry_generated.rs" }
     Fci1BoundedExecutionContextArtifact => ArtifactLocation { directory: "tools", name: "fabric_ci_fci1_bounded_execution_context.env" }
     AutoinstallUserDataArtifact { spec } =>
@@ -213,6 +211,8 @@ fn artifact_commit_policy(a: GeneratedArtifact) -> CommitPolicy {
     ReleaseLocusSeedConstantsGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
     FileTransportRealizationGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
     NativeRouteSeedBoundaryGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
+    CitationSiteRosterSeedProjectionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
+    SourceLayoutSeedProjectionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
     InstrumentRegistryGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
     Fci1BoundedExecutionContextArtifact => CommitRequired { consumer: HostReconciler }
     AutoinstallUserDataArtifact { spec: _ } => NotCommitted
@@ -256,6 +256,8 @@ fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
     ReleaseLocusSeedConstantsGeneratedRsArtifact => false
     FileTransportRealizationGeneratedRsArtifact => false
     NativeRouteSeedBoundaryGeneratedRsArtifact => false
+    CitationSiteRosterSeedProjectionGeneratedRsArtifact => false
+    SourceLayoutSeedProjectionGeneratedRsArtifact => false
     InstrumentRegistryGeneratedRsArtifact => false
     Fci1BoundedExecutionContextArtifact => false
     AutoinstallUserDataArtifact { spec: _ } => false
@@ -308,6 +310,6 @@ data generated_artifact_forbidden_closure_paths: List<String> = [
   "dag/gunbc/whole_corpus_compile_admission.dag"
 ]
 
-fn generated_artifact_closure_excludes_forbidden(closure: FreeMonoid<String>) -> Bool {
-  for_all(xs: closure, predicate: fn(path) { !contains(xs: generated_artifact_forbidden_closure_paths, item: path, eq: string_eq) })
+fn generated_artifact_closure_excludes_forbidden(closure: std.algebra.FreeMonoid<String>) -> Bool {
+  std.algebra.for_all(xs: closure, predicate: fn(path) { !std.algebra.contains(xs: generated_artifact_forbidden_closure_paths, item: path, eq: v2.std.text.string_eq) })
 }

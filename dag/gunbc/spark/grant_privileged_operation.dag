@@ -1,189 +1,108 @@
 module gunbc.spark.grant_privileged_operation
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import product.host_identity { HostIdentity }
-import extdeps.cloud.gcp.secret_ref { SecretRef, secret_ref_secret_resource, secret_ref_version_resource, secret_ref_access_url }
-import gunbc.spark.bootstrap_credential {
-  SparkCredentialStanding,
-  CredentialMaterialized,
-  CredentialMaterializationPending,
-}
-import std.effect_grant { NamespacePosition, FilesystemPathTree, Write }
-import std.content_hash { content_hash_of_value }
-import std.scoped_authorization {
-  AttemptIdentity,
-  AuthorizedAction,
-  AuthorizationScope,
-  AuthorizationRequest,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,ProvisioningLeg,FleetSshExecutionContext,
-  SshTarget,
-  SshTargetResolution,
-  SshTargetResolved,
-  SshTargetRefused,
-  fleet_ssh_target_at_standard_port,
-  ssh_target_refusal_text,
-  portable_remote_words,
-  portable_remote_words_strings,
-}
-import gunbc.fleet.fleet_bootstrap_principal_session {
-  BootstrapCredentialInRunEnvironment,
-  read_fleet_bootstrap_credential_path,
-  FleetBootstrapCredentialPathReady,
-  FleetBootstrapCredentialPathAbsent,
-  exec_as_fleet_principal_with_stdin,
-  FleetPrincipalLegRan,
-  FleetPrincipalLegRefused,
-  FleetPrincipalLegOverran,
-}
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.spark.managed_grant_reconcile {
-  spark_retired_shared_inspect_dropin_name, spark_retired_shared_inspect_dropin_path, spark_modeled_inspect_grants,
-  spark_managed_grant_dropin_path, spark_managed_grant_dropin_name, spark_managed_grant_sudoers_content,
-  spark_managed_grant_standing_from_outcome, GrantHeld, GrantNotHeld, GrantStandingUnobserved,
-}
-import std.types { FilePath }
-import std.algebra { trim, length }
-import gunbc.file_access { FileTreeScope }
-import gunbc.spark.credential_workflow {
-  spark_administrator_password_secret_ref_for,
-  SparkAdministratorCredentialRefFound,
-  SparkAdministratorCredentialHostNotEnrolled,
-}
-import gunbc.remote_operation { PlannedRemoteStep, RemoteOperation, RemoteArgv, RemoteFileBytes }
-import gunbc.typed_remote_file_write {
-  RemoteFileModeOwnerReadWrite,
-  TypedRemoteFileWrite,
-  typed_remote_file_staging_path,
-  typed_remote_file_write_seal,
-  TypedRemoteFileWriteAdmitted,
-  TypedRemoteFileWriteAdmissionRefused,
-}
-import gunbc.host.host_effect_realize { run_typed_argv_transport, HostEffectTransport, FleetSsh }
-import gunbc.typed_argv_exec {  TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.remote_operation { RemoteStepStanding, RemoteStepUnattempted, RemoteStepCompleted, RemoteStepFailed, remote_step_standing_wire, remote_step_failure_cause }
-import gunbc.spark.remote_step_sequence {
-  run_remote_step_sequence,
-  remote_step_sequence_failed,
-  remote_step_sequence_wire,
-}
-import gunbc.spark.managed_access_bootstrap {
-  SparkManagedGrant,
-  spark_managed_grant_wire,
-  spark_managed_grant_sudoers_command,
-  spark_managed_executor_login,
-  spark_managed_principal_home,
-  SparkGrantOutcome,
-  GrantEnumerated,
-  GrantAbsent,
-  GrantProbeRefused,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
-import std.host_text { chars }
 
 type SparkBootstrapSubject {
-  host: HostIdentity
-  bootstrap_principal: NonEmptyStr
-  administrator: SparkCredentialStanding
+  host: product.host_identity.HostIdentity
+  bootstrap_principal: std.types.NonEmptyStr
+  administrator: gunbc.spark.bootstrap_credential.SparkCredentialStanding
 }
 
-fn spark_bootstrap_sudoers_scope(dropin_path: NonEmptyStr) -> AuthorizationScope {
-  AuthorizationScope {
-    verb: Write,
-    resource: NamespacePosition {
-      tree: FilesystemPathTree,
+fn spark_bootstrap_sudoers_scope(dropin_path: std.types.NonEmptyStr) -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope {
+    verb: std.effect_grant.Write,
+    resource: std.effect_grant.NamespacePosition {
+      tree: std.effect_grant.FilesystemPathTree,
       path: ["etc", "sudoers.d", dropin_path as String],
     },
-    action: "posix.sudoers.install" as AuthorizedAction,
+    action: "posix.sudoers.install" as std.scoped_authorization.AuthorizedAction,
   }
 }
 
 fn spark_bootstrap_credential_lease(
-  host: HostIdentity,
-  administrator: SparkCredentialStanding,
-  grant: SparkManagedGrant,
-  attempt_identity: NonEmptyStr,
-) -> AuthorizationRequest<SparkBootstrapSubject> {
-  AuthorizationRequest {
-    escalation_id: "spark-bootstrap-sudoers-install" as NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  administrator: gunbc.spark.bootstrap_credential.SparkCredentialStanding,
+  grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant,
+  attempt_identity: std.types.NonEmptyStr,
+) -> std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject> {
+  std.scoped_authorization.AuthorizationRequest {
+    escalation_id: "spark-bootstrap-sudoers-install" as std.types.NonEmptyStr,
     scopes: [
-      spark_bootstrap_sudoers_scope(dropin_path: spark_managed_grant_wire(grant: grant)),
+      spark_bootstrap_sudoers_scope(dropin_path: gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: grant)),
     ],
     subject: SparkBootstrapSubject {
       host: host,
-      bootstrap_principal: fleet_bootstrap_principal_login(),
+      bootstrap_principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
       administrator: administrator,
     },
-    attempt: attempt_identity as AttemptIdentity,
-    intent_hash: content_hash_of_value(
-      value: spark_managed_grant_sudoers_command(grant: grant),
+    attempt: attempt_identity as std.scoped_authorization.AttemptIdentity,
+    intent_hash: std.content_hash.content_hash_of_value(
+      value: gunbc.spark.managed_access_bootstrap.spark_managed_grant_sudoers_command(grant: grant),
     ),
     destructive: true,
     purpose: join([
-      "install the narrow sudoers grant '", spark_managed_grant_wire(grant: grant) as String,
-      "' (", spark_managed_grant_sudoers_command(grant: grant) as String,
+      "install the narrow sudoers grant '", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: grant) as String,
+      "' (", gunbc.spark.managed_access_bootstrap.spark_managed_grant_sudoers_command(grant: grant) as String,
       ") on ", host as String,
       " -- one-time, through the modeled secret boundary, not retained",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
 fn spark_retired_dropin_removal_lease(
-  host: HostIdentity,
-  administrator: SparkCredentialStanding,
-  attempt_identity: NonEmptyStr,
-) -> AuthorizationRequest<SparkBootstrapSubject> {
-  AuthorizationRequest {
-    escalation_id: "spark-retired-sudoers-dropin-removal" as NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  administrator: gunbc.spark.bootstrap_credential.SparkCredentialStanding,
+  attempt_identity: std.types.NonEmptyStr,
+) -> std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject> {
+  std.scoped_authorization.AuthorizationRequest {
+    escalation_id: "spark-retired-sudoers-dropin-removal" as std.types.NonEmptyStr,
     scopes: [
-      AuthorizationScope {
-        verb: Write,
-        resource: NamespacePosition { tree: FilesystemPathTree, path: ["etc", "sudoers.d", spark_retired_shared_inspect_dropin_name as String] },
-        action: "posix.sudoers.remove" as AuthorizedAction,
+      std.scoped_authorization.AuthorizationScope {
+        verb: std.effect_grant.Write,
+        resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.FilesystemPathTree, path: ["etc", "sudoers.d", gunbc.spark.managed_grant_reconcile.spark_retired_shared_inspect_dropin_name as String] },
+        action: "posix.sudoers.remove" as std.scoped_authorization.AuthorizedAction,
       },
     ],
     subject: SparkBootstrapSubject {
       host: host,
-      bootstrap_principal: fleet_bootstrap_principal_login(),
+      bootstrap_principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
       administrator: administrator,
     },
-    attempt: attempt_identity as AttemptIdentity,
-    intent_hash: content_hash_of_value(value: spark_retired_shared_inspect_dropin_path() as String),
+    attempt: attempt_identity as std.scoped_authorization.AttemptIdentity,
+    intent_hash: std.content_hash.content_hash_of_value(value: gunbc.spark.managed_grant_reconcile.spark_retired_shared_inspect_dropin_path() as String),
     destructive: true,
     purpose: join([
-      "remove the retired shared sudoers drop-in ", spark_retired_shared_inspect_dropin_path() as String, " on ", host as String,
+      "remove the retired shared sudoers drop-in ", gunbc.spark.managed_grant_reconcile.spark_retired_shared_inspect_dropin_path() as String, " on ", host as String,
       " after every inspect grant was reinstalled under its own file on this run and read back held",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
 type ConfirmedGrantInstall sole_constructor {
-  host: HostIdentity
-  grant: SparkManagedGrant
-  attempt: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant
+  attempt: std.types.NonEmptyStr
 }
 
 type RetiredDropinRemovalAdmission sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
 }
 
-fn retired_dropin_removal_receipts_missing(host: HostIdentity, attempt: NonEmptyStr, confirmed: List<ConfirmedGrantInstall>) -> List<NonEmptyStr> {
-  flat_map(spark_modeled_inspect_grants(), g => {
-    let want = spark_managed_grant_dropin_name(grant: g) as String
-    if any(confirmed, c => (c.host as String) == (host as String) && (c.attempt as String) == (attempt as String) && (spark_managed_grant_dropin_name(grant: c.grant) as String) == want) { [] } else { [spark_managed_grant_dropin_path(grant: g)] }
+fn retired_dropin_removal_receipts_missing(host: product.host_identity.HostIdentity, attempt: std.types.NonEmptyStr, confirmed: std.types.List<ConfirmedGrantInstall>) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(gunbc.spark.managed_grant_reconcile.spark_modeled_inspect_grants(), g => {
+    let want = gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_name(grant: g) as String
+    if any(confirmed, c => (c.host as String) == (host as String) && (c.attempt as String) == (attempt as String) && (gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_name(grant: c.grant) as String) == want) { [] } else { [gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_path(grant: g)] }
   })
 }
 
-fn spark_confirmed_installs_of(steps: List<SparkGrantInstallStep>) -> List<ConfirmedGrantInstall> {
+fn spark_confirmed_installs_of(steps: std.types.List<SparkGrantInstallStep>) -> std.types.List<ConfirmedGrantInstall> {
   flat_map(steps, st => match st.confirmed {
     Present { value: c } => [c]
     Absent => []
   })
 }
 
-fn admit_retired_dropin_removal(host: HostIdentity, attempt: NonEmptyStr, confirmed: List<ConfirmedGrantInstall>) -> RetiredDropinRemovalAdmission? {
-  if length(retired_dropin_removal_receipts_missing(host: host, attempt: attempt, confirmed: confirmed)) == 0 {
+fn admit_retired_dropin_removal(host: product.host_identity.HostIdentity, attempt: std.types.NonEmptyStr, confirmed: std.types.List<ConfirmedGrantInstall>) -> RetiredDropinRemovalAdmission? {
+  if std.algebra.length(retired_dropin_removal_receipts_missing(host: host, attempt: attempt, confirmed: confirmed)) == 0 {
     Present { value: RetiredDropinRemovalAdmission { host: host } }
   } else {
     none
@@ -191,10 +110,10 @@ fn admit_retired_dropin_removal(host: HostIdentity, attempt: NonEmptyStr, confir
 }
 
 fn run_retired_dropin_removal(
-  context: FleetSshExecutionContext,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   admission: RetiredDropinRemovalAdmission,
-  administrator: SparkCredentialStanding,
-  attempt_identity: NonEmptyStr,
+  administrator: gunbc.spark.bootstrap_credential.SparkCredentialStanding,
+  attempt_identity: std.types.NonEmptyStr,
 ) -> PrivilegedStepOutcome
 {
   run_privileged_step(
@@ -205,34 +124,34 @@ fn run_retired_dropin_removal(
   )
 }
 
-fn lease_secret_resource(lease: AuthorizationRequest<SparkBootstrapSubject>) -> String? {
+fn lease_secret_resource(lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject>) -> String? {
   match lease.subject.administrator {
-    CredentialMaterializationPending => none
-    CredentialMaterialized { ref: r } => Present { value: secret_ref_secret_resource(ref: r) }
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => none
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r } => Present { value: extdeps.cloud.gcp.secret_ref.secret_ref_secret_resource(ref: r) }
   }
 }
 
 type AdmittedRootArgv
-  = ValidateStagedSudoers { staged_path: NonEmptyStr }
-  | InstallStagedSudoers { staged_path: NonEmptyStr, dropin_path: NonEmptyStr }
+  = ValidateStagedSudoers { staged_path: std.types.NonEmptyStr }
+  | InstallStagedSudoers { staged_path: std.types.NonEmptyStr, dropin_path: std.types.NonEmptyStr }
   | RemoveRetiredSharedInspectDropin { admission: RetiredDropinRemovalAdmission }
 
 data spark_sudo_prompt_sentinel: String = "gunbc-sudo:"
 
-fn admitted_root_argv_words(command: AdmittedRootArgv) -> List<String> {
+fn admitted_root_argv_words(command: AdmittedRootArgv) -> std.types.List<String> {
   concat(
     ["sudo", "-S", "-p", spark_sudo_prompt_sentinel, "--"],
     match command {
       ValidateStagedSudoers { staged_path: p } => ["visudo", "-c", "-f", p as String]
       InstallStagedSudoers { staged_path: p, dropin_path: d } =>
         ["install", "-m", "0440", "-o", "root", "-g", "root", p as String, d as String]
-      RemoveRetiredSharedInspectDropin { admission: _ } => ["rm", "-f", "--", spark_retired_shared_inspect_dropin_path() as String]
+      RemoveRetiredSharedInspectDropin { admission: _ } => ["rm", "-f", "--", gunbc.spark.managed_grant_reconcile.spark_retired_shared_inspect_dropin_path() as String]
     },
   )
 }
 
-type GrantSudoersValidation { staged_path: NonEmptyStr }
-type GrantSudoersInstallation { staged_path: NonEmptyStr, dropin_path: NonEmptyStr }
+type GrantSudoersValidation { staged_path: std.types.NonEmptyStr }
+type GrantSudoersInstallation { staged_path: std.types.NonEmptyStr, dropin_path: std.types.NonEmptyStr }
 
 fn grant_sudoers_validation_argv(command: GrantSudoersValidation) -> AdmittedRootArgv {
   ValidateStagedSudoers { staged_path: command.staged_path }
@@ -251,9 +170,9 @@ fn admitted_root_argv_label(command: AdmittedRootArgv) -> String {
 }
 
 type PrivilegedStepOutcome
-  = CredentialNotEnrolled { lease: AuthorizationRequest<SparkBootstrapSubject> }
-  | CredentialNotMaterialized { lease: AuthorizationRequest<SparkBootstrapSubject>, cause: String }
-  | CredentialRejected { lease: AuthorizationRequest<SparkBootstrapSubject> }
+  = CredentialNotEnrolled { lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject> }
+  | CredentialNotMaterialized { lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject>, cause: String }
+  | CredentialRejected { lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject> }
   | PrivilegedCommandFailed { command: AdmittedRootArgv, exit_code: Int, stderr: String }
   | PrivilegedCommandSucceeded { command: AdmittedRootArgv }
 
@@ -315,28 +234,28 @@ fn privileged_step_outcome_wire(outcome: PrivilegedStepOutcome) -> String {
   }
 }
 
-fn lease_secret_version_resource(lease: AuthorizationRequest<SparkBootstrapSubject>) -> String? {
+fn lease_secret_version_resource(lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject>) -> String? {
   match lease.subject.administrator {
-    CredentialMaterializationPending => none
-    CredentialMaterialized { ref: r } => Present { value: secret_ref_version_resource(ref: r) }
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => none
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r } => Present { value: extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: r) }
   }
 }
 
-fn lease_secret_access_url(lease: AuthorizationRequest<SparkBootstrapSubject>) -> String? {
+fn lease_secret_access_url(lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject>) -> String? {
   match lease.subject.administrator {
-    CredentialMaterializationPending => none
-    CredentialMaterialized { ref: r } => Present { value: secret_ref_access_url(ref: r) }
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => none
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r } => Present { value: extdeps.cloud.gcp.secret_ref.secret_ref_access_url(ref: r) }
   }
 }
 
 type BootstrapCredentialMaterialization
   = BootstrapCredentialReady { secret: String }
-  | BootstrapCredentialNotMaterialized { cause: NonEmptyStr }
+  | BootstrapCredentialNotMaterialized { cause: std.types.NonEmptyStr }
 
 data credential_line_feed_code_point: Int = 10
 data credential_carriage_return_code_point: Int = 13
 
-fn credential_carries_line_break(code_points: List<Int>) -> Bool {
+fn credential_carries_line_break(code_points: std.types.List<Int>) -> Bool {
   any(code_points, cp =>
     cp == credential_line_feed_code_point || cp == credential_carriage_return_code_point
   )
@@ -349,15 +268,15 @@ fn classify_credential_read(
 ) -> BootstrapCredentialMaterialization {
   if success == false {
     BootstrapCredentialNotMaterialized {
-      cause: join(["the materialized credential file could not be read: ", error], "") as NonEmptyStr,
+      cause: join(["the materialized credential file could not be read: ", error], "") as std.types.NonEmptyStr,
     }
   } else if content == "" {
     BootstrapCredentialNotMaterialized {
-      cause: "the materialized credential file is empty, which is a failed materialization and never a blank password" as NonEmptyStr,
+      cause: "the materialized credential file is empty, which is a failed materialization and never a blank password" as std.types.NonEmptyStr,
     }
-  } else if credential_carries_line_break(code_points: chars(text: content)) {
+  } else if credential_carries_line_break(code_points: std.host_text.chars(text: content)) {
     BootstrapCredentialNotMaterialized {
-      cause: "the materialized credential carries a line break, and sudo -S reads only the first line of stdin as the password; this lane will not strip it, because the enrolled bytes are the credential and delivering a truncated one would authenticate as something other than what is enrolled" as NonEmptyStr,
+      cause: "the materialized credential carries a line break, and sudo -S reads only the first line of stdin as the password; this lane will not strip it, because the enrolled bytes are the credential and delivering a truncated one would authenticate as something other than what is enrolled" as std.types.NonEmptyStr,
     }
   } else {
     BootstrapCredentialReady { secret: content }
@@ -365,17 +284,17 @@ fn classify_credential_read(
 }
 
 fn read_bootstrap_credential() -> BootstrapCredentialMaterialization {
-  match read_fleet_bootstrap_credential_path() {
-    FleetBootstrapCredentialPathAbsent { cause: why } =>
+  match gunbc.fleet.fleet_bootstrap_principal_session.read_fleet_bootstrap_credential_path() {
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetBootstrapCredentialPathAbsent { cause: why } =>
       BootstrapCredentialNotMaterialized { cause: why }
-    FleetBootstrapCredentialPathReady { path: path } => {
-      let read = Filesystem.Read(path: path as String)
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetBootstrapCredentialPathReady { path: path } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
       classify_credential_read(success: read.success, error: read.error, content: read.content)
     }
   }
 }
 
-fn privileged_step_host(host: HostIdentity, command: AdmittedRootArgv) -> HostIdentity {
+fn privileged_step_host(host: product.host_identity.HostIdentity, command: AdmittedRootArgv) -> product.host_identity.HostIdentity {
   match command {
     RemoveRetiredSharedInspectDropin { admission: a } => a.host
     ValidateStagedSudoers { staged_path: _ } => host
@@ -384,34 +303,34 @@ fn privileged_step_host(host: HostIdentity, command: AdmittedRootArgv) -> HostId
 }
 
 fn privileged_step_lease(
-  lease: AuthorizationRequest<SparkBootstrapSubject>,
+  lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject>,
   command: AdmittedRootArgv,
-) -> AuthorizationRequest<SparkBootstrapSubject> {
+) -> std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject> {
   match command {
     RemoveRetiredSharedInspectDropin { admission: a } =>
-      spark_retired_dropin_removal_lease(host: a.host, administrator: lease.subject.administrator, attempt_identity: lease.attempt as NonEmptyStr)
+      spark_retired_dropin_removal_lease(host: a.host, administrator: lease.subject.administrator, attempt_identity: lease.attempt as std.types.NonEmptyStr)
     ValidateStagedSudoers { staged_path: _ } => lease
     InstallStagedSudoers { staged_path: _, dropin_path: _ } => lease
   }
 }
 
 fn run_privileged_step(
-  context: FleetSshExecutionContext,
-  host: HostIdentity,
-  lease: AuthorizationRequest<SparkBootstrapSubject>,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  lease: std.scoped_authorization.AuthorizationRequest<SparkBootstrapSubject>,
   command: AdmittedRootArgv,
 ) -> PrivilegedStepOutcome
 {
   let effective_host = privileged_step_host(host: host, command: command)
   let effective_lease = privileged_step_lease(lease: lease, command: command)
   match effective_lease.subject.administrator {
-    CredentialMaterializationPending => CredentialNotEnrolled { lease: effective_lease }
-    CredentialMaterialized { ref: _ } =>
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => CredentialNotEnrolled { lease: effective_lease }
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: _ } =>
       match read_bootstrap_credential() {
         BootstrapCredentialNotMaterialized { cause: why } =>
           CredentialNotMaterialized { lease: effective_lease, cause: why }
         BootstrapCredentialReady { secret: secret } =>
-          match portable_remote_words(raws: admitted_root_argv_words(command: command)) {
+          match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: admitted_root_argv_words(command: command)) {
             Absent =>
               PrivilegedCommandFailed {
                 command: command,
@@ -420,25 +339,25 @@ fn run_privileged_step(
               }
             Present { value: words } =>
               match spark_grant_install_target(host: effective_host, principal: effective_lease.subject.bootstrap_principal) {
-              SshTargetRefused { endpoint: e, refusal: why } =>
-                CredentialNotMaterialized { lease: effective_lease, cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
-              SshTargetResolved { target: lease_target } =>
-              match exec_as_fleet_principal_with_stdin(
-                kind: ProvisioningLeg,
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
+                CredentialNotMaterialized { lease: effective_lease, cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: lease_target } =>
+              match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_with_stdin(
+                kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg,
                 context: context,
                 target: lease_target,
                 words: words,
                 stdin_payload: join([secret, "\n"], ""),
-                credential: BootstrapCredentialInRunEnvironment,
+                credential: gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialInRunEnvironment,
               ) {
-                FleetPrincipalLegRefused { cause: why } =>
+                gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } =>
                   CredentialNotMaterialized { lease: effective_lease, cause: why as String }
-                  FleetPrincipalLegOverran { session: _, deadline: d } =>
+                  gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { session: _, deadline: d } =>
                     CredentialNotMaterialized {
                       lease: effective_lease,
-                      cause: typed_argv_exec_overran_reason(leg_hint: "spark grant privileged materialize", deadline: d),
+                      cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark grant privileged materialize", deadline: d),
                     }
-                FleetPrincipalLegRan { session: _, result: result } =>
+                gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: result } =>
                   if result.success {
                     PrivilegedCommandSucceeded { command: command }
                   } else if sudo_rejected_the_credential(stderr: result.stderr) {
@@ -458,76 +377,76 @@ fn run_privileged_step(
 }
 
 
-type StageGrantFile { write: TypedRemoteFileWrite }
-type CleanupGrantStaging { staged_path: NonEmptyStr, inner_staging_path: NonEmptyStr }
+type StageGrantFile { write: gunbc.typed_remote_file_write.TypedRemoteFileWrite }
+type CleanupGrantStaging { staged_path: std.types.NonEmptyStr, inner_staging_path: std.types.NonEmptyStr }
 
-fn stage_grant_file_step(grant: SparkManagedGrant, stage: StageGrantFile) -> PlannedRemoteStep {
-  PlannedRemoteStep {
+fn stage_grant_file_step(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, stage: StageGrantFile) -> gunbc.remote_operation.PlannedRemoteStep {
+  gunbc.remote_operation.PlannedRemoteStep {
     identity: spark_grant_install_step_identity(grant: grant, phase: "stage"),
-    operation: RemoteFileBytes { write: stage.write, mode: RemoteFileModeOwnerReadWrite },
+    operation: gunbc.remote_operation.RemoteFileBytes { write: stage.write, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWrite },
   }
 }
 
-fn cleanup_grant_staging_argv(cleanup: CleanupGrantStaging) -> List<String> {
+fn cleanup_grant_staging_argv(cleanup: CleanupGrantStaging) -> std.types.List<String> {
   ["rm", "-f", cleanup.staged_path as String, cleanup.inner_staging_path as String]
 }
 
 fn cleanup_grant_staging_step(
-  grant: SparkManagedGrant,
+  grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant,
   cleanup: CleanupGrantStaging,
-) -> PlannedRemoteStep {
-  PlannedRemoteStep {
+) -> gunbc.remote_operation.PlannedRemoteStep {
+  gunbc.remote_operation.PlannedRemoteStep {
     identity: spark_grant_install_step_identity(grant: grant, phase: "cleanup"),
-    operation: RemoteArgv { argv: cleanup_grant_staging_argv(cleanup: cleanup) },
+    operation: gunbc.remote_operation.RemoteArgv { argv: cleanup_grant_staging_argv(cleanup: cleanup) },
   }
 }
 
 type SparkGrantInstallPlan
   = SparkGrantInstallSteps {
-      grant: SparkManagedGrant
+      grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant
       stage: StageGrantFile
       validate: GrantSudoersValidation
       install: GrantSudoersInstallation
       cleanup: CleanupGrantStaging
     }
-  | SparkGrantInstallRefused { grant: SparkManagedGrant, cause: NonEmptyStr }
+  | SparkGrantInstallRefused { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, cause: std.types.NonEmptyStr }
 
-fn spark_grant_staging_path(grant: SparkManagedGrant, principal: NonEmptyStr) -> FilePath {
+fn spark_grant_staging_path(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, principal: std.types.NonEmptyStr) -> std.types.FilePath {
   join([
-    spark_managed_principal_home(login: principal) as String, "/.gunbc-staged-sudoers-",
-    spark_managed_grant_dropin_name(grant: grant) as String,
-  ], "") as FilePath
+    gunbc.spark.managed_access_bootstrap.spark_managed_principal_home(login: principal) as String, "/.gunbc-staged-sudoers-",
+    gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_name(grant: grant) as String,
+  ], "") as std.types.FilePath
 }
 
-fn spark_grant_install_step_identity(grant: SparkManagedGrant, phase: String) -> NonEmptyStr {
-  join([phase, "-", spark_managed_grant_dropin_name(grant: grant) as String], "") as NonEmptyStr
+fn spark_grant_install_step_identity(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, phase: String) -> std.types.NonEmptyStr {
+  join([phase, "-", gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_name(grant: grant) as String], "") as std.types.NonEmptyStr
 }
 
-fn spark_grant_admit_argv(identity: NonEmptyStr, raws: List<String>) -> PlannedRemoteStep? {
-  match portable_remote_words(raws: raws) {
+fn spark_grant_admit_argv(identity: std.types.NonEmptyStr, raws: std.types.List<String>) -> gunbc.remote_operation.PlannedRemoteStep? {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: raws) {
     Absent => none
     Present { value: words } => Present {
-      value: PlannedRemoteStep {
+      value: gunbc.remote_operation.PlannedRemoteStep {
         identity: identity,
-        operation: RemoteArgv { argv: portable_remote_words_strings(words: words) },
+        operation: gunbc.remote_operation.RemoteArgv { argv: gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words_strings(words: words) },
       },
     }
   }
 }
 
-fn spark_grant_install_plan(grant: SparkManagedGrant, principal: NonEmptyStr) -> SparkGrantInstallPlan {
+fn spark_grant_install_plan(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, principal: std.types.NonEmptyStr) -> SparkGrantInstallPlan {
   let staged = spark_grant_staging_path(grant: grant, principal: principal)
-  match typed_remote_file_write_seal(
+  match gunbc.typed_remote_file_write.typed_remote_file_write_seal(
     path: staged,
-    content: spark_managed_grant_sudoers_content(grant: grant),
-    allowed_scope: FileTreeScope { root_path: spark_managed_principal_home(login: principal) },
+    content: gunbc.spark.managed_grant_reconcile.spark_managed_grant_sudoers_content(grant: grant),
+    allowed_scope: (gunbc.file_access.FileTreeScope { root_path: gunbc.spark.managed_access_bootstrap.spark_managed_principal_home(login: principal) }),
   ) {
-    TypedRemoteFileWriteAdmissionRefused { cause: why } =>
+    gunbc.typed_remote_file_write.TypedRemoteFileWriteAdmissionRefused { cause: why } =>
       SparkGrantInstallRefused { grant: grant, cause: why }
-    TypedRemoteFileWriteAdmitted { write: w } => {
+    gunbc.typed_remote_file_write.TypedRemoteFileWriteAdmitted { write: w } => {
       let cleanup_phase = CleanupGrantStaging {
-        staged_path: staged as NonEmptyStr,
-        inner_staging_path: typed_remote_file_staging_path(write: w) as NonEmptyStr,
+        staged_path: staged as std.types.NonEmptyStr,
+        inner_staging_path: gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w) as std.types.NonEmptyStr,
       }
       match spark_grant_admit_argv(
         identity: spark_grant_install_step_identity(grant: grant, phase: "cleanup"),
@@ -536,16 +455,16 @@ fn spark_grant_install_plan(grant: SparkManagedGrant, principal: NonEmptyStr) ->
         Absent =>
           SparkGrantInstallRefused {
             grant: grant,
-            cause: "the staging cleanup argv is not portable under the far-side re-parse" as NonEmptyStr,
+            cause: "the staging cleanup argv is not portable under the far-side re-parse" as std.types.NonEmptyStr,
           }
         Present { value: _admitted } =>
           SparkGrantInstallSteps {
             grant: grant,
             stage: StageGrantFile { write: w },
-            validate: GrantSudoersValidation { staged_path: staged as NonEmptyStr },
+            validate: GrantSudoersValidation { staged_path: staged as std.types.NonEmptyStr },
             install: GrantSudoersInstallation {
-              staged_path: staged as NonEmptyStr,
-              dropin_path: spark_managed_grant_dropin_path(grant: grant),
+              staged_path: staged as std.types.NonEmptyStr,
+              dropin_path: gunbc.spark.managed_grant_reconcile.spark_managed_grant_dropin_path(grant: grant),
             },
             cleanup: cleanup_phase,
           }
@@ -554,7 +473,7 @@ fn spark_grant_install_plan(grant: SparkManagedGrant, principal: NonEmptyStr) ->
   }
 }
 
-fn spark_grant_install_operation_labels(plan: SparkGrantInstallPlan) -> List<String> {
+fn spark_grant_install_operation_labels(plan: SparkGrantInstallPlan) -> std.types.List<String> {
   match plan {
     SparkGrantInstallRefused { grant: _, cause: _ } => []
     SparkGrantInstallSteps {
@@ -570,59 +489,59 @@ fn spark_grant_install_operation_labels(plan: SparkGrantInstallPlan) -> List<Str
 }
 
 fn spark_grant_cleanup_standing(
-  identity: NonEmptyStr,
-  standings: List<RemoteStepStanding>,
-) -> RemoteStepStanding {
-  fold(standings, init: RemoteStepUnattempted { identity: identity }, f: fn(_, s) { s })
+  identity: std.types.NonEmptyStr,
+  standings: std.types.List<gunbc.remote_operation.RemoteStepStanding>,
+) -> gunbc.remote_operation.RemoteStepStanding {
+  fold(standings, init: gunbc.remote_operation.RemoteStepUnattempted { identity: identity }, f: fn(_, s) { s })
 }
 
 fn spark_grant_install_plan_wire(plan: SparkGrantInstallPlan) -> String {
   match plan {
     SparkGrantInstallRefused { grant: g, cause: c } =>
       join([
-        "  grant-install grant=", spark_managed_grant_wire(grant: g) as String,
+        "  grant-install grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
         " REFUSED cause=", c as String, "\n",
       ], "")
     SparkGrantInstallSteps { grant: g, stage: _, validate: _, install: _, cleanup: _ } =>
       join([
-        "  grant-install grant=", spark_managed_grant_wire(grant: g) as String,
+        "  grant-install grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
         " steps=", join(spark_grant_install_operation_labels(plan: plan), ","),
         "\n",
       ], "")
   }
 }
 
-fn spark_grant_install_target(host: HostIdentity, principal: NonEmptyStr) -> SshTargetResolution {
-  fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host as String), principal: principal)
+fn spark_grant_install_target(host: product.host_identity.HostIdentity, principal: std.types.NonEmptyStr) -> gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution {
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host as String), principal: principal)
 }
 
-fn spark_grant_install_transport(context: FleetSshExecutionContext, target: SshTarget) -> HostEffectTransport {
-  FleetSsh {kind: ProvisioningLeg, target: target, context: context }
+fn spark_grant_install_transport(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> gunbc.host.host_effect.HostEffectTransport {
+  gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg, target: target, context: context }
 }
 
 type SparkGrantReadback
   = GrantReadbackConfirmed
-  | GrantReadbackDisagreed { standing: NonEmptyStr }
+  | GrantReadbackDisagreed { standing: std.types.NonEmptyStr }
   | GrantReadbackNotAttempted
 
 type SparkGrantInstallOutcome
   = SparkGrantInstallAwaitingOperatorCredential {
-      host: HostIdentity
-      grant: SparkManagedGrant
-      principal: NonEmptyStr
+      host: product.host_identity.HostIdentity
+      grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant
+      principal: std.types.NonEmptyStr
     }
   | SparkGrantInstallExecuted {
-      host: HostIdentity
-      grant: SparkManagedGrant
-      standings: List<RemoteStepStanding>
-      privileged: List<PrivilegedStepOutcome>
+      host: product.host_identity.HostIdentity
+      grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant
+      standings: std.types.List<gunbc.remote_operation.RemoteStepStanding>
+      privileged: std.types.List<PrivilegedStepOutcome>
       readback: SparkGrantReadback
-      cleanup: RemoteStepStanding
+      cleanup: gunbc.remote_operation.RemoteStepStanding
     }
   | SparkGrantInstallNotAttempted {
-      host: HostIdentity
-      grant: SparkManagedGrant
-      cause: NonEmptyStr
+      host: product.host_identity.HostIdentity
+      grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant
+      cause: std.types.NonEmptyStr
     }
 
 type SparkGrantInstallStep {
@@ -631,11 +550,11 @@ type SparkGrantInstallStep {
 }
 
 fn spark_grant_install_execute(
-  context: FleetSshExecutionContext,
-  host: HostIdentity,
-  principal: NonEmptyStr,
-  administrator: SparkCredentialStanding,
-  grant: SparkManagedGrant,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  principal: std.types.NonEmptyStr,
+  administrator: gunbc.spark.bootstrap_credential.SparkCredentialStanding,
+  grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant,
 ) -> SparkGrantInstallStep
 {
   let plan = spark_grant_install_plan(grant: grant, principal: principal)
@@ -646,39 +565,39 @@ fn spark_grant_install_execute(
       grant: g, stage: staged_step, validate: validate_cmd, install: install_cmd, cleanup: cleanup_step,
     } =>
       match administrator {
-        CredentialMaterializationPending =>
+        gunbc.spark.bootstrap_credential.CredentialMaterializationPending =>
           SparkGrantInstallStep {
             outcome: SparkGrantInstallAwaitingOperatorCredential { host: host, grant: g, principal: principal },
             confirmed: none,
           }
-        CredentialMaterialized { ref: _ } =>
+        gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: _ } =>
           match spark_grant_install_target(host: host, principal: principal) {
-          SshTargetRefused { endpoint: e, refusal: why } =>
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
             SparkGrantInstallStep {
-              outcome: SparkGrantInstallNotAttempted { host: host, grant: g, cause: ssh_target_refusal_text(endpoint: e, refusal: why) as NonEmptyStr },
+              outcome: SparkGrantInstallNotAttempted { host: host, grant: g, cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) as std.types.NonEmptyStr },
               confirmed: none,
             }
-          SshTargetResolved { target: install_target } => {
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: install_target } => {
           let lease = spark_bootstrap_credential_lease(
             host: host,
             administrator: administrator,
             grant: g,
-            attempt_identity: spark_grant_install_ci_attempt_raw as NonEmptyStr,
+            attempt_identity: spark_grant_install_ci_attempt_raw as std.types.NonEmptyStr,
           )
           let transport = spark_grant_install_transport(context: context, target: install_target)
           let cleanup_planned = cleanup_grant_staging_step(grant: g, cleanup: cleanup_step)
-          let staged = run_remote_step_sequence(
+          let staged = gunbc.spark.remote_step_sequence.run_remote_step_sequence(
             steps: [stage_grant_file_step(grant: g, stage: staged_step)],
             transport: transport,
           )
-          if remote_step_sequence_failed(standings: staged) {
+          if gunbc.spark.remote_step_sequence.remote_step_sequence_failed(standings: staged) {
             SparkGrantInstallStep {
               outcome: SparkGrantInstallExecuted {
                 host: host, grant: g, standings: staged, privileged: [],
                 readback: GrantReadbackNotAttempted,
                 cleanup: spark_grant_cleanup_standing(
                   identity: cleanup_planned.identity,
-                  standings: run_remote_step_sequence(steps: [cleanup_planned], transport: transport),
+                  standings: gunbc.spark.remote_step_sequence.run_remote_step_sequence(steps: [cleanup_planned], transport: transport),
                 ),
               },
               confirmed: none,
@@ -696,7 +615,7 @@ fn spark_grant_install_execute(
                     outcomes: [validated], readback: GrantReadbackNotAttempted,
                     cleanup: spark_grant_cleanup_standing(
                       identity: cleanup_planned.identity,
-                      standings: run_remote_step_sequence(steps: [cleanup_planned], transport: transport),
+                      standings: gunbc.spark.remote_step_sequence.run_remote_step_sequence(steps: [cleanup_planned], transport: transport),
                     ),
                   ),
                   confirmed: none,
@@ -718,12 +637,12 @@ fn spark_grant_install_execute(
                       outcomes: [validated, installed], readback: readback,
                       cleanup: spark_grant_cleanup_standing(
                         identity: cleanup_planned.identity,
-                        standings: run_remote_step_sequence(steps: [cleanup_planned], transport: transport),
+                        standings: gunbc.spark.remote_step_sequence.run_remote_step_sequence(steps: [cleanup_planned], transport: transport),
                       ),
                     ),
                     confirmed: match readback {
                       GrantReadbackConfirmed =>
-                        Present { value: ConfirmedGrantInstall { host: host, grant: g, attempt: spark_grant_install_ci_attempt_raw as NonEmptyStr } }
+                        Present { value: ConfirmedGrantInstall { host: host, grant: g, attempt: spark_grant_install_ci_attempt_raw as std.types.NonEmptyStr } }
                       GrantReadbackDisagreed { standing: _ } => none
                       GrantReadbackNotAttempted => none
                     },
@@ -739,13 +658,13 @@ fn spark_grant_install_execute(
 }
 
 fn spark_grant_install_from_privileged(
-  host: HostIdentity,
-  grant: SparkManagedGrant,
-  principal: NonEmptyStr,
-  staged: List<RemoteStepStanding>,
-  outcomes: List<PrivilegedStepOutcome>,
+  host: product.host_identity.HostIdentity,
+  grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant,
+  principal: std.types.NonEmptyStr,
+  staged: std.types.List<gunbc.remote_operation.RemoteStepStanding>,
+  outcomes: std.types.List<PrivilegedStepOutcome>,
   readback: SparkGrantReadback,
-  cleanup: RemoteStepStanding,
+  cleanup: gunbc.remote_operation.RemoteStepStanding,
 ) -> SparkGrantInstallOutcome {
   if any(outcomes, o => match o {
     CredentialNotEnrolled { lease: _ } => true
@@ -764,21 +683,21 @@ fn spark_grant_install_from_privileged(
 }
 
 fn spark_grant_read_back(
-  context: FleetSshExecutionContext,
-  host: HostIdentity,
-  grant: SparkManagedGrant,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant,
 ) -> SparkGrantReadback
 {
   let outcome = spark_grant_probe_outcome(context: context, host: host)
-  match spark_managed_grant_standing_from_outcome(grant: grant, outcome: outcome) {
-    GrantHeld { grant: _ } => GrantReadbackConfirmed
-    GrantNotHeld { grant: _ } =>
+  match gunbc.spark.managed_grant_reconcile.spark_managed_grant_standing_from_outcome(grant: grant, outcome: outcome) {
+    gunbc.spark.managed_grant_reconcile.GrantHeld { grant: _ } => GrantReadbackConfirmed
+    gunbc.spark.managed_grant_reconcile.GrantNotHeld { grant: _ } =>
       GrantReadbackDisagreed {
-        standing: "the install reported success and the grantee's own sudo enumeration does not name the command" as NonEmptyStr,
+        standing: "the install reported success and the grantee's own sudo enumeration does not name the command" as std.types.NonEmptyStr,
       }
-    GrantStandingUnobserved { grant: _, cause: c } =>
+    gunbc.spark.managed_grant_reconcile.GrantStandingUnobserved { grant: _, cause: c } =>
       GrantReadbackDisagreed {
-        standing: join(["the grant could not be re-observed after installing it: ", c as String], "") as NonEmptyStr,
+        standing: join(["the grant could not be re-observed after installing it: ", c as String], "") as std.types.NonEmptyStr,
       }
   }
 }
@@ -788,7 +707,7 @@ fn spark_grant_install_succeeded(outcome: SparkGrantInstallOutcome) -> Bool {
     SparkGrantInstallAwaitingOperatorCredential { host: _, grant: _, principal: _ } => false
     SparkGrantInstallNotAttempted { host: _, grant: _, cause: _ } => false
     SparkGrantInstallExecuted { host: _, grant: _, standings: st, privileged: pr, readback: rb, cleanup: _ } =>
-      remote_step_sequence_failed(standings: st) == false
+      gunbc.spark.remote_step_sequence.remote_step_sequence_failed(standings: st) == false
         && pr.length() > 0
         && fold(pr, init: true, f: fn(acc, o) { acc && privileged_step_succeeded(outcome: o) })
         && match rb {
@@ -799,20 +718,20 @@ fn spark_grant_install_succeeded(outcome: SparkGrantInstallOutcome) -> Bool {
   }
 }
 
-fn spark_grant_credential_requirement(host: HostIdentity, grant: SparkManagedGrant) -> String {
+fn spark_grant_credential_requirement(host: product.host_identity.HostIdentity, grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> String {
   let l = spark_bootstrap_credential_lease(
     host: host,
-    administrator: CredentialMaterializationPending,
+    administrator: gunbc.spark.bootstrap_credential.CredentialMaterializationPending,
     grant: grant,
-    attempt_identity: spark_grant_install_ci_attempt_raw as NonEmptyStr,
+    attempt_identity: spark_grant_install_ci_attempt_raw as std.types.NonEmptyStr,
   )
   join([
     "REQUIRED: an administrator credential for ", l.subject.bootstrap_principal as String,
     " on ", l.subject.host as String,
     ", enrolled at ",
-    match spark_administrator_password_secret_ref_for(host: host) {
-      SparkAdministratorCredentialRefFound { ref: r } => secret_ref_version_resource(ref: r)
-      SparkAdministratorCredentialHostNotEnrolled { host: h } => join(["NO ENROLLED SECRET for ", h as String, " in spark_administrator_credential_roster"], "")
+    match gunbc.spark.credential_workflow.spark_administrator_password_secret_ref_for(host: host) {
+      gunbc.spark.credential_workflow.SparkAdministratorCredentialRefFound { ref: r } => extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: r)
+      gunbc.spark.credential_workflow.SparkAdministratorCredentialHostNotEnrolled { host: h } => join(["NO ENROLLED SECRET for ", h as String, " in spark_administrator_credential_roster"], "")
     },
     " (that name is supplied, never derived; this line states WHICH secret the run needs, and never",
     " that any run holds it)",
@@ -828,7 +747,7 @@ fn spark_grant_install_outcome_wire(outcome: SparkGrantInstallOutcome) -> String
     SparkGrantInstallAwaitingOperatorCredential { host: h, grant: g, principal: p } =>
       join([
         "grant-install host=", h as String,
-        " grant=", spark_managed_grant_wire(grant: g) as String,
+        " grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
         " AWAITING-OPERATOR-CREDENTIAL installer=", p as String,
         " -- no credential was supplied, so the privileged step could not be attempted\n    ",
         spark_grant_credential_requirement(host: h, grant: g), "\n",
@@ -836,14 +755,14 @@ fn spark_grant_install_outcome_wire(outcome: SparkGrantInstallOutcome) -> String
     SparkGrantInstallNotAttempted { host: h, grant: g, cause: c } =>
       join([
         "grant-install host=", h as String,
-        " grant=", spark_managed_grant_wire(grant: g) as String,
+        " grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
         " NOT-ATTEMPTED cause=", c as String, "\n",
       ], "")
     SparkGrantInstallExecuted { host: h, grant: g, standings: st, privileged: pr, readback: rb, cleanup: cl } =>
       join([
         "grant-install host=", h as String,
-        " grant=", spark_managed_grant_wire(grant: g) as String,
-        " steps=", remote_step_sequence_wire(standings: st),
+        " grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
+        " steps=", gunbc.spark.remote_step_sequence.remote_step_sequence_wire(standings: st),
         match spark_grant_install_first_failure_cause(standings: st) {
           Absent => ""
           Present { value: c } => join([" cause=", c], "")
@@ -856,16 +775,16 @@ fn spark_grant_install_outcome_wire(outcome: SparkGrantInstallOutcome) -> String
             join(["    grant-readback DISAGREED ", why as String, "\n"], "")
           GrantReadbackNotAttempted => "    grant-readback not attempted: nothing was installed\n"
         },
-        "    staging-cleanup ", remote_step_standing_wire(standing: cl), "\n",
+        "    staging-cleanup ", gunbc.remote_operation.remote_step_standing_wire(standing: cl), "\n",
       ], "")
   }
 }
 
-fn spark_grant_install_first_failure_cause(standings: List<RemoteStepStanding>) -> String? {
+fn spark_grant_install_first_failure_cause(standings: std.types.List<gunbc.remote_operation.RemoteStepStanding>) -> String? {
   fold(standings, init: none, f: fn(acc, st) {
     match acc {
       Present { value: _ } => acc
-      Absent => remote_step_failure_cause(standing: st)
+      Absent => gunbc.remote_operation.remote_step_failure_cause(standing: st)
     }
   })
 }
@@ -874,24 +793,24 @@ fn spark_grant_install_first_failure_cause(standings: List<RemoteStepStanding>) 
 data spark_grant_install_ci_attempt_raw: String = "spark-grant-install-ci"
 
 fn spark_grant_probe_outcome(
-  context: FleetSshExecutionContext,
-  host: HostIdentity,
-) -> SparkGrantOutcome
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+) -> gunbc.spark.managed_access_bootstrap.SparkGrantOutcome
 {
-  match spark_grant_install_target(host: host, principal: spark_managed_executor_login as NonEmptyStr) {
-    SshTargetRefused { endpoint: e, refusal: why } => GrantProbeRefused { cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
-    SshTargetResolved { target: target } =>
-      match run_typed_argv_transport(
+  match spark_grant_install_target(host: host, principal: gunbc.spark.managed_access_bootstrap.spark_managed_executor_login as std.types.NonEmptyStr) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.host.host_effect_realize.run_typed_argv_transport(
         argv: ["sudo", "-n", "-l"],
         transport: spark_grant_install_transport(context: context, target: target),
       ) {
-      TypedArgvExecOverran { deadline: d } => GrantProbeRefused { cause: typed_argv_exec_overran_reason(leg_hint: "spark privileged grant", deadline: d) }
-        TypedArgvExecRefused { reason: why } => GrantProbeRefused { cause: why }
-        TypedArgvExecConverged { result: r } =>
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark privileged grant", deadline: d) }
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: why }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
           if r.success {
-            GrantEnumerated { listing: r.stdout }
+            gunbc.spark.managed_access_bootstrap.GrantEnumerated { listing: r.stdout }
           } else {
-            GrantAbsent { detail: join(["exit=", to_string(r.exit_code), " stderr=", trim(s: r.stderr)], "") }
+            gunbc.spark.managed_access_bootstrap.GrantAbsent { detail: join(["exit=", to_string(r.exit_code), " stderr=", std.algebra.trim(s: r.stderr)], "") }
           }
       }
   }

@@ -1,104 +1,53 @@
 module v2.test.claim.binder_admission.callable_binder_slice
 
-import std.occurrence_identity { LexicalValueOccurrence }
-import v2.compiler.resolve {
-  empty_module_outcome_index,
-  LexicalBinding,
-  LexicalUntyped,
-  frame_binders_add,
-  frame_binders_empty,
-  lexical_frame,
-  NotDeclaring,
-  BinderAdmission,
-  BinderDuplicateInFrame,
-  BinderHidesVisibleValue,
-  BindersAdmitted,
-  Namespace,
-  Scope,
-  ScopeFrame,
-  ScopeRoot,
-  arrow_domain_frame_binders,
-  admit_value_binders,
-  empty_canonical_symbol_set,
-  empty_namespace,
-  ResolveContext,
-  ResolveNodeWalk,
-  ResolveWalkAccepted,
-  ResolveWalkRefused,
-  resolve_node_walk,
-}
-import v2.std.resolution_policy { default_name_resolution_policy }
-import v2.compiler.fold_lowering { fold_carrier_binder_atom }
-import std.types { Map }
-import std.algebra { Cons, Empty, empty_map, list_at_optional, map_insert, map_lookup }
-import v2.std.language_model { void_language_model }
-import v2.std.text { String }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.std.node { positional_child_target_nodes,
-  Arrow,
-  Loop,
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Authored,
-  LoopCarrierEdge,
-  core_edge_label,
-  Node,
-  Positional,
-  TypeNode,
-  NotADeclaration
-}
-import std.optional { Absent, Present, optional_absent }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceSynthetic }
 
-fn cbs_carrier_loop(body: Node, carrier: Symbol) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Loop },
+fn cbs_carrier_loop(body: v2.std.node.Node, carrier: Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
     children: [
-      Edge { label: Positional, target: body, declaration: NotADeclaration },
-      Edge { label: core_edge_label(marker: LoopCarrierEdge), target: fold_carrier_binder_atom(binder: carrier), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopCarrierEdge), target: v2.compiler.fold_lowering.fold_carrier_binder_atom(binder: carrier), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cbs_atom(id: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: id } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn cbs_atom(id: Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn cbs_fn_literal_shaped_arrow() -> Node {
-  Node {
-    kind: TypeNode { connective: Arrow },
+fn cbs_fn_literal_shaped_arrow() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Conj },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge { label: Authored { name: ^found }, target: cbs_atom(id: ^tv_found), declaration: NotADeclaration },
-            Edge { label: Authored { name: ^e }, target: cbs_atom(id: ^tv_e), declaration: NotADeclaration }
+            v2.std.node.Edge { label: v2.std.node.Authored { name: ^found }, target: cbs_atom(id: ^tv_found), declaration: v2.std.node.NotADeclaration },
+            v2.std.node.Edge { label: v2.std.node.Authored { name: ^e }, target: cbs_atom(id: ^tv_e), declaration: v2.std.node.NotADeclaration }
           ],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: cbs_atom(id: ^tv_ret), declaration: NotADeclaration },
-      Edge { label: Positional, target: cbs_atom(id: ^tv_ret), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cbs_atom(id: ^tv_ret), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cbs_atom(id: ^tv_ret), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cbs_admits(locals: Map<Symbol, Symbol>, name: Symbol) -> Bool {
-  match map_lookup(m: locals, key: name) {
-    Present { value: _ } => true
-    Absent => false
+fn cbs_admits(locals: std.types.Map<Symbol, Symbol>, name: Symbol) -> Bool {
+  match std.algebra.map_lookup(m: locals, key: name) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn cbs_arrow_locals() -> Map<Symbol, Symbol> {
-  arrow_domain_frame_binders(n: cbs_fn_literal_shaped_arrow()).locals
+fn cbs_arrow_locals() -> std.types.Map<Symbol, Symbol> {
+  v2.compiler.resolve.arrow_domain_frame_binders(n: cbs_fn_literal_shaped_arrow()).locals
 }
 
 test fn cbs_the_arrow_path_admits_both_binders_holds() -> Bool {
@@ -112,104 +61,104 @@ test fn cbs_the_arrow_path_admits_no_undeclared_name_holds() -> Bool {
 
 test fn cbs_the_fold_encoding_step_admits_handler_binders_holds() -> Bool {
   let loop_node = cbs_carrier_loop(body: cbs_fn_literal_shaped_arrow(), carrier: ^found)
-  let loop_locals = arrow_domain_frame_binders(n: loop_node).locals
-  match list_at_optional(xs: positional_child_target_nodes(node: loop_node), index: 0) {
-    Absent => false
-    Present { value: step } =>
-      let step_locals = arrow_domain_frame_binders(n: step).locals
+  let loop_locals = v2.compiler.resolve.arrow_domain_frame_binders(n: loop_node).locals
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: loop_node), index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: step } =>
+      let step_locals = v2.compiler.resolve.arrow_domain_frame_binders(n: step).locals
       !cbs_admits(locals: loop_locals, name: ^found)
         && cbs_admits(locals: step_locals, name: ^found)
         && cbs_admits(locals: step_locals, name: ^e)
   }
 }
 
-fn cbs_root_scope() -> Scope {
-  ScopeRoot { module: empty_namespace() }
+fn cbs_root_scope() -> v2.compiler.resolve.Scope {
+  v2.compiler.resolve.ScopeRoot { module: v2.compiler.resolve.empty_namespace() }
 }
 
-fn cbs_root_scope_declaring(name: Symbol) -> Scope {
-  ScopeRoot {
-    module: Namespace {
-      bindings: map_insert(empty_map(), name, name),
-      canonical_symbols: empty_canonical_symbol_set(),
-      symbol_index: empty_symbol_index(),
-      module_qn: Empty,
+fn cbs_root_scope_declaring(name: Symbol) -> v2.compiler.resolve.Scope {
+  v2.compiler.resolve.ScopeRoot {
+    module: v2.compiler.resolve.Namespace {
+      bindings: std.algebra.map_insert(std.algebra.empty_map(), name, name),
+      canonical_symbols: v2.compiler.resolve.empty_canonical_symbol_set(),
+      symbol_index: v2.std.symbol_index.empty_symbol_index(),
+      module_qn: std.algebra.Empty,
       test_code: test_code_index_empty(),
-      declared_in: Empty,
-      imported_origins: empty_map(),
-    module_outcomes: empty_module_outcome_index()
+      declared_in: std.algebra.Empty,
+      imported_origins: std.algebra.empty_map(),
+    module_outcomes: v2.compiler.resolve.empty_module_outcome_index()
     }
   }
 }
 
-fn cbs_frame_binding(name: Symbol) -> Scope {
-  lexical_frame(
-    fb: frame_binders_add(
-      fb: frame_binders_empty(),
+fn cbs_frame_binding(name: Symbol) -> v2.compiler.resolve.Scope {
+  v2.compiler.resolve.lexical_frame(
+    fb: v2.compiler.resolve.frame_binders_add(
+      fb: v2.compiler.resolve.frame_binders_empty(),
       name: name,
-      binding: LexicalBinding { binder_site: OccurrenceMinted { id: OccurrenceId { value: 1 } }, standing: LexicalUntyped }
+      binding: v2.compiler.resolve.LexicalBinding { binder_site: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 1 } }, standing: v2.compiler.resolve.LexicalUntyped }
     ),
     outer: cbs_root_scope()
   )
 }
 
-fn cbs_minted_atom(id: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: id } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 2 } } }
+fn cbs_minted_atom(id: Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 2 } } }
 }
 
-fn cbs_admitted_has(a: BinderAdmission, name: Symbol) -> Bool {
+fn cbs_admitted_has(a: v2.compiler.resolve.BinderAdmission, name: Symbol) -> Bool {
   match a {
-    BindersAdmitted { locals: m } => cbs_admits(locals: m, name: name)
-    BinderDuplicateInFrame { binder: _ } => false
-    BinderHidesVisibleValue { binder: _ } => false
+    v2.compiler.resolve.BindersAdmitted { locals: m } => cbs_admits(locals: m, name: name)
+    v2.compiler.resolve.BinderDuplicateInFrame { binder: _ } => false
+    v2.compiler.resolve.BinderHidesVisibleValue { binder: _ } => false
   }
 }
 
 test fn cbs_a_loop_carrier_name_is_admitted_holds() -> Bool {
-  cbs_admitted_has(a: admit_value_binders(names: [^found], outer: cbs_root_scope()), name: ^found)
+  cbs_admitted_has(a: v2.compiler.resolve.admit_value_binders(names: [^found], outer: cbs_root_scope()), name: ^found)
 }
 
 test fn cbs_a_same_frame_duplicate_refuses_holds() -> Bool {
-  match admit_value_binders(names: [^found, ^found], outer: cbs_root_scope()) {
-    BinderDuplicateInFrame { binder: b } => b == ^found
-    BindersAdmitted { locals: _ } => false
-    BinderHidesVisibleValue { binder: _ } => false
+  match v2.compiler.resolve.admit_value_binders(names: [^found, ^found], outer: cbs_root_scope()) {
+    v2.compiler.resolve.BinderDuplicateInFrame { binder: b } => b == ^found
+    v2.compiler.resolve.BindersAdmitted { locals: _ } => false
+    v2.compiler.resolve.BinderHidesVisibleValue { binder: _ } => false
   }
 }
 
 test fn cbs_a_binder_hiding_an_enclosing_binder_refuses_holds() -> Bool {
-  match admit_value_binders(names: [^found], outer: cbs_frame_binding(name: ^found)) {
-    BinderHidesVisibleValue { binder: b } => b == ^found
-    BindersAdmitted { locals: _ } => false
-    BinderDuplicateInFrame { binder: _ } => false
+  match v2.compiler.resolve.admit_value_binders(names: [^found], outer: cbs_frame_binding(name: ^found)) {
+    v2.compiler.resolve.BinderHidesVisibleValue { binder: b } => b == ^found
+    v2.compiler.resolve.BindersAdmitted { locals: _ } => false
+    v2.compiler.resolve.BinderDuplicateInFrame { binder: _ } => false
   }
 }
 
 test fn cbs_a_binder_spelled_like_a_root_declaration_is_admitted_holds() -> Bool {
   cbs_admitted_has(
-    a: admit_value_binders(names: [^found], outer: cbs_root_scope_declaring(name: ^found)),
+    a: v2.compiler.resolve.admit_value_binders(names: [^found], outer: cbs_root_scope_declaring(name: ^found)),
     name: ^found
   )
 }
 
-fn cbs_ctx(scope: Scope) -> ResolveContext {
-  ResolveContext {
+fn cbs_ctx(scope: v2.compiler.resolve.Scope) -> v2.compiler.resolve.ResolveContext {
+  v2.compiler.resolve.ResolveContext {
     scope: scope,
     type_scope: scope,
-    namespace: empty_namespace(),
-    policy: default_name_resolution_policy(),
-    position: Empty,
-    lm: void_language_model(identity: ^cbs_void_language),
+    namespace: v2.compiler.resolve.empty_namespace(),
+    policy: v2.std.resolution_policy.default_name_resolution_policy(),
+    position: std.algebra.Empty,
+    lm: v2.std.language_model.void_language_model(identity: ^cbs_void_language),
     under_module_root: false,
-    declaring: NotDeclaring,
-    reference_category: LexicalValueOccurrence
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence
   }
 }
 
-fn cbs_walk_accepts(n: Node) -> Bool {
-  match resolve_node_walk(ctx: cbs_ctx(scope: cbs_root_scope()), n: n) {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => true
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => false
+fn cbs_walk_accepts(n: v2.std.node.Node) -> Bool {
+  match v2.compiler.resolve.resolve_node_walk(ctx: cbs_ctx(scope: cbs_root_scope()), n: n) {
+    v2.compiler.resolve.ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => true
+    v2.compiler.resolve.ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => false
   }
 }
 
@@ -218,11 +167,11 @@ test fn cbs_a_bare_loop_does_not_bind_its_carrier_holds() -> Bool {
 }
 
 test fn cbs_a_loop_carrier_bound_above_resolves_holds() -> Bool {
-  match resolve_node_walk(
+  match v2.compiler.resolve.resolve_node_walk(
     ctx: cbs_ctx(scope: cbs_frame_binding(name: ^found)),
     n: cbs_carrier_loop(body: cbs_minted_atom(id: ^found), carrier: ^found)
   ) {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => true
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => false
+    v2.compiler.resolve.ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => true
+    v2.compiler.resolve.ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => false
   }
 }

@@ -1,102 +1,40 @@
 module gunbc.observation_seed_render
 
-import std.types { String, NonEmptyStr, Bool }
-import std.nat { Nat }
-import extdeps.access.posix { FileMode, file_mode_octal }
-import extdeps.linux.cgroup_v2_memory { MemoryEvents, MemoryEventsLocal, cgroup_memory_interface_file_name }
-import std.symbols { Tier, Emoji, Unicode, StatusBlocked }
-import std.measure { Nanosecond, Millisecond, ByteSize, millisecond, millisecond_count, millisecond_to_nanosecond, byte_size, byte_size_count, basis_point }
-import gunbc.host.memory_stall_refusal { MemoryStallObservation }
-import std.measure { nanosecond, nanosecond_count }
-import std.disposition { Disposition, Terminal }
-import std.observation {
-  ObservationSubject,
-  RunSegment,
-  EntrySegment,
-  DeclarationSegment,
-  PhaseSegment,
-  ModuleSegment,
-  MeasuredValue,
-  MeasuredUnavailable,
-  ObservationEvent,
-  Begin,
-  Concluded,
-  Done,
-  Failed,
-  Refused,
-  TimedOut,
-  ClockBasis,
-  Final,
-  AttentionBasis,
-  Anomaly,
-  SchedulerHold,
-  PsiPressure,
-  CurrentHighWater,
-  observation_wall,
-  observation_durations_wall,
-  observation_durations_wall_unavailable,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.render { RenderCapability, Clear }
-import gunbc.observation_tty_render {
-  TtyEmissionProjected,
-  TtyEmissionRefused,
-  tty_event_emission_under,
-  tty_render_emission,
-}
-import extdeps.render.terminal {
-  DynamicLineClosed,
-  DynamicLineOpen,
-  DynamicLineState,
-  TerminalWriteProjected,
-  TerminalWriteRefused,
-  project_terminal_write,
-}
-import gunbc.observation_ci_render {
-  ci_event_line,
-  ci_render_line,
-  ci_heartbeat_line,
-  ci_hold_cause_text,
-  ci_measurement_rss_line,
-  ci_file_effect_line,
-  HeartbeatSample,
-  RenderedLine,
-}
 
-fn seed_tier(emoji: Bool) -> Tier {
-  if emoji { Emoji } else { Unicode }
+fn seed_tier(emoji: Bool) -> std.symbols.Tier {
+  if emoji { std.symbols.Emoji } else { std.symbols.Unicode }
 }
 
 type ScopedRunWriteProjection
-  = ScopedRunWriteProjected { bytes: String, next: DynamicLineState }
-  | ScopedRunWriteRefused { cause: NonEmptyStr }
+  = ScopedRunWriteProjected { bytes: String, next: extdeps.render.terminal.DynamicLineState }
+  | ScopedRunWriteRefused { cause: std.types.NonEmptyStr }
 
 type ScopedRunMeasuredProjection
-  = ScopedRunMeasuredProjected { bytes: String, next: DynamicLineState, wall: Nanosecond }
-  | ScopedRunMeasuredRefused { cause: NonEmptyStr }
+  = ScopedRunMeasuredProjected { bytes: String, next: extdeps.render.terminal.DynamicLineState, wall: std.measure.Nanosecond }
+  | ScopedRunMeasuredRefused { cause: std.types.NonEmptyStr }
 
 type ScopedRunTimingReceipt
-  = ScopedRunTimingProjected { wall: Nanosecond, seed_resolution: Nanosecond }
+  = ScopedRunTimingProjected { wall: std.measure.Nanosecond, seed_resolution: std.measure.Nanosecond }
 
-fn scoped_run_subject(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr) -> ObservationSubject {
-  ObservationSubject {
+fn scoped_run_subject(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr) -> std.observation.ObservationSubject {
+  std.observation.ObservationSubject {
     segments: [
-      RunSegment { id: "gunbc run" as NonEmptyStr },
-      EntrySegment { source_path: entry_file },
-      DeclarationSegment {
-        declaration: DeclarationRef {
+      std.observation.RunSegment { id: "gunbc run" as std.types.NonEmptyStr },
+      std.observation.EntrySegment { source_path: entry_file },
+      std.observation.DeclarationSegment {
+        declaration: std.decl_ref.DeclarationRef {
           module_path: module_path,
           decl_name: function,
-          field: WholeDeclaration
+          field: std.decl_ref.WholeDeclaration
         }
       },
-      PhaseSegment { name: "eval" as NonEmptyStr }
+      std.observation.PhaseSegment { name: "eval" as std.types.NonEmptyStr }
     ]
   }
 }
 
-fn scoped_run_capability(addressable: Bool, emoji: Bool) -> RenderCapability {
-  RenderCapability {
+fn scoped_run_capability(addressable: Bool, emoji: Bool) -> std.render.RenderCapability {
+  std.render.RenderCapability {
     color: false,
     tier: seed_tier(emoji: emoji),
     cursor_addressable: addressable
@@ -104,27 +42,27 @@ fn scoped_run_capability(addressable: Bool, emoji: Bool) -> RenderCapability {
 }
 
 fn scoped_run_project(
-  event: ObservationEvent,
+  event: std.observation.ObservationEvent,
   addressable: Bool,
   emoji: Bool,
-  prior: DynamicLineState
+  prior: extdeps.render.terminal.DynamicLineState
 ) -> ScopedRunWriteProjection {
   let cap = scoped_run_capability(addressable: addressable, emoji: emoji)
-  match tty_event_emission_under(
+  match gunbc.observation_tty_render.tty_event_emission_under(
     event: event,
-    basis: MeasuredUnavailable { cause: "scoped run has no attention basis" as NonEmptyStr },
+    basis: (std.observation.MeasuredUnavailable { cause: "scoped run has no attention basis" as std.types.NonEmptyStr }),
     cap: cap
   ) {
-    TtyEmissionRefused { cause: c } => ScopedRunWriteRefused { cause: c }
-    TtyEmissionProjected { emission: e } =>
-      match project_terminal_write(
+    gunbc.observation_tty_render.TtyEmissionRefused { cause: c } => ScopedRunWriteRefused { cause: c }
+    gunbc.observation_tty_render.TtyEmissionProjected { emission: e } =>
+      match extdeps.render.terminal.project_terminal_write(
         prior: prior,
         requested: e.cursor,
         capability: cap,
-        rendered: tty_render_emission(emission: e, tier: cap.tier)
+        rendered: gunbc.observation_tty_render.tty_render_emission(emission: e, tier: cap.tier)
       ) {
-        TerminalWriteRefused { cause: c } => ScopedRunWriteRefused { cause: c }
-        TerminalWriteProjected { bytes: b, next: n } =>
+        extdeps.render.terminal.TerminalWriteRefused { cause: c } => ScopedRunWriteRefused { cause: c }
+        extdeps.render.terminal.TerminalWriteProjected { bytes: b, next: n } =>
           ScopedRunWriteProjected {
             bytes: b,
             next: n
@@ -134,43 +72,43 @@ fn scoped_run_project(
 }
 
 fn scoped_run_event(
-  entry_file: NonEmptyStr,
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
+  entry_file: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
   transition: std.observation.ObservationTransition
-) -> ObservationEvent {
-  ObservationEvent {
+) -> std.observation.ObservationEvent {
+  std.observation.ObservationEvent {
     subject: scoped_run_subject(entry_file: entry_file, module_path: module_path, function: function),
     transition: transition,
-    durations: observation_durations_wall_unavailable(cause: "scoped run wall is not measured" as NonEmptyStr),
-    rss: MeasuredUnavailable { cause: "scoped run rss is not sampled" as NonEmptyStr }
+    durations: std.observation.observation_durations_wall_unavailable(cause: "scoped run wall is not measured" as std.types.NonEmptyStr),
+    rss: std.observation.MeasuredUnavailable { cause: "scoped run rss is not sampled" as std.types.NonEmptyStr }
   }
 }
 
 fn scoped_run_measured_event(
-  entry_file: NonEmptyStr,
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
-  wall: Nanosecond,
+  entry_file: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+  wall: std.measure.Nanosecond,
   transition: std.observation.ObservationTransition
-) -> ObservationEvent {
-  ObservationEvent {
+) -> std.observation.ObservationEvent {
+  std.observation.ObservationEvent {
     subject: scoped_run_subject(entry_file: entry_file, module_path: module_path, function: function),
     transition: transition,
-    durations: observation_durations_wall(elapsed: wall),
-    rss: MeasuredUnavailable { cause: "scoped run rss is not sampled" as NonEmptyStr }
+    durations: std.observation.observation_durations_wall(elapsed: wall),
+    rss: std.observation.MeasuredUnavailable { cause: "scoped run rss is not sampled" as std.types.NonEmptyStr }
   }
 }
 
 fn scoped_run_project_measured(
-  event: ObservationEvent,
+  event: std.observation.ObservationEvent,
   addressable: Bool,
   emoji: Bool,
-  prior: DynamicLineState
+  prior: extdeps.render.terminal.DynamicLineState
 ) -> ScopedRunMeasuredProjection {
-  match observation_wall(event: event) {
-    MeasuredUnavailable { cause: c } => ScopedRunMeasuredRefused { cause: c }
-    MeasuredValue { value: wall } =>
+  match std.observation.observation_wall(event: event) {
+    std.observation.MeasuredUnavailable { cause: c } => ScopedRunMeasuredRefused { cause: c }
+    std.observation.MeasuredValue { value: wall } =>
       match scoped_run_project(event: event, addressable: addressable, emoji: emoji, prior: prior) {
         ScopedRunWriteRefused { cause: c } => ScopedRunMeasuredRefused { cause: c }
         ScopedRunWriteProjected { bytes: b, next: n } => ScopedRunMeasuredProjected { bytes: b, next: n, wall: wall }
@@ -178,77 +116,77 @@ fn scoped_run_project_measured(
   }
 }
 
-fn scoped_run_timing_receipt(wall: Nanosecond, seed_resolution: Nanosecond) -> ScopedRunTimingReceipt {
+fn scoped_run_timing_receipt(wall: std.measure.Nanosecond, seed_resolution: std.measure.Nanosecond) -> ScopedRunTimingReceipt {
   ScopedRunTimingProjected {
     wall: wall,
     seed_resolution: seed_resolution
   }
 }
 
-fn scoped_run_begin_write_measured(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, wall: Nanosecond, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunMeasuredProjection {
+fn scoped_run_begin_write_measured(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, wall: std.measure.Nanosecond, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunMeasuredProjection {
   scoped_run_project_measured(
-    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: Begin),
+    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: std.observation.Begin),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_final_write_measured(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, wall: Nanosecond, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunMeasuredProjection {
+fn scoped_run_final_write_measured(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, wall: std.measure.Nanosecond, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunMeasuredProjection {
   scoped_run_project_measured(
-    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: Concluded { outcome: Final { shown_failures: 0 } }),
+    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: std.observation.Concluded { outcome: std.observation.Final { shown_failures: 0 } }),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_refused_write_measured(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, diagnostic: NonEmptyStr, wall: Nanosecond, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunMeasuredProjection {
+fn scoped_run_refused_write_measured(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, diagnostic: std.types.NonEmptyStr, wall: std.measure.Nanosecond, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunMeasuredProjection {
   scoped_run_project_measured(
-    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: Concluded { outcome: Refused { diagnostic: diagnostic } }),
+    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: std.observation.Concluded { outcome: std.observation.Refused { diagnostic: diagnostic } }),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_failed_write_measured(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, error: NonEmptyStr, wall: Nanosecond, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunMeasuredProjection {
+fn scoped_run_failed_write_measured(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, error: std.types.NonEmptyStr, wall: std.measure.Nanosecond, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunMeasuredProjection {
   scoped_run_project_measured(
-    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: Concluded { outcome: Failed { error: error, output: "" } }),
+    event: scoped_run_measured_event(entry_file: entry_file, module_path: module_path, function: function, wall: wall, transition: std.observation.Concluded { outcome: std.observation.Failed { error: error, output: "" } }),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_begin_write(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunWriteProjection {
+fn scoped_run_begin_write(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunWriteProjection {
   scoped_run_project(
-    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: Begin),
+    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: std.observation.Begin),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_final_write(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunWriteProjection {
+fn scoped_run_final_write(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunWriteProjection {
   scoped_run_project(
-    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: Concluded { outcome: Final { shown_failures: 0 } }),
+    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: std.observation.Concluded { outcome: std.observation.Final { shown_failures: 0 } }),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_refused_write(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, diagnostic: NonEmptyStr, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunWriteProjection {
+fn scoped_run_refused_write(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, diagnostic: std.types.NonEmptyStr, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunWriteProjection {
   scoped_run_project(
-    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: Concluded { outcome: Refused { diagnostic: diagnostic } }),
+    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: std.observation.Concluded { outcome: std.observation.Refused { diagnostic: diagnostic } }),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_projection_refusal_write(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, diagnostic: NonEmptyStr, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunWriteProjection {
+fn scoped_run_projection_refusal_write(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, diagnostic: std.types.NonEmptyStr, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunWriteProjection {
   scoped_run_refused_write(
     entry_file: entry_file,
     module_path: module_path,
@@ -260,16 +198,16 @@ fn scoped_run_projection_refusal_write(entry_file: NonEmptyStr, module_path: Non
   )
 }
 
-fn scoped_run_close_before_deferred_write(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunWriteProjection {
+fn scoped_run_close_before_deferred_write(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunWriteProjection {
   let cap = scoped_run_capability(addressable: addressable, emoji: emoji)
-  match project_terminal_write(
+  match extdeps.render.terminal.project_terminal_write(
     prior: prior,
-    requested: Clear,
+    requested: std.render.Clear,
     capability: cap,
     rendered: ""
   ) {
-    TerminalWriteRefused { cause: c } => ScopedRunWriteRefused { cause: c }
-    TerminalWriteProjected { bytes: b, next: n } =>
+    extdeps.render.terminal.TerminalWriteRefused { cause: c } => ScopedRunWriteRefused { cause: c }
+    extdeps.render.terminal.TerminalWriteProjected { bytes: b, next: n } =>
       ScopedRunWriteProjected {
         bytes: b,
           next: n
@@ -277,23 +215,23 @@ fn scoped_run_close_before_deferred_write(entry_file: NonEmptyStr, module_path: 
   }
 }
 
-fn scoped_run_failed_write(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, error: NonEmptyStr, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunWriteProjection {
+fn scoped_run_failed_write(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, error: std.types.NonEmptyStr, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunWriteProjection {
   scoped_run_project(
-    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: Concluded { outcome: Failed { error: error, output: "" } }),
+    event: scoped_run_event(entry_file: entry_file, module_path: module_path, function: function, transition: std.observation.Concluded { outcome: std.observation.Failed { error: error, output: "" } }),
     addressable: addressable,
     emoji: emoji,
     prior: prior
   )
 }
 
-fn scoped_run_timed_out_write(entry_file: NonEmptyStr, module_path: NonEmptyStr, function: NonEmptyStr, basis: ClockBasis, budget: Millisecond, elapsed: Millisecond, addressable: Bool, emoji: Bool, prior: DynamicLineState) -> ScopedRunWriteProjection {
+fn scoped_run_timed_out_write(entry_file: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, function: std.types.NonEmptyStr, basis: std.measure.ClockBasis, budget: std.measure.Millisecond, elapsed: std.measure.Millisecond, addressable: Bool, emoji: Bool, prior: extdeps.render.terminal.DynamicLineState) -> ScopedRunWriteProjection {
   scoped_run_project(
     event: scoped_run_event(
       entry_file: entry_file,
       module_path: module_path,
       function: function,
-      transition: Concluded {
-        outcome: TimedOut {
+      transition: std.observation.Concluded {
+        outcome: std.observation.TimedOut {
           basis: basis,
           budget: budget,
           elapsed: elapsed
@@ -307,19 +245,19 @@ fn scoped_run_timed_out_write(entry_file: NonEmptyStr, module_path: NonEmptyStr,
 }
 
 fn scoped_run_routine_measured_without_basis(
-  entry_file: NonEmptyStr,
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
-  elapsed: Millisecond,
+  entry_file: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+  elapsed: std.measure.Millisecond,
   addressable: Bool,
   emoji: Bool,
-  prior: DynamicLineState
+  prior: extdeps.render.terminal.DynamicLineState
 ) -> ScopedRunWriteProjection {
-  let event = ObservationEvent {
+  let event = std.observation.ObservationEvent {
     subject: scoped_run_subject(entry_file: entry_file, module_path: module_path, function: function),
-    transition: Concluded { outcome: Done },
-    durations: observation_durations_wall(elapsed: millisecond_to_nanosecond(m: elapsed)),
-    rss: MeasuredUnavailable { cause: "scoped run rss is not sampled" as NonEmptyStr }
+    transition: std.observation.Concluded { outcome: std.observation.Done },
+    durations: std.observation.observation_durations_wall(elapsed: std.measure.millisecond_to_nanosecond(m: elapsed)),
+    rss: std.observation.MeasuredUnavailable { cause: "scoped run rss is not sampled" as std.types.NonEmptyStr }
   }
   scoped_run_project(
     event: event,
@@ -329,97 +267,97 @@ fn scoped_run_routine_measured_without_basis(
   )
 }
 
-fn seed_phase_basis(overhead_ms: Nat) -> AttentionBasis {
-  AttentionBasis { average: millisecond(count: overhead_ms), maximum: millisecond(count: overhead_ms) }
+fn seed_phase_basis(overhead_ms: std.nat.Nat) -> std.observation.AttentionBasis {
+  std.observation.AttentionBasis { average: std.measure.millisecond(count: overhead_ms), maximum: std.measure.millisecond(count: overhead_ms) }
 }
 
-fn seed_phase_subject(phase: NonEmptyStr) -> ObservationSubject {
-  ObservationSubject { segments: [ PhaseSegment { name: phase } ] }
+fn seed_phase_subject(phase: std.types.NonEmptyStr) -> std.observation.ObservationSubject {
+  std.observation.ObservationSubject { segments: [ std.observation.PhaseSegment { name: phase } ] }
 }
 
-fn phase_begin_line(phase: NonEmptyStr, overhead_ms: Nat, emoji: Bool) -> String {
-  let event = ObservationEvent {
+fn phase_begin_line(phase: std.types.NonEmptyStr, overhead_ms: std.nat.Nat, emoji: Bool) -> String {
+  let event = std.observation.ObservationEvent {
     subject: seed_phase_subject(phase: phase),
-    transition: Begin,
-    durations: observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as NonEmptyStr),
-    rss: MeasuredUnavailable { cause: "not sampled at a phase boundary" as NonEmptyStr }
+    transition: std.observation.Begin,
+    durations: std.observation.observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as std.types.NonEmptyStr),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at a phase boundary" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-fn phase_concluded_line(phase: NonEmptyStr, elapsed_ms: Nat, overhead_ms: Nat, emoji: Bool) -> String {
-  let event = ObservationEvent {
+fn phase_concluded_line(phase: std.types.NonEmptyStr, elapsed_ms: std.nat.Nat, overhead_ms: std.nat.Nat, emoji: Bool) -> String {
+  let event = std.observation.ObservationEvent {
     subject: seed_phase_subject(phase: phase),
-    transition: Concluded { outcome: Done },
-    durations: observation_durations_wall(elapsed: millisecond_to_nanosecond(m: millisecond(count: elapsed_ms))),
-    rss: MeasuredUnavailable { cause: "not sampled at a phase boundary" as NonEmptyStr }
+    transition: std.observation.Concluded { outcome: std.observation.Done },
+    durations: std.observation.observation_durations_wall(elapsed: std.measure.millisecond_to_nanosecond(m: std.measure.millisecond(count: elapsed_ms))),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at a phase boundary" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-data seed_heartbeat_stat_unreadable_cause: NonEmptyStr = "/proc/self/stat unreadable" as NonEmptyStr
-data seed_heartbeat_statm_unreadable_cause: NonEmptyStr = "/proc/self/statm unreadable" as NonEmptyStr
-data seed_heartbeat_cgroup_current_unreadable_cause: NonEmptyStr = "memory.current unreadable" as NonEmptyStr
-data seed_heartbeat_cgroup_events_unreadable_cause: NonEmptyStr = concat(cgroup_memory_interface_file_name(f: MemoryEvents), " unreadable") as NonEmptyStr
-data seed_heartbeat_cgroup_events_local_unreadable_cause: NonEmptyStr = concat(cgroup_memory_interface_file_name(f: MemoryEventsLocal), " unreadable") as NonEmptyStr
-data seed_heartbeat_vmstat_unreadable_cause: NonEmptyStr = "/proc/vmstat unreadable" as NonEmptyStr
-data seed_heartbeat_stall_unreadable_cause: NonEmptyStr = "stall counters unreadable" as NonEmptyStr
+data seed_heartbeat_stat_unreadable_cause: std.types.NonEmptyStr = "/proc/self/stat unreadable" as std.types.NonEmptyStr
+data seed_heartbeat_statm_unreadable_cause: std.types.NonEmptyStr = "/proc/self/statm unreadable" as std.types.NonEmptyStr
+data seed_heartbeat_cgroup_current_unreadable_cause: std.types.NonEmptyStr = "memory.current unreadable" as std.types.NonEmptyStr
+data seed_heartbeat_cgroup_events_unreadable_cause: std.types.NonEmptyStr = concat(extdeps.linux.cgroup_v2_memory.cgroup_memory_interface_file_name(f: extdeps.linux.cgroup_v2_memory.MemoryEvents), " unreadable") as std.types.NonEmptyStr
+data seed_heartbeat_cgroup_events_local_unreadable_cause: std.types.NonEmptyStr = concat(extdeps.linux.cgroup_v2_memory.cgroup_memory_interface_file_name(f: extdeps.linux.cgroup_v2_memory.MemoryEventsLocal), " unreadable") as std.types.NonEmptyStr
+data seed_heartbeat_vmstat_unreadable_cause: std.types.NonEmptyStr = "/proc/vmstat unreadable" as std.types.NonEmptyStr
+data seed_heartbeat_stall_unreadable_cause: std.types.NonEmptyStr = "stall counters unreadable" as std.types.NonEmptyStr
 
-data seed_heartbeat_run_id: NonEmptyStr = "required floor" as NonEmptyStr
+data seed_heartbeat_run_id: std.types.NonEmptyStr = "required floor" as std.types.NonEmptyStr
 
-fn seed_measured_count(value: Nat, available: Bool, cause: NonEmptyStr) -> Measured<Nat> {
-  if available { MeasuredValue { value: value } } else { MeasuredUnavailable { cause: cause } }
+fn seed_measured_count(value: std.nat.Nat, available: Bool, cause: std.types.NonEmptyStr) -> Measured<std.nat.Nat> {
+  if available { std.observation.MeasuredValue { value: value } } else { std.observation.MeasuredUnavailable { cause: cause } }
 }
 
-fn seed_measured_bytes(value: ByteSize, available: Bool, cause: NonEmptyStr) -> Measured<ByteSize> {
-  if available { MeasuredValue { value: value } } else { MeasuredUnavailable { cause: cause } }
+fn seed_measured_bytes(value: std.measure.ByteSize, available: Bool, cause: std.types.NonEmptyStr) -> Measured<std.measure.ByteSize> {
+  if available { std.observation.MeasuredValue { value: value } } else { std.observation.MeasuredUnavailable { cause: cause } }
 }
 
-fn seed_heartbeat_subject(seam: String) -> ObservationSubject {
-  ObservationSubject {
+fn seed_heartbeat_subject(seam: String) -> std.observation.ObservationSubject {
+  std.observation.ObservationSubject {
     segments: if seam == "" {
-      [ RunSegment { id: seed_heartbeat_run_id } ]
+      [ std.observation.RunSegment { id: seed_heartbeat_run_id } ]
     } else {
-      [ RunSegment { id: seed_heartbeat_run_id }, PhaseSegment { name: seam as NonEmptyStr } ]
+      [ std.observation.RunSegment { id: seed_heartbeat_run_id }, std.observation.PhaseSegment { name: seam as std.types.NonEmptyStr } ]
     }
   }
 }
 
 fn seed_heartbeat_line(
-  elapsed: Millisecond,
+  elapsed: std.measure.Millisecond,
   seam: String,
-  cpu: Millisecond,
-  major_faults: Nat,
+  cpu: std.measure.Millisecond,
+  major_faults: std.nat.Nat,
   stat_available: Bool,
-  rss: ByteSize,
+  rss: std.measure.ByteSize,
   rss_available: Bool,
-  cgroup_charge: ByteSize,
+  cgroup_charge: std.measure.ByteSize,
   cgroup_charge_available: Bool,
-  cgroup_high_events: Nat,
-  cgroup_max_events: Nat,
+  cgroup_high_events: std.nat.Nat,
+  cgroup_max_events: std.nat.Nat,
   cgroup_events_available: Bool,
-  cgroup_local_high_events: Nat,
+  cgroup_local_high_events: std.nat.Nat,
   cgroup_events_local_available: Bool,
-  host_swap_in: Nat,
-  host_major_faults: Nat,
+  host_swap_in: std.nat.Nat,
+  host_major_faults: std.nat.Nat,
   vmstat_available: Bool,
-  stall_window: Millisecond,
-  stall_major_faults: Nat,
-  stall_user_cpu: Millisecond,
+  stall_window: std.measure.Millisecond,
+  stall_major_faults: std.nat.Nat,
+  stall_user_cpu: std.measure.Millisecond,
   stall_available: Bool,
   emoji: Bool
 ) -> String {
-  ci_render_line(
-    line: ci_heartbeat_line(sample: HeartbeatSample {
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_heartbeat_line(sample: gunbc.observation_ci_render.HeartbeatSample {
       elapsed: elapsed,
       active: seed_heartbeat_subject(seam: seam),
-      cpu: if stat_available { MeasuredValue { value: cpu } } else { MeasuredUnavailable { cause: seed_heartbeat_stat_unreadable_cause } },
+      cpu: if stat_available { std.observation.MeasuredValue { value: cpu } } else { std.observation.MeasuredUnavailable { cause: seed_heartbeat_stat_unreadable_cause } },
       major_faults: seed_measured_count(value: major_faults, available: stat_available, cause: seed_heartbeat_stat_unreadable_cause),
       rss: seed_measured_bytes(value: rss, available: rss_available, cause: seed_heartbeat_statm_unreadable_cause),
       cgroup_charge: seed_measured_bytes(value: cgroup_charge, available: cgroup_charge_available, cause: seed_heartbeat_cgroup_current_unreadable_cause),
@@ -428,8 +366,8 @@ fn seed_heartbeat_line(
       cgroup_local_high_events: seed_measured_count(value: cgroup_local_high_events, available: cgroup_events_local_available, cause: seed_heartbeat_cgroup_events_local_unreadable_cause),
       host_swap_in: seed_measured_count(value: host_swap_in, available: vmstat_available, cause: seed_heartbeat_vmstat_unreadable_cause),
       host_major_faults: seed_measured_count(value: host_major_faults, available: vmstat_available, cause: seed_heartbeat_vmstat_unreadable_cause),
-      stall: if stall_available && millisecond_count(m: stall_window) > 0 {
-        MeasuredValue { value: MemoryStallObservation {
+      stall: if stall_available && std.measure.millisecond_count(m: stall_window) > 0 {
+        std.observation.MeasuredValue { value: gunbc.host.memory_stall_refusal.MemoryStallObservation {
           window_wall: stall_window,
           major_faults_in_window: stall_major_faults,
           self_user_cpu_in_window: stall_user_cpu,
@@ -437,157 +375,129 @@ fn seed_heartbeat_line(
           cache_readmissions_in_window: 0
         } }
       } else {
-        MeasuredUnavailable { cause: seed_heartbeat_stall_unreadable_cause }
+        std.observation.MeasuredUnavailable { cause: seed_heartbeat_stall_unreadable_cause }
       }
     }),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-fn seed_governor_hold_line(hold: SchedulerHold, emoji: Bool) -> String {
-  ci_render_line(
-    line: RenderedLine {
-      glyph: StatusBlocked,
-      text: ci_hold_cause_text(hold: hold),
-      attention: Anomaly
-    },
-    tier: seed_tier(emoji: emoji)
-  )
-}
-
-fn seed_psi_hold_line(avg10_bp: Nat, emoji: Bool) -> String {
-  seed_governor_hold_line(
-    hold: PsiPressure { avg10: basis_point(count: avg10_bp) },
-    emoji: emoji
-  )
-}
-
-fn seed_high_water_hold_line(current_bytes: Nat, high_water_bytes: Nat, emoji: Bool) -> String {
-  seed_governor_hold_line(
-    hold: CurrentHighWater {
-      current: byte_size(current_bytes),
-      high_water: byte_size(high_water_bytes)
-    },
-    emoji: emoji
-  )
-}
-
-fn seed_typecheck_subject(module_path: NonEmptyStr) -> ObservationSubject {
-  ObservationSubject {
+fn seed_typecheck_subject(module_path: std.types.NonEmptyStr) -> std.observation.ObservationSubject {
+  std.observation.ObservationSubject {
     segments: [
-      ModuleSegment { module_path: module_path },
-      PhaseSegment { name: "typecheck" as NonEmptyStr }
+      std.observation.ModuleSegment { module_path: module_path },
+      std.observation.PhaseSegment { name: "typecheck" as std.types.NonEmptyStr }
     ]
   }
 }
 
-fn typecheck_begin_line(module_path: NonEmptyStr, overhead_ms: Nat, emoji: Bool) -> String {
-  let event = ObservationEvent {
+fn typecheck_begin_line(module_path: std.types.NonEmptyStr, overhead_ms: std.nat.Nat, emoji: Bool) -> String {
+  let event = std.observation.ObservationEvent {
     subject: seed_typecheck_subject(module_path: module_path),
-    transition: Begin,
-    durations: observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as NonEmptyStr),
-    rss: MeasuredUnavailable { cause: "not sampled at a typecheck boundary" as NonEmptyStr }
+    transition: std.observation.Begin,
+    durations: std.observation.observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as std.types.NonEmptyStr),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at a typecheck boundary" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-fn typecheck_concluded_line(module_path: NonEmptyStr, elapsed_ms: Nat, overhead_ms: Nat, emoji: Bool) -> String {
-  let event = ObservationEvent {
+fn typecheck_concluded_line(module_path: std.types.NonEmptyStr, elapsed_ms: std.nat.Nat, overhead_ms: std.nat.Nat, emoji: Bool) -> String {
+  let event = std.observation.ObservationEvent {
     subject: seed_typecheck_subject(module_path: module_path),
-    transition: Concluded { outcome: Done },
-    durations: observation_durations_wall(elapsed: millisecond_to_nanosecond(m: millisecond(count: elapsed_ms))),
-    rss: MeasuredUnavailable { cause: "not sampled at a typecheck boundary" as NonEmptyStr }
+    transition: std.observation.Concluded { outcome: std.observation.Done },
+    durations: std.observation.observation_durations_wall(elapsed: std.measure.millisecond_to_nanosecond(m: std.measure.millisecond(count: elapsed_ms))),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at a typecheck boundary" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-data seed_measurement_unreadable_cause: NonEmptyStr = "no /proc/self/status" as NonEmptyStr
+data seed_measurement_unreadable_cause: std.types.NonEmptyStr = "no /proc/self/status" as std.types.NonEmptyStr
 
-fn seed_peak_rss_line(label: NonEmptyStr, rss_bytes: Nat, rss_available: Bool, emoji: Bool) -> String {
-  ci_render_line(
-    line: ci_measurement_rss_line(
+fn seed_peak_rss_line(label: std.types.NonEmptyStr, rss_bytes: std.nat.Nat, rss_available: Bool, emoji: Bool) -> String {
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_measurement_rss_line(
       label: label,
       rss: if rss_available {
-        MeasuredValue { value: byte_size(rss_bytes) }
+        std.observation.MeasuredValue { value: std.measure.byte_size(rss_bytes) }
       } else {
-        MeasuredUnavailable { cause: seed_measurement_unreadable_cause }
+        std.observation.MeasuredUnavailable { cause: seed_measurement_unreadable_cause }
       }
     ),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-fn seed_shell_subject(intent: NonEmptyStr) -> ObservationSubject {
-  ObservationSubject { segments: [ PhaseSegment { name: intent } ] }
+fn seed_shell_subject(intent: std.types.NonEmptyStr) -> std.observation.ObservationSubject {
+  std.observation.ObservationSubject { segments: [ std.observation.PhaseSegment { name: intent } ] }
 }
 
-fn shell_effect_begin_line(intent: NonEmptyStr, overhead_ms: Nat, emoji: Bool) -> String {
-  let event = ObservationEvent {
+fn shell_effect_begin_line(intent: std.types.NonEmptyStr, overhead_ms: std.nat.Nat, emoji: Bool) -> String {
+  let event = std.observation.ObservationEvent {
     subject: seed_shell_subject(intent: intent),
-    transition: Begin,
-    durations: observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as NonEmptyStr),
-    rss: MeasuredUnavailable { cause: "not sampled at shell spawn" as NonEmptyStr }
+    transition: std.observation.Begin,
+    durations: std.observation.observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as std.types.NonEmptyStr),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at shell spawn" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-fn shell_effect_done_line(intent: NonEmptyStr, elapsed_ms: Nat, overhead_ms: Nat, emoji: Bool) -> String {
-  let event = ObservationEvent {
+fn shell_effect_done_line(intent: std.types.NonEmptyStr, elapsed_ms: std.nat.Nat, overhead_ms: std.nat.Nat, emoji: Bool) -> String {
+  let event = std.observation.ObservationEvent {
     subject: seed_shell_subject(intent: intent),
-    transition: Concluded { outcome: Done },
-    durations: observation_durations_wall(elapsed: millisecond_to_nanosecond(m: millisecond(count: elapsed_ms))),
-    rss: MeasuredUnavailable { cause: "not sampled at shell completion" as NonEmptyStr }
+    transition: std.observation.Concluded { outcome: std.observation.Done },
+    durations: std.observation.observation_durations_wall(elapsed: std.measure.millisecond_to_nanosecond(m: std.measure.millisecond(count: elapsed_ms))),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at shell completion" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-fn seed_file_subject(intent: NonEmptyStr) -> ObservationSubject {
-  ObservationSubject { segments: [ PhaseSegment { name: intent } ] }
+fn seed_file_subject(intent: std.types.NonEmptyStr) -> std.observation.ObservationSubject {
+  std.observation.ObservationSubject { segments: [ std.observation.PhaseSegment { name: intent } ] }
 }
 
 type FileEffectPayload
   = FileEffectNoPayload
-  | FileEffectPayloadWritten { bytes: ByteSize, mode: FileMode? }
+  | FileEffectPayloadWritten { bytes: std.measure.ByteSize, mode: extdeps.access.posix.FileMode? }
 
 fn seed_file_payload_text(payload: FileEffectPayload) -> String {
   match payload {
     FileEffectNoPayload => ""
     FileEffectPayloadWritten { bytes: b, mode: m } => {
-      let size = concat(to_string(byte_size_count(b: b)), " bytes")
+      let size = concat(to_string(std.measure.byte_size_count(b: b)), " bytes")
       match m {
         Absent => size
-        Present { value: fm } => concat(size, concat(", mode ", file_mode_octal(mode: fm)))
+        Present { value: fm } => concat(size, concat(", mode ", extdeps.access.posix.file_mode_octal(mode: fm)))
       }
     }
   }
 }
 
 fn seed_file_effect_begin_line(
-  intent: NonEmptyStr,
-  path: NonEmptyStr,
+  intent: std.types.NonEmptyStr,
+  path: std.types.NonEmptyStr,
   payload: FileEffectPayload,
   emoji: Bool
 ) -> String {
-  let event = ObservationEvent {
+  let event = std.observation.ObservationEvent {
     subject: seed_file_subject(intent: intent),
-    transition: Begin,
-    durations: observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as NonEmptyStr),
-    rss: MeasuredUnavailable { cause: "not sampled at a filesystem effect" as NonEmptyStr }
+    transition: std.observation.Begin,
+    durations: std.observation.observation_durations_wall_unavailable(cause: "begin has no elapsed yet" as std.types.NonEmptyStr),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at a filesystem effect" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_file_effect_line(
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_file_effect_line(
       event: event,
       operand: path,
       clause: seed_file_payload_text(payload: payload)
@@ -597,31 +507,31 @@ fn seed_file_effect_begin_line(
 }
 
 fn shell_effect_failed_line(
-  intent: NonEmptyStr,
-  argv_collapsed: NonEmptyStr,
-  exit_code: Nat,
-  elapsed_ms: Nat,
-  overhead_ms: Nat,
+  intent: std.types.NonEmptyStr,
+  argv_collapsed: std.types.NonEmptyStr,
+  exit_code: std.nat.Nat,
+  elapsed_ms: std.nat.Nat,
+  overhead_ms: std.nat.Nat,
   emoji: Bool
 ) -> String {
   let error = concat(
     "$ ",
     concat(argv_collapsed, concat(" (exit=", concat(to_string(exit_code), ")")))
-  ) as NonEmptyStr
-  let event = ObservationEvent {
+  ) as std.types.NonEmptyStr
+  let event = std.observation.ObservationEvent {
     subject: seed_shell_subject(intent: intent),
-    transition: Concluded {
-      outcome: Failed { error: error, output: "" }
+    transition: std.observation.Concluded {
+      outcome: std.observation.Failed { error: error, output: "" }
     },
-    durations: observation_durations_wall(elapsed: millisecond_to_nanosecond(m: millisecond(count: elapsed_ms))),
-    rss: MeasuredUnavailable { cause: "not sampled at shell completion" as NonEmptyStr }
+    durations: std.observation.observation_durations_wall(elapsed: std.measure.millisecond_to_nanosecond(m: std.measure.millisecond(count: elapsed_ms))),
+    rss: std.observation.MeasuredUnavailable { cause: "not sampled at shell completion" as std.types.NonEmptyStr }
   }
-  ci_render_line(
-    line: ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
+  gunbc.observation_ci_render.ci_render_line(
+    line: gunbc.observation_ci_render.ci_event_line(event: event, basis: seed_phase_basis(overhead_ms: overhead_ms)),
     tier: seed_tier(emoji: emoji)
   )
 }
 
-data observation_seed_render_disposition: Disposition = Terminal {
+data observation_seed_render_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "The seed to .dag render boundary is Terminal, not a scaffold: a boundary the seed calls across to keep the format single-authority is the mechanism, not an interim stand-in. What dissolves is each raw eprintln the seed replaces with a call here — counted by gunbc.observation_emit_census until it was retired 2026-11-10 with the census machinery — and, further out, the seed itself as v2 realizes the witnesses natively; neither changes what this module models, which is that a seed occurrence is an observation event projected by the one renderer."
 }

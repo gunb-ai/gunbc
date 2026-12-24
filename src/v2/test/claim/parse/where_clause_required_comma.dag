@@ -1,20 +1,16 @@
 module v2.test.claim.parse.where_clause_required_comma
 
-import v2.compiler.reference_conservation_admission { conservation_subject_of_text }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data alias_then_service_source: String = "module probe.where_comma\n\ntype Element = String where brand(\"Element\")\n\nservice browser.Context {\n  operation Launch {\n    input { profile_path: String }\n  }\n}\n"
 data two_predicates_source: String = "module probe.where_comma\n\ntype Port = Int where range(min: 1, max: 9), brand(\"Port\")\n"
 data adjacent_predicates_source: String = "module probe.where_comma\n\ntype Port = Int where range(min: 1, max: 9) brand(\"Port\")\n"
 
 fn parses(tag: String, text: String) -> Bool {
-  match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).parsed {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).parsed {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

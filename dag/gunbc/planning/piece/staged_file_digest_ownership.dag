@@ -1,21 +1,20 @@
 module gunbc.planning.piece.staged_file_digest_ownership
 
-import gunbc.planning.piece { Piece, pid, minted, DebtOwner, changes, creates, seed_tests, owed_tests, NewModule, new_module }
 
-data staged_file_publication_digest_witness_module: NewModule = new_module(path: "test.claim.staged_file_publication_digest_witness")
+data staged_file_publication_digest_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.staged_file_publication_digest_witness")
 
-data staged_file_digest_ownership: Piece = Piece {
-  id: pid(s: "staged-file-digest-ownership"),
-  identity: minted(s: "rn_5N7BJY5I62XF2ULC2D7PFI2KAI"),
-  owner: DebtOwner,
+data staged_file_digest_ownership: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "staged-file-digest-ownership"),
+  identity: gunbc.planning.piece.minted(s: "rn_5N7BJY5I62XF2ULC2D7PFI2KAI"),
+  owner: gunbc.planning.piece.DebtOwner,
   name: "One owner verifies a staged file's digest before URL or Spark publication",
-  produces: [changes(module_path: "gunbc.spark.spark_file_blob", decl_name: "spark_file_blob_verify_staged"), creates(module_path: staged_file_publication_digest_witness_module)],
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.spark.spark_file_blob", decl_name: "spark_file_blob_verify_staged"), gunbc.planning.piece.creates(module_path: staged_file_publication_digest_witness_module)],
   delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: staged_file_publication_digest_witness_module),
-    seed_tests(module_path: "test.claim.url_file_acquisition_witness", anchor: "w_a_revision_keyed_subject_is_refused_on_both_paths"),
-    seed_tests(module_path: "test.claim.spark.fabric_blob_peer_witness", anchor: "the_peer_source_pulls_the_digest_from_the_rail_into_staging"),
-    seed_tests(module_path: "test.claim.url_file_acquisition_witness", anchor: "changing_a_staged_digest_breaks_the_match_before_publication"),
+    gunbc.planning.piece.owed_tests(module_path: staged_file_publication_digest_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.url_file_acquisition_witness", anchor: "w_a_revision_keyed_subject_is_refused_on_both_paths"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.spark.fabric_blob_peer_witness", anchor: "the_peer_source_pulls_the_digest_from_the_rail_into_staging"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.url_file_acquisition_witness", anchor: "changing_a_staged_digest_breaks_the_match_before_publication"),
   ],
 }

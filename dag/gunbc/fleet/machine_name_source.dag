@@ -1,0 +1,101 @@
+module gunbc.fleet.machine_name_source
+
+
+type MachineNameInventory
+  = MachineNameSites { sites: std.types.List<gunbc.fleet.machine_name_debt.MachineNameCopy> }
+  | MachineNameSourceUnread { cause: String }
+
+fn authored_texts(root: v2.std.node.Node) -> std.types.List<String> {
+  match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: root) {
+    std.optional.Present { value: text } => [text]
+    std.optional.Absent =>
+      match v2.extdeps.languages.dag.dag_string_template_part_value_optional(node: root) {
+        std.optional.Present { value: text } => [text]
+        std.optional.Absent => flat_map(root.children, edge => authored_texts(root: edge.target))
+      }
+  }
+}
+
+fn machine_name_definition(home: String, declaration: String, text: String) -> Bool {
+  let identity = home == "gunbc.fleet.fleet_host_identity" && starts_with(s: declaration, prefix: "operator_host_")
+  let allocation = home == "gunbc.hostname_allocation"
+    && (declaration == "fleet_machine_registry" || starts_with(s: declaration, prefix: "fleet_machine_"))
+  (identity || allocation) && any(gunbc.fleet.machine_name_debt.reserved_machine_forms, form => form == text)
+}
+
+fn retained_runner_label_definition(home: String, declaration: String, texts: std.types.List<String>, text: String) -> Bool {
+  home == "gunbc.runner.runner_registration_bindings"
+    && declaration == "retained_runner_bindings"
+    && count(filter(texts, value => value == text)) == 1
+    && count(filter(gunbc.runner.runner_registration_bindings.retained_runner_bindings, binding =>
+      (binding.label as String) == text && any(gunbc.runner.runner_registration_bindings.pre_cutover_runner_keys, host => host == binding.host))) == 1
+}
+
+fn source_declaration_name(root: v2.std.node.Node, kind: v2.std.node.Symbol) -> String? {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: root) {
+    std.optional.Absent => none
+    std.optional.Present { value: body } =>
+      if kind == ^dag_surface_service_decl {
+        match v2.compiler.body_lowering_fold.body_lower_service_name_optional(captured: body) {
+          std.optional.Present { value: parts } => std.optional.Present { value: join(map(parts, part => v2.std.node.symbol_lexeme(sym: part)), ".") }
+          std.optional.Absent => none
+        }
+      } else {
+        match v2.extdeps.languages.dag.dag_surface_kw_then_ident_from_captured(captured: body) {
+          std.optional.Present { value: name } => std.optional.Present { value: v2.std.node.symbol_lexeme(sym: name) }
+          std.optional.Absent => none
+        }
+      }
+  }
+}
+
+fn source_declaration_sites(home: String, root: v2.std.node.Node, kind: v2.std.node.Symbol) -> MachineNameInventory {
+  match source_declaration_name(root: root, kind: kind) {
+    std.optional.Absent => MachineNameSourceUnread { cause: concat("unidentified declaration in ", home) }
+    std.optional.Present { value: name } =>
+      let texts = authored_texts(root: root)
+      MachineNameSites { sites: map(filter(texts, text =>
+        gunbc.fleet.machine_name_debt.runner_resource_spells_machine(value: text, forms: gunbc.fleet.machine_name_debt.reserved_machine_forms)
+          && !machine_name_definition(home: home, declaration: name, text: text)
+          && !(kind == ^dag_surface_data_decl && retained_runner_label_definition(home: home, declaration: name, texts: texts, text: text))),
+        text => gunbc.fleet.machine_name_debt.machine_name_copy(home: home, declaration: name, value: text)) }
+  }
+}
+
+fn source_declarations(home: String, root: v2.std.node.Node) -> std.types.List<MachineNameInventory> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: kind } =>
+      if kind == ^dag_surface_fn_decl || kind == ^dag_surface_data_decl || kind == ^dag_surface_type_decl
+        || kind == ^dag_surface_resource_decl || kind == ^dag_surface_service_decl {
+        [source_declaration_sites(home: home, root: root, kind: kind)]
+      } else {
+        flat_map(root.children, edge => source_declarations(home: home, root: edge.target))
+      }
+    std.optional.Absent => flat_map(root.children, edge => source_declarations(home: home, root: edge.target))
+  }
+}
+
+fn machine_name_inventory(
+  home: String, file: String, text: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules,
+) -> MachineNameInventory {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: v2.std.node.symbol_intern_lexeme(lexeme: file), prepared: lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => MachineNameSourceUnread { cause: concat("cannot tokenize ", file) }
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => MachineNameSourceUnread { cause: concat("cannot parse ", file) }
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.compiler.module_header.module_header_admits_cited(read: v2.compiler.module_header.module_header_of_parsed_root(root: artifact.tree), cited: home) {
+            v2.compiler.module_header.HeaderAdmitsCitedModule { declared: _ } =>
+              fold(source_declarations(home: home, root: artifact.tree), init: MachineNameSites { sites: [] }, f: (acc, item) =>
+                match acc {
+                  MachineNameSourceUnread { cause: _ } => acc
+                  MachineNameSites { sites: previous } => match item {
+                    MachineNameSourceUnread { cause: _ } => item
+                    MachineNameSites { sites: current } => MachineNameSites { sites: concat(previous, current) }
+                  }
+                })
+            _ => MachineNameSourceUnread { cause: concat("module header mismatch in ", file) }
+          }
+      }
+  }
+}

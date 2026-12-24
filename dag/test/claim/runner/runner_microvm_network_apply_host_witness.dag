@@ -1,80 +1,72 @@
 module test.claim.runner.runner_microvm_network_apply_host_witness
 
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.runner.runner_microvm_network_apply {
-  microvm_network_apply_admission,
-  microvm_network_local_admission,
-  MicrovmNetworkApplyAdmitted,
-  MicrovmNetworkApplyRefused,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn a_named_host_applied_on_its_own_hostname_is_not_refused_as_a_misdispatch() -> Bool {
-  match microvm_network_local_admission(
-    host: "srv14",
+  match gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(
+    host: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String),
     observed_host: "butch",
     effective_uid: "1000",
     expected_revision: "abc",
     checked_out_revision: "abc"
   ) {
-    MicrovmNetworkApplyAdmitted { subject: _ } => false
-    MicrovmNetworkApplyRefused { cause: c } => !c.contains("must name this host") && c.contains("administrator's root")
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: _ } => false
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: c } => !c.contains("must name this host") && c.contains("administrator's root")
   }
 }
 
 test fn an_agreed_host_is_admitted_under_its_resolved_identity() -> Bool {
-  match microvm_network_local_admission(
-    host: "srv14",
+  match gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(
+    host: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String),
     observed_host: "butch",
     effective_uid: "0",
     expected_revision: "abc",
     checked_out_revision: "abc"
   ) {
-    MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == "srv14"
-    MicrovmNetworkApplyRefused { cause: c } => c.contains("srv14") && !c.contains("butch")
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: c } => c.contains((gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)) && !c.contains("butch")
   }
 }
 
 test fn a_local_apply_on_another_hosts_name_refuses_naming_both() -> Bool {
-  match microvm_network_local_admission(
-    host: "srv14",
+  match gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(
+    host: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String),
     observed_host: "bobo",
     effective_uid: "0",
     expected_revision: "abc",
     checked_out_revision: "abc"
   ) {
-    MicrovmNetworkApplyAdmitted { subject: _ } => false
-    MicrovmNetworkApplyRefused { cause: c } =>
-      c.contains("must name this host") && c.contains("srv14") && c.contains("srv15")
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: _ } => false
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: c } =>
+      c.contains("must name this host") && c.contains((gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)) && c.contains(gunbc.fleet.fleet_host_identity.operator_host_021171 as String)
       && c.contains("NOTHING has been fetched, installed or written")
   }
 }
 
 test fn an_unresolvable_kernel_answer_refuses_rather_than_binding_anyway() -> Bool {
-  match microvm_network_local_admission(
+  match gunbc.runner.runner_microvm_network_apply.microvm_network_local_admission(
     host: "srv1",
     observed_host: "totch",
     effective_uid: "0",
     expected_revision: "abc",
     checked_out_revision: "abc"
   ) {
-    MicrovmNetworkApplyAdmitted { subject: _ } => false
-    MicrovmNetworkApplyRefused { cause: c } => c.contains("must name this host") && c.contains("totch")
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: _ } => false
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: c } => c.contains("must name this host") && c.contains("totch")
   }
 }
 
 test fn the_dispatch_word_resolves_before_any_host_is_bound() -> Bool {
-  match microvm_network_apply_admission(host: "butch", expected_revision: "abc", checked_out_revision: "abc") {
-    MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == "srv14"
-    MicrovmNetworkApplyRefused { cause: c } => c.contains("srv14") && !c.contains("butch")
+  match gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(host: "butch", expected_revision: "abc", checked_out_revision: "abc") {
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: s } => (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: c } => c.contains((gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)) && !c.contains("butch")
   }
 }
 
 test fn an_unresolvable_dispatch_word_refuses_naming_it() -> Bool {
-  match microvm_network_apply_admission(host: "totch", expected_revision: "abc", checked_out_revision: "abc") {
-    MicrovmNetworkApplyAdmitted { subject: _ } => false
-    MicrovmNetworkApplyRefused { cause: c } => c.contains("totch")
+  match gunbc.runner.runner_microvm_network_apply.microvm_network_apply_admission(host: "totch", expected_revision: "abc", checked_out_revision: "abc") {
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyAdmitted { subject: _ } => false
+    gunbc.runner.runner_microvm_network_apply.MicrovmNetworkApplyRefused { cause: c } => c.contains("totch")
   }
 }

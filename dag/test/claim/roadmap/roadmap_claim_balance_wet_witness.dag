@@ -1,60 +1,11 @@
 module test.claim.roadmap.roadmap_claim_balance_wet_witness
 
-import std.types { Bool, String, Int, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.content_hash { sha256_hex_of_text }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git { shape_git_add_all_args, shape_git_commit_message_args, shape_git_push_in_repo_args }
-import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
-  Claimed, Progress, roadmap_event_envelope, roadmap_event_decode, RoadmapEventDecoded, RoadmapEventUndecodable,
-  ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
-  ClaimNotSettled, ClaimHistoryUnestablished, ClaimHistoryForked, ClaimHistoryMissingAncestors,
-  ReClaimAppendAdmission, ReClaimAdmitted, ReClaimRefusedOverOpen, ReClaimRefusedUnestablished,
-}
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_event_carrier_ensure, CarrierEnsure,
-  CarrierReady, CarrierEnsureRefused, roadmap_event_append, RoadmapEventAppend, EventAppended, EventAlreadyPresent,
-  EventAppendRefused, EventPublishState, Published, Unpublished, PublishedCoordinateUnread,
-  roadmap_events_read_all, RoadmapAllEventsRead, AllEventsRead,
-  AllEventsReadRefused, roadmap_event_file_relative, roadmap_event_wire_text, roadmap_events_dir_segment,
-  roadmap_events_branch, roadmap_events_remote,
-}
-import gunbc.roadmap.roadmap_claim_balance {
-  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, ClaimBalanceTotals, ClaimNodeBalance,
-  claim_balance_balances, claim_balance_node_of, claim_balance_projection, claim_balance_read,
-}
-import gunbc.roadmap.roadmap_claim_balance_document {
-  roadmap_claim_balance_document_json, roadmap_claim_balance_document_schema,
-}
-import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import extdeps.languages.json.emit {
-  JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member,
-  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import test.claim.roadmap.roadmap_event_carrier_fixture {
-  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch, RoadmapCarrierProvisionStep,
-  RoadmapCarrierStep, RoadmapCarrierStepDone, RoadmapCarrierStepRefused, roadmap_event_carrier_provision,
-  roadmap_event_carrier_run_scoped, roadmap_event_carrier_run_git,
-  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
-}
-import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
 data pinned_log_commit: String = "4aca93df61af7bb3fa78ccf15ad7279baf3d1670"
 data pinned_log_tree: String = "05eb9fe0cf770d78a04e95ea9524657ab58d774e"
 data pinned_fixture_path: String = "dag/test/fixture/roadmap_events_4aca93df61af7bb3fa78ccf15ad7279baf3d1670.jsonl"
-data pinned_fixture_sha256: String = "912209bc831fa6fef1189cfdbdbe50b002ba2269caeef5485d5ac741deb9170a"
-data pinned_records_sha256: String = "f3ad9d823940e4f9019526cc59b1e249256f75694690a5cbddc5f4fa9625ffd0"
-data pinned_records_code_points: Int = 172385
+data pinned_records_sha256: String = "8757be460abdfe369e6c751c254d2866c28f5420425d3c011f07ee1671ed640b"
+data pinned_records_code_points: Int = 172291
 data pinned_event_count: Int = 199
 
 data boundary_re_claims_over_open: Int = 37
@@ -66,41 +17,61 @@ data pinned_closed_by_retirement: Int = 6
 data pinned_closed_by_acceptance: Int = 6
 
 data pinned_accepted_only_node: String = "shell-dag-codex-app-server-trip-script"
-data pinned_accepted_only_claim: String = "ceecbdd885ce6c27"
-data pinned_accepted_only_acceptance: String = "084a64b7bfdae746"
+data pinned_accepted_only_claim: String = "f83c6e700487bac4"
+data pinned_accepted_only_acceptance: String = "0b893b50bc4e5f3a"
 data pinned_open_node: String = "v1-rust-source-observation"
-data pinned_open_claim: String = "d51cdddfc2c1457e"
+data pinned_open_claim: String = "263b26cc032220d7"
 
 fn wet_claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn wet_principal(subject: String) -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
-    subject: subject as NonEmptyStr } }
+fn wet_principal(subject: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr,
+    subject: subject as std.types.NonEmptyStr } }
 }
 
-fn wet_fabric() -> EventPrincipal { EventPrincipalAuthenticated { ref: fabric_workflow_principal } }
+fn wet_fabric() -> gunbc.roadmap.roadmap_event_log.EventPrincipal { gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.fabric_workflow_principal } }
 
-fn wet_node(name: String) -> RoadmapNodeId { name as NonEmptyStr as RoadmapNodeId }
+fn wet_node(name: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { name as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId }
+
+fn wet_identity(name: String) -> gunbc.planning.piece.MintedIdentity {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: wet_node(name)) {
+    std.optional.Present { value: identity } => identity
+    std.optional.Absent => join(["unresolved-plan-name:", name], "") as gunbc.planning.piece.MintedIdentity
+  }
+}
+
+fn wet_name_resolves(name: String) -> Bool {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: wet_node(name)) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn the_pinned_specimen_names_resolve_to_plan_identities() -> Bool {
+  wet_claim("the accepted-only specimen's name is a plan piece with a minted identity", wet_name_resolves(name: pinned_accepted_only_node))
+    && wet_claim("the still-open specimen's name is a plan piece with a minted identity", wet_name_resolves(name: pinned_open_node))
+    && wet_claim("the two specimens are two identities", wet_identity(name: pinned_accepted_only_node) != wet_identity(name: pinned_open_node))
+}
 
 fn pinned_text() -> String {
-  let read = Filesystem.Read(path: pinned_fixture_path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pinned_fixture_path)
   if read.success { read.content } else { "" }
 }
 
-fn pinned_lines() -> List<String> {
+fn pinned_lines() -> std.types.List<String> {
   filter(split(s: pinned_text(), delimiter: "\n"), l => trim(s: l) != "")
 }
 
-fn pinned_envelopes() -> List<RoadmapEventEnvelope> {
-  fold(pinned_lines(), init: [], f: (acc, line) => match roadmap_event_decode(text: line) {
-    RoadmapEventDecoded { envelope } => concat(acc, [envelope])
-    RoadmapEventUndecodable { reason: _ } => acc })
+fn pinned_envelopes() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  fold(pinned_lines(), init: [], f: (acc, line) => match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: line) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope } => concat(acc, [envelope])
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => acc })
 }
 
 fn the_fixture_is_the_pinned_log() -> Bool {
-  wet_claim("the fixture's 199 records are byte-for-byte the log at " + pinned_log_commit,
-    sha256_hex_of_text(text: join(pinned_lines(), "\n")) == pinned_records_sha256)
+  wet_claim("the fixture's 199 records are byte-for-byte the identity-keyed rewrite of the log at " + pinned_log_commit,
+    std.content_hash.sha256_hex_of_text(text: join(pinned_lines(), "\n")) == pinned_records_sha256)
     && wet_claim("and they are the pinned length",
       string_length(s: join(pinned_lines(), "\n")) == pinned_records_code_points)
     && wet_claim("the fixture carries every event the pinned log holds",
@@ -108,13 +79,13 @@ fn the_fixture_is_the_pinned_log() -> Bool {
     && wet_claim("every one of them is a real event the log's own decoder admits",
       count(pinned_envelopes()) == pinned_event_count)
     && wet_claim("the accepted-only specimen's bytes are in the fixture",
-      string_contains(s: pinned_text(), pattern: pinned_accepted_only_claim))
+      std.algebra.string_contains(s: pinned_text(), pattern: pinned_accepted_only_claim))
     && wet_claim("the still-open specimen's bytes are in the fixture",
-      string_contains(s: pinned_text(), pattern: pinned_open_claim))
+      std.algebra.string_contains(s: pinned_text(), pattern: pinned_open_claim))
 }
 
 
-fn the_balance_is_the_boundarys(total: ClaimBalanceTotals) -> Bool {
+fn the_balance_is_the_boundarys(total: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceTotals) -> Bool {
   wet_claim("the log holds " + to_string(value: pinned_claim_count) + " claims", total.claims == pinned_claim_count)
     && wet_claim("the law reads " + to_string(value: law_open_claims) + " of them open", total.open_claims == law_open_claims)
     && wet_claim("the boundary's 37: open claims a later Claimed took up again", total.re_claims_over_open == boundary_re_claims_over_open)
@@ -126,65 +97,65 @@ fn the_balance_is_the_boundarys(total: ClaimBalanceTotals) -> Bool {
     && wet_claim("no claim is closed by a release", total.closed_by_release == 0)
     && wet_claim("exactly the 9 still-owed nodes refuse a new claim, and none refuses for an unreadable history",
       total.refused_open_latest == boundary_open_never_reclaimed && total.refused_unestablished == 0)
-    && wet_claim("every claim sits in exactly one bucket", claim_balance_balances(t: total))
+    && wet_claim("every claim sits in exactly one bucket", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: total))
 }
 
 test fn the_pinned_log_projects_the_recorded_37_and_9() -> Bool {
   the_fixture_is_the_pinned_log()
-    && match claim_balance_projection(envelopes: pinned_envelopes()) {
-        ClaimBalanceUnobserved { reason } => wet_claim("the projection refused the bytes it was handed: " + reason, false)
-        ClaimBalanceObserved { totals, nodes } =>
+    && match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: pinned_envelopes()) {
+        gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => wet_claim("the projection refused the bytes it was handed: " + reason, false)
+        gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } =>
           the_balance_is_the_boundarys(total: totals)
             && wet_claim("the log speaks of 99 nodes", count(nodes) == 99)
             && the_accepted_only_specimen_reads_closed_by_its_acceptance(envs: pinned_envelopes())
-            && the_open_specimen_reads_open_and_blocks(projection: ClaimBalanceObserved { totals: totals, nodes: nodes })
+            && the_open_specimen_reads_open_and_blocks(projection: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals: totals, nodes: nodes })
       }
 }
 
-fn the_accepted_only_specimen_reads_closed_by_its_acceptance(envs: List<RoadmapEventEnvelope>) -> Bool {
-  let projection = claim_balance_projection(envelopes: envs)
+fn the_accepted_only_specimen_reads_closed_by_its_acceptance(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  let projection = gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: envs)
   match projection {
-    ClaimBalanceUnobserved { reason } => wet_claim("the accepted-only node's history was refused: " + reason, false)
-    ClaimBalanceObserved { totals: _, nodes: _ } => match claim_balance_node_of(
-      projection: projection, node: wet_node(pinned_accepted_only_node)) {
-      Absent => wet_claim("the accepted-only node is missing from the pinned log", false)
-      Present { value: b } => match b.rows.take(n: 1).first() {
-        Absent => wet_claim("the accepted-only node holds no claim", false)
-        Present { value: row } =>
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => wet_claim("the accepted-only node's history was refused: " + reason, false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals: _, nodes: _ } => match gunbc.roadmap.roadmap_claim_balance.claim_balance_node_of(
+      projection: projection, identity: wet_identity(name: pinned_accepted_only_node)) {
+      std.optional.Absent => wet_claim("the accepted-only node is missing from the pinned log", false)
+      std.optional.Present { value: b } => match b.rows.take(n: 1).first() {
+        std.optional.Absent => wet_claim("the accepted-only node holds no claim", false)
+        std.optional.Present { value: row } =>
           wet_claim("the claim is the pinned one", (row.claim as String) == pinned_accepted_only_claim)
             && match row.settlement {
-                ClaimClosedByAcceptance { by } => wet_claim("the law closed it by the acceptance event itself", (by as String) == pinned_accepted_only_acceptance)
-                ClaimSettledByResult { by: _ } => wet_claim("the accepted-only claim was reported settled by a result", false)
-                ClaimClosedByRelease { by: _ } => wet_claim("the accepted-only claim was reported released", false)
-                ClaimClosedByRetirement { by: _ } => wet_claim("the accepted-only claim was reported retired", false)
-                ClaimNotSettled => wet_claim("the accepted-only claim was reported OPEN — the reading behind the 46-vs-9 gap", false)
-                ClaimHistoryUnestablished { reason: _ } => wet_claim("the accepted-only claim's history was refused", false)
+                gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by } => wet_claim("the law closed it by the acceptance event itself", (by as String) == pinned_accepted_only_acceptance)
+                gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => wet_claim("the accepted-only claim was reported settled by a result", false)
+                gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => wet_claim("the accepted-only claim was reported released", false)
+                gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => wet_claim("the accepted-only claim was reported retired", false)
+                gunbc.roadmap.roadmap_event_log.ClaimNotSettled => wet_claim("the accepted-only claim was reported OPEN — the reading behind the 46-vs-9 gap", false)
+                gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => wet_claim("the accepted-only claim's history was refused", false)
               }
       }
     }
   }
 }
 
-fn the_open_specimen_reads_open_and_blocks(projection: ClaimBalanceProjection) -> Bool {
-  match claim_balance_node_of(projection: projection, node: wet_node(pinned_open_node)) {
-    Absent => wet_claim("the still-open specimen's node is missing from the projection", false)
-    Present { value: b } => match b.rows.take(n: 1).first() {
-      Absent => wet_claim("the still-open specimen's node holds no claim", false)
-      Present { value: row } =>
+fn the_open_specimen_reads_open_and_blocks(projection: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceProjection) -> Bool {
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_node_of(projection: projection, identity: wet_identity(name: pinned_open_node)) {
+    std.optional.Absent => wet_claim("the still-open specimen's node is missing from the projection", false)
+    std.optional.Present { value: b } => match b.rows.take(n: 1).first() {
+      std.optional.Absent => wet_claim("the still-open specimen's node holds no claim", false)
+      std.optional.Present { value: row } =>
         wet_claim("its claim is the pinned one", (row.claim as String) == pinned_open_claim)
           && match row.settlement {
-              ClaimNotSettled => wet_claim("the law reads it open", true)
-              ClaimSettledByResult { by: _ } => wet_claim("the specimen was reported settled", false)
-              ClaimClosedByRelease { by: _ } => wet_claim("the specimen was reported released", false)
-              ClaimClosedByRetirement { by: _ } => wet_claim("the specimen was reported retired", false)
-              ClaimClosedByAcceptance { by: _ } => wet_claim("the specimen was reported accepted", false)
-              ClaimHistoryUnestablished { reason: _ } => wet_claim("the specimen's history was refused", false)
+              gunbc.roadmap.roadmap_event_log.ClaimNotSettled => wet_claim("the law reads it open", true)
+              gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => wet_claim("the specimen was reported settled", false)
+              gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => wet_claim("the specimen was reported released", false)
+              gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => wet_claim("the specimen was reported retired", false)
+              gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => wet_claim("the specimen was reported accepted", false)
+              gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => wet_claim("the specimen's history was refused", false)
             }
           && wet_claim("nothing re-claimed it, so it is one of the 9 the nodes owe", !(row.re_claimed_over_open))
           && match b.new_claim {
-              ReClaimRefusedOverOpen { latest } => wet_claim("a new claim on that node is refused, naming that claim", (latest as String) == pinned_open_claim)
-              ReClaimAdmitted => wet_claim("a new claim on the still-open node was ADMITTED", false)
-              ReClaimRefusedUnestablished { latest: _, reason: _ } => wet_claim("the still-open node's history was refused as unestablished", false)
+              gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest } => wet_claim("a new claim on that node is refused, naming that claim", (latest as String) == pinned_open_claim)
+              gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => wet_claim("a new claim on the still-open node was ADMITTED", false)
+              gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason: _ } => wet_claim("the still-open node's history was refused as unestablished", false)
             }
     }
   }
@@ -197,30 +168,30 @@ type SeedOutcome
   = SeedLanded { written: Int }
   | SeedRefused { step: String, detail: String }
 
-fn pinned_log_owned(fn_with: fn(RoadmapEventCarrierLayout) -> Bool) -> WetRun {
-  match roadmap_event_carrier_run_scoped(
-    template: "/tmp/gunbc_claim_balance_wet_witness.XXXXXX" as NonEmptyStr,
+fn pinned_log_owned(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool) -> WetRun {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_claim_balance_wet_witness.XXXXXX" as std.types.NonEmptyStr,
     body: fn(scratch) { pinned_log_judgement(fn_with: fn_with, scratch: scratch) }) {
-    RoadmapCarrierScopedMintRefused { detail: d } => {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = wet_claim("the scratch carrier could not be minted: " + d, false)
       WetRun { result: false, swept: true }
     }
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
       WetRun { result: judged, swept: torn_down }
   }
 }
 
-fn pinned_log_judgement(fn_with: fn(RoadmapEventCarrierLayout) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
-  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
-  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
-    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+fn pinned_log_judgement(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } =>
       wet_claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
-    RoadmapEventCarrierReady { instance: provisioned, layout: _ } => {
-      let laid = roadmap_event_carrier_layout_for_instance(instance: provisioned)
-      match roadmap_event_carrier_ensure(layout: laid) {
-        CarrierEnsureRefused { step: step, reason: reason } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: _ } => {
+      let laid = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: provisioned)
+      match gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_ensure(layout: laid) {
+        gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step: step, reason: reason } =>
           wet_claim("the carrier refused to ensure its own layout at " + step + ": " + reason, false)
-        CarrierReady => match seed_pinned_log(layout: laid) {
+        gunbc.roadmap.roadmap_event_carrier.CarrierReady => match seed_pinned_log(layout: laid) {
           SeedRefused { step: step, detail: detail } =>
             wet_claim("the pinned log could not be seeded at " + step + ": " + detail, false)
           SeedLanded { written: written } =>
@@ -242,37 +213,37 @@ fn pinned_log_judgement(fn_with: fn(RoadmapEventCarrierLayout) -> Bool, scratch:
   }
 }
 
-fn seed_write_one(layout: RoadmapEventCarrierLayout, line: String) -> Bool {
-  match roadmap_event_decode(text: line) {
-    RoadmapEventUndecodable { reason: _ } => false
-    RoadmapEventDecoded { envelope: env } => {
-      let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.node as String], "")
-      shell.Mkdir.Parents(path: dir as FilePath).success
-        && Filesystem.Write(path: roadmap_event_node_dir_path(layout: layout, env: env), content: line).success
+fn seed_write_one(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, line: String) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: line) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: env } => {
+      let dir = join([layout.worktree as String, "/", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, "/", env.event.identity as String], "")
+      extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath).success
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: roadmap_event_identity_file_path(layout: layout, env: env), content: line).success
     }
   }
 }
 
-fn roadmap_event_node_dir_path(layout: RoadmapEventCarrierLayout, env: RoadmapEventEnvelope) -> String {
-  join([layout.worktree as String, "/", roadmap_event_file_relative(node: env.event.node, id: env.id)], "")
+fn roadmap_event_identity_file_path(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> String {
+  join([layout.worktree as String, "/", gunbc.roadmap.roadmap_event_carrier.roadmap_event_file_relative(identity: env.event.identity, id: env.id)], "")
 }
 
-fn seed_pinned_log(layout: RoadmapEventCarrierLayout) -> SeedOutcome {
+fn seed_pinned_log(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> SeedOutcome {
   let lines = pinned_lines()
   let written = count(filter(map(lines, l => seed_write_one(layout: layout, line: l)), ok => ok))
   if written != count(lines) {
     SeedRefused { step: "write", detail: to_string(value: written) + " of " + to_string(value: count(lines)) + " pinned event files landed" }
   } else {
     let wt = layout.worktree as String
-    match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep { name: "seed-add", arguments: concat(["-C", wt], shape_git_add_all_args()) }) {
-      RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
-      RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
-          name: "seed-commit", arguments: concat(["-C", wt], shape_git_commit_message_args(message: join(["seed the pinned roadmap-events log at ", pinned_log_commit], ""))) }) {
-        RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
-        RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
-            name: "seed-push", arguments: shape_git_push_in_repo_args(repo: wt, remote: roadmap_events_remote, refspec: join([roadmap_events_branch as String, ":", roadmap_events_branch as String], "")) }) {
-          RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
-          RoadmapCarrierStepDone => SeedLanded { written: written }
+    match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_git(step: (test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierProvisionStep { name: "seed-add", arguments: concat(["-C", wt], extdeps.git.shape_git_add_all_args()) })) {
+      test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+      test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_git(step: (test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierProvisionStep {
+          name: "seed-commit", arguments: concat(["-C", wt], extdeps.git.shape_git_commit_message_args(message: join(["seed the pinned roadmap-events log at ", pinned_log_commit], ""))) })) {
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_git(step: (test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierProvisionStep {
+            name: "seed-push", arguments: extdeps.git.shape_git_push_in_repo_args(repo: wt, remote: gunbc.roadmap.roadmap_event_carrier.roadmap_events_remote, refspec: join([gunbc.roadmap.roadmap_event_carrier.roadmap_events_branch as String, ":", gunbc.roadmap.roadmap_event_carrier.roadmap_events_branch as String], "")) })) {
+          test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+          test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => SeedLanded { written: written }
         }
       }
     }
@@ -280,28 +251,28 @@ fn seed_pinned_log(layout: RoadmapEventCarrierLayout) -> SeedOutcome {
 }
 
 type LedgerRead
-  = LedgerReadable { events: Int, ids_joined: String, wire_joined: String, envelopes: List<RoadmapEventEnvelope> }
+  = LedgerReadable { events: Int, ids_joined: String, wire_joined: String, envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> }
   | LedgerUnreadable { step: String, reason: String }
 
-fn ledger_of(layout: RoadmapEventCarrierLayout) -> LedgerRead {
-  match roadmap_events_read_all(layout: layout) {
-    CarrierClosed { result: AllEventsRead { envelopes }, close: _ } => LedgerReadable {
+fn ledger_of(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> LedgerRead {
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout) {
+    CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes }, close: _ } => LedgerReadable {
       events: count(envelopes),
       ids_joined: join(map(envelopes, e => e.id as String), "|"),
-      wire_joined: join(map(envelopes, e => roadmap_event_wire_text(env: e)), "|"),
+      wire_joined: join(map(envelopes, e => gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e)), "|"),
       envelopes: envelopes,
     }
-    CarrierClosed { result: AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
+    CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: step, reason: reason }, close: _ } =>
       LedgerUnreadable { step: step, reason: reason }
   }
 }
 
 test fn the_seeded_carrier_reads_the_same_balance_and_serves_it() -> Bool {
   let run = pinned_log_owned(fn_with: fn(layout) {
-    match claim_balance_read(layout: layout) {
-      CarrierClosed { result: ClaimBalanceUnobserved { reason }, close: _ } =>
+    match gunbc.roadmap.roadmap_claim_balance.claim_balance_read(layout: layout) {
+      CarrierClosed { result: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason }, close: _ } =>
         wet_claim("the carrier refused to read a log it had just been handed: " + reason, false)
-      CarrierClosed { result: ClaimBalanceObserved { totals, nodes }, close: _ } =>
+      CarrierClosed { result: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes }, close: _ } =>
         the_balance_is_the_boundarys(total: totals)
           && wet_claim("the read found every node the log speaks of", count(nodes) == 99)
           && the_served_document_carries_the_same_figures(totals: totals, nodes: nodes)
@@ -310,22 +281,22 @@ test fn the_seeded_carrier_reads_the_same_balance_and_serves_it() -> Bool {
   the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
 }
 
-fn the_served_document_carries_the_same_figures(totals: ClaimBalanceTotals, nodes: List<ClaimNodeBalance>) -> Bool {
+fn the_served_document_carries_the_same_figures(totals: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceTotals, nodes: std.types.List<gunbc.roadmap.roadmap_claim_balance.ClaimNodeBalance>) -> Bool {
   let body = with_identity(body: fn(identity) {
-  let doc = roadmap_claim_balance_document_json(
+  let doc = gunbc.roadmap.roadmap_claim_balance_document.roadmap_claim_balance_document_json(
     observed_at: "2026-12-13T09:00:00Z",
-    log_head: "4aca93df61af7bb3fa78ccf15ad7279baf3d1670" as NonEmptyStr,
+    log_head: "4aca93df61af7bb3fa78ccf15ad7279baf3d1670" as std.types.NonEmptyStr,
     identity: identity,
-    projection: ClaimBalanceObserved { totals: totals, nodes: nodes })
+    projection: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals: totals, nodes: nodes })
   wet_claim("the document is the balance schema", match json_text(v: doc, key: "schema") {
-    Present { value: s } => s == roadmap_claim_balance_document_schema
-    Absent => false })
+    std.optional.Present { value: s } => s == gunbc.roadmap.roadmap_claim_balance_document.roadmap_claim_balance_document_schema
+    std.optional.Absent => false })
     && wet_claim("the document names the log it read", match json_text(v: doc, key: "log_head") {
-      Present { value: s } => s == pinned_log_commit
-      Absent => false })
+      std.optional.Present { value: s } => s == pinned_log_commit
+      std.optional.Absent => false })
     && match json_member(v: doc, key: "totals") {
-        Absent => wet_claim("the served document publishes no totals at all", false)
-        Present { value: t } =>
+        std.optional.Absent => wet_claim("the served document publishes no totals at all", false)
+        std.optional.Present { value: t } =>
           wet_claim("the served bytes carry the law's 46", json_is_number(v: t, key: "open_claims", wanted: "46"))
             && wet_claim("the served bytes carry the boundary's 37", json_is_number(v: t, key: "re_claims_over_open", wanted: "37"))
             && wet_claim("the served bytes carry the boundary's 9", json_is_number(v: t, key: "open_never_reclaimed", wanted: "9"))
@@ -342,24 +313,24 @@ test fn a_reclaim_over_an_open_claim_refuses_at_append_and_the_log_is_unchanged(
       LedgerUnreadable { step: step, reason: reason } =>
         wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
       LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
-        match roadmap_event_append(layout: layout, event: re_claim_over_open_specimen(), operation: "") {
-          CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } => {
+        match gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: re_claim_over_open_specimen(), operation: "") {
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: landed, published_as: _ }, close: _ } => {
             let after = ledger_of(layout: layout)
             let grew = match after {
               LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: _, envelopes: _ } =>
-                later_events == events + 1 && string_contains(s: after_ids, pattern: (landed as String))
+                later_events == events + 1 && std.algebra.string_contains(s: after_ids, pattern: (landed as String))
               LedgerUnreadable { step: _, reason: _ } => false
             }
             wet_claim("THE LAW DID NOT REFUSE: a Claimed landed over the open claim " + pinned_open_claim
               + " (the log moved from " + to_string(value: events) + " events to " + to_string(value: events + 1)
               + ", carrying " + (landed as String) + "): " + to_string(value: grew), false)
           }
-          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ }, close: _ } =>
             wet_claim("a re-claim over an open claim answered already-present instead of refusing", false)
-          CarrierClosed { result: EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
             let after = ledger_of(layout: layout)
             wet_claim("the refusal is the re-claim law's own step, not another append refusal", step == "reclaim-over-open")
-              && wet_claim("the refusal names the claim that is still open", string_contains(s: reason, pattern: pinned_open_claim))
+              && wet_claim("the refusal names the claim that is still open", std.algebra.string_contains(s: reason, pattern: pinned_open_claim))
               && wet_claim("the refusal is of the event that was attempted, computed over its own fields", (refused as String) == (attempted_re_claim_id() as String))
               && match after {
                   LedgerUnreadable { step: step2, reason: reason2 } =>
@@ -368,8 +339,8 @@ test fn a_reclaim_over_an_open_claim_refuses_at_append_and_the_log_is_unchanged(
                     wet_claim("the refused append left the event count where it was", later_events == events)
                       && wet_claim("the refused append left the log's ids byte-identical", after_ids == before_ids)
                       && wet_claim("the refused append left the log's event files byte-identical", after_wire == before_wire)
-                      && wet_claim("the attempted event is nowhere in the log", !string_contains(s: after_ids, pattern: (attempted_re_claim_id() as String)))
-                      && wet_claim("the refusal said nothing was written", string_contains(s: reason, pattern: "nothing was written"))
+                      && wet_claim("the attempted event is nowhere in the log", !std.algebra.string_contains(s: after_ids, pattern: (attempted_re_claim_id() as String)))
+                      && wet_claim("the refusal said nothing was written", std.algebra.string_contains(s: reason, pattern: "nothing was written"))
                 }
           }
         }
@@ -378,16 +349,16 @@ test fn a_reclaim_over_an_open_claim_refuses_at_append_and_the_log_is_unchanged(
   the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
 }
 
-fn re_claim_over_open_specimen() -> RoadmapEvent {
-  RoadmapEvent {
-    node: wet_node(pinned_open_node), author: wet_fabric(),
-    parent: Present { value: pinned_open_claim as RoadmapEventId },
-    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-reclaim-witness"), grain: Pathless },
+fn re_claim_over_open_specimen() -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: wet_identity(name: pinned_open_node), author: wet_fabric(),
+    parent: std.optional.Present { value: pinned_open_claim as gunbc.roadmap.roadmap_event_log.RoadmapEventId },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-reclaim-witness"), grain: gunbc.roadmap.roadmap_model.Pathless },
     recorded_at: "2026-12-13T09:00:00Z",
   }
 }
 
-fn attempted_re_claim_id() -> RoadmapEventId { roadmap_event_envelope(e: re_claim_over_open_specimen()).id }
+fn attempted_re_claim_id() -> gunbc.roadmap.roadmap_event_log.RoadmapEventId { gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: re_claim_over_open_specimen()).id }
 
 test fn a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands() -> Bool {
   let run = pinned_log_owned(fn_with: fn(layout) {
@@ -396,29 +367,29 @@ test fn a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands() -> Bool {
       LedgerUnreadable { step: step, reason: reason } =>
         wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
       LedgerReadable { events: events, ids_joined: _, wire_joined: _, envelopes: _ } =>
-        match roadmap_event_append(layout: layout, event: claim_after_the_pinned_acceptance(), operation: "") {
-          CarrierClosed { result: EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
+        match gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: claim_after_the_pinned_acceptance(), operation: "") {
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
             wet_claim("a re-claim after the pinned acceptance was REFUSED at " + step + ": " + reason
               + " — the newest claim on that node is closed by " + pinned_accepted_only_acceptance, false)
-          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ }, close: _ } =>
             wet_claim("a fresh re-claim after the acceptance answered already-present", false)
-          CarrierClosed { result: EventAppended { id: landed, published_as: state }, close: _ } =>
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: landed, published_as: state }, close: _ } =>
             wet_claim("the admitted append reports what it published rather than nothing", roadmap_event_publish_state_word(state: state))
               && match ledger_of(layout: layout) {
                   LedgerUnreadable { step: step2, reason: reason2 } =>
                     wet_claim("the log could not be read back after the admitted append (" + step2 + ": " + reason2 + ")", false)
                   LedgerReadable { events: later_events, ids_joined: after_ids, wire_joined: _, envelopes: _ } =>
                     wet_claim("the admitted append landed: the log grew by exactly one event", later_events == events + 1)
-                      && wet_claim("the event the log now carries is the one the append named", string_contains(s: after_ids, pattern: (landed as String)))
-                      && wet_claim("and the node's newest claim is now the open one the law will refuse over", match claim_balance_read(layout: layout) {
-                          CarrierClosed { result: ClaimBalanceObserved { totals, nodes: _ }, close: _ } =>
+                      && wet_claim("the event the log now carries is the one the append named", std.algebra.string_contains(s: after_ids, pattern: (landed as String)))
+                      && wet_claim("and the node's newest claim is now the open one the law will refuse over", match gunbc.roadmap.roadmap_claim_balance.claim_balance_read(layout: layout) {
+                          CarrierClosed { result: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes: _ }, close: _ } =>
                             totals.open_claims == law_open_claims + 1
                               && totals.re_claims_over_open == boundary_re_claims_over_open
                               && totals.open_never_reclaimed == boundary_open_never_reclaimed + 1
                               && totals.refused_open_latest == boundary_open_never_reclaimed + 1
                               && totals.refused_unestablished == 0
-                              && claim_balance_balances(t: totals)
-                          CarrierClosed { result: ClaimBalanceUnobserved { reason }, close: _ } =>
+                              && gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals)
+                          CarrierClosed { result: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason }, close: _ } =>
                             wet_claim("the log could not be projected after the admitted append: " + reason, false)
                         })
                 }
@@ -428,20 +399,20 @@ test fn a_reclaim_after_the_pinned_acceptance_is_admitted_and_lands() -> Bool {
   the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
 }
 
-fn claim_after_the_pinned_acceptance() -> RoadmapEvent {
-  RoadmapEvent {
-    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
-    parent: Present { value: pinned_accepted_only_acceptance as RoadmapEventId },
-    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-continue-witness"), grain: Pathless },
+fn claim_after_the_pinned_acceptance() -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: wet_identity(name: pinned_accepted_only_node), author: wet_fabric(),
+    parent: std.optional.Present { value: pinned_accepted_only_acceptance as gunbc.roadmap.roadmap_event_log.RoadmapEventId },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-continue-witness"), grain: gunbc.roadmap.roadmap_model.Pathless },
     recorded_at: "2026-12-13T09:00:00Z",
   }
 }
 
-fn roadmap_event_publish_state_word(state: EventPublishState) -> Bool {
+fn roadmap_event_publish_state_word(state: gunbc.roadmap.roadmap_event_carrier.EventPublishState) -> Bool {
   match state {
-    Published { publication: _ } => true
-    Unpublished => wet_claim("the admitted append did not publish; the log still landed it", true)
-    PublishedCoordinateUnread { exit_code: _, stderr: _ } => wet_claim("the push landed and the commit was unread; the log still landed it", true)
+    gunbc.roadmap.roadmap_event_carrier.Published { publication: _ } => true
+    gunbc.roadmap.roadmap_event_carrier.Unpublished => wet_claim("the admitted append did not publish; the log still landed it", true)
+    gunbc.roadmap.roadmap_event_carrier.PublishedCoordinateUnread { exit_code: _, stderr: _ } => wet_claim("the push landed and the commit was unread; the log still landed it", true)
   }
 }
 
@@ -456,25 +427,25 @@ test fn a_forked_history_refuses_the_append_with_the_ledgers_cause_and_the_log_i
             wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
           LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
             wet_claim("the forked node is reported unestablished, never open and never closed",
-              match claim_balance_read(layout: layout) {
-                CarrierClosed { result: ClaimBalanceObserved { totals, nodes: _ }, close: _ } =>
+              match gunbc.roadmap.roadmap_claim_balance.claim_balance_read(layout: layout) {
+                CarrierClosed { result: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes: _ }, close: _ } =>
                   totals.unestablished_claims == 1
                     && totals.open_claims == law_open_claims
                     && totals.re_claims_over_open == boundary_re_claims_over_open
-                    && claim_balance_balances(t: totals)
-                CarrierClosed { result: ClaimBalanceUnobserved { reason }, close: _ } =>
+                    && gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals)
+                CarrierClosed { result: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason }, close: _ } =>
                   wet_claim("the log could not be projected with the fork planted: " + reason, false)
               })
-              && match roadmap_event_append(layout: layout, event: re_claim_over_forked_node(), operation: "") {
-                  CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } =>
+              && match gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: re_claim_over_forked_node(), operation: "") {
+                  CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: landed, published_as: _ }, close: _ } =>
                     wet_claim("THE LAW DID NOT REFUSE: a Claimed landed over a history the ledger cannot establish ("
                       + (landed as String) + ")", false)
-                  CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+                  CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ }, close: _ } =>
                     wet_claim("a re-claim over an unestablished history answered already-present", false)
-                  CarrierClosed { result: EventAppendRefused { id: _, step: step, reason: reason }, close: _ } => {
+                  CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } => {
                     let after = ledger_of(layout: layout)
                     wet_claim("the refusal is the ledger's own step", step == "claim-history-unestablished")
-                      && wet_claim("the refusal carries the standing's own cause", string_contains(s: reason, pattern: "forked"))
+                      && wet_claim("the refusal carries the standing's own cause", std.algebra.string_contains(s: reason, pattern: "forked"))
                       && match after {
                           LedgerUnreadable { step: s2, reason: r2 } =>
                             wet_claim("the log could not be read back after the refusal (" + s2 + ": " + r2 + ")", false)
@@ -492,127 +463,127 @@ test fn a_forked_history_refuses_the_append_with_the_ledgers_cause_and_the_log_i
   the_fixture_is_the_pinned_log() && run.result && wet_claim("the scratch carrier was reclaimed", run.swept)
 }
 
-data forked_node_name: String = "balance-wet-forked-specimen"
+data forked_identity: gunbc.planning.piece.MintedIdentity = "rn_FIXTURE_BALANCE_WET_FORKED_SPECIMEN" as gunbc.planning.piece.MintedIdentity
 
-fn forked_claim() -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(), parent: none,
-    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: Pathless },
+fn forked_claim() -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: forked_identity, author: wet_fabric(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: gunbc.roadmap.roadmap_model.Pathless },
     recorded_at: "2026-12-13T09:00:00Z" })
 }
 
-fn forked_branch(note: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(),
-    parent: Present { value: forked_claim().id },
-    kind: Progress { note: note as NonEmptyStr }, recorded_at: "2026-12-13T09:01:00Z" })
+fn forked_branch(note: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: forked_identity, author: wet_fabric(),
+    parent: std.optional.Present { value: forked_claim().id },
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: note as std.types.NonEmptyStr }, recorded_at: "2026-12-13T09:01:00Z" })
 }
 
-fn re_claim_over_forked_node() -> RoadmapEvent {
-  RoadmapEvent { node: wet_node(forked_node_name), author: wet_fabric(),
-    parent: Present { value: forked_claim().id },
-    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: Pathless },
+fn re_claim_over_forked_node() -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: forked_identity, author: wet_fabric(),
+    parent: std.optional.Present { value: forked_claim().id },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-fork-witness"), grain: gunbc.roadmap.roadmap_model.Pathless },
     recorded_at: "2026-12-13T09:02:00Z" }
 }
 
-fn seed_forked_node(layout: RoadmapEventCarrierLayout) -> SeedOutcome {
+fn seed_forked_node(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> SeedOutcome {
   let files = [forked_claim(), forked_branch(note: "branch-a"), forked_branch(note: "branch-b")]
   let written = count(filter(map(files, env => {
-    let dir = join([layout.worktree as String, "/", roadmap_events_dir_segment, "/", env.event.node as String], "")
-    shell.Mkdir.Parents(path: dir as FilePath).success
-      && Filesystem.Write(path: roadmap_event_node_dir_path(layout: layout, env: env), content: roadmap_event_wire_text(env: env)).success
+    let dir = join([layout.worktree as String, "/", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, "/", env.event.identity as String], "")
+    extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath).success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: roadmap_event_identity_file_path(layout: layout, env: env), content: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: env)).success
   }), ok => ok))
   if written != count(files) {
     SeedRefused { step: "write", detail: "only " + to_string(value: written) + " of the 3 fork files landed" }
   } else {
     let wt = layout.worktree as String
-    match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep { name: "fork-add", arguments: concat(["-C", wt], shape_git_add_all_args()) }) {
-      RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
-      RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
-          name: "fork-commit", arguments: concat(["-C", wt], shape_git_commit_message_args(message: "plant the forked claim-history specimen")) }) {
-        RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
-        RoadmapCarrierStepDone => match roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep {
-            name: "fork-push", arguments: shape_git_push_in_repo_args(repo: wt, remote: roadmap_events_remote, refspec: join([roadmap_events_branch as String, ":", roadmap_events_branch as String], "")) }) {
-          RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
-          RoadmapCarrierStepDone => SeedLanded { written: written }
+    match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_git(step: (test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierProvisionStep { name: "fork-add", arguments: concat(["-C", wt], extdeps.git.shape_git_add_all_args()) })) {
+      test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+      test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_git(step: (test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierProvisionStep {
+          name: "fork-commit", arguments: concat(["-C", wt], extdeps.git.shape_git_commit_message_args(message: "plant the forked claim-history specimen")) })) {
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_git(step: (test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierProvisionStep {
+            name: "fork-push", arguments: extdeps.git.shape_git_push_in_repo_args(repo: wt, remote: gunbc.roadmap.roadmap_event_carrier.roadmap_events_remote, refspec: join([gunbc.roadmap.roadmap_event_carrier.roadmap_events_branch as String, ":", gunbc.roadmap.roadmap_event_carrier.roadmap_events_branch as String], "")) })) {
+          test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepRefused { step: step, detail: detail } => SeedRefused { step: step, detail: detail }
+          test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => SeedLanded { written: written }
         }
       }
     }
   }
 }
 
-fn json_member(v: JsonValue, key: String) -> JsonValue? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: m } => Present { value: m }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn json_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: m } => std.optional.Present { value: m }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn json_text(v: JsonValue, key: String) -> String? {
+fn json_text(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
   match json_member(v: v, key: key) {
-    Absent => none
-    Present { value: found } => match found {
-      JsonString { value: text } => Present { value: text }
-      JsonNull => none
-      JsonBool { value: _ } => none
-      JsonNumber { lexeme: _ } => none
-      JsonArray { elements: _ } => none
-      JsonObject { members: _ } => none
+    std.optional.Absent => none
+    std.optional.Present { value: found } => match found {
+      extdeps.languages.json.emit.JsonString { value: text } => std.optional.Present { value: text }
+      extdeps.languages.json.emit.JsonNull => none
+      extdeps.languages.json.emit.JsonBool { value: _ } => none
+      extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+      extdeps.languages.json.emit.JsonArray { elements: _ } => none
+      extdeps.languages.json.emit.JsonObject { members: _ } => none
     }
   }
 }
 
-fn json_is_bool(v: JsonValue, key: String, wanted: Bool) -> Bool {
+fn json_is_bool(v: extdeps.languages.json.emit.JsonValue, key: String, wanted: Bool) -> Bool {
   match json_member(v: v, key: key) {
-    Present { value: JsonBool { value: b } } => b == wanted
-    Present { value: JsonAbsent } => false
-    Absent => false
+    std.optional.Present { value: extdeps.languages.json.emit.JsonBool { value: b } } => b == wanted
+    std.optional.Present { value: JsonAbsent } => false
+    std.optional.Absent => false
   }
 }
 
-fn json_is_number(v: JsonValue, key: String, wanted: String) -> Bool {
+fn json_is_number(v: extdeps.languages.json.emit.JsonValue, key: String, wanted: String) -> Bool {
   match json_member(v: v, key: key) {
-    Absent => false
-    Present { value: found } => match found {
-      JsonNumber { lexeme } => lexeme == wanted
-      JsonNull => false
-      JsonBool { value: _ } => false
-      JsonString { value: _ } => false
-      JsonArray { elements: _ } => false
-      JsonObject { members: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: found } => match found {
+      extdeps.languages.json.emit.JsonNumber { lexeme } => lexeme == wanted
+      extdeps.languages.json.emit.JsonNull => false
+      extdeps.languages.json.emit.JsonBool { value: _ } => false
+      extdeps.languages.json.emit.JsonString { value: _ } => false
+      extdeps.languages.json.emit.JsonArray { elements: _ } => false
+      extdeps.languages.json.emit.JsonObject { members: _ } => false
     }
   }
 }
 
-fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
-  match git_object_id_from_untagged_hex(hex: "4aca93df61af7bb3fa78ccf15ad7279baf3d1670") {
-    Present { value: oid } => body(ServedReleaseIdentity {
+fn with_identity(body: fn(gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> Bool) -> Bool {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "4aca93df61af7bb3fa78ccf15ad7279baf3d1670") {
+    std.optional.Present { value: oid } => body(gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity {
       revision: oid,
-      surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } })
-    Absent => wet_claim("the pinned log commit is not a git object id", false)
+      surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as std.types.NonEmptyStr } })
+    std.optional.Absent => wet_claim("the pinned log commit is not a git object id", false)
   }
 }
 
-fn claimed_at_the_stale_pinned_claim() -> RoadmapEvent {
-  RoadmapEvent {
-    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
-    parent: Present { value: pinned_accepted_only_claim as RoadmapEventId },
-    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-stale-parent-witness"), grain: Pathless },
+fn claimed_at_the_stale_pinned_claim() -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: wet_identity(name: pinned_accepted_only_node), author: wet_fabric(),
+    parent: std.optional.Present { value: pinned_accepted_only_claim as gunbc.roadmap.roadmap_event_log.RoadmapEventId },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-stale-parent-witness"), grain: gunbc.roadmap.roadmap_model.Pathless },
     recorded_at: "2026-12-13T09:00:00Z",
   }
 }
 
-fn claimed_with_no_parent_over_the_pinned_log() -> RoadmapEvent {
-  RoadmapEvent {
-    node: wet_node(pinned_accepted_only_node), author: wet_fabric(),
+fn claimed_with_no_parent_over_the_pinned_log() -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: wet_identity(name: pinned_accepted_only_node), author: wet_fabric(),
     parent: none,
-    kind: Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-no-parent-witness"), grain: Pathless },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: wet_fabric(), return_to: wet_principal(subject: "sub-no-parent-witness"), grain: gunbc.roadmap.roadmap_model.Pathless },
     recorded_at: "2026-12-13T09:30:00Z",
   }
 }
 
-fn stale_parent_attempted_id() -> RoadmapEventId { roadmap_event_envelope(e: claimed_at_the_stale_pinned_claim()).id }
-fn no_parent_attempted_id() -> RoadmapEventId { roadmap_event_envelope(e: claimed_with_no_parent_over_the_pinned_log()).id }
+fn stale_parent_attempted_id() -> gunbc.roadmap.roadmap_event_log.RoadmapEventId { gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: claimed_at_the_stale_pinned_claim()).id }
+fn no_parent_attempted_id() -> gunbc.roadmap.roadmap_event_log.RoadmapEventId { gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: claimed_with_no_parent_over_the_pinned_log()).id }
 
 test fn a_claimed_with_a_stale_parent_is_refused_as_a_revision_conflict_and_the_log_is_unchanged() -> Bool {
   let run = pinned_log_owned(fn_with: fn(layout) {
@@ -621,19 +592,19 @@ test fn a_claimed_with_a_stale_parent_is_refused_as_a_revision_conflict_and_the_
       LedgerUnreadable { step: step, reason: reason } =>
         wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
       LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
-        match roadmap_event_append(layout: layout, event: claimed_at_the_stale_pinned_claim(), operation: "") {
-          CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } =>
+        match gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: claimed_at_the_stale_pinned_claim(), operation: "") {
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: landed, published_as: _ }, close: _ } =>
             wet_claim("THE PARENT GUARD WAS BYPASSED: a Claimed parented at the superseded claim " + pinned_accepted_only_claim
               + " (not its acceptance " + pinned_accepted_only_acceptance + ") landed as " + (landed as String)
               + ", forking the node into two children of one claim", false)
-          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ }, close: _ } =>
             wet_claim("a stale-parent Claimed answered already-present instead of refusing the revision", false)
-          CarrierClosed { result: EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
             let after = ledger_of(layout: layout)
             wet_claim("the refusal is the pre-existing parent admission's own step, not the ledger's and not a write error",
               step == "revision-conflict")
               && wet_claim("the refusal says what it refuses: the expected issue revision",
-                string_contains(s: reason, pattern: "expected issue revision"))
+                std.algebra.string_contains(s: reason, pattern: "expected issue revision"))
               && wet_claim("the refusal is of the event that was attempted, computed over its own fields",
                 (refused as String) == (stale_parent_attempted_id() as String))
               && match after {
@@ -644,7 +615,7 @@ test fn a_claimed_with_a_stale_parent_is_refused_as_a_revision_conflict_and_the_
                       && wet_claim("the refused append left the log's ids byte-identical", after_ids == before_ids)
                       && wet_claim("the refused append left the log's event files byte-identical", after_wire == before_wire)
                       && wet_claim("the attempted event is nowhere in the log",
-                        !string_contains(s: after_ids, pattern: (stale_parent_attempted_id() as String)))
+                        !std.algebra.string_contains(s: after_ids, pattern: (stale_parent_attempted_id() as String)))
                 }
           }
         }
@@ -660,17 +631,17 @@ test fn a_claimed_with_no_parent_over_a_nonempty_log_is_refused_as_a_revision_co
       LedgerUnreadable { step: step, reason: reason } =>
         wet_claim("the log could not be read before the append (" + step + ": " + reason + ")", false)
       LedgerReadable { events: events, ids_joined: before_ids, wire_joined: before_wire, envelopes: _ } =>
-        match roadmap_event_append(layout: layout, event: claimed_with_no_parent_over_the_pinned_log(), operation: "") {
-          CarrierClosed { result: EventAppended { id: landed, published_as: _ }, close: _ } =>
+        match gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: claimed_with_no_parent_over_the_pinned_log(), operation: "") {
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: landed, published_as: _ }, close: _ } =>
             wet_claim("THE PARENT GUARD WAS BYPASSED: a Claimed with no parent opened a second root on a log of "
               + to_string(value: events) + " events and landed as " + (landed as String), false)
-          CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ }, close: _ } =>
             wet_claim("a parentless Claimed answered already-present instead of refusing the revision", false)
-          CarrierClosed { result: EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
+          CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: refused, step: step, reason: reason }, close: _ } => {
             let after = ledger_of(layout: layout)
             wet_claim("the refusal is the pre-existing parent admission's own step", step == "revision-conflict")
               && wet_claim("the refusal says what it refuses: the expected issue revision",
-                string_contains(s: reason, pattern: "expected issue revision"))
+                std.algebra.string_contains(s: reason, pattern: "expected issue revision"))
               && wet_claim("the refusal is of the event that was attempted, computed over its own fields",
                 (refused as String) == (no_parent_attempted_id() as String))
               && match after {
@@ -681,7 +652,7 @@ test fn a_claimed_with_no_parent_over_a_nonempty_log_is_refused_as_a_revision_co
                       && wet_claim("the refused append left the log's ids byte-identical", after_ids == before_ids)
                       && wet_claim("the refused append left the log's event files byte-identical", after_wire == before_wire)
                       && wet_claim("the attempted event is nowhere in the log",
-                        !string_contains(s: after_ids, pattern: (no_parent_attempted_id() as String)))
+                        !std.algebra.string_contains(s: after_ids, pattern: (no_parent_attempted_id() as String)))
                 }
           }
         }

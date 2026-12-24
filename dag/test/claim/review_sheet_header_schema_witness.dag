@@ -1,122 +1,85 @@
 module test.claim.review_sheet_header_schema_witness
 
-import std.types { Bool, String, Int, NonEmptyStr, List }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, total_blocking_census, census_exit}
-import std.process { ProcessExit }
-import gunbc.review_sheet_projection {
-  ReviewSheetSchema,
-  ReviewColumn,
-  ReviewColumnKind,
-  DerivedField,
-  OperatorEntered,
-  ListingStanding,
-  ObservedSheet,
-  ObservedSheetRow,
-  ReviewSheetProjection,
-  ProjectionRow,
-  DerivedCell,
-  ReviewSheetClassification,
-  ReviewSheetUnreadable,
-  ReviewSheetConverged,
-  ReviewSheetNeedsWrite,
-  ReviewSheetConflict,
-  classify_review_sheet,
-  validate_header_schema,
-  HeaderSchemaValidation,
-  HeaderSchemaValidated,
-  HeaderSchemaRefused,
-  HeaderSchemaDuplicateColumn,
-  HeaderSchemaIdentityColumnNotDerived,
-  review_sheet_header_names,
-  review_sheet_header_count,
-  ci_prospect_sheet_schema,
-}
-import gunbc.review_sheet_format_actuator {
-  standing_column_index,
-  StandingColumnAt,
-  StandingColumnAbsent,
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn derived(name: String, field: String) -> gunbc.review_sheet_projection.ReviewColumn {
+  gunbc.review_sheet_projection.ReviewColumn { name: name as std.types.NonEmptyStr, kind: gunbc.review_sheet_projection.DerivedField { source_field: field as std.types.NonEmptyStr } }
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn derived(name: String, field: String) -> ReviewColumn {
-  ReviewColumn { name: name as NonEmptyStr, kind: DerivedField { source_field: field as NonEmptyStr } }
+fn operator(name: String) -> gunbc.review_sheet_projection.ReviewColumn {
+  gunbc.review_sheet_projection.ReviewColumn { name: name as std.types.NonEmptyStr, kind: gunbc.review_sheet_projection.OperatorEntered }
 }
 
-fn operator(name: String) -> ReviewColumn {
-  ReviewColumn { name: name as NonEmptyStr, kind: OperatorEntered }
+fn standing(name: String) -> gunbc.review_sheet_projection.ReviewColumn {
+  gunbc.review_sheet_projection.ReviewColumn { name: name as std.types.NonEmptyStr, kind: gunbc.review_sheet_projection.ListingStanding }
 }
 
-fn standing(name: String) -> ReviewColumn {
-  ReviewColumn { name: name as NonEmptyStr, kind: ListingStanding }
-}
-
-fn rendered(v: HeaderSchemaValidation) -> String {
+fn rendered(v: gunbc.review_sheet_projection.HeaderSchemaValidation) -> String {
   match v {
-    HeaderSchemaRefused { refusal: _, reason: _ } => "<refused>"
-    HeaderSchemaValidated { validated: vs } =>
-      join(map(review_sheet_header_names(validated: vs), n => n as String), "|")
+    gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: _, reason: _ } => "<refused>"
+    gunbc.review_sheet_projection.HeaderSchemaValidated { validated: vs } =>
+      join(map(gunbc.review_sheet_projection.review_sheet_header_names(validated: vs), n => n as String), "|")
   }
 }
 
-fn refusal_reason(v: HeaderSchemaValidation) -> String {
+fn refusal_reason(v: gunbc.review_sheet_projection.HeaderSchemaValidation) -> String {
   match v {
-    HeaderSchemaValidated { validated: _ } => "<validated>"
-    HeaderSchemaRefused { refusal: _, reason: r } => r as String
+    gunbc.review_sheet_projection.HeaderSchemaValidated { validated: _ } => "<validated>"
+    gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: _, reason: r } => r as String
   }
 }
 
-fn refused_name(v: HeaderSchemaValidation) -> String {
+fn refused_name(v: gunbc.review_sheet_projection.HeaderSchemaValidation) -> String {
   match v {
-    HeaderSchemaValidated { validated: _ } => "<validated>"
-    HeaderSchemaRefused { refusal: f, reason: _ } =>
+    gunbc.review_sheet_projection.HeaderSchemaValidated { validated: _ } => "<validated>"
+    gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: f, reason: _ } =>
       match f {
-        HeaderSchemaDuplicateColumn { name: n } => n as String
-        HeaderSchemaIdentityColumnNotDerived { name: n, kind: _ } => n as String
+        gunbc.review_sheet_projection.HeaderSchemaDuplicateColumn { name: n } => n as String
+        gunbc.review_sheet_projection.HeaderSchemaIdentityColumnNotDerived { name: n, kind: _ } => n as String
       }
   }
 }
 
-fn is_validated(v: HeaderSchemaValidation) -> Bool {
+fn is_validated(v: gunbc.review_sheet_projection.HeaderSchemaValidation) -> Bool {
   match v {
-    HeaderSchemaValidated { validated: _ } => true
-    HeaderSchemaRefused { refusal: _, reason: _ } => false
+    gunbc.review_sheet_projection.HeaderSchemaValidated { validated: _ } => true
+    gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: _, reason: _ } => false
   }
 }
 
-fn two_columns_named_listing() -> ReviewSheetSchema {
-  ReviewSheetSchema {
-    identity_column: "Item" as NonEmptyStr,
+fn two_columns_named_listing() -> gunbc.review_sheet_projection.ReviewSheetSchema {
+  gunbc.review_sheet_projection.ReviewSheetSchema {
+    identity_column: "Item" as std.types.NonEmptyStr,
     columns: [derived(name: "Listing", field: "listing"), operator(name: "Listing")],
   }
 }
 
 test fn two_columns_with_one_name_are_refused_naming_the_name() -> Bool {
-  let v = validate_header_schema(schema: two_columns_named_listing())
+  let v = gunbc.review_sheet_projection.validate_header_schema(schema: two_columns_named_listing())
   !is_validated(v: v)
     && refused_name(v: v) == "Listing"
     && refusal_reason(v: v) == "review sheet schema declares two columns named Listing"
 }
 
-fn operator_identity_schema() -> ReviewSheetSchema {
-  ReviewSheetSchema {
-    identity_column: "Decision" as NonEmptyStr,
+fn operator_identity_schema() -> gunbc.review_sheet_projection.ReviewSheetSchema {
+  gunbc.review_sheet_projection.ReviewSheetSchema {
+    identity_column: "Decision" as std.types.NonEmptyStr,
     columns: [derived(name: "Title", field: "title"), operator(name: "Decision")],
   }
 }
 
 test fn an_identity_column_declared_operator_entered_is_refused_naming_it() -> Bool {
-  let v = validate_header_schema(schema: operator_identity_schema())
+  let v = gunbc.review_sheet_projection.validate_header_schema(schema: operator_identity_schema())
   !is_validated(v: v)
     && refused_name(v: v) == "Decision"
     && refusal_reason(v: v) == "review sheet identity column Decision is declared as OperatorEntered"
 }
 
-fn identity_in_columns_schema() -> ReviewSheetSchema {
-  ReviewSheetSchema {
-    identity_column: "Repository" as NonEmptyStr,
+fn identity_in_columns_schema() -> gunbc.review_sheet_projection.ReviewSheetSchema {
+  gunbc.review_sheet_projection.ReviewSheetSchema {
+    identity_column: "Repository" as std.types.NonEmptyStr,
     columns: [
       derived(name: "Rank", field: "rank"),
       derived(name: "Repository", field: "repository"),
@@ -127,13 +90,13 @@ fn identity_in_columns_schema() -> ReviewSheetSchema {
 }
 
 test fn an_identity_that_is_one_of_the_columns_renders_once_in_place() -> Bool {
-  rendered(v: validate_header_schema(schema: identity_in_columns_schema()))
+  rendered(v: gunbc.review_sheet_projection.validate_header_schema(schema: identity_in_columns_schema()))
     == "Rank|Repository|Owner|Standing"
 }
 
-fn identity_outside_columns_schema() -> ReviewSheetSchema {
-  ReviewSheetSchema {
-    identity_column: "Listing" as NonEmptyStr,
+fn identity_outside_columns_schema() -> gunbc.review_sheet_projection.ReviewSheetSchema {
+  gunbc.review_sheet_projection.ReviewSheetSchema {
+    identity_column: "Listing" as std.types.NonEmptyStr,
     columns: [
       derived(name: "Title", field: "title"),
       standing(name: "Standing"),
@@ -143,23 +106,23 @@ fn identity_outside_columns_schema() -> ReviewSheetSchema {
 }
 
 test fn an_identity_outside_the_columns_is_prepended_to_the_header_row() -> Bool {
-  rendered(v: validate_header_schema(schema: identity_outside_columns_schema()))
+  rendered(v: gunbc.review_sheet_projection.validate_header_schema(schema: identity_outside_columns_schema()))
     == "Listing|Title|Standing|Decision"
 }
 
 test fn the_public_production_schema_validates() -> Bool {
-  is_validated(v: validate_header_schema(schema: ci_prospect_sheet_schema()))
+  is_validated(v: gunbc.review_sheet_projection.validate_header_schema(schema: gunbc.review_sheet_projection.ci_prospect_sheet_schema()))
 }
 
 test fn the_ci_prospect_header_row_is_its_column_roster_in_order() -> Bool {
-  rendered(v: validate_header_schema(schema: ci_prospect_sheet_schema()))
+  rendered(v: gunbc.review_sheet_projection.validate_header_schema(schema: gunbc.review_sheet_projection.ci_prospect_sheet_schema()))
     == "Rank|Repository|Owner|Standing|Runner-min/day|Runs/day|Median min|p90 min|Success %|Linux %|Provider|Stars|Language|Why|URL|Decision|Note"
 }
 
-fn validated_or_fail(s: ReviewSheetSchema) -> Int {
-  match validate_header_schema(schema: s) {
-    HeaderSchemaRefused { refusal: _, reason: _ } => -1
-    HeaderSchemaValidated { validated: v } => review_sheet_header_count(validated: v)
+fn validated_or_fail(s: gunbc.review_sheet_projection.ReviewSheetSchema) -> Int {
+  match gunbc.review_sheet_projection.validate_header_schema(schema: s) {
+    gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: _, reason: _ } => -1
+    gunbc.review_sheet_projection.HeaderSchemaValidated { validated: v } => gunbc.review_sheet_projection.review_sheet_header_count(validated: v)
   }
 }
 
@@ -168,13 +131,13 @@ test fn the_header_extent_counts_the_prepended_identity() -> Bool {
   validated_or_fail(s: s) == 4 && count(s.columns) == 3
 }
 
-fn standing_at(s: ReviewSheetSchema) -> Int {
-  match validate_header_schema(schema: s) {
-    HeaderSchemaRefused { refusal: _, reason: _ } => -1
-    HeaderSchemaValidated { validated: v } =>
-      match standing_column_index(validated: v) {
-        StandingColumnAbsent => -2
-        StandingColumnAt { index: i } => i
+fn standing_at(s: gunbc.review_sheet_projection.ReviewSheetSchema) -> Int {
+  match gunbc.review_sheet_projection.validate_header_schema(schema: s) {
+    gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: _, reason: _ } => -1
+    gunbc.review_sheet_projection.HeaderSchemaValidated { validated: v } =>
+      match gunbc.review_sheet_format_actuator.standing_column_index(validated: v) {
+        gunbc.review_sheet_format_actuator.StandingColumnAbsent => -2
+        gunbc.review_sheet_format_actuator.StandingColumnAt { index: i } => i
       }
   }
 }
@@ -184,25 +147,25 @@ test fn the_standing_column_is_at_its_header_position_not_its_roster_position() 
     && standing_at(s: identity_in_columns_schema()) == 3
 }
 
-fn sheet_of(headers: List<String>) -> ObservedSheet {
-  ObservedSheet { headers: headers, rows: [] }
+fn sheet_of(headers: std.types.List<String>) -> gunbc.review_sheet_projection.ObservedSheet {
+  gunbc.review_sheet_projection.ObservedSheet { headers: headers, rows: [] }
 }
 
-fn projection_of(s: ReviewSheetSchema) -> ReviewSheetProjection {
-  ReviewSheetProjection { schema: s, rows: [] }
+fn projection_of(s: gunbc.review_sheet_projection.ReviewSheetSchema) -> gunbc.review_sheet_projection.ReviewSheetProjection {
+  gunbc.review_sheet_projection.ReviewSheetProjection { schema: s, rows: [] }
 }
 
-fn unreadable_reason(c: ReviewSheetClassification) -> String {
+fn unreadable_reason(c: gunbc.review_sheet_projection.ReviewSheetClassification) -> String {
   match c {
-    ReviewSheetUnreadable { reason: r } => r as String
-    ReviewSheetConverged => "<converged>"
-    ReviewSheetNeedsWrite { plan: _ } => "<needs write>"
-    ReviewSheetConflict { conflict: _ } => "<conflict>"
+    gunbc.review_sheet_projection.ReviewSheetUnreadable { reason: r } => r as String
+    gunbc.review_sheet_projection.ReviewSheetConverged => "<converged>"
+    gunbc.review_sheet_projection.ReviewSheetNeedsWrite { plan: _ } => "<needs write>"
+    gunbc.review_sheet_projection.ReviewSheetConflict { conflict: _ } => "<conflict>"
   }
 }
 
 test fn the_classifier_refuses_a_duplicate_column_schema_over_a_matching_sheet() -> Bool {
-  unreadable_reason(c: classify_review_sheet(
+  unreadable_reason(c: gunbc.review_sheet_projection.classify_review_sheet(
     observed: sheet_of(headers: ["Item", "Listing"]),
     projection: projection_of(s: two_columns_named_listing()),
     erasures: [],
@@ -210,29 +173,27 @@ test fn the_classifier_refuses_a_duplicate_column_schema_over_a_matching_sheet()
 }
 
 test fn the_classifier_admits_the_valid_shape_it_refused_one_name_away() -> Bool {
-  unreadable_reason(c: classify_review_sheet(
+  unreadable_reason(c: gunbc.review_sheet_projection.classify_review_sheet(
     observed: sheet_of(headers: ["Listing", "Title", "Standing", "Decision"]),
     projection: projection_of(s: identity_outside_columns_schema()),
     erasures: [],
   )) == "<converged>"
 }
 
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
-}
 
 data harness_control_source: String = "module probe_review_sheet_header_harness_control\nimport std.types { Int }\nimport gunbc.review_sheet_projection { ci_prospect_sheet_schema }\nfn columns() -> Int { count(ci_prospect_sheet_schema().columns) }\n"
 
-test fn the_harness_runs_and_a_clean_source_is_clean() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: harness_control_source), holds: fn(n) { n == 0 }))
-}
+test data the_harness_runs_and_a_clean_source_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test fn a_validated_header_schema_cannot_be_authored_outside_the_mint() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(
-    source: probe_source(name: "review_sheet_validated_header_schema_forged_probe"),
-    wanted_class: "SoleConstructorViolation",
-    wanted_subject: "ValidatedHeaderSchema",
-  ), holds: fn(n) { n == 2 }))
-}
+test data a_validated_header_schema_cannot_be_authored_outside_the_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_validated_header_schema_forged_probe.dag")),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "ValidatedHeaderSchema",
+    k: 2)

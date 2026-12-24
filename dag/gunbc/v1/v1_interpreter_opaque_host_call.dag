@@ -1,73 +1,53 @@
 module gunbc.v1.v1_interpreter_opaque_host_call
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.v1.v1_interpreter_primitive_surface {
-  EvalBuiltinInnerSite,
-  FreeCall,
-  InterpreterPrimitiveDispatchArm,
-  v1_interpreter_primitive_arms,
-}
 
-data opaque_host_call_criterion_residue_dissolves_on: DissolutionCondition = unbound_dissolution(
-  description: "dissolve-on: this module's criterion widens from `reaches a nested .dag compile` to `reaches unbounded opaque host work` once every free_call arm carries a modeled preemption-reachability fact on gunbc.v1.v1_interpreter_primitive_surface InterpreterPrimitiveDispatchArm, derived from the arm's realization rather than authored per roster. Until that field exists the wider population cannot be DERIVED, only re-authored, and a hand roster over a wider criterion is a weaker claim than a hand roster over a narrow one." as NonEmptyStr,
+data opaque_host_call_criterion_residue_dissolves_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolve-on: this module's criterion widens from `reaches a nested .dag compile` to `reaches unbounded opaque host work` once every free_call arm carries a modeled preemption-reachability fact on gunbc.v1.v1_interpreter_primitive_surface InterpreterPrimitiveDispatchArm, derived from the arm's realization rather than authored per roster. Until that field exists the wider population cannot be DERIVED, only re-authored, and a hand roster over a wider criterion is a weaker claim than a hand roster over a narrow one." as std.types.NonEmptyStr,
 )
 
 type NestedCompileReach {
-  arm_identity: NonEmptyStr
-  nested_compile_entry: NonEmptyStr
+  arm_identity: std.types.NonEmptyStr
+  nested_compile_entry: std.types.NonEmptyStr
 }
 
-fn v1_interpreter_nested_compile_reaches() -> List<NestedCompileReach> {
+fn v1_interpreter_nested_compile_reaches() -> std.types.List<NestedCompileReach> {
   [
-    NestedCompileReach {
-      arm_identity: "free_call.compile_dag_diagnostic_census",
-      nested_compile_entry: "cli_run.emit_host.compile_dag_diagnostic_census",
-    },
-    NestedCompileReach {
-      arm_identity: "free_call.compile_dag_multi_module_fixture",
-      nested_compile_entry: "cli_run.emit_host.compile_dag_multi_module_fixture",
-    },
-    NestedCompileReach {
-      arm_identity: "free_call.claim_scope_dag_multi_module_fixture",
-      nested_compile_entry: "cli_run.emit_host.claim_scope_dag_multi_module_fixture",
-    },
   ]
 }
 
-fn roster_arms_for_identity(identity: NonEmptyStr) -> List<InterpreterPrimitiveDispatchArm> {
-  v1_interpreter_primitive_arms() |> filter(a => a.arm.identity == identity)
+fn roster_arms_for_identity(identity: std.types.NonEmptyStr) -> std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm> {
+  gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_primitive_arms() |> filter(a => a.arm.identity == identity)
 }
 
-fn nested_compile_reaches_unresolved() -> List<NonEmptyStr> {
+fn nested_compile_reaches_unresolved() -> std.types.List<std.types.NonEmptyStr> {
   v1_interpreter_nested_compile_reaches()
     |> filter(r => count(roster_arms_for_identity(identity: r.arm_identity)) == 0)
     |> map(r => r.arm_identity)
 }
 
-fn nested_compile_reaches_not_free_call() -> List<NonEmptyStr> {
+fn nested_compile_reaches_not_free_call() -> std.types.List<std.types.NonEmptyStr> {
   v1_interpreter_nested_compile_reaches()
     |> filter(r =>
-      roster_arms_for_identity(identity: r.arm_identity) |> any(a => !(a.form == FreeCall))
+      roster_arms_for_identity(identity: r.arm_identity) |> any(a => !(a.form == gunbc.v1.v1_interpreter_primitive_surface.FreeCall))
     )
     |> map(r => r.arm_identity)
 }
 
-fn nested_compile_reaches_wrong_dispatch_site() -> List<NonEmptyStr> {
+fn nested_compile_reaches_wrong_dispatch_site() -> std.types.List<std.types.NonEmptyStr> {
   v1_interpreter_nested_compile_reaches()
     |> filter(r =>
       roster_arms_for_identity(identity: r.arm_identity)
-        |> any(a => !(a.dispatch_emit_site == EvalBuiltinInnerSite))
+        |> any(a => !(a.dispatch_emit_site == gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite))
     )
     |> map(r => r.arm_identity)
 }
 
 type OpaqueHostCallSurface
-  = OpaqueHostCallSurfaceGrounded { operations: List<String> }
+  = OpaqueHostCallSurfaceGrounded { operations: std.types.List<String> }
   | OpaqueHostCallSurfaceUngrounded {
-      unresolved: List<NonEmptyStr>
-      not_free_call: List<NonEmptyStr>
-      wrong_dispatch_site: List<NonEmptyStr>
+      unresolved: std.types.List<std.types.NonEmptyStr>
+      not_free_call: std.types.List<std.types.NonEmptyStr>
+      wrong_dispatch_site: std.types.List<std.types.NonEmptyStr>
     }
 
 fn opaque_host_call_surface() -> OpaqueHostCallSurface {

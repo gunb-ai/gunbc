@@ -1,26 +1,10 @@
 module gunbc.ci.ci_budget_tree
 
-import std.realization_width { byte_size_saturating_sub }
-import gunbc.host.host_memory_observation { gunbc_ci_host_fixed_overhead_for, host_usable_ram_ceiling_bytes }
-import gunbc.ci.ci_runner_placement { HostOverheadResolution, HostOverheadResolved, HostOverheadUnresolved, host_overhead_or_refusal }
-import product.budget_tree { BudgetNode, budget_child_named }
-import gunbc.ci.ci_fleet { srv1_offer, srv2_offer, srv3_offer, srv4_offer }
-import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_slot_ram_speed_ceiling }
-import gunbc.ci.ci_runner_target {
-  FleetSelfHosted,
-  ci_runner_target_ram_speed_budget,
-  selected_ci_runner_target,
-}
-import gunbc.session_reservation_policy {
-  ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished,
-  session_reservation_bytes,
-}
-import std.measure { Memory, One, byte_size, byte_size_count }
 
 data gunbc_ci_budget_tree_deconfliction_disposition: Disposition = std.disposition.Terminal { reason: "gunbc.design_argument::single_authority deliberate carrier split: this BudgetNode governs INTER-run co-residence (host_ram partitioned as overhead + sessions_slice + runner_slice, conserving by construction via byte_size_saturating_sub). srv1_floor_memory_budget returns gunbc_ci_runner_slot_ram_speed_ceiling (min of declared MemoryHigh and declared MemoryMax from gunbc.runner.runner_slot_allocation — 13GiB/14GiB under the 2026-08-05 ruling; see srv1_floor_memory_budget_live_note for kernel-effective vs deploy drop-in shadow caveat). The session sibling is sized by session_pool_bytes_live, which resolves through gunbc.session_reservation_policy session_reservation_bytes PER HOST -- NOT by any per-container cap, and NOT by a fleet-wide row. The fleet-wide gunbc_ci_session_reservation_mode it formerly resolved through charged every host one 20 GiB literal; it is deleted, and the three-arm resolution that replaces it distinguishes a host that owes nothing (residency observed absent, charge zero) from a host whose reservation could not be established (refuse by charging the whole allocatable, so the runner pool saturates to zero and the tree declines to conserve). A transcribed 31.27 GiB per-container figure (gunbc_ci_dashboard_session_container_cap) formerly stood here and was deleted: it never reached this tree, so it described nothing this carrier computes. Do NOT reintroduce a per-container cap as the pool term; per-container and aggregate are different axes. See gunbc_ci_footprint_granularity_disposition." }
 
-fn host_overhead_bytes(offer: ComputeOffer) -> HostOverheadResolution {
-  host_overhead_or_refusal(host: offer.supply.physical.identity, o: gunbc_ci_host_fixed_overhead_for(host: offer.supply.physical.identity))
+fn host_overhead_bytes(offer: ComputeOffer) -> gunbc.ci.ci_runner_placement.HostOverheadResolution {
+  gunbc.ci.ci_runner_placement.host_overhead_or_refusal(host: offer.supply.physical.identity, o: gunbc.host.host_memory_observation.gunbc_ci_host_fixed_overhead_for(host: offer.supply.physical.identity))
 }
 
 type HostBudgetBytes
@@ -28,29 +12,29 @@ type HostBudgetBytes
   | HostBudgetBytesRefused { reason: String }
 
 type HostBudgetTreeStanding
-  = HostBudgetTreeDerived { tree: BudgetNode }
+  = HostBudgetTreeDerived { tree: product.budget_tree.BudgetNode }
   | HostBudgetTreeRefused { reason: String }
 
 fn host_ram_of(offer: ComputeOffer) -> ByteSize {
-  host_usable_ram_ceiling_bytes(host: offer.supply.physical.identity)
+  gunbc.host.host_memory_observation.host_usable_ram_ceiling_bytes(host: offer.supply.physical.identity)
 }
 
 fn allocatable_given(offer: ComputeOffer, overhead: ByteSize) -> ByteSize {
-  byte_size_saturating_sub(total: host_ram_of(offer: offer), reserved: overhead)
+  std.realization_width.byte_size_saturating_sub(total: host_ram_of(offer: offer), reserved: overhead)
 }
 
 fn host_allocatable_bytes(offer: ComputeOffer) -> HostBudgetBytes {
   match host_overhead_bytes(offer: offer) {
-    HostOverheadUnresolved { reason: why } => HostBudgetBytesRefused { reason: why }
-    HostOverheadResolved { bytes: overhead } => HostBudgetBytesDerived { bytes: allocatable_given(offer: offer, overhead: overhead) }
+    gunbc.ci.ci_runner_placement.HostOverheadUnresolved { reason: why } => HostBudgetBytesRefused { reason: why }
+    gunbc.ci.ci_runner_placement.HostOverheadResolved { bytes: overhead } => HostBudgetBytesDerived { bytes: allocatable_given(offer: offer, overhead: overhead) }
   }
 }
 
 fn session_pool_bytes_live(offer: ComputeOffer) -> HostBudgetBytes {
-  match session_reservation_bytes(host: offer.supply.physical.identity) {
-    ReservationBytes { bytes: s } => HostBudgetBytesDerived { bytes: s }
-    ReservationBytesNotApplicable => HostBudgetBytesDerived { bytes: byte_size(0) }
-    ReservationBytesUnestablished { cause: _ } => host_allocatable_bytes(offer: offer)
+  match gunbc.session_reservation_policy.session_reservation_bytes(host: offer.supply.physical.identity) {
+    gunbc.session_reservation_policy.ReservationBytes { bytes: s } => HostBudgetBytesDerived { bytes: s }
+    gunbc.session_reservation_policy.ReservationBytesNotApplicable => HostBudgetBytesDerived { bytes: std.measure.byte_size(0) }
+    gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: _ } => host_allocatable_bytes(offer: offer)
   }
 }
 
@@ -58,11 +42,11 @@ fn runner_pool_bytes_at(offer: ComputeOffer, session_slice: ByteSize) -> HostBud
   match host_allocatable_bytes(offer: offer) {
     HostBudgetBytesRefused { reason: why } => HostBudgetBytesRefused { reason: why }
     HostBudgetBytesDerived { bytes: allocatable } =>
-      HostBudgetBytesDerived { bytes: byte_size_saturating_sub(total: allocatable, reserved: session_slice) }
+      HostBudgetBytesDerived { bytes: std.realization_width.byte_size_saturating_sub(total: allocatable, reserved: session_slice) }
   }
 }
 
-fn appropriation_of(b: ByteSize) -> Appropriation<Memory, One> {
+fn appropriation_of(b: ByteSize) -> Appropriation<std.measure.Memory, std.measure.One> {
   Appropriation { ceiling: b }
 }
 
@@ -73,36 +57,40 @@ fn ci_host_overhead_claim(overhead: ByteSize) -> BudgetClaim {
   }
 }
 
-fn host_budget_tree_at(name: String, offer: ComputeOffer, session_slice: ByteSize) -> HostBudgetTreeStanding {
+fn host_budget_tree_at(offer: ComputeOffer, session_slice: ByteSize) -> HostBudgetTreeStanding {
   match host_overhead_bytes(offer: offer) {
-    HostOverheadUnresolved { reason: why } => HostBudgetTreeRefused { reason: why }
-    HostOverheadResolved { bytes: overhead } =>
-      HostBudgetTreeDerived { tree: BudgetNode {
-        name: name,
-        appropriation: appropriation_of(b: host_ram_of(offer: offer)),
-        claims: [ci_host_overhead_claim(overhead: overhead)],
-        children: [
-          BudgetNode {
-            name: "gha_runner_pool",
-            appropriation: appropriation_of(b: byte_size_saturating_sub(total: allocatable_given(offer: offer, overhead: overhead), reserved: session_slice)),
-            claims: [],
-            children: []
-          },
-          BudgetNode {
-            name: "dashboard_session_pool",
-            appropriation: appropriation_of(b: session_slice),
-            claims: [],
-            children: []
-          }
-        ]
-      } }
+    gunbc.ci.ci_runner_placement.HostOverheadUnresolved { reason: why } => HostBudgetTreeRefused { reason: why }
+    gunbc.ci.ci_runner_placement.HostOverheadResolved { bytes: overhead } =>
+      match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: offer.supply.physical.identity) {
+        std.optional.Absent => HostBudgetTreeRefused { reason: "no unambiguous allocated hostname for the budget offer" }
+        std.optional.Present { value: hostname } =>
+          HostBudgetTreeDerived { tree: product.budget_tree.BudgetNode {
+            name: hostname as String,
+            appropriation: appropriation_of(b: host_ram_of(offer: offer)),
+            claims: [ci_host_overhead_claim(overhead: overhead)],
+            children: [
+              product.budget_tree.BudgetNode {
+                name: "gha_runner_pool",
+                appropriation: appropriation_of(b: std.realization_width.byte_size_saturating_sub(total: allocatable_given(offer: offer, overhead: overhead), reserved: session_slice)),
+                claims: [],
+                children: []
+              },
+              product.budget_tree.BudgetNode {
+                name: "dashboard_session_pool",
+                appropriation: appropriation_of(b: session_slice),
+                claims: [],
+                children: []
+              }
+            ]
+          } }
+      }
   }
 }
 
-fn host_budget_tree(name: String, offer: ComputeOffer) -> HostBudgetTreeStanding {
+fn host_budget_tree(offer: ComputeOffer) -> HostBudgetTreeStanding {
   match session_pool_bytes_live(offer: offer) {
     HostBudgetBytesRefused { reason: why } => HostBudgetTreeRefused { reason: why }
-    HostBudgetBytesDerived { bytes: session } => host_budget_tree_at(name: name, offer: offer, session_slice: session)
+    HostBudgetBytesDerived { bytes: session } => host_budget_tree_at(offer: offer, session_slice: session)
   }
 }
 
@@ -117,42 +105,37 @@ fn runner_pool_bytes(offer: ComputeOffer) -> HostBudgetBytes {
   }
 }
 
-data srv1_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv1", offer: srv1_offer)
-data srv2_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv2", offer: srv2_offer)
-data srv3_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv3", offer: srv3_offer)
+data fleet_budget_trees: List<HostBudgetTreeStanding> =
+  map([gunbc.ci.ci_fleet.srv1_offer, gunbc.ci.ci_fleet.srv2_offer, gunbc.ci.ci_fleet.srv3_offer, gunbc.ci.ci_fleet.srv4_offer], offer => host_budget_tree(offer: offer))
 
-data srv4_budget_tree: HostBudgetTreeStanding = host_budget_tree(name: "srv4", offer: srv4_offer)
-
-data fleet_budget_trees: List<HostBudgetTreeStanding> = [srv1_budget_tree, srv2_budget_tree, srv3_budget_tree, srv4_budget_tree]
-
-fn budget_tree_gha_runner_pool_node(tree: BudgetNode) -> BudgetChild {
-  budget_child_named(node: tree, name: "gha_runner_pool")
+fn budget_tree_gha_runner_pool_node(tree: product.budget_tree.BudgetNode) -> BudgetChild {
+  product.budget_tree.budget_child_named(node: tree, name: "gha_runner_pool")
 }
 
-fn budget_tree_dashboard_session_pool_node(tree: BudgetNode) -> BudgetChild {
-  budget_child_named(node: tree, name: "dashboard_session_pool")
+fn budget_tree_dashboard_session_pool_node(tree: product.budget_tree.BudgetNode) -> BudgetChild {
+  product.budget_tree.budget_child_named(node: tree, name: "dashboard_session_pool")
 }
 
 fn srv1_gha_runner_pool_budget() -> HostBudgetBytes {
-  runner_pool_bytes(offer: srv1_offer)
+  runner_pool_bytes(offer: gunbc.ci.ci_fleet.srv1_offer)
 }
 
 fn srv1_dashboard_session_pool_budget() -> HostBudgetBytes {
-  ci_session_pool_bytes(offer: srv1_offer)
+  ci_session_pool_bytes(offer: gunbc.ci.ci_fleet.srv1_offer)
 }
 
 fn srv1_host_ram() -> ByteSize {
-  host_ram_of(offer: srv1_offer)
+  host_ram_of(offer: gunbc.ci.ci_fleet.srv1_offer)
 }
 
-fn srv1_fixed_overhead_bytes() -> HostOverheadResolution {
-  host_overhead_bytes(offer: srv1_offer)
+fn srv1_fixed_overhead_bytes() -> gunbc.ci.ci_runner_placement.HostOverheadResolution {
+  host_overhead_bytes(offer: gunbc.ci.ci_fleet.srv1_offer)
 }
 
 data srv1_floor_memory_budget_live_note: String = "Floor width sizing reads gunbc_ci_runner_slot_ram_speed_ceiling = min(declared MemoryHigh, declared MemoryMax) from gunbc.runner.runner_slot_allocation (14GiB / 13GiB under the 2026-08-05 ruling), NOT the kill line. HONEST RESIDUAL (operator observation 2026-08-13, srv1): kernel-effective caps may match the declared row while system.control shadow residue still blocks deploy drop-in authority (16GiB/15GiB on disk at srv1) — sizing against declared 13GiB matches today's enforced throttle but is NOT proof deploy authority is in force; shadow teardown is deploy apply via gunbc.host.host_axis_caps (not gunbc converge on briansrls). Between memory.high and memory.max the slot reclaim-throttles into swap (four floor_peak_post pins at armed_memory_high+overshoot, runs 29137081535/29142398465/29159082043). Dissolve-on: post-shadow-removal live readback proves effective == deploy drop-in authority and this note retires the shadow caveat."
 
 fn srv1_floor_memory_budget() -> ByteSize {
-  ci_runner_target_ram_speed_budget(target: selected_ci_runner_target())
+  gunbc.ci.ci_runner_target.ci_runner_target_ram_speed_budget(target: gunbc.ci.ci_runner_target.selected_ci_runner_target())
 }
 
 fn srv1_ci_run_container_hard_cap() -> ByteSize {
@@ -160,7 +143,7 @@ fn srv1_ci_run_container_hard_cap() -> ByteSize {
 }
 
 fn witness_floor_budget_equals_selected_target_budget() -> Bool {
-  let budget = byte_size_count(b: srv1_floor_memory_budget())
-  budget == byte_size_count(b: ci_runner_target_ram_speed_budget(target: selected_ci_runner_target()))
-    && byte_size_count(b: ci_runner_target_ram_speed_budget(target: FleetSelfHosted)) == byte_size_count(b: gunbc_ci_runner_slot_ram_speed_ceiling())
+  let budget = std.measure.byte_size_count(b: srv1_floor_memory_budget())
+  budget == std.measure.byte_size_count(b: gunbc.ci.ci_runner_target.ci_runner_target_ram_speed_budget(target: gunbc.ci.ci_runner_target.selected_ci_runner_target()))
+    && std.measure.byte_size_count(b: gunbc.ci.ci_runner_target.ci_runner_target_ram_speed_budget(target: gunbc.ci.ci_runner_target.FleetSelfHosted)) == std.measure.byte_size_count(b: gunbc.ci.ci_floor_measurement.gunbc_ci_runner_slot_ram_speed_ceiling())
 }

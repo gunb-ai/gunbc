@@ -1,19 +1,16 @@
 module gunbc.frontend_eval.card
 
-import std.types { String, Bool, Int, List }
-import std.syntax { ItemForm, OperatorSpec, BodyKind, ExprBody, BlockBody, TypeBody, ValueBody, NoBody, ServiceBody, ResourceBody, AliasBody }
-import extdeps.languages.dag.syntax { dag_syntax_spec }
 
-fn body_kind_key(kind: BodyKind) -> String {
+fn body_kind_key(kind: std.syntax.BodyKind) -> String {
   match kind {
-    ExprBody => "expression"
-    BlockBody => "block"
-    TypeBody => "type"
-    ValueBody => "value"
-    NoBody => "none"
-    ServiceBody => "service"
-    ResourceBody => "resource"
-    AliasBody => "alias"
+    std.syntax.ExprBody => "expression"
+    std.syntax.BlockBody => "block"
+    std.syntax.TypeBody => "type"
+    std.syntax.ValueBody => "value"
+    std.syntax.NoBody => "none"
+    std.syntax.ServiceBody => "service"
+    std.syntax.ResourceBody => "resource"
+    std.syntax.AliasBody => "alias"
   }
 }
 
@@ -21,7 +18,7 @@ fn card_flag(on: Bool, label: String) -> String {
   if on { concat(" ", label) } else { "" }
 }
 
-fn item_form_line(form: ItemForm) -> String {
+fn item_form_line(form: std.syntax.ItemForm) -> String {
   join([
     "- `", form.keyword, "`",
     card_flag(on: form.has_type_params, label: "<TypeParams>"),
@@ -32,14 +29,14 @@ fn item_form_line(form: ItemForm) -> String {
   ], "")
 }
 
-fn operator_line(op: OperatorSpec) -> String {
+fn operator_line(op: std.syntax.OperatorSpec) -> String {
   join([
     "- `", op.symbol, "` left ", to_string(value: op.left_bp), " right ", to_string(value: op.right_bp),
   ], "")
 }
 
 fn frontend_language_card() -> String {
-  let spec = dag_syntax_spec
+  let spec = extdeps.languages.dag.syntax.dag_syntax_spec
   let keywords = map_keys(spec.keyword_set) |> sort_by(k => k)
   join([
     "# .dag syntax card (projected from extdeps.languages.dag.syntax)",

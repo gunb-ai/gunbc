@@ -1,208 +1,161 @@
 module test.claim.machine_intake.mtjade1_arrival_principal_witness
 
-import std.types { List, NonEmptyStr, String }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, hold_fence_of, DurableHoldRef }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
-import gunbc.machine_intake.arrival_subject {
-  arrival_converge_subject_options, admit_arrival_subject,
-  ArrivalSubjectInPopulation, ArrivalSubjectUnknown, ArrivalSubjectIsManagedHostExecutorConfusion,
-}
-import gunbc.machine_intake.arrival_interlock {
-  ArrivalSlotHeld, ArrivalSlotNotHeld,
-  admit_arrival_archive_interlock, admit_arrival_bmc_secure_interlock,
-  ArrivalArchiveInterlockAdmitted, ArrivalArchiveInterlockRefused,
-  ArrivalBmcSecureInterlockAdmitted, ArrivalBmcSecureInterlockRefused,
-  arrival_combine_prefix_and_release, arrival_after_acquire, arrival_archive_slot_held,
-  ArrivalArchiveSlotRelease, ArrivalArchiveSlotReleased, ArrivalArchiveSlotReleaseRefused,
-  ArrivalArchiveSlotAcquire, ArrivalArchiveSlotAcquireRefused, ArrivalArchiveSlotAcquired, ArrivalArchiveSlotHeld,
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.durable_compare_and_set { cas_generation_first }
-import gunbc.machine_intake.bmc_rotation_route { rotation_route_ungrounded }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcControllerEndpoint }
-import extdeps.bmc.capability { bmc_firmware_release_identity_of_wire }
-import gunbc.auth.arrival_federation_pair {
-  arrival_principal_member,
-  arrival_secret_grants,
-  mtjade1_arrival_federation_pair,
-}
-import gunbc.auth.mtjade1_arrival_federation {
-  mtjade1_arrival_archive_effect, mtjade1_arrival_firmware_qualification_effect,
-}
-import gunbc.auth.authorization_pattern_selection {
-  FederatedScopedGrant, OperatorApprovedCapability,
-  PatternSelected, AuthorizationPatternSelection,
-  InterlockPending, InterlockedBy,
-  select_authorization_pattern,
-}
-import gunbc.auth.privileged_effect_registry {
-  rulings_without_a_rostered_interlock, privileged_effect_registry,
-  RealizedUnauthorized, RealizedAdministratorEdge, RealizedFederatedGrant, RealizedRunSelected,
-  RealizedApprovalCapability, RealizedHumanStep, RealizedOperatorSession,
-}
-import gunbc.machine_intake.arrival_converge { grant_discharges_bmc_secure_account_write }
-import gunbc.auth.standing_operator_grant {
-  mtjade1_live_standing_grant, standing_grant_covers, standing_grant_arm_interlock, StandingGrantHost,
-  StandingArrivalArchive, StandingArrivalFirmwareQualification, StandingBmcSecureAccountWrite, StandingD0ReleaseToFleet,
-}
-import std.decl_ref { declaration_ref_display_key }
-import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1 }
 
-fn selected_federated(s: AuthorizationPatternSelection) -> Bool {
+fn selected_federated(s: gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection) -> Bool {
   match s {
-    PatternSelected { pattern: FederatedScopedGrant, receipt: _ } => true
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.FederatedScopedGrant, receipt: _ } => true
     _ => false
   }
 }
 
-fn selected_approved(s: AuthorizationPatternSelection) -> Bool {
+fn selected_approved(s: gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection) -> Bool {
   match s {
-    PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } => true
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability, receipt: _ } => true
     _ => false
   }
 }
 
 test fn w_arrival_options_are_the_population_projection() -> Bool {
-  arrival_converge_subject_options() == ["mtjade1", "srv15"]
+  gunbc.machine_intake.arrival_subject.arrival_converge_subject_options() == ["mtjade1", operator_host_021171 as String]
 }
 
 test fn w_mtjade1_is_admitted_and_mtcollins1_and_outsiders_refuse_before_effect() -> Bool {
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } => (s.wire as String) == "mtjade1"
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } => (s.wire as String) == "mtjade1"
     _ => false
   }
-    && match admit_arrival_subject(wire: operator_host_mtcollins1 as String) {
-      ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => true
+    && match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) {
+      gunbc.machine_intake.arrival_subject.ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => true
       _ => false
     }
-    && match admit_arrival_subject(wire: "not-a-unit") {
-      ArrivalSubjectUnknown { wire: w } => w == "not-a-unit"
+    && match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "not-a-unit") {
+      gunbc.machine_intake.arrival_subject.ArrivalSubjectUnknown { wire: w } => w == "not-a-unit"
       _ => false
     }
 }
 
 test fn w_grant_covers_arrival_arms_on_mtjade1_only() -> Bool {
-  standing_grant_covers(g: mtjade1_live_standing_grant, scope: StandingGrantHost { host: operator_host_mtjade1 }, effect: StandingArrivalArchive)
-    && standing_grant_covers(g: mtjade1_live_standing_grant, scope: StandingGrantHost { host: operator_host_mtjade1 }, effect: StandingArrivalFirmwareQualification)
-    && standing_grant_covers(g: mtjade1_live_standing_grant, scope: StandingGrantHost { host: operator_host_mtjade1 }, effect: StandingBmcSecureAccountWrite)
-    && grant_discharges_bmc_secure_account_write(g: mtjade1_live_standing_grant, host: operator_host_mtjade1)
-    && !grant_discharges_bmc_secure_account_write(g: mtjade1_live_standing_grant, host: operator_host_mtcollins1)
-    && !standing_grant_covers(g: mtjade1_live_standing_grant, scope: StandingGrantHost { host: operator_host_mtcollins1 }, effect: StandingBmcSecureAccountWrite)
-    && !standing_grant_covers(g: mtjade1_live_standing_grant, scope: StandingGrantHost { host: operator_host_mtjade1 }, effect: StandingD0ReleaseToFleet)
+  gunbc.auth.standing_operator_grant.standing_grant_covers(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 }, effect: gunbc.auth.standing_operator_grant.StandingArrivalArchive)
+    && gunbc.auth.standing_operator_grant.standing_grant_covers(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 }, effect: gunbc.auth.standing_operator_grant.StandingArrivalFirmwareQualification)
+    && gunbc.auth.standing_operator_grant.standing_grant_covers(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 }, effect: gunbc.auth.standing_operator_grant.StandingBmcSecureAccountWrite)
+    && gunbc.machine_intake.arrival_converge.grant_discharges_bmc_secure_account_write(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4)
+    && !gunbc.machine_intake.arrival_converge.grant_discharges_bmc_secure_account_write(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
+    && !gunbc.auth.standing_operator_grant.standing_grant_covers(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_4a10df }, effect: gunbc.auth.standing_operator_grant.StandingBmcSecureAccountWrite)
+    && !gunbc.auth.standing_operator_grant.standing_grant_covers(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 }, effect: gunbc.auth.standing_operator_grant.StandingD0ReleaseToFleet)
 }
 
 test fn w_ungrounded_route_refuses_bmc_secure_interlock() -> Bool {
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      match admit_arrival_archive_interlock(subject: s, slot: ArrivalSlotNotHeld { cause: "slot free" as NonEmptyStr }) {
-        ArrivalArchiveInterlockRefused { cause: _ } =>
-          match admit_arrival_bmc_secure_interlock(
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      match gunbc.machine_intake.arrival_interlock.admit_arrival_archive_interlock(subject: s, slot: (gunbc.machine_intake.arrival_interlock.ArrivalSlotNotHeld { cause: "slot free" as std.types.NonEmptyStr })) {
+        gunbc.machine_intake.arrival_interlock.ArrivalArchiveInterlockRefused { cause: _ } =>
+          match gunbc.machine_intake.arrival_interlock.admit_arrival_bmc_secure_interlock(
             subject: s,
-            slot: ArrivalSlotHeld { subject: s },
-            route: rotation_route_ungrounded(
-              endpoint: BmcControllerEndpoint { host: "192.168.1.246" },
-              firmware: bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "2.11.104000" as NonEmptyStr),
+            slot: (gunbc.machine_intake.arrival_interlock.ArrivalSlotHeld { subject: s }),
+            route: gunbc.machine_intake.bmc_rotation_route.rotation_route_ungrounded(
+              endpoint: (extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.246" }),
+              firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "2.11.104000" as std.types.NonEmptyStr),
             ),
           ) {
-            ArrivalBmcSecureInterlockRefused { cause: _ } => true
-            ArrivalBmcSecureInterlockAdmitted { subject: _ } => false
+            gunbc.machine_intake.arrival_interlock.ArrivalBmcSecureInterlockRefused { cause: _ } => true
+            gunbc.machine_intake.arrival_interlock.ArrivalBmcSecureInterlockAdmitted { subject: _ } => false
           }
-        ArrivalArchiveInterlockAdmitted { subject: _ } => false
+        gunbc.machine_intake.arrival_interlock.ArrivalArchiveInterlockAdmitted { subject: _ } => false
       }
     _ => false
   }
 }
 
 test fn w_release_failure_after_success_is_visible() -> Bool {
-  match arrival_combine_prefix_and_release(
-    prefix: ExitSuccess,
-    slot: ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release was not eligible" as NonEmptyStr },
+  match gunbc.machine_intake.arrival_interlock.arrival_combine_prefix_and_release(
+    prefix: std.process.ExitSuccess,
+    slot: (gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release was not eligible" as std.types.NonEmptyStr }),
   ) {
-    ExitSuccess => false
-    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "slot release refused")
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "slot release refused")
   }
 }
 
 test fn w_release_failure_after_prefix_failure_is_concatenated() -> Bool {
-  match arrival_combine_prefix_and_release(
-    prefix: ExitFailure { code: 2, reason: "prefix refused" },
-    slot: ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release was not eligible" as NonEmptyStr },
+  match gunbc.machine_intake.arrival_interlock.arrival_combine_prefix_and_release(
+    prefix: (std.process.ExitFailure { code: 2, reason: "prefix refused" }),
+    slot: (gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release was not eligible" as std.types.NonEmptyStr }),
   ) {
-    ExitSuccess => false
-    ExitFailure { code: c, reason: r } =>
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: c, reason: r } =>
       c == 2 && string_contains(s: r, pattern: "prefix refused") && string_contains(s: r, pattern: "slot release refused")
   }
 }
 
-fn body_that_refuses() -> ProcessExit {
-  ExitFailure { code: 9, reason: "BODY_RAN" }
+fn body_that_refuses() -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 9, reason: "BODY_RAN" }
 }
 
-fn release_that_marks(held: ArrivalArchiveSlotHeld) -> ArrivalArchiveSlotRelease {
+fn release_that_marks(held: gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotHeld) -> gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotRelease {
   match held {
-    ArrivalArchiveSlotHeld { subject: _, slot_key: _, owner: _, generation: _ } =>
-      ArrivalArchiveSlotReleaseRefused { cause: "RELEASE_RAN" as NonEmptyStr }
+    gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotHeld { subject: _, slot_key: _, owner: _, generation: _ } =>
+      gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotReleaseRefused { cause: "RELEASE_RAN" as std.types.NonEmptyStr }
   }
 }
 
-fn fixture_acquired_slot() -> ArrivalArchiveSlotAcquire {
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      ArrivalArchiveSlotAcquired {
-        held: arrival_archive_slot_held(
+fn fixture_acquired_slot() -> gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquire {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired {
+        held: gunbc.machine_intake.arrival_interlock.arrival_archive_slot_held(
           subject: s,
-          slot_key: "arrival:mtjade1" as NonEmptyStr,
-          owner: "arrival-principal-witness" as DurableHoldOwnerRef,
-          generation: cas_generation_first(),
-          acquisition_fence: hold_fence_of(hold: file_hold_ref(root: "arrival-principal-witness-store" as NonEmptyStr, slot_key: "arrival:mtjade1" as NonEmptyStr), generation: cas_generation_first()),
+          slot_key: "arrival:mtjade1" as std.types.NonEmptyStr,
+          owner: "arrival-principal-witness" as std.durable_exclusive_hold.DurableHoldOwnerRef,
+          generation: std.durable_compare_and_set.cas_generation_first(),
+          acquisition_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "arrival-principal-witness-store" as std.types.NonEmptyStr, slot_key: "arrival:mtjade1" as std.types.NonEmptyStr), generation: std.durable_compare_and_set.cas_generation_first()),
         ),
       }
-    _ => ArrivalArchiveSlotAcquireRefused { cause: "fixture subject was not admitted" as NonEmptyStr }
+    _ => gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: "fixture subject was not admitted" as std.types.NonEmptyStr }
   }
 }
 
 test fn w_acquired_runs_body_and_release_when_body_refuses() -> Bool {
-  match arrival_after_acquire(
+  match gunbc.machine_intake.arrival_interlock.arrival_after_acquire(
     outcome: fixture_acquired_slot(),
     body: fn() { body_that_refuses() },
     release_fn: fn(h) { release_that_marks(held: h) },
   ) {
-    ExitSuccess => false
-    ExitFailure { code: c, reason: r } =>
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: c, reason: r } =>
       c == 9 && string_contains(s: r, pattern: "BODY_RAN") && string_contains(s: r, pattern: "RELEASE_RAN")
   }
 }
 
 test fn w_successful_release_keeps_the_prefix() -> Bool {
-  match arrival_combine_prefix_and_release(
-    prefix: ExitSuccess,
-    slot: ArrivalArchiveSlotReleased { generation: cas_generation_first() },
+  match gunbc.machine_intake.arrival_interlock.arrival_combine_prefix_and_release(
+    prefix: std.process.ExitSuccess,
+    slot: (gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotReleased { generation: std.durable_compare_and_set.cas_generation_first() }),
   ) {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
 test fn w_bound_principal_selects_federated_scoped_grant() -> Bool {
-  selected_federated(s: select_authorization_pattern(e: mtjade1_arrival_archive_effect()))
-    && selected_approved(s: select_authorization_pattern(e: mtjade1_arrival_firmware_qualification_effect()))
-    && !selected_federated(s: select_authorization_pattern(e: mtjade1_arrival_firmware_qualification_effect()))
-    && !selected_approved(s: select_authorization_pattern(e: mtjade1_arrival_archive_effect()))
-    && arrival_principal_member(pair: mtjade1_arrival_federation_pair) == "serviceAccount:mtjade1-arrival@gunbai-secrets.iam.gserviceaccount.com"
-    && arrival_secret_grants(pair: mtjade1_arrival_federation_pair).length() == 1
-    && rulings_without_a_rostered_interlock().length() == 1
-    && match rulings_without_a_rostered_interlock().first() {
+  selected_federated(s: gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: gunbc.auth.mtjade1_arrival_federation.mtjade1_arrival_archive_effect()))
+    && selected_approved(s: gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: gunbc.auth.mtjade1_arrival_federation.mtjade1_arrival_firmware_qualification_effect()))
+    && !selected_federated(s: gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: gunbc.auth.mtjade1_arrival_federation.mtjade1_arrival_firmware_qualification_effect()))
+    && !selected_approved(s: gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: gunbc.auth.mtjade1_arrival_federation.mtjade1_arrival_archive_effect()))
+    && gunbc.auth.arrival_federation_pair.arrival_principal_member(pair: gunbc.auth.arrival_federation_pair.mtjade1_arrival_federation_pair) == "serviceAccount:mtjade1-arrival@gunbai-secrets.iam.gserviceaccount.com"
+    && gunbc.auth.arrival_federation_pair.arrival_secret_grants(pair: gunbc.auth.arrival_federation_pair.mtjade1_arrival_federation_pair).length() == 1
+    && gunbc.auth.privileged_effect_registry.rulings_without_a_rostered_interlock().length() == 1
+    && match gunbc.auth.privileged_effect_registry.rulings_without_a_rostered_interlock().first() {
       Present { value: s } =>
-        declaration_ref_display_key(ref: s) == "gunbc.auth.mtjade1_arrival_federation::mtjade1_arrival_firmware_qualification_effect"
+        std.decl_ref.declaration_ref_display_key(ref: s) == "gunbc.auth.mtjade1_arrival_federation::mtjade1_arrival_firmware_qualification_effect"
       Absent => false
     }
-    && match standing_grant_arm_interlock(g: mtjade1_live_standing_grant, e: StandingArrivalFirmwareQualification) {
-      InterlockPending { obligation: _ } => true
-      InterlockedBy { hold: _ } => false
+    && match gunbc.auth.standing_operator_grant.standing_grant_arm_interlock(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, e: gunbc.auth.standing_operator_grant.StandingArrivalFirmwareQualification) {
+      gunbc.auth.authorization_pattern_selection.InterlockPending { obligation: _ } => true
+      gunbc.auth.authorization_pattern_selection.InterlockedBy { hold: _ } => false
     }
-    && match standing_grant_arm_interlock(g: mtjade1_live_standing_grant, e: StandingBmcSecureAccountWrite) {
-      InterlockedBy { hold: h } => (h.decl_name as String) == "admit_rotation_apply"
-      InterlockPending { obligation: _ } => false
+    && match gunbc.auth.standing_operator_grant.standing_grant_arm_interlock(g: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant, e: gunbc.auth.standing_operator_grant.StandingBmcSecureAccountWrite) {
+      gunbc.auth.authorization_pattern_selection.InterlockedBy { hold: h } => (h.decl_name as String) == "admit_rotation_apply"
+      gunbc.auth.authorization_pattern_selection.InterlockPending { obligation: _ } => false
     }
 }
 
@@ -211,17 +164,17 @@ test fn w_wet_door_refuses_unobserved_prior_life_world() -> Bool {
 }
 
 test fn w_archive_census_does_not_claim_a_write_the_wet_door_refuses() -> Bool {
-  any(privileged_effect_registry, row =>
+  any(gunbc.auth.privileged_effect_registry.privileged_effect_registry, row =>
     (row.site.decl_name as String) == "mtjade1_arrival_archive_effect"
       && match row.realized {
-        RealizedUnauthorized => true
-        RealizedAdministratorEdge => false
+        gunbc.auth.privileged_effect_registry.RealizedUnauthorized => true
+        gunbc.auth.privileged_effect_registry.RealizedAdministratorEdge => false
         RealizedUnderApprovedConvergence => false
-        RealizedFederatedGrant => false
-        RealizedRunSelected => false
-        RealizedApprovalCapability => false
-        RealizedHumanStep => false
-        RealizedOperatorSession { arm: _ } => false
+        gunbc.auth.privileged_effect_registry.RealizedFederatedGrant => false
+        gunbc.auth.privileged_effect_registry.RealizedRunSelected => false
+        gunbc.auth.privileged_effect_registry.RealizedApprovalCapability => false
+        gunbc.auth.privileged_effect_registry.RealizedHumanStep => false
+        gunbc.auth.privileged_effect_registry.RealizedOperatorSession { arm: _ } => false
         RealizedUnderApprovedRule => false
       })
 }

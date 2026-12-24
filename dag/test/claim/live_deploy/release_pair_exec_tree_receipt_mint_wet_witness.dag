@@ -1,50 +1,72 @@
 module test.claim.live_deploy.release_pair_exec_tree_receipt_mint_wet_witness
 
-import std.types { String, Bool, NonEmptyStr, CommitSha, FilePath }
-import std.nat { Nat }
-import std.optional { Present }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.live_deploy.release_pair_activation_exec { exec_write_receipt_new, PlacementOutcome, PlacementDone }
-import gunbc.live_deploy.release_locus {
-  ReleaseTreeReceiptRead, TreeReceiptObserved, ReleaseRevisionBinding, RevisionBoundAtEmission,
-  release_locus_tree_receipt_path, release_locus_dir, observe_release_tree_receipt, release_locus_tree_receipt_mint, ReleaseReceiptMinted, ReleaseReceiptMintRefused,
-}
 
-fn wet_commit_sha(text: String) -> CommitSha {
-  text as CommitSha
+fn wet_commit_sha(text: String) -> std.types.CommitSha {
+  text as std.types.CommitSha
 }
 
 fn wet_minted_body(revision: String, digest: String) -> String {
-  match release_locus_tree_receipt_mint(revision_hex: revision, installed_digest: digest, metadata_digest: "") {
-    ReleaseReceiptMinted { body: body } => body
-    ReleaseReceiptMintRefused { cause: _ } => ""
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: revision, installed_digest: digest, metadata_digest: "") {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body: body } => body
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => ""
   }
 }
 
-fn wet_receipt_read_at(base_root: String, revision: String) -> ReleaseTreeReceiptRead {
-  let destination = release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) })
-  let read = Filesystem.Read(path: destination)
-  observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the claim could not read the minted receipt: ", read.error) as NonEmptyStr)
+fn wet_receipt_read_at(serve_binary: String) -> gunbc.live_deploy.release_locus.ReleaseTreeReceiptRead {
+  let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: destination)
+  gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the claim could not read the minted receipt: ", read.error) as std.types.NonEmptyStr)
 }
 
 test fn the_exec_receipt_route_writes_through_the_one_mint_and_reads_back() -> Bool {
   let revision = "1111111111111111111111111111111111111111"
   let admitted_spelling = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
   let canonical_digest = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rpa-receipt-mint.XXXXXX").path
-  let _ = shell.Mkdir.Parents(path: release_locus_dir(root: scratch, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) }) as FilePath)
-  let outcome = exec_write_receipt_new(base_root: scratch, head: wet_commit_sha(revision), expected_digest: admitted_spelling as NonEmptyStr, needed: true)
-  let written = match outcome { PlacementDone {} => true  _ => false }
-  let read = wet_receipt_read_at(base_root: scratch, revision: revision)
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rpa-receipt-mint.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let scratch = made_root.path as String
+  let serve_binary = join([scratch, "/bin/gunbc"], "")
+  let made_dir = extdeps.shell.shell.Mkdir.Parents(path: join([scratch, "/bin"], "") as std.types.FilePath)
+  let locus = gunbc.live_deploy.release_locus.release_locus_dir(root: scratch, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: wet_commit_sha(revision) })
+  let current = gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: scratch) as std.types.NonEmptyStr
+  let absent = gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: current }
+  let staged = extdeps.shell.shell.Mkdir.Parents(path: locus as std.types.FilePath).success
+    && extdeps.shell.shell.Mkdir.Parents(path: concat(scratch, "/serving") as std.types.FilePath).success
+    && gunbc.live_deploy.release_pair_activation_exec.boundary_ln_staging(boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {}, base_root: scratch, admitted_locus: locus as std.types.NonEmptyStr)
+  let outcome = gunbc.live_deploy.release_pair_activation_exec.exec_prepare_pair_receipt_at(
+    boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {},
+    base_root: scratch,
+    reading: absent,
+    serve_binary: serve_binary,
+    head: wet_commit_sha(revision),
+    expected_digest: admitted_spelling as std.types.NonEmptyStr,
+  )
+  let written = match outcome { gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} => true  _ => false }
+  let resumable = match gunbc.live_deploy.release_pair_activation_exec.exec_observe_receipt(
+    base_root: scratch, reading: absent, serve_binary: serve_binary,
+    expected_head: wet_commit_sha(revision), expected_digest: canonical_digest as std.types.NonEmptyStr,
+  ) {
+    gunbc.live_deploy.release_pair_activation.ReceiptEstablishedAbsent { path: _ } => true
+    _ => false
+  }
+  let switched = written && gunbc.live_deploy.release_pair_activation_exec.boundary_rename(
+    boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {}, from: gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: scratch) as std.types.NonEmptyStr, to: current,
+  )
+  let read = wet_receipt_read_at(serve_binary: serve_binary)
   let round_trip = match read {
-    TreeReceiptObserved { revision: r, installed_digest: d } => (r as String) == revision && (d as String) == canonical_digest
+    gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: d } => (r as String) == revision && (d as String) == canonical_digest
     _ => false
   }
   let byte_identity = match read {
-    TreeReceiptObserved { revision: _, installed_digest: _ } => Filesystem.Read(path: release_locus_tree_receipt_path(root: scratch, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) })).content == wet_minted_body(revision: revision, digest: canonical_digest)
+    gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: _, installed_digest: _ } => extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content == wet_minted_body(revision: revision, digest: canonical_digest)
     _ => false
   }
-  let _ = shell.Remove.RecursiveForce(path: scratch as FilePath)
-  written && round_trip && byte_identity
+  let staging_consumed = match extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_staged_path(serve_binary: serve_binary)) {
+    r => !r.success
+  }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: scratch as std.types.FilePath)
+  made_dir.success && staged && written && resumable && switched && round_trip && byte_identity && staging_consumed && removed.success
+  }
 }

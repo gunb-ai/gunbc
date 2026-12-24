@@ -1,13 +1,5 @@
 module gunbc.native_product_shared_store
 
-import std.types { String, NonEmptyStr, Bool }
-import std.optional { Present, Absent }
-import std.content_hash { sha256_hex_digest }
-import std.fabric_blob { FabricBlobAddress, FabricBlobReading }
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.fabric.fabric_blob_r2 {
-  FabricBlobGetResult, FabricBlobPutResult, get_cache_blob, put_cache_blob,
-}
 
 type NativeProductRunStanding
   = ForkPullRequestRun
@@ -18,44 +10,44 @@ type NativeProductRunStanding
 type NativeProductStoreAccess
   = NativeProductStoreReadOnly
   | NativeProductStoreReadWrite
-  | NativeProductStoreNoAccess { cause: NonEmptyStr }
+  | NativeProductStoreNoAccess { cause: std.types.NonEmptyStr }
 
 fn native_product_store_access(standing: NativeProductRunStanding) -> NativeProductStoreAccess {
   match standing {
-    ForkPullRequestRun => NativeProductStoreNoAccess { cause: "a fork's pull request is handed no workload identity: the shared store is unreachable, the per-host store alone applies" as NonEmptyStr }
-    UnattributedRun => NativeProductStoreNoAccess { cause: "the run's origin is not one of fork pull request, same-repo pull request or merge group: no standing to read or publish a shared product" as NonEmptyStr }
+    ForkPullRequestRun => NativeProductStoreNoAccess { cause: "a fork's pull request is handed no workload identity: the shared store is unreachable, the per-host store alone applies" as std.types.NonEmptyStr }
+    UnattributedRun => NativeProductStoreNoAccess { cause: "the run's origin is not one of fork pull request, same-repo pull request or merge group: no standing to read or publish a shared product" as std.types.NonEmptyStr }
     SameRepoPullRequestRun => NativeProductStoreReadOnly
     MergeGroupRun => NativeProductStoreReadWrite
   }
 }
 
-fn native_product_blob_address(key_hex: String) -> FabricBlobAddress? {
-  match sha256_hex_digest(hex: key_hex) {
-    Present { value: d } => Present { value: FabricBlobAddress { key: d } }
-    Absent => none
+fn native_product_blob_address(key_hex: String) -> std.fabric_blob.FabricBlobAddress? {
+  match std.content_hash.sha256_hex_digest(hex: key_hex) {
+    std.optional.Present { value: d } => std.optional.Present { value: std.fabric_blob.FabricBlobAddress { key: d } }
+    std.optional.Absent => none
   }
 }
 
 type NativeProductSharedGet
-  = NativeProductSharedGetNotAdmitted { cause: NonEmptyStr }
-  | NativeProductSharedGetAnswered { result: FabricBlobGetResult }
+  = NativeProductSharedGetNotAdmitted { cause: std.types.NonEmptyStr }
+  | NativeProductSharedGetAnswered { result: gunbc.fabric.fabric_blob_r2.FabricBlobGetResult }
 
 type NativeProductSharedPut
-  = NativeProductSharedPutNotAdmitted { cause: NonEmptyStr }
-  | NativeProductSharedPutAnswered { result: FabricBlobPutResult }
+  = NativeProductSharedPutNotAdmitted { cause: std.types.NonEmptyStr }
+  | NativeProductSharedPutAnswered { result: gunbc.fabric.fabric_blob_r2.FabricBlobPutResult }
 
-fn native_product_shared_get(standing: NativeProductRunStanding, address: FabricBlobAddress, token_source: AccessTokenSource) -> NativeProductSharedGet {
+fn native_product_shared_get(standing: NativeProductRunStanding, address: std.fabric_blob.FabricBlobAddress, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> NativeProductSharedGet {
   match native_product_store_access(standing: standing) {
     NativeProductStoreNoAccess { cause: cause } => NativeProductSharedGetNotAdmitted { cause: cause }
-    NativeProductStoreReadOnly => NativeProductSharedGetAnswered { result: get_cache_blob(address: address, token_source: token_source) }
-    NativeProductStoreReadWrite => NativeProductSharedGetAnswered { result: get_cache_blob(address: address, token_source: token_source) }
+    NativeProductStoreReadOnly => NativeProductSharedGetAnswered { result: gunbc.fabric.fabric_blob_r2.get_cache_blob(address: address, token_source: token_source) }
+    NativeProductStoreReadWrite => NativeProductSharedGetAnswered { result: gunbc.fabric.fabric_blob_r2.get_cache_blob(address: address, token_source: token_source) }
   }
 }
 
-fn native_product_shared_put(standing: NativeProductRunStanding, address: FabricBlobAddress, reading: FabricBlobReading, token_source: AccessTokenSource) -> NativeProductSharedPut {
+fn native_product_shared_put(standing: NativeProductRunStanding, address: std.fabric_blob.FabricBlobAddress, reading: std.fabric_blob.FabricBlobReading, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> NativeProductSharedPut {
   match native_product_store_access(standing: standing) {
     NativeProductStoreNoAccess { cause: cause } => NativeProductSharedPutNotAdmitted { cause: cause }
-    NativeProductStoreReadOnly => NativeProductSharedPutNotAdmitted { cause: "only the merge queue's composed revision publishes a shared product: a pull request controls its own CI code, so its write would be untrustworthy to every other run" as NonEmptyStr }
-    NativeProductStoreReadWrite => NativeProductSharedPutAnswered { result: put_cache_blob(address: address, reading: reading, token_source: token_source) }
+    NativeProductStoreReadOnly => NativeProductSharedPutNotAdmitted { cause: "only the merge queue's composed revision publishes a shared product: a pull request controls its own CI code, so its write would be untrustworthy to every other run" as std.types.NonEmptyStr }
+    NativeProductStoreReadWrite => NativeProductSharedPutAnswered { result: gunbc.fabric.fabric_blob_r2.put_cache_blob(address: address, reading: reading, token_source: token_source) }
   }
 }

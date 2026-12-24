@@ -1,87 +1,75 @@
 module gunbc.workspace_allocation_dispatch
 
-import std.types { String, NonEmptyStr }
-import std.algebra { trim }
-import std.process { ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import gunbc.clock_read { clock_now_probed_at }
-import product.placement_supply { HostIdentity }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
-import gunbc.workspace_allocation_convergence { WorkspaceConvergenceObservation, workspace_convergence_observe, WorkspaceConvergenceObserved, WorkspaceConvergenceUnobserved }
-import gunbc.workspace_allocation_launch_directive { workspace_launch_directive, workspace_launch_directive_text, workspace_launch_directive_from_text, WorkspaceLaunchDirectiveReady, WorkspaceLaunchDirectiveRefused }
-import gunbc.workspace_reconcile_once { workspace_reconcile_prepare }
-import gunbc.workspace_allocation_store { WorkspaceAllocation, workspace_allocation_json, workspace_record_preparation_wait, WorkspaceStoreWritten, WorkspaceStoreConflict, WorkspaceStoreWriteRefused, workspace_allocation_store }
-import gunbc.workspace_request_consumer { workspace_consumer_reconcile_enrolled, WorkspaceConsumerIdle, WorkspaceConsumerRefused, WorkspaceConsumerRetire, WorkspaceConsumerPrepare, WorkspaceConsumerRoute, WorkspaceConsumerSettled, WorkspaceConsumerRetry }
-import gunbc.workspace_allocation_policy { workspace_installed_policy }
-import gunbc.workspace_allocation_admission { workspace_owner_enrollment, workspace_enrolled_owners, WorkspacePolicyAdmitted, WorkspacePolicyRefused }
-import gunbc.workspace_operator_request { workspace_operator_on_candidate_host }
 
-fn workspace_allocation_prepare(host: NonEmptyStr, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
-  match clock_now_probed_at() {
-    Absent => WorkspaceConvergenceUnobserved { reason: "workspace consumer clock is unavailable" }
-    Present { value: now } => match workspace_installed_policy() {
-    WorkspacePolicyRefused { reason: detail } => WorkspaceConvergenceUnobserved { reason: detail }
-    WorkspacePolicyAdmitted { policy } => match workspace_consumer_reconcile_enrolled(store: fabric_state_storage_binding(),
-      owners: workspace_enrolled_owners(policy: policy), observed_at: now as String) {
-      WorkspaceConsumerIdle => WorkspaceConvergenceUnobserved { reason: "no outstanding workspace request" }
-      WorkspaceConsumerRefused { reason: detail } => WorkspaceConvergenceUnobserved { reason: detail }
-      WorkspaceConsumerRetry => WorkspaceConvergenceUnobserved { reason: "workspace owner changed concurrently; reconcile again" }
-      WorkspaceConsumerRetire { allocation: _ } => WorkspaceConvergenceUnobserved { reason: "workspace retirement remains outstanding" }
-      WorkspaceConsumerSettled { allocation: _ } => WorkspaceConvergenceUnobserved { reason: "unplanned workspace retirement settled; no host apply required" }
-      WorkspaceConsumerPrepare { allocation: allocation } => match workspace_reconcile_prepare(
-        store: fabric_state_storage_binding(), allocation: allocation,
-        local_host: host as HostIdentity, release_dir: release_dir) {
-        WorkspaceConvergenceUnobserved { reason: detail } => workspace_publish_preparation_wait(allocation: allocation, reason: detail)
-        WorkspaceConvergenceObserved { basis: planned } => if (planned.host as String) != (host as String) {
-          WorkspaceConvergenceUnobserved { reason: concat("workspace plan selected another host: ", planned.host as String) }
+fn workspace_allocation_prepare(host: std.types.NonEmptyStr, release_dir: std.types.NonEmptyStr) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
+  match gunbc.hostname_allocation.registered_host_handle(raw: host as String) {
+    Absent => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "workspace preparation requires a registered machine handle" }
+    Present { value: identity } => workspace_allocation_prepare_for(identity: identity, release_dir: release_dir)
+  }
+}
+
+fn workspace_allocation_prepare_for(identity: product.host_identity.HostIdentity, release_dir: std.types.NonEmptyStr) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
+  let host = identity as std.types.NonEmptyStr
+  match gunbc.clock_read.clock_now_probed_at() {
+    Absent => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "workspace consumer clock is unavailable" }
+    Present { value: now } => match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason: detail } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail }
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => match gunbc.workspace_request_consumer.workspace_consumer_reconcile_enrolled(store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(),
+      owners: gunbc.workspace_allocation_admission.workspace_enrolled_owners(policy: policy), observed_at: now as String) {
+      gunbc.workspace_request_consumer.WorkspaceConsumerIdle => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "no outstanding workspace request" }
+      gunbc.workspace_request_consumer.WorkspaceConsumerRefused { reason: detail } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail }
+      gunbc.workspace_request_consumer.WorkspaceConsumerRetry => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "workspace owner changed concurrently; reconcile again" }
+      gunbc.workspace_request_consumer.WorkspaceConsumerRetire { allocation: _ } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "workspace retirement remains outstanding" }
+      gunbc.workspace_request_consumer.WorkspaceConsumerSettled { allocation: _ } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "unplanned workspace retirement settled; no host apply required" }
+      gunbc.workspace_request_consumer.WorkspaceConsumerPrepare { allocation: allocation } => match gunbc.workspace_reconcile_once.workspace_reconcile_prepare(
+        store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(), allocation: allocation,
+        local_host: identity, release_dir: release_dir) {
+        gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail } => workspace_publish_preparation_wait(allocation: allocation, reason: detail)
+        gunbc.workspace_allocation_convergence.WorkspaceConvergenceObserved { basis: planned } => if (planned.host as String) != (host as String) {
+          gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: concat("workspace plan selected another host: ", planned.host as String) }
         } else { workspace_allocation_selected(owner: allocation.request.owner,
           request_key: allocation.request.idempotency_key, host: host, release_dir: release_dir) }
       }
-      WorkspaceConsumerRoute { allocation: allocation } => workspace_allocation_selected(
+      gunbc.workspace_request_consumer.WorkspaceConsumerRoute { allocation: allocation } => workspace_allocation_selected(
         owner: allocation.request.owner, request_key: allocation.request.idempotency_key, host: host, release_dir: release_dir)
     }
     }
   }
 }
 
-fn workspace_publish_preparation_wait(allocation: WorkspaceAllocation, reason: String) -> WorkspaceConvergenceObservation {
-  match workspace_record_preparation_wait(store: workspace_allocation_store(binding: fabric_state_storage_binding()), request: allocation.request, reason: reason) {
-    WorkspaceStoreWritten { allocation: _ } => WorkspaceConvergenceUnobserved { reason: reason }
-    WorkspaceStoreConflict => WorkspaceConvergenceUnobserved { reason: "workspace changed while publishing preparation wait; reconcile again" }
-    WorkspaceStoreWriteRefused { reason: detail } => WorkspaceConvergenceUnobserved { reason: detail }
+fn workspace_publish_preparation_wait(allocation: gunbc.workspace_allocation_store.WorkspaceAllocation, reason: String) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
+  match gunbc.workspace_allocation_store.workspace_record_preparation_wait(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding()), request: allocation.request, reason: reason) {
+    gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: _ } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: reason }
+    gunbc.workspace_allocation_store.WorkspaceStoreConflict => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "workspace changed while publishing preparation wait; reconcile again" }
+    gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: detail } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail }
   }
 }
 
-fn workspace_allocation_selected(owner: PrincipalRef, request_key: NonEmptyStr, host: NonEmptyStr, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
-  match workspace_convergence_observe(store: fabric_state_storage_binding(),
+fn workspace_allocation_selected(owner: gunbc.principal_projection.PrincipalRef, request_key: std.types.NonEmptyStr, host: std.types.NonEmptyStr, release_dir: std.types.NonEmptyStr) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
+  match gunbc.workspace_allocation_convergence.workspace_convergence_observe(store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(),
     owner: owner, idempotency_key: request_key) {
-    WorkspaceConvergenceUnobserved { reason: detail } => WorkspaceConvergenceUnobserved { reason: detail }
-    WorkspaceConvergenceObserved { basis: selected } => if selected.host != host {
-      WorkspaceConvergenceUnobserved { reason: "workspace plan request is executing on a different host" }
-    } else { WorkspaceConvergenceObserved { basis: selected } }
+    gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail }
+    gunbc.workspace_allocation_convergence.WorkspaceConvergenceObserved { basis: selected } => if selected.host != host {
+      gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "workspace plan request is executing on a different host" }
+    } else { gunbc.workspace_allocation_convergence.WorkspaceConvergenceObserved { basis: selected } }
   }
 }
 
 fn workspace_allocation_dispatch_root() -> String {
-  match shell.Env.Get(name: gunbc_workspace_root_env_name as NonEmptyStr).value {
+  match extdeps.shell.shell.Env.Get(name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name as std.types.NonEmptyStr).value {
     Present { value } => value
     Absent => ""
   }
 }
 
-fn workspace_allocation_dispatch_refused(reason: String) -> CliWireResponse {
-  CliWirePrintable { bytes: "", exit: exit_failure(reason: reason) }
+fn workspace_allocation_dispatch_refused(reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: reason) }
 }
 
-fn workspace_allocation_prepare_cli() -> CliWireResponse {
-  let input = Filesystem.Read(path: "/dev/stdin")
+fn workspace_allocation_prepare_cli() -> gunbc.cli_wire.CliWireResponse {
+  let input = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/dev/stdin")
   let fields = split(input.content, separator: "\n")
-  if !input.success || count(fields) != 2 || !workspace_operator_on_candidate_host() {
+  if !input.success || count(fields) != 2 || !gunbc.workspace_operator_request.workspace_operator_on_candidate_host() {
     workspace_allocation_dispatch_refused(reason: "workspace allocation subject or host is invalid")
   } else { match fields.first() {
     Absent => workspace_allocation_dispatch_refused(reason: "workspace installed release is absent")
@@ -89,33 +77,33 @@ fn workspace_allocation_prepare_cli() -> CliWireResponse {
       workspace_allocation_dispatch_refused(reason: "workspace allocation release differs from this installed helper")
     } else { match fields.last() {
       Absent => workspace_allocation_dispatch_refused(reason: "workspace host is absent")
-      Present { value: host } => match workspace_allocation_prepare(host: host as NonEmptyStr, release_dir: installed as NonEmptyStr) {
-        WorkspaceConvergenceUnobserved { reason } => workspace_allocation_dispatch_refused(reason: reason)
-        WorkspaceConvergenceObserved { basis } => CliWirePrintable {
-          bytes: workspace_launch_directive_text(directive: workspace_launch_directive(basis: basis, release_dir: installed as NonEmptyStr)), exit: ExitSuccess,
+      Present { value: host } => match workspace_allocation_prepare(host: host as std.types.NonEmptyStr, release_dir: installed as std.types.NonEmptyStr) {
+        gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason } => workspace_allocation_dispatch_refused(reason: reason)
+        gunbc.workspace_allocation_convergence.WorkspaceConvergenceObserved { basis } => gunbc.cli_wire.CliWirePrintable {
+          bytes: gunbc.workspace_allocation_launch_directive.workspace_launch_directive_text(directive: gunbc.workspace_allocation_launch_directive.workspace_launch_directive(basis: basis, release_dir: installed as std.types.NonEmptyStr)), exit: std.process.ExitSuccess,
         }
       }
     } }
   } }
 }
 
-fn workspace_allocation_readback_cli() -> CliWireResponse {
-  let input = Filesystem.Read(path: "/dev/stdin")
-  if !input.success || !workspace_operator_on_candidate_host() {
+fn workspace_allocation_readback_cli() -> gunbc.cli_wire.CliWireResponse {
+  let input = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/dev/stdin")
+  if !input.success || !gunbc.workspace_operator_request.workspace_operator_on_candidate_host() {
     workspace_allocation_dispatch_refused(reason: "workspace readback input or host is invalid")
-  } else { match workspace_launch_directive_from_text(text: input.content) {
-    WorkspaceLaunchDirectiveRefused { reason } => workspace_allocation_dispatch_refused(reason: reason)
-    WorkspaceLaunchDirectiveReady { directive: planned } => if (planned.release_dir as String) != workspace_allocation_dispatch_root()
-      || !(match workspace_installed_policy() {
-        WorkspacePolicyAdmitted { policy } => match workspace_owner_enrollment(policy: policy, owner: planned.allocation.request.owner) { Present { value: _ } => true Absent => false }
-        WorkspacePolicyRefused { reason: _ } => false
+  } else { match gunbc.workspace_allocation_launch_directive.workspace_launch_directive_from_text(text: input.content) {
+    gunbc.workspace_allocation_launch_directive.WorkspaceLaunchDirectiveRefused { reason } => workspace_allocation_dispatch_refused(reason: reason)
+    gunbc.workspace_allocation_launch_directive.WorkspaceLaunchDirectiveReady { directive: planned } => if (planned.release_dir as String) != workspace_allocation_dispatch_root()
+      || !(match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+        gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => match gunbc.workspace_allocation_admission.workspace_owner_enrollment(policy: policy, owner: planned.allocation.request.owner) { Present { value: _ } => true Absent => false }
+        gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason: _ } => false
       }) {
       workspace_allocation_dispatch_refused(reason: "workspace readback release or owner is not admitted")
-    } else { match workspace_convergence_observe(store: fabric_state_storage_binding(),
+    } else { match gunbc.workspace_allocation_convergence.workspace_convergence_observe(store: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(),
       owner: planned.allocation.request.owner, idempotency_key: planned.allocation.request.idempotency_key) {
-      WorkspaceConvergenceUnobserved { reason } => workspace_allocation_dispatch_refused(reason: reason)
-      WorkspaceConvergenceObserved { basis: current } => CliWirePrintable {
-        bytes: workspace_launch_directive_text(directive: workspace_launch_directive(basis: current, release_dir: planned.release_dir)), exit: ExitSuccess,
+      gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason } => workspace_allocation_dispatch_refused(reason: reason)
+      gunbc.workspace_allocation_convergence.WorkspaceConvergenceObserved { basis: current } => gunbc.cli_wire.CliWirePrintable {
+        bytes: gunbc.workspace_allocation_launch_directive.workspace_launch_directive_text(directive: gunbc.workspace_allocation_launch_directive.workspace_launch_directive(basis: current, release_dir: planned.release_dir)), exit: std.process.ExitSuccess,
       }
     } }
   } }

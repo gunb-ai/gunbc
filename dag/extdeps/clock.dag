@@ -1,36 +1,20 @@
 module extdeps.clock
 
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { EpochMs, EpochSecs, String, Timestamp, Unit }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.interval {
-  IntervalConstructionFold, OrderedClosedInterval, closed_interval, interval_construction_fold,
-  interval_high, interval_low,
-}
-import std.measure { milliseconds_per_second }
-import extdeps.units.iso8601 { iso8601_seconds_per_minute }
-import extdeps.units.iso8601_calendar {
-  Iso8601CivilDate, iso8601_seconds_since_midnight, iso8601_unix_seconds_at,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/date.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.clock",
       decl_name: "Clock",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,7 +25,7 @@ service Clock {
   operation Now {
     requires none
     input {}
-    output { timestamp: Timestamp from "stdout" }
+    output { timestamp: std.types.Timestamp from "stdout" }
     readonly
     transport shell { argv: ["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"] }
     exit {
@@ -76,8 +60,8 @@ service Clock {
 
   operation TimestampOffset {
     requires none
-    input { timestamp: Timestamp, offset: Nat }
-    output { result: Timestamp from "stdout" }
+    input { timestamp: std.types.Timestamp, offset: std.nat.Nat }
+    output { result: std.types.Timestamp from "stdout" }
     readonly
     transport shell { argv: ["date", "-u", "-d", "{timestamp} -{offset} seconds", "+%Y-%m-%dT%H:%M:%SZ"] }
     exit {
@@ -88,8 +72,8 @@ service Clock {
 
   operation TimestampAdd {
     requires none
-    input { timestamp: Timestamp, offset: Nat }
-    output { result: Timestamp from "stdout" }
+    input { timestamp: std.types.Timestamp, offset: std.nat.Nat }
+    output { result: std.types.Timestamp from "stdout" }
     readonly
     transport shell { argv: ["date", "-u", "-d", "{timestamp} +{offset} seconds", "+%Y-%m-%dT%H:%M:%SZ"] }
     exit {
@@ -100,7 +84,7 @@ service Clock {
 
   operation TimestampToUnixSecs {
     requires none
-    input { timestamp: Timestamp }
+    input { timestamp: std.types.Timestamp }
     output { unix_secs: String from "stdout" }
     readonly
     transport shell { argv: ["date", "-u", "-d", "{timestamp}", "+%s"] }
@@ -112,17 +96,17 @@ service Clock {
 }
 
 type ClockUnixMillisRead
-  = ClockUnixMillisObserved { millis: EpochMs }
+  = ClockUnixMillisObserved { millis: std.types.EpochMs }
   | ClockUnixMillisRefused { detail: String }
 
 fn clock_unix_millis_read() -> ClockUnixMillisRead {
   let result = Clock.UnixMillis()
-  match parse_int(s: trim(result.unix_millis)) {
-    Absent =>
+  match parse_int(s: std.algebra.trim(result.unix_millis)) {
+    std.optional.Absent =>
       ClockUnixMillisRefused {
         detail: concat("clock unix millis reading is not an integer: ", result.unix_millis)
       }
-    Present { value: n } =>
+    std.optional.Present { value: n } =>
       if n < 0 {
         ClockUnixMillisRefused {
           detail: concat("clock unix millis reading is negative: ", result.unix_millis)
@@ -133,21 +117,21 @@ fn clock_unix_millis_read() -> ClockUnixMillisRead {
   }
 }
 
-fn epoch_secs_of_millis(millis: EpochMs) -> EpochSecs {
+fn epoch_secs_of_millis(millis: std.types.EpochMs) -> std.types.EpochSecs {
   millis / 1000
 }
 type ClockTimestampRead
-  = ClockTimestampObserved { epoch_secs: EpochSecs }
+  = ClockTimestampObserved { epoch_secs: std.types.EpochSecs }
   | ClockTimestampRefused { detail: String }
 
-fn clock_timestamp_to_unix_secs(timestamp: Timestamp) -> ClockTimestampRead {
+fn clock_timestamp_to_unix_secs(timestamp: std.types.Timestamp) -> ClockTimestampRead {
   let result = Clock.TimestampToUnixSecs(timestamp: timestamp)
-  match parse_int(s: trim(result.unix_secs)) {
-    Absent =>
+  match parse_int(s: std.algebra.trim(result.unix_secs)) {
+    std.optional.Absent =>
       ClockTimestampRefused {
         detail: concat("clock timestamp conversion is not an integer: ", result.unix_secs)
       }
-    Present { value: n } =>
+    std.optional.Present { value: n } =>
       if n < 0 {
         ClockTimestampRefused {
           detail: concat("clock timestamp conversion is negative: ", result.unix_secs)
@@ -159,46 +143,46 @@ fn clock_timestamp_to_unix_secs(timestamp: Timestamp) -> ClockTimestampRead {
 }
 
 type CapturedInstant
-  = CaptureTimeBand { band: OrderedClosedInterval<EpochMs> }
+  = CaptureTimeBand { band: std.interval.OrderedClosedInterval<std.types.EpochMs> }
   | CaptureTimeBandInverted { reason: String }
 
-fn captured_point(at: EpochMs) -> CapturedInstant {
+fn captured_point(at: std.types.EpochMs) -> CapturedInstant {
   captured_band(low: at, high: at)
 }
 
-fn captured_epoch_millisecond(day: Iso8601CivilDate, hour: Int, minute: Int, second: Int) -> EpochMs {
-  iso8601_unix_seconds_at(
+fn captured_epoch_millisecond(day: extdeps.units.iso8601_calendar.Iso8601CivilDate, hour: Int, minute: Int, second: Int) -> std.types.EpochMs {
+  extdeps.units.iso8601_calendar.iso8601_unix_seconds_at(
     date: day,
-    since_midnight: iso8601_seconds_since_midnight(hour: hour, minute: minute, second: second),
-  ) * (milliseconds_per_second() as Int)
+    since_midnight: extdeps.units.iso8601_calendar.iso8601_seconds_since_midnight(hour: hour, minute: minute, second: second),
+  ) * (std.measure.milliseconds_per_second() as Int)
 }
 
-fn captured_band(low: EpochMs, high: EpochMs) -> CapturedInstant {
-  interval_construction_fold(
-    construction: closed_interval(low: low, high: high, le: (earlier, later) => earlier <= later),
-    fold: IntervalConstructionFold {
+fn captured_band(low: std.types.EpochMs, high: std.types.EpochMs) -> CapturedInstant {
+  std.interval.interval_construction_fold(
+    construction: std.interval.closed_interval(low: low, high: high, le: (earlier, later) => earlier <= later),
+    fold: std.interval.IntervalConstructionFold {
       ready: i => CaptureTimeBand { band: i },
       refused: r => CaptureTimeBandInverted { reason: r },
     },
   )
 }
 
-fn captured_minute_band(day: Iso8601CivilDate, hour: Int, minute: Int) -> CapturedInstant {
+fn captured_minute_band(day: extdeps.units.iso8601_calendar.Iso8601CivilDate, hour: Int, minute: Int) -> CapturedInstant {
   captured_band(
     low: captured_epoch_millisecond(day: day, hour: hour, minute: minute, second: 0),
     high: captured_epoch_millisecond(
       day: day,
       hour: hour,
       minute: minute,
-      second: (iso8601_seconds_per_minute() as Int) - 1,
+      second: (extdeps.units.iso8601.iso8601_seconds_per_minute() as Int) - 1,
     ),
   )
 }
 
-fn captured_instant_band(instant: CapturedInstant) -> Optional<OrderedClosedInterval<EpochMs>> {
+fn captured_instant_band(instant: CapturedInstant) -> Optional<std.interval.OrderedClosedInterval<std.types.EpochMs>> {
   match instant {
-    CaptureTimeBand { band: b } => Present { value: b }
-    CaptureTimeBandInverted { reason: _ } => Absent
+    CaptureTimeBand { band: b } => std.optional.Present { value: b }
+    CaptureTimeBandInverted { reason: _ } => std.optional.Absent
   }
 }
 
@@ -209,7 +193,7 @@ fn captured_band_ordering(earlier: CapturedInstant, later: CapturedInstant) -> C
       match later {
         CaptureTimeBandInverted { reason: r } => LaterBandRefuses { reason: r }
         CaptureTimeBand { band: l } =>
-          if interval_high(interval: e) <= interval_low(interval: l) {
+          if std.interval.interval_high(interval: e) <= std.interval.interval_low(interval: l) {
             BandPrecedes
           } else {
             BandDoesNotPrecede

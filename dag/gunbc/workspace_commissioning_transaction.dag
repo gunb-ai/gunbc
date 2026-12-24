@@ -1,27 +1,17 @@
 module gunbc.workspace_commissioning_transaction
 
-import std.types { String, NonEmptyStr, Bool }
-import std.measure { ByteSize, HardwareThreadCount }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import gunbc.workspace_commissioning { WorkspaceCommissionedSlot }
-import gunbc.runner.runner_microvm_cell_readiness {
-  CellReadinessStoreRead, StoreRead, StoreRootOwned, CellSettled, CellAttemptInFlight,
-  CellReadinessWrite, WriteCommissioned, record_cell,
- record_ready_cell_at, StoreNotRootOwned, StoreUnreadable,
-}
-import product.fabric.sanitation { CellReady }
 
 type WorkspaceCommissioningProvenance {
-  slot: RunnerSlotIdentity
-  plan_hash: NonEmptyStr
-  source_revision: NonEmptyStr
-  installed_tree_digest: NonEmptyStr
-  controller_digest: NonEmptyStr
-  guest_image_digest: NonEmptyStr
-  cpu_budget: HardwareThreadCount
-  attempt_envelope: ByteSize
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  plan_hash: std.types.NonEmptyStr
+  source_revision: std.types.NonEmptyStr
+  installed_tree_digest: std.types.NonEmptyStr
+  controller_digest: std.types.NonEmptyStr
+  guest_image_digest: std.types.NonEmptyStr
+  cpu_budget: std.measure.HardwareThreadCount
+  attempt_envelope: std.measure.ByteSize
   no_swap: Bool
-  sanitation_observation: NonEmptyStr
+  sanitation_observation: std.types.NonEmptyStr
 }
 
 type WorkspaceCommissioningRecord
@@ -35,13 +25,13 @@ type WorkspaceCommissioningRecordReading
 
 type WorkspaceCommissioningTransition
   = WorkspaceCommissioningPrepare { record: WorkspaceCommissioningRecord }
-  | WorkspaceCommissioningWriteReadiness { write: CellReadinessWrite }
+  | WorkspaceCommissioningWriteReadiness { write: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWrite }
   | WorkspaceCommissioningCommit { record: WorkspaceCommissioningRecord }
   | WorkspaceCommissioningAlreadyCommitted
   | WorkspaceCommissioningTransitionRefused { reason: String }
 
 fn workspace_commissioning_provenance_matches(
-  admitted: WorkspaceCommissionedSlot, provenance: WorkspaceCommissioningProvenance,
+  admitted: gunbc.workspace_commissioning.WorkspaceCommissionedSlot, provenance: WorkspaceCommissioningProvenance,
 ) -> Bool {
   provenance.slot == admitted.slot && provenance.plan_hash == admitted.commissioning_plan_hash
     && provenance.cpu_budget == admitted.cpu_budget && provenance.attempt_envelope == admitted.attempt_envelope
@@ -51,16 +41,16 @@ fn workspace_commissioning_provenance_matches(
 }
 
 fn workspace_commissioning_next(
-  admitted: WorkspaceCommissionedSlot, provenance: WorkspaceCommissioningProvenance,
-  transaction: WorkspaceCommissioningRecordReading, readiness: CellReadinessStoreRead,
+  admitted: gunbc.workspace_commissioning.WorkspaceCommissionedSlot, provenance: WorkspaceCommissioningProvenance,
+  transaction: WorkspaceCommissioningRecordReading, readiness: gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreRead,
 ) -> WorkspaceCommissioningTransition {
   if !workspace_commissioning_provenance_matches(admitted: admitted, provenance: provenance) {
     WorkspaceCommissioningTransitionRefused { reason: "commissioning provenance contradicts the admitted slot, budget or artifact identities" }
   } else { match transaction {
     WorkspaceCommissioningRecordUnreadable { reason } => WorkspaceCommissioningTransitionRefused { reason: reason }
     other => match readiness {
-      StoreRead { ownership: StoreRootOwned, records } => {
-        let own = filter(records, r => (record_cell(record: r) as String) == (runner_slot_instance_name(slot: admitted.slot) as String))
+      gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records } => {
+        let own = filter(records, r => (gunbc.runner.runner_microvm_cell_readiness.record_cell(record: r) as String) == (gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: admitted.slot) as String))
         match transaction {
           WorkspaceCommissioningRecordAbsent => if own.count() == 0 {
             WorkspaceCommissioningPrepare { record: WorkspaceCommissioningPrepared { provenance: provenance } }
@@ -69,9 +59,9 @@ fn workspace_commissioning_next(
             WorkspaceCommissioningPrepared { provenance: stored } => if stored != provenance {
               WorkspaceCommissioningTransitionRefused { reason: "another commissioning subject owns the prepared transition" }
             } else if own.count() == 0 {
-              WorkspaceCommissioningWriteReadiness { write: WriteCommissioned { permit: admitted.initial_readiness } }
-            } else if own.count() == 1 && any(own, r => match record_ready_cell_at(record: r, generation: 0) {
-              Present { value: ready_cell } => (ready_cell as String) == (runner_slot_instance_name(slot: admitted.slot) as String)
+              WorkspaceCommissioningWriteReadiness { write: gunbc.runner.runner_microvm_cell_readiness.WriteCommissioned { permit: admitted.initial_readiness } }
+            } else if own.count() == 1 && any(own, r => match gunbc.runner.runner_microvm_cell_readiness.record_ready_cell_at(record: r, generation: 0) {
+              Present { value: ready_cell } => (ready_cell as String) == (gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: admitted.slot) as String)
               Absent => false
             }) {
               WorkspaceCommissioningCommit { record: WorkspaceCommissioningCommitted { provenance: provenance } }
@@ -85,8 +75,8 @@ fn workspace_commissioning_next(
           WorkspaceCommissioningRecordUnreadable { reason } => WorkspaceCommissioningTransitionRefused { reason: reason }
         }
       }
-      StoreRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ }, records: _ } => WorkspaceCommissioningTransitionRefused { reason: "readiness is unreadable or not root-owned" }
-      StoreUnreadable { reason: _ } => WorkspaceCommissioningTransitionRefused { reason: "readiness is unreadable or not root-owned" }
+      gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ }, records: _ } => WorkspaceCommissioningTransitionRefused { reason: "readiness is unreadable or not root-owned" }
+      gunbc.runner.runner_microvm_cell_readiness.StoreUnreadable { reason: _ } => WorkspaceCommissioningTransitionRefused { reason: "readiness is unreadable or not root-owned" }
     }
   } }
 }

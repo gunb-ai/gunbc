@@ -1,42 +1,32 @@
 module extdeps.ninfer.ninfer_serve
 
-import std.types { NonEmptyStr, String, Bool, List, Int, Port }
-import std.optional { Present, Absent }
-import std.nat { Nat, nat_max }
-import std.algebra { list_append }
-import std.measure { TokenCount, Mebibyte, mebibyte_count, token_count, token_count_value }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse { JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject, json_object_unique_member }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "github.com/Neroued/ninfer" as NonEmptyStr }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/Neroued/ninfer" as std.types.NonEmptyStr }
 }
 
 
-data ninfer_serve_program: NonEmptyStr = "ninfer-serve" as NonEmptyStr
+data ninfer_serve_program: std.types.NonEmptyStr = "ninfer-serve" as std.types.NonEmptyStr
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ninfer.ninfer_serve",
       decl_name: "ninfer_serve_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [],
 }
 
-data ninfer_upstream_read_obligation: NonEmptyStr = "Read ninfer's source and docs at github.com/Neroued/ninfer at the pod revision and replace each TranscribedUncited standing in this module with a CitedToAuthority citation. Until then each figure is the operator's observed command line or HTTP reading of 2026-10-11, not an upstream-published contract." as NonEmptyStr
+data ninfer_upstream_read_obligation: std.types.NonEmptyStr = "Read ninfer's source and docs at github.com/Neroued/ninfer at the pod revision and replace each TranscribedUncited standing in this module with a CitedToAuthority citation. Until then each figure is the operator's observed command line or HTTP reading of 2026-10-11, not an upstream-published contract." as std.types.NonEmptyStr
 
-data ninfer_models_path: NonEmptyStr = "/v1/models" as NonEmptyStr
-data ninfer_chat_completions_path: NonEmptyStr = "/v1/chat/completions" as NonEmptyStr
-data ninfer_health_path: NonEmptyStr = "/health" as NonEmptyStr
+data ninfer_models_path: std.types.NonEmptyStr = "/v1/models" as std.types.NonEmptyStr
+data ninfer_chat_completions_path: std.types.NonEmptyStr = "/v1/chat/completions" as std.types.NonEmptyStr
+data ninfer_health_path: std.types.NonEmptyStr = "/health" as std.types.NonEmptyStr
 
-fn ninfer_authorization_header_line(key: NonEmptyStr) -> String {
+fn ninfer_authorization_header_line(key: std.types.NonEmptyStr) -> String {
   join(["Authorization: Bearer ", key as String, "\n"], "")
 }
 
@@ -48,40 +38,40 @@ type NinferKvDtype
   | NinferKvK8V4
 
 type NinferSpeculation
-  = NinferMtp { draft_tokens: Nat, lm_head_draft: Bool }
+  = NinferMtp { draft_tokens: std.nat.Nat, lm_head_draft: Bool }
 
-fn ninfer_kv_dtype_wire(d: NinferKvDtype) -> NonEmptyStr {
+fn ninfer_kv_dtype_wire(d: NinferKvDtype) -> std.types.NonEmptyStr {
   match d {
-    NinferKvBf16 => "ninfer-kv-bf16" as NonEmptyStr
-    NinferKvInt8 => "ninfer-kv-int8" as NonEmptyStr
-    NinferKvFp8 => "ninfer-kv-fp8" as NonEmptyStr
-    NinferKvNvfp4 => "ninfer-kv-nvfp4" as NonEmptyStr
-    NinferKvK8V4 => "ninfer-kv-k8v4" as NonEmptyStr
+    NinferKvBf16 => "ninfer-kv-bf16" as std.types.NonEmptyStr
+    NinferKvInt8 => "ninfer-kv-int8" as std.types.NonEmptyStr
+    NinferKvFp8 => "ninfer-kv-fp8" as std.types.NonEmptyStr
+    NinferKvNvfp4 => "ninfer-kv-nvfp4" as std.types.NonEmptyStr
+    NinferKvK8V4 => "ninfer-kv-k8v4" as std.types.NonEmptyStr
   }
 }
 
-fn ninfer_speculation_wire(s: NinferSpeculation) -> NonEmptyStr {
+fn ninfer_speculation_wire(s: NinferSpeculation) -> std.types.NonEmptyStr {
   match s {
     NinferMtp { draft_tokens: n, lm_head_draft: h } =>
-      join(["ninfer-mtp-", to_string(n), if h { "-lmhead" } else { "" }], "") as NonEmptyStr
+      join(["ninfer-mtp-", to_string(n), if h { "-lmhead" } else { "" }], "") as std.types.NonEmptyStr
   }
 }
 
 type NinferServeLaunch {
-  bind_host: NonEmptyStr
-  model_id: NonEmptyStr
-  max_concurrency: Nat
-  max_context: TokenCount
-  default_max_tokens: TokenCount
+  bind_host: std.types.NonEmptyStr
+  model_id: std.types.NonEmptyStr
+  max_concurrency: std.nat.Nat
+  max_context: std.measure.TokenCount
+  default_max_tokens: std.measure.TokenCount
   kv_dtype: NinferKvDtype
   speculation: NinferSpeculation
-  device_state_slots: Nat
+  device_state_slots: std.nat.Nat
   preserve_thinking: Bool
-  host_context: Mebibyte
-  standing: CitedFigureStanding
+  host_context: std.measure.Mebibyte
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data ninfer_default_max_tokens_help_default: TokenCount = token_count(count: 8192)
+data ninfer_default_max_tokens_help_default: std.measure.TokenCount = std.measure.token_count(count: 8192)
 
 fn ninfer_kv_dtype_flag_value(d: NinferKvDtype) -> String {
   match d {
@@ -93,100 +83,100 @@ fn ninfer_kv_dtype_flag_value(d: NinferKvDtype) -> String {
   }
 }
 
-fn ninfer_serve_speculation_arguments(s: NinferSpeculation) -> List<String> {
+fn ninfer_serve_speculation_arguments(s: NinferSpeculation) -> std.types.List<String> {
   match s {
     NinferMtp { draft_tokens: n, lm_head_draft: lm } =>
-      list_append(
+      std.algebra.list_append(
         left: ["--spec", "mtp", "--draft-tokens", to_string(n)],
         right: if lm { ["--lm-head-draft"] } else { [] },
       )
   }
 }
 
-fn ninfer_serve_launch_argv(launch: NinferServeLaunch, model_path: NonEmptyStr, listen_port: Port) -> List<String> {
+fn ninfer_serve_launch_argv(launch: NinferServeLaunch, model_path: std.types.NonEmptyStr, listen_port: std.types.Port) -> std.types.List<String> {
   let base = [
     model_path as String,
     "--host", launch.bind_host as String,
     "--port", to_string(listen_port),
     "--model-id", launch.model_id as String,
-    "--max-context", to_string(token_count_value(t: launch.max_context)),
+    "--max-context", to_string(std.measure.token_count_value(t: launch.max_context)),
     "--max-concurrency", to_string(launch.max_concurrency),
     "--kv-dtype", ninfer_kv_dtype_flag_value(d: launch.kv_dtype),
     "--device-state-slots", to_string(launch.device_state_slots),
   ]
   let kv_capacity = ["--kv-capacity", "auto"]
   let tail = [
-    "--host-context-mib", to_string(mebibyte_count(m: launch.host_context)),
+    "--host-context-mib", to_string(std.measure.mebibyte_count(m: launch.host_context)),
   ]
-  let max_tokens = if token_count_value(t: launch.default_max_tokens) == token_count_value(t: ninfer_default_max_tokens_help_default) {
+  let max_tokens = if std.measure.token_count_value(t: launch.default_max_tokens) == std.measure.token_count_value(t: ninfer_default_max_tokens_help_default) {
     []
   } else {
-    ["--default-max-tokens", to_string(token_count_value(t: launch.default_max_tokens))]
+    ["--default-max-tokens", to_string(std.measure.token_count_value(t: launch.default_max_tokens))]
   }
-  list_append(
-    left: list_append(left: base, right: ninfer_serve_speculation_arguments(s: launch.speculation)),
-    right: list_append(
-      left: list_append(left: kv_capacity, right: if launch.preserve_thinking { ["--preserve-thinking"] } else { [] }),
-      right: list_append(left: tail, right: max_tokens),
+  std.algebra.list_append(
+    left: std.algebra.list_append(left: base, right: ninfer_serve_speculation_arguments(s: launch.speculation)),
+    right: std.algebra.list_append(
+      left: std.algebra.list_append(left: kv_capacity, right: if launch.preserve_thinking { ["--preserve-thinking"] } else { [] }),
+      right: std.algebra.list_append(left: tail, right: max_tokens),
     ),
   )
 }
 
-data ninfer_message_reasoning_field: NonEmptyStr = "reasoning_content" as NonEmptyStr
+data ninfer_message_reasoning_field: std.types.NonEmptyStr = "reasoning_content" as std.types.NonEmptyStr
 
 type NinferAssumedToken {
-  token: NonEmptyStr
-  standing: CitedFigureStanding
+  token: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data ninfer_inline_think_end_token: NinferAssumedToken = NinferAssumedToken {
-  token: "</think>" as NonEmptyStr,
-  standing: TranscribedUncited { read_obligation: ninfer_upstream_read_obligation },
+  token: "</think>" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited { read_obligation: ninfer_upstream_read_obligation },
 }
 
 type NinferModelsList
-  = NinferModelsAdvertised { ids: List<String> }
-  | NinferModelsUnreadable { cause: NonEmptyStr }
+  = NinferModelsAdvertised { ids: std.types.List<String> }
+  | NinferModelsUnreadable { cause: std.types.NonEmptyStr }
 
-fn ninfer_entry_id(entry: JsonValue) -> String? {
-  match json_object_unique_member(v: entry, key: "id") {
-    JsonMemberFound { value: idv } =>
+fn ninfer_entry_id(entry: extdeps.languages.json.emit.JsonValue) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: entry, key: "id") {
+    extdeps.languages.json.parse.JsonMemberFound { value: idv } =>
       match idv {
-        JsonString { value: sv } => Present { value: sv }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonString { value: sv } => std.optional.Present { value: sv }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 type NinferSourceRevision sole_constructor {
-  repository: NonEmptyStr
-  full_revision: NonEmptyStr
+  repository: std.types.NonEmptyStr
+  full_revision: std.types.NonEmptyStr
 }
 
 data ninfer_qwen35_planner_revision: NinferSourceRevision = NinferSourceRevision {
-  repository: "github.com/Neroued/ninfer" as NonEmptyStr,
-  full_revision: "81c8ce093b2c1646a87566a8e59d807fcf0ec95c" as NonEmptyStr,
+  repository: "github.com/Neroued/ninfer" as std.types.NonEmptyStr,
+  full_revision: "81c8ce093b2c1646a87566a8e59d807fcf0ec95c" as std.types.NonEmptyStr,
 }
 
-data ninfer_qwen35_planner_locator: NonEmptyStr = "src/models/qwen3_5/program/planning/startup.cpp" as NonEmptyStr
+data ninfer_qwen35_planner_locator: std.types.NonEmptyStr = "src/models/qwen3_5/program/planning/startup.cpp" as std.types.NonEmptyStr
 
 type NinferQwen35KvCapacityPlan {
-  max_concurrency: Nat
-  pages_of_max_context: Nat
-  kv_capacity_pages: Nat
+  max_concurrency: std.nat.Nat
+  pages_of_max_context: std.nat.Nat
+  kv_capacity_pages: std.nat.Nat
 }
 
 type NinferQwen35KvCapacityAdmission
-  = Qwen35KvCapacityAdmitted { lo: Nat, hi: Nat, revision: NinferSourceRevision, locator: NonEmptyStr }
-  | Qwen35ConcurrencyOutOfRange { got: Nat, revision: NinferSourceRevision, locator: NonEmptyStr }
-  | Qwen35KvPagesOutOfBounds { lo: Nat, hi: Nat, got: Nat, revision: NinferSourceRevision, locator: NonEmptyStr }
+  = Qwen35KvCapacityAdmitted { lo: std.nat.Nat, hi: std.nat.Nat, revision: NinferSourceRevision, locator: std.types.NonEmptyStr }
+  | Qwen35ConcurrencyOutOfRange { got: std.nat.Nat, revision: NinferSourceRevision, locator: std.types.NonEmptyStr }
+  | Qwen35KvPagesOutOfBounds { lo: std.nat.Nat, hi: std.nat.Nat, got: std.nat.Nat, revision: NinferSourceRevision, locator: std.types.NonEmptyStr }
 
 fn ninfer_qwen35_kv_capacity_admission(plan: NinferQwen35KvCapacityPlan) -> NinferQwen35KvCapacityAdmission {
   let revision = ninfer_qwen35_planner_revision
@@ -194,7 +184,7 @@ fn ninfer_qwen35_kv_capacity_admission(plan: NinferQwen35KvCapacityPlan) -> Ninf
   if plan.max_concurrency < 1 || plan.max_concurrency > 8 {
     Qwen35ConcurrencyOutOfRange { got: plan.max_concurrency, revision: revision, locator: locator }
   } else {
-    let lo = nat_max(a: plan.pages_of_max_context, b: plan.max_concurrency)
+    let lo = std.nat.nat_max(a: plan.pages_of_max_context, b: plan.max_concurrency)
     let hi = plan.max_concurrency * plan.pages_of_max_context
     if plan.kv_capacity_pages < lo || plan.kv_capacity_pages > hi {
       Qwen35KvPagesOutOfBounds { lo: lo, hi: hi, got: plan.kv_capacity_pages, revision: revision, locator: locator }
@@ -204,19 +194,19 @@ fn ninfer_qwen35_kv_capacity_admission(plan: NinferQwen35KvCapacityPlan) -> Ninf
   }
 }
 
-fn ninfer_models_list(doc: JsonValue) -> NinferModelsList {
-  match json_object_unique_member(v: doc, key: "data") {
-    JsonMemberFound { value: d } =>
+fn ninfer_models_list(doc: extdeps.languages.json.emit.JsonValue) -> NinferModelsList {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "data") {
+    extdeps.languages.json.parse.JsonMemberFound { value: d } =>
       match d {
-        JsonArray { elements: els } => NinferModelsAdvertised { ids: flat_map(els, e => match ninfer_entry_id(entry: e) { Present { value: v } => [v]  Absent => [] }) }
-        JsonNull => NinferModelsUnreadable { cause: "the data member is not an array" as NonEmptyStr }
-        JsonBool { value: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as NonEmptyStr }
-        JsonNumber { lexeme: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as NonEmptyStr }
-        JsonString { value: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as NonEmptyStr }
-        JsonObject { members: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as NonEmptyStr }
+        extdeps.languages.json.emit.JsonArray { elements: els } => NinferModelsAdvertised { ids: flat_map(els, e => match ninfer_entry_id(entry: e) { std.optional.Present { value: v } => [v]  std.optional.Absent => [] }) }
+        extdeps.languages.json.emit.JsonNull => NinferModelsUnreadable { cause: "the data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonBool { value: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonString { value: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as std.types.NonEmptyStr }
+        extdeps.languages.json.emit.JsonObject { members: _ } => NinferModelsUnreadable { cause: "the data member is not an array" as std.types.NonEmptyStr }
       }
-    JsonMemberAbsent => NinferModelsUnreadable { cause: "the document carries no data member" as NonEmptyStr }
-    JsonMemberDuplicated { count: _ } => NinferModelsUnreadable { cause: "the document carries more than one data member" as NonEmptyStr }
-    JsonMemberNotAnObject => NinferModelsUnreadable { cause: "the document is not an object" as NonEmptyStr }
+    extdeps.languages.json.parse.JsonMemberAbsent => NinferModelsUnreadable { cause: "the document carries no data member" as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => NinferModelsUnreadable { cause: "the document carries more than one data member" as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => NinferModelsUnreadable { cause: "the document is not an object" as std.types.NonEmptyStr }
   }
 }

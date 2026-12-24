@@ -1,68 +1,46 @@
 module test.claim.runner.runner_host_zero_width_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.algebra { string_contains }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
-import gunbc.runner.runner_slot_allocation { RunnerWidthDerived, RunnerWidthUnresolved, RunnerWidthResolution, WidthComputeOfferAbsent }
-import gunbc.runner.runner_host_deploy {
-  runner_host_deploy_from_width,
-  runner_host_spec_for,
-  runner_host_zero_width_slot_identities,
-  RunnerHostSpec,
-  RunnerHostDeployAdmission,
-  RunnerHostSpecFound,
-  RunnerHostSpecAbsent,
-  RunnerHostDeployAdmitted,
-  RunnerHostDeployZeroWidthAdmitted,
-  RunnerHostDeployWidthRefused,
-  RunnerHostDeployZeroWidth,
-  RunnerHostDeployRefused,
-  RunnerHostDeployFound,
-  RunnerHostDeployUnmodeled,
-}
 
-fn spec_row() -> RunnerHostSpec? {
-  match runner_host_spec_for(host: operator_host_srv3) {
-    RunnerHostSpecFound { spec: s } => Present { value: s }
-    RunnerHostSpecAbsent { host: _ } => Absent
+fn spec_row() -> gunbc.runner.runner_host_deploy.RunnerHostSpec? {
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: s } => std.optional.Present { value: s }
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => std.optional.Absent
   }
 }
 
-fn admission_at(resolved: RunnerWidthResolution) -> RunnerHostDeployAdmission? {
+fn admission_at(resolved: gunbc.runner.runner_slot_allocation.RunnerWidthResolution) -> gunbc.runner.runner_host_deploy.RunnerHostDeployAdmission? {
   match spec_row() {
-    Present { value: s } => Present { value: runner_host_deploy_from_width(host: operator_host_srv3, spec: s, resolved: resolved) }
-    Absent => Absent
+    std.optional.Present { value: s } => std.optional.Present { value: gunbc.runner.runner_host_deploy.runner_host_deploy_from_width(spec: s, resolved: resolved) }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn is_zero_width(a: RunnerHostDeployAdmission?) -> Bool {
+fn is_zero_width(a: gunbc.runner.runner_host_deploy.RunnerHostDeployAdmission?) -> Bool {
   match a {
-    Present { value: RunnerHostDeployZeroWidthAdmitted { spec: _ } } => true
+    std.optional.Present { value: gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidthAdmitted { spec: _ } } => true
     _ => false
   }
 }
 
 test fn a_derived_width_of_zero_is_the_zero_width_arm() -> Bool {
-  is_zero_width(admission_at(resolved: RunnerWidthDerived { slots: 0 }))
+  is_zero_width(admission_at(resolved: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 0 }))
 }
 
 test fn a_positive_width_stays_a_deploy_and_an_unresolved_width_stays_refused() -> Bool {
-  (match admission_at(resolved: RunnerWidthDerived { slots: 3 }) {
-    Present { value: RunnerHostDeployAdmitted { deploy: d } } => d.runner_count == 3
+  (match admission_at(resolved: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 3 })) {
+    std.optional.Present { value: gunbc.runner.runner_host_deploy.RunnerHostDeployAdmitted { deploy: d } } => d.runner_count == 3
     _ => false
   })
-    && (match admission_at(resolved: RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: operator_host_srv3 } }) {
-      Present { value: RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } } => true
+    && (match admission_at(resolved: (gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: (gunbc.runner.runner_slot_allocation.WidthComputeOfferAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }) })) {
+      std.optional.Present { value: gunbc.runner.runner_host_deploy.RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } } => true
       _ => false
     })
 }
 
 test fn the_zero_width_arm_has_no_slots() -> Bool {
   match spec_row() {
-    Present { value: s } =>
-      length(runner_host_zero_width_slot_identities(spec: s)) == 0
-    Absent => false
+    std.optional.Present { value: s } =>
+      length(gunbc.runner.runner_host_deploy.runner_host_zero_width_slot_identities(spec: s)) == 0
+    std.optional.Absent => false
   }
 }

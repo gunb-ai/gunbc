@@ -1,74 +1,47 @@
 module gunbc.fleet.fleet_printer_access
 
-import extdeps.cloud.gcp.secret_manager {sm_version_id_is_number,SmResolvedVersionIdentity,sm_resolved_version_id,SmVersionIdProjected,SmVersionIdNotAVersionResource}
-import gunbc.fleet.printer_credential_source {PrinterCredentialSource,SecretManagerCredentialSource,MintAtUseCredentialSource,HostCustodyCredentialSource,PrinterGoogleTokenSource,PrinterGoogleMintAtUse,read_printer_custody_version,PrinterCustodyVersionPresent,PrinterCustodyVersionRefused}
-import gunbc.fleet.printer_mint_at_use {resolve_printer_google_token,MintAtUseTokenPresent,MintAtUseTokenRefused}
-import gunbc.auth.secret_ref_credential {fetch_secret_ref_credential_with_token,SecretCredentialReady,SecretCredentialFetchRefused,SecretCredentialAccessUpsertRequired,SecretCredentialWireDecodeRefused,SecretCredentialResolvedVersionMismatch}
-import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
-import product.placement_supply { PhysicalAssetIdentity }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending, secret_ref_secret_resource, gcp_resource_names_this_secret }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number }
-import extdeps.uri { Uri, uri_https }
-import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
-import gunbc.secret_provision_actuator {
-  VerifiedVersionForAttempt, verified_version, verified_exact_ref,
-}
-import extdeps.cloud.gcp.secret_manager {
-  sm_resolved_version_secret_resource, SmVersionSecretProjected, SmVersionSecretNotAVersionResource,
-}
-import extdeps.cloud.gcp.secret_manager
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable,
-}
-import gunbc.auth.access_token_source {
-  AccessTokenSource, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused,
-  access_token_upsert_required_reason, ensure_access_token,
-}
-import std.integer { int_to_decimal_string }
 
 type PrinterAccessCodeLocus {
-  printer: PhysicalAssetIdentity
-  secret: SecretRef
-  human_retrieval: Uri
+  printer: product.placement_supply.PhysicalAssetIdentity
+  secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  human_retrieval: extdeps.uri.Uri
 }
 
 type PrinterAccessCodeLocusLookup
   = PrinterAccessCodeDesiredLocusFound { locus: PrinterAccessCodeLocus }
-  | PrinterAccessCodeLocusUnknown { printer: PhysicalAssetIdentity }
-  | PrinterAccessCodeLocusConflict { printer: PhysicalAssetIdentity, matches: Int }
+  | PrinterAccessCodeLocusUnknown { printer: product.placement_supply.PhysicalAssetIdentity }
+  | PrinterAccessCodeLocusConflict { printer: product.placement_supply.PhysicalAssetIdentity, matches: Int }
 
-fn printer_access_code_secret_id(printer: PhysicalAssetIdentity) -> NonEmptyStr {
-  concat(printer as String, "-lan-access-code") as NonEmptyStr
+fn printer_access_code_secret_id(printer: product.placement_supply.PhysicalAssetIdentity) -> std.types.NonEmptyStr {
+  concat(printer as String, "-lan-access-code") as std.types.NonEmptyStr
 }
 
-fn printer_access_code_desired_ref(printer: PhysicalAssetIdentity) -> SecretRef {
-  fleet_secret_ref(secret_id: printer_access_code_secret_id(printer: printer))
+fn printer_access_code_desired_ref(printer: product.placement_supply.PhysicalAssetIdentity) -> extdeps.cloud.gcp.secret_ref.SecretRef {
+  gunbc.secret_provision.fleet_secret_ref(secret_id: printer_access_code_secret_id(printer: printer))
 }
 
 data printer_01_access_code_locus: PrinterAccessCodeLocus = PrinterAccessCodeLocus {
-  printer: printer_01,
-  secret: printer_access_code_desired_ref(printer: printer_01),
-  human_retrieval: uri_https(
+  printer: gunbc.fleet.fleet_asset_identity.printer_01,
+  secret: printer_access_code_desired_ref(printer: gunbc.fleet.fleet_asset_identity.printer_01),
+  human_retrieval: extdeps.uri.uri_https(
     locator: "drive.google.com/file/d/174-47si4_SpEWYfDJnWUkRDS-k1QnPsb/view"),
 }
 
 data printer_02_access_code_locus: PrinterAccessCodeLocus = PrinterAccessCodeLocus {
-  printer: printer_02,
-  secret: printer_access_code_desired_ref(printer: printer_02),
-  human_retrieval: uri_https(
+  printer: gunbc.fleet.fleet_asset_identity.printer_02,
+  secret: printer_access_code_desired_ref(printer: gunbc.fleet.fleet_asset_identity.printer_02),
+  human_retrieval: extdeps.uri.uri_https(
     locator: "drive.google.com/file/d/12m1vfJmdzSQ_3BxfnwEWaF-MuI0ujwFj/view"),
 }
 
-data printer_access_code_loci: List<PrinterAccessCodeLocus> = [
+data printer_access_code_loci: std.types.List<PrinterAccessCodeLocus> = [
   printer_01_access_code_locus,
   printer_02_access_code_locus,
 ]
 
 fn printer_access_code_locus_in(
-  rows: List<PrinterAccessCodeLocus>,
-  printer: PhysicalAssetIdentity,
+  rows: std.types.List<PrinterAccessCodeLocus>,
+  printer: product.placement_supply.PhysicalAssetIdentity,
 ) -> PrinterAccessCodeLocusLookup {
   let matching = filter(rows, row => row.printer == printer)
   let matches = length(matching)
@@ -87,45 +60,45 @@ fn printer_access_code_locus_in(
   }
 }
 
-fn printer_access_code_locus(printer: PhysicalAssetIdentity) -> PrinterAccessCodeLocusLookup {
+fn printer_access_code_locus(printer: product.placement_supply.PhysicalAssetIdentity) -> PrinterAccessCodeLocusLookup {
   printer_access_code_locus_in(rows: printer_access_code_loci, printer: printer)
 }
 
-data no_printer_materializations: List<VerifiedVersionForAttempt> = []
+data no_printer_materializations: std.types.List<gunbc.secret_provision_actuator.VerifiedVersionForAttempt> = []
 
 type PrinterMaterializationRecord
   = NoRecordedMaterialization
-  | RecordedMaterialization { exact_ref: SecretRef }
+  | RecordedMaterialization { exact_ref: extdeps.cloud.gcp.secret_ref.SecretRef }
 
 type PrinterMaterializationLookup
   = MaterializationRecordFound { record: PrinterMaterializationRecord }
   | MaterializationRecordConflict { matches: Int }
 
 type PrinterCredentialResolution
-  = PrinterCredentialProvisioned { exact: SecretRef }
-  | PrinterCredentialProvisionRequired { printer: PhysicalAssetIdentity, desired: SecretRef }
-  | PrinterCredentialProvisionAmbiguous { printer: PhysicalAssetIdentity, matches: Int }
-  | PrinterCredentialObservationRefused { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | PrinterCredentialVersionUnrecorded { printer: PhysicalAssetIdentity, container: String }
-  | PrinterCredentialMaterializationVanished { printer: PhysicalAssetIdentity, exact: SecretRef }
-  | PrinterCredentialLocusUndeclared { printer: PhysicalAssetIdentity }
-  | PrinterCredentialLocusConflicted { printer: PhysicalAssetIdentity, matches: Int }
+  = PrinterCredentialProvisioned { exact: extdeps.cloud.gcp.secret_ref.SecretRef }
+  | PrinterCredentialProvisionRequired { printer: product.placement_supply.PhysicalAssetIdentity, desired: extdeps.cloud.gcp.secret_ref.SecretRef }
+  | PrinterCredentialProvisionAmbiguous { printer: product.placement_supply.PhysicalAssetIdentity, matches: Int }
+  | PrinterCredentialObservationRefused { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | PrinterCredentialVersionUnrecorded { printer: product.placement_supply.PhysicalAssetIdentity, container: String }
+  | PrinterCredentialMaterializationVanished { printer: product.placement_supply.PhysicalAssetIdentity, exact: extdeps.cloud.gcp.secret_ref.SecretRef }
+  | PrinterCredentialLocusUndeclared { printer: product.placement_supply.PhysicalAssetIdentity }
+  | PrinterCredentialLocusConflicted { printer: product.placement_supply.PhysicalAssetIdentity, matches: Int }
 
 fn classify_container_observation(
-  printer: PhysicalAssetIdentity,
-  desired: SecretRef,
-  outcome: RestResult<String>,
+  printer: product.placement_supply.PhysicalAssetIdentity,
+  desired: extdeps.cloud.gcp.secret_ref.SecretRef,
+  outcome: extdeps.transports.rest.RestResult<String>,
   record: PrinterMaterializationRecord,
 ) -> PrinterCredentialResolution {
   match outcome {
-    RestAnswered { answer: container_name } =>
+    extdeps.transports.rest.RestAnswered { answer: container_name } =>
       match record {
         NoRecordedMaterialization =>
           PrinterCredentialVersionUnrecorded { printer: printer, container: container_name }
         RecordedMaterialization { exact_ref: e } => PrinterCredentialProvisioned { exact: e }
       }
-    RestRefused { refusal } => match refusal {
-    RestStatusRefused { status: s, body: b } =>
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+    extdeps.transports.rest.RestStatusRefused { status: s, body: b } =>
       if s == 404 {
         match record {
           RecordedMaterialization { exact_ref: e } =>
@@ -138,42 +111,42 @@ fn classify_container_observation(
           printer: printer,
           cause: concat(concat(
             "Secret Manager did not answer whether this printer's access code exists; it refused the read with HTTP ",
-            int_to_decimal_string(s)),
-            concat(": ", b)) as NonEmptyStr,
+            std.integer.int_to_decimal_string(s)),
+            concat(": ", b)) as std.types.NonEmptyStr,
         }
       }
-    RestTransportRefused { cause: c } =>
+    extdeps.transports.rest.RestTransportRefused { cause: c } =>
       PrinterCredentialObservationRefused {
         printer: printer,
         cause: concat(
           "Secret Manager was never reached, so nothing is known about whether this printer's access code exists: ",
-          c as String) as NonEmptyStr,
+          c as String) as std.types.NonEmptyStr,
       }
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let c = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let c = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       PrinterCredentialObservationRefused {
         printer: printer,
         cause: concat(
           "Secret Manager was never reached, so nothing is known about whether this printer's access code exists: ",
-          c as String) as NonEmptyStr,
+          c as String) as std.types.NonEmptyStr,
       }
     }
-    RestBodyUndecodable { status: s, cause: c } =>
+    extdeps.transports.rest.RestBodyUndecodable { status: s, cause: c } =>
       PrinterCredentialObservationRefused {
         printer: printer,
         cause: concat(concat(concat(
-          "Secret Manager answered HTTP ", int_to_decimal_string(s)),
+          "Secret Manager answered HTTP ", std.integer.int_to_decimal_string(s)),
           " and the body beneath it could not be read, so the answer is unknown rather than absent: "),
-          c as String) as NonEmptyStr,
+          c as String) as std.types.NonEmptyStr,
       }
     }
   }
 }
 
 fn observe_printer_secret_container(
-  printer: PhysicalAssetIdentity,
-  token_source: AccessTokenSource,
-  materializations: List<VerifiedVersionForAttempt>,
+  printer: product.placement_supply.PhysicalAssetIdentity,
+  token_source: gunbc.auth.access_token_source.AccessTokenSource,
+  materializations: std.types.List<gunbc.secret_provision_actuator.VerifiedVersionForAttempt>,
 ) -> PrinterCredentialResolution {
   match printer_access_code_locus(printer: printer) {
     PrinterAccessCodeLocusUnknown { printer: p } =>
@@ -186,16 +159,16 @@ fn observe_printer_secret_container(
     MaterializationRecordConflict { matches: m } =>
       PrinterCredentialProvisionAmbiguous { printer: printer, matches: m }
     MaterializationRecordFound { record: record } =>
-  match ensure_access_token(source: token_source) {
-    AccessTokenUpsertRequired { plan: upsert_plan } =>
+  match gunbc.auth.access_token_source.ensure_access_token(source: token_source) {
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: upsert_plan } =>
       PrinterCredentialObservationRefused {
         printer: printer,
-        cause: access_token_upsert_required_reason(plan: upsert_plan) as NonEmptyStr,
+        cause: gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: upsert_plan) as std.types.NonEmptyStr,
       }
-    AccessTokenEnsureRefused { reason: reason } =>
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: reason } =>
       PrinterCredentialObservationRefused { printer: printer, cause: reason }
-    AccessTokenReady { token: token } => {
-      observed = gcp.SecretManager.GetSecret(
+    gunbc.auth.access_token_source.AccessTokenReady { token: token } => {
+      observed = extdeps.cloud.gcp.secret_manager.gcp.SecretManager.GetSecret(
         access_token: token,
         project_id: desired.project,
         secret: desired.secret,
@@ -204,8 +177,8 @@ fn observe_printer_secret_container(
         printer: printer,
         desired: desired,
         outcome: match observed {
-          RestAnswered { answer } => RestAnswered { answer: answer.name }
-          RestRefused { refusal } => RestRefused { refusal: refusal }
+          extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.name }
+          extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
         },
         record: record,
       )
@@ -216,21 +189,21 @@ fn observe_printer_secret_container(
   }
 }
 
-fn verification_names_secret(verified: VerifiedVersionForAttempt, desired: SecretRef) -> Bool {
-  match sm_resolved_version_secret_resource(identity: verified_exact_ref(v: verified)) {
-    SmVersionSecretNotAVersionResource { supplied: _ } => false
-    SmVersionSecretProjected { secret_resource: r } =>
-      gcp_resource_names_this_secret(
+fn verification_names_secret(verified: gunbc.secret_provision_actuator.VerifiedVersionForAttempt, desired: extdeps.cloud.gcp.secret_ref.SecretRef) -> Bool {
+  match extdeps.cloud.gcp.secret_manager.sm_resolved_version_secret_resource(identity: gunbc.secret_provision_actuator.verified_exact_ref(v: verified)) {
+    extdeps.cloud.gcp.secret_manager.SmVersionSecretNotAVersionResource { supplied: _ } => false
+    extdeps.cloud.gcp.secret_manager.SmVersionSecretProjected { secret_resource: r } =>
+      extdeps.cloud.gcp.secret_ref.gcp_resource_names_this_secret(
         returned: r as String,
         project: desired.project,
-        project_number: fleet_secrets_project_number,
+        project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
         secret: desired.secret)
   }
 }
 
 fn materialization_lookup_for(
-  desired: SecretRef,
-  materializations: List<VerifiedVersionForAttempt>,
+  desired: extdeps.cloud.gcp.secret_ref.SecretRef,
+  materializations: std.types.List<gunbc.secret_provision_actuator.VerifiedVersionForAttempt>,
 ) -> PrinterMaterializationLookup {
   let matches = materializations
     |> filter(v => verification_names_secret(verified: v, desired: desired))
@@ -243,7 +216,7 @@ fn materialization_lookup_for(
       Present { value: found } =>
         MaterializationRecordFound {
           record: RecordedMaterialization {
-            exact_ref: secret_ref_pin_version(ref: desired, version: verified_version(v: found)),
+            exact_ref: gunbc.secret_provision.secret_ref_pin_version(ref: desired, version: gunbc.secret_provision_actuator.verified_version(v: found)),
           },
         }
     }
@@ -251,42 +224,42 @@ fn materialization_lookup_for(
 }
 
 type PrinterCredentialSession sole_constructor {
- printer:PhysicalAssetIdentity, version:NonEmptyStr, credential:Secret, resolved:SmResolvedVersionIdentity,
+ printer:product.placement_supply.PhysicalAssetIdentity, version:std.types.NonEmptyStr, credential:Secret, resolved:extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity,
 }
-type PrinterSessionRead = PrinterSessionReady {session:PrinterCredentialSession} | PrinterSessionRefused {cause:NonEmptyStr}
-fn session_printer(s:PrinterCredentialSession) -> PhysicalAssetIdentity {s.printer}
-fn session_version(s:PrinterCredentialSession) -> NonEmptyStr {s.version}
+type PrinterSessionRead = PrinterSessionReady {session:PrinterCredentialSession} | PrinterSessionRefused {cause:std.types.NonEmptyStr}
+fn session_printer(s:PrinterCredentialSession) -> product.placement_supply.PhysicalAssetIdentity {s.printer}
+fn session_version(s:PrinterCredentialSession) -> std.types.NonEmptyStr {s.version}
 fn session_credential(s:PrinterCredentialSession) -> Secret {s.credential}
-fn session_resolved_version(s:PrinterCredentialSession) -> SmResolvedVersionIdentity {s.resolved}
-fn read_existing_printer_session(printer:PhysicalAssetIdentity,version:NonEmptyStr,credential_source:PrinterCredentialSource) -> PrinterSessionRead {
- if !sm_version_id_is_number(version:version as String) { return PrinterSessionRefused {cause:"An existing-session read requires an exact numeric version"} }
+fn session_resolved_version(s:PrinterCredentialSession) -> extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity {s.resolved}
+fn read_existing_printer_session(printer:product.placement_supply.PhysicalAssetIdentity,version:std.types.NonEmptyStr,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> PrinterSessionRead {
+ if !extdeps.cloud.gcp.secret_manager.sm_version_id_is_number(version:version as String) { return PrinterSessionRefused {cause:"An existing-session read requires an exact numeric version"} }
  match credential_source {
-  HostCustodyCredentialSource { run_id: _ } => read_existing_printer_session_from_custody(printer:printer,version:version)
-  SecretManagerCredentialSource {token_source} => read_existing_printer_session_from_google_source(printer:printer,version:version,source:PrinterGoogleTokenSource {token_source:token_source})
-  MintAtUseCredentialSource {mint} => read_existing_printer_session_from_google_source(printer:printer,version:version,source:PrinterGoogleMintAtUse {mint:mint})
+  gunbc.fleet.printer_credential_source.HostCustodyCredentialSource { run_id: _ } => read_existing_printer_session_from_custody(printer:printer,version:version)
+  gunbc.fleet.printer_credential_source.SecretManagerCredentialSource {token_source} => read_existing_printer_session_from_google_source(printer:printer,version:version,source:gunbc.fleet.printer_credential_source.PrinterGoogleTokenSource {token_source:token_source})
+  gunbc.fleet.printer_credential_source.MintAtUseCredentialSource {mint} => read_existing_printer_session_from_google_source(printer:printer,version:version,source:gunbc.fleet.printer_credential_source.PrinterGoogleMintAtUse {mint:mint})
  }
 }
-fn read_existing_printer_session_from_google_source(printer:PhysicalAssetIdentity,version:NonEmptyStr,source:GooglePrinterCredentialSource) -> PrinterSessionRead {
- match resolve_printer_google_token(source:source) {
-  MintAtUseTokenPresent {token:token} => read_existing_printer_session_with_token(printer:printer,version:version,token:token)
-  MintAtUseTokenRefused {cause:c} => PrinterSessionRefused {cause:c as NonEmptyStr}
+fn read_existing_printer_session_from_google_source(printer:product.placement_supply.PhysicalAssetIdentity,version:std.types.NonEmptyStr,source:gunbc.fleet.printer_credential_source.GooglePrinterCredentialSource) -> PrinterSessionRead {
+ match gunbc.fleet.printer_mint_at_use.resolve_printer_google_token(source:source) {
+  gunbc.fleet.printer_mint_at_use.MintAtUseTokenPresent {token:token} => read_existing_printer_session_with_token(printer:printer,version:version,token:token)
+  gunbc.fleet.printer_mint_at_use.MintAtUseTokenRefused {cause:c} => PrinterSessionRefused {cause:c as std.types.NonEmptyStr}
  }
 }
-fn read_existing_printer_session_from_custody(printer:PhysicalAssetIdentity,version:NonEmptyStr) -> PrinterSessionRead {
- match read_printer_custody_version(printer:printer) {
-  PrinterCustodyVersionRefused {cause:c} => PrinterSessionRefused {cause:c as NonEmptyStr}
-  PrinterCustodyVersionPresent {version:v,record:r} => if (v as String) != (version as String) {PrinterSessionRefused {cause:join(["The custody copy holds credential version ",v as String,", not the requested ",version as String],"") as NonEmptyStr}} else {PrinterSessionReady {session:PrinterCredentialSession {printer:printer,version:version,credential:r.code,resolved:r.resolved}}}
+fn read_existing_printer_session_from_custody(printer:product.placement_supply.PhysicalAssetIdentity,version:std.types.NonEmptyStr) -> PrinterSessionRead {
+ match gunbc.fleet.printer_credential_source.read_printer_custody_version(printer:printer) {
+  gunbc.fleet.printer_credential_source.PrinterCustodyVersionRefused {cause:c} => PrinterSessionRefused {cause:c as std.types.NonEmptyStr}
+  gunbc.fleet.printer_credential_source.PrinterCustodyVersionPresent {version:v,record:r} => if (v as String) != (version as String) {PrinterSessionRefused {cause:join(["The custody copy holds credential version ",v as String,", not the requested ",version as String],"") as std.types.NonEmptyStr}} else {PrinterSessionReady {session:PrinterCredentialSession {printer:printer,version:version,credential:r.code,resolved:r.resolved}}}
  }
 }
-fn read_existing_printer_session_with_token(printer:PhysicalAssetIdentity,version:NonEmptyStr,token:Secret) -> PrinterSessionRead {
+fn read_existing_printer_session_with_token(printer:product.placement_supply.PhysicalAssetIdentity,version:std.types.NonEmptyStr,token:Secret) -> PrinterSessionRead {
  match printer_access_code_locus(printer:printer) {
   PrinterAccessCodeDesiredLocusFound {locus:locus} =>
-   match fetch_secret_ref_credential_with_token(secret_ref:secret_ref_pin_version(ref:locus.secret,version:version),access_token:token) {
-    SecretCredentialReady {credential:c,resolved_version:r} => if (c as String)=="" {PrinterSessionRefused {cause:"Empty printer credential"}} else {PrinterSessionReady {session:PrinterCredentialSession {printer:printer,version:version,credential:c,resolved:r}}}
-    SecretCredentialFetchRefused {reason:r}=>PrinterSessionRefused {cause:r}
-    SecretCredentialAccessUpsertRequired {plan:_}=>PrinterSessionRefused {cause:"Existing-session read requires credential access; it does not provision access"}
-    SecretCredentialWireDecodeRefused {identity_cause:_,payload_cause:_}=>PrinterSessionRefused {cause:"Credential response did not decode"}
-    SecretCredentialResolvedVersionMismatch {requested:_,resolved:_}=>PrinterSessionRefused {cause:"Credential response names another exact version"}
+   match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(secret_ref:gunbc.secret_provision.secret_ref_pin_version(ref:locus.secret,version:version),access_token:token) {
+    gunbc.auth.secret_ref_credential.SecretCredentialReady {credential:c,resolved_version:r} => if (c as String)=="" {PrinterSessionRefused {cause:"Empty printer credential"}} else {PrinterSessionReady {session:PrinterCredentialSession {printer:printer,version:version,credential:c,resolved:r}}}
+    gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused {reason:r}=>PrinterSessionRefused {cause:r}
+    gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired {plan:_}=>PrinterSessionRefused {cause:"Existing-session read requires credential access; it does not provision access"}
+    gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused {identity_cause:_,payload_cause:_}=>PrinterSessionRefused {cause:"Credential response did not decode"}
+    gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch {requested:_,resolved:_}=>PrinterSessionRefused {cause:"Credential response names another exact version"}
    }
   PrinterAccessCodeLocusUnknown {printer:_}=>PrinterSessionRefused {cause:"Printer credential locus absent or ambiguous"} PrinterAccessCodeLocusConflict {printer:_,matches:_}=>PrinterSessionRefused {cause:"Printer credential locus absent or ambiguous"}
  }

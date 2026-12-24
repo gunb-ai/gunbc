@@ -1,29 +1,5 @@
 module v2.workflow.roster_home_kind
 
-import std.algebra { FreeMonoid, fold_list, list_snoc_item }
-import std.types { Bool, List, String }
-import std.optional { Absent, Optional, Present }
-import std.occurrence_identity {
-  LabelPosition,
-  PatternTagPosition,
-  ReferencePosition,
-  ReturnPosition,
-  TypeAnnotationPosition,
-  ValuePosition
-}
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read, roster_home_file }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.node { symbol_lexeme }
-import v2.compiler.reference_site_collector {
-  HeadBoundAtRootValue,
-  HeadBoundInFrame,
-  HeadBindingUndecided,
-  HeadLexicallyUnbound,
-  ScopedReferenceSite,
-  SiteHeadBinding
-}
 
 type HomeKindVerdict
   = KindNotAsked
@@ -32,7 +8,7 @@ type HomeKindVerdict
   | KindUnclassified
 
 fn roster_site_needs_home_import(
-  site: ScopedReferenceSite,
+  site: v2.compiler.reference_site_collector.ScopedReferenceSite,
   side: HomeKindSide,
   imported_from_home: Bool
 ) -> Bool {
@@ -40,40 +16,41 @@ fn roster_site_needs_home_import(
 }
 
 fn roster_site_home_kind_verdict(
-  site: ScopedReferenceSite,
+  site: v2.compiler.reference_site_collector.ScopedReferenceSite,
   side: HomeKindSide,
   imported_from_home: Bool
 ) -> HomeKindVerdict {
   match site.head {
-    HeadLexicallyUnbound => position_verdict(position: site.position, side: side)
-    HeadBindingUndecided =>
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => position_verdict(position: site.position, side: side)
+    v2.compiler.reference_site_collector.HeadBindingUndecided =>
       if imported_from_home {
         position_verdict(position: site.position, side: side)
       } else {
         KindNotAsked
       }
-    HeadBoundAtRootValue => KindNotAsked
-    HeadBoundInFrame => KindNotAsked
+    v2.compiler.reference_site_collector.HeadBoundAtRootValue => KindNotAsked
+    HeadBoundAtRootConstructor => KindNotAsked
+    v2.compiler.reference_site_collector.HeadBoundInFrame => KindNotAsked
   }
 }
 
-fn roster_site_verdict_is_unclassified(site: ScopedReferenceSite, side: HomeKindSide, imported_from_home: Bool) -> Bool {
+fn roster_site_verdict_is_unclassified(site: v2.compiler.reference_site_collector.ScopedReferenceSite, side: HomeKindSide, imported_from_home: Bool) -> Bool {
   roster_site_home_kind_verdict(site: site, side: side, imported_from_home: imported_from_home) == KindUnclassified
 }
 
-fn position_verdict(position: ReferencePosition, side: HomeKindSide) -> HomeKindVerdict {
+fn position_verdict(position: std.occurrence_identity.ReferencePosition, side: HomeKindSide) -> HomeKindVerdict {
   match position {
-    LabelPosition => KindNotAsked
-    PatternTagPosition => KindNotAsked
-    ValuePosition =>
+    std.occurrence_identity.LabelPosition => KindNotAsked
+    std.occurrence_identity.PatternTagPosition => KindNotAsked
+    std.occurrence_identity.ValuePosition =>
       match side {
         SideValue => KindMatched
         SideBoth => KindMatched
         SideType => KindNotMatched
         SideNeither => KindUnclassified
       }
-    TypeAnnotationPosition => type_ask_verdict(side: side)
-    ReturnPosition => type_ask_verdict(side: side)
+    std.occurrence_identity.TypeAnnotationPosition => type_ask_verdict(side: side)
+    std.occurrence_identity.ReturnPosition => type_ask_verdict(side: side)
   }
 }
 
@@ -97,12 +74,12 @@ type HomeKindSide
   | SideValue
   | SideBoth
 
-fn side_of_binding(side: HomeKindSide, binding: ModuleRootBinding) -> HomeKindSide {
-  if declaration_names_value(declaration: binding.declaration) { side_as_value(side: side) } else { side_as_type(side: side) }
+fn side_of_binding(side: HomeKindSide, binding: v2.compiler.lexical_scope.ModuleRootBinding) -> HomeKindSide {
+  if v2.compiler.lexical_scope.declaration_names_value(declaration: binding.declaration) { side_as_value(side: side) } else { side_as_type(side: side) }
 }
 
-fn side_of_home(read: HomeModuleRead, name: String) -> HomeKindSide {
-  fold_list(xs: home_module_bindings_named(read: read, name: name), empty: SideNeither, cons: fn(side, b) { side_of_binding(side: side, binding: b) })
+fn side_of_home(read: v2.compiler.module_file_read.HomeModuleRead, name: String) -> HomeKindSide {
+  std.algebra.fold_list(xs: v2.compiler.module_file_read.home_module_bindings_named(read: read, name: name), empty: SideNeither, cons: fn(side, b) { side_of_binding(side: side, binding: b) })
 }
 
 fn side_as_type(side: HomeKindSide) -> HomeKindSide {
@@ -129,25 +106,25 @@ type RosterHomeSide {
   side: HomeKindSide
 }
 
-fn roster_home_sides_read(asks: List<RosterHomeAsk>, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<RosterHomeSide> {
-  let reads = fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
-    if fold_list(xs: acc, empty: false, cons: fn(seen, r) { seen || home_module_read_home(read: r) == ask.home }) { acc } else { list_snoc_item(xs: acc, item: home_module_read(home: ask.home, prepared: prepared, lex: lex)) }
+fn roster_home_sides_read(asks: std.types.List<RosterHomeAsk>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.types.List<RosterHomeSide> {
+  let reads = std.algebra.fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
+    if std.algebra.fold_list(xs: acc, empty: false, cons: fn(seen, r) { seen || home_module_read_home(read: r) == ask.home }) { acc } else { std.algebra.list_snoc_item(xs: acc, item: v2.compiler.module_file_read.home_module_read(home: ask.home, prepared: prepared, lex: lex)) }
   })
-  fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
-    let side = fold_list(xs: reads, empty: SideNeither, cons: fn(found, r) { if home_module_read_home(read: r) == ask.home { side_of_home(read: r, name: ask.import_name) } else { found } })
-    list_snoc_item(xs: acc, item: RosterHomeSide { home: ask.home, import_name: ask.import_name, side: side })
+  std.algebra.fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
+    let side = std.algebra.fold_list(xs: reads, empty: SideNeither, cons: fn(found, r) { if home_module_read_home(read: r) == ask.home { side_of_home(read: r, name: ask.import_name) } else { found } })
+    std.algebra.list_snoc_item(xs: acc, item: RosterHomeSide { home: ask.home, import_name: ask.import_name, side: side })
   })
 }
 
-fn home_module_read_home(read: HomeModuleRead) -> String {
+fn home_module_read_home(read: v2.compiler.module_file_read.HomeModuleRead) -> String {
   match read {
-    HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _, tree: _ } => h
-    HomeModuleUnread { home: h, file: _, cause: _ } => h
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _, tree: _ } => h
+    v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: _ } => h
   }
 }
 
-fn roster_home_side_of(sides: List<RosterHomeSide>, home: String, import_name: String) -> HomeKindSide {
-  fold_list(xs: sides, empty: SideNeither, cons: fn(acc, s) { if s.home == home && s.import_name == import_name { s.side } else { acc } })
+fn roster_home_side_of(sides: std.types.List<RosterHomeSide>, home: String, import_name: String) -> HomeKindSide {
+  std.algebra.fold_list(xs: sides, empty: SideNeither, cons: fn(acc, s) { if s.home == home && s.import_name == import_name { s.side } else { acc } })
 }
 
 fn roster_home_side_is_type(side: HomeKindSide) -> Bool {
@@ -168,9 +145,9 @@ fn roster_home_side_is_value(side: HomeKindSide) -> Bool {
   }
 }
 
-fn roster_home_exact_file_control(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let value_home = side_of_home(read: home_module_read(home: "std.host_text", prepared: prepared, lex: lex), name: "chars")
-  let type_home = side_of_home(read: home_module_read(home: "std.types", prepared: prepared, lex: lex), name: "List")
+fn roster_home_exact_file_control(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  let value_home = side_of_home(read: v2.compiler.module_file_read.home_module_read(home: "std.host_text", prepared: prepared, lex: lex), name: "chars")
+  let type_home = side_of_home(read: v2.compiler.module_file_read.home_module_read(home: "std.types", prepared: prepared, lex: lex), name: "List")
   let own = match value_home {
     SideValue => ""
     SideBoth => "CONTROL-FAIL home-read: std.host_text.chars read from its own file is also a type\n"
@@ -186,38 +163,39 @@ fn roster_home_exact_file_control(prepared: PreparedGrammar, lex: PreparedLexRul
   own + typed
 }
 
-fn roster_home_pool_roots(home: String) -> List<String> {
-  match roster_home_file(home: home) {
-    Present { value: file } => [file]
-    Absent => []
+fn roster_home_pool_roots(home: String) -> std.types.List<String> {
+  match v2.compiler.module_file_read.roster_home_file(home: home) {
+    std.optional.Present { value: file } => [file]
+    std.optional.Absent => []
   }
 }
 
 fn roster_home_pool_roots_text(home: String) -> String {
-  fold_list(xs: roster_home_pool_roots(home: home), empty: "", cons: fn(acc, r) { acc + r + " " })
+  std.algebra.fold_list(xs: roster_home_pool_roots(home: home), empty: "", cons: fn(acc, r) { acc + r + " " })
 }
 
-fn roster_home_kind_sites_text(sites: FreeMonoid<ScopedReferenceSite>) -> String {
-  fold_list(xs: sites, empty: "", cons: fn(acc, st) {
+fn roster_home_kind_sites_text(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>) -> String {
+  std.algebra.fold_list(xs: sites, empty: "", cons: fn(acc, st) {
     acc + "| " + roster_home_kind_position_text(position: st.position) + "/" + roster_home_kind_head_text(head: st.head) + " "
   })
 }
 
-fn roster_home_kind_position_text(position: ReferencePosition) -> String {
+fn roster_home_kind_position_text(position: std.occurrence_identity.ReferencePosition) -> String {
   match position {
-    ValuePosition => "value"
-    TypeAnnotationPosition => "type"
-    ReturnPosition => "return"
-    LabelPosition => "label"
-    PatternTagPosition => "tag"
+    std.occurrence_identity.ValuePosition => "value"
+    std.occurrence_identity.TypeAnnotationPosition => "type"
+    std.occurrence_identity.ReturnPosition => "return"
+    std.occurrence_identity.LabelPosition => "label"
+    std.occurrence_identity.PatternTagPosition => "tag"
   }
 }
 
-fn roster_home_kind_head_text(head: SiteHeadBinding) -> String {
+fn roster_home_kind_head_text(head: v2.compiler.reference_site_collector.SiteHeadBinding) -> String {
   match head {
-    HeadLexicallyUnbound => "unbound"
-    HeadBindingUndecided => "undecided"
-    HeadBoundAtRootValue => "root"
-    HeadBoundInFrame => "frame"
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => "unbound"
+    v2.compiler.reference_site_collector.HeadBindingUndecided => "undecided"
+    v2.compiler.reference_site_collector.HeadBoundAtRootValue => "root"
+    HeadBoundAtRootConstructor => "ctor"
+    v2.compiler.reference_site_collector.HeadBoundInFrame => "frame"
   }
 }

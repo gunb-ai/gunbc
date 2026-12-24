@@ -1,63 +1,27 @@
 module gunbc.explicit_witness_admission
 
-import std.realization_schedule {
-  ScheduleWitnessEntry,
-  WitnessKind,
-  CorpusWitnessKind,
-  ExecutionWitnessKind,
-  witness_kind_eq,
-  schedule_witness_entry_roster_contains
-}
-import std.witness_admission {
-  WitnessConsumerCadence,
-  DiscoverySelection,
-  FalsifierSelfHostWet,
-  FalsifierRehomedBinWet,
-  FalsifierSubstrateLongLane,
-  BinWitnessWet,
-  QuarantineProbeExpectRed,
-  OfflineLocalRecipe,
-  FixtureExplicitRoster,
-  NoConsumer,
-  WitnessExecutionBudget,
-  FastLaneEvalBudget,
-  SubstrateLongLaneEvalBudget,
-  WitnessExpectedVerdict,
-  ExpectWitnessHolds,
-  ExpectAssertionFalse,
-  ExpectTypedPreVerdictRefusal,
-  PreVerdictPhase,
-  PreVerdictResolve,
-  PreVerdictCause,
-  UnboundImportedVariantConstructor,
-  witness_cadence_has_scheduled_route
-}
-import std.types { NonEmptyStr, String, List, Bool, Int }
-import std.algebra { Cons, Empty, non_empty_to_list }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.transitional_admission_exception_identities { transitional_admission_exception_identities }
 
 type ExplicitWitnessAdmission {
-  witness: ScheduleWitnessEntry
-  cadence: WitnessConsumerCadence
-  budget: WitnessExecutionBudget
-  expected: WitnessExpectedVerdict
-  reason: NonEmptyStr
-  dissolution: DissolutionCondition
+  witness: std.realization_schedule.ScheduleWitnessEntry
+  cadence: std.witness_admission.WitnessConsumerCadence
+  budget: std.witness_admission.WitnessExecutionBudget
+  expected: std.witness_admission.WitnessExpectedVerdict
+  reason: std.types.NonEmptyStr
+  dissolution: std.dissolution.DissolutionCondition
 }
 
 fn known_red_probe_expecting(
-  entry: NonEmptyStr,
+  entry: std.types.NonEmptyStr,
   f: String,
-  kind: WitnessKind,
-  budget: WitnessExecutionBudget,
-  expected: WitnessExpectedVerdict,
-  reason: NonEmptyStr,
-  dissolution: DissolutionCondition
+  kind: std.realization_schedule.WitnessKind,
+  budget: std.witness_admission.WitnessExecutionBudget,
+  expected: std.witness_admission.WitnessExpectedVerdict,
+  reason: std.types.NonEmptyStr,
+  dissolution: std.dissolution.DissolutionCondition
 ) -> ExplicitWitnessAdmission {
   ExplicitWitnessAdmission {
-    witness: ScheduleWitnessEntry { entry: entry, function: f, kind: kind },
-    cadence: QuarantineProbeExpectRed,
+    witness: std.realization_schedule.ScheduleWitnessEntry { entry: entry, function: f, kind: kind },
+    cadence: std.witness_admission.QuarantineProbeExpectRed,
     budget: budget,
     expected: expected,
     reason: reason,
@@ -66,241 +30,241 @@ fn known_red_probe_expecting(
 }
 
 fn known_red_probe(
-  entry: NonEmptyStr,
+  entry: std.types.NonEmptyStr,
   f: String,
-  kind: WitnessKind,
-  budget: WitnessExecutionBudget,
-  reason: NonEmptyStr,
-  dissolution: DissolutionCondition
+  kind: std.realization_schedule.WitnessKind,
+  budget: std.witness_admission.WitnessExecutionBudget,
+  reason: std.types.NonEmptyStr,
+  dissolution: std.dissolution.DissolutionCondition
 ) -> ExplicitWitnessAdmission {
   known_red_probe_expecting(
     entry: entry,
     f: f,
     kind: kind,
     budget: budget,
-    expected: ExpectAssertionFalse,
+    expected: std.witness_admission.ExpectAssertionFalse,
     reason: reason,
     dissolution: dissolution
   )
 }
 
 fn known_red_pre_verdict_probe(
-  entry: NonEmptyStr,
+  entry: std.types.NonEmptyStr,
   f: String,
-  kind: WitnessKind,
-  budget: WitnessExecutionBudget,
-  phase: PreVerdictPhase,
-  cause: PreVerdictCause,
-  reason: NonEmptyStr,
-  dissolution: DissolutionCondition
+  kind: std.realization_schedule.WitnessKind,
+  budget: std.witness_admission.WitnessExecutionBudget,
+  phase: std.witness_admission.PreVerdictPhase,
+  cause: std.witness_admission.PreVerdictCause,
+  reason: std.types.NonEmptyStr,
+  dissolution: std.dissolution.DissolutionCondition
 ) -> ExplicitWitnessAdmission {
   known_red_probe_expecting(
     entry: entry,
     f: f,
     kind: kind,
     budget: budget,
-    expected: ExpectTypedPreVerdictRefusal { phase: phase, cause: cause },
+    expected: std.witness_admission.ExpectTypedPreVerdictRefusal { phase: phase, cause: cause },
     reason: reason,
     dissolution: dissolution
   )
 }
 
-data explicit_witness_admissions: List<ExplicitWitnessAdmission> = [
+data explicit_witness_admissions: std.types.List<ExplicitWitnessAdmission> = [
   known_red_probe(
     entry: "dag/test/claim/constructor_tag_route_probe_red.dag",
     f: "same_arm_one_t_two_coproducts_must_refuse",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "Receipt for gunbc.recurring_failure_mode one_type_variable_bound_to_two_distinct_coproducts. The assertion RUNS and returns false: same_arm<T>(a: T, b: T) called with P1 (coproduct Pa) and Q1 (coproduct Pb) is ACCEPTED by infer and answers false, where the compiler floor (gunbc.design_argument::guarantee_ladder, values inhabit declared types) owes a typecheck refusal. Measured on both the v1 route and the v2 route, remote runner, main b69fc48027. Owner: the infer lane stern-bat-401 dispatched; the constructor-tag carrier item (node adhoc-b2d312a6-1ee) is gated on it through its RED (iii).",
-    dissolution: unbound_dissolution(description: "infer refuses a call that binds ONE type variable to two distinct coproduct declarations: this witness can no longer return a verdict (the call stops compiling), so it is NOT a regression control and does not green: the fix PR (#14037) deletes this row and both probe files in favour of its refusal-at-typecheck control on the real compile path, and updates the recurring_failure_mode row rung")
+    dissolution: std.dissolution.unbound_dissolution(description: "infer refuses a call that binds ONE type variable to two distinct coproduct declarations: this witness can no longer return a verdict (the call stops compiling), so it is NOT a regression control and does not green: the fix PR (#14037) deletes this row and both probe files in favour of its refusal-at-typecheck control on the real compile path, and updates the recurring_failure_mode row rung")
   ),
   known_red_probe(
     entry: "src/v2/test/claim/manual/constructor_tag_route_probe_red.dag",
     f: "same_arm_one_t_two_coproducts_must_refuse",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "Receipt for gunbc.recurring_failure_mode one_type_variable_bound_to_two_distinct_coproducts. The assertion RUNS and returns false: same_arm<T>(a: T, b: T) called with P1 (coproduct Pa) and Q1 (coproduct Pb) is ACCEPTED by infer and answers false, where the compiler floor (gunbc.design_argument::guarantee_ladder, values inhabit declared types) owes a typecheck refusal. Measured on both the v1 route and the v2 route, remote runner, main b69fc48027. Owner: the infer lane stern-bat-401 dispatched; the constructor-tag carrier item (node adhoc-b2d312a6-1ee) is gated on it through its RED (iii).",
-    dissolution: unbound_dissolution(description: "infer refuses a call that binds ONE type variable to two distinct coproduct declarations: this witness can no longer return a verdict (the call stops compiling), so it is NOT a regression control and does not green: the fix PR (#14037) deletes this row and both probe files in favour of its refusal-at-typecheck control on the real compile path, and updates the recurring_failure_mode row rung")
+    dissolution: std.dissolution.unbound_dissolution(description: "infer refuses a call that binds ONE type variable to two distinct coproduct declarations: this witness can no longer return a verdict (the call stops compiling), so it is NOT a regression control and does not green: the fix PR (#14037) deletes this row and both probe files in favour of its refusal-at-typecheck control on the real compile path, and updates the recurring_failure_mode row rung")
   ),
   known_red_probe(
     entry: "dag/test/claim/declared_type_inhabitance_direct_call_witness.dag",
     f: "w_a_branded_product_refinement_at_an_unrelated_product_formal_still_refuses",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "RE-ENROLLED ON THE RESIDUAL BY gunbc#12695: the original HostIdentity-at-Box specimen below now refuses through the produced-side refinement peel in kernel_value_declared_type_mismatch (its chain bottoms out in kernel String), so that witness is a permanent regression control; this row's TRIGGER DID NOT FIRE, and the enrolled RED is now a brand refinement over a PRODUCT (Tagged = Other where brand) at Box, measured admitted (0 refusals vs 1 for plain Other). The original text follows. THE DISCRIMINATING RED FOR A LIVE FLOOR HOLE, enrolled red because the defect is live rather than because it is new. A branded where-refinement value (HostIdentity, which is NonEmptyStr where brand(...)) passed at an ordinary product formal (Box) reaches NO refusal at the direct call argument seam, so a value of an unrelated constructor is admitted in silence at a declared position -- the gunbc.design_argument::guarantee_ladder floor sentence `values inhabit declared types`. The two chains share nothing, which makes this the STRONGER incompatibility: pairs whose chains merely MEET are at least reported undecidable, while this one mints a positive inhabitance claim. ATTRIBUTION IS MEASURED ON BOTH SIDES, NOT ASSERTED, and it is PRE-EXISTING rather than introduced: the same control over the same fixtures and the same corpus, run against two compilers differing only in the three stage0 infer mirrors, evaluates false under BOTH main`s mirrors and the candidate`s. It was surfaced by review 62172 as a consequence of a where-refinement exclusion in the nominal-product arm, and that attribution does not survive the measurement -- removing the exclusion does not change the result, because the product arm was not making the refusal the exclusion was thought to suppress. The assertion RUNS and returns false, so the expectation is ExpectAssertionFalse and not a pre-verdict refusal; the fixtures resolve cleanly. Owner: the declared-type inhabitance lane.",
-    dissolution: unbound_dissolution(description: "the declared-type inhabitance judgment's FINAL DEFAULT stops accepting: Inhabits for an identity-established pair requires a NAMED POSITIVE COMPATIBILITY AUTHORITY -- there is no implicit accepting residual -- sufficient for the HostIdentity-at-Box specimen to refuse. THE GRAIN IS DELIBERATE, because the obvious phrasing is a FALSE TRIGGER: `refuses every pair whose refinement chains are disjoint` is BROADER THAN THE DEFECT and would license an OVER-REFUSING repair, since disjointness is not itself evidence of incompatibility. The defect is the accepting residual at the final default, which is what this trigger names. It is the capability and not any artifact contributing to it: neither a control existing nor a diagnostic variant being declared retires this row. When that refusal lands, this witness greens with no edit to it and this admission row deletes in the same change, promoting the control to an ordinary permanent regression control for the disjoint case")
+    dissolution: std.dissolution.unbound_dissolution(description: "the declared-type inhabitance judgment's FINAL DEFAULT stops accepting: Inhabits for an identity-established pair requires a NAMED POSITIVE COMPATIBILITY AUTHORITY -- there is no implicit accepting residual -- sufficient for the HostIdentity-at-Box specimen to refuse. THE GRAIN IS DELIBERATE, because the obvious phrasing is a FALSE TRIGGER: `refuses every pair whose refinement chains are disjoint` is BROADER THAN THE DEFECT and would license an OVER-REFUSING repair, since disjointness is not itself evidence of incompatibility. The defect is the accepting residual at the final default, which is what this trigger names. It is the capability and not any artifact contributing to it: neither a control existing nor a diagnostic variant being declared retires this row. When that refusal lands, this witness greens with no edit to it and this admission row deletes in the same change, promoting the control to an ordinary permanent regression control for the disjoint case")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_callable_witness.dag",
     f: "shorthand_match_binder_is_callable",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL A -- match binder, shorthand, under a name a declaration elsewhere in the corpus also carries. Paired with C, which holds the spelling fixed and varies the name, and with D, which holds the name fixed and varies the spelling; the pair is what retires the spelling hypothesis. MEASURED CAUTION recorded because it cost this lane most of a night: under a narrow 4-module claim_batch closure this cell RESOLVED, and it refuses on the required floor at 2629 modules. The narrow resolution was an instrument artifact, and reading it as a language fact produced three hypotheses -- pool membership, shorthand-vs-explicit binding, and a variant-field-name scope leak -- all of which the floor answered uniformly for free." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL A -- match binder, shorthand, under a name a declaration elsewhere in the corpus also carries. Paired with C, which holds the spelling fixed and varies the name, and with D, which holds the name fixed and varies the spelling; the pair is what retires the spelling hypothesis. MEASURED CAUTION recorded because it cost this lane most of a night: under a narrow 4-module claim_batch closure this cell RESOLVED, and it refuses on the required floor at 2629 modules. The narrow resolution was an instrument artifact, and reading it as a language fact produced three hypotheses -- pool membership, shorthand-vs-explicit binding, and a variant-field-name scope leak -- all of which the floor answered uniformly for free." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_callable_witness.dag",
     f: "explicit_match_binder_pool_free_name_is_callable",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL B -- match binder, explicit, pool-free name. Differs from cell A in BOTH spelling and name, which is exactly why the obvious two-arm probe cannot decide anything: C and D are the cells that separate the two variables." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL B -- match binder, explicit, pool-free name. Differs from cell A in BOTH spelling and name, which is exactly why the obvious two-arm probe cannot decide anything: C and D are the cells that separate the two variables." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_callable_witness.dag",
     f: "shorthand_match_binder_pool_free_name_is_callable",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL C -- match binder, shorthand, pool-free name. Holds spelling fixed against A and varies the name. This cell independently refutes the variant-field-name hypothesis: the called name IS a field of its own type here and it still refuses." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL C -- match binder, shorthand, pool-free name. Holds spelling fixed against A and varies the name. This cell independently refutes the variant-field-name hypothesis: the called name IS a field of its own type here and it still refuses." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_callable_witness.dag",
     f: "explicit_match_binder_colliding_name_is_callable",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL D -- match binder, explicit, bound to a colliding name over a pool-free FIELD, so the field label and the called name deliberately disagree and a resolution here cannot be coming from the field." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL D -- match binder, explicit, bound to a colliding name over a pool-free FIELD, so the field label and the called name deliberately disagree and a resolution here cannot be coming from the field." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_callable_witness.dag",
     f: "nested_let_in_match_arm_is_callable",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL G -- a let inside a match arm, whose initializer reads a match binder. It was authored to test a POSITION axis (a let is callable at a body's top level, not one level in) and that reading is RETIRED: the two passing lets bind a function declaration directly while this one binds through the alias, so position was held against the alias and never varied alone. What the cell still establishes, and why it is kept, is that the binding SUCCEEDS and only the CALL fails -- the let initializer reads the binder without complaint and the refusal names the let's own name." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL G -- a let inside a match arm, whose initializer reads a match binder. It was authored to test a POSITION axis (a let is callable at a body's top level, not one level in) and that reading is RETIRED: the two passing lets bind a function declaration directly while this one binds through the alias, so position was held against the alias and never varied alone. What the cell still establishes, and why it is kept, is that the binding SUCCEEDS and only the CALL fails -- the let initializer reads the binder without complaint and the refusal names the let's own name." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_callable_witness.dag",
     f: "function_parameter_is_callable",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL H -- a function PARAMETER whose type is the generic alias, called by name, with no match and no pattern involved. It shows the class is not about pattern binding at all. It does NOT show that parameters are uncallable: its literal-arrow twin inline_typed_parameter_is_callable PASSES, and a census finds 115 sites across dag and src that bare-call an fn-typed parameter and compile -- every one declaring the type as a literal arrow. That census was run as a falsifier for the broader framing and it fired, which is what relocated the cause to the alias." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "The subject is measured on the real acceptance path, not inferred: the assertion RUNS and returns false, because the probe compiles the offending construct as a SOURCE STRING through gunbc.compile_census_probe blocking_subject_census rather than writing the call in this module -- a direct call would fail to RESOLVE and take the whole module with it, including the accepted controls, which are what make these reds mean 'this construct specifically' rather than 'this file does not compile' (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The oracle is scoped to class InternalError and subject function:<name>, the exact form gunbc.compile_diagnostic_census endorses, so each cell asks only whether ITS OWN call refused and no unrelated row in the closure can redden or green it. Owner: the generic-alias callable lane. THE CAUSE IS GENERIC ALIAS INSTANTIATION SPECIFICALLY, and every other candidate is refuted by a cell in this same file. inline_typed_field_match_binder_is_callable PASSES -- a shorthand match binder at the same position over a field typed `g: fn(Int) -> Int` -- so binder kind and position are innocent. inline_typed_parameter_is_callable PASSES, so parameters are innocent; a census finds 115 sites bare-calling an fn-typed parameter and compiling, every one declaring a literal arrow. And non_generic_alias_field_match_binder_is_callable PASSES over `type IntFn = fn(Int) -> Int`, which is the cell that narrows this from 'no function-type alias is peeled' to 'a GENERIC alias is not instantiated to its arrow' -- the two name different repairs in different places, and a trigger naming the wrong one would be satisfied while the capability stayed dead. So a callable declared ApplicationUnary<Int> is not instantiated back to fn(Int) -> Int, and nothing downstream recognises it as callable, regardless of how or where it was bound. This is the same failure this branch exists to repair, one layer over: #10625 carries generic application evidence to where it is needed, and this is a generic alias not surviving to the call. WHY NOTHING EVER REDDENED, measured rather than inferred, and it is a property of the corpus rather than an absence of evidence: v2.lens.testgen CorpusLensDriver is the ONLY generic function-type alias in the tree, and the name occurs exactly once -- its own declaration. Nothing is declared with it and nothing calls it, so the single construct that could have exercised this class is itself dead. The working shape by contrast is live: six non-generic function-type aliases are declared, and cell K shows that form resolves. So the class is real and decidable with no live corpus site at all, which is exactly the situation where an enrolled RED is the only thing standing between it and silent reintroduction. A CAUTION FOR WHOEVER RE-DERIVES THESE COUNTS: this corpus embeds .dag and Rust source inside string literals -- 4310 of 5234 files carry at least one -- so a regex census over raw files reads fixture payloads as declarations, which produced six false positives in a parallel census of this same question. Strip string literals first, and require the match inside a parameter list anchored at line start. The assertion is written in the ACCEPTANCE direction on purpose: asserting the refusal would encode the defect as the expected state, and the fix would then require rewriting the witness instead of flipping it. CELL H -- a function PARAMETER whose type is the generic alias, called by name, with no match and no pattern involved. It shows the class is not about pattern binding at all. It does NOT show that parameters are uncallable: its literal-arrow twin inline_typed_parameter_is_callable PASSES, and a census finds 115 sites across dag and src that bare-call an fn-typed parameter and compile -- every one declaring the type as a literal arrow. That census was run as a falsifier for the broader framing and it fired, which is what relocated the cause to the alias." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "a GENERIC function-type alias is instantiated to its arrow wherever a callable is recognised, so a value declared ApplicationUnary<Int> is callable exactly as one declared IntFn or fn(Int) -> Int already is -- the non-generic and literal forms pass today, so the capability owed is instantiation of the type ARGUMENT, not alias peeling, which already works; each of these assertions then flips to TRUE with no edit and this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_alias_witness.dag",
     f: "alias_return_is_a_refusal_fixture",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "Discriminating RED for the container-alias owner-resolution gap tracked by gunbc.guarantee_stall.algebra_application_owner_resolution_stall: a declared container-alias owner identity does not reach variant_reference_inferred_node, so the MethodNotFound refusal this fixture asserts is not raised on the aliased subject. Admitted at FUNCTION grain rather than by excluding the file, because the same module carries nominal_return_is_an_acceptance_fixture, which PASSES, and gunbc.design_argument::guarantee_ladder (dissolution on climb) keeps that accepted positive control enrolled beside the red -- a file-grain exclusion de-enrolls it. The module's fourth cell, explicit_initializer_is_an_acceptance_fixture, is NOT available as a control: it is itself admitted red one row below, because main's own compiler fails it, so nominal_return is the only enrolled evidence that these reds discriminate the construct rather than the file." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "the owner-resolution capability carries declared container-alias identity to variant_reference_inferred_node, so this fixture observes its MethodNotFound refusal and greens; greening is the counted un-quarantine event and this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "Discriminating RED for the container-alias owner-resolution gap tracked by gunbc.guarantee_stall.algebra_application_owner_resolution_stall: a declared container-alias owner identity does not reach variant_reference_inferred_node, so the MethodNotFound refusal this fixture asserts is not raised on the aliased subject. Admitted at FUNCTION grain rather than by excluding the file, because the same module carries nominal_return_is_an_acceptance_fixture, which PASSES, and gunbc.design_argument::guarantee_ladder (dissolution on climb) keeps that accepted positive control enrolled beside the red -- a file-grain exclusion de-enrolls it. The module's fourth cell, explicit_initializer_is_an_acceptance_fixture, is NOT available as a control: it is itself admitted red one row below, because main's own compiler fails it, so nominal_return is the only enrolled evidence that these reds discriminate the construct rather than the file." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "the owner-resolution capability carries declared container-alias identity to variant_reference_inferred_node, so this fixture observes its MethodNotFound refusal and greens; greening is the counted un-quarantine event and this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_alias_witness.dag",
     f: "alias_field_is_a_refusal_fixture",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "The field-position half of the same container-alias owner-resolution gap as alias_return_is_a_refusal_fixture, and red for the same reason: the aliased subject's declared owner identity is absent at variant_reference_inferred_node, so the asserted MethodNotFound refusal does not occur. Held per function for the same gunbc.design_argument::guarantee_ladder (dissolution on climb) reason: nominal_return_is_an_acceptance_fixture is the enrolled accepted positive control beside it, and explicit_initializer_is_an_acceptance_fixture is not, being admitted red itself." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "the owner-resolution capability carries declared container-alias identity to variant_reference_inferred_node, so this fixture observes its MethodNotFound refusal and greens; this row deletes with it")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "The field-position half of the same container-alias owner-resolution gap as alias_return_is_a_refusal_fixture, and red for the same reason: the aliased subject's declared owner identity is absent at variant_reference_inferred_node, so the asserted MethodNotFound refusal does not occur. Held per function for the same gunbc.design_argument::guarantee_ladder (dissolution on climb) reason: nominal_return_is_an_acceptance_fixture is the enrolled accepted positive control beside it, and explicit_initializer_is_an_acceptance_fixture is not, being admitted red itself." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "the owner-resolution capability carries declared container-alias identity to variant_reference_inferred_node, so this fixture observes its MethodNotFound refusal and greens; this row deletes with it")
   ),
   known_red_probe(
     entry: "dag/test/claim/algebra_receiver_alias_witness.dag",
     f: "explicit_initializer_is_an_acceptance_fixture",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    reason: "Red for a capability that does not exist on main, not for anything this change did, and that is measured rather than argued: claim_batch built from origin/main 801e12fd55 in a separate worktree -- main's own stage0 mirrors, no compiler source from this branch -- produces the identical four-cell table on this module, explicit_initializer_is_an_acceptance_fixture FAIL included. The cell is new here, so it has never passed anywhere; the compiler capability it asserts is simply absent, upstream of this PR. Eight one-variable arms were spent before that baseline was run: seven reverting individual mirror hunks and one reverting variant_reference_inferred_node's guard to main's shape, and every one of them is excluded at once by the baseline, because the failure survives a compiler containing NONE of this branch's fourteen semantic mirror differences. Recorded so the next reader does not repeat them. THIS ROW IS NOT A POSITIVE CONTROL FOR THE TWO REDS ABOVE IT and must not be cited as one -- nominal_return_is_an_acceptance_fixture is, and it passes. The two known_red rows above previously named this cell as an enrolled gunbc.design_argument::guarantee_ladder (dissolution on climb) control; that sentence was false as written and is corrected in the same change." as NonEmptyStr,
-    dissolution: unbound_dissolution(description: "the compiler resolves an explicit initializer through a declared container-alias owner identity, so this cell's assertion executes true with no edit to the cell; the capability owed is owner-resolution reaching variant_reference_inferred_node for the initializer form, the same capability gunbc.guarantee_stall.algebra_application_owner_resolution_stall tracks for the return and field forms, and this row deletes when it lands rather than when any particular artifact appears")
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    reason: "Red for a capability that does not exist on main, not for anything this change did, and that is measured rather than argued: claim_batch built from origin/main 801e12fd55 in a separate worktree -- main's own stage0 mirrors, no compiler source from this branch -- produces the identical four-cell table on this module, explicit_initializer_is_an_acceptance_fixture FAIL included. The cell is new here, so it has never passed anywhere; the compiler capability it asserts is simply absent, upstream of this PR. Eight one-variable arms were spent before that baseline was run: seven reverting individual mirror hunks and one reverting variant_reference_inferred_node's guard to main's shape, and every one of them is excluded at once by the baseline, because the failure survives a compiler containing NONE of this branch's fourteen semantic mirror differences. Recorded so the next reader does not repeat them. THIS ROW IS NOT A POSITIVE CONTROL FOR THE TWO REDS ABOVE IT and must not be cited as one -- nominal_return_is_an_acceptance_fixture is, and it passes. The two known_red rows above previously named this cell as an enrolled gunbc.design_argument::guarantee_ladder (dissolution on climb) control; that sentence was false as written and is corrected in the same change." as std.types.NonEmptyStr,
+    dissolution: std.dissolution.unbound_dissolution(description: "the compiler resolves an explicit initializer through a declared container-alias owner identity, so this cell's assertion executes true with no edit to the cell; the capability owed is owner-resolution reaching variant_reference_inferred_node for the initializer form, the same capability gunbc.guarantee_stall.algebra_application_owner_resolution_stall tracks for the return and field forms, and this row deletes when it lands rather than when any particular artifact appears")
   ),
   known_red_probe(
     entry: "dag/test/claim/method_arg_declared_contract_witness.dag",
     f: "w_method_arg_infers_against_declared_contract_not_element_type_test",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "THE DISCRIMINATING RED FOR #8592 (v1 infer: use each method arg's own declared parameter type, not the receiver's element_type), red on main for a reason that is not this fix's defect: the fixture compile row (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) executes the COMPILED stage0 mirror, and the fix lives in src/v1/04_infer.dag and src/v1/04_lookup.dag (declared_arg_types_for_method) authority only. Measured directly at 98d7147f9e (BuildBuddy 1047f203) by building gunbc from both 98d7147f9e and its parent and running each on the discriminating fixture (List<NonEmptyStr>.get called with a NonEmptyStr where the declared contract requires Int): BOTH binaries compile the fixture clean with zero diagnostics of any severity, byte-identical emitted output. grep on src/v1/stage0/src/v1_compiler_infer.rs confirms declared_arg_types_for_method appears in ZERO stage0 .rs files, and the pre-fix scalar_shaped_builtin_method_arg_type whitelist function is still present and still called — the #8592 commit touched only .dag authority plus 38 unrelated lines in required_regen_host.rs, and its own commit message records that required-regen's v2 self-compile refused with 11 source-annotation diagnostics, blocking the mirror regen for this exact change. This row is therefore NOT a feature gap in the fix; it is the identical authority/mirror gap independently found and quarantined the same day for the where-refinement wall — owned by the required-regen lane. THAT PRECEDENT ROW HAS SINCE DISSOLVED (2026-08-20): its 04_infer mirror was regenerated on gunbc#8619 and the row deleted in that same change, per its own trigger, so this sentence no longer names it as a live row. The precedent stands as a recorded instance of the class, not as a citation a reader can resolve. The witness function itself is written to assert the CORRECTED behavior (the emit check had to refuse) so that regenerating the mirror greens it with no edit; today, run against the committed (unmirrored) binary, it evaluates false because the ill-typed call is silently accepted. COVERAGE, checked rather than assumed (2026-08-20, per deep-ant-102): this witness's module (test.claim.method_arg_declared_contract_witness) is NOT under dag/test/claim/long/ and matches none of the required floor's long-home exclusion prefixes, so it IS discovered and executed by the required floor regardless of cadence — unlike the where-refinement precedent's witness file dag/test/claim/long/where_refinement_enforcement_witness.dag, which sits under that excluded directory and is discovered nowhere (the row itself is gone as recorded above; the fact was always about the FILE's home, and that home is unchanged by the row's dissolution). That floor execution is the row's real, present protection. Separately, this row's cadence field (QuarantineProbeExpectRed, from known_red_probe) also names it for the periodic falsifier re-probe cadence, whose consumer (falsifier.yml) was deleted in the 2026-08-15 floor cut and is not yet re-added — so the cadence tag should not be read as implying that second, currently-inert consumer.",
-    dissolution: unbound_dissolution(description: "the 04_infer and 04_lookup stage0 mirrors are regenerated so the compiled harness contains declared_arg_types_for_method — this row deletes in that same change, promoting the unchanged witness to ordinary DiscoverySelection as the permanent regression control for #8572/#8579/#8592 (infer method args against the declared param contract, never the receiver element type)")
+    dissolution: std.dissolution.unbound_dissolution(description: "the 04_infer and 04_lookup stage0 mirrors are regenerated so the compiled harness contains declared_arg_types_for_method — this row deletes in that same change, promoting the unchanged witness to ordinary DiscoverySelection as the permanent regression control for #8572/#8579/#8592 (infer method args against the declared param contract, never the receiver element type)")
   ),
   known_red_probe(
     entry: "dag/test/claim/source_integration_proof_kernel_acceptance.dag",
     f: "witness_p1_proof_kernel_acceptance_contract_holds",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "the discriminating closing validation for roadmap node 2-scm-p1-proof-kernel, RED BY DESIGN while the derived KernelAcceptanceCapability frontier is nonzero. The first slice supplies the bounded candidate-generation model check; the one public fold, occurrence dedup, context transport, commuting squares, batch invariance, n-way safety, all seven closure certificates and data-only invariant extension stay missing until executing scenarios establish them. Bound directly by scm_p1_proof_kernel_execution_contract, so it cannot pass on zero progress.",
-    dissolution: unbound_dissolution(description: "every required KernelAcceptanceCapability has a passing executing scenario — this row deletes in the completing change, promoting the unchanged acceptance witness to ordinary DiscoverySelection as the permanent P1 regression wall")
+    dissolution: std.dissolution.unbound_dissolution(description: "every required KernelAcceptanceCapability has a passing executing scenario — this row deletes in the completing change, promoting the unchanged acceptance witness to ordinary DiscoverySelection as the permanent P1 regression wall")
   ),
   known_red_probe(
     entry: "dag/test/claim/self_host_use_site_verdict_behavioral_witness.dag",
     f: "self_host_use_site_verdict_behavioral_receipt_holds",
-    kind: ExecutionWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.ExecutionWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "SelfEmitted wet behavioral receipt, red on assemble (cargo/shim closure refuse — unresolved std_algebra/std_types/std_nat/List; cadence run 30126573464). Owner: #7199 falsifier lane / self-host assemble.",
-    dissolution: unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
+    dissolution: std.dissolution.unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
   ),
   known_red_probe(
     entry: "dag/test/claim/self_host_discovery_enumeration_behavioral_witness.dag",
     f: "self_host_discovery_enumeration_behavioral_receipt_holds",
-    kind: ExecutionWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.ExecutionWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "SelfEmitted wet behavioral receipt, red on assemble (cargo/shim closure refuse — unresolved std_algebra/std_types/std_nat/List; cadence run 30126573464). Owner: #7199 falsifier lane / self-host assemble.",
-    dissolution: unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
+    dissolution: std.dissolution.unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
   ),
   known_red_probe(
     entry: "dag/test/claim/self_host_target_carriers_behavioral_witness.dag",
     f: "self_host_target_carriers_behavioral_receipt_holds",
-    kind: ExecutionWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.ExecutionWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "SelfEmitted wet behavioral receipt, red on assemble (target_carriers type-shape refuse; cadence run 30126573464). Owner: #7199 falsifier lane / self-host assemble.",
-    dissolution: unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
+    dissolution: std.dissolution.unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
   ),
   known_red_probe(
     entry: "dag/test/claim/self_host_body_producer_behavioral_witness.dag",
     f: "self_host_body_producer_behavioral_receipt_holds",
-    kind: ExecutionWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.ExecutionWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "SelfEmitted wet behavioral receipt, red on assemble (cargo/shim closure refuse — unresolved std_algebra/std_types/std_nat/List; cadence run 30126573464). Owner: #7199 falsifier lane / self-host assemble.",
-    dissolution: unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
+    dissolution: std.dissolution.unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
   ),
   known_red_probe(
     entry: "dag/test/claim/self_host_03_normalize_behavioral_witness.dag",
     f: "self_host_03_normalize_behavioral_receipt_holds",
-    kind: ExecutionWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.ExecutionWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "SelfEmitted wet behavioral receipt, red on assemble (cargo/shim closure refuse — unresolved std_algebra/std_types/std_nat/List; cadence run 30126573464). Owner: #7199 falsifier lane / self-host assemble. This is the row whose file-grain pairing forced the documented workaround: the file's sibling declared_source_refs_complete_holds is offline, so classifying the FILE QuarantineProbeExpectRed would have orphaned it and the file was downgraded to OfflineLocalRecipe in prose instead. At exact grain the receipt is admitted here and the sibling keeps the file's path policy, with neither fact restating the other.",
-    dissolution: unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
+    dissolution: std.dissolution.unbound_dissolution(description: "the local wet receipt greens under gunbc_falsifier_self_host_wet_receipt_wall_budget; this row deletes and the green wet SelfHostWetReceiptBinding restores")
   ),
   known_red_probe(
     entry: "src/v2/test/claim/long/accumulator_copy_fold_analysis.dag",
     f: "let_alias_is_proven_suspect",
-    kind: CorpusWitnessKind,
-    budget: SubstrateLongLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.SubstrateLongLaneEvalBudget,
     reason: "THE SUBJECT NEVER REACHES THE LENS: THE FIXTURE IS REFUSED BY PARSE. Measured by staged probe on the exact let_alias_snippet bytes, tokenize ACCEPTS and v2.compiler.parse parse_module REJECTS, so normalize never runs, findings are Empty, and the witness's `Absent => false` reports a STAGE REFUSAL as though the lens returned no suspect. The refusal is shape-specific and was narrowed by a six-cell ingest matrix over the same harness rather than guessed: `let grown = acc` followed by the call REFUSES; the same body with the binder renamed to `g` REFUSES; `let grown = mystery` (an unbound name) PARSES; `let seed = 0` PARSES; the transitive form `let g = acc` then `let h = g` then the call PARSES; and the identical alias with the `let` on the fn-literal's own line PARSES. So it is neither the binder name nor the statement count nor the RHS being an identifier -- the refusing combination is a let whose RHS names the fn literal's bound parameter standing immediately before a call statement. THIS ROW IS NOT A CLAIM ABOUT THE LENS. Whether the analyzer would prove the alias suspect is UNKNOWN and unmeasurable while parse refuses the specimen, and the sibling let_transitive_alias_is_proven_suspect -- which does parse -- PASSES, so the aliasing closure itself is exercised and green at the two-binding grain. THE ROW EXISTS BECAUSE THE WITNESS ONLY BECAME VISIBLE NOW: the whole module was dark on main with a NormalizedTree/.root type drift that this same PR repairs, so all 21 of its witnesses were unexecuted, and this red is pre-existing and unmasked rather than introduced -- established on a control worktree carrying ONLY the .root repair with the lens change absent, where it fails identically. Owner: the .dag grammar lane, not the complexity lens lane.",
-    dissolution: unbound_dissolution(description: "v2.compiler.parse parse_module ACCEPTS a fn-literal body whose let binds the literal's own parameter and is followed directly by a call statement, sufficient for the let_alias_snippet bytes to reach normalize -- the capability is the grammar admitting that statement shape, NOT any artifact contributing to it: a new fixture spelling, a reworded snippet, or a diagnostic variant retires nothing, because rewriting the fixture to a shape that already parses would delete the only executing evidence that this shape does not. When parse admits it, this witness reaches the lens and either greens or reds on a LENS fact for the first time; this row deletes in that same change and the assertion becomes an ordinary permanent regression control for the single-binding alias case")
+    dissolution: std.dissolution.unbound_dissolution(description: "v2.compiler.parse parse_module ACCEPTS a fn-literal body whose let binds the literal's own parameter and is followed directly by a call statement, sufficient for the let_alias_snippet bytes to reach normalize -- the capability is the grammar admitting that statement shape, NOT any artifact contributing to it: a new fixture spelling, a reworded snippet, or a diagnostic variant retires nothing, because rewriting the fixture to a shape that already parses would delete the only executing evidence that this shape does not. When parse admits it, this witness reaches the lens and either greens or reds on a LENS fact for the first time; this row deletes in that same change and the assertion becomes an ordinary permanent regression control for the single-binding alias case")
   ),
   known_red_probe(
     entry: "src/v2/test/claim/long/accumulator_copy_fold_analysis.dag",
     f: "named_step_fold_refuses_accumulator_unread",
-    kind: CorpusWitnessKind,
-    budget: SubstrateLongLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.SubstrateLongLaneEvalBudget,
     reason: "A SILENT FAIL-OPEN (gunbc.design_argument::fail_closed), AND THE MOST SERIOUS THING THIS LANE FOUND: the lens does not see the fold at all, rather than refusing it. For `fold(xs, init: 0, f: step)` -- a fold whose step is passed BY NAME rather than as an fn literal -- the normalized tree measured by probe contains NO lowered Loop and NO surface fold call, and v2.lens.complexity_accumulator_copy.analyze count_fold_sites returns 0. The witness asserts the honest arm, ^fold_accumulator_unread, which v2.lens.complexity_accumulator_copy.analyze fold_family_carrier mints when the seam refuses to yield a carrier; that refusal is never reached because the traversal never recognises a fold site to refuse ABOUT. This is the failure arm widening into silence rather than refusing: a fold the source declares is absent from the lens's domain, so its accumulator is neither proven, nor refused, nor counted -- and unlike the named-argument defect this same PR repairs, nothing in the ledger records that a subject was skipped. The class is filed at gunbc.recurring_failure_mode.fold_shape_visible_to_no_lens. Attribution is measured: identical failure on a control worktree carrying ONLY the NormalizedTree/.root repair with this PR's lens change absent, so pre-existing and unmasked rather than introduced. NOT FIXED HERE ON A DELIBERATE RULING (eager-raven-113): the repair is plausibly in v2.compiler.fold_lowering or v2.compiler.body_lowering_fold rather than in the lens, and is therefore unbounded inside a PR whose subject is the port reading. Owner: dispatched from the recurring-failure-mode row.",
-    dissolution: unbound_dissolution(description: "v2.lens.complexity_accumulator_copy.analyze OBSERVES every fold the source declares, at every lowering shape a fold-family call can take -- including a step passed by name, which today lowers to neither a Loop nor a surviving surface fold call -- so count_fold_sites counts the site and the carrier-unread case reaches its ^fold_accumulator_unread refusal instead of vanishing. The capability is totality of the lens's fold domain over declared fold shapes; a diagnostic variant, a roster row, or a lowering that merely reports the shape retires nothing unless the site becomes VISIBLE to the traversal. When it lands this assertion and its report_counters sibling green with no edit and both rows delete in the same change")
+    dissolution: std.dissolution.unbound_dissolution(description: "v2.lens.complexity_accumulator_copy.analyze OBSERVES every fold the source declares, at every lowering shape a fold-family call can take -- including a step passed by name, which today lowers to neither a Loop nor a surviving surface fold call -- so count_fold_sites counts the site and the carrier-unread case reaches its ^fold_accumulator_unread refusal instead of vanishing. The capability is totality of the lens's fold domain over declared fold shapes; a diagnostic variant, a roster row, or a lowering that merely reports the shape retires nothing unless the site becomes VISIBLE to the traversal. When it lands this assertion and its report_counters sibling green with no edit and both rows delete in the same change")
   ),
   known_red_probe(
     entry: "src/v2/test/claim/long/accumulator_copy_fold_analysis.dag",
     f: "report_counters_state_the_domain",
-    kind: CorpusWitnessKind,
-    budget: SubstrateLongLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.SubstrateLongLaneEvalBudget,
     reason: "THE SAME DEFECT AS ITS named_step_fold_refuses_accumulator_unread SIBLING, MEASURED AT THE COUNTER GRAIN, and rostered separately because it is a separate executing assertion rather than because it is a separate fact. The witness asserts the lens's domain census over two specimens: folds_seen 1 and carriers_bound 1 for the fold/list_append quadratic, and folds_seen 1 with carriers_bound 0 for the named-step fold. The first conjunct holds -- measured directly, count_fold_sites over the quadratic is non-zero in both the bound and unbound readings. The second does not: for `fold(xs, init: 0, f: step)` count_fold_sites returns 0, not 1, because the site is invisible to the traversal rather than seen-and-unbound. That is exactly the distinction the counters exist to publish -- a fold whose carrier could not be read is supposed to be COUNTED and unbound, and a fold that is not counted at all is the lens silently narrowing its own domain -- so this witness is the instrument that would have caught the fail-open had it ever executed. It never did: the module was dark on main with the NormalizedTree/.root drift this PR repairs. Attribution measured on a control worktree carrying ONLY that repair: identical failure with this PR's lens change absent. Class: gunbc.recurring_failure_mode.fold_shape_visible_to_no_lens.",
-    dissolution: unbound_dissolution(description: "the same capability its sibling row names -- v2.lens.complexity_accumulator_copy.analyze observes every fold the source declares at every lowering shape, so a named-step fold is counted by count_fold_sites with carriers_bound 0 rather than being absent from the census. This row deletes together with the named_step_fold_refuses_accumulator_unread row when that lands; neither retires on a counter being renamed, a specimen being changed, or the assertion being split")
+    dissolution: std.dissolution.unbound_dissolution(description: "the same capability its sibling row names -- v2.lens.complexity_accumulator_copy.analyze observes every fold the source declares at every lowering shape, so a named-step fold is counted by count_fold_sites with carriers_bound 0 rather than being absent from the census. This row deletes together with the named_step_fold_refuses_accumulator_unread row when that lands; neither retires on a counter being renamed, a specimen being changed, or the assertion being split")
   ),
   known_red_probe(
     entry: "src/v2/test/claim/long/accumulator_copy_fold_analysis.dag",
     f: "declared_named_step_fold_copy_is_caught",
-    kind: CorpusWitnessKind,
-    budget: SubstrateLongLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.SubstrateLongLaneEvalBudget,
     reason: "THE CAPABILITY WITNESS FOR THE BY-NAME HALF OF gunbc.recurring_failure_mode fold_shape_visible_to_no_lens, and the answer to the DFS the row's dispatch ordered (eager-raven-113, 2026-09-13: establish whether a lens-side read of the referenced step declaration is available before proposing a Loop). The specimen declares `fn step(acc: Int, x: Int)` carrying the planted list_append copy in its own body and calls `fold(xs, init: 0, f: step)`. Measured 2026-09-13: the DECLARATION half of the read IS available at lens time -- the normalized root carries step's Arrow member with `acc` as the first named domain binding, readable by v2.std.node_query arrow_domain_named_param_bindings, and its body is a lowered Transform the lens's own lowered-call arm walks. The SITE half is not: `fold(xs, init: 0, f: step)` as the sole body statement lowers to a Transform whose operator is the dag_token_lbrace atom with `xs` and the callee dropped -- the exact shape gunbc.recurring_failure_mode call_expression_erased_at_v2_body_lowering records for `{ g(x: 1) }` -- and after a let it lowers to the argument-less spine its let_prefixed sibling records. No spelling-specific residue survives that a reader could resolve FROM; recognising the site by the shape of the erasure would be reading a defect as a fact. So candidate (B), the lens-side callee read, is BLOCKED ON THE ERASURE CLASS and not on any missing resolution primitive, and candidate (A), the seam Loop over a step reference, is fierce-lark-661's ruling to revisit and would in any case not reach the let / match / if positions. This witness asserts the capability the row names -- the by-name step's accumulator flow is visible, so the planted copy mints a suspect -- rather than the weaker ^fold_accumulator_unread refusal its named_step_fold_refuses_accumulator_unread sibling asserts, because a resolvable step with a planted copy that only REFUSES would be the lens declining a proof it has in hand.",
-    dissolution: unbound_dissolution(description: "two capabilities in sequence, both named: first, gunbc.recurring_failure_mode call_expression_erased_at_v2_body_lowering's trigger fires so the by-name fold-family call reaches the normalized tree with its callee and its `f: step` argument intact; second, v2.lens.complexity_accumulator_copy.analyze resolves the step reference to its Arrow member in the same root, takes the first domain binding as the carrier, and analyzes the step body under iteration -- or, where the step is not declared in the root, refuses ^fold_accumulator_unread with the site COUNTED. When both land this assertion greens with no edit to the specimen and this row deletes in the same change, together with the named_step_fold_refuses_accumulator_unread and report_counters_state_the_domain rows whose weaker assertions it subsumes. Treating an unresolved step as zero-cost, or an allow-list of step names, retires nothing")
+    dissolution: std.dissolution.unbound_dissolution(description: "two capabilities in sequence, both named: first, gunbc.recurring_failure_mode call_expression_erased_at_v2_body_lowering's trigger fires so the by-name fold-family call reaches the normalized tree with its callee and its `f: step` argument intact; second, v2.lens.complexity_accumulator_copy.analyze resolves the step reference to its Arrow member in the same root, takes the first domain binding as the carrier, and analyzes the step body under iteration -- or, where the step is not declared in the root, refuses ^fold_accumulator_unread with the site COUNTED. When both land this assertion greens with no edit to the specimen and this row deletes in the same change, together with the named_step_fold_refuses_accumulator_unread and report_counters_state_the_domain rows whose weaker assertions it subsumes. Treating an unresolved step as zero-cost, or an allow-list of step names, retires nothing")
   ),
   ExplicitWitnessAdmission {
-    witness: ScheduleWitnessEntry {
+    witness: std.realization_schedule.ScheduleWitnessEntry {
       entry: "src/v2/test/claim/long/infer_transform_binary_infix_witness.dag",
       function: "infer_transform_add_vertical_witness_holds",
-      kind: CorpusWitnessKind
+      kind: std.realization_schedule.CorpusWitnessKind
     },
-    cadence: FalsifierSubstrateLongLane,
-    budget: SubstrateLongLaneEvalBudget,
-    expected: ExpectWitnessHolds,
+    cadence: std.witness_admission.FalsifierSubstrateLongLane,
+    budget: std.witness_admission.SubstrateLongLaneEvalBudget,
+    expected: std.witness_admission.ExpectWitnessHolds,
     reason: "First Transform derivation discriminating receipt (#8395): one normalize→resolve→infer pass over add_probe asserts Transform body DerivedGrounding while Arrow stays GroundingNotDerived. Measured ~12274ms thread-CPU locally vs 5001ms fast-lane abort on PR CI discovery (BudgetExceeded) — cost is the production frontend+infer crossing. Fast per-PR control: infer_transform_non_add_remains_frontier_holds (subtract dispatch gate). Owner: v2-inferred-tree-completeness.",
-    dissolution: unbound_dissolution(description: "eval lands under gunbc_ci_fast_lane_witness_eval_budget on a measured cold run and re-enrolls per-PR discovery; row deletes with the long-lane file")
+    dissolution: std.dissolution.unbound_dissolution(description: "eval lands under gunbc_ci_fast_lane_witness_eval_budget on a measured cold run and re-enrolls per-PR discovery; row deletes with the long-lane file")
   },
 ]
 
@@ -314,7 +278,7 @@ fn explicit_witness_admission_matches(
 }
 
 fn explicit_witness_admission_covers_in(
-  rows: List<ExplicitWitnessAdmission>,
+  rows: std.types.List<ExplicitWitnessAdmission>,
   entry: String,
   function: String
 ) -> Bool {
@@ -344,7 +308,7 @@ fn explicit_witness_admission_covers_entry(entry: String) -> Bool {
 }
 
 fn explicit_witness_admission_count_for_in(
-  rows: List<ExplicitWitnessAdmission>,
+  rows: std.types.List<ExplicitWitnessAdmission>,
   entry: String,
   function: String
 ) -> Int {
@@ -361,7 +325,7 @@ fn explicit_witness_admission_count_for_in(
   )
 }
 
-fn explicit_witness_admission_duplicate_count_in(rows: List<ExplicitWitnessAdmission>) -> Int {
+fn explicit_witness_admission_duplicate_count_in(rows: std.types.List<ExplicitWitnessAdmission>) -> Int {
   fold(
     rows,
     init: 0,
@@ -385,27 +349,27 @@ fn explicit_witness_admission_duplicate_count() -> Int {
 
 fn explicit_witness_admission_is_known_red(row: ExplicitWitnessAdmission) -> Bool {
   match row.expected {
-    ExpectAssertionFalse => true
-    ExpectTypedPreVerdictRefusal { phase: _, cause: _ } => true
-    ExpectWitnessHolds => false
+    std.witness_admission.ExpectAssertionFalse => true
+    std.witness_admission.ExpectTypedPreVerdictRefusal { phase: _, cause: _ } => true
+    std.witness_admission.ExpectWitnessHolds => false
   }
 }
 
 fn explicit_witness_admission_is_executing_witness(row: ExplicitWitnessAdmission) -> Bool {
   match row.expected {
-    ExpectWitnessHolds => true
-    ExpectAssertionFalse => false
-    ExpectTypedPreVerdictRefusal { phase: _, cause: _ } => false
+    std.witness_admission.ExpectWitnessHolds => true
+    std.witness_admission.ExpectAssertionFalse => false
+    std.witness_admission.ExpectTypedPreVerdictRefusal { phase: _, cause: _ } => false
   }
 }
 
-fn explicit_witness_admission_executing_witness_roster() -> List<ScheduleWitnessEntry> {
+fn explicit_witness_admission_executing_witness_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     explicit_witness_admissions,
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, row) {
       if explicit_witness_admission_is_executing_witness(row: row) {
-        Cons { head: row.witness, tail: acc }
+        std.algebra.Cons { head: row.witness, tail: acc }
       } else {
         acc
       }
@@ -413,22 +377,22 @@ fn explicit_witness_admission_executing_witness_roster() -> List<ScheduleWitness
   ))
 }
 
-fn explicit_witness_admission_substrate_long_lane_roster() -> List<ScheduleWitnessEntry> {
+fn explicit_witness_admission_substrate_long_lane_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     explicit_witness_admissions,
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, row) {
       match row.cadence {
-        FalsifierSubstrateLongLane => Cons { head: row.witness, tail: acc }
-        DiscoverySelection => acc
-        FalsifierSelfHostWet => acc
-        FalsifierRehomedBinWet => acc
-        BinWitnessWet => acc
+        std.witness_admission.FalsifierSubstrateLongLane => std.algebra.Cons { head: row.witness, tail: acc }
+        std.witness_admission.DiscoverySelection => acc
+        std.witness_admission.FalsifierSelfHostWet => acc
+        std.witness_admission.FalsifierRehomedBinWet => acc
+        std.witness_admission.BinWitnessWet => acc
         LocalRepoWetLane => acc
-        QuarantineProbeExpectRed => acc
-        OfflineLocalRecipe => acc
-        FixtureExplicitRoster => acc
-        NoConsumer => acc
+        std.witness_admission.QuarantineProbeExpectRed => acc
+        std.witness_admission.OfflineLocalRecipe => acc
+        std.witness_admission.FixtureExplicitRoster => acc
+        std.witness_admission.NoConsumer => acc
       }
     }
   ))
@@ -436,18 +400,18 @@ fn explicit_witness_admission_substrate_long_lane_roster() -> List<ScheduleWitne
 
 fn explicit_witness_admission_requires_long_eval_budget(row: ExplicitWitnessAdmission) -> Bool {
   match row.budget {
-    SubstrateLongLaneEvalBudget => true
-    FastLaneEvalBudget => false
+    std.witness_admission.SubstrateLongLaneEvalBudget => true
+    std.witness_admission.FastLaneEvalBudget => false
   }
 }
 
-fn witness_long_eval_budget_roster() -> List<ScheduleWitnessEntry> {
+fn witness_long_eval_budget_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     explicit_witness_admissions,
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, row) {
       if explicit_witness_admission_requires_long_eval_budget(row: row) {
-        Cons { head: row.witness, tail: acc }
+        std.algebra.Cons { head: row.witness, tail: acc }
       } else {
         acc
       }
@@ -455,14 +419,14 @@ fn witness_long_eval_budget_roster() -> List<ScheduleWitnessEntry> {
   ))
 }
 
-fn known_red_probe_roster_of_kind(kind: WitnessKind) -> List<ScheduleWitnessEntry> {
+fn known_red_probe_roster_of_kind(kind: std.realization_schedule.WitnessKind) -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     explicit_witness_admissions,
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, row) {
       if explicit_witness_admission_is_known_red(row: row)
-        && witness_kind_eq(a: row.witness.kind, b: kind) {
-        Cons { head: row.witness, tail: acc }
+        && std.realization_schedule.witness_kind_eq(a: row.witness.kind, b: kind) {
+        std.algebra.Cons { head: row.witness, tail: acc }
       } else {
         acc
       }
@@ -474,7 +438,7 @@ fn known_red_entry_is_v1_scoped(entry: String) -> Bool {
   starts_with(s: entry, prefix: "src/v1/")
 }
 
-data known_red_v1_envelope_dag_entries: List<String> = []
+data known_red_v1_envelope_dag_entries: std.types.List<String> = []
 
 fn known_red_entry_is_v1_envelope_dag_entry(entry: String) -> Bool {
   fold(
@@ -489,47 +453,47 @@ fn known_red_entry_needs_v1_envelope(entry: String) -> Bool {
     || known_red_entry_is_v1_envelope_dag_entry(entry: entry)
 }
 
-fn known_red_probe_corpus_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_corpus_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
-    known_red_probe_roster_of_kind(kind: CorpusWitnessKind),
-    init: Empty,
+    known_red_probe_roster_of_kind(kind: std.realization_schedule.CorpusWitnessKind),
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
       if known_red_entry_needs_v1_envelope(entry: witness.entry) {
         acc
       } else {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       }
     }
   ))
 }
 
-fn known_red_probe_corpus_assertion_false_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_corpus_assertion_false_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     known_red_probe_corpus_roster(),
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
-      if schedule_witness_entry_roster_contains(
+      if std.realization_schedule.schedule_witness_entry_roster_contains(
         xs: known_red_pre_verdict_refusal_roster(),
         w: witness
       ) {
         acc
       } else {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       }
     }
   ))
 }
 
-fn known_red_probe_corpus_pre_verdict_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_corpus_pre_verdict_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     known_red_probe_corpus_roster(),
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
-      if schedule_witness_entry_roster_contains(
+      if std.realization_schedule.schedule_witness_entry_roster_contains(
         xs: known_red_pre_verdict_refusal_roster(),
         w: witness
       ) {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       } else {
         acc
       }
@@ -537,16 +501,16 @@ fn known_red_probe_corpus_pre_verdict_roster() -> List<ScheduleWitnessEntry> {
   ))
 }
 
-fn known_red_probe_corpus_pre_verdict_long_budget_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_corpus_pre_verdict_long_budget_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     known_red_probe_corpus_pre_verdict_roster(),
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
-      if schedule_witness_entry_roster_contains(
+      if std.realization_schedule.schedule_witness_entry_roster_contains(
         xs: witness_long_eval_budget_roster(),
         w: witness
       ) {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       } else {
         acc
       }
@@ -554,33 +518,33 @@ fn known_red_probe_corpus_pre_verdict_long_budget_roster() -> List<ScheduleWitne
   ))
 }
 
-fn known_red_probe_corpus_pre_verdict_fast_budget_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_corpus_pre_verdict_fast_budget_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     known_red_probe_corpus_pre_verdict_roster(),
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
-      if schedule_witness_entry_roster_contains(
+      if std.realization_schedule.schedule_witness_entry_roster_contains(
         xs: witness_long_eval_budget_roster(),
         w: witness
       ) {
         acc
       } else {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       }
     }
   ))
 }
 
-fn known_red_probe_corpus_long_budget_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_corpus_long_budget_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     known_red_probe_corpus_assertion_false_roster(),
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
-      if schedule_witness_entry_roster_contains(
+      if std.realization_schedule.schedule_witness_entry_roster_contains(
         xs: witness_long_eval_budget_roster(),
         w: witness
       ) {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       } else {
         acc
       }
@@ -588,44 +552,44 @@ fn known_red_probe_corpus_long_budget_roster() -> List<ScheduleWitnessEntry> {
   ))
 }
 
-fn known_red_probe_corpus_fast_budget_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_corpus_fast_budget_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     known_red_probe_corpus_assertion_false_roster(),
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
-      if schedule_witness_entry_roster_contains(
+      if std.realization_schedule.schedule_witness_entry_roster_contains(
         xs: witness_long_eval_budget_roster(),
         w: witness
       ) {
         acc
       } else {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       }
     }
   ))
 }
 
-fn known_red_pre_verdict_refusal_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_pre_verdict_refusal_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
     explicit_witness_admissions,
-    init: Empty,
+    init: std.algebra.Empty,
     f: fn(acc, row) {
       match row.expected {
-        ExpectTypedPreVerdictRefusal { phase: _, cause: _ } => Cons { head: row.witness, tail: acc }
-        ExpectAssertionFalse => acc
-        ExpectWitnessHolds => acc
+        std.witness_admission.ExpectTypedPreVerdictRefusal { phase: _, cause: _ } => std.algebra.Cons { head: row.witness, tail: acc }
+        std.witness_admission.ExpectAssertionFalse => acc
+        std.witness_admission.ExpectWitnessHolds => acc
       }
     }
   ))
 }
 
-fn known_red_probe_v1_envelope_roster() -> List<ScheduleWitnessEntry> {
+fn known_red_probe_v1_envelope_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   reverse(fold(
-    known_red_probe_roster_of_kind(kind: CorpusWitnessKind),
-    init: Empty,
+    known_red_probe_roster_of_kind(kind: std.realization_schedule.CorpusWitnessKind),
+    init: std.algebra.Empty,
     f: fn(acc, witness) {
       if known_red_entry_needs_v1_envelope(entry: witness.entry) {
-        Cons { head: witness, tail: acc }
+        std.algebra.Cons { head: witness, tail: acc }
       } else {
         acc
       }
@@ -633,29 +597,29 @@ fn known_red_probe_v1_envelope_roster() -> List<ScheduleWitnessEntry> {
   ))
 }
 
-fn known_red_probe_execution_roster() -> List<ScheduleWitnessEntry> {
-  known_red_probe_roster_of_kind(kind: ExecutionWitnessKind)
+fn known_red_probe_execution_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
+  known_red_probe_roster_of_kind(kind: std.realization_schedule.ExecutionWitnessKind)
 }
 
-fn explicit_witness_admission_cadence_executes(cadence: WitnessConsumerCadence) -> Bool {
-  witness_cadence_has_scheduled_route(cadence: cadence)
+fn explicit_witness_admission_cadence_executes(cadence: std.witness_admission.WitnessConsumerCadence) -> Bool {
+  std.witness_admission.witness_cadence_has_scheduled_route(cadence: cadence)
     && match cadence {
-      DiscoverySelection => false
-      OfflineLocalRecipe => false
-      FixtureExplicitRoster => false
-      NoConsumer => false
+      std.witness_admission.DiscoverySelection => false
+      std.witness_admission.OfflineLocalRecipe => false
+      std.witness_admission.FixtureExplicitRoster => false
+      std.witness_admission.NoConsumer => false
       LocalRepoWetLane => true
-      FalsifierSelfHostWet => true
-      FalsifierRehomedBinWet => true
-      FalsifierSubstrateLongLane => true
-      BinWitnessWet => true
-      QuarantineProbeExpectRed => true
+      std.witness_admission.FalsifierSelfHostWet => true
+      std.witness_admission.FalsifierRehomedBinWet => true
+      std.witness_admission.FalsifierSubstrateLongLane => true
+      std.witness_admission.BinWitnessWet => true
+      std.witness_admission.QuarantineProbeExpectRed => true
     }
 }
 
 fn is_transitional_admission_row(entry: String, function: String) -> Bool {
   fold(
-    non_empty_to_list(xs: transitional_admission_exception_identities),
+    std.algebra.non_empty_to_list(xs: gunbc.transitional_admission_exception_identities.transitional_admission_exception_identities),
     init: false,
     f: fn(found, id) {
       found || (id == concat(entry, "::", function))
@@ -668,20 +632,20 @@ fn explicit_witness_admission_well_formed(row: ExplicitWitnessAdmission) -> Bool
     && (explicit_witness_admission_cadence_executes(cadence: row.cadence)
         || (is_transitional_admission_row(entry: row.witness.entry, function: row.witness.function)
             && match row.cadence {
-              QuarantineProbeExpectRed => true
-              FalsifierSubstrateLongLane => true
-              BinWitnessWet => true
-              DiscoverySelection => false
-              FalsifierSelfHostWet => false
-              FalsifierRehomedBinWet => false
+              std.witness_admission.QuarantineProbeExpectRed => true
+              std.witness_admission.FalsifierSubstrateLongLane => true
+              std.witness_admission.BinWitnessWet => true
+              std.witness_admission.DiscoverySelection => false
+              std.witness_admission.FalsifierSelfHostWet => false
+              std.witness_admission.FalsifierRehomedBinWet => false
               LocalRepoWetLane => false
-              OfflineLocalRecipe => false
-              FixtureExplicitRoster => false
-              NoConsumer => false
+              std.witness_admission.OfflineLocalRecipe => false
+              std.witness_admission.FixtureExplicitRoster => false
+              std.witness_admission.NoConsumer => false
             }))
 }
 
-fn explicit_witness_admissions_well_formed_in(rows: List<ExplicitWitnessAdmission>) -> Bool {
+fn explicit_witness_admissions_well_formed_in(rows: std.types.List<ExplicitWitnessAdmission>) -> Bool {
   fold(
     rows,
     init: true,

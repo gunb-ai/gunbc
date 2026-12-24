@@ -1,54 +1,40 @@
 module v2.test.claim.algebra_operator_derivation
 
-import v2.compiler.infer { AlgebraFieldNotCarried, AlgebraFieldResultType, AlgebraFieldRowMalformed, InferAlgebraFieldResult, infer, infer_algebra_field_declared_arity, infer_algebra_field_result_type }
-import v2.std.algebra_structure_signature { algebra_inhabitance_node, algebra_unary_fn_node, boolean_algebra_node, ordered_ring_node }
-import v2.std.integer { integer_int_type_node }
-import v2.extdeps.languages.dag { dag_algebra_inhabitance_decls }
-import v2.std.model_core { AlgebraInhabitanceDecl }
-import std.types { List }
-import std.optional { Absent, Present }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.logic { Bool, bool_node }
-import v2.std.node { node_same_occurrence, Arrow, Conj, Edge, Node, Positional, Symbol, TypeNode, NotADeclaration }
-import v2.std.node_query { binder_edge }
-import std.occurrence_identity { OccurrenceSynthetic }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn aod_reason(src: String) -> Symbol {
-  match tpb_assemble(src: src) {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => ^accepted
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+fn aod_reason(src: String) -> v2.std.node.Symbol {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       }
   }
 }
 
-fn aod_bool_join_declared_int_reason() -> Symbol {
+fn aod_bool_join_declared_int_reason() -> v2.std.node.Symbol {
   aod_reason(src: "module p\n\nfn f(a: Bool, b: Bool) -> Int {\n  a || b\n}\n")
 }
 
-fn aod_int_add_declared_bool_reason() -> Symbol {
+fn aod_int_add_declared_bool_reason() -> v2.std.node.Symbol {
   aod_reason(src: "module p\n\nfn f(a: Int, b: Int) -> Bool {\n  a + b\n}\n")
 }
 
-fn aod_bool_add_reason() -> Symbol {
+fn aod_bool_add_reason() -> v2.std.node.Symbol {
   aod_reason(src: "module p\n\nfn f(a: Bool, b: Bool) -> Bool {\n  a + b\n}\n")
 }
 
-fn aod_int_join_reason() -> Symbol {
+fn aod_int_join_reason() -> v2.std.node.Symbol {
   aod_reason(src: "module p\n\nfn f(a: Int, b: Int) -> Int {\n  a || b\n}\n")
 }
 
-fn aod_bool_join_ok_reason() -> Symbol {
+fn aod_bool_join_ok_reason() -> v2.std.node.Symbol {
   aod_reason(src: "module p\n\nfn f(a: Bool, b: Bool) -> Bool {\n  a || b\n}\n")
 }
 
-fn aod_int_add_ok_reason() -> Symbol {
+fn aod_int_add_ok_reason() -> v2.std.node.Symbol {
   aod_reason(src: "module p\n\nfn g(a: Int, b: Int) -> Int {\n  a + b\n}\n")
 }
 
@@ -73,122 +59,112 @@ test fn aod_well_typed_operators_are_accepted() -> Bool {
     && aod_int_add_ok_reason() == ^accepted
 }
 
-fn aod_mismatched_row(outer: Node, algebra: Node) -> List<AlgebraInhabitanceDecl> {
-  [AlgebraInhabitanceDecl { algebra: algebra, inhabitant: outer, witness: outer }]
+fn aod_mismatched_row(outer: v2.std.node.Node, algebra: v2.std.node.Node) -> std.types.List<v2.std.model_core.AlgebraInhabitanceDecl> {
+  [v2.std.model_core.AlgebraInhabitanceDecl { algebra: algebra, inhabitant: outer, witness: outer }]
 }
 
-fn aod_result_is_type(r: InferAlgebraFieldResult, expected: Node) -> Bool {
+fn aod_result_is_type(r: v2.compiler.infer.InferAlgebraFieldResult, expected: v2.std.node.Node) -> Bool {
   match r {
-    AlgebraFieldResultType { result: t } => node_same_occurrence(a: t, b: expected)
-    AlgebraFieldNotCarried => false
-    AlgebraFieldRowMalformed { cause: _ } => false
+    v2.compiler.infer.AlgebraFieldResultType { result: t } => v2.std.node.node_same_occurrence(a: t, b: expected)
+    v2.compiler.infer.AlgebraFieldNotCarried => false
+    v2.compiler.infer.AlgebraFieldRowMalformed { cause: _ } => false
   }
 }
 
-fn aod_result_not_carried(r: InferAlgebraFieldResult) -> Bool {
+fn aod_result_not_carried(r: v2.compiler.infer.InferAlgebraFieldResult) -> Bool {
   match r {
-    AlgebraFieldResultType { result: _ } => false
-    AlgebraFieldNotCarried => true
-    AlgebraFieldRowMalformed { cause: _ } => false
+    v2.compiler.infer.AlgebraFieldResultType { result: _ } => false
+    v2.compiler.infer.AlgebraFieldNotCarried => true
+    v2.compiler.infer.AlgebraFieldRowMalformed { cause: _ } => false
   }
 }
 
 test fn aod_outer_inhabitant_lends_no_join() -> Bool {
-  aod_result_not_carried(r: infer_algebra_field_result_type(
-    rows: aod_mismatched_row(outer: integer_int_type_node(), algebra: boolean_algebra_node(inhabitant: bool_node())),
-    operand_type: integer_int_type_node(),
-    field: ^lattice_field_join,
+  aod_result_not_carried(r: v2.compiler.infer.infer_algebra_field_result_type(
+    rows: aod_mismatched_row(outer: v2.std.integer.integer_int_type_node(), algebra: v2.std.algebra_structure_signature.boolean_algebra_node(inhabitant: v2.std.logic.bool_node())),
+    operand_type: v2.std.integer.integer_int_type_node(),
+    field: ^join,
     arity: 2
   ))
 }
 
 test fn aod_outer_inhabitant_lends_no_add() -> Bool {
-  aod_result_not_carried(r: infer_algebra_field_result_type(
-    rows: aod_mismatched_row(outer: bool_node(), algebra: ordered_ring_node(inhabitant: integer_int_type_node())),
-    operand_type: bool_node(),
-    field: ^ring_field_add,
+  aod_result_not_carried(r: v2.compiler.infer.infer_algebra_field_result_type(
+    rows: aod_mismatched_row(outer: v2.std.logic.bool_node(), algebra: v2.std.algebra_structure_signature.ordered_ring_node(inhabitant: v2.std.integer.integer_int_type_node())),
+    operand_type: v2.std.logic.bool_node(),
+    field: ^add,
     arity: 2
   ))
 }
 
 test fn aod_embedded_carrier_selects_the_row() -> Bool {
   aod_result_is_type(
-    r: infer_algebra_field_result_type(
-      rows: aod_mismatched_row(outer: integer_int_type_node(), algebra: boolean_algebra_node(inhabitant: bool_node())),
-      operand_type: bool_node(),
-      field: ^lattice_field_join,
+    r: v2.compiler.infer.infer_algebra_field_result_type(
+      rows: aod_mismatched_row(outer: v2.std.integer.integer_int_type_node(), algebra: v2.std.algebra_structure_signature.boolean_algebra_node(inhabitant: v2.std.logic.bool_node())),
+      operand_type: v2.std.logic.bool_node(),
+      field: ^join,
       arity: 2
     ),
-    expected: bool_node()
+    expected: v2.std.logic.bool_node()
   )
 }
 
 test fn aod_a_binary_field_at_arity_one_is_refused() -> Bool {
-  match infer_algebra_field_result_type(
-    rows: dag_algebra_inhabitance_decls(),
-    operand_type: bool_node(),
-    field: ^lattice_field_meet,
+  match v2.compiler.infer.infer_algebra_field_result_type(
+    rows: v2.extdeps.languages.dag.dag_algebra_inhabitance_decls(),
+    operand_type: v2.std.logic.bool_node(),
+    field: ^meet,
     arity: 1
   ) {
-    AlgebraFieldRowMalformed { cause: c } => c == ^infer_operator_arity_mismatch
-    AlgebraFieldResultType { result: _ } => false
-    AlgebraFieldNotCarried => false
+    v2.compiler.infer.AlgebraFieldRowMalformed { cause: c } => c == ^infer_operator_arity_mismatch
+    v2.compiler.infer.AlgebraFieldResultType { result: _ } => false
+    v2.compiler.infer.AlgebraFieldNotCarried => false
   }
 }
 
 test fn aod_complement_at_arity_one_answers_bool() -> Bool {
   aod_result_is_type(
-    r: infer_algebra_field_result_type(rows: dag_algebra_inhabitance_decls(), operand_type: bool_node(), field: ^boolean_algebra_field_complement, arity: 1),
-    expected: bool_node()
+    r: v2.compiler.infer.infer_algebra_field_result_type(rows: v2.extdeps.languages.dag.dag_algebra_inhabitance_decls(), operand_type: v2.std.logic.bool_node(), field: ^complement, arity: 1),
+    expected: v2.std.logic.bool_node()
   )
 }
 
 test fn aod_an_arrow_without_formals_has_no_arity() -> Bool {
-  match infer_algebra_field_declared_arity(arrow: Node {
-    kind: TypeNode { connective: Arrow },
-    children: [Edge { label: Positional, target: bool_node(), declaration: NotADeclaration }, Edge { label: Positional, target: bool_node(), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
-  }) {
-    Absent => true
-    Present { value: _ } => false
+  match v2.compiler.infer.infer_algebra_field_declared_arity(arrow: (v2.std.node.Node {
+    kind: (v2.std.node.TypeNode { connective: v2.std.node.Arrow }),
+    children: [(v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.logic.bool_node(), declaration: v2.std.node.NotADeclaration }), (v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.logic.bool_node(), declaration: v2.std.node.NotADeclaration })],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  })) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn aod_a_unary_signature_reads_arity_one() -> Bool {
-  match infer_algebra_field_declared_arity(arrow: algebra_unary_fn_node(domain: bool_node(), codomain: bool_node())) {
-    Present { value: n } => n == 1
-    Absent => false
+  match v2.compiler.infer.infer_algebra_field_declared_arity(arrow: v2.std.algebra_structure_signature.algebra_unary_fn_node(domain: v2.std.logic.bool_node(), codomain: v2.std.logic.bool_node())) {
+    std.optional.Present { value: n } => n == 1
+    std.optional.Absent => false
   }
 }
 
-fn aod_unreadable_domain_row() -> List<AlgebraInhabitanceDecl> {
-  let unreadable_meet = Node {
-    kind: TypeNode { connective: Arrow },
-    children: [Edge { label: Positional, target: bool_node(), declaration: NotADeclaration }, Edge { label: Positional, target: bool_node(), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+fn aod_unreadable_domain_row() -> std.types.List<v2.std.model_core.AlgebraInhabitanceDecl> {
+  let unreadable_meet = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.logic.bool_node(), declaration: v2.std.node.NotADeclaration }, v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.logic.bool_node(), declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  let structure = Node {
-    kind: TypeNode { connective: Conj },
-    children: [binder_edge(name: ^lattice_field_meet, type_node: unreadable_meet)],
-    occurrence_id: OccurrenceSynthetic
+  let structure = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node_query.binder_edge(name: ^meet, type_node: unreadable_meet)],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  [AlgebraInhabitanceDecl { algebra: algebra_inhabitance_node(algebra: structure, inhabitant: bool_node()), inhabitant: bool_node(), witness: bool_node() }]
+  [v2.std.model_core.AlgebraInhabitanceDecl { algebra: v2.std.algebra_structure_signature.algebra_inhabitance_node(algebra: structure, inhabitant: v2.std.logic.bool_node()), inhabitant: v2.std.logic.bool_node(), witness: v2.std.logic.bool_node() }]
 }
 
 test fn aod_a_row_with_an_unreadable_domain_is_refused_as_the_row() -> Bool {
-  match infer_algebra_field_result_type(rows: aod_unreadable_domain_row(), operand_type: bool_node(), field: ^lattice_field_meet, arity: 2) {
-    AlgebraFieldRowMalformed { cause: c } => c == ^algebra_field_domain_unreadable
-    AlgebraFieldResultType { result: _ } => false
-    AlgebraFieldNotCarried => false
+  match v2.compiler.infer.infer_algebra_field_result_type(rows: aod_unreadable_domain_row(), operand_type: v2.std.logic.bool_node(), field: ^meet, arity: 2) {
+    v2.compiler.infer.AlgebraFieldRowMalformed { cause: c } => c == ^algebra_field_domain_unreadable
+    v2.compiler.infer.AlgebraFieldResultType { result: _ } => false
+    v2.compiler.infer.AlgebraFieldNotCarried => false
   }
-}
-
-fn aod_arity_receipt() -> String {
-  concat(concat(concat(concat(
-    if aod_a_binary_field_at_arity_one_is_refused() { "binary_at_one_refused=yes" } else { "binary_at_one_refused=no" },
-    if aod_complement_at_arity_one_answers_bool() { "\ncomplement_at_one_bool=yes" } else { "\ncomplement_at_one_bool=no" }),
-    if aod_embedded_carrier_selects_the_row() { "\nbinary_join_at_two=yes" } else { "\nbinary_join_at_two=no" }),
-    concat(if aod_an_arrow_without_formals_has_no_arity() { "\nno_formals_no_arity=yes" } else { "\nno_formals_no_arity=no" },
-      if aod_a_unary_signature_reads_arity_one() { "\nunary_sig_arity_one=yes" } else { "\nunary_sig_arity_one=no" })),
-    if aod_a_row_with_an_unreadable_domain_is_refused_as_the_row() { "\nunreadable_row_refused_as_row=yes" } else { "\nunreadable_row_refused_as_row=no" })
 }

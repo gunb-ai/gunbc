@@ -1,98 +1,62 @@
 module gunbc.live_deploy.release_pair_activation
 
 
-import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List, FreeMonoid }
-import std.algebra { length, list_at_optional, string_contains, Empty }
-import std.integer { int_to_decimal_string }
-import std.host_text { string_split_on }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.nat { Nat, nat_to_decimal_string }
-import std.optional { Present, Absent }
-import std.content_hash { lower_hex_40, lower_hex_64 }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.gnu_coreutils { readlink_command }
-import extdeps.linux.proc_pid {
-  proc_pid_exe_readlink_command,
-  proc_pid_cwd_readlink_command,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemEntryLookup,
-  FilesystemEntryPresentByLookup,
-  FilesystemEntryAbsentByLookup,
-  FilesystemEntryUnobservable,
-}
-import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
-import gunbc.live_deploy.release_locus {
-  release_locus_dir,
-  RevisionBoundAtEmission,
-  ReleaseReceiptParse,
-  release_locus_parse_receipt,
-}
-import gunbc.live_deploy.release_pair_delivery {
-  PairInvocationSelection,
-  pair_invocation_selection,
-  release_pair_selector_path,
-  release_pair_selector_next_path,
-  release_pair_serving_dir,
-}
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
 
 
 
 type PairSelectorObservation
-  = SelectorNamesTarget { target: NonEmptyStr }
-  | SelectorEstablishedAbsent { path: NonEmptyStr }
-  | SelectorUnreadable { cause: NonEmptyStr }
+  = SelectorNamesTarget { target: std.types.NonEmptyStr }
+  | SelectorEstablishedAbsent { path: std.types.NonEmptyStr }
+  | SelectorUnreadable { cause: std.types.NonEmptyStr }
 
 fn release_pair_selector_observation(
-  presence: FilesystemEntryLookup,
-  link_read: ProcessOutcome
+  presence: extdeps.filesystem.filesystem_io.FilesystemEntryLookup,
+  link_read: extdeps.shell.exec.ProcessOutcome
 ) -> PairSelectorObservation {
   match presence {
-    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
-      SelectorEstablishedAbsent { path: path as NonEmptyStr }
-    FilesystemEntryUnobservable { path: path, cause: cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      SelectorEstablishedAbsent { path: path as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: cause } =>
       SelectorUnreadable {
-        cause: concat("the selector entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+        cause: concat("the selector entry could not be observed (", concat(path, concat(": ", cause))) as std.types.NonEmptyStr
       }
-    FilesystemEntryPresentByLookup { path: path } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: path } =>
       match link_read {
-        ProcessOutputPresent { text: text } =>
+        extdeps.shell.exec.ProcessOutputPresent { text: text } =>
           let trimmed = text.trim()
           if trimmed.is_empty() {
             SelectorUnreadable {
-              cause: concat("readlink returned no target for the selector at ", path) as NonEmptyStr
+              cause: concat("readlink returned no target for the selector at ", path) as std.types.NonEmptyStr
             }
           } else {
-            SelectorNamesTarget { target: trimmed as NonEmptyStr }
+            SelectorNamesTarget { target: trimmed as std.types.NonEmptyStr }
           }
-        ProcessOutputAbsent =>
+        extdeps.shell.exec.ProcessOutputAbsent =>
           SelectorUnreadable {
-            cause: concat("readlink observed nothing at the selector path ", path) as NonEmptyStr
+            cause: concat("readlink observed nothing at the selector path ", path) as std.types.NonEmptyStr
           }
-        ProcessRefused { exit_code: code, stderr: stderr } =>
+        extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: stderr } =>
           SelectorUnreadable {
             cause: concat(
               "readlink of the selector was refused (exit ",
               concat(
-                int_to_decimal_string(value: code),
+                std.integer.int_to_decimal_string(value: code),
                 concat("): ", stderr.trim())
               )
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
       }
   }
 }
 
-fn release_pair_selector_read_command(base_root: String) -> ArgvCommand {
-  readlink_command(path: release_pair_selector_path(base_root: base_root))
+fn release_pair_selector_read_command(base_root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.readlink_command(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: base_root))
 }
 
-fn release_pair_process_pid(pid_text: String) -> Optional<Nat> {
+fn release_pair_process_pid(pid_text: String) -> std.optional.Optional<std.nat.Nat> {
   match parse_int(s: pid_text) {
-    Absent => Absent
-    Present { value: n } => checked_int_to_nat(n: n)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n)
   }
 }
 
@@ -101,62 +65,62 @@ fn release_pair_process_pid(pid_text: String) -> Optional<Nat> {
 
 type PairJudgedSubject
   = JudgedAgainstAbsent {}
-  | JudgedAgainstCurrent { locus: NonEmptyStr }
+  | JudgedAgainstCurrent { locus: std.types.NonEmptyStr }
 
 type PairSelectorSwitch
-  = SwitchPublishesStaged { from: NonEmptyStr, to: NonEmptyStr }
-  | SwitchRefused { cause: NonEmptyStr }
+  = SwitchPublishesStaged { from: std.types.NonEmptyStr, to: std.types.NonEmptyStr }
+  | SwitchRefused { cause: std.types.NonEmptyStr }
 
 type PairStagingLinkObservation
-  = StagingNamesTarget { target: NonEmptyStr }
-  | StagingEstablishedAbsent { path: NonEmptyStr }
-  | StagingUnreadable { cause: NonEmptyStr }
+  = StagingNamesTarget { target: std.types.NonEmptyStr }
+  | StagingEstablishedAbsent { path: std.types.NonEmptyStr }
+  | StagingUnreadable { cause: std.types.NonEmptyStr }
 
 fn release_pair_staging_link_observation(
-  presence: FilesystemEntryLookup,
-  link_read: ProcessOutcome
+  presence: extdeps.filesystem.filesystem_io.FilesystemEntryLookup,
+  link_read: extdeps.shell.exec.ProcessOutcome
 ) -> PairStagingLinkObservation {
   match presence {
-    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
-      StagingEstablishedAbsent { path: path as NonEmptyStr }
-    FilesystemEntryUnobservable { path: path, cause: cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      StagingEstablishedAbsent { path: path as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: cause } =>
       StagingUnreadable {
-        cause: concat("the staging entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+        cause: concat("the staging entry could not be observed (", concat(path, concat(": ", cause))) as std.types.NonEmptyStr
       }
-    FilesystemEntryPresentByLookup { path: path } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: path } =>
       match link_read {
-        ProcessOutputPresent { text: text } =>
+        extdeps.shell.exec.ProcessOutputPresent { text: text } =>
           let trimmed = text.trim()
           if trimmed.is_empty() {
             StagingUnreadable {
-              cause: concat("readlink returned no target for the staging sibling at ", path) as NonEmptyStr
+              cause: concat("readlink returned no target for the staging sibling at ", path) as std.types.NonEmptyStr
             }
           } else {
-            StagingNamesTarget { target: trimmed as NonEmptyStr }
+            StagingNamesTarget { target: trimmed as std.types.NonEmptyStr }
           }
-        ProcessOutputAbsent =>
+        extdeps.shell.exec.ProcessOutputAbsent =>
           StagingUnreadable {
-            cause: concat("readlink observed nothing at the staging sibling path ", path) as NonEmptyStr
+            cause: concat("readlink observed nothing at the staging sibling path ", path) as std.types.NonEmptyStr
           }
-        ProcessRefused { exit_code: code, stderr: stderr } =>
+        extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: stderr } =>
           StagingUnreadable {
             cause: concat(
               "readlink of the staging sibling was refused (exit ",
               concat(
-                int_to_decimal_string(value: code),
+                std.integer.int_to_decimal_string(value: code),
                 concat("): ", stderr.trim())
               )
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
       }
   }
 }
 
-data pair_selector_unreadable_reason: NonEmptyStr = "pair selector observation unreadable"
+data pair_selector_unreadable_reason: std.types.NonEmptyStr = "pair selector observation unreadable"
 
-data pair_staging_foreign_reason: NonEmptyStr = "pair staging sibling names another release"
+data pair_staging_foreign_reason: std.types.NonEmptyStr = "pair staging sibling names another release"
 
-data pair_staging_unobservable_reason: NonEmptyStr = "pair staging sibling observation refused"
+data pair_staging_unobservable_reason: std.types.NonEmptyStr = "pair staging sibling observation refused"
 
 fn release_pair_selector_switch(
   base_root: String,
@@ -167,15 +131,15 @@ fn release_pair_selector_switch(
   match decision {
     PublicationUnauthorized { cause: cause } =>
       SwitchRefused {
-        cause: concat("the switch carries no authorized publication: ", cause) as NonEmptyStr
+        cause: concat("the switch carries no authorized publication: ", cause) as std.types.NonEmptyStr
       }
     PublicationAuthorized { base_root: decided_root, incoming_locus: incoming_locus, judged_against: judged_against } =>
-      if (base_root as NonEmptyStr) != decided_root {
+      if (base_root as std.types.NonEmptyStr) != decided_root {
         SwitchRefused {
           cause: concat(
             "the publication was authorized against another deployment's base root: ",
             concat(decided_root, concat(" is not this deployment's ", base_root))
-          ) as NonEmptyStr
+          ) as std.types.NonEmptyStr
         }
       } else {
         match staging {
@@ -184,7 +148,7 @@ fn release_pair_selector_switch(
               cause: concat(
                 pair_staging_unobservable_reason,
                 concat(": ", cause)
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           StagingNamesTarget { target: staged } =>
             if staged != incoming_locus {
@@ -192,7 +156,7 @@ fn release_pair_selector_switch(
                 cause: concat(
                   pair_staging_foreign_reason,
                   concat(": the staging sibling names ", staged)
-                ) as NonEmptyStr
+                ) as std.types.NonEmptyStr
               }
             } else {
               match reading {
@@ -201,27 +165,27 @@ fn release_pair_selector_switch(
                     cause: concat(
                       pair_selector_unreadable_reason,
                       concat(": ", cause)
-                    ) as NonEmptyStr
+                    ) as std.types.NonEmptyStr
                   }
                 SelectorEstablishedAbsent { path: _ } =>
                   match judged_against {
                     JudgedAgainstAbsent {} =>
                       SwitchPublishesStaged {
-                        from: release_pair_selector_next_path(base_root: base_root) as NonEmptyStr,
-                        to: release_pair_selector_path(base_root: base_root) as NonEmptyStr,
+                        from: gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: base_root) as std.types.NonEmptyStr,
+                        to: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: base_root) as std.types.NonEmptyStr,
                       }
                     JudgedAgainstCurrent { locus: observed } =>
                       SwitchRefused {
                         cause: concat(
                           "absence matches only absence: the publication was authorized against a current selection at ",
                           concat(observed, ", but the live selector is now established absent — the selector moved after the decision")
-                        ) as NonEmptyStr
+                        ) as std.types.NonEmptyStr
                       }
                   }
                 SelectorNamesTarget { target: current_target } =>
                   if current_target == incoming_locus {
                     SwitchRefused {
-                      cause: concat("the selector already names this release at ", concat(incoming_locus, "; the staged switch has nothing to replace")) as NonEmptyStr
+                      cause: concat("the selector already names this release at ", concat(incoming_locus, "; the staged switch has nothing to replace")) as std.types.NonEmptyStr
                     }
                   } else {
                     match judged_against {
@@ -231,13 +195,13 @@ fn release_pair_selector_switch(
                             pair_reconcile_foreign_target_reason,
                             concat(": the publication was authorized against an established-absent selector, but the live selector now names ",
                               current_target)
-                          ) as NonEmptyStr
+                          ) as std.types.NonEmptyStr
                         }
                       JudgedAgainstCurrent { locus: observed } =>
                         if current_target == observed {
                           SwitchPublishesStaged {
-                            from: release_pair_selector_next_path(base_root: base_root) as NonEmptyStr,
-                            to: release_pair_selector_path(base_root: base_root) as NonEmptyStr,
+                            from: gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: base_root) as std.types.NonEmptyStr,
+                            to: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: base_root) as std.types.NonEmptyStr,
                           }
                         } else {
                           SwitchRefused {
@@ -245,7 +209,7 @@ fn release_pair_selector_switch(
                               pair_reconcile_foreign_target_reason,
                               concat(": the selector now names ",
                                 concat(current_target, concat(", not the ", concat(observed, " the publication was authorized against"))))
-                            ) as NonEmptyStr
+                            ) as std.types.NonEmptyStr
                           }
                         }
                     }
@@ -257,7 +221,7 @@ fn release_pair_selector_switch(
               cause: concat(
                 "nothing is staged to rename: the staging sibling ",
                 concat(path, concat(" is established absent; placement must stage ", concat(incoming_locus, " at current.next before the switch")))
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
         }
       }
@@ -266,33 +230,33 @@ fn release_pair_selector_switch(
 
 
 type PairLocusAdmission
-  = LocusAdmitted { head: CommitSha, locus: NonEmptyStr }
-  | LocusRefused { cause: NonEmptyStr }
+  = LocusAdmitted { head: std.types.CommitSha, locus: std.types.NonEmptyStr }
+  | LocusRefused { cause: std.types.NonEmptyStr }
 
-data pair_locus_admission_shape_reason: NonEmptyStr = "pair locus path shape"
+data pair_locus_admission_shape_reason: std.types.NonEmptyStr = "pair locus path shape"
 
-data pair_locus_foreign_root_reason: NonEmptyStr = "pair locus outside the base root"
+data pair_locus_foreign_root_reason: std.types.NonEmptyStr = "pair locus outside the base root"
 
-fn release_pair_locus_admission(base_root: String, path: NonEmptyStr) -> PairLocusAdmission {
+fn release_pair_locus_admission(base_root: String, path: std.types.NonEmptyStr) -> PairLocusAdmission {
   let text = path.trim()
-  let parts = string_split_on(s: text, delimiter: "/")
+  let parts = std.host_text.string_split_on(s: text, delimiter: "/")
   let absolute = text.starts_with(needle: "/")
   let non_canonical = text.contains(needle: "//")
   if !absolute || non_canonical {
-    LocusRefused { cause: "the locus path must be absolute and canonical (no empty or dot components)" as NonEmptyStr }
-  } else if length(xs: parts) < 3 {
-    LocusRefused { cause: "the locus path has no service root" as NonEmptyStr }
+    LocusRefused { cause: "the locus path must be absolute and canonical (no empty or dot components)" as std.types.NonEmptyStr }
+  } else if std.algebra.length(xs: parts) < 3 {
+    LocusRefused { cause: "the locus path has no service root" as std.types.NonEmptyStr }
   } else {
     match release_pair_head_of_parts(parts: parts) {
-      Absent => LocusRefused { cause: pair_locus_admission_shape_reason }
-      Present { value: head } =>
-        if !lower_hex_40(value: head) {
+      std.optional.Absent => LocusRefused { cause: pair_locus_admission_shape_reason }
+      std.optional.Present { value: head } =>
+        if !std.content_hash.lower_hex_40(value: head) {
           LocusRefused {
-            cause: concat("the releases component ", head) as NonEmptyStr
+            cause: concat("the releases component ", head) as std.types.NonEmptyStr
           }
         } else {
           let expected =
-            release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: head }) as NonEmptyStr
+            gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head }) as std.types.NonEmptyStr
           if text != expected {
             LocusRefused {
               cause: concat(
@@ -300,28 +264,28 @@ fn release_pair_locus_admission(base_root: String, path: NonEmptyStr) -> PairLoc
                 concat(": ",
                   concat(text, concat(" is not this deployment's locus for ",
                     concat(head, concat(" (expected ", concat(expected, ")"))))))
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           } else {
-            LocusAdmitted { head: head as CommitSha, locus: expected }
+            LocusAdmitted { head: head as std.types.CommitSha, locus: expected }
           }
         }
     }
   }
 }
 
-fn release_pair_head_of_parts(parts: List<String>) -> Optional<String> {
-  let n = length(xs: parts)
+fn release_pair_head_of_parts(parts: std.types.List<String>) -> std.optional.Optional<String> {
+  let n = std.algebra.length(xs: parts)
   if n < 3 {
-    Absent
+    std.optional.Absent
   } else {
-    match list_at_optional(xs: parts, index: n - 2) {
-      Absent => Absent
-      Present { value: releases } =>
+    match std.algebra.list_at_optional(xs: parts, index: n - 2) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: releases } =>
         if releases != "releases" {
-          Absent
+          std.optional.Absent
         } else {
-          list_at_optional(xs: parts, index: n - 1)
+          std.algebra.list_at_optional(xs: parts, index: n - 1)
         }
     }
   }
@@ -332,39 +296,39 @@ fn release_pair_head_of_parts(parts: List<String>) -> Optional<String> {
 type PairSelectionPrecedence
   = PrecedenceRepetition
   | PrecedenceForwardPublication
-  | PrecedenceIncomingStale { current: NonEmptyStr }
-  | PrecedenceUnrelated { reason: NonEmptyStr }
-  | PrecedenceUnobserved { reason: NonEmptyStr }
+  | PrecedenceIncomingStale { current: std.types.NonEmptyStr }
+  | PrecedenceUnrelated { reason: std.types.NonEmptyStr }
+  | PrecedenceUnobserved { reason: std.types.NonEmptyStr }
 
-data pair_selection_precedence_diverged_reason: NonEmptyStr = "pair selection precedence diverged"
+data pair_selection_precedence_diverged_reason: std.types.NonEmptyStr = "pair selection precedence diverged"
 
-data pair_selection_precedence_no_common_reason: NonEmptyStr = "pair selection precedence has no common ancestor"
+data pair_selection_precedence_no_common_reason: std.types.NonEmptyStr = "pair selection precedence has no common ancestor"
 
 fn release_pair_selection_precedence(
-  incoming: CommitSha,
-  current: CommitSha,
-  base: MergeBaseOutcome
+  incoming: std.types.CommitSha,
+  current: std.types.CommitSha,
+  base: extdeps.git.inspect.MergeBaseOutcome
 ) -> PairSelectionPrecedence {
   if incoming == current {
     PrecedenceRepetition
   } else {
     match base {
-      MergeBaseReported { base_hex: base_hex } =>
+      extdeps.git.inspect.MergeBaseReported { base_hex: base_hex } =>
         if base_hex == current {
           PrecedenceForwardPublication
         } else if base_hex == incoming {
-          PrecedenceIncomingStale { current: current as NonEmptyStr }
+          PrecedenceIncomingStale { current: current as std.types.NonEmptyStr }
         } else {
           PrecedenceUnrelated { reason: pair_selection_precedence_diverged_reason }
         }
-      NoCommonAncestor =>
+      extdeps.git.inspect.NoCommonAncestor =>
         PrecedenceUnrelated { reason: pair_selection_precedence_no_common_reason }
-      MergeBaseRefused { exit_code: code, stderr: stderr } =>
+      extdeps.git.inspect.MergeBaseRefused { exit_code: code, stderr: stderr } =>
         PrecedenceUnobserved {
           reason: concat(
             "the merge-base judgment was refused (exit ",
-            concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-          ) as NonEmptyStr
+            concat(std.integer.int_to_decimal_string(value: code), concat("): ", stderr.trim()))
+          ) as std.types.NonEmptyStr
         }
     }
   }
@@ -372,31 +336,31 @@ fn release_pair_selection_precedence(
 
 
 type PairReconcileDecision
-  = ReconcileRestartOnly { locus: NonEmptyStr, reason: NonEmptyStr }
-  | ReconcilePublishThenRestart { base_root: NonEmptyStr, locus: NonEmptyStr, judged_against: PairJudgedSubject }
-  | ReconcileRefused { cause: NonEmptyStr }
-  | ReconcileNoLaunch { reason: NonEmptyStr }
+  = ReconcileRestartOnly { locus: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | ReconcilePublishThenRestart { base_root: std.types.NonEmptyStr, locus: std.types.NonEmptyStr, judged_against: PairJudgedSubject }
+  | ReconcileRefused { cause: std.types.NonEmptyStr }
+  | ReconcileNoLaunch { reason: std.types.NonEmptyStr }
 
-data pair_reconcile_repetition_path_reason: NonEmptyStr = "pair selection repetition"
+data pair_reconcile_repetition_path_reason: std.types.NonEmptyStr = "pair selection repetition"
 
-data pair_reconcile_foreign_target_reason: NonEmptyStr = "pair selector foreign target"
+data pair_reconcile_foreign_target_reason: std.types.NonEmptyStr = "pair selector foreign target"
 
 fn release_pair_reconcile_before_restart(
   base_root: String,
-  incoming: CommitSha,
+  incoming: std.types.CommitSha,
   reading: PairSelectorObservation,
-  base: MergeBaseOutcome,
-  restart_command: ArgvCommand
+  base: extdeps.git.inspect.MergeBaseOutcome,
+  restart_command: extdeps.exec.command.ArgvCommand
 ) -> PairReconcileDecision {
   match reading {
     SelectorUnreadable { cause: cause } =>
       ReconcileRefused {
-        cause: concat("the selector could not be observed, and no publication or restart is authorized over an unobservable selector: ", cause) as NonEmptyStr
+        cause: concat("the selector could not be observed, and no publication or restart is authorized over an unobservable selector: ", cause) as std.types.NonEmptyStr
       }
     SelectorEstablishedAbsent { path: path } =>
       ReconcilePublishThenRestart {
-        base_root: base_root as NonEmptyStr,
-        locus: release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming }) as NonEmptyStr,
+        base_root: base_root as std.types.NonEmptyStr,
+        locus: gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: incoming }) as std.types.NonEmptyStr,
         judged_against: JudgedAgainstAbsent {},
       }
     SelectorNamesTarget { target: target } =>
@@ -406,7 +370,7 @@ fn release_pair_reconcile_before_restart(
             cause: concat(
               pair_reconcile_foreign_target_reason,
               concat(": the selector names ", concat(target, " (", cause))
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
         LocusAdmitted { head: current, locus: locus } =>
           match release_pair_selection_precedence(incoming: incoming, current: current, base: base) {
@@ -417,8 +381,8 @@ fn release_pair_reconcile_before_restart(
               }
             PrecedenceForwardPublication =>
               ReconcilePublishThenRestart {
-                base_root: base_root as NonEmptyStr,
-                locus: release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming }) as NonEmptyStr,
+                base_root: base_root as std.types.NonEmptyStr,
+                locus: gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: incoming }) as std.types.NonEmptyStr,
                 judged_against: JudgedAgainstCurrent { locus: locus },
               }
             PrecedenceIncomingStale { current: current_head } =>
@@ -431,18 +395,18 @@ fn release_pair_reconcile_before_restart(
                       concat(current_head, "); forward publication refuses — retraction, or a same-revision re-delivery, is the operator's authority")
                     )
                   )
-                ) as NonEmptyStr
+                ) as std.types.NonEmptyStr
               }
             PrecedenceUnrelated { reason: reason } =>
               ReconcileNoLaunch {
                 reason: concat(
                   "the delivered pair ",
                   concat(incoming, concat(" and the current selection ", concat(current, concat(" are unrelated (", concat(reason, "); no launch is authorized")))))
-                ) as NonEmptyStr
+                ) as std.types.NonEmptyStr
               }
             PrecedenceUnobserved { reason: reason } =>
               ReconcileRefused {
-                cause: concat("the ancestry ordering between the delivered revision and the current selection is unobserved: ", reason) as NonEmptyStr
+                cause: concat("the ancestry ordering between the delivered revision and the current selection is unobserved: ", reason) as std.types.NonEmptyStr
               }
           }
       }
@@ -451,13 +415,13 @@ fn release_pair_reconcile_before_restart(
 
 type PairPublicationDecision
   = PublicationAuthorized {
-      base_root: NonEmptyStr,
-      incoming_locus: NonEmptyStr,
+      base_root: std.types.NonEmptyStr,
+      incoming_locus: std.types.NonEmptyStr,
       judged_against: PairJudgedSubject
     }
-  | PublicationUnauthorized { cause: NonEmptyStr }
+  | PublicationUnauthorized { cause: std.types.NonEmptyStr }
 
-data pair_publication_not_authorized_reason: NonEmptyStr = "pair publication not authorized"
+data pair_publication_not_authorized_reason: std.types.NonEmptyStr = "pair publication not authorized"
 
 fn release_pair_publication_decision(decision: PairReconcileDecision) -> PairPublicationDecision {
   match decision {
@@ -465,15 +429,15 @@ fn release_pair_publication_decision(decision: PairReconcileDecision) -> PairPub
       PublicationAuthorized { base_root: base_root, incoming_locus: locus, judged_against: judged_against }
     ReconcileRestartOnly { locus: _, reason: reason } =>
       PublicationUnauthorized {
-        cause: concat(pair_publication_not_authorized_reason, concat(": ", concat(reason, "; a repetition restarts, it does not republish"))) as NonEmptyStr
+        cause: concat(pair_publication_not_authorized_reason, concat(": ", concat(reason, "; a repetition restarts, it does not republish"))) as std.types.NonEmptyStr
       }
     ReconcileNoLaunch { reason: reason } =>
       PublicationUnauthorized {
-        cause: concat(pair_publication_not_authorized_reason, concat(": ", reason)) as NonEmptyStr
+        cause: concat(pair_publication_not_authorized_reason, concat(": ", reason)) as std.types.NonEmptyStr
       }
     ReconcileRefused { cause: cause } =>
       PublicationUnauthorized {
-        cause: concat(pair_publication_not_authorized_reason, concat(": ", cause)) as NonEmptyStr
+        cause: concat(pair_publication_not_authorized_reason, concat(": ", cause)) as std.types.NonEmptyStr
       }
   }
 }
@@ -481,106 +445,106 @@ fn release_pair_publication_decision(decision: PairReconcileDecision) -> PairPub
 
 
 type PairReceiptObservation
-  = ReceiptEstablishedAbsent { path: NonEmptyStr }
-  | ReceiptUnreadable { cause: NonEmptyStr }
-  | ReceiptDisagrees { cause: NonEmptyStr }
-  | ReceiptMatching { revision: CommitSha, digest: NonEmptyStr }
+  = ReceiptEstablishedAbsent { path: std.types.NonEmptyStr }
+  | ReceiptUnreadable { cause: std.types.NonEmptyStr }
+  | ReceiptDisagrees { cause: std.types.NonEmptyStr }
+  | ReceiptForPredecessor { locus: std.types.NonEmptyStr }
+  | ReceiptMatching { revision: std.types.CommitSha, digest: std.types.NonEmptyStr }
 
 fn release_pair_receipt_observation(
-  presence: FilesystemEntryLookup,
-  read: ProcessOutcome,
-  expected_head: CommitSha,
-  expected_digest: NonEmptyStr
+  presence: extdeps.filesystem.filesystem_io.FilesystemEntryLookup,
+  read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
+  expected_head: std.types.CommitSha,
+  expected_digest: std.types.NonEmptyStr
 ) -> PairReceiptObservation {
   match presence {
-    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
-      ReceiptEstablishedAbsent { path: path as NonEmptyStr }
-    FilesystemEntryUnobservable { path: path, cause: cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      ReceiptEstablishedAbsent { path: path as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: cause } =>
       ReceiptUnreadable {
-        cause: concat("the receipt entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+        cause: concat("the receipt entry could not be observed (", concat(path, concat(": ", cause))) as std.types.NonEmptyStr
       }
-    FilesystemEntryPresentByLookup { path: path } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: path } =>
       match read {
-        ProcessOutputAbsent =>
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: error } =>
           ReceiptUnreadable {
-            cause: concat("the receipt read observed nothing at ", path) as NonEmptyStr
+            cause: concat("the receipt read was refused: ", error) as std.types.NonEmptyStr
           }
-        ProcessRefused { exit_code: code, stderr: stderr } =>
-          ReceiptUnreadable {
-            cause: concat(
-              "the receipt read was refused (exit ",
-              concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-            ) as NonEmptyStr
-          }
-        ProcessOutputPresent { text: text } =>
-          match release_pair_receipt_admission(body: text) {
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
+          if text == "" {
+            ReceiptUnreadable {
+              cause: concat("the receipt read observed nothing at ", path) as std.types.NonEmptyStr
+            }
+          } else {
+            match release_pair_receipt_admission(body: text) {
             ReceiptMalformed { cause: cause } =>
               ReceiptDisagrees {
-                cause: concat("the receipt at the captured locus is malformed (", cause) as NonEmptyStr
+                cause: concat("the receipt at the captured locus is malformed (", cause) as std.types.NonEmptyStr
               }
             ReceiptAdmitted { revision: revision, digest: digest } =>
               if revision != (expected_head as String) {
                 ReceiptDisagrees {
-                  cause: concat("the receipt names revision ", concat(revision, concat(", not the delivered ", expected_head))) as NonEmptyStr
+                  cause: concat("the receipt names revision ", concat(revision, concat(", not the delivered ", expected_head))) as std.types.NonEmptyStr
                 }
               } else if digest != expected_digest {
                 ReceiptDisagrees {
-                  cause: concat("the receipt names digest ", concat(digest, concat(", not the delivered ", expected_digest))) as NonEmptyStr
+                  cause: concat("the receipt names digest ", concat(digest, concat(", not the delivered ", expected_digest))) as std.types.NonEmptyStr
                 }
               } else {
-                ReceiptMatching { revision: revision as CommitSha, digest: digest }
+                ReceiptMatching { revision: revision as std.types.CommitSha, digest: digest }
               }
+            }
           }
       }
   }
 }
 
 type PairStableMemberObservation
-  = MemberEstablishedAbsent { path: NonEmptyStr }
-  | MemberDisagrees { path: NonEmptyStr }
-  | MemberUnobservable { cause: NonEmptyStr }
-  | MemberVerified { path: NonEmptyStr, digest: NonEmptyStr }
+  = MemberEstablishedAbsent { path: std.types.NonEmptyStr }
+  | MemberDisagrees { path: std.types.NonEmptyStr }
+  | MemberUnobservable { cause: std.types.NonEmptyStr }
+  | MemberVerified { path: std.types.NonEmptyStr, digest: std.types.NonEmptyStr }
 
 fn release_pair_stable_member_observation(
-  presence: FilesystemEntryLookup,
-  digest_read: ProcessOutcome,
-  expected_path: NonEmptyStr,
-  expected: NonEmptyStr
+  presence: extdeps.filesystem.filesystem_io.FilesystemEntryLookup,
+  digest_read: extdeps.shell.exec.ProcessOutcome,
+  expected_path: std.types.NonEmptyStr,
+  expected: std.types.NonEmptyStr
 ) -> PairStableMemberObservation {
   match presence {
-    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
-      MemberEstablishedAbsent { path: path as NonEmptyStr }
-    FilesystemEntryUnobservable { path: path, cause: cause } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      MemberEstablishedAbsent { path: path as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: cause } =>
       MemberUnobservable {
-        cause: concat("the stable member entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+        cause: concat("the stable member entry could not be observed (", concat(path, concat(": ", cause))) as std.types.NonEmptyStr
       }
-    FilesystemEntryPresentByLookup { path: path } =>
-      if (path as NonEmptyStr) != expected_path {
-        MemberDisagrees { path: path as NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: path } =>
+      if (path as std.types.NonEmptyStr) != expected_path {
+        MemberDisagrees { path: path as std.types.NonEmptyStr }
       } else {
         match digest_read {
-          ProcessOutputPresent { text: text } =>
+          extdeps.shell.exec.ProcessOutputPresent { text: text } =>
             let trimmed = text.trim()
-            let words = string_split_on(s: trimmed, delimiter: " ")
-            match list_at_optional(xs: words, index: 0) {
-              Absent => MemberDisagrees { path: path as NonEmptyStr }
-              Present { value: hex } =>
-                if lower_hex_64(value: hex) && hex == expected {
-                  MemberVerified { path: path as NonEmptyStr, digest: hex as NonEmptyStr }
+            let words = std.host_text.string_split_on(s: trimmed, delimiter: " ")
+            match std.algebra.list_at_optional(xs: words, index: 0) {
+              std.optional.Absent => MemberDisagrees { path: path as std.types.NonEmptyStr }
+              std.optional.Present { value: hex } =>
+                if std.content_hash.lower_hex_64(value: hex) && hex == expected {
+                  MemberVerified { path: path as std.types.NonEmptyStr, digest: hex as std.types.NonEmptyStr }
                 } else {
-                  MemberDisagrees { path: path as NonEmptyStr }
+                  MemberDisagrees { path: path as std.types.NonEmptyStr }
                 }
             }
-          ProcessOutputAbsent =>
+          extdeps.shell.exec.ProcessOutputAbsent =>
             MemberUnobservable {
-              cause: concat("the stable member digest could not be observed at ", path) as NonEmptyStr
+              cause: concat("the stable member digest could not be observed at ", path) as std.types.NonEmptyStr
             }
-          ProcessRefused { exit_code: code, stderr: stderr } =>
+          extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: stderr } =>
             MemberUnobservable {
               cause: concat(
                 "the stable member digest read was refused (exit ",
-                concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-              ) as NonEmptyStr
+                concat(std.integer.int_to_decimal_string(value: code), concat("): ", stderr.trim()))
+              ) as std.types.NonEmptyStr
             }
         }
       }
@@ -588,20 +552,20 @@ fn release_pair_stable_member_observation(
 }
 
 type PairPublicationResume
-  = ResumeCompletePlacement { locus: NonEmptyStr }
-  | ResumeMaterializeMember { locus: NonEmptyStr }
-  | ResumeRestartOnly { locus: NonEmptyStr }
-  | ResumePublishThenRestart { locus: NonEmptyStr }
+  = ResumeCompletePlacement { locus: std.types.NonEmptyStr }
+  | ResumeMaterializeMember { locus: std.types.NonEmptyStr }
+  | ResumeRestartOnly { locus: std.types.NonEmptyStr }
+  | ResumePublishThenRestart { locus: std.types.NonEmptyStr }
   | ResumeHandoffToReconcile {}
-  | ResumeRefused { cause: NonEmptyStr }
+  | ResumeRefused { cause: std.types.NonEmptyStr }
 
-data pair_resume_unverified_locus_reason: NonEmptyStr = "pair resume unverified locus"
+data pair_resume_unverified_locus_reason: std.types.NonEmptyStr = "pair resume unverified locus"
 
-data pair_resume_first_publication_reason: NonEmptyStr = "pair resume first publication"
+data pair_resume_first_publication_reason: std.types.NonEmptyStr = "pair resume first publication"
 
-data pair_resume_staging_present_reason: NonEmptyStr = "pair resume staging sibling present"
+data pair_resume_staging_present_reason: std.types.NonEmptyStr = "pair resume staging sibling present"
 
-fn release_pair_selector_names_locus(reading: PairSelectorObservation, locus: NonEmptyStr) -> Bool {
+fn release_pair_selector_names_locus(reading: PairSelectorObservation, locus: std.types.NonEmptyStr) -> Bool {
   match reading {
     SelectorNamesTarget { target: target } => target == locus
     SelectorEstablishedAbsent { path: _ } => false
@@ -609,72 +573,87 @@ fn release_pair_selector_names_locus(reading: PairSelectorObservation, locus: No
   }
 }
 
+fn release_pair_resume_placement(
+  member: PairStableMemberObservation,
+  bound_locus: std.types.NonEmptyStr,
+  expected_digest: std.types.NonEmptyStr,
+  expected_exe: std.types.NonEmptyStr
+) -> PairPublicationResume {
+  match member {
+    MemberEstablishedAbsent { path: _ } =>
+      ResumeCompletePlacement { locus: bound_locus }
+    MemberDisagrees { path: path } =>
+      ResumeRefused {
+        cause: concat(
+          "the incoming receipt is absent while a stable member disagrees at ",
+          concat(path, "; completion may repair an established absence, never a disagreement")
+        ) as std.types.NonEmptyStr
+      }
+    MemberUnobservable { cause: cause } =>
+      ResumeRefused {
+        cause: concat("the incoming receipt is absent and the stable member could not be verified: ", cause) as std.types.NonEmptyStr
+      }
+    MemberVerified { path: path, digest: member_digest } =>
+      if member_digest != expected_digest {
+        ResumeRefused {
+          cause: concat(
+            "the incoming receipt is absent while the placed member carries digest ",
+            concat(member_digest, concat(", not the admitted ", expected_digest))
+          ) as std.types.NonEmptyStr
+        }
+      } else if path != expected_exe {
+        ResumeRefused {
+          cause: concat(
+            "the incoming receipt is absent while the placed member was admitted under another selection: ",
+            concat(path, concat(" is not this release's stable member ", expected_exe))
+          ) as std.types.NonEmptyStr
+        }
+      } else {
+        ResumeCompletePlacement { locus: bound_locus }
+      }
+  }
+}
+
 fn release_pair_publication_resume(
   base_root: String,
-  incoming: CommitSha,
-  expected_digest: NonEmptyStr,
+  incoming: std.types.CommitSha,
+  expected_digest: std.types.NonEmptyStr,
   reading: PairSelectorObservation,
   staging: PairStagingLinkObservation,
   receipt: PairReceiptObservation,
   member: PairStableMemberObservation
 ) -> PairPublicationResume {
   let locus =
-    release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming }) as NonEmptyStr
+    gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: incoming }) as std.types.NonEmptyStr
   match release_pair_locus_admission(base_root: base_root, path: locus) {
     LocusRefused { cause: cause } =>
-      ResumeRefused { cause: concat(pair_resume_unverified_locus_reason, concat(": ", cause)) as NonEmptyStr }
+      ResumeRefused { cause: concat(pair_resume_unverified_locus_reason, concat(": ", cause)) as std.types.NonEmptyStr }
     LocusAdmitted { head: admitted_head, locus: bound_locus } =>
-      let expected_selection = pair_invocation_selection(base_root: base_root, head: admitted_head, digest: expected_digest)
-      let expected_exe = expected_selection.executable as NonEmptyStr
+      let expected_selection = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: admitted_head, digest: expected_digest)
+      let expected_exe = expected_selection.executable as std.types.NonEmptyStr
       match receipt {
         ReceiptUnreadable { cause: cause } =>
-          ResumeRefused { cause: concat("the receipt at the delivered locus is unreadable: ", cause) as NonEmptyStr }
+          ResumeRefused { cause: concat("the receipt at the delivered locus is unreadable: ", cause) as std.types.NonEmptyStr }
         ReceiptDisagrees { cause: cause } =>
           ResumeRefused {
-            cause: concat("the receipt at the delivered locus disagrees with the delivered pair: ", cause) as NonEmptyStr
+            cause: concat("the receipt at the delivered locus disagrees with the delivered pair: ", cause) as std.types.NonEmptyStr
+          }
+        ReceiptForPredecessor { locus: previous } =>
+          if previous == bound_locus || !release_pair_selector_names_locus(reading: reading, locus: previous) {
+            ResumeRefused { cause: "the predecessor receipt does not describe the selected prior release" as std.types.NonEmptyStr }
+          } else {
+            release_pair_resume_placement(member: member, bound_locus: bound_locus, expected_digest: expected_digest, expected_exe: expected_exe)
           }
         ReceiptEstablishedAbsent { path: _ } =>
-          match member {
-            MemberEstablishedAbsent { path: _ } =>
-              ResumeCompletePlacement { locus: bound_locus }
-            MemberDisagrees { path: path } =>
-              ResumeRefused {
-                cause: concat(
-                  "the receipt is established absent while a stable member disagrees at ",
-                  concat(path, "; completion may repair an established absence, never a disagreement")
-                ) as NonEmptyStr
-              }
-            MemberUnobservable { cause: cause } =>
-              ResumeRefused {
-                cause: concat("the receipt is established absent and the stable member could not be verified: ", cause) as NonEmptyStr
-              }
-            MemberVerified { path: path, digest: member_digest } =>
-              if member_digest != expected_digest {
-                ResumeRefused {
-                  cause: concat(
-                    "the receipt is established absent while the placed member carries digest ",
-                    concat(member_digest, concat(", not the admitted ", expected_digest))
-                  ) as NonEmptyStr
-                }
-              } else if path != expected_exe {
-                ResumeRefused {
-                  cause: concat(
-                    "the receipt is established absent while the placed member was admitted under another selection: ",
-                    concat(path, concat(" is not this release's stable member ", expected_exe))
-                  ) as NonEmptyStr
-                }
-              } else {
-                ResumeCompletePlacement { locus: bound_locus }
-              }
-          }
+          release_pair_resume_placement(member: member, bound_locus: bound_locus, expected_digest: expected_digest, expected_exe: expected_exe)
         ReceiptMatching { revision: revision, digest: digest } =>
           if revision != incoming {
             ResumeRefused {
-              cause: concat("the matching receipt names revision ", concat(revision, ", not the incoming ", incoming)) as NonEmptyStr
+              cause: concat("the matching receipt names revision ", concat(revision, ", not the incoming ", incoming)) as std.types.NonEmptyStr
             }
           } else if digest != expected_digest {
             ResumeRefused {
-              cause: concat("the matching receipt names digest ", concat(digest, ", not the expected ", expected_digest)) as NonEmptyStr
+              cause: concat("the matching receipt names digest ", concat(digest, ", not the expected ", expected_digest)) as std.types.NonEmptyStr
             }
           } else {
             match member {
@@ -682,26 +661,26 @@ fn release_pair_publication_resume(
                 ResumeMaterializeMember { locus: bound_locus }
               MemberDisagrees { path: path } =>
                 ResumeRefused {
-                  cause: concat("the stable member at ", concat(path, " exists but does not match the admitted digest or path; a digest-bound copy is the operator's step")) as NonEmptyStr
+                  cause: concat("the stable member at ", concat(path, " exists but does not match the admitted digest or path; a digest-bound copy is the operator's step")) as std.types.NonEmptyStr
                 }
               MemberUnobservable { cause: cause } =>
-                ResumeRefused { cause: concat("the stable member could not be verified: ", cause) as NonEmptyStr }
+                ResumeRefused { cause: concat("the stable member could not be verified: ", cause) as std.types.NonEmptyStr }
               MemberVerified { path: path, digest: member_digest } =>
                 if member_digest != expected_digest {
                   ResumeRefused {
-                    cause: concat("the verified stable member digest ", concat(member_digest, " is not the expected ", expected_digest)) as NonEmptyStr
+                    cause: concat("the verified stable member digest ", concat(member_digest, " is not the expected ", expected_digest)) as std.types.NonEmptyStr
                   }
                 } else if path != expected_exe {
                   ResumeRefused {
                     cause: concat(
                       "the verified stable member was admitted under another selection: it names ",
                       concat(path, concat(", while this release's stable member is ", expected_exe))
-                    ) as NonEmptyStr
+                    ) as std.types.NonEmptyStr
                   }
                 } else {
                   match reading {
                     SelectorUnreadable { cause: cause } =>
-                      ResumeRefused { cause: concat("the selector could not be observed: ", cause) as NonEmptyStr }
+                      ResumeRefused { cause: concat("the selector could not be observed: ", cause) as std.types.NonEmptyStr }
                     SelectorNamesTarget { target: target } =>
                       if target == bound_locus {
                         ResumeRestartOnly { locus: bound_locus }
@@ -711,7 +690,7 @@ fn release_pair_publication_resume(
                     SelectorEstablishedAbsent { path: selector_path } =>
                       match staging {
                         StagingUnreadable { cause: cause } =>
-                          ResumeRefused { cause: concat("the staging sibling could not be observed: ", cause) as NonEmptyStr }
+                          ResumeRefused { cause: concat("the staging sibling could not be observed: ", cause) as std.types.NonEmptyStr }
                         StagingNamesTarget { target: staged } =>
                           if staged == bound_locus {
                             ResumePublishThenRestart { locus: bound_locus }
@@ -720,7 +699,7 @@ fn release_pair_publication_resume(
                               cause: concat(
                                 "the staging sibling names ",
                                 concat(staged, concat(", not this release's own staged copy at ", bound_locus))
-                              ) as NonEmptyStr
+                              ) as std.types.NonEmptyStr
                             }
                           }
                         StagingEstablishedAbsent { path: staging_path } =>
@@ -736,74 +715,73 @@ fn release_pair_publication_resume(
 
 
 type PairReceiptAdmission
-  = ReceiptAdmitted { revision: CommitSha, digest: NonEmptyStr }
-  | ReceiptMalformed { cause: NonEmptyStr }
+  = ReceiptAdmitted { revision: std.types.CommitSha, digest: std.types.NonEmptyStr }
+  | ReceiptMalformed { cause: std.types.NonEmptyStr }
 
 fn release_pair_receipt_admission(body: String) -> PairReceiptAdmission {
-  match release_locus_parse_receipt(body: body) {
+  match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: body) {
     ReceiptParseRefused { cause } => ReceiptMalformed { cause: cause }
     ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
-      ReceiptAdmitted { revision: revision as CommitSha, digest: installed_digest }
+      ReceiptAdmitted { revision: revision as std.types.CommitSha, digest: installed_digest }
   }
 }
 
 
 type PairCandidateSelection
-  = CandidateSelected { selection: PairInvocationSelection }
-  | CandidateRefused { cause: NonEmptyStr }
+  = CandidateSelected { selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection }
+  | CandidateRefused { cause: std.types.NonEmptyStr }
 
-data pair_candidate_no_selector_reason: NonEmptyStr = "pair candidate has no selector selection"
+data pair_candidate_no_selector_reason: std.types.NonEmptyStr = "pair candidate has no selector selection"
 
 fn release_pair_candidate_selection(
   base_root: String,
   reading: PairSelectorObservation,
-  receipt_read: ProcessOutcome
+  receipt_read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome
 ) -> PairCandidateSelection {
   match reading {
     SelectorEstablishedAbsent { path: path } =>
-      CandidateRefused { cause: concat(pair_candidate_no_selector_reason, concat(" (established absent at ", path)) as NonEmptyStr }
+      CandidateRefused { cause: concat(pair_candidate_no_selector_reason, concat(" (established absent at ", path)) as std.types.NonEmptyStr }
     SelectorUnreadable { cause: cause } =>
-      CandidateRefused { cause: concat("the selector could not be observed: ", cause) as NonEmptyStr }
+      CandidateRefused { cause: concat("the selector could not be observed: ", cause) as std.types.NonEmptyStr }
     SelectorNamesTarget { target: target } =>
       match release_pair_locus_admission(base_root: base_root, path: target) {
         LocusRefused { cause: cause } =>
           CandidateRefused {
-            cause: concat("the selector target is not this deployment's pair locus (", cause) as NonEmptyStr
+            cause: concat("the selector target is not this deployment's pair locus (", cause) as std.types.NonEmptyStr
           }
         LocusAdmitted { head: head, locus: locus } =>
           match receipt_read {
-            ProcessOutputAbsent =>
+            extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: error } =>
               CandidateRefused {
-                cause: concat("the receipt read observed nothing at the captured locus ", locus) as NonEmptyStr
+                cause: concat("the receipt read at the captured locus was refused: ", error) as std.types.NonEmptyStr
               }
-            ProcessRefused { exit_code: code, stderr: stderr } =>
-              CandidateRefused {
-                cause: concat(
-                  "the receipt read at the captured locus was refused (exit ",
-                  concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-                ) as NonEmptyStr
-              }
-            ProcessOutputPresent { text: text } =>
-              match release_pair_receipt_admission(body: text) {
+            extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
+              if text == "" {
+                CandidateRefused {
+                  cause: concat("the receipt read observed nothing at the captured locus ", locus) as std.types.NonEmptyStr
+                }
+              } else {
+                match release_pair_receipt_admission(body: text) {
                 ReceiptMalformed { cause: cause } =>
-                  CandidateRefused { cause: concat("the receipt at the selected locus cannot be admitted: ", cause) as NonEmptyStr }
+                  CandidateRefused { cause: concat("the receipt at the selected locus cannot be admitted: ", cause) as std.types.NonEmptyStr }
                 ReceiptAdmitted { revision: revision, digest: digest } =>
                   if revision != head {
                     CandidateRefused {
                       cause: concat(
                         "the admitted receipt names revision ",
                         concat(revision, concat(" while the selected locus is named for ", head))
-                      ) as NonEmptyStr
+                      ) as std.types.NonEmptyStr
                     }
                   } else {
                     CandidateSelected {
-                      selection: pair_invocation_selection(
+                      selection: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(
                         base_root: base_root,
                         head: head,
                         digest: digest
                       )
                     }
                   }
+                }
               }
           }
       }
@@ -812,18 +790,18 @@ fn release_pair_candidate_selection(
 
 
 type PairExecutableVerification
-  = ExecVerified { digest: NonEmptyStr }
-  | ExecMismatch { expected: NonEmptyStr, observed: NonEmptyStr }
-  | ExecUnverified { cause: NonEmptyStr }
+  = ExecVerified { digest: std.types.NonEmptyStr }
+  | ExecMismatch { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | ExecUnverified { cause: std.types.NonEmptyStr }
 
 type ReleasePairLaunchPlan sole_constructor {
-  head: CommitSha
-  digest: NonEmptyStr
+  head: std.types.CommitSha
+  digest: std.types.NonEmptyStr
   executable: String
   source_root: String
 }
 
-fn release_pair_launch_plan(selection: PairInvocationSelection) -> ReleasePairLaunchPlan {
+fn release_pair_launch_plan(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> ReleasePairLaunchPlan {
   ReleasePairLaunchPlan {
     head: selection.head,
     digest: selection.digest,
@@ -833,49 +811,49 @@ fn release_pair_launch_plan(selection: PairInvocationSelection) -> ReleasePairLa
 }
 
 
-data pair_launch_plan_frame_header: NonEmptyStr = "gunbc-pair-launch-plan/1"
-data pair_launch_plan_field_executable_word: NonEmptyStr = "executable"
-data pair_launch_plan_field_source_root_word: NonEmptyStr = "source_root"
-data pair_launch_plan_field_revision_word: NonEmptyStr = "revision"
+data pair_launch_plan_frame_header: std.types.NonEmptyStr = "gunbc-pair-launch-plan/1"
+data pair_launch_plan_field_executable_word: std.types.NonEmptyStr = "executable"
+data pair_launch_plan_field_source_root_word: std.types.NonEmptyStr = "source_root"
+data pair_launch_plan_field_revision_word: std.types.NonEmptyStr = "revision"
 data pair_launch_plan_frame_line_separator: String = "\n"
 
 type PairLaunchPlanRecord
-  = PairLaunchPlanRecordReady { executable: NonEmptyStr, source_root: NonEmptyStr, revision: CommitSha }
-  | PairLaunchPlanRecordRefused { cause: NonEmptyStr }
+  = PairLaunchPlanRecordReady { executable: std.types.NonEmptyStr, source_root: std.types.NonEmptyStr, revision: std.types.CommitSha }
+  | PairLaunchPlanRecordRefused { cause: std.types.NonEmptyStr }
 
-fn pair_launch_plan_field_absent(cause: NonEmptyStr) -> PairLaunchPlanRecord {
+fn pair_launch_plan_field_absent(cause: std.types.NonEmptyStr) -> PairLaunchPlanRecord {
   PairLaunchPlanRecordRefused { cause: cause }
 }
 
 fn release_pair_launch_plan_record(plan: ReleasePairLaunchPlan) -> PairLaunchPlanRecord {
   if plan.executable == "" {
-    pair_launch_plan_field_absent("the admitted executable is empty" as NonEmptyStr)
-  } else if string_contains(s: plan.executable, pattern: "\n") {
-    pair_launch_plan_field_absent("the admitted executable carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
+    pair_launch_plan_field_absent("the admitted executable is empty" as std.types.NonEmptyStr)
+  } else if std.algebra.string_contains(s: plan.executable, pattern: "\n") {
+    pair_launch_plan_field_absent("the admitted executable carries a newline — it cannot survive the record framing (fail-closed)" as std.types.NonEmptyStr)
   } else if !plan.executable.starts_with(prefix: "/") {
-    pair_launch_plan_field_absent("the admitted executable is not an absolute path" as NonEmptyStr)
+    pair_launch_plan_field_absent("the admitted executable is not an absolute path" as std.types.NonEmptyStr)
   } else if plan.source_root == "" {
-    pair_launch_plan_field_absent("the admitted source root is empty" as NonEmptyStr)
-  } else if string_contains(s: plan.source_root, pattern: "\n") {
-    pair_launch_plan_field_absent("the admitted source root carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
+    pair_launch_plan_field_absent("the admitted source root is empty" as std.types.NonEmptyStr)
+  } else if std.algebra.string_contains(s: plan.source_root, pattern: "\n") {
+    pair_launch_plan_field_absent("the admitted source root carries a newline — it cannot survive the record framing (fail-closed)" as std.types.NonEmptyStr)
   } else if !plan.source_root.starts_with(prefix: "/") {
-    pair_launch_plan_field_absent("the admitted source root is not an absolute path" as NonEmptyStr)
-  } else if !lower_hex_40(value: plan.head as String) {
-    pair_launch_plan_field_absent("the admitted revision is not 40 lower hex characters" as NonEmptyStr)
+    pair_launch_plan_field_absent("the admitted source root is not an absolute path" as std.types.NonEmptyStr)
+  } else if !std.content_hash.lower_hex_40(value: plan.head as String) {
+    pair_launch_plan_field_absent("the admitted revision is not 40 lower hex characters" as std.types.NonEmptyStr)
   } else {
     PairLaunchPlanRecordReady {
-      executable: plan.executable as NonEmptyStr,
-      source_root: plan.source_root as NonEmptyStr,
+      executable: plan.executable as std.types.NonEmptyStr,
+      source_root: plan.source_root as std.types.NonEmptyStr,
       revision: plan.head,
     }
   }
 }
 
-fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> Optional<String> {
+fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> std.optional.Optional<String> {
   match record {
-    PairLaunchPlanRecordRefused { cause: _ } => Absent
+    PairLaunchPlanRecordRefused { cause: _ } => std.optional.Absent
     PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
-      Present {
+      std.optional.Present {
         value: join([
           pair_launch_plan_frame_header as String, pair_launch_plan_frame_line_separator,
           pair_launch_plan_field_executable_word as String, " ", exe as String, pair_launch_plan_frame_line_separator,
@@ -886,27 +864,27 @@ fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> Optiona
   }
 }
 
-fn pair_launch_plan_line_value(line: String, word: String) -> Optional<String> {
-  match string_split_on(s: line, delimiter: " ") {
-    Empty => Absent
+fn pair_launch_plan_line_value(line: String, word: String) -> std.optional.Optional<String> {
+  match std.host_text.string_split_on(s: line, delimiter: " ") {
+    std.algebra.Empty => std.optional.Absent
     Cons { head: first, tail: rest } =>
       if first == word {
         match rest {
-          Empty => Absent
+          std.algebra.Empty => std.optional.Absent
           Cons { head: second, tail: _ } =>
             match second {
-              "" => Absent
-              _ => Present { value: join(rest, " ") }
+              "" => std.optional.Absent
+              _ => std.optional.Present { value: join(rest, " ") }
             }
         }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }
 
 fn release_pair_launch_plan_record_parse(text: String) -> PairLaunchPlanRecord {
-  match string_split_on(s: text, delimiter: pair_launch_plan_frame_line_separator) {
+  match std.host_text.string_split_on(s: text, delimiter: pair_launch_plan_frame_line_separator) {
     Cons { head: l1, tail: r1 } =>
       match r1 {
         Cons { head: l2, tail: r2 } =>
@@ -917,47 +895,47 @@ fn release_pair_launch_plan_record_parse(text: String) -> PairLaunchPlanRecord {
                   match r4 {
                     Cons { head: extra, tail: more } =>
                       match more {
-                        Empty =>
+                        std.algebra.Empty =>
                           match extra {
                             "" => release_pair_launch_plan_record_fields(l1: l1, l2: l2, l3: l3, l4: l4)
-                            _ => pair_launch_plan_field_absent("the launch plan record carries trailing bytes after the revision line" as NonEmptyStr)
+                            _ => pair_launch_plan_field_absent("the launch plan record carries trailing bytes after the revision line" as std.types.NonEmptyStr)
                           }
                         Cons { head: _, tail: _ } =>
-                          pair_launch_plan_field_absent("the launch plan record carries more than its four framed lines" as NonEmptyStr)
+                          pair_launch_plan_field_absent("the launch plan record carries more than its four framed lines" as std.types.NonEmptyStr)
                       }
-                    Empty =>
-                      pair_launch_plan_field_absent("the launch plan record is missing its terminating newline" as NonEmptyStr)
+                    std.algebra.Empty =>
+                      pair_launch_plan_field_absent("the launch plan record is missing its terminating newline" as std.types.NonEmptyStr)
                   }
-                Empty => pair_launch_plan_field_absent("the launch plan record is missing its revision line" as NonEmptyStr)
+                std.algebra.Empty => pair_launch_plan_field_absent("the launch plan record is missing its revision line" as std.types.NonEmptyStr)
               }
-            Empty => pair_launch_plan_field_absent("the launch plan record is missing its source root line" as NonEmptyStr)
+            std.algebra.Empty => pair_launch_plan_field_absent("the launch plan record is missing its source root line" as std.types.NonEmptyStr)
           }
-        Empty => pair_launch_plan_field_absent("the launch plan record is missing its executable line" as NonEmptyStr)
+        std.algebra.Empty => pair_launch_plan_field_absent("the launch plan record is missing its executable line" as std.types.NonEmptyStr)
       }
-    Empty => pair_launch_plan_field_absent("the launch plan record is empty" as NonEmptyStr)
+    std.algebra.Empty => pair_launch_plan_field_absent("the launch plan record is empty" as std.types.NonEmptyStr)
   }
 }
 
 fn release_pair_launch_plan_record_fields(l1: String, l2: String, l3: String, l4: String) -> PairLaunchPlanRecord {
   let header = pair_launch_plan_frame_header as String
   if l1 != header {
-    pair_launch_plan_field_absent("the launch plan record header is not the framed header" as NonEmptyStr)
+    pair_launch_plan_field_absent("the launch plan record header is not the framed header" as std.types.NonEmptyStr)
   } else {
     match pair_launch_plan_line_value(line: l2, word: pair_launch_plan_field_executable_word as String) {
-      Absent => pair_launch_plan_field_absent("the executable line is not the framed executable field" as NonEmptyStr)
-      Present { value: exe } => match pair_launch_plan_line_value(line: l3, word: pair_launch_plan_field_source_root_word as String) {
-        Absent => pair_launch_plan_field_absent("the source root line is not the framed source root field" as NonEmptyStr)
-        Present { value: root } => match pair_launch_plan_line_value(line: l4, word: pair_launch_plan_field_revision_word as String) {
-          Absent => pair_launch_plan_field_absent("the revision line is not the framed revision field" as NonEmptyStr)
-          Present { value: rev } =>
+      std.optional.Absent => pair_launch_plan_field_absent("the executable line is not the framed executable field" as std.types.NonEmptyStr)
+      std.optional.Present { value: exe } => match pair_launch_plan_line_value(line: l3, word: pair_launch_plan_field_source_root_word as String) {
+        std.optional.Absent => pair_launch_plan_field_absent("the source root line is not the framed source root field" as std.types.NonEmptyStr)
+        std.optional.Present { value: root } => match pair_launch_plan_line_value(line: l4, word: pair_launch_plan_field_revision_word as String) {
+          std.optional.Absent => pair_launch_plan_field_absent("the revision line is not the framed revision field" as std.types.NonEmptyStr)
+          std.optional.Present { value: rev } =>
             if !exe.starts_with(prefix: "/") {
-              pair_launch_plan_field_absent("the framed executable is not an absolute path" as NonEmptyStr)
+              pair_launch_plan_field_absent("the framed executable is not an absolute path" as std.types.NonEmptyStr)
             } else if !root.starts_with(prefix: "/") {
-              pair_launch_plan_field_absent("the framed source root is not an absolute path" as NonEmptyStr)
-            } else if !lower_hex_40(value: rev) {
-              pair_launch_plan_field_absent("the framed revision is not 40 lower hex characters" as NonEmptyStr)
+              pair_launch_plan_field_absent("the framed source root is not an absolute path" as std.types.NonEmptyStr)
+            } else if !std.content_hash.lower_hex_40(value: rev) {
+              pair_launch_plan_field_absent("the framed revision is not 40 lower hex characters" as std.types.NonEmptyStr)
             } else {
-              PairLaunchPlanRecordReady { executable: exe as NonEmptyStr, source_root: root as NonEmptyStr, revision: rev as CommitSha }
+              PairLaunchPlanRecordReady { executable: exe as std.types.NonEmptyStr, source_root: root as std.types.NonEmptyStr, revision: rev as std.types.CommitSha }
             }
         }
       }
@@ -966,7 +944,7 @@ fn release_pair_launch_plan_record_fields(l1: String, l2: String, l3: String, l4
 }
 
 fn release_pair_launch_plan_path(base_root: String) -> String {
-  join([release_pair_serving_dir(base_root: base_root), "/", "pair-launch-plan"], "")
+  join([gunbc.live_deploy.release_pair_delivery.release_pair_serving_dir(base_root: base_root), "/", "pair-launch-plan"], "")
 }
 
 fn release_pair_launch_plan_staging_path(base_root: String) -> String {
@@ -977,16 +955,16 @@ fn release_pair_launch_private_plan_template(base_root: String) -> String {
   join([release_pair_launch_plan_path(base_root: base_root), ".private"], "")
 }
 
-data release_pair_launch_private_plan_name: NonEmptyStr = "plan"
+data release_pair_launch_private_plan_name: std.types.NonEmptyStr = "plan"
 
-fn release_pair_command_first_argument(cmd: ArgvCommand) -> Optional<String> {
+fn release_pair_command_first_argument(cmd: extdeps.exec.command.ArgvCommand) -> std.optional.Optional<String> {
   match cmd.arguments {
-    Empty => Absent
-    Cons { head: h, tail: _ } => Present { value: h }
+    std.algebra.Empty => std.optional.Absent
+    Cons { head: h, tail: _ } => std.optional.Present { value: h }
   }
 }
 
-fn release_pair_executable_verification(expected: NonEmptyStr, observed: NonEmptyStr) -> PairExecutableVerification {
+fn release_pair_executable_verification(expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr) -> PairExecutableVerification {
   if observed == expected {
     ExecVerified { digest: observed }
   } else {
@@ -994,13 +972,13 @@ fn release_pair_executable_verification(expected: NonEmptyStr, observed: NonEmpt
   }
 }
 
-fn release_pair_executable_unverified(cause: NonEmptyStr) -> PairExecutableVerification {
+fn release_pair_executable_unverified(cause: std.types.NonEmptyStr) -> PairExecutableVerification {
   ExecUnverified { cause: cause }
 }
 
 type PairStartupAdmission
-  = StartupAdmissionBound { plan: ReleasePairLaunchPlan, revision: CommitSha }
-  | StartupAdmissionRefused { cause: NonEmptyStr }
+  = StartupAdmissionBound { plan: ReleasePairLaunchPlan, revision: std.types.CommitSha }
+  | StartupAdmissionRefused { cause: std.types.NonEmptyStr }
 
 fn release_pair_startup_admission(
   candidate: PairCandidateSelection,
@@ -1012,14 +990,14 @@ fn release_pair_startup_admission(
       match verification {
         ExecUnverified { cause: cause } =>
           StartupAdmissionRefused {
-            cause: concat("the selected executable could not be verified: ", cause) as NonEmptyStr
+            cause: concat("the selected executable could not be verified: ", cause) as std.types.NonEmptyStr
           }
         ExecMismatch { expected: expected, observed: observed } =>
           StartupAdmissionRefused {
             cause: concat(
               "the selected executable at the admitted locus is not the delivered pair: digest ",
               concat(observed, concat(" observed, digest ", concat(expected, " admitted by the receipt")))
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
         ExecVerified { digest: digest } =>
           if digest != selection.digest {
@@ -1027,7 +1005,7 @@ fn release_pair_startup_admission(
               cause: concat(
                 "the verified digest ",
                 concat(digest, concat(" does not equal the digest the admitted receipt names, ", selection.digest))
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           } else {
             StartupAdmissionBound {
@@ -1041,97 +1019,97 @@ fn release_pair_startup_admission(
 
 
 type PairLaunchRevision
-  = LaunchRevisionFromPairAdmission { revision: CommitSha }
-  | LaunchRevisionRefused { cause: NonEmptyStr }
+  = LaunchRevisionFromPairAdmission { revision: std.types.CommitSha }
+  | LaunchRevisionRefused { cause: std.types.NonEmptyStr }
 
-fn release_pair_launch_revision_text(revision: PairLaunchRevision) -> Optional<String> {
+fn release_pair_launch_revision_text(revision: PairLaunchRevision) -> std.optional.Optional<String> {
   match revision {
-    LaunchRevisionFromPairAdmission { revision: revision } => Present { value: revision }
-    LaunchRevisionRefused { cause: _ } => Absent
+    LaunchRevisionFromPairAdmission { revision: revision } => std.optional.Present { value: revision }
+    LaunchRevisionRefused { cause: _ } => std.optional.Absent
   }
 }
 
 type PairProcessObservation sole_constructor {
-  invocation: NonEmptyStr,
-  pid: Nat,
-  exe: NonEmptyStr,
-  cwd: NonEmptyStr,
-  exe_digest: Optional<NonEmptyStr>,
-  reported_revision: Optional<String>,
+  invocation: std.types.NonEmptyStr,
+  pid: std.nat.Nat,
+  exe: std.types.NonEmptyStr,
+  cwd: std.types.NonEmptyStr,
+  exe_digest: std.optional.Optional<std.types.NonEmptyStr>,
+  reported_revision: std.optional.Optional<String>,
 }
 
 type PairInvocationReading
-  = InvocationReading { invocation: NonEmptyStr, value: NonEmptyStr }
-  | ReadingUnreadable { cause: NonEmptyStr }
+  = InvocationReading { invocation: std.types.NonEmptyStr, value: std.types.NonEmptyStr }
+  | ReadingUnreadable { cause: std.types.NonEmptyStr }
 
-fn release_pair_invocation_reading(invocation: String, value: String) -> Optional<PairInvocationReading> {
+fn release_pair_invocation_reading(invocation: String, value: String) -> std.optional.Optional<PairInvocationReading> {
   if invocation.trim().is_empty() || value.trim().is_empty() {
-    Absent
+    std.optional.Absent
   } else {
-    Present {
+    std.optional.Present {
       value: InvocationReading {
-        invocation: invocation.trim() as NonEmptyStr,
-        value: value.trim() as NonEmptyStr,
+        invocation: invocation.trim() as std.types.NonEmptyStr,
+        value: value.trim() as std.types.NonEmptyStr,
       }
     }
   }
 }
 
-fn release_pair_reading_unreadable(cause: NonEmptyStr) -> PairInvocationReading {
+fn release_pair_reading_unreadable(cause: std.types.NonEmptyStr) -> PairInvocationReading {
   ReadingUnreadable { cause: cause }
 }
 
 type PairObservationMint
   = ObservedMinted { observation: PairProcessObservation }
-  | MintRefused { cause: NonEmptyStr }
+  | MintRefused { cause: std.types.NonEmptyStr }
 
 type PairSharedReading
   = SharedAbsent
-  | SharedPresent { value: NonEmptyStr }
-  | SharedForeign { name: NonEmptyStr }
+  | SharedPresent { value: std.types.NonEmptyStr }
+  | SharedForeign { name: std.types.NonEmptyStr }
 
-fn pair_shared_reading(invocation: NonEmptyStr, reading: Optional<PairInvocationReading>) -> PairSharedReading {
+fn pair_shared_reading(invocation: std.types.NonEmptyStr, reading: std.optional.Optional<PairInvocationReading>) -> PairSharedReading {
   match reading {
-    Absent => SharedAbsent
-    Present { value: ReadingUnreadable { cause: _ } } => SharedAbsent
-    Present { value: InvocationReading { invocation: i, value: v } } =>
+    std.optional.Absent => SharedAbsent
+    std.optional.Present { value: ReadingUnreadable { cause: _ } } => SharedAbsent
+    std.optional.Present { value: InvocationReading { invocation: i, value: v } } =>
       if i == invocation { SharedPresent { value: v } } else { SharedForeign { name: i } }
   }
 }
 
 fn release_pair_process_observation(
-  pid: Nat,
+  pid: std.nat.Nat,
   exe: PairInvocationReading,
   cwd: PairInvocationReading,
-  exe_digest: Optional<PairInvocationReading>,
-  reported_revision: Optional<PairInvocationReading>
+  exe_digest: std.optional.Optional<PairInvocationReading>,
+  reported_revision: std.optional.Optional<PairInvocationReading>
 ) -> PairObservationMint {
   match exe {
     ReadingUnreadable { cause: cause } =>
-      MintRefused { cause: concat("the executing-image reading was unreadable: ", cause) as NonEmptyStr }
+      MintRefused { cause: concat("the executing-image reading was unreadable: ", cause) as std.types.NonEmptyStr }
     InvocationReading { invocation: exe_invocation, value: exe_value } =>
       match cwd {
         ReadingUnreadable { cause: cause } =>
-          MintRefused { cause: concat("the working-root reading was unreadable: ", cause) as NonEmptyStr }
+          MintRefused { cause: concat("the working-root reading was unreadable: ", cause) as std.types.NonEmptyStr }
         InvocationReading { invocation: cwd_invocation, value: cwd_value } =>
           if cwd_invocation != exe_invocation {
             MintRefused {
               cause: concat(
                 "the exe and cwd readings were taken under different invocations (",
                 concat(exe_invocation, concat(" vs ", concat(cwd_invocation, "; observations assembled across service starts correlate to nothing")))
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           } else {
             match pair_shared_reading(invocation: exe_invocation, reading: exe_digest) {
               SharedForeign { name: dn } =>
                 MintRefused {
-                  cause: concat("the digest reading was taken under invocation ", concat(dn, ", not ", exe_invocation)) as NonEmptyStr
+                  cause: concat("the digest reading was taken under invocation ", concat(dn, ", not ", exe_invocation)) as std.types.NonEmptyStr
                 }
               SharedPresent { value: d } =>
                 match pair_shared_reading(invocation: exe_invocation, reading: reported_revision) {
                   SharedForeign { name: rn } =>
                     MintRefused {
-                      cause: concat("the revision reading was taken under invocation ", concat(rn, ", not ", exe_invocation)) as NonEmptyStr
+                      cause: concat("the revision reading was taken under invocation ", concat(rn, ", not ", exe_invocation)) as std.types.NonEmptyStr
                     }
                   SharedPresent { value: r } =>
                     ObservedMinted {
@@ -1140,8 +1118,8 @@ fn release_pair_process_observation(
                         pid: pid,
                         exe: exe_value,
                         cwd: cwd_value,
-                        exe_digest: Present { value: d },
-                        reported_revision: Present { value: r },
+                        exe_digest: std.optional.Present { value: d },
+                        reported_revision: std.optional.Present { value: r },
                       }
                     }
                   SharedAbsent =>
@@ -1151,8 +1129,8 @@ fn release_pair_process_observation(
                         pid: pid,
                         exe: exe_value,
                         cwd: cwd_value,
-                        exe_digest: Present { value: d },
-                        reported_revision: Absent,
+                        exe_digest: std.optional.Present { value: d },
+                        reported_revision: std.optional.Absent,
                       }
                     }
                 }
@@ -1160,7 +1138,7 @@ fn release_pair_process_observation(
                 match pair_shared_reading(invocation: exe_invocation, reading: reported_revision) {
                   SharedForeign { name: rn } =>
                     MintRefused {
-                      cause: concat("the revision reading was taken under invocation ", concat(rn, ", not ", exe_invocation)) as NonEmptyStr
+                      cause: concat("the revision reading was taken under invocation ", concat(rn, ", not ", exe_invocation)) as std.types.NonEmptyStr
                     }
                   SharedPresent { value: r } =>
                     ObservedMinted {
@@ -1169,8 +1147,8 @@ fn release_pair_process_observation(
                         pid: pid,
                         exe: exe_value,
                         cwd: cwd_value,
-                        exe_digest: Absent,
-                        reported_revision: Present { value: r },
+                        exe_digest: std.optional.Absent,
+                        reported_revision: std.optional.Present { value: r },
                       }
                     }
                   SharedAbsent =>
@@ -1180,8 +1158,8 @@ fn release_pair_process_observation(
                         pid: pid,
                         exe: exe_value,
                         cwd: cwd_value,
-                        exe_digest: Absent,
-                        reported_revision: Absent,
+                        exe_digest: std.optional.Absent,
+                        reported_revision: std.optional.Absent,
                       }
                     }
                 }
@@ -1192,88 +1170,111 @@ fn release_pair_process_observation(
 }
 
 type PairActivationVerdict
-  = ActivatedWithRevision { revision: CommitSha }
-  | Refused { cause: NonEmptyStr }
-  | ActivationUndetermined { reason: NonEmptyStr }
-  | ActivationPendingReadiness { reason: NonEmptyStr }
+  = ActivatedWithRevision { revision: std.types.CommitSha }
+  | Refused { cause: std.types.NonEmptyStr }
+  | ActivationUndetermined { reason: std.types.NonEmptyStr }
+  | ActivationPendingReadiness { reason: std.types.NonEmptyStr }
 
-data pair_activation_unobserved_invocation_reason: NonEmptyStr = "pair activation invocation unobserved"
+data pair_activation_unobserved_invocation_reason: std.types.NonEmptyStr = "pair activation invocation unobserved"
 
-data pair_activation_pending_readiness_reason: NonEmptyStr = "pair activation awaiting readiness"
+data pair_activation_pending_readiness_reason: std.types.NonEmptyStr = "pair activation awaiting readiness"
+
+type InstanceActivationTarget {
+  head: std.types.CommitSha
+  digest: std.types.NonEmptyStr
+  executable: String
+  source_root: String
+}
+
+fn pair_activation_target(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> InstanceActivationTarget {
+  InstanceActivationTarget {
+    head: selection.head,
+    digest: selection.digest,
+    executable: selection.executable,
+    source_root: selection.source_root,
+  }
+}
 
 fn release_pair_activation_verdict(
-  selection: PairInvocationSelection,
+  selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  observed: PairProcessObservation
+) -> PairActivationVerdict {
+  instance_activation_verdict(expected: pair_activation_target(selection: selection), observed: observed)
+}
+
+fn instance_activation_verdict(
+  expected: InstanceActivationTarget,
   observed: PairProcessObservation
 ) -> PairActivationVerdict {
   let invocation_present = !observed.invocation.is_empty()
   if !invocation_present {
-    Refused { cause: "an activation observation without an invocation identity credits nothing: several reads that were never established to belong to one process are not evidence of a running pair" as NonEmptyStr }
-  } else if observed.exe != selection.executable {
+    Refused { cause: "an activation observation without an invocation identity credits nothing: several reads that were never established to belong to one process are not evidence of a running pair" as std.types.NonEmptyStr }
+  } else if observed.exe != expected.executable {
     Refused {
       cause: concat(
         "the service invocation ",
         concat(
           observed.invocation,
           concat(" runs ",
-            concat(observed.exe, concat(" instead of the delivered executable ", selection.executable)))
+            concat(observed.exe, concat(" instead of the delivered executable ", expected.executable)))
         )
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
-  } else if observed.cwd != selection.source_root {
+  } else if observed.cwd != expected.source_root {
     Refused {
       cause: concat(
         "the service invocation ",
         concat(
           observed.invocation,
           concat(" runs with working root ",
-            concat(observed.cwd, concat(" instead of the delivered source root ", selection.source_root)))
+            concat(observed.cwd, concat(" instead of the delivered source root ", expected.source_root)))
         )
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else {
     match observed.exe_digest {
-      Absent =>
+      std.optional.Absent =>
         ActivationUndetermined {
           reason: concat(
             pair_activation_unobserved_invocation_reason,
             ": the delivered executable's identity was never read back at the running invocation, so activation is not yet observed"
-          ) as NonEmptyStr
+          ) as std.types.NonEmptyStr
         }
-      Present { value: digest } =>
-        if digest != selection.digest {
+      std.optional.Present { value: digest } =>
+        if digest != expected.digest {
           Refused {
             cause: concat(
               "the running invocation ",
               concat(
                 observed.invocation,
                 concat(" executes digest ",
-                  concat(digest, concat(" instead of the admitted digest ", selection.digest)))
+                  concat(digest, concat(" instead of the admitted digest ", expected.digest)))
               )
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
         } else {
           match observed.reported_revision {
-            Absent =>
+            std.optional.Absent =>
               ActivationPendingReadiness {
                 reason: concat(
                   pair_activation_pending_readiness_reason,
                   ": every subject reading (invocation identity, executable, working root, executing-image digest) agrees with the admitted selection and only the health readback is outstanding — a started unit paying its cold start, never a reason to restart the same invocation again"
-                ) as NonEmptyStr
+                ) as std.types.NonEmptyStr
               }
-            Present { value: reported } =>
-              if reported != selection.head {
+            std.optional.Present { value: reported } =>
+              if reported != expected.head {
                 Refused {
                   cause: concat(
                     "the running invocation ",
                     concat(
                       observed.invocation,
                       concat(" reports revision ",
-                        concat(reported, concat(" while the admitted pair carries ", selection.head)))
+                        concat(reported, concat(" while the admitted pair carries ", expected.head)))
                     )
-                  ) as NonEmptyStr
+                  ) as std.types.NonEmptyStr
                 }
               } else {
-                ActivatedWithRevision { revision: selection.head }
+                ActivatedWithRevision { revision: expected.head }
               }
           }
         }
@@ -1281,10 +1282,10 @@ fn release_pair_activation_verdict(
   }
 }
 
-fn release_pair_process_exe_command(pid: Nat) -> ArgvCommand {
-  proc_pid_exe_readlink_command(pid: pid)
+fn release_pair_process_exe_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.linux.proc_pid.proc_pid_exe_readlink_command(pid: pid)
 }
 
-fn release_pair_process_cwd_command(pid: Nat) -> ArgvCommand {
-  proc_pid_cwd_readlink_command(pid: pid)
+fn release_pair_process_cwd_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.linux.proc_pid.proc_pid_cwd_readlink_command(pid: pid)
 }

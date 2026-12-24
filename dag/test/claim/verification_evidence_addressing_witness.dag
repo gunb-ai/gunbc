@@ -1,244 +1,97 @@
 module test.claim.verification_evidence_addressing_witness
 
-import gunbc.harness.harness_session_recovery { SessionRecoveryNone }
-import gunbc.roadmap.roadmap_refused_retry {
-  RefusalCauseInfrastructure, RefusalCauseCandidate, RefusedRetryVerdict, RefusedRetryPassThrough, RefusedRetryRun, RefusedRetryStop,
-  RefusedRetryStanding, RefusedRetryOwed, RefusedRetryExhausted, RefusedRetryOperatorOnly, RefusedRetryUnreadable,
-  belt_verification_retry_verdict, refusal_cause_class, refused_retry_standing, refused_retry_bound, refused_retry_wakes, refused_retry_terminal_ordinal, refused_retry_exhausted_reason,
-  compute_refusal_program, compute_refusal_reason, compute_refusal_cause,
-}
-import gunbc.compute.work_request { work_ending_wire, WorkEndedRefusedByInfrastructure, WorkEndedFailed, WorkEndedCancelled }
-import gunbc.roadmap.roadmap_validation_oracle { validation_verdict_detail, validation_refusal_cause_detail }
-import gunbc.roadmap.roadmap_verification_receipt {
-  belt_verification_refused_cause,
-  ExecutedPopulation,
-  ExecutedNothingRan,
-}
-import test.claim.roadmap.roadmap_verification_receipt_witness { exact_head_receipt }
-import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
-import gunbc.roadmap.roadmap_submission {
-  CaptureAbsent, CaptureForHead, SubmissionCapture, SubmissionCaptureObservation, SubmissionCaptureRootBound,
-  WorkerSubmission, SubmissionReady, submission_digest,
-}
-import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_outstanding, belt_attempt_obligation_kind_key }
-import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
 
-import gunbc.roadmap.roadmap_review_function { review_report_absent }
-import gunbc.worker_lifecycle { WorkerProcessAbsent }
-import std.types { Bool, String, NonEmptyStr, List, CommitSha }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  as_content_hash_structural,
-  content_hash_of_value,
-  serialize_content_hash,
-}
-import std.algebra { list_snoc_item }
-import extdeps.languages.json.emit {
-  serialize_json,
-  json_object,
-  json_kv,
-  json_string,
-  json_array,
-  json_int,
-  JsonKeyValue,
-}
-import gunbc.git_diff_change_window {
-  git_diff_window_absent_identity,
-  git_diff_window_identity_hex,
-}
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode,
-  RoadmapNodeIdentity,
-  RoadmapNodeId,
-  Dispatchable,
-  PrsMerged,
-}
-import gunbc.roadmap.roadmap_status { DerivableLine }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_provider_events { ProviderCompleted }
-import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
-import gunbc.roadmap.roadmap_workflow_progress {
-  WorkflowAttemptEvidence,
-  WorkflowAttemptProgress,
-  AttemptWorktreePresent,
-  workflow_attempt_progress,
-}
-import gunbc.roadmap.roadmap_workflow_stage {
-  workflow_segment_kind_key,
-  workflow_segment_state_key,
-}
-import gunbc.worker_lifecycle {
-  WorkerProcessEvidence,
-  WorkerProcessExited,
-}
-import gunbc.roadmap.roadmap_publish {
-  RoadmapPublicationSubject,
-  PublicationSubjectObserved,
-  PublicationReceiptSource,
-  ReceiptSourceAbsent,
-}
-import extdeps.github.github { Repository }
-import gunbc.roadmap.roadmap_validation_oracle {
-  ValidationVerdict,
-  ValidationPassed,
-  ValidationFailed,
-  ValidationRefused,
-  ValidationCommandRefused,
-  ValidationNotRun,
-  validation_verdict_key,
-}
-import gunbc.roadmap.roadmap_verification_receipt {
-  VerificationReceiptPresent,
-  VerificationReceiptFileSource,
-  VerificationSubject,
-  VerificationSubjectObserved,
-  VerificationSubjectAwaitingSelection,
-  VerificationSubjectUnobserved,
-  VerificationReceipt,
-  VerificationReceiptFileSource,
-  VerificationReceiptAbsent,
-  VerificationReceiptPresent,
-  VerificationReceiptUnreadable,
-  ExactVerificationReceiptAbsent,
-  ExactVerificationReceiptPresent,
-  ExactVerificationReceiptSource,
-  ExactVerificationReceiptUnreadable,
-  CurrentVerificationSelectionObservation,
-  CurrentVerificationSelection,
-  SelectionAbsent,
-  SelectionUnaddressable,
-  SelectionUnreadable,
-  SelectionMalformed,
-  SelectionObserved,
-  belt_verification_decision,
-  belt_verification_resume_decision,
-  BeltVerificationRun,
-  BeltVerificationDefer,
-  BeltVerificationRefuse,
-  BeltVerificationEvidenceUnreadable,
-  verification_receipt_json,
-  exact_verification_receipt_basename,
-  current_verification_selection_basename,
-  current_verification_selection_json,
-  current_verification_selection_decode_document,
-  verification_receipt_schema_v1,
-  verification_receipt_v1_decode,
-  LegacyExactHeadDecoded,
-  LegacyExactHeadNotReadable,
-  LegacyReceiptBytesUnreadable,
-  LegacyReceiptVerdictMemberMissing,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_verify_one_recorded_route,
-  BeltVerifyOneRecordedRoute,
-  RecordedAnswers,
-  RecordedReruns,
-  VerifyAsBelt,
-  VerifyAsOperatorResume,
-  VerifyOneAlreadyRecorded,
-  belt_verification_receipt_source,
-  belt_verification_subject_from_selection,
-  belt_verify_pass_outcome_from,
-  VerifyRefused,
-  VerifyEvidenceUnreadable,
-  BeltPassRefused,
-  BeltPassFailed,
-  BeltPassRecorded,
-  BeltPassDeferred,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
 
-data fixture_head: CommitSha = "cafecafecafecafecafecafecafecafecafecafe" as CommitSha
+data fixture_head: std.types.CommitSha = "cafecafecafecafecafecafecafecafecafecafe" as std.types.CommitSha
 
-data fixture_other_head: CommitSha = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" as CommitSha
+data fixture_other_head: std.types.CommitSha = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" as std.types.CommitSha
 
-data fixture_window_w1: Fnv1a64Structural = git_diff_window_absent_identity()
+data fixture_window_w1: std.content_hash.Fnv1a64Structural = gunbc.git_diff_change_window.git_diff_window_absent_identity()
 
-data fixture_window_w2: Fnv1a64Structural = content_hash_atom(
-  value: "recut-a-window-two-fixture" as NonEmptyStr,
+data fixture_window_w2: std.content_hash.Fnv1a64Structural = std.content_hash.content_hash_atom(
+  value: "recut-a-window-two-fixture" as std.types.NonEmptyStr,
 )
 
-fn fixture_subject(window: Fnv1a64Structural) -> VerificationSubject {
-  VerificationSubject {
-    node_identity: "rnfx-recut-a" as NonEmptyStr as RoadmapNodeIdentity,
-    criteria_digest: content_hash_atom(value: "recut-a-criteria"),
+fn fixture_subject(window: std.content_hash.Fnv1a64Structural) -> gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+    node_identity: "rnfx-recut-a" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    criteria_digest: std.content_hash.content_hash_atom(value: "recut-a-criteria"),
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/recut-a-afeedfacefeedface" as NonEmptyStr,
+    branch: "dispatch/recut-a-afeedfacefeedface" as std.types.NonEmptyStr,
     head_sha: fixture_head,
     change_window_identity: window,
   }
 }
 
 fn fixture_receipt(
-  window: Fnv1a64Structural,
-  verdict: ValidationVerdict,
-) -> VerificationReceipt {
-  VerificationReceipt {
+  window: std.content_hash.Fnv1a64Structural,
+  verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict,
+) -> gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
     subject: fixture_subject(window: window),
-    oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+    oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
     executed: fixture_population(verdict: verdict),
     verdict: verdict,
   }
 }
 
-fn fixture_population(verdict: ValidationVerdict) -> ExecutedPopulation {
+fn fixture_population(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> gunbc.roadmap.roadmap_verification_receipt.ExecutedPopulation {
   match verdict {
-    ValidationNotRun =>
-      ExecutedNothingRan {
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun =>
+      gunbc.roadmap.roadmap_verification_receipt.ExecutedNothingRan {
         established_by: "the fixture receipt was written at dispatch, before any validation command was submitted",
       }
-    _ => exact_head_receipt(head: fixture_head).executed
+    _ => test.claim.roadmap.roadmap_verification_receipt_witness.exact_head_receipt(head: fixture_head).executed
   }
 }
 
 fn v1_legacy_receipt_text() -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(
       key: "schema",
-      value: json_string(s: verification_receipt_schema_v1 as String),
+      value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_schema_v1 as String),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "subject",
-      value: json_object(members: [
-        json_kv(key: "node_identity", value: json_string(s: "rnfx-recut-a")),
-        json_kv(
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "node_identity", value: extdeps.languages.json.emit.json_string(s: "rnfx-recut-a")),
+        extdeps.languages.json.emit.json_kv(
           key: "criteria_digest",
-          value: json_string(
-            s: serialize_content_hash(
-              hash: as_content_hash_structural(
-                structural: content_hash_atom(value: "recut-a-criteria"),
+          value: extdeps.languages.json.emit.json_string(
+            s: std.content_hash.serialize_content_hash(
+              hash: std.content_hash.as_content_hash_structural(
+                structural: std.content_hash.content_hash_atom(value: "recut-a-criteria"),
               ),
             ) as String,
           ),
         ),
-        json_kv(key: "attempt_key", value: json_string(s: "feedfacefeedface")),
-        json_kv(
+        extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: "feedfacefeedface")),
+        extdeps.languages.json.emit.json_kv(
           key: "branch",
-          value: json_string(s: "dispatch/recut-a-afeedfacefeedface"),
+          value: extdeps.languages.json.emit.json_string(s: "dispatch/recut-a-afeedfacefeedface"),
         ),
-        json_kv(key: "head_sha", value: json_string(s: fixture_head as String)),
+        extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: fixture_head as String)),
       ]),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "oracle_identity",
-      value: json_string(
-        s: serialize_content_hash(
-          hash: content_hash_of_value(value: "oracle-fixture"),
+      value: extdeps.languages.json.emit.json_string(
+        s: std.content_hash.serialize_content_hash(
+          hash: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
         ) as String,
       ),
     ),
-    json_kv(key: "executions", value: json_array(elements: [])),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(key: "executions", value: extdeps.languages.json.emit.json_array(elements: [])),
+    extdeps.languages.json.emit.json_kv(
       key: "verdict",
-      value: json_object(members: [
-        json_kv(key: "key", value: json_string(s: "passed")),
-        json_kv(key: "command", value: json_string(s: "fixture-command")),
-        json_kv(
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: "passed")),
+        extdeps.languages.json.emit.json_kv(key: "command", value: extdeps.languages.json.emit.json_string(s: "fixture-command")),
+        extdeps.languages.json.emit.json_kv(
           key: "oracle_identity",
-          value: json_string(
-            s: serialize_content_hash(
-              hash: content_hash_of_value(value: "oracle-fixture"),
+          value: extdeps.languages.json.emit.json_string(
+            s: std.content_hash.serialize_content_hash(
+              hash: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
             ) as String,
           ),
         ),
@@ -247,82 +100,82 @@ fn v1_legacy_receipt_text() -> String {
   ]))
 }
 
-fn v1_receipt_members_without_verdict() -> List<JsonKeyValue> {
+fn v1_receipt_members_without_verdict() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "schema",
-      value: json_string(s: verification_receipt_schema_v1 as String),
+      value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_schema_v1 as String),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "subject",
-      value: json_object(members: [
-        json_kv(key: "node_identity", value: json_string(s: "rnfx-recut-a")),
-        json_kv(
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "node_identity", value: extdeps.languages.json.emit.json_string(s: "rnfx-recut-a")),
+        extdeps.languages.json.emit.json_kv(
           key: "criteria_digest",
-          value: json_string(
-            s: serialize_content_hash(
-              hash: as_content_hash_structural(
-                structural: content_hash_atom(value: "recut-a-criteria"),
+          value: extdeps.languages.json.emit.json_string(
+            s: std.content_hash.serialize_content_hash(
+              hash: std.content_hash.as_content_hash_structural(
+                structural: std.content_hash.content_hash_atom(value: "recut-a-criteria"),
               ),
             ) as String,
           ),
         ),
-        json_kv(key: "attempt_key", value: json_string(s: "feedfacefeedface")),
-        json_kv(
+        extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: "feedfacefeedface")),
+        extdeps.languages.json.emit.json_kv(
           key: "branch",
-          value: json_string(s: "dispatch/recut-a-afeedfacefeedface"),
+          value: extdeps.languages.json.emit.json_string(s: "dispatch/recut-a-afeedfacefeedface"),
         ),
-        json_kv(key: "head_sha", value: json_string(s: fixture_head as String)),
+        extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: fixture_head as String)),
       ]),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "oracle_identity",
-      value: json_string(
-        s: serialize_content_hash(
-          hash: content_hash_of_value(value: "oracle-fixture"),
+      value: extdeps.languages.json.emit.json_string(
+        s: std.content_hash.serialize_content_hash(
+          hash: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
         ) as String,
       ),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "executions",
-      value: json_array(elements: [
-        json_object(members: [
-          json_kv(
+      value: extdeps.languages.json.emit.json_array(elements: [
+        extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(
             key: "validation",
-            value: json_object(members: [
-              json_kv(key: "kind", value: json_string(s: "cargo-fmt")),
+            value: extdeps.languages.json.emit.json_object(members: [
+              extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "cargo-fmt")),
             ]),
           ),
-          json_kv(
+          extdeps.languages.json.emit.json_kv(
             key: "command",
-            value: json_object(members: [
-              json_kv(key: "label", value: json_string(s: "cargo fmt")),
-              json_kv(key: "program", value: json_string(s: "/usr/bin/cargo")),
-              json_kv(key: "args", value: json_array(elements: [
-                json_string(s: "fmt"),
+            value: extdeps.languages.json.emit.json_object(members: [
+              extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "cargo fmt")),
+              extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: "/usr/bin/cargo")),
+              extdeps.languages.json.emit.json_kv(key: "args", value: extdeps.languages.json.emit.json_array(elements: [
+                extdeps.languages.json.emit.json_string(s: "fmt"),
               ])),
             ]),
           ),
-          json_kv(key: "exit_code", value: json_int(n: 0)),
-          json_kv(key: "stdout", value: json_string(s: "")),
-          json_kv(key: "stderr", value: json_string(s: "")),
+          extdeps.languages.json.emit.json_kv(key: "exit_code", value: extdeps.languages.json.emit.json_int(n: 0)),
+          extdeps.languages.json.emit.json_kv(key: "stdout", value: extdeps.languages.json.emit.json_string(s: "")),
+          extdeps.languages.json.emit.json_kv(key: "stderr", value: extdeps.languages.json.emit.json_string(s: "")),
         ]),
       ]),
     ),
   ]
 }
 
-fn v1_receipt_verdict_member() -> JsonKeyValue {
-  json_kv(
+fn v1_receipt_verdict_member() -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(
       key: "verdict",
-      value: json_object(members: [
-        json_kv(key: "key", value: json_string(s: "passed")),
-        json_kv(key: "command", value: json_string(s: "cargo fmt")),
-        json_kv(
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: "passed")),
+        extdeps.languages.json.emit.json_kv(key: "command", value: extdeps.languages.json.emit.json_string(s: "cargo fmt")),
+        extdeps.languages.json.emit.json_kv(
           key: "oracle_identity",
-          value: json_string(
-            s: serialize_content_hash(
-              hash: content_hash_of_value(value: "oracle-fixture"),
+          value: extdeps.languages.json.emit.json_string(
+            s: std.content_hash.serialize_content_hash(
+              hash: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
             ) as String,
           ),
         ),
@@ -331,44 +184,44 @@ fn v1_receipt_verdict_member() -> JsonKeyValue {
 }
 
 fn v1_receipt_with_one_execution_text() -> String {
-  serialize_json(v: json_object(members: list_snoc_item(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: std.algebra.list_snoc_item(
     xs: v1_receipt_members_without_verdict(),
     item: v1_receipt_verdict_member(),
   )))
 }
 
 fn v1_receipt_without_verdict_text() -> String {
-  serialize_json(v: json_object(members: v1_receipt_members_without_verdict()))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: v1_receipt_members_without_verdict()))
 }
 
-fn fixture_node_id() -> RoadmapNodeId {
-  "recut-a" as NonEmptyStr as RoadmapNodeId
+fn fixture_node_id() -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
+  "recut-a" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
 }
 
-fn fixture_roadmap_node() -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx-recut-a" as NonEmptyStr as RoadmapNodeIdentity,
+fn fixture_roadmap_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "rnfx-recut-a" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
     node: fixture_node_id(),
-    line: DerivableLine { prs: [1], title: "recut-a", description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: "recut-a", description: "" },
     carriers: [],
-    dispatch: Dispatchable {
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable {
       repo: "gunbc",
-      acceptance: PrsMerged,
+      acceptance: gunbc.roadmap.roadmap_model.PrsMerged,
     },
-    execution: ExecutionContractUnspecified,
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
     parent: none,
   }
 }
 
 fn verify_segment_state(
-  evidence: WorkflowAttemptEvidence,
+  evidence: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence,
   expected_state: String,
 ) -> Bool {
-  let progress = workflow_attempt_progress(evidence: evidence)
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence)
   fold(progress.segments, init: false, f: fn(acc, segment) {
-    if workflow_segment_kind_key(kind: segment.kind) == "verify" {
-      workflow_segment_state_key(state: segment.state) == expected_state
+    if gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: segment.kind) == "verify" {
+      gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: segment.state) == expected_state
     } else {
       acc
     }
@@ -376,25 +229,25 @@ fn verify_segment_state(
 }
 
 fn fixture_evidence(
-  selection: CurrentVerificationSelectionObservation,
+  selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation,
   subject: VerificationSubjectObservation,
-  source: VerificationReceiptFileSource,
-) -> WorkflowAttemptEvidence {
-  fixture_evidence_with_capture(selection: selection, subject: subject, source: source, capture: CaptureAbsent)
+  source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptFileSource,
+) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  fixture_evidence_with_capture(selection: selection, subject: subject, source: source, capture: gunbc.roadmap.roadmap_submission.CaptureAbsent)
 }
 
 fn fixture_evidence_with_capture(
-  selection: CurrentVerificationSelectionObservation,
+  selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation,
   subject: VerificationSubjectObservation,
-  source: VerificationReceiptFileSource,
-  capture: SubmissionCaptureObservation,
-) -> WorkflowAttemptEvidence {
-  WorkflowAttemptEvidence {
+  source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptFileSource,
+  capture: gunbc.roadmap.roadmap_submission.SubmissionCaptureObservation,
+) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: "recut-a",
     attempt_key: "feedfacefeedface",
     branch: "dispatch/recut-a-afeedfacefeedface",
-    modeled_state: WorkflowModeledStateObserved,
-    worktree: AttemptWorktreePresent { path: "/wt" },
+    modeled_state: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved,
+    worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreePresent { path: "/wt" },
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
     spawn_failure_present: false,
@@ -402,127 +255,127 @@ fn fixture_evidence_with_capture(
     provider_events_readable: true,
     provider_events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
     provider_events_error: "",
-    session_recovery: SessionRecoveryNone,
-    process: WorkerProcessExited { exit_code: 0, last_command: "codex" },
+    session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
     validation_summary: "gunbc test",
     verification_subject: subject,
     verification_selection: selection,
     verification_source: source,
-    publication_subject: PublicationSubjectObserved {
-      subject: RoadmapPublicationSubject {
+    publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved {
+      subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
         node_id: "recut-a",
         attempt_key: "feedfacefeedface",
-        repository: Repository {
+        repository: extdeps.github.github.Repository {
           owner: "gunb-ai",
           name: "gunbc",
           full_name: "gunb-ai/gunbc",
           private: false,
           default_branch: "main",
         },
-        branch: "dispatch/recut-a-afeedfacefeedface" as NonEmptyStr,
-        expected_base: "main" as NonEmptyStr,
+        branch: "dispatch/recut-a-afeedfacefeedface" as std.types.NonEmptyStr,
+        expected_base: "main" as std.types.NonEmptyStr,
         expected_head: fixture_head,
       },
     },
-    publication_source: ReceiptSourceAbsent,
-    review: review_report_absent(reason: "fixture"),
+    publication_source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent,
+    review: gunbc.roadmap.roadmap_review_function.review_report_absent(reason: "fixture"),
     submission_capture: capture,
-    integration: IntegrationReceiptAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
-    session_placement: SessionPlacementAbsent { unit: "" },
+    session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
   }
 }
 
-fn fixture_ready_capture() -> SubmissionCaptureObservation {
-  let submission = WorkerSubmission {
-    readiness: SubmissionReady,
+fn fixture_ready_capture() -> gunbc.roadmap.roadmap_submission.SubmissionCaptureObservation {
+  let submission = gunbc.roadmap.roadmap_submission.WorkerSubmission {
+    readiness: gunbc.roadmap.roadmap_submission.SubmissionReady,
     explanation: "implemented the slice and ran its acceptance route",
     limitations: "fixture",
   }
-  CaptureForHead {
-    capture: SubmissionCapture {
+  gunbc.roadmap.roadmap_submission.CaptureForHead {
+    capture: gunbc.roadmap.roadmap_submission.SubmissionCapture {
       head_sha: fixture_head as String,
       scm_repository: "/instance/attempt-state/projects/recut-a.gunbc-repository.json",
       scm_commit_ordinal: 1,
-      scm_root_locator: SubmissionCaptureRootBound { locator: "0123456789abcdef" },
-      digest: submission_digest(submission: submission),
+      scm_root_locator: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: "0123456789abcdef" },
+      digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: submission),
       submission: submission,
     },
   }
 }
 
-fn captured_progress(selection: CurrentVerificationSelectionObservation) -> WorkflowAttemptProgress {
-  workflow_attempt_progress(
+fn captured_progress(selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+  gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(
     evidence: fixture_evidence_with_capture(
       selection: selection,
-      subject: belt_verification_subject_from_selection(
+      subject: gunbc.roadmap.roadmap_belt_actuate.belt_verification_subject_from_selection(
         node: fixture_roadmap_node(),
         attempt_key: "feedfacefeedface",
         branch: "dispatch/recut-a-afeedfacefeedface",
         head: fixture_head,
         selection: selection,
       ),
-      source: VerificationReceiptAbsent,
+      source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent,
       capture: fixture_ready_capture(),
     ),
   )
 }
 
-fn segment_state_of(progress: WorkflowAttemptProgress, kind_key: String) -> String {
+fn segment_state_of(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress, kind_key: String) -> String {
   fold(progress.segments, init: "", f: fn(acc, segment) {
-    if workflow_segment_kind_key(kind: segment.kind) == kind_key { workflow_segment_state_key(state: segment.state) } else { acc }
+    if gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: segment.kind) == kind_key { gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: segment.state) } else { acc }
   })
 }
 
-fn verify_is_outstanding(progress: WorkflowAttemptProgress) -> Bool {
-  count(belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)
-    |> filter(k => belt_attempt_obligation_kind_key(kind: k) == "verify")) > 0
+fn verify_is_outstanding(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> Bool {
+  count(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)
+    |> filter(k => gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_kind_key(kind: k) == "verify")) > 0
 }
 
 test fn captured_head_without_a_selection_owes_verify() -> Bool {
-  let progress = captured_progress(selection: SelectionAbsent)
+  let progress = captured_progress(selection: gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent)
   segment_state_of(progress: progress, kind_key: "submission") == "complete"
     && segment_state_of(progress: progress, kind_key: "verify") == "pending"
     && verify_is_outstanding(progress: progress)
 }
 
 test fn captured_head_with_an_unreadable_selection_stays_refused() -> Bool {
-  let progress = captured_progress(selection: SelectionUnreadable { cause: "fixture: selection bytes unreadable" })
+  let progress = captured_progress(selection: gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: "fixture: selection bytes unreadable" })
   segment_state_of(progress: progress, kind_key: "submission") == "refused"
     && !verify_is_outstanding(progress: progress)
 }
 
 test fn absent_selection_derives_the_awaiting_selection_subject() -> Bool {
-  match belt_verification_subject_from_selection(
+  match gunbc.roadmap.roadmap_belt_actuate.belt_verification_subject_from_selection(
     node: fixture_roadmap_node(),
     attempt_key: "feedfacefeedface",
     branch: "dispatch/recut-a-afeedfacefeedface",
     head: fixture_head,
-    selection: SelectionAbsent,
+    selection: gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent,
   ) {
-    VerificationSubjectAwaitingSelection => true
-    VerificationSubjectUnobserved { reason: _ } => false
-    VerificationSubjectObserved { subject: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectAwaitingSelection => true
+    gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectUnobserved { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObserved { subject: _ } => false
   }
 }
 
 fn live_verify_progress_state(
-  selection: CurrentVerificationSelectionObservation,
+  selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation,
 ) -> String {
-  let subject = belt_verification_subject_from_selection(
+  let subject = gunbc.roadmap.roadmap_belt_actuate.belt_verification_subject_from_selection(
     node: fixture_roadmap_node(),
     attempt_key: "feedfacefeedface",
     branch: "dispatch/recut-a-afeedfacefeedface",
     head: fixture_head,
     selection: selection,
   )
-  let source = belt_verification_receipt_source(
-    instance: srv1_live_dashboard_instance(),
+  let source = gunbc.roadmap.roadmap_belt_actuate.belt_verification_receipt_source(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     node_id: fixture_node_id(),
     attempt_key: "feedfacefeedface",
     selection: selection,
   )
-  let progress = workflow_attempt_progress(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(
     evidence: fixture_evidence(
       selection: selection,
       subject: subject,
@@ -530,8 +383,8 @@ fn live_verify_progress_state(
     ),
   )
   fold(progress.segments, init: "", f: fn(acc, segment) {
-    if workflow_segment_kind_key(kind: segment.kind) == "verify" {
-      workflow_segment_state_key(state: segment.state)
+    if gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: segment.kind) == "verify" {
+      gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: segment.state)
     } else {
       acc
     }
@@ -539,51 +392,51 @@ fn live_verify_progress_state(
 }
 
 test fn unreadable_exact_receipt_is_evidence_unreadable_not_refuse() -> Bool {
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w1),
-    source: ExactVerificationReceiptUnreadable {
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable {
       detail: "the exact verification receipt was listed and then could not be read",
-    },
+    }),
   ) {
-    BeltVerificationEvidenceUnreadable { reason: _ } => true
-    BeltVerificationRun => false
-    BeltVerificationDefer { reason: _ } => false
-    BeltVerificationRefuse { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => true
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => false
   }
 }
 
 test fn absent_exact_receipt_runs_once() -> Bool {
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w1),
-    source: ExactVerificationReceiptAbsent,
+    source: gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptAbsent,
   ) {
-    BeltVerificationRun => true
-    BeltVerificationDefer { reason: _ } => false
-    BeltVerificationRefuse { reason: _ } => false
-    BeltVerificationEvidenceUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => true
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => false
   }
 }
 
 test fn two_window_identities_use_distinct_receipt_basenames() -> Bool {
-  exact_verification_receipt_basename(
+  gunbc.roadmap.roadmap_verification_receipt.exact_verification_receipt_basename(
     head_sha: fixture_head as String,
-    window_identity_hex: git_diff_window_identity_hex(identity: fixture_window_w1),
-  ) != exact_verification_receipt_basename(
+    window_identity_hex: gunbc.git_diff_change_window.git_diff_window_identity_hex(identity: fixture_window_w1),
+  ) != gunbc.roadmap.roadmap_verification_receipt.exact_verification_receipt_basename(
     head_sha: fixture_head as String,
-    window_identity_hex: git_diff_window_identity_hex(identity: fixture_window_w2),
+    window_identity_hex: gunbc.git_diff_change_window.git_diff_window_identity_hex(identity: fixture_window_w2),
   )
 }
 
 test fn current_selection_points_to_w2_not_w1_basename() -> Bool {
-  let w1 = exact_verification_receipt_basename(
+  let w1 = gunbc.roadmap.roadmap_verification_receipt.exact_verification_receipt_basename(
     head_sha: fixture_head as String,
-    window_identity_hex: git_diff_window_identity_hex(identity: fixture_window_w1),
+    window_identity_hex: gunbc.git_diff_change_window.git_diff_window_identity_hex(identity: fixture_window_w1),
   )
-  let w2 = exact_verification_receipt_basename(
+  let w2 = gunbc.roadmap.roadmap_verification_receipt.exact_verification_receipt_basename(
     head_sha: fixture_head as String,
-    window_identity_hex: git_diff_window_identity_hex(identity: fixture_window_w2),
+    window_identity_hex: gunbc.git_diff_change_window.git_diff_window_identity_hex(identity: fixture_window_w2),
   )
-  let selection_name = current_verification_selection_basename(
+  let selection_name = gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_basename(
     head_sha: fixture_head as String,
   )
   w1 != w2
@@ -596,11 +449,11 @@ test fn current_selection_points_to_w2_not_w1_basename() -> Bool {
 test fn no_current_selection_projects_verify_pending() -> Bool {
   verify_segment_state(
     evidence: fixture_evidence(
-      selection: SelectionAbsent,
-      subject: VerificationSubjectUnobserved {
+      selection: gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent,
+      subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectUnobserved {
         reason: "the belt has not selected a verification window for this head yet",
       },
-      source: VerificationReceiptAbsent,
+      source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent,
     ),
     expected_state: "pending",
   )
@@ -608,82 +461,82 @@ test fn no_current_selection_projects_verify_pending() -> Bool {
 
 test fn unobservable_worktree_head_projects_verify_refused() -> Bool {
   live_verify_progress_state(
-    selection: SelectionUnaddressable {
+    selection: gunbc.roadmap.roadmap_verification_receipt.SelectionUnaddressable {
       cause: "the attempt worktree head could not be observed",
     },
   ) == "refused"
 }
 
 test fn selection_document_for_expected_head_naming_another_head_is_malformed() -> Bool {
-  match current_verification_selection_decode_document(
+  match gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_decode_document(
     selection_path: join(
       [
         "/attempt/recut-a/verification/",
-        current_verification_selection_basename(head_sha: fixture_head as String),
+        gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_basename(head_sha: fixture_head as String),
       ],
       "",
     ),
     expected_head_sha: fixture_head as String,
-    content: current_verification_selection_json(
-      selection: CurrentVerificationSelection {
+    content: gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_json(
+      selection: (gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelection {
         head_sha: fixture_other_head,
         change_window_identity: fixture_window_w1,
-      },
+      }),
     ),
   ) {
-    SelectionMalformed { cause } =>
+    gunbc.roadmap.roadmap_verification_receipt.SelectionMalformed { cause } =>
       string_contains(s: cause, pattern: "different head")
-    SelectionObserved { head: _, window_identity: _ } => false
-    SelectionAbsent => false
-    SelectionUnreadable { cause: _ } => false
-    SelectionUnaddressable { cause: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionObserved { head: _, window_identity: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionUnaddressable { cause: _ } => false
   }
 }
 
 test fn mismatched_selection_cannot_address_the_other_heads_receipt() -> Bool {
-  let selection = current_verification_selection_decode_document(
+  let selection = gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_decode_document(
     selection_path: join(
       [
         "/attempt/recut-a/verification/",
-        current_verification_selection_basename(head_sha: fixture_head as String),
+        gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_basename(head_sha: fixture_head as String),
       ],
       "",
     ),
     expected_head_sha: fixture_head as String,
-    content: current_verification_selection_json(
-      selection: CurrentVerificationSelection {
+    content: gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_json(
+      selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelection {
         head_sha: fixture_other_head,
         change_window_identity: fixture_window_w2,
       },
     ),
   )
-  let other_receipt_basename = exact_verification_receipt_basename(
+  let other_receipt_basename = gunbc.roadmap.roadmap_verification_receipt.exact_verification_receipt_basename(
     head_sha: fixture_other_head as String,
-    window_identity_hex: git_diff_window_identity_hex(identity: fixture_window_w2),
+    window_identity_hex: gunbc.git_diff_change_window.git_diff_window_identity_hex(identity: fixture_window_w2),
   )
   match selection {
-    SelectionMalformed { cause: _ } =>
-      match belt_verification_receipt_source(
-        instance: srv1_live_dashboard_instance(),
+    gunbc.roadmap.roadmap_verification_receipt.SelectionMalformed { cause: _ } =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_verification_receipt_source(
+        instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
         node_id: fixture_node_id(),
         attempt_key: "feedfacefeedface",
         selection: selection,
       ) {
-        VerificationReceiptUnreadable { detail } =>
+        gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUnreadable { detail } =>
           !string_contains(s: detail, pattern: other_receipt_basename)
-        VerificationReceiptAbsent => false
-        VerificationReceiptPresent { text: _ } => false
+        gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent => false
+        gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptPresent { text: _ } => false
       }
-    SelectionObserved { head: _, window_identity: _ } => false
-    SelectionAbsent => false
-    SelectionUnreadable { cause: _ } => false
-    SelectionUnaddressable { cause: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionObserved { head: _, window_identity: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.SelectionUnaddressable { cause: _ } => false
   }
 }
 
 test fn unreadable_current_selection_projects_verify_refused() -> Bool {
   let state = live_verify_progress_state(
-    selection: SelectionUnreadable {
+    selection: gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable {
       cause: "permission denied",
     },
   )
@@ -692,7 +545,7 @@ test fn unreadable_current_selection_projects_verify_refused() -> Bool {
 
 test fn listing_failure_with_not_found_text_is_unreadable_not_absent() -> Bool {
   let state = live_verify_progress_state(
-    selection: SelectionUnreadable {
+    selection: gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable {
       cause: join([
         "the verification directory was named by the attempt listing but could not itself be listed: ",
         "/srv/dispatch/recut-a/attempt/verification (No such file or directory)",
@@ -703,354 +556,354 @@ test fn listing_failure_with_not_found_text_is_unreadable_not_absent() -> Bool {
 }
 
 test fn live_assembly_unreadable_selection_never_addresses_receipt_as_absent() -> Bool {
-  match belt_verification_receipt_source(
-    instance: srv1_live_dashboard_instance(),
+  match gunbc.roadmap.roadmap_belt_actuate.belt_verification_receipt_source(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     node_id: fixture_node_id(),
     attempt_key: "feedfacefeedface",
-    selection: SelectionUnreadable {
+    selection: (gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable {
       cause: "the current verification selection was listed and then could not be read",
-    },
+    }),
   ) {
-    VerificationReceiptUnreadable { detail: _ } => true
-    VerificationReceiptAbsent => false
-    VerificationReceiptPresent { text: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUnreadable { detail: _ } => true
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptPresent { text: _ } => false
   }
 }
 
 test fn v1_at_exact_path_refuses_v2_subject() -> Bool {
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w1),
-    source: ExactVerificationReceiptPresent {
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent {
       text: v1_legacy_receipt_text(),
-    },
+    }),
   ) {
-    BeltVerificationRefuse { reason } =>
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason } =>
       string_contains(
         s: reason,
         pattern: "change_window_identity",
       )
-    BeltVerificationRun => false
-    BeltVerificationDefer { reason: _ } => false
-    BeltVerificationEvidenceUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => false
   }
 }
 
 test fn selected_v2_receipt_is_read_exactly() -> Bool {
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w2),
-    source: ExactVerificationReceiptPresent {
-      text: verification_receipt_json(
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent {
+      text: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(
         receipt: fixture_receipt(
           window: fixture_window_w2,
-          verdict: ValidationPassed {
+          verdict: (gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
-          },
+            oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
+          }),
         ),
       ),
-    },
+    }),
   ) {
-    BeltVerificationDefer { reason: _ } => true
-    BeltVerificationRun => false
-    BeltVerificationRefuse { reason: _ } => false
-    BeltVerificationEvidenceUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => true
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => false
   }
 }
 
 test fn new_window_identity_does_not_match_old_passed_receipt() -> Bool {
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w2),
-    source: ExactVerificationReceiptPresent {
-      text: verification_receipt_json(
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent {
+      text: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(
         receipt: fixture_receipt(
           window: fixture_window_w1,
-          verdict: ValidationPassed {
+          verdict: (gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
-          },
+            oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
+          }),
         ),
       ),
-    },
+    }),
   ) {
-    BeltVerificationRefuse { reason: _ } => true
-    BeltVerificationRun => false
-    BeltVerificationDefer { reason: _ } => false
-    BeltVerificationEvidenceUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => true
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => false
   }
 }
 
 test fn final_exact_receipt_defers_without_rerun() -> Bool {
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w1),
-    source: ExactVerificationReceiptPresent {
-      text: verification_receipt_json(
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent {
+      text: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(
         receipt: fixture_receipt(
           window: fixture_window_w1,
-          verdict: ValidationPassed {
+          verdict: (gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
-          },
+            oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
+          }),
         ),
       ),
-    },
+    }),
   ) {
-    BeltVerificationDefer { reason } =>
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason } =>
       string_contains(
         s: reason,
-        pattern: validation_verdict_key(
-          verdict: ValidationPassed {
+        pattern: gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(
+          verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+            oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
           },
         ),
       )
-    BeltVerificationRun => false
-    BeltVerificationRefuse { reason: _ } => false
-    BeltVerificationEvidenceUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => false
   }
 }
 
 test fn wrong_subject_document_at_exact_path_refuses() -> Bool {
-  let wrong_branch = VerificationSubject {
+  let wrong_branch = gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
     node_identity: fixture_subject(window: fixture_window_w1).node_identity,
     criteria_digest: fixture_subject(window: fixture_window_w1).criteria_digest,
     attempt_key: fixture_subject(window: fixture_window_w1).attempt_key,
-    branch: "dispatch/wrong-branch" as NonEmptyStr,
+    branch: "dispatch/wrong-branch" as std.types.NonEmptyStr,
     head_sha: fixture_head,
     change_window_identity: fixture_window_w1,
   }
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w1),
-    source: ExactVerificationReceiptPresent {
-      text: verification_receipt_json(
-        receipt: VerificationReceipt {
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent {
+      text: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(
+        receipt: (gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
           subject: wrong_branch,
-          oracle_identity: as_content_hash_structural(
-            structural: content_hash_atom(value: "oracle-fixture"),
+          oracle_identity: std.content_hash.as_content_hash_structural(
+            structural: std.content_hash.content_hash_atom(value: "oracle-fixture"),
           ),
-          executed: exact_head_receipt(head: fixture_head).executed,
-          verdict: ValidationPassed {
+          executed: test.claim.roadmap.roadmap_verification_receipt_witness.exact_head_receipt(head: fixture_head).executed,
+          verdict: (gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
-          },
-        },
+            oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture"),
+          }),
+        }),
       ),
-    },
+    }),
   ) {
-    BeltVerificationRefuse { reason } =>
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason } =>
       string_contains(s: reason, pattern: "will not be overwritten")
-    BeltVerificationRun => false
-    BeltVerificationDefer { reason: _ } => false
-    BeltVerificationEvidenceUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => false
   }
 }
 
 test fn not_run_migration_receipt_runs() -> Bool {
-  match belt_verification_decision(
+  match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(
     expected: fixture_subject(window: fixture_window_w1),
-    source: ExactVerificationReceiptPresent {
-      text: verification_receipt_json(
+    source: (gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent {
+      text: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(
         receipt: fixture_receipt(
           window: fixture_window_w1,
-          verdict: ValidationNotRun,
+          verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun,
         ),
       ),
-    },
+    }),
   ) {
-    BeltVerificationRun => true
-    BeltVerificationDefer { reason: _ } => false
-    BeltVerificationRefuse { reason: _ } => false
-    BeltVerificationEvidenceUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => true
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => false
   }
 }
 
 test fn v1_decode_preserves_execution_rows() -> Bool {
-  match verification_receipt_v1_decode(receipt: v1_receipt_with_one_execution_text()) {
-    LegacyExactHeadDecoded { receipt: legacy } => count(legacy.executions) == 1
-    LegacyExactHeadNotReadable { gap: _ } => false
+  match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_v1_decode(receipt: v1_receipt_with_one_execution_text()) {
+    gunbc.roadmap.roadmap_verification_receipt.LegacyExactHeadDecoded { receipt: legacy } => count(legacy.executions) == 1
+    gunbc.roadmap.roadmap_verification_receipt.LegacyExactHeadNotReadable { gap: _ } => false
   }
 }
 
 test fn RED_unreadable_v1_receipt_bytes_are_located_as_bytes() -> Bool {
-  match verification_receipt_v1_decode(receipt: "not a document") {
-    LegacyExactHeadNotReadable { gap: gap } => gap == LegacyReceiptBytesUnreadable
-    LegacyExactHeadDecoded { receipt: _ } => false
+  match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_v1_decode(receipt: "not a document") {
+    gunbc.roadmap.roadmap_verification_receipt.LegacyExactHeadNotReadable { gap: gap } => gap == gunbc.roadmap.roadmap_verification_receipt.LegacyReceiptBytesUnreadable
+    gunbc.roadmap.roadmap_verification_receipt.LegacyExactHeadDecoded { receipt: _ } => false
   }
 }
 
 test fn RED_v1_receipt_missing_verdict_is_located_at_the_verdict() -> Bool {
-  match verification_receipt_v1_decode(receipt: v1_receipt_without_verdict_text()) {
-    LegacyExactHeadNotReadable { gap: gap } => gap == LegacyReceiptVerdictMemberMissing
-    LegacyExactHeadDecoded { receipt: _ } => false
+  match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_v1_decode(receipt: v1_receipt_without_verdict_text()) {
+    gunbc.roadmap.roadmap_verification_receipt.LegacyExactHeadNotReadable { gap: gap } => gap == gunbc.roadmap.roadmap_verification_receipt.LegacyReceiptVerdictMemberMissing
+    gunbc.roadmap.roadmap_verification_receipt.LegacyExactHeadDecoded { receipt: _ } => false
   }
 }
 
 test fn belt_verification_refuse_projects_belt_pass_refused() -> Bool {
-  match belt_verify_pass_outcome_from(outcomes: [
-    VerifyRefused {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_verify_pass_outcome_from(outcomes: [
+    (gunbc.roadmap.roadmap_belt_actuate.VerifyRefused {
       node_id: "recut-a",
       cause: "a v1 exact-head receipt at this path lacks change_window_identity",
-    },
+    }),
   ]) {
-    BeltPassRefused { reason: _ } => true
-    BeltPassFailed { reason: _ } => false
-    BeltPassRecorded => false
-    BeltPassDeferred { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason: _ } => false
   }
 }
 
 test fn belt_verification_evidence_unreadable_projects_belt_pass_failed() -> Bool {
-  match belt_verify_pass_outcome_from(outcomes: [
-    VerifyEvidenceUnreadable {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_verify_pass_outcome_from(outcomes: [
+    (gunbc.roadmap.roadmap_belt_actuate.VerifyEvidenceUnreadable {
       node_id: "recut-a",
       detail: "the exact verification receipt was listed and then could not be read",
-    },
+    }),
   ]) {
-    BeltPassFailed { reason: _ } => true
-    BeltPassRefused { reason: _ } => false
-    BeltPassRecorded => false
-    BeltPassDeferred { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason: _ } => false
   }
 }
 
-fn resume_receipt_source(verdict: ValidationVerdict) -> ExactVerificationReceiptSource {
-  ExactVerificationReceiptPresent {
-    text: verification_receipt_json(receipt: fixture_receipt(window: fixture_window_w1, verdict: verdict)),
+fn resume_receipt_source(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptSource {
+  gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent {
+    text: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: fixture_receipt(window: fixture_window_w1, verdict: verdict)),
   }
 }
 
-fn infra_refusal_verdict() -> ValidationVerdict {
-  ValidationRefused { cause: compute_refusal_cause(
-    ending: WorkEndedRefusedByInfrastructure,
+fn infra_refusal_verdict() -> gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict {
+  gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(
+    ending: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure,
     document: "gunbc-compute: dependency <build:release:gunbc,claim_batch> ended failed",
   ) }
 }
 
-fn decision_for(verdict: ValidationVerdict) -> BeltVerificationDecision {
-  belt_verification_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: verdict))
+fn decision_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> BeltVerificationDecision {
+  gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: verdict))
 }
 
 test fn c1_infra_refused_with_retries_left_re_runs() -> Bool {
-  match belt_verification_retry_verdict(decision: decision_for(verdict: infra_refusal_verdict()), source: resume_receipt_source(verdict: infra_refusal_verdict()), retries_recorded: 0) {
-    RefusedRetryRun { ordinal, cause } => ordinal == 1 && cause.contains("refused_by_infrastructure")
-    RefusedRetryPassThrough => false
-    RefusedRetryStop { reason: _ } => false
+  match gunbc.roadmap.roadmap_refused_retry.belt_verification_retry_verdict(decision: decision_for(verdict: infra_refusal_verdict()), source: resume_receipt_source(verdict: infra_refusal_verdict()), retries_recorded: 0) {
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryRun { ordinal, cause } => ordinal == 1 && cause.contains("refused_by_infrastructure")
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryPassThrough => false
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryStop { reason: _ } => false
   }
 }
 
 test fn c2_infra_refused_past_the_bound_reaches_the_typed_terminal() -> Bool {
-  match belt_verification_retry_verdict(decision: decision_for(verdict: infra_refusal_verdict()), source: resume_receipt_source(verdict: infra_refusal_verdict()), retries_recorded: refused_retry_bound) {
-    RefusedRetryStop { reason } => reason.contains("RetryExhausted")
-    RefusedRetryRun { ordinal: _, cause: _ } => false
-    RefusedRetryPassThrough => false
+  match gunbc.roadmap.roadmap_refused_retry.belt_verification_retry_verdict(decision: decision_for(verdict: infra_refusal_verdict()), source: resume_receipt_source(verdict: infra_refusal_verdict()), retries_recorded: gunbc.roadmap.roadmap_refused_retry.refused_retry_bound) {
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryStop { reason } => reason.contains("RetryExhausted")
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryRun { ordinal: _, cause: _ } => false
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryPassThrough => false
   }
 }
 
 test fn c3_a_failed_verdict_is_never_retried() -> Bool {
-  let failed = ValidationFailed { command: "fixture-command", exit_code: 1, detail: "refused_by_infrastructure" }
-  (match belt_verification_retry_verdict(decision: decision_for(verdict: failed), source: resume_receipt_source(verdict: failed), retries_recorded: 0) {
-    RefusedRetryPassThrough => true
-    RefusedRetryRun { ordinal: _, cause: _ } => false
-    RefusedRetryStop { reason: _ } => false
+  let failed = gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: "fixture-command", exit_code: 1, detail: "refused_by_infrastructure" }
+  (match gunbc.roadmap.roadmap_refused_retry.belt_verification_retry_verdict(decision: decision_for(verdict: failed), source: resume_receipt_source(verdict: failed), retries_recorded: 0) {
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryPassThrough => true
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryRun { ordinal: _, cause: _ } => false
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryStop { reason: _ } => false
   })
-    && (match belt_verification_retry_verdict(decision: decision_for(verdict: failed), source: resume_receipt_source(verdict: failed), retries_recorded: refused_retry_bound) {
-      RefusedRetryPassThrough => true
-      RefusedRetryRun { ordinal: _, cause: _ } => false
-      RefusedRetryStop { reason: _ } => false
+    && (match gunbc.roadmap.roadmap_refused_retry.belt_verification_retry_verdict(decision: decision_for(verdict: failed), source: resume_receipt_source(verdict: failed), retries_recorded: gunbc.roadmap.roadmap_refused_retry.refused_retry_bound) {
+      gunbc.roadmap.roadmap_refused_retry.RefusedRetryPassThrough => true
+      gunbc.roadmap.roadmap_refused_retry.RefusedRetryRun { ordinal: _, cause: _ } => false
+      gunbc.roadmap.roadmap_refused_retry.RefusedRetryStop { reason: _ } => false
     })
 }
 
 test fn c4_a_candidate_refusal_still_holds_without_a_retry() -> Bool {
-  let candidate = ValidationRefused { cause: ValidationCommandRefused { program: "gunbc", reason: "the oracle moved" } }
-  (match belt_verification_retry_verdict(decision: decision_for(verdict: candidate), source: resume_receipt_source(verdict: candidate), retries_recorded: 0) {
-    RefusedRetryPassThrough => true
-    RefusedRetryRun { ordinal: _, cause: _ } => false
-    RefusedRetryStop { reason: _ } => false
+  let candidate = gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: "gunbc", reason: "the oracle moved" } }
+  (match gunbc.roadmap.roadmap_refused_retry.belt_verification_retry_verdict(decision: decision_for(verdict: candidate), source: resume_receipt_source(verdict: candidate), retries_recorded: 0) {
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryPassThrough => true
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryRun { ordinal: _, cause: _ } => false
+    gunbc.roadmap.roadmap_refused_retry.RefusedRetryStop { reason: _ } => false
   })
-    && (match refused_retry_standing(class: RefusalCauseCandidate, retries_recorded: 0) {
-      RefusedRetryOperatorOnly => true
-      RefusedRetryOwed { ordinal: _ } => false
-      RefusedRetryExhausted { attempts: _ } => false
-      RefusedRetryUnreadable { reason: _ } => false
+    && (match gunbc.roadmap.roadmap_refused_retry.refused_retry_standing(class: gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate, retries_recorded: 0) {
+      gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly => true
+      gunbc.roadmap.roadmap_refused_retry.RefusedRetryOwed { ordinal: _ } => false
+      gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts: _ } => false
+      gunbc.roadmap.roadmap_refused_retry.RefusedRetryUnreadable { reason: _ } => false
     })
 }
 
 test fn c5_the_real_compute_refusal_inhabits_the_shape() -> Bool {
   let source = resume_receipt_source(verdict: infra_refusal_verdict())
-  let lookalike = ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: WorkEndedRefusedByInfrastructure), document: "x") }
-  (match belt_verification_refused_cause(source: source) {
-    Present { value: cause } => match refusal_cause_class(cause: cause) { RefusalCauseInfrastructure => true  RefusalCauseCandidate => false }
+  let lookalike = gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: gunbc.roadmap.roadmap_refused_retry.compute_refusal_program, reason: gunbc.roadmap.roadmap_refused_retry.compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure), document: "x") }
+  (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_refused_cause(source: source) {
+    Present { value: cause } => match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: cause) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => true  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => false }
     Absent => false
   })
-    && (match refusal_cause_class(cause: compute_refusal_cause(ending: WorkEndedFailed, document: "x")) { RefusalCauseInfrastructure => false  RefusalCauseCandidate => true })
-    && (match refusal_cause_class(cause: compute_refusal_cause(ending: WorkEndedCancelled, document: "x")) { RefusalCauseInfrastructure => false  RefusalCauseCandidate => true })
-    && (match belt_verification_refused_cause(source: source) { Present { value: c } => validation_refusal_cause_detail(cause: c) == "the claim run ended refused_by_infrastructure: gunbc-compute: dependency <build:release:gunbc,claim_batch> ended failed"  Absent => false })
-    && (match refusal_cause_class(cause: lookalike) { RefusalCauseInfrastructure => false  RefusalCauseCandidate => true })
+    && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: gunbc.compute.work_ending.WorkEndedFailed, document: "x")) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
+    && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: gunbc.compute.work_ending.WorkEndedCancelled, document: "x")) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_refused_cause(source: source) { Present { value: c } => gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: c) == "the claim run ended refused_by_infrastructure: gunbc-compute: dependency <build:release:gunbc,claim_batch> ended failed"  Absent => false })
+    && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: lookalike) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
 }
 
 test fn resume_runs_a_recorded_refused_verdict() -> Bool {
-  let refused = ValidationRefused { cause: ValidationCommandRefused { program: "gunbc-compute", reason: "the claim run ended refused_by_infrastructure" } }
-  (match belt_verification_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: refused)) {
-    BeltVerificationDefer { reason: _ } => true
+  let refused = gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: "gunbc-compute", reason: "the claim run ended refused_by_infrastructure" } }
+  (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: refused)) {
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => true
     _ => false
   })
-    && (match belt_verification_resume_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: refused)) {
-      BeltVerificationRun => true
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_resume_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: refused)) {
+      gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => true
       _ => false
     })
 }
 
 test fn resume_never_re_runs_a_passed_or_failed_verdict() -> Bool {
-  let passed = ValidationPassed { command: "fixture-command", oracle_identity: content_hash_of_value(value: "oracle-fixture") }
-  let failed = ValidationFailed { command: "fixture-command", exit_code: 1, detail: "assertion failed" }
-  (match belt_verification_resume_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: passed)) {
-    BeltVerificationDefer { reason: _ } => true
+  let passed = gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: "fixture-command", oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture") }
+  let failed = gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: "fixture-command", exit_code: 1, detail: "assertion failed" }
+  (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_resume_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: passed)) {
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => true
     _ => false
   })
-    && (match belt_verification_resume_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: failed)) {
-      BeltVerificationDefer { reason: _ } => true
+    && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_resume_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: failed)) {
+      gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => true
       _ => false
     })
 }
 
-fn resume_file_source(verdict: ValidationVerdict) -> VerificationReceiptFileSource {
-  VerificationReceiptPresent {
-    text: verification_receipt_json(receipt: fixture_receipt(window: fixture_window_w1, verdict: verdict)),
+fn resume_file_source(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptFileSource {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptPresent {
+    text: gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(receipt: fixture_receipt(window: fixture_window_w1, verdict: verdict)),
   }
 }
 
-fn answers_already_recorded(route: BeltVerifyOneRecordedRoute, verdict_key: String) -> Bool {
+fn answers_already_recorded(route: gunbc.roadmap.roadmap_belt_actuate.BeltVerifyOneRecordedRoute, verdict_key: String) -> Bool {
   match route {
-    RecordedAnswers { result } =>
+    gunbc.roadmap.roadmap_belt_actuate.RecordedAnswers { result } =>
       match result {
-        VerifyOneAlreadyRecorded { verdict_key: k, detail: d } => k == verdict_key && d == "recorded-detail"
+        gunbc.roadmap.roadmap_belt_actuate.VerifyOneAlreadyRecorded { verdict_key: k, detail: d } => k == verdict_key && d == "recorded-detail"
         _ => false
       }
-    RecordedReruns => false
+    gunbc.roadmap.roadmap_belt_actuate.RecordedReruns => false
   }
 }
 
 test fn the_resume_cli_answers_already_recorded_for_a_passed_or_failed_verdict() -> Bool {
-  let refused = ValidationRefused { cause: ValidationCommandRefused { program: "gunbc-compute", reason: "the claim run ended refused_by_infrastructure" } }
-  let passed = ValidationPassed { command: "fixture-command", oracle_identity: content_hash_of_value(value: "oracle-fixture") }
-  let failed = ValidationFailed { command: "fixture-command", exit_code: 1, detail: "assertion failed" }
-  (match belt_verify_one_recorded_route(mode: VerifyAsOperatorResume, verdict_key: "refused", detail: "recorded-detail", source: resume_file_source(verdict: refused)) {
-    RecordedReruns => true
-    RecordedAnswers { result: _ } => false
+  let refused = gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: "gunbc-compute", reason: "the claim run ended refused_by_infrastructure" } }
+  let passed = gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: "fixture-command", oracle_identity: std.content_hash.content_hash_of_value(value: "oracle-fixture") }
+  let failed = gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: "fixture-command", exit_code: 1, detail: "assertion failed" }
+  (match gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume, verdict_key: "refused", detail: "recorded-detail", source: resume_file_source(verdict: refused)) {
+    gunbc.roadmap.roadmap_belt_actuate.RecordedReruns => true
+    gunbc.roadmap.roadmap_belt_actuate.RecordedAnswers { result: _ } => false
   })
-    && answers_already_recorded(route: belt_verify_one_recorded_route(mode: VerifyAsBelt, verdict_key: "refused", detail: "recorded-detail", source: resume_file_source(verdict: refused)), verdict_key: "refused")
-    && answers_already_recorded(route: belt_verify_one_recorded_route(mode: VerifyAsOperatorResume, verdict_key: "pass", detail: "recorded-detail", source: resume_file_source(verdict: passed)), verdict_key: "pass")
-    && answers_already_recorded(route: belt_verify_one_recorded_route(mode: VerifyAsOperatorResume, verdict_key: "fail", detail: "recorded-detail", source: resume_file_source(verdict: failed)), verdict_key: "fail")
+    && answers_already_recorded(route: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt, verdict_key: "refused", detail: "recorded-detail", source: resume_file_source(verdict: refused)), verdict_key: "refused")
+    && answers_already_recorded(route: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume, verdict_key: "pass", detail: "recorded-detail", source: resume_file_source(verdict: passed)), verdict_key: "pass")
+    && answers_already_recorded(route: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_recorded_route(mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsOperatorResume, verdict_key: "fail", detail: "recorded-detail", source: resume_file_source(verdict: failed)), verdict_key: "fail")
 }
 
 fn wakes_at(n: Int) -> Bool {
-  refused_retry_wakes(standing: refused_retry_standing(class: RefusalCauseInfrastructure, retries_recorded: n))
+  gunbc.roadmap.roadmap_refused_retry.refused_retry_wakes(standing: gunbc.roadmap.roadmap_refused_retry.refused_retry_standing(class: gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure, retries_recorded: n))
 }
 
 test fn c6_the_wake_chain_reaches_the_exhausted_terminal_once() -> Bool {
-  wakes_at(n: 0) && wakes_at(n: refused_retry_bound - 1) && wakes_at(n: refused_retry_bound)
-    && !wakes_at(n: refused_retry_terminal_ordinal())
-    && refused_retry_terminal_ordinal() == refused_retry_bound + 1
-    && !refused_retry_wakes(standing: RefusedRetryOperatorOnly)
-    && refused_retry_exhausted_reason(attempts: refused_retry_terminal_ordinal()) == refused_retry_exhausted_reason(attempts: refused_retry_bound)
+  wakes_at(n: 0) && wakes_at(n: gunbc.roadmap.roadmap_refused_retry.refused_retry_bound - 1) && wakes_at(n: gunbc.roadmap.roadmap_refused_retry.refused_retry_bound)
+    && !wakes_at(n: gunbc.roadmap.roadmap_refused_retry.refused_retry_terminal_ordinal())
+    && gunbc.roadmap.roadmap_refused_retry.refused_retry_terminal_ordinal() == gunbc.roadmap.roadmap_refused_retry.refused_retry_bound + 1
+    && !gunbc.roadmap.roadmap_refused_retry.refused_retry_wakes(standing: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly)
+    && gunbc.roadmap.roadmap_refused_retry.refused_retry_exhausted_reason(attempts: gunbc.roadmap.roadmap_refused_retry.refused_retry_terminal_ordinal()) == gunbc.roadmap.roadmap_refused_retry.refused_retry_exhausted_reason(attempts: gunbc.roadmap.roadmap_refused_retry.refused_retry_bound)
 }

@@ -1,0 +1,58 @@
+module v2.test.claim.body_lowering_paren_group_normalize
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data blpg_group_call_source: String =
+  "module m\nimport std.types { String, List }\nfn pick_verb(verbs: List<String>, label: String) -> String { (filter(verbs, v => v == label)).first() }\n"
+
+data blpg_closed_call_source: String =
+  "module m\nimport std.types { String, List }\nfn pick_verb(verbs: List<String>, label: String) -> String { filter(verbs, v => v == label).first() }\n"
+
+data blpg_trailing_comma_source: String =
+  "module m\nimport std.types { String }\nfn specimen_joined(a: String, b: String) -> String {\n  concat(\n    a,\n    b,\n  )\n}\n"
+
+data blpg_nested_group_source: String =
+  "module m\nimport std.types { String, List }\nfn pick_verb(verbs: List<String>, label: String) -> String { ((filter(verbs, v => v == label)).first()) }\n"
+
+data blpg_unreadable_group_source: String =
+  "module m\nfn pair() -> Int { (1, 2) }\n"
+
+fn blpg_normalize(source: String) -> Bool {
+  match v2.compiler.tokenize.tokenize_prepared(text: source, file: ^blpg_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: ts, prepared: prepared, validation_residue: v2.std.diagnostic.None) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+              }
+          }
+      }
+  }
+}
+
+test fn blpg_group_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_group_call_source)
+}
+
+test fn blpg_closed_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_closed_call_source)
+}
+
+test fn blpg_trailing_comma_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_trailing_comma_source)
+}
+
+test fn blpg_nested_group_call_lowers() -> Bool {
+  blpg_normalize(source: blpg_nested_group_source)
+}
+
+test fn blpg_unreadable_group_refuses() -> Bool {
+  !blpg_normalize(source: blpg_unreadable_group_source)
+}

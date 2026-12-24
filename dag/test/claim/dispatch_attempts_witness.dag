@@ -1,100 +1,69 @@
 module test.claim.dispatch_attempts_witness
 
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltAttempts, AttemptsObserved, AttemptsRefused,
-  belt_attempts_json_value, belt_attempts_observed_json, belt_attempts_http_status,
-  belt_spawn_session_uuid, AttemptOutcomeRow,
-}
-import gunbc.worker_lifecycle.worker_lifecycle {
-  AttemptRecordedOutcome, OutcomeRecorded, OutcomeUnrecorded, OutcomeUnreadable, OutcomeRefused,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_session_placement { SessionSlotRecordsRead, SessionSlotRecordsRefused }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  DispatchAttemptRef, parse_dispatch_attempt_branch, dispatch_attempt_refs,
-  git_for_each_ref_dispatch_argv, dispatch_branch_name,
-  dispatch_worktree_path_for_instance,
-}
-import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key }
-import gunbc.roadmap.roadmap_component {
-  dispatch_client_js_source,
-  attempts_route_path,
-  js_attempts_observe_fn,
-}
-import gunbc.roadmap.roadmap_style { roadmap_css }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn attempt_fixture() -> DispatchAttemptRef {
-  DispatchAttemptRef { node_id: "5-regen-cutover", branch: "dispatch/5-regen-cutover-afeedfacefeedface", attempt_key: "feedfacefeedface" }
+fn attempt_fixture() -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
+  gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef { node_id: "rn_5REGENCUTOVER", branch: "dispatch/rn_5REGENCUTOVER-afeedfacefeedface", attempt_key: "feedfacefeedface" }
 }
 
 test fn attempts_parse_roundtrips_the_minted_branch() -> Bool {
-  let k = dispatch_attempt_key(node_id: "ts-wf-progress", ordinal: 1)
-  let b = dispatch_branch_name(node_id: "ts-wf-progress", attempt_key: k)
-  return match parse_dispatch_attempt_branch(line: b) {
-    Present { value: r } => r.node_id == "ts-wf-progress" && r.attempt_key == k && r.branch == b
-    Absent => false
+  let k = gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: "rn_TSWFPROGRESS", ordinal: 1)
+  let b = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: "rn_TSWFPROGRESS", attempt_key: k)
+  return match gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: b) {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchParsed { attempt: r } => (r.node_id as String) == "rn_TSWFPROGRESS" && r.attempt_key == k && (r.branch as String) == b
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchRefused { branch: _, detail: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.NotADispatchAttemptBranch => false
   }
 }
 
-test fn attempts_parse_holds_on_the_three_shapes() -> Bool {
-  let modern = parse_dispatch_attempt_branch(line: "dispatch/5-regen-cutover-afeedfacefeedface")
-  let legacy = parse_dispatch_attempt_branch(line: "dispatch/ts-authority-converge")
-  let empty_node = parse_dispatch_attempt_branch(line: "dispatch/-afeedfacefeedface")
-  let garbage = parse_dispatch_attempt_branch(line: "refs/stash")
+test fn attempts_parse_holds_on_the_keyed_and_foreign_shapes() -> Bool {
+  let modern = gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: "dispatch/rn_5REGENCUTOVER-afeedfacefeedface")
+  let derived = gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: "dispatch/rn_5REGENCUTOVER-closing-contract-afeedfacefeedface")
+  let empty_node = gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: "dispatch/-afeedfacefeedface")
+  let garbage = gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: "refs/stash")
   return match modern {
-    Present { value: m } => m.node_id == "5-regen-cutover" && m.attempt_key == "feedfacefeedface"
-    Absent => false
-  } && match legacy {
-    Present { value: l } => l.node_id == "ts-authority-converge" && l.attempt_key == ""
-    Absent => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchParsed { attempt: m } => (m.node_id as String) == "rn_5REGENCUTOVER" && m.attempt_key == "feedfacefeedface"
+    _ => false
+  } && match derived {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchParsed { attempt: d } => (d.node_id as String) == "rn_5REGENCUTOVER-closing-contract" && d.attempt_key == "feedfacefeedface"
+    _ => false
   } && match empty_node {
-    Present { value: e } => false
-    Absent => true
+    gunbc.roadmap.roadmap_dispatch_actuator.NotADispatchAttemptBranch => true
+    _ => false
   } && match garbage {
-    Present { value: g2 } => false
-    Absent => true
+    gunbc.roadmap.roadmap_dispatch_actuator.NotADispatchAttemptBranch => true
+    _ => false
   }
-}
-
-test fn attempts_multi_line_output_parses() -> Bool {
-  let out = "dispatch/node-x-afeedfacefeedface\ndispatch/ts-authority-converge\n"
-  let refs = dispatch_attempt_refs(git_output: out)
-  return count(refs) == 2
-    && any(refs, r => r.node_id == "node-x" && r.attempt_key == "feedfacefeedface")
-    && any(refs, r => r.node_id == "ts-authority-converge" && r.attempt_key == "")
 }
 
 test fn attempts_observed_projects_to_wire() -> Bool {
-  let j = belt_attempts_observed_json(a: AttemptsObserved { attempts: [attempt_fixture()] }, slots: SessionSlotRecordsRead { records: [], unreadable: [] }, outcomes: [])
+  let j = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(a: gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved { attempts: [attempt_fixture()] }, slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] }, outcomes: [])
   return string_contains(s: j, pattern: "\"schema\": \"roadmap-attempts/v1\"")
     && string_contains(s: j, pattern: "\"attempts_refused\": false")
-    && string_contains(s: j, pattern: "\"branch\": \"dispatch/5-regen-cutover-afeedfacefeedface\"")
+    && string_contains(s: j, pattern: "\"branch\": \"dispatch/rn_5REGENCUTOVER-afeedfacefeedface\"")
     && string_contains(s: j, pattern: "\"worktree_evidence\": \"unobserved\"")
     && string_contains(s: j, pattern: "\"provider_evidence\": \"unobserved\"")
     && string_contains(s: j, pattern: "\"process_identity_evidence\": \"unobserved\"")
     && string_contains(s: j, pattern: "\"transcript_evidence\": \"unobserved\"")
     && string_contains(s: j, pattern: "\"terminal_outcome_evidence\": \"unobserved\"")
-    && belt_attempts_http_status(a: AttemptsObserved { attempts: [] }) == 200
+    && gunbc.roadmap.roadmap_belt_actuate.belt_attempts_http_status(a: gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved { attempts: [] }) == 200
 }
 
 test fn attempts_slots_failure_is_loud_and_never_dropped() -> Bool {
-  let j = belt_attempts_observed_json(a: AttemptsObserved { attempts: [] }, slots: SessionSlotRecordsRead { records: [], unreadable: ["k: undecodable"] }, outcomes: [])
+  let j = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(a: gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved { attempts: [] }, slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: ["k: undecodable"] }, outcomes: [])
   return string_contains(s: j, pattern: "\"slots\": []")
     && string_contains(s: j, pattern: "k: undecodable")
 }
 
 data outcome_proof_attempt_key: String = "feedfacefeedface"
 
-data outcome_attempt: BeltAttempts = AttemptsObserved {
+data outcome_attempt: gunbc.roadmap.roadmap_belt_actuate.BeltAttempts = gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved {
   attempts: [
-    DispatchAttemptRef {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
       node_id: "outcome-proof" as NonEmptyStr,
-      branch: dispatch_branch_name(
-        node_id: "outcome-proof" as NonEmptyStr as RoadmapNodeId,
+      branch: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(
+        node_id: "outcome-proof" as NonEmptyStr as gunbc.planning.piece.MintedIdentity,
         attempt_key: "feedfacefeedface",
       ) as NonEmptyStr,
       attempt_key: "feedfacefeedface",
@@ -102,8 +71,8 @@ data outcome_attempt: BeltAttempts = AttemptsObserved {
   ],
 }
 
-fn outcome_row(recorded: AttemptRecordedOutcome) -> AttemptOutcomeRow {
-  AttemptOutcomeRow {
+fn outcome_row(recorded: gunbc.worker_lifecycle.AttemptRecordedOutcome) -> gunbc.roadmap.roadmap_belt_actuate.AttemptOutcomeRow {
+  gunbc.roadmap.roadmap_belt_actuate.AttemptOutcomeRow {
     node_id: "outcome-proof",
     attempt_key: outcome_proof_attempt_key,
     recorded: recorded,
@@ -111,49 +80,49 @@ fn outcome_row(recorded: AttemptRecordedOutcome) -> AttemptOutcomeRow {
 }
 
 test fn attempts_outcome_standings_come_from_records_never_a_branch_constant() -> Bool {
-  let recorded = belt_attempts_observed_json(
+  let recorded = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(
     a: outcome_attempt,
-    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
-    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
-      change: OutcomeRecorded { standing: "change produced", detail: "commit c0ffee1 landed" },
-      audit: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
-      review: OutcomeRecorded { standing: "changes_requested", detail: "1 verdict(s) refused" },
-      publication: OutcomeRecorded { standing: "published", detail: "push c0ffee1..deadbeef accepted" },
+    slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: gunbc.worker_lifecycle.AttemptRecordedOutcome {
+      change: gunbc.worker_lifecycle.OutcomeRecorded { standing: "change produced", detail: "commit c0ffee1 landed" },
+      audit: gunbc.worker_lifecycle.OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      review: gunbc.worker_lifecycle.OutcomeRecorded { standing: "changes_requested", detail: "1 verdict(s) refused" },
+      publication: gunbc.worker_lifecycle.OutcomeRecorded { standing: "published", detail: "push c0ffee1..deadbeef accepted" },
     })],
   )
-  let unrecorded = belt_attempts_observed_json(
+  let unrecorded = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(
     a: outcome_attempt,
-    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
-    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
-      change: OutcomeUnrecorded { reason: "the commit step wrote no outcome record for this attempt" },
-      audit: OutcomeUnrecorded { reason: "no audit verdict is recorded for this attempt" },
-      review: OutcomeUnrecorded { reason: "no review verdict is recorded for this attempt" },
-      publication: OutcomeUnrecorded { reason: "the attempt recorded no publication directory" },
+    slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: gunbc.worker_lifecycle.AttemptRecordedOutcome {
+      change: gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "the commit step wrote no outcome record for this attempt" },
+      audit: gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "no audit verdict is recorded for this attempt" },
+      review: gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "no review verdict is recorded for this attempt" },
+      publication: gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "the attempt recorded no publication directory" },
     })],
   )
-  let unreadable = belt_attempts_observed_json(
+  let unreadable = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(
     a: outcome_attempt,
-    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
-    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
-      change: OutcomeUnrecorded { reason: "the commit step wrote no outcome record for this attempt" },
-      audit: OutcomeUnreadable { cause: "1234567890abcdef0123456789abcdef01234567.json: not a verdict document" },
-      review: OutcomeUnreadable { cause: "the review directory is unlistable" },
-      publication: OutcomeUnrecorded { reason: "the attempt recorded no publication directory" },
+    slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: gunbc.worker_lifecycle.AttemptRecordedOutcome {
+      change: gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "the commit step wrote no outcome record for this attempt" },
+      audit: gunbc.worker_lifecycle.OutcomeUnreadable { cause: "1234567890abcdef0123456789abcdef01234567.json: not a verdict document" },
+      review: gunbc.worker_lifecycle.OutcomeUnreadable { cause: "the review directory is unlistable" },
+      publication: gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "the attempt recorded no publication directory" },
     })],
   )
-  let refused = belt_attempts_observed_json(
+  let refused = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(
     a: outcome_attempt,
-    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
-    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
-      change: OutcomeRecorded { standing: "change produced", detail: "commit c0ffee1 landed" },
-      audit: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
-      review: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
-      publication: OutcomeRefused {
+    slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: gunbc.worker_lifecycle.AttemptRecordedOutcome {
+      change: gunbc.worker_lifecycle.OutcomeRecorded { standing: "change produced", detail: "commit c0ffee1 landed" },
+      audit: gunbc.worker_lifecycle.OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      review: gunbc.worker_lifecycle.OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      publication: gunbc.worker_lifecycle.OutcomeRefused {
         reason: "the publication receipt this attempt holds is evidence about another subject: attempt_key is 1234567890abcdef here and 00fedcba09876543 in the receipt",
       },
     })],
   )
-  let ungathered = belt_attempts_observed_json(a: outcome_attempt, slots: SessionSlotRecordsRead { records: [], unreadable: [] }, outcomes: [])
+  let ungathered = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(a: outcome_attempt, slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] }, outcomes: [])
   let recorded_ok = string_contains(s: recorded, pattern: "\"change_standing\": \"recorded\"")
     && string_contains(s: recorded, pattern: "change produced")
     && string_contains(s: recorded, pattern: "commit c0ffee1 landed")
@@ -193,20 +162,20 @@ test fn attempts_outcome_standings_come_from_records_never_a_branch_constant() -
 }
 
 test fn attempts_refusal_is_loud_on_the_wire() -> Bool {
-  let a = AttemptsRefused { reason: "git not found on PATH — the attempts set is unknowable" }
-  let j = belt_attempts_observed_json(a: a, slots: SessionSlotRecordsRefused { detail: "slot store unlistable" }, outcomes: [])
+  let a = gunbc.roadmap.roadmap_belt_actuate.AttemptsRefused { reason: "git not found on PATH — the attempts set is unknowable" }
+  let j = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(a: a, slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRefused { detail: "slot store unlistable" }, outcomes: [])
   return string_contains(s: j, pattern: "\"attempts_refused\": true")
     && string_contains(s: j, pattern: "unknowable")
-    && belt_attempts_http_status(a: a) == 503
+    && gunbc.roadmap.roadmap_belt_actuate.belt_attempts_http_status(a: a) == 503
     && !string_contains(s: j, pattern: "\"attempts\":")
 }
 
 test fn attempts_client_renders_and_shouts() -> Bool {
-  let js = dispatch_client_js_source()
-  return string_contains(s: js, pattern: join(["fetch('", attempts_route_path, "')"], ""))
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
+  return string_contains(s: js, pattern: join(["fetch('", gunbc.roadmap.roadmap_component.attempts_route_path, "')"], ""))
     && string_contains(s: js, pattern: "aj.attempts_refused")
-    && string_contains(s: js, pattern: join(["const ", js_attempts_observe_fn, " ="], ""))
-    && string_contains(s: js, pattern: join([js_attempts_observe_fn, "()"], ""))
+    && string_contains(s: js, pattern: join(["const ", gunbc.roadmap.roadmap_component.js_attempts_observe_fn, " ="], ""))
+    && string_contains(s: js, pattern: join([gunbc.roadmap.roadmap_component.js_attempts_observe_fn, "()"], ""))
     && string_contains(s: js, pattern: "querySelectorAll('.dispatch-attempts')")
     && string_contains(s: js, pattern: "staleAttempts.remove()")
     && string_contains(s: js, pattern: "oldAttempts.remove()")
@@ -217,24 +186,24 @@ test fn attempts_client_renders_and_shouts() -> Bool {
 }
 
 test fn attempts_row_is_styled() -> Bool {
-  return string_contains(s: roadmap_css(), pattern: ".dispatch-attempts { font-size: var(--text-11); font-family: var(--font-mono); color: var(--text-dim); margin: var(--space-2) var(--space-0) var(--space-1) }")
+  return string_contains(s: gunbc.roadmap.roadmap_style.roadmap_css(), pattern: ".dispatch-attempts { font-size: var(--text-11); font-family: var(--font-mono); color: var(--text-dim); margin: var(--space-2) var(--space-0) var(--space-1) }")
 }
 
 test fn attempts_argv_is_typed_and_scoped() -> Bool {
-  let cmd = git_for_each_ref_dispatch_argv()
+  let cmd = gunbc.roadmap.roadmap_dispatch_actuator.git_for_each_ref_dispatch_argv()
   return cmd.program == "git"
     && any(cmd.args, a => a == "refs/heads/dispatch/")
     && !any(cmd.args, a => a == "-rf")
 }
 
 test fn belt_attempt_grain_holds() -> Bool {
-  let n = "5-regen-cutover"
-  let k1 = dispatch_attempt_key(node_id: n, ordinal: 1)
-  let k2 = dispatch_attempt_key(node_id: n, ordinal: 2)
+  let n = "rn_5REGENCUTOVER"
+  let k1 = gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: n, ordinal: 1)
+  let k2 = gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: n, ordinal: 2)
   return k1 != k2
-    && k1 == dispatch_attempt_key(node_id: n, ordinal: 1)
-    && dispatch_branch_name(node_id: n, attempt_key: k1) != dispatch_branch_name(node_id: n, attempt_key: k2)
-    && dispatch_worktree_path_for_instance(instance: srv1_live_dashboard_instance(), node_id: n, attempt_key: k1) != dispatch_worktree_path_for_instance(instance: srv1_live_dashboard_instance(), node_id: n, attempt_key: k2)
-    && belt_spawn_session_uuid(node_id: n, attempt_key: k1) != belt_spawn_session_uuid(node_id: n, attempt_key: k2)
-    && string_contains(s: dispatch_branch_name(node_id: n, attempt_key: k1), pattern: "dispatch/5-regen-cutover-a")
+    && k1 == gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: n, ordinal: 1)
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: n, attempt_key: k1) != gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: n, attempt_key: k2)
+    && gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), node_id: n, attempt_key: k1) != gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), node_id: n, attempt_key: k2)
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_session_uuid(node_id: n, attempt_key: k1) != gunbc.roadmap.roadmap_belt_actuate.belt_spawn_session_uuid(node_id: n, attempt_key: k2)
+    && string_contains(s: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: n, attempt_key: k1), pattern: "dispatch/rn_5REGENCUTOVER-a")
 }

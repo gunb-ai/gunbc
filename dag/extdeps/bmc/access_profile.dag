@@ -1,36 +1,19 @@
 module extdeps.bmc.access_profile
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.content_hash { ContentHash }
-import extdeps.clock { CapturedInstant }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.credentials { FactoryLogin }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.board_authority {
-  BoardAuthorityRef, BoardAuthorityBinding, BoardAuthorityLookup, BoardFruObservation,
-  board_authority_for, board_facts_authority, board_authority_ref_eq
-}
-import std.optional { Present, Absent }
-import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow, BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_eq }
-import extdeps.bmc.megarac { MegaRacImageRedirection }
-import extdeps.bmc.ipmi { IpmiCipherSuite }
-import extdeps.bmc.redfish_virtual_media { RedfishVirtualMediaProbeReceipt }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.dmtf.org/standards/redfish"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.access_profile",
       decl_name: "BmcAccessSurface",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -54,37 +37,37 @@ type BmcAccessSurface
   | SurfaceBmcClock
 
 type ChassisApplicability
-  = ExactChassisPartNumber { part_number: NonEmptyStr }
+  = ExactChassisPartNumber { part_number: std.types.NonEmptyStr }
   | AllChassisVariants
 
 type BmcAccessProfileKey {
-  board: BoardAuthorityRef
+  board: extdeps.board_authority.BoardAuthorityRef
   chassis: ChassisApplicability
-  firmware: BmcFirmwareReleaseIdentity
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
 }
 
 type BmcAccessRoute
   = RedfishRoute {
-      system_locator: NonEmptyStr
-      chassis_locator: NonEmptyStr
-      manager_locator: NonEmptyStr
+      system_locator: std.types.NonEmptyStr
+      chassis_locator: std.types.NonEmptyStr
+      manager_locator: std.types.NonEmptyStr
     }
-  | IpmiLanplusRoute { cipher_suite: IpmiCipherSuite? }
-  | MegaRacRestRoute { image_redirection: MegaRacImageRedirection }
+  | IpmiLanplusRoute { cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite? }
+  | MegaRacRestRoute { image_redirection: extdeps.bmc.megarac.MegaRacImageRedirection }
   | OpenBmcShellRoute
-  | OpenBmcNbdWebsocketRoute { ws_path: NonEmptyStr }
+  | OpenBmcNbdWebsocketRoute { ws_path: std.types.NonEmptyStr }
 
 type BmcAccessProfile {
   key: BmcAccessProfileKey
-  routes: List<BmcAccessRoute>
-  bootstrap_credential: FactoryLogin?
-  candidate_surfaces: List<BmcAccessSurface>
-  capability_row: BmcFirmwareReleaseCapabilityRow
+  routes: std.types.List<BmcAccessRoute>
+  bootstrap_credential: std.credentials.FactoryLogin?
+  candidate_surfaces: std.types.List<BmcAccessSurface>
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
 }
 
 type BmcAccessProfileProvenance
-  = ProfileFromExternalAuthority { authority: ExternalAuthority }
-  | ProfilePromotedFromObservation { observation_receipt: ContentHash, promotion_receipt: ContentHash }
+  = ProfileFromExternalAuthority { authority: extdeps.external_authority.ExternalAuthority }
+  | ProfilePromotedFromObservation { observation_receipt: std.content_hash.ContentHash, promotion_receipt: std.content_hash.ContentHash }
 
 type BmcAccessProfileCatalogRow {
   profile: BmcAccessProfile
@@ -93,10 +76,10 @@ type BmcAccessProfileCatalogRow {
 
 type BmcAccessProfileCatalogRowStanding
   = CatalogRowAdmitted { row: BmcAccessProfileCatalogRow }
-  | CatalogRowCapabilityFirmwareMismatch { key: BmcAccessProfileKey, row: BmcFirmwareReleaseCapabilityRow }
+  | CatalogRowCapabilityFirmwareMismatch { key: BmcAccessProfileKey, row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow }
 
 fn bmc_access_profile_catalog_row_standing(row: BmcAccessProfileCatalogRow) -> BmcAccessProfileCatalogRowStanding {
-  if bmc_firmware_release_identity_eq(a: row.profile.key.firmware, b: row.profile.capability_row.firmware) {
+  if extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: row.profile.key.firmware, b: row.profile.capability_row.firmware) {
     CatalogRowAdmitted { row: row }
   } else {
     CatalogRowCapabilityFirmwareMismatch { key: row.profile.key, row: row.profile.capability_row }
@@ -104,93 +87,93 @@ fn bmc_access_profile_catalog_row_standing(row: BmcAccessProfileCatalogRow) -> B
 }
 
 type BmcObservedIdentity {
-  board: BoardFruObservation
-  chassis_part_number: NonEmptyStr?
-  firmware: BmcFirmwareReleaseIdentity
+  board: extdeps.board_authority.BoardFruObservation
+  chassis_part_number: std.types.NonEmptyStr?
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
 }
 
 type BmcBootControlRouteObservation {
   route: BmcAccessRoute
-  raw_response: ContentHash
-  observed_at: EpochMs
+  raw_response: std.content_hash.ContentHash
+  observed_at: std.types.EpochMs
 }
 
 type BmcAccessObservation {
-  endpoint: BmcControllerEndpoint
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
   identity: BmcObservedIdentity
-  discovered_surfaces: List<BmcAccessSurface>
-  boot_control_routes: List<BmcBootControlRouteObservation>
-  redfish_virtual_media_probe: RedfishVirtualMediaProbeReceipt?
-  successful_read_surfaces: List<BmcAccessSurface>
-  successful_write_surfaces: List<BmcAccessSurface>
-  raw_response: ContentHash
-  observed_at: CapturedInstant
+  discovered_surfaces: std.types.List<BmcAccessSurface>
+  boot_control_routes: std.types.List<BmcBootControlRouteObservation>
+  redfish_virtual_media_probe: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt?
+  successful_read_surfaces: std.types.List<BmcAccessSurface>
+  successful_write_surfaces: std.types.List<BmcAccessSurface>
+  raw_response: std.content_hash.ContentHash
+  observed_at: extdeps.clock.CapturedInstant
 }
 
-fn bmc_access_route_ipmi_cipher_suite(route: BmcAccessRoute) -> IpmiCipherSuite? {
+fn bmc_access_route_ipmi_cipher_suite(route: BmcAccessRoute) -> extdeps.bmc.ipmi.IpmiCipherSuite? {
   match route {
     IpmiLanplusRoute { cipher_suite: c } => c
-    RedfishRoute { system_locator: _, chassis_locator: _, manager_locator: _ } => Absent
-    MegaRacRestRoute { image_redirection: _ } => Absent
-    OpenBmcShellRoute => Absent
-    OpenBmcNbdWebsocketRoute { ws_path: _ } => Absent
+    RedfishRoute { system_locator: _, chassis_locator: _, manager_locator: _ } => std.optional.Absent
+    MegaRacRestRoute { image_redirection: _ } => std.optional.Absent
+    OpenBmcShellRoute => std.optional.Absent
+    OpenBmcNbdWebsocketRoute { ws_path: _ } => std.optional.Absent
   }
 }
 
-fn bmc_observation_ipmi_cipher_suite(observation: BmcAccessObservation) -> IpmiCipherSuite? {
-  let none_yet: IpmiCipherSuite? = Absent
+fn bmc_observation_ipmi_cipher_suite(observation: BmcAccessObservation) -> extdeps.bmc.ipmi.IpmiCipherSuite? {
+  let none_yet: extdeps.bmc.ipmi.IpmiCipherSuite? = std.optional.Absent
   fold(observation.boot_control_routes, init: none_yet, f: (acc, r) => match acc {
-    Present { value: _ } => acc
-    Absent => bmc_access_route_ipmi_cipher_suite(route: r.route)
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => bmc_access_route_ipmi_cipher_suite(route: r.route)
   })
 }
 
 type BmcAccessObservationStanding
   = BmcAccessObserved { observation: BmcAccessObservation }
-  | BmcAccessUnobserved { endpoint: BmcControllerEndpoint }
+  | BmcAccessUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
-fn chassis_applicability_admits(applicability: ChassisApplicability, observed: NonEmptyStr?) -> Bool {
+fn chassis_applicability_admits(applicability: ChassisApplicability, observed: std.types.NonEmptyStr?) -> Bool {
   match applicability {
     AllChassisVariants => true
     ExactChassisPartNumber { part_number: p } =>
       match observed {
-        Absent => false
-        Present { value: o } => p == o
+        std.optional.Absent => false
+        std.optional.Present { value: o } => p == o
       }
   }
 }
 
-fn bmc_observed_board_facts_authority(identity: BmcObservedIdentity, bindings: List<BoardAuthorityBinding>) -> BoardAuthorityRef? {
-  board_facts_authority(lookup: board_authority_for(observation: identity.board, bindings: bindings))
+fn bmc_observed_board_facts_authority(identity: BmcObservedIdentity, bindings: std.types.List<extdeps.board_authority.BoardAuthorityBinding>) -> extdeps.board_authority.BoardAuthorityRef? {
+  extdeps.board_authority.board_facts_authority(lookup: extdeps.board_authority.board_authority_for(observation: identity.board, bindings: bindings))
 }
 
-fn bmc_access_profile_key_matches(key: BmcAccessProfileKey, identity: BmcObservedIdentity, bindings: List<BoardAuthorityBinding>) -> Bool {
+fn bmc_access_profile_key_matches(key: BmcAccessProfileKey, identity: BmcObservedIdentity, bindings: std.types.List<extdeps.board_authority.BoardAuthorityBinding>) -> Bool {
   (match bmc_observed_board_facts_authority(identity: identity, bindings: bindings) {
-    Present { value: a } => board_authority_ref_eq(a: key.board, b: a)
-    Absent => false
+    std.optional.Present { value: a } => extdeps.board_authority.board_authority_ref_eq(a: key.board, b: a)
+    std.optional.Absent => false
   })
     && chassis_applicability_admits(applicability: key.chassis, observed: identity.chassis_part_number)
-    && bmc_firmware_release_identity_eq(a: key.firmware, b: identity.firmware)
+    && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: key.firmware, b: identity.firmware)
 }
 
 type BmcAccessProfileLookup
   = AccessProfileKnown { profile: BmcAccessProfile, provenance: BmcAccessProfileProvenance }
-  | AccessProfileBoardNotFactsBound { observed_identity: BmcObservedIdentity, board: BoardAuthorityLookup }
+  | AccessProfileBoardNotFactsBound { observed_identity: BmcObservedIdentity, board: extdeps.board_authority.BoardAuthorityLookup }
   | AccessProfileUncatalogued { observed_identity: BmcObservedIdentity }
   | AccessProfileAmbiguous { observed_identity: BmcObservedIdentity, count: Int }
   | AccessProfileCatalogRowRefused { standing: BmcAccessProfileCatalogRowStanding }
 
-fn catalog_first_refused(catalog: List<BmcAccessProfileCatalogRow>) -> BmcAccessProfileCatalogRowStanding? {
+fn catalog_first_refused(catalog: std.types.List<BmcAccessProfileCatalogRow>) -> BmcAccessProfileCatalogRowStanding? {
   fold(
     catalog,
     init: none,
     f: (acc, row) => match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match bmc_access_profile_catalog_row_standing(row: row) {
           CatalogRowAdmitted { row: _ } => none
           CatalogRowCapabilityFirmwareMismatch { key: k, row: r } =>
-            Present { value: CatalogRowCapabilityFirmwareMismatch { key: k, row: r } }
+            std.optional.Present { value: CatalogRowCapabilityFirmwareMismatch { key: k, row: r } }
         }
     },
   )
@@ -198,14 +181,14 @@ fn catalog_first_refused(catalog: List<BmcAccessProfileCatalogRow>) -> BmcAccess
 
 fn bmc_access_profile_for(
   identity: BmcObservedIdentity,
-  catalog: List<BmcAccessProfileCatalogRow>,
-  bindings: List<BoardAuthorityBinding>,
+  catalog: std.types.List<BmcAccessProfileCatalogRow>,
+  bindings: std.types.List<extdeps.board_authority.BoardAuthorityBinding>,
 ) -> BmcAccessProfileLookup {
   match catalog_first_refused(catalog: catalog) {
-    Present { value: refused } => AccessProfileCatalogRowRefused { standing: refused }
-    Absent => match bmc_observed_board_facts_authority(identity: identity, bindings: bindings) {
-     Absent => AccessProfileBoardNotFactsBound { observed_identity: identity, board: board_authority_for(observation: identity.board, bindings: bindings) }
-     Present { value: _ } => {
+    std.optional.Present { value: refused } => AccessProfileCatalogRowRefused { standing: refused }
+    std.optional.Absent => match bmc_observed_board_facts_authority(identity: identity, bindings: bindings) {
+     std.optional.Absent => AccessProfileBoardNotFactsBound { observed_identity: identity, board: extdeps.board_authority.board_authority_for(observation: identity.board, bindings: bindings) }
+     std.optional.Present { value: _ } => {
       let hits = catalog |> filter(row => bmc_access_profile_key_matches(key: row.profile.key, identity: identity, bindings: bindings))
       let n = count(hits)
       if n == 0 {
@@ -224,7 +207,7 @@ fn bmc_access_profile_for(
   }
 }
 
-fn bmc_surface_in(surfaces: List<BmcAccessSurface>, surface: BmcAccessSurface) -> Bool {
+fn bmc_surface_in(surfaces: std.types.List<BmcAccessSurface>, surface: BmcAccessSurface) -> Bool {
   fold(surfaces, init: false, f: (acc, s) => acc || s == surface)
 }
 
@@ -238,7 +221,7 @@ fn bmc_surface_eligibility(
   profile: BmcAccessProfile,
   observation: BmcAccessObservation,
   surface: BmcAccessSurface,
-  bindings: List<BoardAuthorityBinding>,
+  bindings: std.types.List<extdeps.board_authority.BoardAuthorityBinding>,
 ) -> BmcSurfaceEligibility {
   if bmc_access_profile_key_matches(key: profile.key, identity: observation.identity, bindings: bindings) == false {
     SurfaceProfileObservationIdentityMismatch { profile: profile.key, observed: observation.identity }
@@ -251,12 +234,12 @@ fn bmc_surface_eligibility(
   }
 }
 
-fn bmc_profile_megarac_image_redirection(profile: BmcAccessProfile) -> MegaRacImageRedirection? {
+fn bmc_profile_megarac_image_redirection(profile: BmcAccessProfile) -> extdeps.bmc.megarac.MegaRacImageRedirection? {
   fold(
     profile.routes,
     init: none,
     f: (acc, route) => match route {
-      MegaRacRestRoute { image_redirection: r } => Present { value: r }
+      MegaRacRestRoute { image_redirection: r } => std.optional.Present { value: r }
       RedfishRoute { system_locator: _, chassis_locator: _, manager_locator: _ } => acc
       IpmiLanplusRoute { cipher_suite: _ } => acc
       OpenBmcShellRoute => acc
@@ -283,12 +266,12 @@ fn bmc_profile_names_route(profile: BmcAccessProfile, route: BmcAccessRoute) -> 
   fold(profile.routes, init: false, f: (acc, r) => acc || r == route)
 }
 
-fn bmc_profile_nbd_websocket_path(profile: BmcAccessProfile) -> NonEmptyStr? {
+fn bmc_profile_nbd_websocket_path(profile: BmcAccessProfile) -> std.types.NonEmptyStr? {
   fold(
     profile.routes,
     init: none,
     f: (acc, route) => match route {
-      OpenBmcNbdWebsocketRoute { ws_path: p } => Present { value: p }
+      OpenBmcNbdWebsocketRoute { ws_path: p } => std.optional.Present { value: p }
       RedfishRoute { system_locator: _, chassis_locator: _, manager_locator: _ } => acc
       IpmiLanplusRoute { cipher_suite: _ } => acc
       MegaRacRestRoute { image_redirection: _ } => acc

@@ -1,48 +1,33 @@
 module gunbc.roadmap.roadmap_schedule
 
-import std.types { Bool, Int, List, String, Map }
-import std.algebra { empty_map, map_insert, map_lookup, map_contains_key, list_push }
-import std.integer { nat_to_int }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import std.list { first_where, distinct_by_key }
-import gunbc.roadmap.roadmap_model { LeafPath }
-import gunbc.roadmap.roadmap_decomposition {
-  Expansion, ExpansionRefusal, WorkDecomposition, Occurrence, OccurrenceEdge, OccurrenceCount,
-  piece_member_days,
-}
 
-import gunbc.roadmap.roadmap_placement {
-  PlacementRow, PlacementEdge, Placement, PlacementInput,
-  PlacementPlaced, PlacementRefused, PlacementCyclic, PlacementUnplaced,
-  place, look_or, look_key,
-}
 
 type ScheduledLeaf {
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   start_day: Int
   finish_day: Int
   lane: Int
-  count_source: OccurrenceCount
+  count_source: gunbc.roadmap.roadmap_decomposition.OccurrenceCount
 }
 
 type ScheduleAnswer {
-  workers: BeltCapacity
-  leaves: List<ScheduledLeaf>
-  in_flight_per_day: List<Int>
+  workers: gunbc.roadmap.roadmap_belt.BeltCapacity
+  leaves: std.types.List<ScheduledLeaf>
+  in_flight_per_day: std.types.List<Int>
   horizon: Int
-  critical_path: List<LeafPath>
+  critical_path: std.types.List<gunbc.roadmap.roadmap_model.LeafPath>
   critical_length: Int
 }
 
 type ScheduleRefusal
-  = OverRefusedExpansion { cause: ExpansionRefusal }
-  | ConcurrencyCapInvalid { cap: BeltCapacity }
-  | NoWorkingDayPrior { paths: List<LeafPath> }
+  = OverRefusedExpansion { cause: gunbc.roadmap.roadmap_decomposition.ExpansionRefusal }
+  | ConcurrencyCapInvalid { cap: gunbc.roadmap.roadmap_belt.BeltCapacity }
+  | NoWorkingDayPrior { paths: std.types.List<gunbc.roadmap.roadmap_model.LeafPath> }
   | CyclicOccurrenceGraph
-  | UnplacedOccurrences { paths: List<LeafPath> }
-  | MemberIndexBeyondExpansion { paths: List<LeafPath> }
-  | PinnedLeafNotAnOccurrence { paths: List<LeafPath> }
-  | PinnedPlacementInvalid { paths: List<LeafPath> }
+  | UnplacedOccurrences { paths: std.types.List<gunbc.roadmap.roadmap_model.LeafPath> }
+  | MemberIndexBeyondExpansion { paths: std.types.List<gunbc.roadmap.roadmap_model.LeafPath> }
+  | PinnedLeafNotAnOccurrence { paths: std.types.List<gunbc.roadmap.roadmap_model.LeafPath> }
+  | PinnedPlacementInvalid { paths: std.types.List<gunbc.roadmap.roadmap_model.LeafPath> }
 
 type Schedule
   = Scheduled { answer: ScheduleAnswer }
@@ -50,37 +35,37 @@ type Schedule
 
 
 type SchedNode {
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   key: String
   days: Int
-  source: OccurrenceCount
+  source: gunbc.roadmap.roadmap_decomposition.OccurrenceCount
 }
 
 
 
 
 
-fn edge_from_key(e: OccurrenceEdge) -> String {
+fn edge_from_key(e: gunbc.roadmap.roadmap_decomposition.OccurrenceEdge) -> String {
   path_key(p: e.from)
 }
 
-fn edge_to_key(e: OccurrenceEdge) -> String {
+fn edge_to_key(e: gunbc.roadmap.roadmap_decomposition.OccurrenceEdge) -> String {
   path_key(p: e.to)
 }
 
-fn occurrence_piece_key(p: LeafPath) -> String {
-  join([p.item as String, "#", to_string(nat_to_int(n: p.stage)), "#", to_string(nat_to_int(n: p.piece))], "")
+fn occurrence_piece_key(p: gunbc.roadmap.roadmap_model.LeafPath) -> String {
+  join([p.identity as String, "#", to_string(std.integer.nat_to_int(n: p.stage)), "#", to_string(std.integer.nat_to_int(n: p.piece))], "")
 }
 
-fn member_counts(occs: List<Occurrence>) -> Map<String, Int> {
-  fold(occs, init: empty_map(), f: fn(acc, o) {
+fn member_counts(occs: std.types.List<gunbc.roadmap.roadmap_decomposition.Occurrence>) -> std.types.Map<String, Int> {
+  fold(occs, init: std.algebra.empty_map(), f: fn(acc, o) {
     let k = occurrence_piece_key(p: o.path)
-    map_insert(m: acc, key: k, value: look_or(m: acc, key: k, dflt: 0) + 1)
+    std.algebra.map_insert(m: acc, key: k, value: gunbc.roadmap.roadmap_placement.look_or(m: acc, key: k, dflt: 0) + 1)
   })
 }
 
-fn path_key(p: LeafPath) -> String {
-  join([p.item as String, "#", to_string(nat_to_int(n: p.stage)), "#", to_string(nat_to_int(n: p.piece)), "#", to_string(nat_to_int(n: p.member))], "")
+fn path_key(p: gunbc.roadmap.roadmap_model.LeafPath) -> String {
+  join([p.identity as String, "#", to_string(std.integer.nat_to_int(n: p.stage)), "#", to_string(std.integer.nat_to_int(n: p.piece)), "#", to_string(std.integer.nat_to_int(n: p.member))], "")
 }
 
 
@@ -103,24 +88,24 @@ fn path_key(p: LeafPath) -> String {
 
 
 type PinnedLeaf {
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   lane: Int
   start_day: Int
   finish_day: Int
 }
 
-fn schedule(d: WorkDecomposition, e: Expansion, workers: BeltCapacity) -> Schedule {
-  let nothing_realized: RealizedDays = empty_map()
+fn schedule(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity) -> Schedule {
+  let nothing_realized: RealizedDays = std.algebra.empty_map()
   schedule_with_realized(d: d, e: e, workers: workers, realized: nothing_realized)
 }
 
-fn schedule_with_realized(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, realized: RealizedDays) -> Schedule {
-  let no_pins: List<PinnedLeaf> = []
-  let nothing_held_out: List<LeafPath> = []
+fn schedule_with_realized(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity, realized: RealizedDays) -> Schedule {
+  let no_pins: std.types.List<PinnedLeaf> = []
+  let nothing_held_out: std.types.List<gunbc.roadmap.roadmap_model.LeafPath> = []
   schedule_pinned(d: d, e: e, workers: workers, realized: realized, pinned: no_pins, unschedulable: nothing_held_out)
 }
 
-fn schedule_pinned(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, realized: RealizedDays, pinned: List<PinnedLeaf>, unschedulable: List<LeafPath>) -> Schedule {
+fn schedule_pinned(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity, realized: RealizedDays, pinned: std.types.List<PinnedLeaf>, unschedulable: std.types.List<gunbc.roadmap.roadmap_model.LeafPath>) -> Schedule {
   let worker_count: Int = workers.max_concurrent
   match e {
     ExpansionRejected { cause: cause } =>
@@ -133,7 +118,7 @@ fn schedule_pinned(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, re
         let mispinned = pins_placed_badly(pinned: pinned)
         let counts = member_counts(occs: occs)
         let beyond = map(
-          filter(occs, o => nat_to_int(n: o.path.member) >= look_or(m: counts, key: occurrence_piece_key(p: o.path), dflt: 0)),
+          filter(occs, o => std.integer.nat_to_int(n: o.path.member) >= gunbc.roadmap.roadmap_placement.look_or(m: counts, key: occurrence_piece_key(p: o.path), dflt: 0)),
           o => o.path
         )
         if count(unpinable) > 0 {
@@ -152,23 +137,23 @@ fn schedule_pinned(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, re
           if count(unpriced) > 0 {
             NotScheduled { refusal: NoWorkingDayPrior { paths: unpriced } }
           } else {
-          let held_out = fold(unschedulable, init: empty_map(), f: fn(m, p) { map_insert(m: m, key: path_key(p: p), value: true) })
-          let nodes = flat_map(filter(occs, o => !map_contains_key(m: held_out, key: path_key(p: o.path))), o => priced_node(d: d, o: o, realized: realized))
-          let by_key = fold(nodes, init: empty_map(), f: fn(m, n) { map_insert(m: m, key: n.key, value: n) })
-          let outcome = place(input: PlacementInput {
-            rows: map(nodes, n => PlacementRow { key: n.key, days: n.days }),
-            edges: map(edges, e => PlacementEdge { from: edge_from_key(e: e), to: edge_to_key(e: e) }),
+          let held_out = fold(unschedulable, init: std.algebra.empty_map(), f: fn(m, p) { std.algebra.map_insert(m: m, key: path_key(p: p), value: true) })
+          let nodes = flat_map(filter(occs, o => !std.algebra.map_contains_key(m: held_out, key: path_key(p: o.path))), o => priced_node(d: d, o: o, realized: realized))
+          let by_key = fold(nodes, init: std.algebra.empty_map(), f: fn(m, n) { std.algebra.map_insert(m: m, key: n.key, value: n) })
+          let outcome = gunbc.roadmap.roadmap_placement.place(input: gunbc.roadmap.roadmap_placement.PlacementInput {
+            rows: map(nodes, n => gunbc.roadmap.roadmap_placement.PlacementRow { key: n.key, days: n.days }),
+            edges: map(edges, e => gunbc.roadmap.roadmap_placement.PlacementEdge { from: edge_from_key(e: e), to: edge_to_key(e: e) }),
             workers: worker_count,
-            preplaced: map(pinned, p => Placement { key: path_key(p: p.path), start_day: p.start_day, finish_day: p.finish_day, lane: p.lane }),
+            preplaced: map(pinned, p => gunbc.roadmap.roadmap_placement.Placement { key: path_key(p: p.path), start_day: p.start_day, finish_day: p.finish_day, lane: p.lane }),
             earliest_start: earliest_day_with_room(pinned: pinned, workers: worker_count),
             held_out: map(unschedulable, p => path_key(p: p)),
           })
           match outcome {
-            PlacementRefused { refusal: PlacementCyclic { keys: _ } } =>
+            gunbc.roadmap.roadmap_placement.PlacementRefused { refusal: gunbc.roadmap.roadmap_placement.PlacementCyclic { keys: _ } } =>
               NotScheduled { refusal: CyclicOccurrenceGraph }
-            PlacementRefused { refusal: PlacementUnplaced { keys: keys } } =>
+            gunbc.roadmap.roadmap_placement.PlacementRefused { refusal: gunbc.roadmap.roadmap_placement.PlacementUnplaced { keys: keys } } =>
               NotScheduled { refusal: UnplacedOccurrences { paths: paths_of(keys: keys, by_key: by_key) } }
-            PlacementPlaced { answer: a } =>
+            gunbc.roadmap.roadmap_placement.PlacementPlaced { answer: a } =>
               Scheduled { answer: ScheduleAnswer {
                 workers: workers,
                 leaves: leaves_of(rows: a.rows, by_key: by_key),
@@ -187,13 +172,13 @@ fn schedule_pinned(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, re
   }
 }
 
-fn pins_not_occurrences(occs: List<Occurrence>, pinned: List<PinnedLeaf>) -> List<LeafPath> {
-  let occ_keys = fold(occs, init: empty_map(), f: fn(m, o) { map_insert(m: m, key: path_key(p: o.path), value: true) })
-  map(filter(pinned, p => !map_contains_key(m: occ_keys, key: path_key(p: p.path))), p => p.path)
+fn pins_not_occurrences(occs: std.types.List<gunbc.roadmap.roadmap_decomposition.Occurrence>, pinned: std.types.List<PinnedLeaf>) -> std.types.List<gunbc.roadmap.roadmap_model.LeafPath> {
+  let occ_keys = fold(occs, init: std.algebra.empty_map(), f: fn(m, o) { std.algebra.map_insert(m: m, key: path_key(p: o.path), value: true) })
+  map(filter(pinned, p => !std.algebra.map_contains_key(m: occ_keys, key: path_key(p: p.path))), p => p.path)
 }
 
-fn pins_placed_badly(pinned: List<PinnedLeaf>) -> List<LeafPath> {
-  let lane_count = count(distinct_by_key(xs: pinned, key: p => to_string(p.lane)))
+fn pins_placed_badly(pinned: std.types.List<PinnedLeaf>) -> std.types.List<gunbc.roadmap.roadmap_model.LeafPath> {
+  let lane_count = count(std.list.distinct_by_key(xs: pinned, key: p => to_string(p.lane)))
   let malformed = filter(pinned, p => p.lane < 0 || p.start_day < 0 || p.finish_day <= p.start_day)
   if count(pinned) != lane_count {
     map(pinned, p => p.path)
@@ -205,47 +190,47 @@ fn pins_placed_badly(pinned: List<PinnedLeaf>) -> List<LeafPath> {
 
 
 
-fn leaves_of(rows: List<Placement>, by_key: Map<String, SchedNode>) -> List<ScheduledLeaf> {
-  fold(rows, init: [] as List<ScheduledLeaf>, f: fn(acc, r) {
-    match map_lookup(m: by_key, key: r.key) {
+fn leaves_of(rows: std.types.List<gunbc.roadmap.roadmap_placement.Placement>, by_key: std.types.Map<String, SchedNode>) -> std.types.List<ScheduledLeaf> {
+  fold(rows, init: [] as std.types.List<ScheduledLeaf>, f: fn(acc, r) {
+    match std.algebra.map_lookup(m: by_key, key: r.key) {
       Absent => acc
-      Present { value: n } => list_push(xs: acc, item: ScheduledLeaf { path: n.path, start_day: r.start_day, finish_day: r.finish_day, lane: r.lane, count_source: n.source })
+      Present { value: n } => std.algebra.list_push(xs: acc, item: ScheduledLeaf { path: n.path, start_day: r.start_day, finish_day: r.finish_day, lane: r.lane, count_source: n.source })
     }
   })
 }
 
-fn paths_of(keys: List<String>, by_key: Map<String, SchedNode>) -> List<LeafPath> {
-  fold(keys, init: [] as List<LeafPath>, f: fn(acc, k) {
-    match map_lookup(m: by_key, key: k) {
+fn paths_of(keys: std.types.List<String>, by_key: std.types.Map<String, SchedNode>) -> std.types.List<gunbc.roadmap.roadmap_model.LeafPath> {
+  fold(keys, init: [] as std.types.List<gunbc.roadmap.roadmap_model.LeafPath>, f: fn(acc, k) {
+    match std.algebra.map_lookup(m: by_key, key: k) {
       Absent => acc
-      Present { value: n } => list_push(xs: acc, item: n.path)
+      Present { value: n } => std.algebra.list_push(xs: acc, item: n.path)
     }
   })
 }
 
-fn critical_days(keys: List<String>, by_key: Map<String, SchedNode>) -> Int {
+fn critical_days(keys: std.types.List<String>, by_key: std.types.Map<String, SchedNode>) -> Int {
   fold(keys, init: 0, f: fn(acc, k) {
-    match map_lookup(m: by_key, key: k) {
+    match std.algebra.map_lookup(m: by_key, key: k) {
       Absent => acc
       Present { value: n } => acc + n.days
     }
   })
 }
 
-fn earliest_day_with_room(pinned: List<PinnedLeaf>, workers: Int) -> Int {
-  let delta = fold(pinned, init: empty_map(), f: fn(m, p) {
-    let opened = map_insert(m: m, key: p.start_day, value: look_key(m: m, key: p.start_day, dflt: 0) + 1)
-    map_insert(m: opened, key: p.finish_day, value: look_key(m: opened, key: p.finish_day, dflt: 0) - 1)
+fn earliest_day_with_room(pinned: std.types.List<PinnedLeaf>, workers: Int) -> Int {
+  let delta = fold(pinned, init: std.algebra.empty_map(), f: fn(m, p) {
+    let opened = std.algebra.map_insert(m: m, key: p.start_day, value: gunbc.roadmap.roadmap_placement.look_key(m: m, key: p.start_day, dflt: 0) + 1)
+    std.algebra.map_insert(m: opened, key: p.finish_day, value: gunbc.roadmap.roadmap_placement.look_key(m: opened, key: p.finish_day, dflt: 0) - 1)
   })
   let last_day = fold(pinned, init: 0, g: fn(m, p) { if p.finish_day > m { p.finish_day } else { m } })
   wait_for_room(d: 0, limit: last_day, running: 0, delta: delta, workers: workers)
 }
 
-fn wait_for_room(d: Int, limit: Int, running: Int, delta: Map<Int, Int>, workers: Int) -> Int {
+fn wait_for_room(d: Int, limit: Int, running: Int, delta: std.types.Map<Int, Int>, workers: Int) -> Int {
   if d >= limit {
     limit
   } else {
-    let now = running + look_key(m: delta, key: d, dflt: 0)
+    let now = running + gunbc.roadmap.roadmap_placement.look_key(m: delta, key: d, dflt: 0)
     if now < workers {
       d
     } else {
@@ -254,16 +239,16 @@ fn wait_for_room(d: Int, limit: Int, running: Int, delta: Map<Int, Int>, workers
   }
 }
 
-type RealizedDays = Map<String, Int>
+type RealizedDays = std.types.Map<String, Int>
 
-fn leaf_working_days(d: WorkDecomposition, path: LeafPath, realized: RealizedDays) -> Int? {
-  match map_lookup(m: realized, key: path_key(p: path)) {
+fn leaf_working_days(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, path: gunbc.roadmap.roadmap_model.LeafPath, realized: RealizedDays) -> Int? {
+  match std.algebra.map_lookup(m: realized, key: path_key(p: path)) {
     Present { value: days } => Present { value: days }
-    Absent => piece_member_days(d: d, path: path)
+    Absent => gunbc.roadmap.roadmap_decomposition.piece_member_days(d: d, path: path)
   }
 }
 
-fn priced_node(d: WorkDecomposition, o: Occurrence, realized: RealizedDays) -> List<SchedNode> {
+fn priced_node(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, o: gunbc.roadmap.roadmap_decomposition.Occurrence, realized: RealizedDays) -> std.types.List<SchedNode> {
   match leaf_working_days(d: d, path: o.path, realized: realized) {
     Present { value: days } => [SchedNode { path: o.path, key: path_key(p: o.path), days: days, source: o.count_source }]
     Absent => []
@@ -276,7 +261,7 @@ type ScheduleRead
   | CacheMatches { answer: ScheduleAnswer }
   | CacheSuperseded { answer: ScheduleAnswer, stale_leaves: Int, stale_answer_fields: Int }
 
-fn schedule_read(d: WorkDecomposition, e: Expansion, workers: BeltCapacity, cached: Schedule) -> ScheduleRead {
+fn schedule_read(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, e: gunbc.roadmap.roadmap_decomposition.Expansion, workers: gunbc.roadmap.roadmap_belt.BeltCapacity, cached: Schedule) -> ScheduleRead {
   match schedule(d: d, e: e, workers: workers) {
     NotScheduled { refusal: refusal } => ReadRefused { refusal: refusal }
     Scheduled { answer: fresh } => match cached {
@@ -352,11 +337,11 @@ fn schedule_refusal(s: Schedule) -> ScheduleRefusal? {
   }
 }
 
-fn scheduled_at(a: ScheduleAnswer, path: LeafPath) -> ScheduledLeaf? {
-  first_where(a.leaves, l => path_key(p: l.path) == path_key(p: path))
+fn scheduled_at(a: ScheduleAnswer, path: gunbc.roadmap.roadmap_model.LeafPath) -> ScheduledLeaf? {
+  std.list.first_where(a.leaves, l => path_key(p: l.path) == path_key(p: path))
 }
 
-fn critical_path_keys(a: ScheduleAnswer) -> List<String> {
+fn critical_path_keys(a: ScheduleAnswer) -> std.types.List<String> {
   map(a.critical_path, p => path_key(p: p))
 }
 

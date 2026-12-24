@@ -1,160 +1,15 @@
 module gunbc.witness.compiler_gate_workflow
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.measure { Minute, minute_count }
-import std.algebra { fold_list, list_append, list_map, list_find_first, string_contains }
-import gunbc.parse_verdict_schema { parse_verdict_restore_ancestor_ordinals }
-import std.optional { Absent, Optional, Present }
-import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }
-import v2.std.node { Node }
-import v2.std.diagnostic { Outcome, Accepted, Rejected, bind_outcome, outcome_accepted, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, diagnostics_reason_lexemes }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_command_from_lits,
-  bash_build_command_with_words,
-  bash_build_exit,
-  bash_build_if_from_stmts,
-  bash_build_negation,
-  bash_build_test_bracket,
-  bash_build_word_cmdsubst,
-  bash_build_word_concat_from_nodes,
-  bash_build_word_lit,
-  bash_build_word_var
-}
-import extdeps.languages.yaml.types { yaml_string, yaml_int, yaml_bool, kv, YamlKeyValue }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, yaml_emit_refusal_text }
-import extdeps.languages.yaml.gha_workflow { project_workflow_to_yaml }
-import extdeps.github.actions {
-  Workflow, Job, Step, UsesStep, RunStep, WorkflowPermissions, PermRead, RunnerSpec, HostedRunner,
-  SelfHosted, RunsOnExpression, github_event_name_pull_request,
-  WorkflowCall, WorkflowCallInput, CallInputBoolean, Schedule
-}
-import extdeps.cron.schedule_model { CronSchedule, Exact, Wildcard }
-import gunbc.action_use_admission {
-  admit_workflow_checkout_refs, checkout_ref_entry, WorkflowCheckoutRefsAdmitted,
-  WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason, checkout_action,
-  admit_workflow_action_uses, WorkflowActionUsesAdmitted, WorkflowActionUsesRefused,
-  workflow_action_uses_refusal_reason
-}
-import gunbc.roadmap.roadmap_execution_contract { CargoCapability, RustcCapability, RustfmtCapability, RustupCapability }
-import gunbc.workflow_capability_closure {
-  CapabilityAnnotatedStep, StepCapabilityRole, capability_neutral, provides_only, consumes_only,
-  workflow_job_capability_closure, capability_closure_is_closed
-}
-import gunbc.toolchain_home_standing {
-  admit_workflow_toolchain_homes, WorkflowToolchainHomesAdmitted, WorkflowToolchainHomeRefused, toolchain_home_refusal_reason
-}
-import gunbc.toolchain_workflow_steps { toolchain_home_isolation_step, toolchain_pin_rustup_default_step }
-import gunbc.witness.witness_floor_workflow {
-  witness_floor_workflow_name, witness_floor_triggers, witness_floor_concurrency_group,
-  concurrency_of_policy, WitnessFloorConcurrencyPolicy, ReplaceExistingPending,
-  SupersedeRunningForEvent, witness_floor_toolchain_step, witness_floor_build_step,
-  witness_floor_build_step_with_id,
-  witness_toolchain_homes_isolated_guard_step, witness_toolchain_homes_isolated_guard_step_under, malloc_arena_max_env_key, malloc_arena_max_value,
-  WitnessFloorGenerationOutcome, WitnessFloorGenerated, WitnessFloorGenerationRefused
-}
-import gunbc.ci.ci_runner_target { ci_runner_target_spec }
-import gunbc.ci.repository_ci_profile {
-  gunbc_roster_gate, gunbc_repository_ci_profile, RepositoryCiProfile, repository_ci_profile_refusal, gunbc_repository_name
-}
-import gunbc.fleet.fleet_workflow_steps { ci_cache_cargo_step_under }
-import gunbc.ci.ci_failure_class { wrap_command_with_floor_attempt_receipt, wrap_command_is_renderable }
-import gunbc.heal_workflow { heal_same_repository_clause }
-import extdeps.exec.command { shell_command_render }
-import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_test_typecheck_command }
-import extdeps.exec.command { shell_command_render }
-import extdeps.github.expressions { ContextAccess, Github, Expression }
-import extdeps.github.log_annotations { emit_line_shell }
-import gunbc.emitted_subject_build_gate {
-  EmittedSubjectBuildRow,
-  emit_build_standing, emit_build_standing_notice_for,
-  emitted_subject_build_rows,
-  emitted_subject_build_command,
-  emitted_subject_build_step_name,
-  emitted_subject_self_host_step_id,
-  native_fault_experiment_env_name,
-  emitted_subject_fault_experiment_expression,
-  native_product_reuse_env_name,
-  native_product_reuse_env_value,
-  native_step_memory_inputs,
-  emit_build_memory_envelope_lines
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_job_cgroup_ownership }
-import gunbc.witness.compiler_gate_contract_stamp {
-  compiler_gate_contract_stamp_env_key,
-  compiler_gate_contract_stamp_evidence_script_is_renderable,
-  compiler_gate_contract_stamp_evidence_step,
-  compiler_gate_contract_stamp_guard_step,
-  compiler_gate_contract_stamp_guard_script_is_renderable,
-  compiler_gate_contract_stamp_is_derived,
-  compiler_gate_contract_stamp_underived_reason,
-  compiler_gate_contract_stamp_literal_shape_holds,
-  compiler_gate_contract_stamp_preimage_discriminator_holds,
-  compiler_gate_contract_stamp_output_population_is_exact,
-  compiler_gate_contract_stamp_evidence_step_name,
-  compiler_gate_contract_stamp_step_name,
-  compiler_gate_contract_stamp_yaml_value
-}
-import gunbc.required_ci_contract_epoch {
-  required_ci_contract_epoch_env_key,
-  required_ci_contract_epoch_is_derived,
-  required_ci_contract_epoch_yaml_value,
-  required_ci_context_name,
-  required_ci_emitted_subject_obligations,
-  RequiredCiEmittedSubjectObligation,
-}
-import gunbc.host.memory_envelope {
-  EnvelopeSlotRequired,
-  EnvelopeNotRequested,
-  EnvelopeRequirementUnreadable,
-  memory_envelope_required_ci_contract,
-}
-import gunbc.parse_verdict_restore {
-  parse_verdict_locate_step,
-  parse_verdict_locate_step_name,
-  parse_verdict_population_digest_step,
-  parse_verdict_receipts_restore_step,
-  parse_verdict_receipts_restore_step_name,
-  parse_verdict_record_step,
-  parse_verdict_record_step_name,
-  parse_verdict_reuse_walk_step,
-  parse_verdict_reuse_walk_step_name,
-}
-import gunbc.read_set_publish { read_set_emit_env, read_set_publish_save_step, read_set_save_step_name, fast_lane_stage_step, fast_lane_stage_step_name }
-import gunbc.read_set_restore {
-  fast_lane_restore_step,
-  fast_lane_restore_step_name,
-  fast_lane_decision_step,
-  fast_lane_decision_step_name,
-  fast_lane_decision_script_is_renderable,
-  fast_lane_unless_reused,
-  fast_lane_layout_check_step,
-  fast_lane_layout_check_step_name,
-  fast_lane_reference_check_step,
-  fast_lane_reference_check_step_name,
-}
-import gunbc.parse_verdict_publish {
-  materialization_audit_publish_if,
-  parse_verdict_publish_walk_step_guarded,
-  parse_verdict_publish_save_step_guarded,
-  parse_verdict_publish_step_name,
-  parse_verdict_save_step_name,
-  parse_verdict_digest_step_name,
-}
-import gunbc.ci.ci_yaml_validate { ci_yml_parses }
-import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_path }
-import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 
-data compiler_gate_required_bins: List<String> = ["gunbc"]
+data compiler_gate_required_bins: std.types.List<String> = ["gunbc"]
 data compiler_gate_build_step_name: String = "Build the compiler"
 
-fn compiler_gate_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout" },
+fn compiler_gate_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout" },
     id: none,
-    uses: checkout_action,
-    with: Present { value: [kv(key: "persist-credentials", value: yaml_bool(b: false))] },
+    uses: gunbc.action_use_admission.checkout_action,
+    with: std.optional.Present { value: [extdeps.languages.yaml.types.kv(key: "persist-credentials", value: extdeps.languages.yaml.types.yaml_bool(b: false))] },
     env: none,
     if_condition: none,
     continue_on_error: none,
@@ -163,45 +18,45 @@ fn compiler_gate_checkout_step() -> Step {
 }
 
 type CompilerGateBoundStep {
-  step: Step
-  role: StepCapabilityRole
+  step: extdeps.github.actions.Step
+  role: gunbc.workflow_capability_closure.StepCapabilityRole
   step_name: String
 }
 
-fn compiler_gate_hosted_build_prelude_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
-  bind_outcome(
-    o: toolchain_home_isolation_step(),
+fn compiler_gate_hosted_build_prelude_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<CompilerGateBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.toolchain_workflow_steps.toolchain_home_isolation_step(),
     f: fn(isolate_step) {
-      bind_outcome(
-        o: toolchain_pin_rustup_default_step(),
+      v2.std.diagnostic.bind_outcome(
+        o: gunbc.toolchain_workflow_steps.toolchain_pin_rustup_default_step(),
         f: fn(pin_step) {
-          outcome_accepted(value: [
+          v2.std.diagnostic.outcome_accepted(value: [
     CompilerGateBoundStep {
       step: compiler_gate_checkout_step(),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Checkout",
     },
     CompilerGateBoundStep {
       step: isolate_step,
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Isolate toolchain homes",
     },
     CompilerGateBoundStep {
-      step: witness_floor_toolchain_step(),
-      role: provides_only(capabilities: [CargoCapability, RustcCapability, RustfmtCapability, RustupCapability]),
+      step: gunbc.witness.witness_floor_workflow.witness_floor_toolchain_step(),
+      role: gunbc.workflow_capability_closure.provides_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability, gunbc.roadmap.roadmap_execution_contract.RustcCapability, gunbc.roadmap.roadmap_execution_contract.RustfmtCapability, gunbc.roadmap.roadmap_execution_contract.RustupCapability]),
       step_name: "Install Rust toolchain",
     },
     CompilerGateBoundStep {
       step: pin_step,
-      role: consumes_only(capabilities: [RustupCapability, CargoCapability]),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustupCapability, gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
     },
     CompilerGateBoundStep {
-      step: witness_floor_build_step(
+      step: gunbc.witness.witness_floor_workflow.witness_floor_build_step(
         step_name: compiler_gate_build_step_name,
-        build_script: repo_self_build_command(bins: compiler_gate_required_bins),
+        build_script: gunbc.repo.repo_self_build.repo_self_build_command(bins: compiler_gate_required_bins),
       ),
-      role: consumes_only(capabilities: [CargoCapability]),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: compiler_gate_build_step_name,
     },
           ])
@@ -211,8 +66,8 @@ fn compiler_gate_hosted_build_prelude_bound_steps() -> Outcome<List<CompilerGate
   )
 }
 
-data compiler_gate_permissions: WorkflowPermissions = WorkflowPermissions {
-  contents: Present { value: PermRead },
+data compiler_gate_permissions: extdeps.github.actions.WorkflowPermissions = extdeps.github.actions.WorkflowPermissions {
+  contents: std.optional.Present { value: extdeps.github.actions.PermRead },
   pull_requests: none,
   issues: none,
   actions: none,
@@ -221,23 +76,23 @@ data compiler_gate_permissions: WorkflowPermissions = WorkflowPermissions {
 }
 
 fn compiler_gate_fleet_job_condition() -> String {
-  join(["github.event_name != 'schedule' && (github.event_name != 'pull_request' || ", heal_same_repository_clause, ")"], "")
+  join(["github.event_name != 'schedule' && (github.event_name != 'pull_request' || ", gunbc.heal_workflow.heal_same_repository_clause, ")"], "")
 }
 
-fn compiler_gate_fleet_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout the commit this lane judges" },
+fn compiler_gate_fleet_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout the commit this lane judges" },
     id: none,
-    uses: checkout_action,
-    with: Present {
+    uses: gunbc.action_use_admission.checkout_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "fetch-depth", value: yaml_int(n: 0)),
-        checkout_ref_entry(ref_expression: compiler_gate_checkout_ref),
-        kv(key: "persist-credentials", value: yaml_bool(b: false))
+        extdeps.languages.yaml.types.kv(key: "fetch-depth", value: extdeps.languages.yaml.types.yaml_int(n: 0)),
+        gunbc.action_use_admission.checkout_ref_entry(ref_expression: compiler_gate_checkout_ref),
+        extdeps.languages.yaml.types.kv(key: "persist-credentials", value: extdeps.languages.yaml.types.yaml_bool(b: false))
       ]
     },
     env: none,
-    if_condition: Present { value: compiler_gate_not_called_condition },
+    if_condition: std.optional.Present { value: compiler_gate_not_called_condition },
     continue_on_error: none,
     timeout_minutes: none
   }
@@ -245,13 +100,13 @@ fn compiler_gate_fleet_checkout_step() -> Step {
 
 data compiler_gate_compose_caller_input_name: String = "compose_caller_dag"
 
-data compiler_gate_compose_caller_input: WorkflowCallInput = WorkflowCallInput {
+data compiler_gate_compose_caller_input: extdeps.github.actions.WorkflowCallInput = extdeps.github.actions.WorkflowCallInput {
   name: compiler_gate_compose_caller_input_name,
-  description: Present {
+  description: std.optional.Present {
     value: "Judge gunb-ai/gunbc's default branch with the calling repository's dag/ copied into it"
   },
   required: false,
-  type: CallInputBoolean
+  type: extdeps.github.actions.CallInputBoolean
 }
 
 data compiler_gate_called_condition: String = concat("inputs.", compiler_gate_compose_caller_input_name)
@@ -260,38 +115,38 @@ data compiler_gate_not_called_condition: String = concat("!inputs.", compiler_ga
 
 data compiler_gate_caller_checkout_path: String = ".gunbc-caller"
 
-fn compiler_gate_called_gunbc_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout gunbc's default branch for a calling repository" },
+fn compiler_gate_called_gunbc_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout gunbc's default branch for a calling repository" },
     id: none,
-    uses: checkout_action,
-    with: Present {
+    uses: gunbc.action_use_admission.checkout_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "repository", value: yaml_string(s: gunbc_repository_name())),
-        kv(key: "fetch-depth", value: yaml_int(n: 0)),
-        kv(key: "persist-credentials", value: yaml_bool(b: false))
+        extdeps.languages.yaml.types.kv(key: "repository", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.ci.repository_ci_profile.gunbc_repository_name())),
+        extdeps.languages.yaml.types.kv(key: "fetch-depth", value: extdeps.languages.yaml.types.yaml_int(n: 0)),
+        extdeps.languages.yaml.types.kv(key: "persist-credentials", value: extdeps.languages.yaml.types.yaml_bool(b: false))
       ]
     },
     env: none,
-    if_condition: Present { value: compiler_gate_called_condition },
+    if_condition: std.optional.Present { value: compiler_gate_called_condition },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn compiler_gate_caller_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout the calling repository's commit" },
+fn compiler_gate_caller_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout the calling repository's commit" },
     id: none,
-    uses: checkout_action,
-    with: Present {
+    uses: gunbc.action_use_admission.checkout_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "path", value: yaml_string(s: compiler_gate_caller_checkout_path)),
-        kv(key: "persist-credentials", value: yaml_bool(b: false))
+        extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: compiler_gate_caller_checkout_path)),
+        extdeps.languages.yaml.types.kv(key: "persist-credentials", value: extdeps.languages.yaml.types.yaml_bool(b: false))
       ]
     },
     env: none,
-    if_condition: Present { value: compiler_gate_called_condition },
+    if_condition: std.optional.Present { value: compiler_gate_called_condition },
     continue_on_error: none,
     timeout_minutes: none
   }
@@ -307,51 +162,51 @@ data compiler_gate_caller_composition: CallerTreeComposition = CallerTreeComposi
   tree_directory: "dag"
 }
 
-data compiler_gate_compose_caller_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: compiler_gate_compose_caller_statements -- bash-node carrier of CallerTreeComposition, copying a calling repository's dag/ into gunbc's and refusing a caller file that replaces one of gunbc's. Dissolves when the compiler admits a second checkout as a source root whose modules the source layout (gunbc.source_layout) admits or refuses by namespace, so the copy is deleted and a clash is that layout's located refusal.")
+data compiler_gate_compose_caller_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: compiler_gate_compose_caller_statements -- bash-node carrier of CallerTreeComposition, copying a calling repository's dag/ into gunbc's and refusing a caller file that replaces one of gunbc's. Dissolves when the compiler admits a second checkout as a source root whose modules the source layout (gunbc.source_layout) admits or refuses by namespace, so the copy is deleted and a clash is that layout's located refusal.")
 
 data compiler_gate_compose_caller_emit_refused_poison: String = "__GUNBC_ORCH_EMIT_REFUSED__ compose-caller emission was rejected by v2.workflow.bash_emit"
 
-fn compiler_gate_compose_caller_echo(words: List<Node>) -> Node {
-  bash_build_command_with_words(words: [bash_build_word_lit(text: "echo"), bash_build_word_concat_from_nodes(parts: words)])
+fn compiler_gate_compose_caller_echo(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: words)])
 }
 
-fn compiler_gate_compose_caller_statements(c: CallerTreeComposition) -> List<Node> {
+fn compiler_gate_compose_caller_statements(c: CallerTreeComposition) -> std.types.List<v2.std.node.Node> {
   let caller_tree = join([c.caller_checkout, "/", c.tree_directory], "")
   [
-    bash_build_if_from_stmts(
-      cond: bash_build_negation(inner: bash_build_test_bracket(words: [bash_build_word_lit(text: "-d"), bash_build_word_lit(text: caller_tree)], spelling: BracketQuoted)),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-d"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: caller_tree)], spelling: v2.extdeps.languages.bash_build.BracketQuoted)),
       then_stmts: [
-        compiler_gate_compose_caller_echo(words: [bash_build_word_lit(text: "::error::the calling repository has no dag/ directory, so there is nothing to compose")]),
-        bash_build_exit(code: "1")
+        compiler_gate_compose_caller_echo(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "::error::the calling repository has no dag/ directory, so there is nothing to compose")]),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_command_from_lits(lits: ["cp", "-a", join([caller_tree, "/."], ""), join([c.tree_directory, "/"], "")]),
-    bash_build_if_from_stmts(
-      cond: bash_build_negation(inner: bash_build_command_from_lits(lits: ["git", "diff", "--quiet", "--", c.tree_directory])),
+    v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["cp", "-a", join([caller_tree, "/."], ""), join([c.tree_directory, "/"], "")]),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "diff", "--quiet", "--", c.tree_directory])),
       then_stmts: [
-        compiler_gate_compose_caller_echo(words: [bash_build_word_lit(text: "::error::the calling repository replaces these files of gunbc's tree, so two modules claim one storage path:")]),
-        bash_build_command_from_lits(lits: ["git", "diff", "--name-only", "--", c.tree_directory]),
-        bash_build_exit(code: "1")
+        compiler_gate_compose_caller_echo(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "::error::the calling repository replaces these files of gunbc's tree, so two modules claim one storage path:")]),
+        v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "diff", "--name-only", "--", c.tree_directory]),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_command_from_lits(lits: ["rm", "-rf", "--", c.caller_checkout]),
+    v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["rm", "-rf", "--", c.caller_checkout]),
     compiler_gate_compose_caller_echo(words: [
-      bash_build_word_lit(text: "judging "),
-      bash_build_word_var(name: "GITHUB_REPOSITORY"),
-      bash_build_word_lit(text: "@"),
-      bash_build_word_var(name: "GITHUB_SHA"),
-      bash_build_word_lit(text: join([" composed onto ", gunbc_repository_name(), "@"], "")),
-      bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["git", "rev-parse", "HEAD"]))
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "judging "),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_REPOSITORY"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "@"),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_SHA"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: join([" composed onto ", gunbc.ci.repository_ci_profile.gunbc_repository_name(), "@"], "")),
+      v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "rev-parse", "HEAD"]))
     ])
   ]
 }
 
-fn compiler_gate_compose_caller_script_outcome() -> Outcome<String> {
-  match bash_emit_stmts(statements: compiler_gate_compose_caller_statements(c: compiler_gate_caller_composition), set_e: true) {
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
-    Accepted { value: body, diagnostics: ds } =>
-      Accepted {
-        value: concat(concat("# ", concat(dissolution_description(condition: compiler_gate_compose_caller_dissolution_trigger), "\n")), body),
+fn compiler_gate_compose_caller_script_outcome() -> v2.std.diagnostic.Outcome<String> {
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: compiler_gate_compose_caller_statements(c: compiler_gate_caller_composition), set_e: true) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
+    v2.std.diagnostic.Accepted { value: body, diagnostics: ds } =>
+      v2.std.diagnostic.Accepted {
+        value: concat(concat("# ", concat(std.dissolution.dissolution_description(condition: compiler_gate_compose_caller_dissolution_trigger), "\n")), body),
         diagnostics: ds
       }
   }
@@ -359,109 +214,109 @@ fn compiler_gate_compose_caller_script_outcome() -> Outcome<String> {
 
 fn compiler_gate_compose_caller_script() -> String {
   match compiler_gate_compose_caller_script_outcome() {
-    Accepted { value: script, diagnostics: _ } => script
-    Rejected { diagnostics: _ } => compiler_gate_compose_caller_emit_refused_poison
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } => script
+    v2.std.diagnostic.Rejected { diagnostics: _ } => compiler_gate_compose_caller_emit_refused_poison
   }
 }
 
 fn compiler_gate_compose_caller_script_is_renderable() -> Bool {
   match compiler_gate_compose_caller_script_outcome() {
-    Accepted { value: script, diagnostics: _ } =>
-      !string_contains(s: script, pattern: compiler_gate_compose_caller_emit_refused_poison)
-        && string_contains(s: script, pattern: "dissolve-on: ")
-        && string_contains(s: script, pattern: "exit 1")
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } =>
+      !std.algebra.string_contains(s: script, pattern: compiler_gate_compose_caller_emit_refused_poison)
+        && std.algebra.string_contains(s: script, pattern: "dissolve-on: ")
+        && std.algebra.string_contains(s: script, pattern: "exit 1")
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn compiler_gate_compose_caller_step() -> Step {
-  RunStep {
-    name: Present { value: "Compose the calling repository's dag/ into gunbc's" },
+fn compiler_gate_compose_caller_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Compose the calling repository's dag/ into gunbc's" },
     id: none,
     run: compiler_gate_compose_caller_script(),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: compiler_gate_called_condition },
+    if_condition: std.optional.Present { value: compiler_gate_called_condition },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn compiler_gate_fleet_head_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
-  bind_outcome(
+fn compiler_gate_fleet_head_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<CompilerGateBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
     o: compiler_gate_fleet_toolchain_bound_steps(),
     f: fn(toolchain) {
-      outcome_accepted(value: concat(compiler_gate_fleet_judged_head_bound_steps(), toolchain))
+      v2.std.diagnostic.outcome_accepted(value: concat(compiler_gate_fleet_judged_head_bound_steps(), toolchain))
     }
   )
 }
 
-fn compiler_gate_judged_tree_bound_steps() -> List<CompilerGateBoundStep> {
+fn compiler_gate_judged_tree_bound_steps() -> std.types.List<CompilerGateBoundStep> {
   [
     CompilerGateBoundStep {
       step: compiler_gate_fleet_checkout_step(),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Checkout the commit this lane judges",
     },
     CompilerGateBoundStep {
       step: compiler_gate_called_gunbc_checkout_step(),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Checkout gunbc's default branch for a calling repository",
     },
     CompilerGateBoundStep {
       step: compiler_gate_caller_checkout_step(),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Checkout the calling repository's commit",
     },
     CompilerGateBoundStep {
       step: compiler_gate_compose_caller_step(),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Compose the calling repository's dag/ into gunbc's",
     },
   ]
 }
 
-fn compiler_gate_judged_tree_step_names() -> List<String> {
-  list_map(xs: compiler_gate_judged_tree_bound_steps(), f: fn(b) { b.step_name })
+fn compiler_gate_judged_tree_step_names() -> std.types.List<String> {
+  std.algebra.list_map(xs: compiler_gate_judged_tree_bound_steps(), f: fn(b) { b.step_name })
 }
 
-fn compiler_gate_fleet_judged_head_bound_steps() -> List<CompilerGateBoundStep> {
-  list_append(left: compiler_gate_judged_tree_bound_steps(), right: [
+fn compiler_gate_fleet_judged_head_bound_steps() -> std.types.List<CompilerGateBoundStep> {
+  std.algebra.list_append(left: compiler_gate_judged_tree_bound_steps(), right: [
     CompilerGateBoundStep {
-      step: compiler_gate_contract_stamp_guard_step(),
-      role: capability_neutral,
-      step_name: compiler_gate_contract_stamp_step_name,
+      step: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_guard_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_step_name,
     },
     CompilerGateBoundStep {
-      step: compiler_gate_contract_stamp_evidence_step(),
-      role: capability_neutral,
-      step_name: compiler_gate_contract_stamp_evidence_step_name,
+      step: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step_name,
     },
   ])
 }
 
-fn compiler_gate_fleet_toolchain_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
-  bind_outcome(
-    o: toolchain_home_isolation_step(),
+fn compiler_gate_fleet_toolchain_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<CompilerGateBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.toolchain_workflow_steps.toolchain_home_isolation_step(),
     f: fn(isolate_step) {
-      bind_outcome(
-        o: toolchain_pin_rustup_default_step(),
+      v2.std.diagnostic.bind_outcome(
+        o: gunbc.toolchain_workflow_steps.toolchain_pin_rustup_default_step(),
         f: fn(pin_step) {
-          outcome_accepted(value: [
+          v2.std.diagnostic.outcome_accepted(value: [
     CompilerGateBoundStep {
       step: isolate_step,
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Isolate toolchain homes",
     },
     CompilerGateBoundStep {
-      step: witness_floor_toolchain_step(),
-      role: provides_only(capabilities: [CargoCapability, RustcCapability, RustfmtCapability, RustupCapability]),
+      step: gunbc.witness.witness_floor_workflow.witness_floor_toolchain_step(),
+      role: gunbc.workflow_capability_closure.provides_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability, gunbc.roadmap.roadmap_execution_contract.RustcCapability, gunbc.roadmap.roadmap_execution_contract.RustfmtCapability, gunbc.roadmap.roadmap_execution_contract.RustupCapability]),
       step_name: "Install Rust toolchain",
     },
     CompilerGateBoundStep {
       step: pin_step,
-      role: consumes_only(capabilities: [RustupCapability, CargoCapability]),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustupCapability, gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
     },
           ])
@@ -471,35 +326,35 @@ fn compiler_gate_fleet_toolchain_bound_steps() -> Outcome<List<CompilerGateBound
   )
 }
 
-fn compiler_gate_emit_build_step(subject: RequiredCiEmittedSubjectObligation) -> Step {
-  RunStep {
-    name: Present { value: emitted_subject_build_step_name(row: subject.row) },
-    id: Present { value: subject.row.step_id },
+fn compiler_gate_emit_build_step(subject: gunbc.required_ci_contract_epoch.RequiredCiEmittedSubjectObligation) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: subject.row) },
+    id: std.optional.Present { value: subject.row.step_id },
     run: concat(
-      wrap_command_with_floor_attempt_receipt(
-        command: shell_command_render(command: emitted_subject_build_command(row: subject.row))
+      gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(
+        command: extdeps.exec.command.shell_command_render(command: gunbc.emitted_subject_build_gate.emitted_subject_build_command(row: subject.row))
       ),
       "\n"
     ),
     shell: none,
-    env: Present {
-      value: list_append(
+    env: std.optional.Present {
+      value: std.algebra.list_append(
         left: [
-        kv(
-          key: native_fault_experiment_env_name,
-          value: yaml_string(s: emitted_subject_fault_experiment_expression(contract: subject.execution))
+        extdeps.languages.yaml.types.kv(
+          key: gunbc.emitted_subject_build_gate.native_fault_experiment_env_name,
+          value: extdeps.languages.yaml.types.yaml_string(s: gunbc.emitted_subject_build_gate.emitted_subject_fault_experiment_expression(contract: subject.execution))
         ),
-        kv(key: native_product_reuse_env_name, value: yaml_string(s: native_product_reuse_env_value(contract: subject.execution))),
-        read_set_emit_env()
+        extdeps.languages.yaml.types.kv(key: gunbc.emitted_subject_build_gate.native_product_reuse_env_name, value: extdeps.languages.yaml.types.yaml_string(s: gunbc.emitted_subject_build_gate.native_product_reuse_env_value(contract: subject.execution))),
+        gunbc.read_set_publish.read_set_emit_env()
         ],
-        right: match memory_envelope_required_ci_contract().requirement {
-          EnvelopeSlotRequired =>
-            list_map(
-              xs: native_step_memory_inputs(ownership: gunbc_runner_slot_job_cgroup_ownership),
-              f: fn(env_input) { kv(key: env_input.env_name, value: yaml_string(s: env_input.env_value)) }
+        right: match gunbc.host.memory_envelope.memory_envelope_required_ci_contract().requirement {
+          gunbc.host.memory_policy.EnvelopeSlotRequired =>
+            std.algebra.list_map(
+              xs: gunbc.emitted_subject_build_gate.native_step_memory_inputs(ownership: gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership),
+              f: fn(env_input) { extdeps.languages.yaml.types.kv(key: env_input.env_name, value: extdeps.languages.yaml.types.yaml_string(s: env_input.env_value)) }
             )
-          EnvelopeNotRequested => []
-          EnvelopeRequirementUnreadable { raw: _ } => []
+          gunbc.host.memory_policy.EnvelopeNotRequested => []
+          gunbc.host.memory_policy.EnvelopeRequirementUnreadable { raw: _ } => []
         }
       )
     },
@@ -510,74 +365,74 @@ fn compiler_gate_emit_build_step(subject: RequiredCiEmittedSubjectObligation) ->
   }
 }
 
-fn compiler_gate_emit_build_notice_lines() -> List<String> {
-  list_append(
-    left: emit_build_standing_notice_for(standing: emit_build_standing, lane_blocks: true, required_context: required_ci_context_name as String),
-    right: emit_build_memory_envelope_lines(ownership: gunbc_runner_slot_job_cgroup_ownership)
+fn compiler_gate_emit_build_notice_lines() -> std.types.List<String> {
+  std.algebra.list_append(
+    left: gunbc.emitted_subject_build_gate.emit_build_standing_notice_for(standing: gunbc.emitted_subject_build_gate.emit_build_standing, lane_blocks: true, required_context: gunbc.required_ci_contract_epoch.required_ci_context_name as String),
+    right: gunbc.emitted_subject_build_gate.emit_build_memory_envelope_lines(ownership: gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership)
   )
 }
 
-fn compiler_gate_emit_build_notice_step() -> Step {
-  RunStep {
-    name: Present { value: "Why this lane is red, and what would be a real finding" },
+fn compiler_gate_emit_build_notice_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Why this lane is red, and what would be a real finding" },
     id: none,
-    run: join(list_map(xs: compiler_gate_emit_build_notice_lines(), f: emit_line_shell), "\n"),
+    run: join(std.algebra.list_map(xs: compiler_gate_emit_build_notice_lines(), f: extdeps.github.log_annotations.emit_line_shell), "\n"),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: "failure()" },
+    if_condition: std.optional.Present { value: "failure()" },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn compiler_gate_parse_verdict_audit_notice_lines() -> List<String> {
-  list_append(
+fn compiler_gate_parse_verdict_audit_notice_lines() -> std.types.List<String> {
+  std.algebra.list_append(
     left: [
       "parse-verdict-audit is the DAILY SCHEDULED MAIN AUDIT of the fresh parse-population walk and its receipt save (gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24).",
       "It is NOT a required check: a red here blocks no merge, and no pull-request author owns this run -- a scheduled audit has no author.",
       "What a red means: this run's judged head of main failed the walk, the receipt save, or a subject arm before them. The required lane `v2-bootstrap` is a separate job and is unaffected by this one.",
       "Consequence of leaving it red: the published parse-verdict receipts age past this lane's cadence (once daily is the freshness bound), and pull-request parse-verdict reuse loses the receipts it would restore: the restore finds no unit this compiler published for comparable content, so every module falls through to a fresh parse -- a typed miss, never a pass (gunbc.design_argument::fail_closed). No gate degrades silently: the required lane still walks every module those receipts do not cover.",
     ],
-    right: emit_build_memory_envelope_lines(ownership: gunbc_runner_slot_job_cgroup_ownership)
+    right: gunbc.emitted_subject_build_gate.emit_build_memory_envelope_lines(ownership: gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership)
   )
 }
 
-fn compiler_gate_parse_verdict_audit_notice_step() -> Step {
-  RunStep {
-    name: Present { value: "Why this scheduled audit is red, and what a red here means" },
+fn compiler_gate_parse_verdict_audit_notice_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Why this scheduled audit is red, and what a red here means" },
     id: none,
-    run: join(list_map(xs: compiler_gate_parse_verdict_audit_notice_lines(), f: emit_line_shell), "\n"),
+    run: join(std.algebra.list_map(xs: compiler_gate_parse_verdict_audit_notice_lines(), f: extdeps.github.log_annotations.emit_line_shell), "\n"),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: "failure()" },
+    if_condition: std.optional.Present { value: "failure()" },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn compiler_gate_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep> {
-  list_map(xs: required_ci_emitted_subject_obligations(), f: fn(subject) {
+fn compiler_gate_emit_build_subject_bound_steps() -> std.types.List<CompilerGateBoundStep> {
+  std.algebra.list_map(xs: gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(), f: fn(subject) {
     CompilerGateBoundStep {
       step: compiler_gate_emit_build_step(subject: subject),
-      role: consumes_only(capabilities: [CargoCapability]),
-      step_name: emitted_subject_build_step_name(row: subject.row),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
+      step_name: gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: subject.row),
     }
   })
 }
 
-fn compiler_gate_audit_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep> {
-  list_map(
+fn compiler_gate_audit_emit_build_subject_bound_steps() -> std.types.List<CompilerGateBoundStep> {
+  std.algebra.list_map(
     xs: filter(
-      required_ci_emitted_subject_obligations(),
-      subject => subject.row.step_id != emitted_subject_self_host_step_id,
+      gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(),
+      subject => subject.row.step_id != gunbc.emitted_subject_build_gate.emitted_subject_self_host_step_id,
     ),
     f: fn(subject) {
       CompilerGateBoundStep {
         step: compiler_gate_emit_build_step(subject: subject),
-        role: consumes_only(capabilities: [CargoCapability]),
-        step_name: emitted_subject_build_step_name(row: subject.row),
+        role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
+        step_name: gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: subject.row),
       }
     },
   )
@@ -588,37 +443,37 @@ data compiler_gate_v1_unit_test_step_id: String = "typecheck_v1_unit_tests"
 data compiler_gate_v1_unit_test_step_name: String =
   "Typecheck the v1 unit-test population (cfg(test) typechecks on the required context; no codegen, no link, no assertion runs here)"
 
-fn compiler_gate_v1_unit_test_compile_step() -> Step {
-  witness_floor_build_step_with_id(
+fn compiler_gate_v1_unit_test_compile_step() -> extdeps.github.actions.Step {
+  gunbc.witness.witness_floor_workflow.witness_floor_build_step_with_id(
     step_name: compiler_gate_v1_unit_test_step_name,
-    build_script: repo_self_test_typecheck_command(),
+    build_script: gunbc.repo.repo_self_build.repo_self_test_typecheck_command(),
     step_id: compiler_gate_v1_unit_test_step_id
   )
 }
 
 fn compiler_gate_cache_cargo_bound_step() -> CompilerGateBoundStep {
   CompilerGateBoundStep {
-    step: ci_cache_cargo_step_under(condition: none),
-    role: capability_neutral,
+    step: gunbc.fleet.fleet_workflow_steps.ci_cache_cargo_step_under(condition: none),
+    role: gunbc.workflow_capability_closure.capability_neutral,
     step_name: "Cache Cargo",
   }
 }
 
 fn compiler_gate_seed_build_bound_step() -> CompilerGateBoundStep {
   CompilerGateBoundStep {
-    step: witness_floor_build_step(
+    step: gunbc.witness.witness_floor_workflow.witness_floor_build_step(
       step_name: compiler_gate_build_step_name,
-      build_script: repo_self_build_command(bins: compiler_gate_required_bins),
+      build_script: gunbc.repo.repo_self_build.repo_self_build_command(bins: compiler_gate_required_bins),
     ),
-    role: consumes_only(capabilities: [CargoCapability]),
+    role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
     step_name: compiler_gate_build_step_name,
   }
 }
 
 fn compiler_gate_homes_guard_bound_step() -> CompilerGateBoundStep {
   CompilerGateBoundStep {
-    step: witness_toolchain_homes_isolated_guard_step(),
-    role: capability_neutral,
+    step: gunbc.witness.witness_floor_workflow.witness_toolchain_homes_isolated_guard_step(),
+    role: gunbc.workflow_capability_closure.capability_neutral,
     step_name: "Require isolated toolchain homes",
   }
 }
@@ -626,16 +481,16 @@ fn compiler_gate_homes_guard_bound_step() -> CompilerGateBoundStep {
 fn compiler_gate_v1_unit_test_bound_step() -> CompilerGateBoundStep {
   CompilerGateBoundStep {
     step: compiler_gate_v1_unit_test_compile_step(),
-    role: consumes_only(capabilities: [CargoCapability]),
+    role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
     step_name: compiler_gate_v1_unit_test_step_name,
   }
 }
 
-fn compiler_gate_emit_build_prelude_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
-  bind_outcome(
+fn compiler_gate_emit_build_prelude_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<CompilerGateBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
     o: compiler_gate_fleet_head_bound_steps(),
     f: fn(head) {
-      outcome_accepted(value: concat(head, [
+      v2.std.diagnostic.outcome_accepted(value: concat(head, [
     compiler_gate_cache_cargo_bound_step(),
     compiler_gate_seed_build_bound_step(),
     compiler_gate_homes_guard_bound_step(),
@@ -645,25 +500,25 @@ fn compiler_gate_emit_build_prelude_bound_steps() -> Outcome<List<CompilerGateBo
   )
 }
 
-fn compiler_gate_fast_lane_decision_bound_steps() -> List<CompilerGateBoundStep> {
+fn compiler_gate_fast_lane_decision_bound_steps() -> std.types.List<CompilerGateBoundStep> {
   concat(
     concat(
       [
         CompilerGateBoundStep {
-          step: parse_verdict_locate_step(),
-          role: capability_neutral,
-          step_name: parse_verdict_locate_step_name,
+          step: gunbc.parse_verdict_restore.parse_verdict_locate_step(),
+          role: gunbc.workflow_capability_closure.capability_neutral,
+          step_name: gunbc.parse_verdict_restore.parse_verdict_locate_step_name,
         },
       ],
-      fold_list(
-        xs: parse_verdict_restore_ancestor_ordinals,
+      std.algebra.fold_list(
+        xs: gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals,
         empty: [],
         cons: fn(acc, ordinal) {
           concat(acc, [
             CompilerGateBoundStep {
-              step: fast_lane_restore_step(ordinal: ordinal),
-              role: capability_neutral,
-              step_name: fast_lane_restore_step_name(ordinal: ordinal),
+              step: gunbc.read_set_restore.fast_lane_restore_step(ordinal: ordinal),
+              role: gunbc.workflow_capability_closure.capability_neutral,
+              step_name: gunbc.read_set_restore.fast_lane_restore_step_name(ordinal: ordinal),
             },
           ])
         },
@@ -671,38 +526,38 @@ fn compiler_gate_fast_lane_decision_bound_steps() -> List<CompilerGateBoundStep>
     ),
     [
       CompilerGateBoundStep {
-        step: fast_lane_decision_step(),
-        role: capability_neutral,
-        step_name: fast_lane_decision_step_name,
+        step: gunbc.read_set_restore.fast_lane_decision_step(),
+        role: gunbc.workflow_capability_closure.capability_neutral,
+        step_name: gunbc.read_set_restore.fast_lane_decision_step_name,
       },
     ],
   )
 }
 
 fn compiler_gate_fast_lane_guarded(b: CompilerGateBoundStep) -> CompilerGateBoundStep {
-  CompilerGateBoundStep { step: fast_lane_unless_reused(step: b.step), role: b.role, step_name: b.step_name }
+  CompilerGateBoundStep { step: gunbc.read_set_restore.fast_lane_unless_reused(step: b.step), role: b.role, step_name: b.step_name }
 }
 
-fn compiler_gate_fast_lane_check_bound_steps() -> List<CompilerGateBoundStep> {
+fn compiler_gate_fast_lane_check_bound_steps() -> std.types.List<CompilerGateBoundStep> {
   [
     CompilerGateBoundStep {
-      step: fast_lane_layout_check_step(),
-      role: capability_neutral,
-      step_name: fast_lane_layout_check_step_name,
+      step: gunbc.read_set_restore.fast_lane_layout_check_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.read_set_restore.fast_lane_layout_check_step_name,
     },
     CompilerGateBoundStep {
-      step: fast_lane_reference_check_step(),
-      role: capability_neutral,
-      step_name: fast_lane_reference_check_step_name,
+      step: gunbc.read_set_restore.fast_lane_reference_check_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.read_set_restore.fast_lane_reference_check_step_name,
     },
   ]
 }
 
-fn compiler_gate_emit_build_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
-  bind_outcome(
+fn compiler_gate_emit_build_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<CompilerGateBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
     o: compiler_gate_fleet_toolchain_bound_steps(),
     f: fn(toolchain) {
-      outcome_accepted(value: concat(
+      v2.std.diagnostic.outcome_accepted(value: concat(
     concat(
       concat(compiler_gate_fleet_judged_head_bound_steps(), compiler_gate_fast_lane_decision_bound_steps()),
       concat(
@@ -717,7 +572,7 @@ fn compiler_gate_emit_build_bound_steps() -> Outcome<List<CompilerGateBoundStep>
     ),
     concat(
       concat(
-        list_map(xs: compiler_gate_emit_build_subject_bound_steps(), f: fn(b) { compiler_gate_fast_lane_guarded(b: b) }),
+        std.algebra.list_map(xs: compiler_gate_emit_build_subject_bound_steps(), f: fn(b) { compiler_gate_fast_lane_guarded(b: b) }),
         compiler_gate_fast_lane_publish_bound_steps(),
       ),
       concat(
@@ -730,98 +585,98 @@ fn compiler_gate_emit_build_bound_steps() -> Outcome<List<CompilerGateBoundStep>
   )
 }
 
-fn compiler_gate_fast_lane_publish_bound_steps() -> List<CompilerGateBoundStep> {
+fn compiler_gate_fast_lane_publish_bound_steps() -> std.types.List<CompilerGateBoundStep> {
   [
     CompilerGateBoundStep {
-      step: fast_lane_stage_step(),
-      role: capability_neutral,
-      step_name: fast_lane_stage_step_name,
+      step: gunbc.read_set_publish.fast_lane_stage_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.read_set_publish.fast_lane_stage_step_name,
     },
     CompilerGateBoundStep {
-      step: read_set_publish_save_step(),
-      role: capability_neutral,
-      step_name: read_set_save_step_name(),
+      step: gunbc.read_set_publish.read_set_publish_save_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.read_set_publish.read_set_save_step_name(),
     },
   ]
 }
 
-fn compiler_gate_step_assembles_the_judged_tree(s: Step) -> Bool {
-  match list_find_first(xs: compiler_gate_judged_tree_bound_steps(), predicate: fn(b) { b.step == s }) {
-    Present { value: _ } => true
-    Absent => false
+fn compiler_gate_step_assembles_the_judged_tree(s: extdeps.github.actions.Step) -> Bool {
+  match std.algebra.list_find_first(xs: compiler_gate_judged_tree_bound_steps(), predicate: fn(b) { b.step == s }) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn compiler_gate_floor_steps_after_checkout() -> Outcome<List<Step>> {
-  bind_outcome(
+fn compiler_gate_floor_steps_after_checkout() -> v2.std.diagnostic.Outcome<std.types.List<extdeps.github.actions.Step>> {
+  v2.std.diagnostic.bind_outcome(
     o: compiler_gate_emit_build_prelude_bound_steps(),
     f: fn(prelude) {
-      outcome_accepted(value: list_map(
+      v2.std.diagnostic.outcome_accepted(value: std.algebra.list_map(
       xs: filter(
-        list_map(xs: concat(prelude, compiler_gate_emit_build_subject_bound_steps()), f: fn(b) { b.step }),
+        std.algebra.list_map(xs: concat(prelude, compiler_gate_emit_build_subject_bound_steps()), f: fn(b) { b.step }),
         s => !compiler_gate_step_assembles_the_judged_tree(s: s)
-          && s != compiler_gate_contract_stamp_guard_step()
-          && s != compiler_gate_contract_stamp_evidence_step(),
+          && s != gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_guard_step()
+          && s != gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step(),
       ),
-      f: fn(s) { if s == witness_toolchain_homes_isolated_guard_step() { witness_toolchain_homes_isolated_guard_step_under(condition: none) } else { s } },
+      f: fn(s) { if s == gunbc.witness.witness_floor_workflow.witness_toolchain_homes_isolated_guard_step() { gunbc.witness.witness_floor_workflow.witness_toolchain_homes_isolated_guard_step_under(condition: none) } else { s } },
       ))
     }
   )
 }
 
-fn compiler_gate_parse_verdict_restore_bound_steps() -> List<CompilerGateBoundStep> {
+fn compiler_gate_parse_verdict_restore_bound_steps() -> std.types.List<CompilerGateBoundStep> {
   [
     CompilerGateBoundStep {
-      step: parse_verdict_population_digest_step(),
-      role: capability_neutral,
-      step_name: parse_verdict_digest_step_name,
+      step: gunbc.parse_verdict_restore.parse_verdict_population_digest_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name,
     },
     CompilerGateBoundStep {
-      step: parse_verdict_receipts_restore_step(),
-      role: capability_neutral,
-      step_name: parse_verdict_receipts_restore_step_name(),
+      step: gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step_name(),
     },
   ]
 }
 
-fn compiler_gate_emit_build_tail_bound_steps() -> List<CompilerGateBoundStep> {
+fn compiler_gate_emit_build_tail_bound_steps() -> std.types.List<CompilerGateBoundStep> {
   concat(
     compiler_gate_parse_verdict_restore_bound_steps(),
     [
       CompilerGateBoundStep {
-        step: parse_verdict_record_step(),
-        role: capability_neutral,
-        step_name: parse_verdict_record_step_name,
+        step: gunbc.parse_verdict_restore.parse_verdict_record_step(),
+        role: gunbc.workflow_capability_closure.capability_neutral,
+        step_name: gunbc.parse_verdict_restore.parse_verdict_record_step_name,
       },
       CompilerGateBoundStep {
-        step: parse_verdict_reuse_walk_step(),
-        role: capability_neutral,
-        step_name: parse_verdict_reuse_walk_step_name,
+        step: gunbc.parse_verdict_restore.parse_verdict_reuse_walk_step(),
+        role: gunbc.workflow_capability_closure.capability_neutral,
+        step_name: gunbc.parse_verdict_restore.parse_verdict_reuse_walk_step_name,
       },
       CompilerGateBoundStep {
         step: compiler_gate_emit_build_notice_step(),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Why this lane is red, and what would be a real finding",
       }
     ]
   )
 }
 
-data parse_verdict_audit_cron: CronSchedule = CronSchedule {
-  minute: Exact { value: 37 },
-  hour: Exact { value: 3 },
-  day_of_month: Wildcard,
-  month: Wildcard,
-  day_of_week: Wildcard
+data parse_verdict_audit_cron: extdeps.cron.schedule_model.CronSchedule = extdeps.cron.schedule_model.CronSchedule {
+  minute: extdeps.cron.schedule_model.Exact { value: 37 },
+  hour: extdeps.cron.schedule_model.Exact { value: 3 },
+  day_of_month: extdeps.cron.schedule_model.Wildcard,
+  month: extdeps.cron.schedule_model.Wildcard,
+  day_of_week: extdeps.cron.schedule_model.Wildcard
 }
 
 data parse_verdict_audit_job_id: String = "parse-verdict-audit"
 
-fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateBoundStep>> {
-  bind_outcome(
+fn compiler_gate_parse_verdict_audit_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<CompilerGateBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
     o: compiler_gate_fleet_toolchain_bound_steps(),
     f: fn(toolchain) {
-      outcome_accepted(value: concat(
+      v2.std.diagnostic.outcome_accepted(value: concat(
     concat(
       compiler_gate_fleet_judged_head_bound_steps(),
       concat(
@@ -837,23 +692,23 @@ fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateB
       compiler_gate_audit_emit_build_subject_bound_steps(),
       [
         CompilerGateBoundStep {
-          step: parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if()),
-          role: capability_neutral,
-          step_name: parse_verdict_publish_step_name,
+          step: gunbc.parse_verdict_publish.parse_verdict_publish_walk_step_guarded(if_value: gunbc.parse_verdict_publish.materialization_audit_publish_if()),
+          role: gunbc.workflow_capability_closure.capability_neutral,
+          step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name,
         },
         CompilerGateBoundStep {
-          step: parse_verdict_population_digest_step(),
-          role: capability_neutral,
-          step_name: parse_verdict_digest_step_name,
+          step: gunbc.parse_verdict_restore.parse_verdict_population_digest_step(),
+          role: gunbc.workflow_capability_closure.capability_neutral,
+          step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name,
         },
         CompilerGateBoundStep {
-          step: parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if()),
-          role: capability_neutral,
-          step_name: parse_verdict_save_step_name(),
+          step: gunbc.parse_verdict_publish.parse_verdict_publish_save_step_guarded(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard()),
+          role: gunbc.workflow_capability_closure.capability_neutral,
+          step_name: gunbc.parse_verdict_publish.parse_verdict_save_step_name(),
         },
         CompilerGateBoundStep {
           step: compiler_gate_parse_verdict_audit_notice_step(),
-          role: capability_neutral,
+          role: gunbc.workflow_capability_closure.capability_neutral,
           step_name: "Why this scheduled audit is red, and what a red here means",
         },
       ]
@@ -863,42 +718,42 @@ fn compiler_gate_parse_verdict_audit_bound_steps() -> Outcome<List<CompilerGateB
   )
 }
 
-fn compiler_gate_parse_verdict_audit_job_of(profile: RepositoryCiProfile) -> Outcome<Job> {
-  bind_outcome(
-    o: bind_outcome(o: compiler_gate_parse_verdict_audit_bound_steps(), f: fn(bound) { outcome_accepted(value: list_map(xs: bound, f: fn(b) { b.step })) }),
+fn compiler_gate_parse_verdict_audit_job_of(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.diagnostic.bind_outcome(o: compiler_gate_parse_verdict_audit_bound_steps(), f: fn(bound) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_map(xs: bound, f: fn(b) { b.step })) }),
     f: fn(steps) {
-      outcome_accepted(value: Job {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
       id: parse_verdict_audit_job_id,
       name: none,
-      runner: ci_runner_target_spec(target: profile.roster.runner),
+      runner: gunbc.ci.ci_runner_target.ci_runner_target_spec(target: profile.roster.runner),
       environment: none,
       steps: steps,
       needs: [],
-      env: Present { value: compiler_gate_required_job_env() },
+      env: std.optional.Present { value: compiler_gate_required_job_env() },
       outputs: none,
-      if_condition: Present { value: "github.event_name == 'schedule'" },
-      timeout_minutes: Present { value: minute_count(m: profile.roster.timeout) },
+      if_condition: std.optional.Present { value: "github.event_name == 'schedule'" },
+      timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: profile.roster.timeout) },
       continue_on_error: none,
       concurrency: none,
-      permissions: Present { value: compiler_gate_permissions }
+      permissions: std.optional.Present { value: compiler_gate_permissions }
     })
     }
   )
 }
 
-fn compiler_gate_parse_verdict_audit_job() -> Outcome<Job> {
-  compiler_gate_parse_verdict_audit_job_of(profile: gunbc_repository_ci_profile())
+fn compiler_gate_parse_verdict_audit_job() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  compiler_gate_parse_verdict_audit_job_of(profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile())
 }
 
 fn compiler_gate_emit_build_capability_closure_holds() -> Bool {
   match compiler_gate_emit_build_bound_steps() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: bound_steps } =>
-      capability_closure_is_closed(
-        v: workflow_job_capability_closure(
-          steps: list_map(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: bound_steps } =>
+      gunbc.workflow_capability_closure.capability_closure_is_closed(
+        v: gunbc.workflow_capability_closure.workflow_job_capability_closure(
+          steps: std.algebra.list_map(
             xs: bound_steps,
-            f: fn(b) { CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
+            f: fn(b) { gunbc.workflow_capability_closure.CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
           )
         ),
       )
@@ -906,61 +761,61 @@ fn compiler_gate_emit_build_capability_closure_holds() -> Bool {
 }
 
 fn compiler_gate_emit_build_scripts_are_renderable() -> Bool {
-  wrap_command_is_renderable(command: repo_self_build_command(bins: compiler_gate_required_bins))
-    && wrap_command_is_renderable(command: repo_self_test_typecheck_command())
-    && all(emitted_subject_build_rows(), row =>
-      wrap_command_is_renderable(command: shell_command_render(command: emitted_subject_build_command(row: row))))
+  gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: gunbc.repo.repo_self_build.repo_self_build_command(bins: compiler_gate_required_bins))
+    && gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: gunbc.repo.repo_self_build.repo_self_test_typecheck_command())
+    && all(gunbc.emitted_subject_build_gate.emitted_subject_build_rows(), row =>
+      gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: extdeps.exec.command.shell_command_render(command: gunbc.emitted_subject_build_gate.emitted_subject_build_command(row: row))))
 }
 
-fn compiler_gate_required_job_env() -> List<YamlKeyValue> {
-  [kv(key: malloc_arena_max_env_key, value: yaml_string(s: malloc_arena_max_value))]
+fn compiler_gate_required_job_env() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  [extdeps.languages.yaml.types.kv(key: gunbc.witness.witness_floor_workflow.malloc_arena_max_env_key, value: extdeps.languages.yaml.types.yaml_string(s: gunbc.witness.witness_floor_workflow.malloc_arena_max_value))]
 }
 
-data compiler_gate_required_job_id: String = gunbc_roster_gate().required_context as String
+data compiler_gate_required_job_id: String = gunbc.ci.repository_ci_profile.gunbc_roster_gate().required_context as String
 
-data compiler_gate_emit_build_timeout: Minute = gunbc_roster_gate().timeout
+data compiler_gate_emit_build_timeout: std.measure.Minute = gunbc.ci.repository_ci_profile.gunbc_roster_gate().timeout
 
-fn compiler_gate_required_job() -> Outcome<Job> {
-  compiler_gate_required_job_of(profile: gunbc_repository_ci_profile())
+fn compiler_gate_required_job() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  compiler_gate_required_job_of(profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile())
 }
 
-fn compiler_gate_required_job_of(profile: RepositoryCiProfile) -> Outcome<Job> {
-  bind_outcome(
-    o: bind_outcome(o: compiler_gate_emit_build_bound_steps(), f: fn(bound) { outcome_accepted(value: list_map(xs: bound, f: fn(b) { b.step })) }),
+fn compiler_gate_required_job_of(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.diagnostic.bind_outcome(o: compiler_gate_emit_build_bound_steps(), f: fn(bound) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_map(xs: bound, f: fn(b) { b.step })) }),
     f: fn(steps) {
-      outcome_accepted(value: Job {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
       id: profile.roster.required_context as String,
       name: none,
-      runner: ci_runner_target_spec(target: profile.roster.runner),
+      runner: gunbc.ci.ci_runner_target.ci_runner_target_spec(target: profile.roster.runner),
       environment: none,
       steps: steps,
       needs: [],
-      env: Present { value: compiler_gate_required_job_env() },
+      env: std.optional.Present { value: compiler_gate_required_job_env() },
       outputs: none,
-      if_condition: Present { value: compiler_gate_fleet_job_condition() },
-      timeout_minutes: Present { value: minute_count(m: profile.roster.timeout) },
+      if_condition: std.optional.Present { value: compiler_gate_fleet_job_condition() },
+      timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: profile.roster.timeout) },
       continue_on_error: none,
       concurrency: none,
-      permissions: Present { value: compiler_gate_permissions }
+      permissions: std.optional.Present { value: compiler_gate_permissions }
     })
     }
   )
 }
 
-fn compiler_gate_no_merge_path_job_is_hosted(merge_path: List<String>, hosted: List<String>) -> Bool {
+fn compiler_gate_no_merge_path_job_is_hosted(merge_path: std.types.List<String>, hosted: std.types.List<String>) -> Bool {
   all(merge_path, m => all(hosted, h => h != m))
 }
 
-fn compiler_gate_runner_is_hosted(runner: RunnerSpec) -> Bool {
+fn compiler_gate_runner_is_hosted(runner: extdeps.github.actions.RunnerSpec) -> Bool {
   match runner {
-    HostedRunner { label: _ } => true
-    SelfHosted { labels: _ } => false
-    RunsOnExpression { expression: _ } => true
+    extdeps.github.actions.HostedRunner { label: _ } => true
+    extdeps.github.actions.SelfHosted { labels: _ } => false
+    extdeps.github.actions.RunsOnExpression { expression: _ } => true
   }
 }
 
-fn compiler_gate_hosted_job_ids_in(workflow: Workflow) -> List<String> {
-  list_map(
+fn compiler_gate_hosted_job_ids_in(workflow: extdeps.github.actions.Workflow) -> std.types.List<String> {
+  std.algebra.list_map(
     xs: filter(
       xs: workflow.jobs,
       predicate: fn(j) { compiler_gate_runner_is_hosted(runner: j.runner) }
@@ -969,79 +824,79 @@ fn compiler_gate_hosted_job_ids_in(workflow: Workflow) -> List<String> {
   )
 }
 
-fn compiler_gate_merge_path_job_ids_in(profile: RepositoryCiProfile) -> List<String> {
+fn compiler_gate_merge_path_job_ids_in(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> std.types.List<String> {
   [profile.roster.required_context as String]
 }
 
-fn compiler_gate_merge_path_runs_on_the_fleet_in(profile: RepositoryCiProfile, workflow: Workflow) -> Bool {
+fn compiler_gate_merge_path_runs_on_the_fleet_in(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile, workflow: extdeps.github.actions.Workflow) -> Bool {
   compiler_gate_no_merge_path_job_is_hosted(
     merge_path: compiler_gate_merge_path_job_ids_in(profile: profile),
     hosted: compiler_gate_hosted_job_ids_in(workflow: workflow)
   )
 }
 
-fn compiler_gate_hosted_job_ids() -> List<String> {
+fn compiler_gate_hosted_job_ids() -> std.types.List<String> {
   match compiler_gate_workflow {
-    Accepted { value: workflow } => compiler_gate_hosted_job_ids_in(workflow: workflow)
-    Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: workflow } => compiler_gate_hosted_job_ids_in(workflow: workflow)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
-fn compiler_gate_merge_path_job_ids() -> List<String> {
-  compiler_gate_merge_path_job_ids_in(profile: gunbc_repository_ci_profile())
+fn compiler_gate_merge_path_job_ids() -> std.types.List<String> {
+  compiler_gate_merge_path_job_ids_in(profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile())
 }
 
 fn compiler_gate_merge_path_runs_on_the_fleet() -> Bool {
   match compiler_gate_workflow {
-    Accepted { value: workflow } =>
+    v2.std.diagnostic.Accepted { value: workflow } =>
       compiler_gate_merge_path_runs_on_the_fleet_in(
-        profile: gunbc_repository_ci_profile(),
+        profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile(),
         workflow: workflow
       )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-data compiler_gate_concurrency_policy: WitnessFloorConcurrencyPolicy = WitnessFloorConcurrencyPolicy {
-  pending: ReplaceExistingPending,
-  running: SupersedeRunningForEvent { event: github_event_name_pull_request }
+data compiler_gate_concurrency_policy: gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy = gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy {
+  pending: gunbc.witness.witness_floor_workflow.ReplaceExistingPending,
+  running: gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: extdeps.github.actions.github_event_name_pull_request }
 }
 
-fn compiler_gate_workflow_of(profile: RepositoryCiProfile) -> Outcome<Workflow> {
-  bind_outcome(
-    o: sequence_outcome(
+fn compiler_gate_workflow_of(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Workflow> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.diagnostic.sequence_outcome(
       xs: [compiler_gate_required_job_of(profile: profile), compiler_gate_parse_verdict_audit_job_of(profile: profile)],
-      policy: StageDiagnosticPolicy { accumulation: ShortCircuit }
+      policy: v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }
     ),
     f: fn(gate_jobs) {
-      outcome_accepted(value: Workflow {
-      name: witness_floor_workflow_name,
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Workflow {
+      name: gunbc.witness.witness_floor_workflow.witness_floor_workflow_name,
       run_name: none,
-      on: list_append(
-        left: list_append(left: witness_floor_triggers(), right: [WorkflowCall { inputs: [compiler_gate_compose_caller_input] }]),
-        right: [Schedule { cron: parse_verdict_audit_cron }]
+      on: std.algebra.list_append(
+        left: std.algebra.list_append(left: gunbc.witness.witness_floor_workflow.witness_floor_triggers(), right: [extdeps.github.actions.WorkflowCall { inputs: [compiler_gate_compose_caller_input] }]),
+        right: [extdeps.github.actions.Schedule { cron: parse_verdict_audit_cron }]
       ),
-      concurrency: Present {
-        value: concurrency_of_policy(policy: compiler_gate_concurrency_policy, group: witness_floor_concurrency_group())
+      concurrency: std.optional.Present {
+        value: gunbc.witness.witness_floor_workflow.concurrency_of_policy(policy: compiler_gate_concurrency_policy, group: gunbc.witness.witness_floor_workflow.witness_floor_concurrency_group())
       },
-      env: Present { value: [
-        kv(key: "CARGO_TERM_COLOR", value: yaml_string(s: "always")),
-        kv(key: (required_ci_contract_epoch_env_key as String), value: yaml_string(s: required_ci_contract_epoch_yaml_value())),
-        kv(key: (compiler_gate_contract_stamp_env_key as String), value: yaml_string(s: compiler_gate_contract_stamp_yaml_value()))
+      env: std.optional.Present { value: [
+        extdeps.languages.yaml.types.kv(key: "CARGO_TERM_COLOR", value: extdeps.languages.yaml.types.yaml_string(s: "always")),
+        extdeps.languages.yaml.types.kv(key: (gunbc.required_ci_contract_epoch.required_ci_contract_epoch_env_key as String), value: extdeps.languages.yaml.types.yaml_string(s: gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value())),
+        extdeps.languages.yaml.types.kv(key: (gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key as String), value: extdeps.languages.yaml.types.yaml_string(s: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_yaml_value()))
       ] },
-      permissions: Present { value: compiler_gate_permissions },
+      permissions: std.optional.Present { value: compiler_gate_permissions },
         jobs: gate_jobs
       })
     }
   )
 }
 
-data compiler_gate_workflow: Outcome<Workflow> = compiler_gate_workflow_of(profile: gunbc_repository_ci_profile())
+data compiler_gate_workflow: v2.std.diagnostic.Outcome<extdeps.github.actions.Workflow> = compiler_gate_workflow_of(profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile())
 
 data compiler_gate_capability_refusal_reason: String = "REFUSED gunbc.witness.compiler_gate_workflow: the required job's capability closure does not hold, a subject step's script is not renderable, the required job runs on a hosted runner (compiler_gate_merge_path_runs_on_the_fleet, operator ruling 2026-09-28), or the required CI obligation identities are duplicated. No workflow yaml was emitted. Fix the step roles in the job's bound steps, or put the job on gunbc_ci_selected_runner_spec."
 
-fn compiler_gate_generation_gate_first_failure(profile: RepositoryCiProfile, workflow: Workflow) -> Optional<String> {
-  let gates: List<CompilerGateGenerationGate> = [
+fn compiler_gate_generation_gate_first_failure(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile, workflow: extdeps.github.actions.Workflow) -> std.optional.Optional<String> {
+  let gates: std.types.List<CompilerGateGenerationGate> = [
     CompilerGateGenerationGate {
       name: "compiler_gate_emit_build_capability_closure_holds (a step lacks a capability its role requires)",
       holds: compiler_gate_emit_build_capability_closure_holds()
@@ -1056,45 +911,45 @@ fn compiler_gate_generation_gate_first_failure(profile: RepositoryCiProfile, wor
     },
     CompilerGateGenerationGate {
       name: "required_ci_contract_epoch_is_derived (the epoch is authored, not derived)",
-      holds: required_ci_contract_epoch_is_derived()
+      holds: gunbc.required_ci_contract_epoch.required_ci_contract_epoch_is_derived()
     },
     CompilerGateGenerationGate {
       name: "compiler_gate_contract_stamp_is_derived (the stamp is not the fold of the invocation rows)",
-      holds: compiler_gate_contract_stamp_is_derived()
+      holds: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_is_derived()
     },
     CompilerGateGenerationGate {
       name: "compiler_gate_contract_stamp_guard_script_is_renderable (the guard step cannot be built as nodes, or its reader program lost a property the fold depends on)",
-      holds: compiler_gate_contract_stamp_guard_script_is_renderable()
+      holds: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_guard_script_is_renderable()
     },
     CompilerGateGenerationGate {
       name: "compiler_gate_contract_stamp_evidence_script_is_renderable (the evidence step cannot be built as nodes)",
-      holds: compiler_gate_contract_stamp_evidence_script_is_renderable()
+      holds: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_script_is_renderable()
     },
     CompilerGateGenerationGate {
       name: "compiler_gate_contract_stamp_literal_shape_holds (the stamp is not the one supported scalar form)",
-      holds: compiler_gate_contract_stamp_literal_shape_holds()
+      holds: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_literal_shape_holds()
     },
     CompilerGateGenerationGate {
       name: "compiler_gate_contract_stamp_preimage_discriminator_holds (mutating a producer does not move the stamp, or reordering does)",
-      holds: compiler_gate_contract_stamp_preimage_discriminator_holds()
+      holds: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_preimage_discriminator_holds()
     },
     CompilerGateGenerationGate {
       name: "compiler_gate_contract_stamp_output_population_is_exact (the printed counts line and the stamped field rows disagree)",
-      holds: compiler_gate_contract_stamp_output_population_is_exact()
+      holds: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_output_population_is_exact()
     },
     CompilerGateGenerationGate {
       name: "fast_lane_decision_script_is_renderable (the fast-lane decision step cannot be built as nodes)",
-      holds: fast_lane_decision_script_is_renderable()
+      holds: gunbc.read_set_restore.fast_lane_decision_script_is_renderable()
     },
     CompilerGateGenerationGate {
       name: "compiler_gate_compose_caller_script_is_renderable (the called form's compose step cannot be built as nodes, or lost its marker or refusal)",
       holds: compiler_gate_compose_caller_script_is_renderable()
     }
   ]
-  let first_false = list_find_first(xs: gates, predicate: fn(g) { !g.holds })
+  let first_false = std.algebra.list_find_first(xs: gates, predicate: fn(g) { !g.holds })
   return match first_false {
-    Present { value: g } => Present { value: g.name }
-    Absent => Absent
+    std.optional.Present { value: g } => std.optional.Present { value: g.name }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -1103,46 +958,46 @@ type CompilerGateGenerationGate {
   holds: Bool
 }
 
-fn expected_compiler_gate_yml() -> WitnessFloorGenerationOutcome {
-  compiler_gate_yml_for(profile: gunbc_repository_ci_profile())
+fn expected_compiler_gate_yml() -> gunbc.witness.witness_floor_workflow.WitnessFloorGenerationOutcome {
+  compiler_gate_yml_for(profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile())
 }
 
-fn compiler_gate_yml_for(profile: RepositoryCiProfile) -> WitnessFloorGenerationOutcome {
-  match repository_ci_profile_refusal(profile: profile) {
-    Present { value: reason } => WitnessFloorGenerationRefused { reason: reason as String }
-    Absent => compiler_gate_yml_after_profile_admission(profile: profile)
+fn compiler_gate_yml_for(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> gunbc.witness.witness_floor_workflow.WitnessFloorGenerationOutcome {
+  match gunbc.ci.repository_ci_profile.repository_ci_profile_refusal(profile: profile) {
+    std.optional.Present { value: reason } => gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: reason as String }
+    std.optional.Absent => compiler_gate_yml_after_profile_admission(profile: profile)
   }
 }
 
-fn compiler_gate_yml_after_profile_admission(profile: RepositoryCiProfile) -> WitnessFloorGenerationOutcome {
+fn compiler_gate_yml_after_profile_admission(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> gunbc.witness.witness_floor_workflow.WitnessFloorGenerationOutcome {
   match compiler_gate_workflow_of(profile: profile) {
-    Rejected { diagnostics: d } =>
-      WitnessFloorGenerationRefused { reason: join(["REFUSED gunbc.witness.compiler_gate_workflow: an orchestration step refused to render, so no workflow yaml was emitted. Diagnostic: ", diagnostics_reason_lexemes(diagnostics: d)], "") }
-    Accepted { value: wf } => compiler_gate_render(profile: profile, workflow: wf)
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: join(["REFUSED gunbc.witness.compiler_gate_workflow: an orchestration step refused to render, so no workflow yaml was emitted. Diagnostic: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)], "") }
+    v2.std.diagnostic.Accepted { value: wf } => compiler_gate_render(profile: profile, workflow: wf)
   }
 }
 
-fn compiler_gate_render(profile: RepositoryCiProfile, workflow: Workflow) -> WitnessFloorGenerationOutcome {
-  match admit_workflow_action_uses(workflow: workflow) {
-    WorkflowActionUsesRefused { refusals: rs } =>
-      WitnessFloorGenerationRefused { reason: workflow_action_uses_refusal_reason(workflow_module: "gunbc.witness.compiler_gate_workflow", refusals: rs) }
-    WorkflowActionUsesAdmitted =>
-      match admit_workflow_checkout_refs(workflow: workflow, declared: [compiler_gate_checkout_ref]) {
-    WorkflowCheckoutRefsRefused { refusals: crs } =>
-      WitnessFloorGenerationRefused { reason: workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.witness.compiler_gate_workflow", refusals: crs) }
-    WorkflowCheckoutRefsAdmitted =>
-      match admit_workflow_toolchain_homes(workflow: workflow) {
-        WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
-          WitnessFloorGenerationRefused { reason: toolchain_home_refusal_reason(job_id: j, refusal: r) }
-        WorkflowToolchainHomesAdmitted =>
+fn compiler_gate_render(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile, workflow: extdeps.github.actions.Workflow) -> gunbc.witness.witness_floor_workflow.WitnessFloorGenerationOutcome {
+  match gunbc.action_use_admission.admit_workflow_action_uses(workflow: workflow) {
+    gunbc.action_use_admission.WorkflowActionUsesRefused { refusals: rs } =>
+      gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: gunbc.action_use_admission.workflow_action_uses_refusal_reason(workflow_module: "gunbc.witness.compiler_gate_workflow", refusals: rs) }
+    gunbc.action_use_admission.WorkflowActionUsesAdmitted =>
+      match gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: workflow, declared: [compiler_gate_checkout_ref]) {
+    gunbc.action_use_admission.WorkflowCheckoutRefsRefused { refusals: crs } =>
+      gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: gunbc.action_use_admission.workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.witness.compiler_gate_workflow", refusals: crs) }
+    gunbc.action_use_admission.WorkflowCheckoutRefsAdmitted =>
+      match gunbc.toolchain_home_standing.admit_workflow_toolchain_homes(workflow: workflow) {
+        gunbc.toolchain_home_standing.WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
+          gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: gunbc.toolchain_home_standing.toolchain_home_refusal_reason(job_id: j, refusal: r) }
+        gunbc.toolchain_home_standing.WorkflowToolchainHomesAdmitted =>
           match compiler_gate_generation_gate_first_failure(profile: profile, workflow: workflow) {
-            Absent =>
-              match emit_yaml(v: project_workflow_to_yaml(workflow: workflow)) {
-                EmittedYaml { text: t } => WitnessFloorGenerated { content: t }
-                YamlEmitRefused { path: p, reason: r } => WitnessFloorGenerationRefused { reason: yaml_emit_refusal_text(module_path: "gunbc.witness.compiler_gate_workflow", path: p, reason: r) }
+            std.optional.Absent =>
+              match extdeps.languages.yaml.emit.emit_yaml(v: extdeps.languages.yaml.gha_workflow.project_workflow_to_yaml(workflow: workflow)) {
+                extdeps.languages.yaml.emit.EmittedYaml { text: t } => gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: t }
+                extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } => gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: extdeps.languages.yaml.emit.yaml_emit_refusal_text(module_path: "gunbc.witness.compiler_gate_workflow", path: p, reason: r) }
               }
-            Present { value: which } =>
-              WitnessFloorGenerationRefused {
+            std.optional.Present { value: which } =>
+              gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused {
                 reason: compiler_gate_capability_refusal_reason + " FIRST FAILING CONJUNCT: " + which
               }
           }
@@ -1151,24 +1006,24 @@ fn compiler_gate_render(profile: RepositoryCiProfile, workflow: Workflow) -> Wit
   }
 }
 
-data compiler_gate_checkout_ref: Expression = ContextAccess { context: Github, path: ["sha"] }
+data compiler_gate_checkout_ref: extdeps.github.expressions.Expression = extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] }
 
-fn witness_floor_yaml_artifact_generated() -> ArtifactGenerationOutcome {
+fn witness_floor_yaml_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_compiler_gate_yml() {
-      WitnessFloorGenerated { content } => ArtifactGenerated { content: content }
-      WitnessFloorGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+      gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-fn witness_floor_yaml_artifact_extra_valid(_generated: ArtifactGenerationOutcome) -> Bool {
-  ci_yml_parses(path: artifact_path(a: WitnessFloorYamlArtifact))
+fn witness_floor_yaml_artifact_extra_valid(_generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
+  gunbc.ci.ci_yaml_validate.ci_yml_parses(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact))
 }
 
-data witness_floor_yaml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: WitnessFloorYamlArtifact,
+data witness_floor_yaml_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.WitnessFloorYamlArtifact,
   generate: witness_floor_yaml_artifact_generated,
   extra_valid: witness_floor_yaml_artifact_extra_valid,
-  provenance: Present { value: GeneratedWorkflowProvenance {
+  provenance: std.optional.Present { value: gunbc.generated_artifact_production.GeneratedWorkflowProvenance {
     generator: "gunbc.witness.compiler_gate_workflow expected_compiler_gate_yml",
     authority: "gunbc.witness.compiler_gate_workflow compiler_gate_workflow",
   } },

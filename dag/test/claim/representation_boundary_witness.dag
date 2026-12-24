@@ -1,214 +1,167 @@
 module test.claim.representation_boundary_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.guarantee_stall { climbs_when }
-import gunbc.derived_obligation_row {
-  WitnessSubject,
-  witness_subject,
-  PathExecution,
-  path_execution_is_executing,
-  interpreted_standing_of,
-  witness_subject_is_inside_gate_closure,
-  HomeAuthority
-}
-import gunbc.representation_boundary {
-  RepresentationBoundary,
-  Calls,
-  ControlFlow,
-  Bindings,
-  OneAuthority,
-  TwoAuthoritiesAnswerOneQuestion,
-  NoAuthorityExists,
-  ForkEstablished,
-  ForkCandidate,
-  DivergenceDeclaredOnTheCarrier,
-  AgreesByConstruction,
-  EvidenceOnBothRoutes,
-  InterpretedOnly,
-  NoEvidence,
-  boundary_is_interpreted_only,
-  boundary_has_an_executing_witness,
-  no_evidence_count,
-  boundary_has_unbuilt_local_evidence,
-  unbuilt_but_testable_now_count,
-  boundary_is_established_fork,
-  boundary_is_candidate_fork,
-  boundary_is_declared_divergence,
-  boundary_has_no_authority,
-  boundary_authority_and_evidence_are_consistent,
-  every_boundary_names_a_trigger,
-  no_boundary_claims_evidence_without_an_authority,
-  boundary_roster_size,
-  interpreted_only_count,
-  established_fork_count,
-  candidate_fork_count,
-  declared_divergence_count,
-  boundaries_without_an_authority
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn a_home() -> DeclarationRef {
-  decl_ref(module_path: "fixture.module", decl_name: "fixture_decl")
+fn a_home() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "fixture.module", decl_name: "fixture_decl")
 }
 
-fn conforming_row() -> RepresentationBoundary {
-  RepresentationBoundary {
-    identity: "fixture-conforming" as NonEmptyStr,
-    boundary_class: Calls,
-    authority: OneAuthority { home: HomeAuthority { authority: a_home() } },
+fn conforming_row() -> gunbc.representation_boundary.RepresentationBoundary {
+  gunbc.representation_boundary.RepresentationBoundary {
+    identity: "fixture-conforming" as std.types.NonEmptyStr,
+    boundary_class: gunbc.representation_boundary.Calls,
+    authority: gunbc.representation_boundary.OneAuthority { home: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() } },
     witnesses: [],
-    supported_scope: "fixture" as NonEmptyStr,
-    preservation_obligation: "fixture" as NonEmptyStr,
-    crossing_evidence: AgreesByConstruction { how: "fixture" as NonEmptyStr },
-    next_trigger: climbs_when(capability: "fixture capability")
+    supported_scope: "fixture" as std.types.NonEmptyStr,
+    preservation_obligation: "fixture" as std.types.NonEmptyStr,
+    crossing_evidence: gunbc.representation_boundary.AgreesByConstruction { how: "fixture" as std.types.NonEmptyStr },
+    next_trigger: gunbc.guarantee_stall.climbs_when(capability: "fixture capability")
   }
 }
 
-fn row_with(authority_arm: Int) -> RepresentationBoundary {
-  RepresentationBoundary {
-    identity: "fixture-variable" as NonEmptyStr,
-    boundary_class: Bindings,
+fn row_with(authority_arm: Int) -> gunbc.representation_boundary.RepresentationBoundary {
+  gunbc.representation_boundary.RepresentationBoundary {
+    identity: "fixture-variable" as std.types.NonEmptyStr,
+    boundary_class: gunbc.representation_boundary.Bindings,
     authority: if authority_arm == 0 {
-      TwoAuthoritiesAnswerOneQuestion {
-        first: HomeAuthority { authority: a_home() },
-        second: HomeAuthority { authority: a_home() },
-        one_question: "fixture shared question" as NonEmptyStr,
-        standing: ForkEstablished { how: "fixture" as NonEmptyStr }
+      gunbc.representation_boundary.TwoAuthoritiesAnswerOneQuestion {
+        first: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() },
+        second: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() },
+        one_question: "fixture shared question" as std.types.NonEmptyStr,
+        standing: gunbc.representation_boundary.ForkEstablished { how: "fixture" as std.types.NonEmptyStr }
       }
     } else {
-      TwoAuthoritiesAnswerOneQuestion {
-        first: HomeAuthority { authority: a_home() },
-        second: HomeAuthority { authority: a_home() },
-        one_question: "fixture shared question" as NonEmptyStr,
-        standing: ForkCandidate {
-          what_was_established: "fixture" as NonEmptyStr,
-          what_was_not: "fixture" as NonEmptyStr,
-          discriminator: "fixture discriminator" as NonEmptyStr
+      gunbc.representation_boundary.TwoAuthoritiesAnswerOneQuestion {
+        first: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() },
+        second: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() },
+        one_question: "fixture shared question" as std.types.NonEmptyStr,
+        standing: gunbc.representation_boundary.ForkCandidate {
+          what_was_established: "fixture" as std.types.NonEmptyStr,
+          what_was_not: "fixture" as std.types.NonEmptyStr,
+          discriminator: "fixture discriminator" as std.types.NonEmptyStr
         }
       }
     },
     witnesses: [],
-    supported_scope: "fixture" as NonEmptyStr,
-    preservation_obligation: "fixture" as NonEmptyStr,
-    crossing_evidence: InterpretedOnly {
-      what_goes_red: "fixture" as NonEmptyStr,
-      blocked_on_a_two_route_oracle: "fixture" as NonEmptyStr,
+    supported_scope: "fixture" as std.types.NonEmptyStr,
+    preservation_obligation: "fixture" as std.types.NonEmptyStr,
+    crossing_evidence: gunbc.representation_boundary.InterpretedOnly {
+      what_goes_red: "fixture" as std.types.NonEmptyStr,
+      blocked_on_a_two_route_oracle: "fixture" as std.types.NonEmptyStr,
       unbuilt_but_testable_now: "fixture cheap local claim"
     },
-    next_trigger: climbs_when(capability: "fixture capability")
+    next_trigger: gunbc.guarantee_stall.climbs_when(capability: "fixture capability")
   }
 }
 
-fn row_with_nothing_testable_now() -> RepresentationBoundary {
-  RepresentationBoundary {
-    identity: "fixture-asked-and-found-nothing" as NonEmptyStr,
-    boundary_class: Calls,
-    authority: OneAuthority { home: HomeAuthority { authority: a_home() } },
+fn row_with_nothing_testable_now() -> gunbc.representation_boundary.RepresentationBoundary {
+  gunbc.representation_boundary.RepresentationBoundary {
+    identity: "fixture-asked-and-found-nothing" as std.types.NonEmptyStr,
+    boundary_class: gunbc.representation_boundary.Calls,
+    authority: gunbc.representation_boundary.OneAuthority { home: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() } },
     witnesses: [],
     supported_scope: "fixture",
     preservation_obligation: "fixture",
-    crossing_evidence: InterpretedOnly {
-      what_goes_red: "fixture" as NonEmptyStr,
-      blocked_on_a_two_route_oracle: "fixture" as NonEmptyStr,
+    crossing_evidence: gunbc.representation_boundary.InterpretedOnly {
+      what_goes_red: "fixture" as std.types.NonEmptyStr,
+      blocked_on_a_two_route_oracle: "fixture" as std.types.NonEmptyStr,
       unbuilt_but_testable_now: ""
     },
-    next_trigger: climbs_when(capability: "fixture capability")
+    next_trigger: gunbc.guarantee_stall.climbs_when(capability: "fixture capability")
   }
 }
 
-fn declared_divergence_row() -> RepresentationBoundary {
-  RepresentationBoundary {
-    identity: "fixture-declared-divergence" as NonEmptyStr,
-    boundary_class: Bindings,
-    authority: TwoAuthoritiesAnswerOneQuestion {
-      first: HomeAuthority { authority: a_home() },
-      second: HomeAuthority { authority: a_home() },
-      one_question: "fixture shared question" as NonEmptyStr,
-      standing: DivergenceDeclaredOnTheCarrier {
+fn declared_divergence_row() -> gunbc.representation_boundary.RepresentationBoundary {
+  gunbc.representation_boundary.RepresentationBoundary {
+    identity: "fixture-declared-divergence" as std.types.NonEmptyStr,
+    boundary_class: gunbc.representation_boundary.Bindings,
+    authority: gunbc.representation_boundary.TwoAuthoritiesAnswerOneQuestion {
+      first: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() },
+      second: gunbc.derived_obligation_row.HomeAuthority { authority: a_home() },
+      one_question: "fixture shared question" as std.types.NonEmptyStr,
+      standing: gunbc.representation_boundary.DivergenceDeclaredOnTheCarrier {
         stated_by: a_home(),
-        what_is_duplicated: "fixture" as NonEmptyStr,
-        what_is_legitimately_layered: "fixture" as NonEmptyStr
+        what_is_duplicated: "fixture" as std.types.NonEmptyStr,
+        what_is_legitimately_layered: "fixture" as std.types.NonEmptyStr
       }
     },
     witnesses: [],
-    supported_scope: "fixture" as NonEmptyStr,
-    preservation_obligation: "fixture" as NonEmptyStr,
-    crossing_evidence: InterpretedOnly {
-      what_goes_red: "fixture" as NonEmptyStr,
-      blocked_on_a_two_route_oracle: "fixture" as NonEmptyStr,
+    supported_scope: "fixture" as std.types.NonEmptyStr,
+    preservation_obligation: "fixture" as std.types.NonEmptyStr,
+    crossing_evidence: gunbc.representation_boundary.InterpretedOnly {
+      what_goes_red: "fixture" as std.types.NonEmptyStr,
+      blocked_on_a_two_route_oracle: "fixture" as std.types.NonEmptyStr,
       unbuilt_but_testable_now: ""
     },
-    next_trigger: climbs_when(capability: "fixture capability")
+    next_trigger: gunbc.guarantee_stall.climbs_when(capability: "fixture capability")
   }
 }
 
-fn no_authority_row(claims_evidence: Bool) -> RepresentationBoundary {
-  RepresentationBoundary {
-    identity: "fixture-no-authority" as NonEmptyStr,
-    boundary_class: ControlFlow,
-    authority: NoAuthorityExists { what_would_own_it: "fixture" as NonEmptyStr },
+fn no_authority_row(claims_evidence: Bool) -> gunbc.representation_boundary.RepresentationBoundary {
+  gunbc.representation_boundary.RepresentationBoundary {
+    identity: "fixture-no-authority" as std.types.NonEmptyStr,
+    boundary_class: gunbc.representation_boundary.ControlFlow,
+    authority: gunbc.representation_boundary.NoAuthorityExists { what_would_own_it: "fixture" as std.types.NonEmptyStr },
     witnesses: [],
-    supported_scope: "fixture" as NonEmptyStr,
-    preservation_obligation: "fixture" as NonEmptyStr,
+    supported_scope: "fixture" as std.types.NonEmptyStr,
+    preservation_obligation: "fixture" as std.types.NonEmptyStr,
     crossing_evidence: if claims_evidence {
-      EvidenceOnBothRoutes { what_goes_red: "fixture" as NonEmptyStr }
+      gunbc.representation_boundary.EvidenceOnBothRoutes { what_goes_red: "fixture" as std.types.NonEmptyStr }
     } else {
-      NoEvidence { why: "fixture" as NonEmptyStr }
+      gunbc.representation_boundary.NoEvidence { why: "fixture" as std.types.NonEmptyStr }
     },
-    next_trigger: climbs_when(capability: "fixture capability")
+    next_trigger: gunbc.guarantee_stall.climbs_when(capability: "fixture capability")
   }
 }
 
 test fn representation_boundary_three_standings_are_discriminated_holds() -> Bool {
-  boundary_is_established_fork(b: row_with(authority_arm: 0))
-    && !boundary_is_candidate_fork(b: row_with(authority_arm: 0))
-    && boundary_is_candidate_fork(b: row_with(authority_arm: 1))
-    && !boundary_is_established_fork(b: row_with(authority_arm: 1))
-    && boundary_is_declared_divergence(b: declared_divergence_row())
-    && !boundary_is_established_fork(b: declared_divergence_row())
-    && !boundary_is_candidate_fork(b: declared_divergence_row())
+  gunbc.representation_boundary.boundary_is_established_fork(b: row_with(authority_arm: 0))
+    && !gunbc.representation_boundary.boundary_is_candidate_fork(b: row_with(authority_arm: 0))
+    && gunbc.representation_boundary.boundary_is_candidate_fork(b: row_with(authority_arm: 1))
+    && !gunbc.representation_boundary.boundary_is_established_fork(b: row_with(authority_arm: 1))
+    && gunbc.representation_boundary.boundary_is_declared_divergence(b: declared_divergence_row())
+    && !gunbc.representation_boundary.boundary_is_established_fork(b: declared_divergence_row())
+    && !gunbc.representation_boundary.boundary_is_candidate_fork(b: declared_divergence_row())
 }
 
 test fn representation_boundary_no_authority_may_not_claim_evidence_holds() -> Bool {
-  !boundary_authority_and_evidence_are_consistent(b: no_authority_row(claims_evidence: true))
-    && boundary_authority_and_evidence_are_consistent(b: no_authority_row(claims_evidence: false))
-    && boundary_authority_and_evidence_are_consistent(b: conforming_row())
-    && boundary_has_no_authority(b: no_authority_row(claims_evidence: false))
-    && !boundary_has_no_authority(b: conforming_row())
+  !gunbc.representation_boundary.boundary_authority_and_evidence_are_consistent(b: no_authority_row(claims_evidence: true))
+    && gunbc.representation_boundary.boundary_authority_and_evidence_are_consistent(b: no_authority_row(claims_evidence: false))
+    && gunbc.representation_boundary.boundary_authority_and_evidence_are_consistent(b: conforming_row())
+    && gunbc.representation_boundary.boundary_has_no_authority(b: no_authority_row(claims_evidence: false))
+    && !gunbc.representation_boundary.boundary_has_no_authority(b: conforming_row())
 }
 
 test fn representation_boundary_evidence_arms_do_not_collapse_holds() -> Bool {
-  boundary_is_interpreted_only(b: row_with(authority_arm: 1))
-    && !boundary_is_interpreted_only(b: conforming_row())
-    && !boundary_is_interpreted_only(b: no_authority_row(claims_evidence: false))
+  gunbc.representation_boundary.boundary_is_interpreted_only(b: row_with(authority_arm: 1))
+    && !gunbc.representation_boundary.boundary_is_interpreted_only(b: conforming_row())
+    && !gunbc.representation_boundary.boundary_is_interpreted_only(b: no_authority_row(claims_evidence: false))
 }
 
 test fn representation_boundary_production_roster_satisfies_its_own_walls_holds() -> Bool {
-  every_boundary_names_a_trigger()
-    && no_boundary_claims_evidence_without_an_authority()
-    && boundary_roster_size() > 0
+  gunbc.representation_boundary.every_boundary_names_a_trigger()
+    && gunbc.representation_boundary.no_boundary_claims_evidence_without_an_authority()
+    && gunbc.representation_boundary.boundary_roster_size() > 0
 }
 
 test fn representation_boundary_consumer_standing_is_derived_not_authored_holds() -> Bool {
-  !boundary_has_an_executing_witness(b: row_with_nothing_testable_now())
-    && !path_execution_is_executing(p: interpreted_standing_of(ws: [], unverified_premise: a_home()))
-    && witness_subject_is_inside_gate_closure(w: a_gate_admitted_subject())
-    && !witness_subject_is_inside_gate_closure(w: this_witnesss_own_subject())
+  !gunbc.representation_boundary.boundary_has_an_executing_witness(b: row_with_nothing_testable_now())
+    && !gunbc.derived_obligation_row.path_execution_is_executing(p: gunbc.derived_obligation_row.interpreted_standing_of(ws: [], unverified_premise: a_home()))
+    && gunbc.derived_obligation_row.witness_subject_is_inside_gate_closure(w: a_gate_admitted_subject())
+    && !gunbc.derived_obligation_row.witness_subject_is_inside_gate_closure(w: this_witnesss_own_subject())
 }
 
-fn a_gate_admitted_subject() -> WitnessSubject {
-  witness_subject(
+fn a_gate_admitted_subject() -> gunbc.derived_obligation_row.WitnessSubject {
+  gunbc.derived_obligation_row.witness_subject(
     entry: "dag/test/claim/occurrence_binding_witness.dag",
     function: "occurrence_binding_root_only_path_is_nonempty_holds",
     module_path: "test.claim.occurrence_binding_witness"
   )
 }
 
-fn this_witnesss_own_subject() -> WitnessSubject {
-  witness_subject(
+fn this_witnesss_own_subject() -> gunbc.derived_obligation_row.WitnessSubject {
+  gunbc.derived_obligation_row.witness_subject(
     entry: "dag/test/claim/representation_boundary_witness.dag",
     function: "representation_boundary_consumer_standing_is_derived_not_authored_holds",
     module_path: "test.claim.representation_boundary_witness"
@@ -216,21 +169,21 @@ fn this_witnesss_own_subject() -> WitnessSubject {
 }
 
 test fn representation_boundary_local_evidence_gap_is_separate_from_the_oracle_gap_holds() -> Bool {
-  boundary_is_interpreted_only(b: row_with(authority_arm: 1))
-    && boundary_is_interpreted_only(b: row_with_nothing_testable_now())
-    && boundary_has_unbuilt_local_evidence(b: row_with(authority_arm: 1))
-    && !boundary_has_unbuilt_local_evidence(b: row_with_nothing_testable_now())
-    && !boundary_has_unbuilt_local_evidence(b: conforming_row())
+  gunbc.representation_boundary.boundary_is_interpreted_only(b: row_with(authority_arm: 1))
+    && gunbc.representation_boundary.boundary_is_interpreted_only(b: row_with_nothing_testable_now())
+    && gunbc.representation_boundary.boundary_has_unbuilt_local_evidence(b: row_with(authority_arm: 1))
+    && !gunbc.representation_boundary.boundary_has_unbuilt_local_evidence(b: row_with_nothing_testable_now())
+    && !gunbc.representation_boundary.boundary_has_unbuilt_local_evidence(b: conforming_row())
 }
 
 test fn representation_boundary_counts_are_grounded_in_named_rows_holds() -> Bool {
-  established_fork_count() >= 1
-    && declared_divergence_count() >= 1
-    && boundaries_without_an_authority() >= 1
-    && no_evidence_count() >= 1
-    && unbuilt_but_testable_now_count() >= 2
-    && unbuilt_but_testable_now_count() <= interpreted_only_count()
-    && interpreted_only_count() <= boundary_roster_size()
-    && no_evidence_count() + interpreted_only_count() <= boundary_roster_size()
-    && established_fork_count() + candidate_fork_count() + declared_divergence_count() <= boundary_roster_size()
+  gunbc.representation_boundary.established_fork_count() >= 1
+    && gunbc.representation_boundary.declared_divergence_count() >= 1
+    && gunbc.representation_boundary.boundaries_without_an_authority() >= 1
+    && gunbc.representation_boundary.no_evidence_count() >= 1
+    && gunbc.representation_boundary.unbuilt_but_testable_now_count() >= 2
+    && gunbc.representation_boundary.unbuilt_but_testable_now_count() <= gunbc.representation_boundary.interpreted_only_count()
+    && gunbc.representation_boundary.interpreted_only_count() <= gunbc.representation_boundary.boundary_roster_size()
+    && gunbc.representation_boundary.no_evidence_count() + gunbc.representation_boundary.interpreted_only_count() <= gunbc.representation_boundary.boundary_roster_size()
+    && gunbc.representation_boundary.established_fork_count() + gunbc.representation_boundary.candidate_fork_count() + gunbc.representation_boundary.declared_divergence_count() <= gunbc.representation_boundary.boundary_roster_size()
 }

@@ -1,12 +1,5 @@
 module gunbc.roadmap.roadmap_node_terminality
 
-import std.types { String, NonEmptyStr }
-import gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoad }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_event_carrier { roadmap_event_carrier_layout_for_instance, roadmap_events_read, CarrierClosed, EventsRead, EventsReadRefused }
-import gunbc.roadmap.roadmap_event_log { event_principal_label, roadmap_issue_state, roadmap_standing_is_retired, NodeRetired }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_node_closed, AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable }
 
 type BeltNodeLineageTerminal
   = LineageOpen
@@ -14,25 +7,31 @@ type BeltNodeLineageTerminal
   | LineageRetired { by: String, reason: String }
   | LineageTerminalUnreadable { reason: String }
 
-fn belt_node_lineage_terminal_read(instance: HostDashboardInstance, node_id: String, history: RoadmapAcceptanceEventHistoryLoad) -> BeltNodeLineageTerminal {
-  let node = node_id as NonEmptyStr as RoadmapNodeId
-  match roadmap_operator_node_closed(node: node, history: history) {
-    AcceptanceFound => LineageTerminal { why: "the node is closed (a live acceptance receipt names it)" }
-    ClosedStatusUnreadable { reason: r } => LineageTerminalUnreadable { reason: join(["acceptance history: ", r as String], "") }
-    AcceptanceAbsent =>
-      match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: node) {
-        CarrierClosed { result: EventsRead { node: _, envelopes: envs }, close: _ } => {
-          let standing = roadmap_issue_state(envs: envs).standing
-          if roadmap_standing_is_retired(standing: standing) {
+fn belt_node_lineage_terminal_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: String, history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad) -> BeltNodeLineageTerminal {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: node_id as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId) {
+    Absent => LineageTerminalUnreadable { reason: join(["the plan mints no identity for node '", node_id, "', so its event lane cannot be named"], "") }
+    Present { value: identity } => belt_node_lineage_terminal_read_of(instance: instance, identity: identity, history: history)
+  }
+}
+
+fn belt_node_lineage_terminal_read_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, identity: gunbc.planning.piece.MintedIdentity, history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad) -> BeltNodeLineageTerminal {
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_node_closed(identity: identity, history: history) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceFound => LineageTerminal { why: "the node is closed (a live acceptance receipt names it)" }
+    gunbc.roadmap.roadmap_operator_acceptance.ClosedStatusUnreadable { reason: r } => LineageTerminalUnreadable { reason: join(["acceptance history: ", r as String], "") }
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceAbsent =>
+      match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance), identity: identity) {
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes: envs }, close: _ } => {
+          let standing = gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: envs).standing
+          if gunbc.roadmap.roadmap_event_log.roadmap_standing_is_retired(standing: standing) {
             match standing {
-              NodeRetired { by, reason } => LineageRetired { by: event_principal_label(p: by), reason: reason as String }
+              gunbc.roadmap.roadmap_event_log.NodeRetired { by, reason } => LineageRetired { by: gunbc.roadmap.roadmap_event_log.event_principal_label(p: by), reason: reason as String }
               _ => LineageTerminalUnreadable { reason: "the retirement standing was not NodeRetired despite the retired predicate — fail closed" }
             }
           } else {
             LineageOpen
           }
         }
-        CarrierClosed { result: EventsReadRefused { node: _, step: st, reason: r }, close: _ } =>
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step: st, reason: r }, close: _ } =>
           LineageTerminalUnreadable { reason: join(["event log ", st, ": ", r], "") }
       }
   }

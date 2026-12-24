@@ -1,67 +1,8 @@
 module gunbc.roadmap.roadmap_launch_deployment_receipt
-import std.optional { Absent, Optional, Present }
-import std.algebra { list_head }
 
 
-import gunbc.fleet.fleet_converge_scope { FleetConvergeScope, LaunchEnvironment }
 
-import gunbc.fleet.fleet_converge_terminal { FullyApplied, PartiallyApplied, AwaitingCapability, OwedReportContradiction }
 
-import std.types { String, Bool, NonEmptyStr, Int, List }
-import std.measure { second_count }
-import std.content_hash { content_hash_atom, content_hash_tagged_structural }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_object, json_array, json_bool, serialize_json }
-import gunbc.actions_run_binding { ActionsRunBinding, run_binding_names_workflow_file }
-import gunbc.fleet.fleet_converge_plan {
-  fleet_converge_scope_wire,
-  fleet_converge_scope_of_wire,
-  fleet_converge_scope_matches,
-  ScopeDecoded,
-  ScopeUndecodable
-}
-import gunbc.fleet.fleet_converge_receipt {
-  FleetConvergePlanReceipt, FleetConvergeApplyReceipt,
-  fleet_converge_plan_receipt_identity_hex, fleet_converge_apply_receipt_identity_hex,
-  fleet_converge_plan_receipt_json,
-  fleet_converge_apply_receipt_json,
-}
-import gunbc.live_deploy.apply_receipt {
-  LiveDeployApplyReceipt,
-  FleetTransactionProvenance, OperatorLocalApply,
-  LiveDeployApplyConverged, LiveDeployApplyNotConverged,
-  LiveDeployReadinessObserved, LiveDeployReadinessRefused,
-  live_deploy_apply_receipt_identity_hex,
-  live_deploy_apply_receipt_json,
-}
-import gunbc.live_deploy.deployed_tree_observation {
-  DeployedRootTreeStanding, DeployedRootTreeMatches, DeployedRootTreeMismatch, DeployedRootTreeScopeDiverged, DeployedRootTreeUnobserved,
-  deployed_root_tree_standing_text, deployed_tree_unobservable_text,
-}
-import gunbc.live_deploy.release_binding {
-  DeployedReleaseBinding, ReleaseBoundToTree, ReleaseMixed, ReleaseSurfaceMixed, ReleaseBindingUnobserved,
-  release_binding_line,
-}
-import extdeps.git.object_store { git_object_id_wire_hex }
-import gunbc.deploy_transition { ActuationStanding, ActuationPermitted, ActuationInhibited, ActuationStandingUnreadable }
-import gunbc.live_deploy.unit_standing {
-  LaunchUnitStanding,
-  DashboardServiceConverged, DashboardServiceRefused, BeltOneshotConverged, BeltOneshotRefused,
-  BeltEventPathStanding, BeltEventPathConverged, BeltEventPathRefused,
-  BeltTimerStanding, BeltTimerConverged, BeltTimerRefused,
-  dashboard_service_standing_text, belt_event_path_standing_text, belt_oneshot_standing_text, belt_timer_standing_text, launch_unit_standing_text,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltTickReceipt, BeltTickReceiptRead, BeltTickReceiptPresent, BeltTickReceiptAbsent, BeltTickReceiptUnreadable,
-  TickExecuted, TickExecutionWithheld, belt_tick_receipt_identity_hex,
-  BeltFootprintAdmission, FootprintAdmitted, FootprintRefused,
-  BeltProviderPreflight, ProviderPreflightOk, ProviderPreflightRefused,
-}
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, spawn_mode_label }
-import gunbc.roadmap.roadmap_launch_deployment_observe {
-  EventBacklogFact, EventBacklogClear, StaleBacklog, EventSpoolStalled, EventBacklogUnobserved, event_backlog_text,
-}
-import gunbc.spool_queue { SpoolAttemptExit, spool_role_label }
-import std.algebra { length }
 
 type RoadmapLaunchDeploymentSubject {
   rlm1_merge_commit: String
@@ -70,7 +11,7 @@ type RoadmapLaunchDeploymentSubject {
   candidate_tree_oid: String
   host: String
   active_instance: String
-  spawn_mode: SpawnMode
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode
   service_principal: String
   repository: String
   workflow_path: String
@@ -85,15 +26,15 @@ type DesiredRevisionFact
   | DesiredRevisionUnobserved { detail: String }
 
 type PlanReceiptFact
-  = PlanReceiptRead { receipt: FleetConvergePlanReceipt }
+  = PlanReceiptRead { receipt: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt }
   | PlanReceiptUnreadable { reason: String }
 
 type ApplyReceiptFact
-  = ApplyReceiptRead { receipt: FleetConvergeApplyReceipt }
+  = ApplyReceiptRead { receipt: gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceipt }
   | ApplyReceiptUnreadable { reason: String }
 
 type DashboardReceiptFact
-  = DashboardReceiptRead { receipt: LiveDeployApplyReceipt }
+  = DashboardReceiptRead { receipt: gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt }
   | DashboardReceiptUnreadable { reason: String }
 
 type ReadinessFact
@@ -101,7 +42,7 @@ type ReadinessFact
   | ReadinessRefused { detail: String }
 
 type TickFact
-  = TickObserved { receipt: BeltTickReceipt }
+  = TickObserved { receipt: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt }
   | TickUnobserved { detail: String }
 
 type DispatchPreflightFact
@@ -109,7 +50,7 @@ type DispatchPreflightFact
   | DispatchPreflightRefusedFact { refused_axis_count: Int, detail: String }
 
 type WorkflowEndpointFact
-  = WorkflowServedFact { observe_refused: Bool, tick: BeltTickReceiptRead }
+  = WorkflowServedFact { observe_refused: Bool, tick: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptRead }
   | WorkflowRefusedFact { detail: String }
 
 type InstanceEndpointFact
@@ -135,22 +76,22 @@ type WindowSnapshot {
 
 type ObservationWindowFact
   = WindowStable { opened: WindowSnapshot, closed: WindowSnapshot }
-  | WindowChanged { opened: WindowSnapshot, closed: WindowSnapshot, changed: List<String> }
+  | WindowChanged { opened: WindowSnapshot, closed: WindowSnapshot, changed: std.types.List<String> }
 
 type RoadmapLaunchDeploymentFacts {
   desired_revision: DesiredRevisionFact
   plan_receipt: PlanReceiptFact
   apply_receipt: ApplyReceiptFact
   dashboard_receipt: DashboardReceiptFact
-  deployed_tree: DeployedRootTreeStanding
-  release_binding: DeployedReleaseBinding
+  deployed_tree: gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeStanding
+  release_binding: gunbc.live_deploy.release_binding.DeployedReleaseBinding
   readiness: ReadinessFact
-  transition: ActuationStanding
-  unit_standing: LaunchUnitStanding
+  transition: gunbc.deploy_transition.ActuationStanding
+  unit_standing: gunbc.live_deploy.unit_standing.LaunchUnitStanding
   tick_standing: TickFact
-  event_backlog: EventBacklogFact
-  footprint: BeltFootprintAdmission
-  provider_preflight: BeltProviderPreflight
+  event_backlog: gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogFact
+  footprint: gunbc.roadmap.roadmap_belt_actuate.BeltFootprintAdmission
+  provider_preflight: gunbc.roadmap.roadmap_belt_actuate.BeltProviderPreflight
   dispatch_preflight: DispatchPreflightFact
   workflow_endpoint: WorkflowEndpointFact
   instance_endpoint: InstanceEndpointFact
@@ -186,11 +127,11 @@ type RoadmapLaunchDeploymentBlocker {
   detail: String
 }
 
-fn blocker(member: String, detail: String) -> List<RoadmapLaunchDeploymentBlocker> {
+fn blocker(member: String, detail: String) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   [RoadmapLaunchDeploymentBlocker { member: member, detail: detail }]
 }
 
-fn window_snapshot_differences(a: WindowSnapshot, b: WindowSnapshot) -> List<String> {
+fn window_snapshot_differences(a: WindowSnapshot, b: WindowSnapshot) -> std.types.List<String> {
   concat(
     concat(
       concat(
@@ -211,14 +152,14 @@ fn window_snapshot_differences(a: WindowSnapshot, b: WindowSnapshot) -> List<Str
 
 fn observation_window_fact(opened: WindowSnapshot, closed: WindowSnapshot) -> ObservationWindowFact {
   let changed = window_snapshot_differences(a: opened, b: closed)
-  if length(xs: changed) == 0 {
+  if std.algebra.length(xs: changed) == 0 {
     WindowStable { opened: opened, closed: closed }
   } else {
     WindowChanged { opened: opened, closed: closed, changed: changed }
   }
 }
 
-fn desired_revision_blockers(s: RoadmapLaunchDeploymentSubject, f: DesiredRevisionFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn desired_revision_blockers(s: RoadmapLaunchDeploymentSubject, f: DesiredRevisionFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     DesiredRevisionUnobserved { detail: d } => blocker(member: "desired_revision", detail: d)
     DesiredRevisionObserved { revision_hex: h } =>
@@ -226,7 +167,7 @@ fn desired_revision_blockers(s: RoadmapLaunchDeploymentSubject, f: DesiredRevisi
   }
 }
 
-fn run_binding_blockers(member: String, s: RoadmapLaunchDeploymentSubject, run: ActionsRunBinding, expected_run_id: String) -> List<RoadmapLaunchDeploymentBlocker> {
+fn run_binding_blockers(member: String, s: RoadmapLaunchDeploymentSubject, run: gunbc.actions_run_binding.ActionsRunBinding, expected_run_id: String) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   concat(
     concat(
       if run.execution_revision != s.revision { blocker(member: member, detail: join(["run ", run.run_id, " executed at ", run.execution_revision, ", not R ", s.revision], "")) } else { [] },
@@ -234,35 +175,35 @@ fn run_binding_blockers(member: String, s: RoadmapLaunchDeploymentSubject, run: 
     ),
     concat(
       if run.repository != s.repository { blocker(member: member, detail: join(["run executed in ", run.repository, ", not ", s.repository], "")) } else { [] },
-      if !run_binding_names_workflow_file(binding: run, workflow_path: s.workflow_path) { blocker(member: member, detail: join(["run workflow ref ", run.workflow_ref, " is not ", s.workflow_path], "")) } else { [] },
+      if !gunbc.actions_run_binding.run_binding_names_workflow_file(binding: run, workflow_path: s.workflow_path) { blocker(member: member, detail: join(["run workflow ref ", run.workflow_ref, " is not ", s.workflow_path], "")) } else { [] },
     ),
   )
 }
 
-fn rlm_required_plan_scope() -> FleetConvergeScope {
-  LaunchEnvironment
+fn rlm_required_plan_scope() -> gunbc.fleet.fleet_converge_scope.FleetConvergeScope {
+  gunbc.fleet.fleet_converge_scope.LaunchEnvironment
 }
 
-fn plan_scope_blockers(f: PlanReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn plan_scope_blockers(f: PlanReceiptFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     PlanReceiptUnreadable { reason: _ } => []
     PlanReceiptRead { receipt: p } =>
-      match fleet_converge_scope_of_wire(wire: p.scope_wire) {
-        ScopeUndecodable { cause: why } =>
+      match gunbc.fleet.fleet_converge_plan.fleet_converge_scope_of_wire(wire: p.scope_wire) {
+        gunbc.fleet.fleet_converge_plan.ScopeUndecodable { cause: why } =>
           blocker(
             member: "plan_scope",
             detail: join(["the plan receipt names a scope this build cannot decode: ", why], ""),
           )
-        ScopeDecoded { scope: planned } =>
-          if fleet_converge_scope_matches(planned: planned, observed: rlm_required_plan_scope()) {
+        gunbc.fleet.fleet_converge_plan.ScopeDecoded { scope: planned } =>
+          if gunbc.fleet.fleet_converge_plan.fleet_converge_scope_matches(planned: planned, observed: rlm_required_plan_scope()) {
             []
           } else {
             blocker(
               member: "plan_scope",
               detail: join(
                 [
-                  "the plan receipt was minted under ", fleet_converge_scope_wire(scope: planned),
-                  " and this transaction requires ", fleet_converge_scope_wire(scope: rlm_required_plan_scope()),
+                  "the plan receipt was minted under ", gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: planned),
+                  " and this transaction requires ", gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: rlm_required_plan_scope()),
                   "; a plan of another scope answers a question RLM-2 did not ask",
                 ],
                 "",
@@ -273,7 +214,7 @@ fn plan_scope_blockers(f: PlanReceiptFact) -> List<RoadmapLaunchDeploymentBlocke
   }
 }
 
-fn plan_receipt_blockers(s: RoadmapLaunchDeploymentSubject, f: PlanReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn plan_receipt_blockers(s: RoadmapLaunchDeploymentSubject, f: PlanReceiptFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     PlanReceiptUnreadable { reason: r } => blocker(member: "plan_receipt", detail: r)
     PlanReceiptRead { receipt: p } =>
@@ -284,7 +225,7 @@ fn plan_receipt_blockers(s: RoadmapLaunchDeploymentSubject, f: PlanReceiptFact) 
   }
 }
 
-fn apply_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanReceiptFact, f: ApplyReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn apply_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanReceiptFact, f: ApplyReceiptFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     ApplyReceiptUnreadable { reason: r } => blocker(member: "apply_receipt", detail: r)
     ApplyReceiptRead { receipt: a } =>
@@ -302,7 +243,7 @@ fn apply_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanReceiptFa
             PlanReceiptUnreadable { reason: _ } => []
             PlanReceiptRead { receipt: p } =>
               concat(
-                if a.plan_receipt_identity != fleet_converge_plan_receipt_identity_hex(r: p) { blocker(member: "apply_receipt", detail: "apply is bound to a plan receipt other than the one in this transaction") } else { [] },
+                if a.plan_receipt_identity != gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: p) { blocker(member: "apply_receipt", detail: "apply is bound to a plan receipt other than the one in this transaction") } else { [] },
                 if a.plan_artifact_hash != p.plan_artifact_hash { blocker(member: "apply_receipt", detail: join(["apply consumed plan bundle ", a.plan_artifact_hash, ", the plan minted ", p.plan_artifact_hash], "")) } else { [] },
               )
           },
@@ -311,14 +252,14 @@ fn apply_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanReceiptFa
   }
 }
 
-fn dashboard_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanReceiptFact, f: DashboardReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn dashboard_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanReceiptFact, f: DashboardReceiptFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     DashboardReceiptUnreadable { reason: r } => blocker(member: "dashboard_receipt", detail: r)
     DashboardReceiptRead { receipt: d } =>
       match d.provenance {
-        OperatorLocalApply { host: _, principal: _ } =>
+        gunbc.live_deploy.apply_receipt.OperatorLocalApply { host: _, principal: _ } =>
           blocker(member: "dashboard_receipt", detail: "dashboard receipt is operator-local, not a fleet transaction")
-        FleetTransactionProvenance { run, expected_revision, fleet } =>
+        gunbc.live_deploy.apply_receipt.FleetTransactionProvenance { run, expected_revision, fleet } =>
       concat(
         concat(
           run_binding_blockers(member: "dashboard_receipt", s: s, run: run, expected_run_id: s.dashboard_run_id),
@@ -335,14 +276,14 @@ fn dashboard_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanRecei
         ),
         concat(
           match d.apply_outcome {
-              LiveDeployApplyConverged => []
-              LiveDeployApplyNotConverged { reason: why } => blocker(member: "dashboard_receipt", detail: join(["deploy did not converge: ", why], ""))
+              gunbc.live_deploy.apply_receipt.LiveDeployApplyConverged => []
+              gunbc.live_deploy.apply_receipt.LiveDeployApplyNotConverged { reason: why } => blocker(member: "dashboard_receipt", detail: join(["deploy did not converge: ", why], ""))
             },
           concat(
             match d.readiness {
-              LiveDeployReadinessObserved { revision: r, surface: _ } =>
+              gunbc.live_deploy.apply_receipt.LiveDeployReadinessObserved { revision: r, surface: _ } =>
                 if r != s.revision { blocker(member: "dashboard_receipt", detail: join(["post-deploy readiness served ", r, ", not R ", s.revision], "")) } else { [] }
-              LiveDeployReadinessRefused { detail: why } => blocker(member: "dashboard_receipt", detail: join(["post-deploy readiness refused: ", why], ""))
+              gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: why } => blocker(member: "dashboard_receipt", detail: join(["post-deploy readiness refused: ", why], ""))
             },
             concat(
               concat(
@@ -362,27 +303,27 @@ fn dashboard_receipt_blockers(s: RoadmapLaunchDeploymentSubject, plan: PlanRecei
   }
 }
 
-fn deployed_tree_blockers(s: RoadmapLaunchDeploymentSubject, f: DeployedRootTreeStanding) -> List<RoadmapLaunchDeploymentBlocker> {
+fn deployed_tree_blockers(s: RoadmapLaunchDeploymentSubject, f: gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeStanding) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
-    DeployedRootTreeMatches { tree_hex: t } =>
+    gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMatches { tree_hex: t } =>
       if t != s.candidate_tree_oid { blocker(member: "deployed_tree", detail: join(["deployed root tree ", t, " is not the subject's candidate tree ", s.candidate_tree_oid], "")) } else { [] }
-    DeployedRootTreeMismatch { candidate_hex: _, deployed_hex: _ } => blocker(member: "deployed_tree", detail: deployed_root_tree_standing_text(s: f))
-    DeployedRootTreeScopeDiverged { tree_hex: _, changed_paths: _ } => blocker(member: "deployed_tree", detail: deployed_root_tree_standing_text(s: f))
-    DeployedRootTreeUnobserved { cause: _ } => blocker(member: "deployed_tree", detail: deployed_root_tree_standing_text(s: f))
+    gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMismatch { candidate_hex: _, deployed_hex: _ } => blocker(member: "deployed_tree", detail: gunbc.live_deploy.deployed_tree_observation.deployed_root_tree_standing_text(s: f))
+    gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeScopeDiverged { tree_hex: _, changed_paths: _ } => blocker(member: "deployed_tree", detail: gunbc.live_deploy.deployed_tree_observation.deployed_root_tree_standing_text(s: f))
+    gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeUnobserved { cause: _ } => blocker(member: "deployed_tree", detail: gunbc.live_deploy.deployed_tree_observation.deployed_root_tree_standing_text(s: f))
   }
 }
 
-fn release_binding_blockers(s: RoadmapLaunchDeploymentSubject, f: DeployedReleaseBinding) -> List<RoadmapLaunchDeploymentBlocker> {
+fn release_binding_blockers(s: RoadmapLaunchDeploymentSubject, f: gunbc.live_deploy.release_binding.DeployedReleaseBinding) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
-    ReleaseBoundToTree { revision: r, surface: _ } =>
-      if (git_object_id_wire_hex(oid: r) as String) != s.revision { blocker(member: "release_binding", detail: join(["release bound to ", git_object_id_wire_hex(oid: r) as String, ", not R ", s.revision], "")) } else { [] }
-    ReleaseMixed { tree_revision: _, process_revision: _ } => blocker(member: "release_binding", detail: release_binding_line(binding: f))
-    ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => blocker(member: "release_binding", detail: release_binding_line(binding: f))
-    ReleaseBindingUnobserved { cause: _ } => blocker(member: "release_binding", detail: release_binding_line(binding: f))
+    gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: r, surface: _ } =>
+      if (extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String) != s.revision { blocker(member: "release_binding", detail: join(["release bound to ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, ", not R ", s.revision], "")) } else { [] }
+    gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } => blocker(member: "release_binding", detail: gunbc.live_deploy.release_binding.release_binding_line(binding: f))
+    gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => blocker(member: "release_binding", detail: gunbc.live_deploy.release_binding.release_binding_line(binding: f))
+    gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } => blocker(member: "release_binding", detail: gunbc.live_deploy.release_binding.release_binding_line(binding: f))
   }
 }
 
-fn readiness_blockers(s: RoadmapLaunchDeploymentSubject, f: ReadinessFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn readiness_blockers(s: RoadmapLaunchDeploymentSubject, f: ReadinessFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     ReadinessServed { revision: r, surface: _ } =>
       if r != s.revision { blocker(member: "readiness", detail: join(["/healthz serves ", r, ", not R ", s.revision], "")) } else { [] }
@@ -390,90 +331,90 @@ fn readiness_blockers(s: RoadmapLaunchDeploymentSubject, f: ReadinessFact) -> Li
   }
 }
 
-fn transition_blockers(f: ActuationStanding) -> List<RoadmapLaunchDeploymentBlocker> {
+fn transition_blockers(f: gunbc.deploy_transition.ActuationStanding) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
-    ActuationPermitted => []
-    ActuationInhibited { record: _ } => blocker(member: "transition", detail: "a transition inhibition record is present on the instance root")
-    ActuationStandingUnreadable { cause: c } => blocker(member: "transition", detail: join(["transition standing unreadable: ", c], ""))
+    gunbc.deploy_transition.ActuationPermitted => []
+    gunbc.deploy_transition.ActuationInhibited { record: _ } => blocker(member: "transition", detail: "a transition inhibition record is present on the instance root")
+    gunbc.deploy_transition.ActuationStandingUnreadable { cause: c } => blocker(member: "transition", detail: join(["transition standing unreadable: ", c], ""))
   }
 }
 
-fn unit_standing_blockers(f: LaunchUnitStanding) -> List<RoadmapLaunchDeploymentBlocker> {
+fn unit_standing_blockers(f: gunbc.live_deploy.unit_standing.LaunchUnitStanding) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   let dashboard = match f.dashboard {
-    DashboardServiceConverged { unit: _ } => []
-    DashboardServiceRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: dashboard_service_standing_text(s: f.dashboard))
+    gunbc.live_deploy.unit_standing.DashboardServiceConverged { unit: _ } => []
+    gunbc.live_deploy.unit_standing.DashboardServiceRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: gunbc.live_deploy.unit_standing.dashboard_service_standing_text(s: f.dashboard))
   }
   let exit_path = match f.exit_path {
-    BeltEventPathConverged { unit: _ } => []
-    BeltEventPathRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: belt_event_path_standing_text(s: f.exit_path))
+    gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: _ } => []
+    gunbc.live_deploy.unit_standing.BeltEventPathRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: gunbc.live_deploy.unit_standing.belt_event_path_standing_text(s: f.exit_path))
   }
   let answer_path = match f.answer_path {
-    BeltEventPathConverged { unit: _ } => []
-    BeltEventPathRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: belt_event_path_standing_text(s: f.answer_path))
+    gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: _ } => []
+    gunbc.live_deploy.unit_standing.BeltEventPathRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: gunbc.live_deploy.unit_standing.belt_event_path_standing_text(s: f.answer_path))
   }
   let publication_path = match f.publication_path {
-    BeltEventPathConverged { unit: _ } => []
-    BeltEventPathRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: belt_event_path_standing_text(s: f.publication_path))
+    gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: _ } => []
+    gunbc.live_deploy.unit_standing.BeltEventPathRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: gunbc.live_deploy.unit_standing.belt_event_path_standing_text(s: f.publication_path))
   }
   let publication_helper = match f.publication_helper {
-    BeltOneshotConverged { unit: _, active_state: _ } => []
-    BeltOneshotRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: belt_oneshot_standing_text(s: f.publication_helper))
+    gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: _, active_state: _ } => []
+    gunbc.live_deploy.unit_standing.BeltOneshotRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: gunbc.live_deploy.unit_standing.belt_oneshot_standing_text(s: f.publication_helper))
   }
   let oneshot = match f.oneshot {
-    BeltOneshotConverged { unit: _, active_state: _ } => []
-    BeltOneshotRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: belt_oneshot_standing_text(s: f.oneshot))
+    gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: _, active_state: _ } => []
+    gunbc.live_deploy.unit_standing.BeltOneshotRefused { unit: _, property: _, expected: _, observed: _ } => blocker(member: "unit_standing", detail: gunbc.live_deploy.unit_standing.belt_oneshot_standing_text(s: f.oneshot))
   }
   let timer = match f.standings_refresh_timer {
-    BeltTimerConverged { active_state: _, unit_file_state: _ } => []
-    BeltTimerRefused { why: _ } => blocker(member: "unit_standing", detail: belt_timer_standing_text(s: f.standings_refresh_timer))
+    gunbc.live_deploy.unit_standing.BeltTimerConverged { active_state: _, unit_file_state: _ } => []
+    gunbc.live_deploy.unit_standing.BeltTimerRefused { why: _ } => blocker(member: "unit_standing", detail: gunbc.live_deploy.unit_standing.belt_timer_standing_text(s: f.standings_refresh_timer))
   }
   concat(concat(concat(concat(concat(concat(dashboard, exit_path), answer_path), publication_path), publication_helper), oneshot), timer)
 }
 
-fn tick_blockers(s: RoadmapLaunchDeploymentSubject, f: TickFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn tick_blockers(s: RoadmapLaunchDeploymentSubject, f: TickFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     TickUnobserved { detail: d } => blocker(member: "tick_standing", detail: d)
     TickObserved { receipt: r } =>
         match r.execution {
-          TickExecutionWithheld { refusal: why } => blocker(member: "tick_standing", detail: join(["tick execution withheld: ", why], ""))
-          TickExecuted { instance_id: i, deployed_revision: rev, spawn_mode: m } =>
+          gunbc.roadmap.roadmap_belt_actuate.TickExecutionWithheld { refusal: why } => blocker(member: "tick_standing", detail: join(["tick execution withheld: ", why], ""))
+          gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: i, deployed_revision: rev, spawn_mode: m } =>
             concat(
               concat(
                 if i != s.active_instance { blocker(member: "tick_standing", detail: join(["tick ran on instance ", i, ", not ", s.active_instance], "")) } else { [] },
                 if rev != s.revision { blocker(member: "tick_standing", detail: join(["tick ran at ", rev, ", not R ", s.revision], "")) } else { [] },
               ),
-              if spawn_mode_label(m: m) != spawn_mode_label(m: s.spawn_mode) {
-                blocker(member: "tick_standing", detail: join(["tick ran under ", spawn_mode_label(m: m), ", not the instance's declared ", spawn_mode_label(m: s.spawn_mode)], ""))
+              if gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: m) != gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: s.spawn_mode) {
+                blocker(member: "tick_standing", detail: join(["tick ran under ", gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: m), ", not the instance's declared ", gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: s.spawn_mode)], ""))
               } else { [] },
             )
         }
   }
 }
 
-fn event_backlog_blockers(f: EventBacklogFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn event_backlog_blockers(f: gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
-    EventBacklogClear { inbox: _, queued: _ } => []
-    StaleBacklog { stage: _, entry: _, age: _, bound: _ } => blocker(member: "event_backlog", detail: event_backlog_text(f: f))
-    EventSpoolStalled { waiting: _, head: _ } => blocker(member: "event_backlog", detail: event_backlog_text(f: f))
-    EventBacklogUnobserved { detail: _ } => blocker(member: "event_backlog", detail: event_backlog_text(f: f))
+    gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogClear { inbox: _, queued: _ } => []
+    gunbc.roadmap.roadmap_launch_deployment_observe.StaleBacklog { stage: _, entry: _, age: _, bound: _ } => blocker(member: "event_backlog", detail: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_text(f: f))
+    gunbc.roadmap.roadmap_launch_deployment_observe.EventSpoolStalled { waiting: _, head: _ } => blocker(member: "event_backlog", detail: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_text(f: f))
+    gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogUnobserved { detail: _ } => blocker(member: "event_backlog", detail: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_text(f: f))
   }
 }
 
-fn footprint_blockers(f: BeltFootprintAdmission) -> List<RoadmapLaunchDeploymentBlocker> {
+fn footprint_blockers(f: gunbc.roadmap.roadmap_belt_actuate.BeltFootprintAdmission) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
-    FootprintAdmitted => []
-    FootprintRefused { step: st, detail: d } => blocker(member: "footprint", detail: join([st, ": ", d], ""))
+    gunbc.roadmap.roadmap_belt_actuate.FootprintAdmitted => []
+    gunbc.roadmap.roadmap_belt_actuate.FootprintRefused { step: st, detail: d } => blocker(member: "footprint", detail: join([st, ": ", d], ""))
   }
 }
 
-fn provider_blockers(f: BeltProviderPreflight) -> List<RoadmapLaunchDeploymentBlocker> {
+fn provider_blockers(f: gunbc.roadmap.roadmap_belt_actuate.BeltProviderPreflight) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
-    ProviderPreflightOk => []
-    ProviderPreflightRefused { step: st, detail: d } => blocker(member: "provider_preflight", detail: join([st, ": ", d], ""))
+    gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightOk => []
+    gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightRefused { step: st, detail: d } => blocker(member: "provider_preflight", detail: join([st, ": ", d], ""))
   }
 }
 
-fn dispatch_preflight_blockers(s: RoadmapLaunchDeploymentSubject, f: DispatchPreflightFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn dispatch_preflight_blockers(s: RoadmapLaunchDeploymentSubject, f: DispatchPreflightFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     DispatchPreflightRefusedFact { refused_axis_count: n, detail: d } =>
       blocker(member: "dispatch_preflight", detail: join([to_string(n), " axis refused: ", d], ""))
@@ -485,20 +426,20 @@ fn dispatch_preflight_blockers(s: RoadmapLaunchDeploymentSubject, f: DispatchPre
   }
 }
 
-fn workflow_endpoint_blockers(tick: TickFact, f: WorkflowEndpointFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn workflow_endpoint_blockers(tick: TickFact, f: WorkflowEndpointFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     WorkflowRefusedFact { detail: d } => blocker(member: "workflow_endpoint", detail: d)
     WorkflowServedFact { observe_refused: refused, tick: served } =>
       concat(
         if refused { blocker(member: "workflow_endpoint", detail: "/workflow.json reports its attempt ledger as unobservable") } else { [] },
         match served {
-          BeltTickReceiptAbsent => blocker(member: "workflow_endpoint", detail: "/workflow.json carries no belt tick receipt")
-          BeltTickReceiptUnreadable { reason: r } => blocker(member: "workflow_endpoint", detail: join(["/workflow.json belt tick unreadable: ", r], ""))
-          BeltTickReceiptPresent { receipt: served_receipt } =>
+          gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent => blocker(member: "workflow_endpoint", detail: "/workflow.json carries no belt tick receipt")
+          gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: r } => blocker(member: "workflow_endpoint", detail: join(["/workflow.json belt tick unreadable: ", r], ""))
+          gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: served_receipt } =>
             match tick {
               TickUnobserved { detail: _ } => []
               TickObserved { receipt: on_disk } =>
-                if belt_tick_receipt_identity_hex(receipt: served_receipt) != belt_tick_receipt_identity_hex(receipt: on_disk) {
+                if gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: served_receipt) != gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: on_disk) {
                   blocker(member: "workflow_endpoint", detail: "/workflow.json embeds a tick receipt other than the one on the instance")
                 } else { [] }
             }
@@ -507,7 +448,7 @@ fn workflow_endpoint_blockers(tick: TickFact, f: WorkflowEndpointFact) -> List<R
   }
 }
 
-fn instance_endpoint_blockers(s: RoadmapLaunchDeploymentSubject, f: InstanceEndpointFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn instance_endpoint_blockers(s: RoadmapLaunchDeploymentSubject, f: InstanceEndpointFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     InstanceRefusedFact { detail: d } => blocker(member: "instance_endpoint", detail: d)
     InstanceServedFact { instance_id: i, host_identity: h, actuation: a, repo_root: _ } =>
@@ -521,7 +462,7 @@ fn instance_endpoint_blockers(s: RoadmapLaunchDeploymentSubject, f: InstanceEndp
   }
 }
 
-fn principal_blockers(s: RoadmapLaunchDeploymentSubject, f: PrincipalFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn principal_blockers(s: RoadmapLaunchDeploymentSubject, f: PrincipalFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     PrincipalUnobserved { detail: d } => blocker(member: "principal", detail: d)
     PrincipalObserved { name: n } =>
@@ -529,7 +470,7 @@ fn principal_blockers(s: RoadmapLaunchDeploymentSubject, f: PrincipalFact) -> Li
   }
 }
 
-fn host_blockers(s: RoadmapLaunchDeploymentSubject, f: HostFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn host_blockers(s: RoadmapLaunchDeploymentSubject, f: HostFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     HostUnobserved { detail: d } => blocker(member: "observed_host", detail: d)
     HostObserved { name: n } =>
@@ -537,14 +478,14 @@ fn host_blockers(s: RoadmapLaunchDeploymentSubject, f: HostFact) -> List<Roadmap
   }
 }
 
-fn window_blockers(f: ObservationWindowFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn window_blockers(f: ObservationWindowFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     WindowStable { opened: _, closed: _ } => []
     WindowChanged { opened: _, closed: _, changed: c } => blocker(member: "observation_window", detail: join(["production state changed during capture: ", join(c, ", ")], ""))
   }
 }
 
-fn predecessor_run_blockers(which: String, s: RoadmapLaunchDeploymentSubject, expected_run_id: String, p: PredecessorRunProvenance, receipt_dispatch: String?) -> List<RoadmapLaunchDeploymentBlocker> {
+fn predecessor_run_blockers(which: String, s: RoadmapLaunchDeploymentSubject, expected_run_id: String, p: PredecessorRunProvenance, receipt_dispatch: String?) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   concat(
     concat(
       if p.run_id != expected_run_id { blocker(member: "run_provenance", detail: join([which, " run record is ", p.run_id, ", not the subject's ", expected_run_id], "")) } else { [] },
@@ -552,8 +493,8 @@ fn predecessor_run_blockers(which: String, s: RoadmapLaunchDeploymentSubject, ex
     ),
     concat(
       match receipt_dispatch {
-        Absent => []
-        Present { value: dispatched } =>
+        std.optional.Absent => []
+        std.optional.Present { value: dispatched } =>
           if p.head_sha != dispatched { blocker(member: "run_provenance", detail: join([which, " run ", p.run_id, " was dispatched at ", p.head_sha, " per the workflow-runs API, but its receipt records ", dispatched], "")) } else { [] }
       },
       if p.workflow_path != s.workflow_path { blocker(member: "run_provenance", detail: join([which, " run ", p.run_id, " ran workflow ", p.workflow_path, ", not ", s.workflow_path], "")) } else { [] },
@@ -561,7 +502,7 @@ fn predecessor_run_blockers(which: String, s: RoadmapLaunchDeploymentSubject, ex
   )
 }
 
-fn run_provenance_blockers(s: RoadmapLaunchDeploymentSubject, f: RunProvenanceFact, plan_dispatch: String?, apply_dispatch: String?, dashboard_dispatch: String?) -> List<RoadmapLaunchDeploymentBlocker> {
+fn run_provenance_blockers(s: RoadmapLaunchDeploymentSubject, f: RunProvenanceFact, plan_dispatch: String?, apply_dispatch: String?, dashboard_dispatch: String?) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     RunProvenanceUnobserved { detail: d } => blocker(member: "run_provenance", detail: join(["unobserved: ", d], ""))
     RunProvenanceObserved { receipt_repository: rr, plan: p, apply: a, dashboard: d, receipt_workflow_ref: named } =>
@@ -584,27 +525,27 @@ fn run_provenance_blockers(s: RoadmapLaunchDeploymentSubject, f: RunProvenanceFa
   }
 }
 
-fn dashboard_provenance_blockers(plan: PlanReceiptFact, apply: ApplyReceiptFact, f: DashboardReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn dashboard_provenance_blockers(plan: PlanReceiptFact, apply: ApplyReceiptFact, f: DashboardReceiptFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     DashboardReceiptUnreadable { reason: _ } => []
     DashboardReceiptRead { receipt: d } =>
       match d.provenance {
-        OperatorLocalApply { host: _, principal: _ } =>
+        gunbc.live_deploy.apply_receipt.OperatorLocalApply { host: _, principal: _ } =>
           blocker(member: "dashboard_receipt", detail: "dashboard receipt is operator-local, not a fleet transaction")
-        FleetTransactionProvenance { run: _, expected_revision: _, fleet } =>
+        gunbc.live_deploy.apply_receipt.FleetTransactionProvenance { run: _, expected_revision: _, fleet } =>
       concat(
         match plan {
           PlanReceiptUnreadable { reason: _ } => []
           PlanReceiptRead { receipt: p } =>
-            if fleet.plan_receipt_identity != fleet_converge_plan_receipt_identity_hex(r: p) {
-              blocker(member: "dashboard_receipt", detail: join(["dashboard cited plan receipt ", fleet.plan_receipt_identity, ", not the plan receipt this join read (", fleet_converge_plan_receipt_identity_hex(r: p), ")"], ""))
+            if fleet.plan_receipt_identity != gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: p) {
+              blocker(member: "dashboard_receipt", detail: join(["dashboard cited plan receipt ", fleet.plan_receipt_identity, ", not the plan receipt this join read (", gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: p), ")"], ""))
             } else { [] }
         },
         match apply {
           ApplyReceiptUnreadable { reason: _ } => []
           ApplyReceiptRead { receipt: a } =>
-            if fleet.apply_receipt_identity != fleet_converge_apply_receipt_identity_hex(r: a) {
-              blocker(member: "dashboard_receipt", detail: join(["dashboard cited apply receipt ", fleet.apply_receipt_identity, ", not the apply receipt this join read (", fleet_converge_apply_receipt_identity_hex(r: a), ")"], ""))
+            if fleet.apply_receipt_identity != gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: a) {
+              blocker(member: "dashboard_receipt", detail: join(["dashboard cited apply receipt ", fleet.apply_receipt_identity, ", not the apply receipt this join read (", gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: a), ")"], ""))
             } else { [] }
         },
       )
@@ -612,18 +553,18 @@ fn dashboard_provenance_blockers(plan: PlanReceiptFact, apply: ApplyReceiptFact,
   }
 }
 
-fn apply_outcome_blockers(s: RoadmapLaunchDeploymentSubject, f: ApplyReceiptFact) -> List<RoadmapLaunchDeploymentBlocker> {
+fn apply_outcome_blockers(s: RoadmapLaunchDeploymentSubject, f: ApplyReceiptFact) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match f {
     ApplyReceiptUnreadable { reason: _ } => []
     ApplyReceiptRead { receipt: a } =>
       concat(
         match a.terminal {
-          FullyApplied => []
-          PartiallyApplied { refused_axis_count: n, owed: _, detail: d } =>
+          gunbc.fleet.fleet_converge_terminal.FullyApplied => []
+          gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: n, owed: _, detail: d } =>
             blocker(member: "apply_receipt", detail: join(["fleet apply terminal is PartiallyApplied (", to_string(n), " refused axes): ", d], ""))
-          AwaitingCapability { capability: c } =>
+          gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: c } =>
             blocker(member: "apply_receipt", detail: join(["fleet apply terminal is AwaitingCapability: ", c], ""))
-          OwedReportContradiction { detail: d } =>
+          gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: d } =>
             blocker(member: "apply_receipt", detail: join(["fleet apply terminal is OwedReportContradiction: ", d], ""))
         },
         if a.expected_revision_admitted != s.revision {
@@ -633,7 +574,7 @@ fn apply_outcome_blockers(s: RoadmapLaunchDeploymentSubject, f: ApplyReceiptFact
   }
 }
 
-fn roadmap_launch_deployment_blockers(s: RoadmapLaunchDeploymentSubject, f: RoadmapLaunchDeploymentFacts) -> List<RoadmapLaunchDeploymentBlocker> {
+fn roadmap_launch_deployment_blockers(s: RoadmapLaunchDeploymentSubject, f: RoadmapLaunchDeploymentFacts) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   concat(
     concat(
       concat(
@@ -658,11 +599,11 @@ fn roadmap_launch_deployment_blockers(s: RoadmapLaunchDeploymentSubject, f: Road
         concat(
           concat(instance_endpoint_blockers(s: s, f: f.instance_endpoint), principal_blockers(s: s, f: f.principal)),
           concat(concat(host_blockers(s: s, f: f.observed_host), window_blockers(f: f.observation_window)), run_provenance_blockers(s: s, f: f.run_provenance,
-            plan_dispatch: (match f.plan_receipt { PlanReceiptRead { receipt: p } => Present { value: p.run.run_revision }  PlanReceiptUnreadable { reason: _ } => Absent }),
-            apply_dispatch: (match f.apply_receipt { ApplyReceiptRead { receipt: a } => Present { value: a.run.run_revision }  ApplyReceiptUnreadable { reason: _ } => Absent }),
+            plan_dispatch: (match f.plan_receipt { PlanReceiptRead { receipt: p } => std.optional.Present { value: p.run.run_revision }  PlanReceiptUnreadable { reason: _ } => std.optional.Absent }),
+            apply_dispatch: (match f.apply_receipt { ApplyReceiptRead { receipt: a } => std.optional.Present { value: a.run.run_revision }  ApplyReceiptUnreadable { reason: _ } => std.optional.Absent }),
             dashboard_dispatch: (match f.dashboard_receipt {
-              DashboardReceiptRead { receipt: d } => match d.provenance { FleetTransactionProvenance { run, expected_revision: _, fleet: _ } => Present { value: run.run_revision }  OperatorLocalApply { host: _, principal: _ } => Absent }
-              DashboardReceiptUnreadable { reason: _ } => Absent
+              DashboardReceiptRead { receipt: d } => match d.provenance { gunbc.live_deploy.apply_receipt.FleetTransactionProvenance { run, expected_revision: _, fleet: _ } => std.optional.Present { value: run.run_revision }  gunbc.live_deploy.apply_receipt.OperatorLocalApply { host: _, principal: _ } => std.optional.Absent }
+              DashboardReceiptUnreadable { reason: _ } => std.optional.Absent
             }))),
         ),
       ),
@@ -680,53 +621,53 @@ type RoadmapLaunchDeploymentVerdict
       subject: RoadmapLaunchDeploymentSubject,
       facts: RoadmapLaunchDeploymentFacts,
       first_blocker: RoadmapLaunchDeploymentBlocker,
-      further_blockers: List<RoadmapLaunchDeploymentBlocker>,
+      further_blockers: std.types.List<RoadmapLaunchDeploymentBlocker>,
     }
 
 fn roadmap_launch_deployment_verdict(subject: RoadmapLaunchDeploymentSubject, facts: RoadmapLaunchDeploymentFacts) -> RoadmapLaunchDeploymentVerdict {
   let blockers = roadmap_launch_deployment_blockers(s: subject, f: facts)
-  match list_head(xs: blockers) {
-    Absent =>
+  match std.algebra.list_head(xs: blockers) {
+    std.optional.Absent =>
       DeploymentComplete {
         subject: subject,
         facts: facts,
         proof: DeploymentCompleteProof { receipt_identity: roadmap_launch_deployment_receipt_identity_hex(subject: subject, facts: facts) },
       }
-    Present { value: first } =>
+    std.optional.Present { value: first } =>
       DeploymentIncomplete { subject: subject, facts: facts, first_blocker: first, further_blockers: blockers |> skip(1) }
   }
 }
 
-fn verdict_blockers(v: RoadmapLaunchDeploymentVerdict) -> List<RoadmapLaunchDeploymentBlocker> {
+fn verdict_blockers(v: RoadmapLaunchDeploymentVerdict) -> std.types.List<RoadmapLaunchDeploymentBlocker> {
   match v {
     DeploymentComplete { subject: _, facts: _, proof: _ } => []
     DeploymentIncomplete { subject: _, facts: _, first_blocker: f, further_blockers: rest } => concat([f], rest)
   }
 }
 
-fn subject_json(s: RoadmapLaunchDeploymentSubject) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "rlm1_merge_commit", value: json_string(s: s.rlm1_merge_commit)),
-    json_kv(key: "rlm1_contract_digest", value: json_string(s: s.rlm1_contract_digest)),
-    json_kv(key: "revision", value: json_string(s: s.revision)),
-    json_kv(key: "candidate_tree_oid", value: json_string(s: s.candidate_tree_oid)),
-    json_kv(key: "host", value: json_string(s: s.host)),
-    json_kv(key: "active_instance", value: json_string(s: s.active_instance)),
-    json_kv(key: "spawn_mode", value: json_string(s: spawn_mode_label(m: s.spawn_mode))),
-    json_kv(key: "service_principal", value: json_string(s: s.service_principal)),
-    json_kv(key: "repository", value: json_string(s: s.repository)),
-    json_kv(key: "workflow_path", value: json_string(s: s.workflow_path)),
-    json_kv(key: "plan_run_id", value: json_string(s: s.plan_run_id)),
-    json_kv(key: "apply_run_id", value: json_string(s: s.apply_run_id)),
-    json_kv(key: "dashboard_run_id", value: json_string(s: s.dashboard_run_id)),
-    json_kv(key: "receipt_run_id", value: json_string(s: s.receipt_run_id)),
+fn subject_json(s: RoadmapLaunchDeploymentSubject) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "rlm1_merge_commit", value: extdeps.languages.json.emit.json_string(s: s.rlm1_merge_commit)),
+    extdeps.languages.json.emit.json_kv(key: "rlm1_contract_digest", value: extdeps.languages.json.emit.json_string(s: s.rlm1_contract_digest)),
+    extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: s.revision)),
+    extdeps.languages.json.emit.json_kv(key: "candidate_tree_oid", value: extdeps.languages.json.emit.json_string(s: s.candidate_tree_oid)),
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: s.host)),
+    extdeps.languages.json.emit.json_kv(key: "active_instance", value: extdeps.languages.json.emit.json_string(s: s.active_instance)),
+    extdeps.languages.json.emit.json_kv(key: "spawn_mode", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: s.spawn_mode))),
+    extdeps.languages.json.emit.json_kv(key: "service_principal", value: extdeps.languages.json.emit.json_string(s: s.service_principal)),
+    extdeps.languages.json.emit.json_kv(key: "repository", value: extdeps.languages.json.emit.json_string(s: s.repository)),
+    extdeps.languages.json.emit.json_kv(key: "workflow_path", value: extdeps.languages.json.emit.json_string(s: s.workflow_path)),
+    extdeps.languages.json.emit.json_kv(key: "plan_run_id", value: extdeps.languages.json.emit.json_string(s: s.plan_run_id)),
+    extdeps.languages.json.emit.json_kv(key: "apply_run_id", value: extdeps.languages.json.emit.json_string(s: s.apply_run_id)),
+    extdeps.languages.json.emit.json_kv(key: "dashboard_run_id", value: extdeps.languages.json.emit.json_string(s: s.dashboard_run_id)),
+    extdeps.languages.json.emit.json_kv(key: "receipt_run_id", value: extdeps.languages.json.emit.json_string(s: s.receipt_run_id)),
   ])
 }
 
 fn subject_identity_text(s: RoadmapLaunchDeploymentSubject) -> String {
   join([
     s.rlm1_merge_commit, "|", s.rlm1_contract_digest, "|", s.revision, "|", s.candidate_tree_oid, "|", s.host, "|",
-    s.active_instance, "|", spawn_mode_label(m: s.spawn_mode), "|", s.service_principal, "|", s.repository, "|", s.workflow_path, "|",
+    s.active_instance, "|", gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: s.spawn_mode), "|", s.service_principal, "|", s.repository, "|", s.workflow_path, "|",
     s.plan_run_id, "|", s.apply_run_id, "|", s.dashboard_run_id, "|", s.receipt_run_id,
   ], "")
 }
@@ -735,59 +676,59 @@ fn window_snapshot_text(w: WindowSnapshot) -> String {
   join(["origin/main=", w.origin_main_hex, " deployed=", w.deployed_revision_hex, " tree=", w.deployed_tree_hex, " running=", w.running_release_hex, " transition=", w.transition, " instance=", w.active_instance], "")
 }
 
-fn tick_receipt_identity_of_read(r: BeltTickReceiptRead) -> String {
+fn tick_receipt_identity_of_read(r: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptRead) -> String {
   match r {
-    BeltTickReceiptPresent { receipt: t } => belt_tick_receipt_identity_hex(receipt: t)
-    BeltTickReceiptAbsent => "absent"
-    BeltTickReceiptUnreadable { reason: why } => join(["unreadable: ", why], "")
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: t } => gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: t)
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent => "absent"
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: why } => join(["unreadable: ", why], "")
   }
 }
 
-fn facts_lines(f: RoadmapLaunchDeploymentFacts) -> List<String> {
+fn facts_lines(f: RoadmapLaunchDeploymentFacts) -> std.types.List<String> {
   [
     join(["desired_revision: ", match f.desired_revision {
       DesiredRevisionObserved { revision_hex: h } => join(["origin/main=", h], "")
       DesiredRevisionUnobserved { detail: d } => join(["unobserved: ", d], "")
     }], ""),
     join(["plan_receipt: ", match f.plan_receipt {
-      PlanReceiptRead { receipt: p } => join(["identity=", fleet_converge_plan_receipt_identity_hex(r: p), " run=", p.run.run_id, " dispatch=", p.run.run_revision, " execution=", p.run.execution_revision, " host=", p.observed_host, " hash=", p.plan_artifact_hash, " lease=", p.lease_key, " generation=", to_string(p.planned_generation)], "")
+      PlanReceiptRead { receipt: p } => join(["identity=", gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: p), " run=", p.run.run_id, " dispatch=", p.run.run_revision, " execution=", p.run.execution_revision, " host=", p.observed_host, " hash=", p.plan_artifact_hash, " lease=", p.lease_key, " generation=", to_string(p.planned_generation)], "")
       PlanReceiptUnreadable { reason: r } => join(["unreadable: ", r], "")
     }], ""),
     join(["apply_receipt: ", match f.apply_receipt {
-      ApplyReceiptRead { receipt: a } => join(["identity=", fleet_converge_apply_receipt_identity_hex(r: a), " run=", a.run.run_id, " dispatch=", a.run.run_revision, " execution=", a.run.execution_revision, " plan_run=", a.plan_run_id, " plan_identity=", a.plan_receipt_identity, " exit=", to_string(a.locked_apply_exit_code)], "")
+      ApplyReceiptRead { receipt: a } => join(["identity=", gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: a), " run=", a.run.run_id, " dispatch=", a.run.run_revision, " execution=", a.run.execution_revision, " plan_run=", a.plan_run_id, " plan_identity=", a.plan_receipt_identity, " exit=", to_string(a.locked_apply_exit_code)], "")
       ApplyReceiptUnreadable { reason: r } => join(["unreadable: ", r], "")
     }], ""),
     join(["dashboard_receipt: ", match f.dashboard_receipt {
-      DashboardReceiptRead { receipt: d } => join(["identity=", live_deploy_apply_receipt_identity_hex(r: d), " ", match d.provenance {
-        FleetTransactionProvenance { run, expected_revision: _, fleet: _ } => join(["run=", run.run_id, " dispatch=", run.run_revision, " execution=", run.execution_revision], "")
-        OperatorLocalApply { host, principal } => join(["operator_local host=", host as String, " principal=", principal as String], "")
+      DashboardReceiptRead { receipt: d } => join(["identity=", gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_identity_hex(r: d), " ", match d.provenance {
+        gunbc.live_deploy.apply_receipt.FleetTransactionProvenance { run, expected_revision: _, fleet: _ } => join(["run=", run.run_id, " dispatch=", run.run_revision, " execution=", run.execution_revision], "")
+        gunbc.live_deploy.apply_receipt.OperatorLocalApply { host, principal } => join(["operator_local host=", host as String, " principal=", principal as String], "")
       }, " candidate=", d.candidate_revision, " tree=", d.candidate_tree_oid, " completed_at=", d.completed_at], "")
       DashboardReceiptUnreadable { reason: r } => join(["unreadable: ", r], "")
     }], ""),
-    join(["deployed_tree: ", deployed_root_tree_standing_text(s: f.deployed_tree)], ""),
-    join(["release_binding: ", release_binding_line(binding: f.release_binding)], ""),
+    join(["deployed_tree: ", gunbc.live_deploy.deployed_tree_observation.deployed_root_tree_standing_text(s: f.deployed_tree)], ""),
+    join(["release_binding: ", gunbc.live_deploy.release_binding.release_binding_line(binding: f.release_binding)], ""),
     join(["readiness: ", match f.readiness {
       ReadinessServed { revision: r, surface: s } => join(["revision=", r, " surface=", s], "")
       ReadinessRefused { detail: d } => join(["refused: ", d], "")
     }], ""),
     join(["transition: ", match f.transition {
-      ActuationPermitted => "permitted"
-      ActuationInhibited { record: _ } => "inhibited"
-      ActuationStandingUnreadable { cause: c } => join(["unreadable: ", c], "")
+      gunbc.deploy_transition.ActuationPermitted => "permitted"
+      gunbc.deploy_transition.ActuationInhibited { record: _ } => "inhibited"
+      gunbc.deploy_transition.ActuationStandingUnreadable { cause: c } => join(["unreadable: ", c], "")
     }], ""),
-    join(["unit_standing: ", launch_unit_standing_text(s: f.unit_standing)], ""),
+    join(["unit_standing: ", gunbc.live_deploy.unit_standing.launch_unit_standing_text(s: f.unit_standing)], ""),
     join(["tick_standing: ", match f.tick_standing {
-      TickObserved { receipt: r } => join(["identity=", belt_tick_receipt_identity_hex(receipt: r), " observed_at=", r.observed_at], "")
+      TickObserved { receipt: r } => join(["identity=", gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: r), " observed_at=", r.observed_at], "")
       TickUnobserved { detail: d } => join(["unobserved: ", d], "")
     }], ""),
-    join(["event_backlog: ", event_backlog_text(f: f.event_backlog)], ""),
+    join(["event_backlog: ", gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_text(f: f.event_backlog)], ""),
     join(["footprint: ", match f.footprint {
-      FootprintAdmitted => "admitted"
-      FootprintRefused { step: st, detail: d } => join(["refused at ", st, ": ", d], "")
+      gunbc.roadmap.roadmap_belt_actuate.FootprintAdmitted => "admitted"
+      gunbc.roadmap.roadmap_belt_actuate.FootprintRefused { step: st, detail: d } => join(["refused at ", st, ": ", d], "")
     }], ""),
     join(["provider_preflight: ", match f.provider_preflight {
-      ProviderPreflightOk => "ok"
-      ProviderPreflightRefused { step: st, detail: d } => join(["refused at ", st, ": ", d], "")
+      gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightOk => "ok"
+      gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightRefused { step: st, detail: d } => join(["refused at ", st, ": ", d], "")
     }], ""),
     join(["dispatch_preflight: ", match f.dispatch_preflight {
       DispatchPreflightAdmittedFact { instance_id: i, revision_hex: r } => join(["admitted instance=", i, " revision=", r], "")
@@ -821,193 +762,193 @@ fn facts_lines(f: RoadmapLaunchDeploymentFacts) -> List<String> {
   ]
 }
 
-fn fact_arm(arm: String, members: List<JsonKeyValue>) -> JsonValue {
-  json_object(members: concat([json_kv(key: "arm", value: json_string(s: arm))], members))
+fn fact_arm(arm: String, members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: arm))], members))
 }
 
-fn window_snapshot_json(w: WindowSnapshot) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "origin_main_hex", value: json_string(s: w.origin_main_hex)),
-    json_kv(key: "deployed_revision_hex", value: json_string(s: w.deployed_revision_hex)),
-    json_kv(key: "deployed_tree_hex", value: json_string(s: w.deployed_tree_hex)),
-    json_kv(key: "running_release_hex", value: json_string(s: w.running_release_hex)),
-    json_kv(key: "transition", value: json_string(s: w.transition)),
-    json_kv(key: "active_instance", value: json_string(s: w.active_instance)),
+fn window_snapshot_json(w: WindowSnapshot) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "origin_main_hex", value: extdeps.languages.json.emit.json_string(s: w.origin_main_hex)),
+    extdeps.languages.json.emit.json_kv(key: "deployed_revision_hex", value: extdeps.languages.json.emit.json_string(s: w.deployed_revision_hex)),
+    extdeps.languages.json.emit.json_kv(key: "deployed_tree_hex", value: extdeps.languages.json.emit.json_string(s: w.deployed_tree_hex)),
+    extdeps.languages.json.emit.json_kv(key: "running_release_hex", value: extdeps.languages.json.emit.json_string(s: w.running_release_hex)),
+    extdeps.languages.json.emit.json_kv(key: "transition", value: extdeps.languages.json.emit.json_string(s: w.transition)),
+    extdeps.languages.json.emit.json_kv(key: "active_instance", value: extdeps.languages.json.emit.json_string(s: w.active_instance)),
   ])
 }
 
-fn predecessor_run_json(p: PredecessorRunProvenance) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "run_id", value: json_string(s: p.run_id)),
-    json_kv(key: "conclusion", value: json_string(s: p.conclusion_wire)),
-    json_kv(key: "head_sha", value: json_string(s: p.head_sha)),
-    json_kv(key: "workflow_path", value: json_string(s: p.workflow_path)),
+fn predecessor_run_json(p: PredecessorRunProvenance) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: p.run_id)),
+    extdeps.languages.json.emit.json_kv(key: "conclusion", value: extdeps.languages.json.emit.json_string(s: p.conclusion_wire)),
+    extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: p.head_sha)),
+    extdeps.languages.json.emit.json_kv(key: "workflow_path", value: extdeps.languages.json.emit.json_string(s: p.workflow_path)),
   ])
 }
 
-fn facts_json(f: RoadmapLaunchDeploymentFacts) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "desired_revision", value: match f.desired_revision {
-      DesiredRevisionObserved { revision_hex: h } => fact_arm(arm: "observed", members: [json_kv(key: "revision_hex", value: json_string(s: h))])
-      DesiredRevisionUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [json_kv(key: "detail", value: json_string(s: d))])
+fn facts_json(f: RoadmapLaunchDeploymentFacts) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "desired_revision", value: match f.desired_revision {
+      DesiredRevisionObserved { revision_hex: h } => fact_arm(arm: "observed", members: [extdeps.languages.json.emit.json_kv(key: "revision_hex", value: extdeps.languages.json.emit.json_string(s: h))])
+      DesiredRevisionUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "plan_receipt", value: match f.plan_receipt {
-      PlanReceiptRead { receipt: p } => fact_arm(arm: "read", members: [json_kv(key: "receipt", value: fleet_converge_plan_receipt_json(r: p))])
-      PlanReceiptUnreadable { reason: r } => fact_arm(arm: "unreadable", members: [json_kv(key: "reason", value: json_string(s: r))])
+    extdeps.languages.json.emit.json_kv(key: "plan_receipt", value: match f.plan_receipt {
+      PlanReceiptRead { receipt: p } => fact_arm(arm: "read", members: [extdeps.languages.json.emit.json_kv(key: "receipt", value: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_json(r: p))])
+      PlanReceiptUnreadable { reason: r } => fact_arm(arm: "unreadable", members: [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: r))])
     }),
-    json_kv(key: "apply_receipt", value: match f.apply_receipt {
-      ApplyReceiptRead { receipt: a } => fact_arm(arm: "read", members: [json_kv(key: "receipt", value: fleet_converge_apply_receipt_json(r: a))])
-      ApplyReceiptUnreadable { reason: r } => fact_arm(arm: "unreadable", members: [json_kv(key: "reason", value: json_string(s: r))])
+    extdeps.languages.json.emit.json_kv(key: "apply_receipt", value: match f.apply_receipt {
+      ApplyReceiptRead { receipt: a } => fact_arm(arm: "read", members: [extdeps.languages.json.emit.json_kv(key: "receipt", value: gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_json(r: a))])
+      ApplyReceiptUnreadable { reason: r } => fact_arm(arm: "unreadable", members: [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: r))])
     }),
-    json_kv(key: "dashboard_receipt", value: match f.dashboard_receipt {
-      DashboardReceiptRead { receipt: d } => fact_arm(arm: "read", members: [json_kv(key: "receipt", value: live_deploy_apply_receipt_json(r: d))])
-      DashboardReceiptUnreadable { reason: r } => fact_arm(arm: "unreadable", members: [json_kv(key: "reason", value: json_string(s: r))])
+    extdeps.languages.json.emit.json_kv(key: "dashboard_receipt", value: match f.dashboard_receipt {
+      DashboardReceiptRead { receipt: d } => fact_arm(arm: "read", members: [extdeps.languages.json.emit.json_kv(key: "receipt", value: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: d))])
+      DashboardReceiptUnreadable { reason: r } => fact_arm(arm: "unreadable", members: [extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: r))])
     }),
-    json_kv(key: "deployed_tree", value: match f.deployed_tree {
-      DeployedRootTreeMatches { tree_hex: h } => fact_arm(arm: "matches", members: [json_kv(key: "tree_hex", value: json_string(s: h))])
-      DeployedRootTreeMismatch { candidate_hex: c, deployed_hex: d } => fact_arm(arm: "mismatch", members: [json_kv(key: "candidate_hex", value: json_string(s: c)), json_kv(key: "deployed_hex", value: json_string(s: d))])
-      DeployedRootTreeScopeDiverged { tree_hex: h, changed_paths: ps } => fact_arm(arm: "scope_diverged", members: [json_kv(key: "tree_hex", value: json_string(s: h)), json_kv(key: "changed_paths", value: json_string(s: ps as String))])
-      DeployedRootTreeUnobserved { cause: c } => fact_arm(arm: "unobserved", members: [json_kv(key: "cause", value: json_string(s: deployed_tree_unobservable_text(cause: c)))])
+    extdeps.languages.json.emit.json_kv(key: "deployed_tree", value: match f.deployed_tree {
+      gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMatches { tree_hex: h } => fact_arm(arm: "matches", members: [extdeps.languages.json.emit.json_kv(key: "tree_hex", value: extdeps.languages.json.emit.json_string(s: h))])
+      gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMismatch { candidate_hex: c, deployed_hex: d } => fact_arm(arm: "mismatch", members: [extdeps.languages.json.emit.json_kv(key: "candidate_hex", value: extdeps.languages.json.emit.json_string(s: c)), extdeps.languages.json.emit.json_kv(key: "deployed_hex", value: extdeps.languages.json.emit.json_string(s: d))])
+      gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeScopeDiverged { tree_hex: h, changed_paths: ps } => fact_arm(arm: "scope_diverged", members: [extdeps.languages.json.emit.json_kv(key: "tree_hex", value: extdeps.languages.json.emit.json_string(s: h)), extdeps.languages.json.emit.json_kv(key: "changed_paths", value: extdeps.languages.json.emit.json_string(s: ps as String))])
+      gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeUnobserved { cause: c } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: gunbc.live_deploy.deployed_tree_observation.deployed_tree_unobservable_text(cause: c)))])
     }),
-    json_kv(key: "release_binding", value: match f.release_binding {
-      ReleaseBoundToTree { revision: r, surface: sf } => fact_arm(arm: "bound", members: [json_kv(key: "revision", value: json_string(s: git_object_id_wire_hex(oid: r))), json_kv(key: "surface", value: json_string(s: sf.digest as String))])
-      ReleaseMixed { tree_revision: t, process_revision: pr } => fact_arm(arm: "mixed", members: [json_kv(key: "tree_revision", value: json_string(s: git_object_id_wire_hex(oid: t))), json_kv(key: "process_revision", value: json_string(s: pr as String))])
-      ReleaseSurfaceMixed { revision: r, expected_surface: e, process_surface: pf } => fact_arm(arm: "surface_mixed", members: [json_kv(key: "revision", value: json_string(s: git_object_id_wire_hex(oid: r))), json_kv(key: "expected_surface", value: json_string(s: e.digest as String)), json_kv(key: "process_surface", value: json_string(s: pf.digest as String))])
-      ReleaseBindingUnobserved { cause: c } => fact_arm(arm: "unobserved", members: [json_kv(key: "cause", value: json_string(s: c))])
+    extdeps.languages.json.emit.json_kv(key: "release_binding", value: match f.release_binding {
+      gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: r, surface: sf } => fact_arm(arm: "bound", members: [extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: r))), extdeps.languages.json.emit.json_kv(key: "surface", value: extdeps.languages.json.emit.json_string(s: sf.digest as String))])
+      gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: t, process_revision: pr } => fact_arm(arm: "mixed", members: [extdeps.languages.json.emit.json_kv(key: "tree_revision", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: t))), extdeps.languages.json.emit.json_kv(key: "process_revision", value: extdeps.languages.json.emit.json_string(s: pr as String))])
+      gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: r, expected_surface: e, process_surface: pf } => fact_arm(arm: "surface_mixed", members: [extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: r))), extdeps.languages.json.emit.json_kv(key: "expected_surface", value: extdeps.languages.json.emit.json_string(s: e.digest as String)), extdeps.languages.json.emit.json_kv(key: "process_surface", value: extdeps.languages.json.emit.json_string(s: pf.digest as String))])
+      gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: c } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: c))])
     }),
-    json_kv(key: "readiness", value: match f.readiness {
-      ReadinessServed { revision: r, surface: sf } => fact_arm(arm: "served", members: [json_kv(key: "revision", value: json_string(s: r)), json_kv(key: "surface", value: json_string(s: sf))])
-      ReadinessRefused { detail: d } => fact_arm(arm: "refused", members: [json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "readiness", value: match f.readiness {
+      ReadinessServed { revision: r, surface: sf } => fact_arm(arm: "served", members: [extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: r)), extdeps.languages.json.emit.json_kv(key: "surface", value: extdeps.languages.json.emit.json_string(s: sf))])
+      ReadinessRefused { detail: d } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "transition", value: match f.transition {
-      ActuationPermitted => fact_arm(arm: "permitted", members: [])
-      ActuationInhibited { record: _ } => fact_arm(arm: "inhibited", members: [])
-      ActuationStandingUnreadable { cause: c } => fact_arm(arm: "unreadable", members: [json_kv(key: "cause", value: json_string(s: c))])
+    extdeps.languages.json.emit.json_kv(key: "transition", value: match f.transition {
+      gunbc.deploy_transition.ActuationPermitted => fact_arm(arm: "permitted", members: [])
+      gunbc.deploy_transition.ActuationInhibited { record: _ } => fact_arm(arm: "inhibited", members: [])
+      gunbc.deploy_transition.ActuationStandingUnreadable { cause: c } => fact_arm(arm: "unreadable", members: [extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: c))])
     }),
-    json_kv(key: "unit_standing", value: json_object(members: [
-      json_kv(key: "dashboard", value: match f.unit_standing.dashboard {
-        DashboardServiceConverged { unit: u } => fact_arm(arm: "converged", members: [json_kv(key: "unit", value: json_string(s: u))])
-        DashboardServiceRefused { unit: u, property: pr, expected: e, observed: o } => fact_arm(arm: "refused", members: [json_kv(key: "unit", value: json_string(s: u)), json_kv(key: "property", value: json_string(s: pr)), json_kv(key: "expected", value: json_string(s: e)), json_kv(key: "observed", value: json_string(s: o))])
+    extdeps.languages.json.emit.json_kv(key: "unit_standing", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "dashboard", value: match f.unit_standing.dashboard {
+        gunbc.live_deploy.unit_standing.DashboardServiceConverged { unit: u } => fact_arm(arm: "converged", members: [extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: u))])
+        gunbc.live_deploy.unit_standing.DashboardServiceRefused { unit: u, property: pr, expected: e, observed: o } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: u)), extdeps.languages.json.emit.json_kv(key: "property", value: extdeps.languages.json.emit.json_string(s: pr)), extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: e)), extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: o))])
       }),
-      json_kv(key: "exit_path", value: belt_event_path_standing_json(s: f.unit_standing.exit_path)),
-      json_kv(key: "answer_path", value: belt_event_path_standing_json(s: f.unit_standing.answer_path)),
-      json_kv(key: "oneshot", value: match f.unit_standing.oneshot {
-        BeltOneshotConverged { unit: u, active_state: a } => fact_arm(arm: "converged", members: [json_kv(key: "unit", value: json_string(s: u)), json_kv(key: "active_state", value: json_string(s: a))])
-        BeltOneshotRefused { unit: u, property: pr, expected: e, observed: o } => fact_arm(arm: "refused", members: [json_kv(key: "unit", value: json_string(s: u)), json_kv(key: "property", value: json_string(s: pr)), json_kv(key: "expected", value: json_string(s: e)), json_kv(key: "observed", value: json_string(s: o))])
+      extdeps.languages.json.emit.json_kv(key: "exit_path", value: belt_event_path_standing_json(s: f.unit_standing.exit_path)),
+      extdeps.languages.json.emit.json_kv(key: "answer_path", value: belt_event_path_standing_json(s: f.unit_standing.answer_path)),
+      extdeps.languages.json.emit.json_kv(key: "oneshot", value: match f.unit_standing.oneshot {
+        gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: u, active_state: a } => fact_arm(arm: "converged", members: [extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: u)), extdeps.languages.json.emit.json_kv(key: "active_state", value: extdeps.languages.json.emit.json_string(s: a))])
+        gunbc.live_deploy.unit_standing.BeltOneshotRefused { unit: u, property: pr, expected: e, observed: o } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: u)), extdeps.languages.json.emit.json_kv(key: "property", value: extdeps.languages.json.emit.json_string(s: pr)), extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: e)), extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: o))])
       }),
-      json_kv(key: "standings_refresh_timer", value: match f.unit_standing.standings_refresh_timer {
-        BeltTimerConverged { active_state: a, unit_file_state: f2 } => fact_arm(arm: "converged", members: [json_kv(key: "active_state", value: json_string(s: a)), json_kv(key: "unit_file_state", value: json_string(s: f2))])
-        BeltTimerRefused { why: w } => fact_arm(arm: "refused", members: [json_kv(key: "why", value: json_string(s: w))])
+      extdeps.languages.json.emit.json_kv(key: "standings_refresh_timer", value: match f.unit_standing.standings_refresh_timer {
+        gunbc.live_deploy.unit_standing.BeltTimerConverged { active_state: a, unit_file_state: f2 } => fact_arm(arm: "converged", members: [extdeps.languages.json.emit.json_kv(key: "active_state", value: extdeps.languages.json.emit.json_string(s: a)), extdeps.languages.json.emit.json_kv(key: "unit_file_state", value: extdeps.languages.json.emit.json_string(s: f2))])
+        gunbc.live_deploy.unit_standing.BeltTimerRefused { why: w } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "why", value: extdeps.languages.json.emit.json_string(s: w))])
       }),
     ])),
-    json_kv(key: "tick_standing", value: match f.tick_standing {
+    extdeps.languages.json.emit.json_kv(key: "tick_standing", value: match f.tick_standing {
       TickObserved { receipt: r } =>
         fact_arm(arm: "observed", members: [
-          json_kv(key: "receipt_identity", value: json_string(s: belt_tick_receipt_identity_hex(receipt: r))),
-          json_kv(key: "observed_at", value: json_string(s: r.observed_at)),
-          json_kv(key: "execution", value: match r.execution {
-            TickExecuted { instance_id: i, deployed_revision: rev, spawn_mode: m } => fact_arm(arm: "executed", members: [json_kv(key: "instance_id", value: json_string(s: i)), json_kv(key: "deployed_revision", value: json_string(s: rev)), json_kv(key: "spawn_mode", value: json_string(s: spawn_mode_label(m: m)))])
-            TickExecutionWithheld { refusal: why } => fact_arm(arm: "withheld", members: [json_kv(key: "refusal", value: json_string(s: why))])
+          extdeps.languages.json.emit.json_kv(key: "receipt_identity", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: r))),
+          extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: r.observed_at)),
+          extdeps.languages.json.emit.json_kv(key: "execution", value: match r.execution {
+            gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: i, deployed_revision: rev, spawn_mode: m } => fact_arm(arm: "executed", members: [extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: i)), extdeps.languages.json.emit.json_kv(key: "deployed_revision", value: extdeps.languages.json.emit.json_string(s: rev)), extdeps.languages.json.emit.json_kv(key: "spawn_mode", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: m)))])
+            gunbc.roadmap.roadmap_belt_actuate.TickExecutionWithheld { refusal: why } => fact_arm(arm: "withheld", members: [extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: why))])
           }),
         ])
-      TickUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [json_kv(key: "detail", value: json_string(s: d))])
+      TickUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "event_backlog", value: match f.event_backlog {
-      EventBacklogClear { inbox: i, queued: q } => fact_arm(arm: "clear", members: [json_kv(key: "inbox", value: json_string(s: to_string(value: i))), json_kv(key: "queued", value: json_string(s: to_string(value: q)))])
-      StaleBacklog { stage: st, entry: en, age: ag, bound: bd } => fact_arm(arm: "stale", members: [json_kv(key: "stage", value: json_string(s: spool_role_label(kind: SpoolAttemptExit, role: st))), json_kv(key: "entry", value: json_string(s: en)), json_kv(key: "age_seconds", value: json_string(s: to_string(value: second_count(s: ag)))), json_kv(key: "bound_seconds", value: json_string(s: to_string(value: second_count(s: bd))))])
-      EventSpoolStalled { waiting: w, head: h } => fact_arm(arm: "stalled", members: [json_kv(key: "waiting", value: json_string(s: to_string(value: w))), json_kv(key: "head", value: json_string(s: h))])
-      EventBacklogUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "event_backlog", value: match f.event_backlog {
+      gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogClear { inbox: i, queued: q } => fact_arm(arm: "clear", members: [extdeps.languages.json.emit.json_kv(key: "inbox", value: extdeps.languages.json.emit.json_string(s: to_string(value: i))), extdeps.languages.json.emit.json_kv(key: "queued", value: extdeps.languages.json.emit.json_string(s: to_string(value: q)))])
+      gunbc.roadmap.roadmap_launch_deployment_observe.StaleBacklog { stage: st, entry: en, age: ag, bound: bd } => fact_arm(arm: "stale", members: [extdeps.languages.json.emit.json_kv(key: "stage", value: extdeps.languages.json.emit.json_string(s: gunbc.spool_queue.spool_role_label(kind: gunbc.spool_queue.SpoolAttemptExit, role: st))), extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: en)), extdeps.languages.json.emit.json_kv(key: "age_seconds", value: extdeps.languages.json.emit.json_string(s: to_string(value: std.measure.second_count(s: ag)))), extdeps.languages.json.emit.json_kv(key: "bound_seconds", value: extdeps.languages.json.emit.json_string(s: to_string(value: std.measure.second_count(s: bd))))])
+      gunbc.roadmap.roadmap_launch_deployment_observe.EventSpoolStalled { waiting: w, head: h } => fact_arm(arm: "stalled", members: [extdeps.languages.json.emit.json_kv(key: "waiting", value: extdeps.languages.json.emit.json_string(s: to_string(value: w))), extdeps.languages.json.emit.json_kv(key: "head", value: extdeps.languages.json.emit.json_string(s: h))])
+      gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "footprint", value: match f.footprint {
-      FootprintAdmitted => fact_arm(arm: "admitted", members: [])
-      FootprintRefused { step: st, detail: d } => fact_arm(arm: "refused", members: [json_kv(key: "step", value: json_string(s: st)), json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "footprint", value: match f.footprint {
+      gunbc.roadmap.roadmap_belt_actuate.FootprintAdmitted => fact_arm(arm: "admitted", members: [])
+      gunbc.roadmap.roadmap_belt_actuate.FootprintRefused { step: st, detail: d } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: st)), extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "provider_preflight", value: match f.provider_preflight {
-      ProviderPreflightOk => fact_arm(arm: "ok", members: [])
-      ProviderPreflightRefused { step: st, detail: d } => fact_arm(arm: "refused", members: [json_kv(key: "step", value: json_string(s: st)), json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "provider_preflight", value: match f.provider_preflight {
+      gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightOk => fact_arm(arm: "ok", members: [])
+      gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightRefused { step: st, detail: d } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: st)), extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "dispatch_preflight", value: match f.dispatch_preflight {
-      DispatchPreflightAdmittedFact { instance_id: i, revision_hex: r } => fact_arm(arm: "admitted", members: [json_kv(key: "instance_id", value: json_string(s: i)), json_kv(key: "revision_hex", value: json_string(s: r))])
-      DispatchPreflightRefusedFact { refused_axis_count: n, detail: d } => fact_arm(arm: "refused", members: [json_kv(key: "refused_axis_count", value: json_string(s: to_string(n))), json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "dispatch_preflight", value: match f.dispatch_preflight {
+      DispatchPreflightAdmittedFact { instance_id: i, revision_hex: r } => fact_arm(arm: "admitted", members: [extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: i)), extdeps.languages.json.emit.json_kv(key: "revision_hex", value: extdeps.languages.json.emit.json_string(s: r))])
+      DispatchPreflightRefusedFact { refused_axis_count: n, detail: d } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "refused_axis_count", value: extdeps.languages.json.emit.json_string(s: to_string(n))), extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "workflow_endpoint", value: match f.workflow_endpoint {
-      WorkflowServedFact { observe_refused: orf, tick: t } => fact_arm(arm: "served", members: [json_kv(key: "observe_refused", value: json_bool(b: orf)), json_kv(key: "tick", value: match t { BeltTickReceiptPresent { receipt: tr } => json_string(s: belt_tick_receipt_identity_hex(receipt: tr))  BeltTickReceiptAbsent => json_string(s: "absent")  BeltTickReceiptUnreadable { reason: rr } => json_string(s: join(["unreadable: ", rr], "")) })])
-      WorkflowRefusedFact { detail: d } => fact_arm(arm: "refused", members: [json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "workflow_endpoint", value: match f.workflow_endpoint {
+      WorkflowServedFact { observe_refused: orf, tick: t } => fact_arm(arm: "served", members: [extdeps.languages.json.emit.json_kv(key: "observe_refused", value: extdeps.languages.json.emit.json_bool(b: orf)), extdeps.languages.json.emit.json_kv(key: "tick", value: match t { gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: tr } => extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_identity_hex(receipt: tr))  gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent => extdeps.languages.json.emit.json_string(s: "absent")  gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: rr } => extdeps.languages.json.emit.json_string(s: join(["unreadable: ", rr], "")) })])
+      WorkflowRefusedFact { detail: d } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "instance_endpoint", value: match f.instance_endpoint {
-      InstanceServedFact { instance_id: i, host_identity: h, actuation: a, repo_root: rr } => fact_arm(arm: "served", members: [json_kv(key: "instance_id", value: json_string(s: i)), json_kv(key: "host_identity", value: json_string(s: h)), json_kv(key: "actuation", value: json_string(s: a)), json_kv(key: "repo_root", value: json_string(s: rr))])
-      InstanceRefusedFact { detail: d } => fact_arm(arm: "refused", members: [json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "instance_endpoint", value: match f.instance_endpoint {
+      InstanceServedFact { instance_id: i, host_identity: h, actuation: a, repo_root: rr } => fact_arm(arm: "served", members: [extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: i)), extdeps.languages.json.emit.json_kv(key: "host_identity", value: extdeps.languages.json.emit.json_string(s: h)), extdeps.languages.json.emit.json_kv(key: "actuation", value: extdeps.languages.json.emit.json_string(s: a)), extdeps.languages.json.emit.json_kv(key: "repo_root", value: extdeps.languages.json.emit.json_string(s: rr))])
+      InstanceRefusedFact { detail: d } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "principal", value: match f.principal {
-      PrincipalObserved { name: n } => fact_arm(arm: "observed", members: [json_kv(key: "name", value: json_string(s: n))])
-      PrincipalUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "principal", value: match f.principal {
+      PrincipalObserved { name: n } => fact_arm(arm: "observed", members: [extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: n))])
+      PrincipalUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "observed_host", value: match f.observed_host {
-      HostObserved { name: n } => fact_arm(arm: "observed", members: [json_kv(key: "name", value: json_string(s: n))])
-      HostUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [json_kv(key: "detail", value: json_string(s: d))])
+    extdeps.languages.json.emit.json_kv(key: "observed_host", value: match f.observed_host {
+      HostObserved { name: n } => fact_arm(arm: "observed", members: [extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: n))])
+      HostUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
-    json_kv(key: "observation_window", value: match f.observation_window {
-      WindowStable { opened: o, closed: c } => fact_arm(arm: "stable", members: [json_kv(key: "opened", value: window_snapshot_json(w: o)), json_kv(key: "closed", value: window_snapshot_json(w: c))])
-      WindowChanged { opened: o, closed: c, changed: ch } => fact_arm(arm: "changed", members: [json_kv(key: "changed", value: json_array(elements: ch |> map(x => json_string(s: x)))), json_kv(key: "opened", value: window_snapshot_json(w: o)), json_kv(key: "closed", value: window_snapshot_json(w: c))])
+    extdeps.languages.json.emit.json_kv(key: "observation_window", value: match f.observation_window {
+      WindowStable { opened: o, closed: c } => fact_arm(arm: "stable", members: [extdeps.languages.json.emit.json_kv(key: "opened", value: window_snapshot_json(w: o)), extdeps.languages.json.emit.json_kv(key: "closed", value: window_snapshot_json(w: c))])
+      WindowChanged { opened: o, closed: c, changed: ch } => fact_arm(arm: "changed", members: [extdeps.languages.json.emit.json_kv(key: "changed", value: extdeps.languages.json.emit.json_array(elements: ch |> map(x => extdeps.languages.json.emit.json_string(s: x)))), extdeps.languages.json.emit.json_kv(key: "opened", value: window_snapshot_json(w: o)), extdeps.languages.json.emit.json_kv(key: "closed", value: window_snapshot_json(w: c))])
     }),
-    json_kv(key: "run_provenance", value: match f.run_provenance {
+    extdeps.languages.json.emit.json_kv(key: "run_provenance", value: match f.run_provenance {
       RunProvenanceObserved { receipt_repository: rr, plan: p, apply: a, dashboard: d, receipt_workflow_ref: named } =>
         fact_arm(arm: "observed", members: [
-          json_kv(key: "receipt_repository", value: json_string(s: rr)),
-          json_kv(key: "plan", value: predecessor_run_json(p: p)),
-          json_kv(key: "apply", value: predecessor_run_json(p: a)),
-          json_kv(key: "dashboard", value: predecessor_run_json(p: d)),
-          json_kv(key: "receipt_workflow_ref", value: match named { ReceiptWorkflowRefNamesFile => fact_arm(arm: "names_file", members: [])  ReceiptWorkflowRefForeign { workflow_ref: wref } => fact_arm(arm: "foreign", members: [json_kv(key: "workflow_ref", value: json_string(s: wref))]) }),
+          extdeps.languages.json.emit.json_kv(key: "receipt_repository", value: extdeps.languages.json.emit.json_string(s: rr)),
+          extdeps.languages.json.emit.json_kv(key: "plan", value: predecessor_run_json(p: p)),
+          extdeps.languages.json.emit.json_kv(key: "apply", value: predecessor_run_json(p: a)),
+          extdeps.languages.json.emit.json_kv(key: "dashboard", value: predecessor_run_json(p: d)),
+          extdeps.languages.json.emit.json_kv(key: "receipt_workflow_ref", value: match named { ReceiptWorkflowRefNamesFile => fact_arm(arm: "names_file", members: [])  ReceiptWorkflowRefForeign { workflow_ref: wref } => fact_arm(arm: "foreign", members: [extdeps.languages.json.emit.json_kv(key: "workflow_ref", value: extdeps.languages.json.emit.json_string(s: wref))]) }),
         ])
-      RunProvenanceUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [json_kv(key: "detail", value: json_string(s: d))])
+      RunProvenanceUnobserved { detail: d } => fact_arm(arm: "unobserved", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d))])
     }),
   ])
 }
 
 fn roadmap_launch_deployment_receipt_identity_hex(subject: RoadmapLaunchDeploymentSubject, facts: RoadmapLaunchDeploymentFacts) -> String {
-  content_hash_tagged_structural(
-    tag: "roadmap-launch-deployment-receipt-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: join([subject_identity_text(s: subject), "\n", serialize_json(v: facts_json(f: facts))], "") as NonEmptyStr),
+  std.content_hash.content_hash_tagged_structural(
+    tag: "roadmap-launch-deployment-receipt-v1" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: join([subject_identity_text(s: subject), "\n", extdeps.languages.json.emit.serialize_json(v: facts_json(f: facts))], "") as std.types.NonEmptyStr),
   ).digest as String
 }
 
 data roadmap_launch_deployment_receipt_schema: String = "roadmap-launch-deployment-receipt/v1"
 
-fn blocker_json(b: RoadmapLaunchDeploymentBlocker) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "member", value: json_string(s: b.member)),
-    json_kv(key: "detail", value: json_string(s: b.detail)),
+fn blocker_json(b: RoadmapLaunchDeploymentBlocker) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "member", value: extdeps.languages.json.emit.json_string(s: b.member)),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: b.detail)),
   ])
 }
 
-fn roadmap_launch_deployment_verdict_json(v: RoadmapLaunchDeploymentVerdict) -> JsonValue {
+fn roadmap_launch_deployment_verdict_json(v: RoadmapLaunchDeploymentVerdict) -> extdeps.languages.json.emit.JsonValue {
   match v {
     DeploymentComplete { subject: s, facts: f, proof: p } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: roadmap_launch_deployment_receipt_schema)),
-        json_kv(key: "verdict", value: json_string(s: "DeploymentComplete")),
-        json_kv(key: "receipt_identity", value: json_string(s: p.receipt_identity)),
-        json_kv(key: "subject", value: subject_json(s: s)),
-        json_kv(key: "facts", value: facts_json(f: f)),
-        json_kv(key: "facts_text", value: json_array(elements: facts_lines(f: f) |> map(l => json_string(s: l)))),
-        json_kv(key: "blockers", value: json_array(elements: [])),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_launch_deployment_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "DeploymentComplete")),
+        extdeps.languages.json.emit.json_kv(key: "receipt_identity", value: extdeps.languages.json.emit.json_string(s: p.receipt_identity)),
+        extdeps.languages.json.emit.json_kv(key: "subject", value: subject_json(s: s)),
+        extdeps.languages.json.emit.json_kv(key: "facts", value: facts_json(f: f)),
+        extdeps.languages.json.emit.json_kv(key: "facts_text", value: extdeps.languages.json.emit.json_array(elements: facts_lines(f: f) |> map(l => extdeps.languages.json.emit.json_string(s: l)))),
+        extdeps.languages.json.emit.json_kv(key: "blockers", value: extdeps.languages.json.emit.json_array(elements: [])),
       ])
     DeploymentIncomplete { subject: s, facts: f, first_blocker: first, further_blockers: rest } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: roadmap_launch_deployment_receipt_schema)),
-        json_kv(key: "verdict", value: json_string(s: "DeploymentIncomplete")),
-        json_kv(key: "receipt_identity", value: json_string(s: roadmap_launch_deployment_receipt_identity_hex(subject: s, facts: f))),
-        json_kv(key: "subject", value: subject_json(s: s)),
-        json_kv(key: "facts", value: facts_json(f: f)),
-        json_kv(key: "facts_text", value: json_array(elements: facts_lines(f: f) |> map(l => json_string(s: l)))),
-        json_kv(key: "first_blocker", value: blocker_json(b: first)),
-        json_kv(key: "blockers", value: json_array(elements: concat([first], rest) |> map(b => blocker_json(b: b)))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_launch_deployment_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: "DeploymentIncomplete")),
+        extdeps.languages.json.emit.json_kv(key: "receipt_identity", value: extdeps.languages.json.emit.json_string(s: roadmap_launch_deployment_receipt_identity_hex(subject: s, facts: f))),
+        extdeps.languages.json.emit.json_kv(key: "subject", value: subject_json(s: s)),
+        extdeps.languages.json.emit.json_kv(key: "facts", value: facts_json(f: f)),
+        extdeps.languages.json.emit.json_kv(key: "facts_text", value: extdeps.languages.json.emit.json_array(elements: facts_lines(f: f) |> map(l => extdeps.languages.json.emit.json_string(s: l)))),
+        extdeps.languages.json.emit.json_kv(key: "first_blocker", value: blocker_json(b: first)),
+        extdeps.languages.json.emit.json_kv(key: "blockers", value: extdeps.languages.json.emit.json_array(elements: concat([first], rest) |> map(b => blocker_json(b: b)))),
       ])
   }
 }
 
 fn roadmap_launch_deployment_receipt_document(v: RoadmapLaunchDeploymentVerdict) -> String {
-  serialize_json(v: roadmap_launch_deployment_verdict_json(v: v))
+  extdeps.languages.json.emit.serialize_json(v: roadmap_launch_deployment_verdict_json(v: v))
 }
 
 fn verdict_receipt_identity(v: RoadmapLaunchDeploymentVerdict) -> String {
@@ -1017,9 +958,9 @@ fn verdict_receipt_identity(v: RoadmapLaunchDeploymentVerdict) -> String {
   }
 }
 
-fn belt_event_path_standing_json(s: BeltEventPathStanding) -> JsonValue {
+fn belt_event_path_standing_json(s: gunbc.live_deploy.unit_standing.BeltEventPathStanding) -> extdeps.languages.json.emit.JsonValue {
   match s {
-    BeltEventPathConverged { unit: u } => fact_arm(arm: "converged", members: [json_kv(key: "unit", value: json_string(s: u))])
-    BeltEventPathRefused { unit: u, property: pr, expected: e, observed: o } => fact_arm(arm: "refused", members: [json_kv(key: "unit", value: json_string(s: u)), json_kv(key: "property", value: json_string(s: pr)), json_kv(key: "expected", value: json_string(s: e)), json_kv(key: "observed", value: json_string(s: o))])
+    gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: u } => fact_arm(arm: "converged", members: [extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: u))])
+    gunbc.live_deploy.unit_standing.BeltEventPathRefused { unit: u, property: pr, expected: e, observed: o } => fact_arm(arm: "refused", members: [extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: u)), extdeps.languages.json.emit.json_kv(key: "property", value: extdeps.languages.json.emit.json_string(s: pr)), extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: e)), extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: o))])
   }
 }

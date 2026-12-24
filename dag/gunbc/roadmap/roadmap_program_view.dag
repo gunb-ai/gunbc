@@ -1,24 +1,9 @@
 module gunbc.roadmap.roadmap_program_view
 
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, RoadmapNodeId, RoadmapAcceptanceReceipt,
-  NotDispatchable, Dispatchable,
-  receipt_matches_node,
-}
-import gunbc.roadmap.roadmap_execution_contract {
-  contract_closure,
-  ContractCloses,
-  ContractClosesNothing,
-  ContractDeclaresNoValidation,
-  ContractNotAgentWork,
-}
-import gunbc.roadmap.roadmap_status { line_ticket }
-import gunbc.v1.v1_deletion_plan { V1FinishLine, V1FinishLineSpec, v1_exit_finish_lines, v1_finish_line_key }
-import std.graph { GraphEdge, CallGraph, reverse_adjacency, dfs_collect_component, SccComponentAcc }
 
-fn roadmap_dependency_graph(edges: List<RoadmapEdge>) -> CallGraph {
-  CallGraph {
-    edges: edges |> map(e => GraphEdge {
+fn roadmap_dependency_graph(edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> std.graph.CallGraph {
+  std.graph.CallGraph {
+    edges: edges |> map(e => std.graph.GraphEdge {
       caller: e.parent as String,
       callee: e.child as String,
     }),
@@ -46,7 +31,7 @@ type ConvergenceFrontSpec {
   front: V1ConvergenceFront
   name: String
   purpose: String
-  gates: List<RoadmapNodeId>
+  gates: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
 }
 
 fn v1_convergence_fronts() -> List<ConvergenceFrontSpec> {
@@ -55,33 +40,33 @@ fn v1_convergence_fronts() -> List<ConvergenceFrontSpec> {
       front: NamespacePDeriveFront,
       name: "Namespace / P-derive",
       purpose: "Names resolve from one containment authority and P-derive binds source slots on it, which the v2 emitter consumes to derive supplemental bounds in one place.",
-      gates: [ "pderive-v2-emitter-consumer" as RoadmapNodeId ],
+      gates: [ "pderive-v2-emitter-consumer" as gunbc.roadmap.roadmap_model.RoadmapNodeId ],
     },
     ConvergenceFrontSpec {
       front: V2GenerationFront,
       name: "V2 generation and admission",
       purpose: "The new compiler generates real modules through the direct Rust door and bootstraps natively from its own output.",
-      gates: [ "v2-emitter-native-bootstrap" as RoadmapNodeId ],
+      gates: [ "v2-emitter-native-bootstrap" as gunbc.roadmap.roadmap_model.RoadmapNodeId ],
     },
     ConvergenceFrontSpec {
       front: HonestFrontierFront,
       name: "Honest frontier / hand queue",
       purpose: "Every tracked Rust path carries an honest disposition and the hand-maintained queue drains to zero.",
-      gates: [ "v1-hand-queue-drain" as RoadmapNodeId ],
+      gates: [ "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId ],
     },
     ConvergenceFrontSpec {
       front: MaterializationCutoverFront,
       name: "Native route admission",
       purpose: "The native-frontier ratchet gates every landing and the native route is admitted as the production semantic route, absorbing the former CI-floor cutover and verification-ledger rows.",
-      gates: [ "native-production-admission" as RoadmapNodeId ],
+      gates: [ "native-production-admission" as gunbc.roadmap.roadmap_model.RoadmapNodeId ],
     },
     ConvergenceFrontSpec {
       front: TestMigrationTailFront,
       name: "Test migration and the namespace tail",
       purpose: "The old compiler's tests migrate or retire with coverage receipts, and the seed honesty decision lands.",
       gates: [
-        "v1-test-migration" as RoadmapNodeId,
-        "v1-seed-honesty-decision" as RoadmapNodeId,
+        "v1-test-migration" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+        "v1-seed-honesty-decision" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       ],
     },
   ]
@@ -89,13 +74,13 @@ fn v1_convergence_fronts() -> List<ConvergenceFrontSpec> {
 
 type ObligationState
   = ObligationAccepted
-  | ObligationDependencyHeld { unmet: List<RoadmapNodeId> }
+  | ObligationDependencyHeld { unmet: List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
   | ObligationContractHeld
   | ObligationNotAgentWork
   | ObligationStartable
 
 type NodeStanding {
-  node: RoadmapNodeId
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
   state: ObligationState
   in_flight: Bool
   undispatchable: Bool
@@ -131,8 +116,8 @@ fn program_dedupe_ids(xs: List<String>) -> List<String> {
 }
 
 type ProgramNodeAcc {
-  by_id: Map<String, RoadmapNode>
-  duplicate_ids: List<RoadmapNodeId>
+  by_id: Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>
+  duplicate_ids: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
 }
 
 fn program_node_acc_init() -> ProgramNodeAcc {
@@ -143,7 +128,7 @@ fn program_node_acc_has_duplicate(acc: ProgramNodeAcc, id: String) -> Bool {
   acc.duplicate_ids |> any(d => (d as String) == id)
 }
 
-fn program_node_acc_insert(acc: ProgramNodeAcc, n: RoadmapNode) -> ProgramNodeAcc {
+fn program_node_acc_insert(acc: ProgramNodeAcc, n: gunbc.roadmap.roadmap_model.RoadmapNode) -> ProgramNodeAcc {
   let id = n.node as String
   match map_get(acc.by_id, id) {
     Present { value: _ } =>
@@ -163,7 +148,7 @@ fn program_node_acc_insert(acc: ProgramNodeAcc, n: RoadmapNode) -> ProgramNodeAc
   }
 }
 
-fn program_nodes_acc(nodes: List<RoadmapNode>) -> ProgramNodeAcc {
+fn program_nodes_acc(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> ProgramNodeAcc {
   nodes |> fold(init: program_node_acc_init(), f: program_node_acc_insert)
 }
 
@@ -172,9 +157,9 @@ fn program_duplicate_node_causes(acc: ProgramNodeAcc) -> List<ProgramViewRefusal
 }
 
 fn program_find_node_indexed(
-  index: Map<String, RoadmapNode>,
-  id: RoadmapNodeId,
-) -> RoadmapNode? {
+  index: Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>,
+  id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+) -> gunbc.roadmap.roadmap_model.RoadmapNode? {
   match map_get(index, id as String) {
     Present { value: n } => Present { value: n }
     Absent => Absent
@@ -182,37 +167,35 @@ fn program_find_node_indexed(
 }
 
 fn program_receipt_count_step(
-  acc: Map<String, Int>,
-  r: RoadmapAcceptanceReceipt,
-) -> Map<String, Int> {
-  let id = r.node as String
+  acc: Map<gunbc.planning.piece.MintedIdentity, Int>,
+  r: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt,
+) -> Map<gunbc.planning.piece.MintedIdentity, Int> {
+  let id = r.identity
   match map_get(acc, id) {
     Present { value: c } => map_insert(acc, id, c + 1)
     Absent => map_insert(acc, id, 1)
   }
 }
 
-fn program_receipt_counts(receipts: List<RoadmapAcceptanceReceipt>) -> Map<String, Int> {
+fn program_receipt_counts(receipts: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>) -> Map<gunbc.planning.piece.MintedIdentity, Int> {
   receipts |> fold(init: empty_map(), f: program_receipt_count_step)
 }
 
 fn program_accepted_ids(
-  node_index: Map<String, RoadmapNode>,
-  receipts: List<RoadmapAcceptanceReceipt>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  receipts: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>,
 ) -> List<String> {
-  receipts
-    |> filter(r =>
-      match program_find_node_indexed(index: node_index, id: r.node) {
-        Present { value: n } => receipt_matches_node(r: r, rn: n)
-        Absent => false
-      })
-    |> map(r => r.node as String)
+  let by_identity = gunbc.roadmap.roadmap_model.roadmap_nodes_by_identity(nodes: nodes)
+  receipts |> fold(init: [] as List<String>, f: (acc, r) =>
+    concat(acc, gunbc.roadmap.roadmap_model.roadmap_nodes_with_identity(index: by_identity, identity: r.identity)
+      |> filter(n => gunbc.roadmap.roadmap_model.receipt_matches_node(r: r, rn: n))
+      |> map(n => n.node as String)))
 }
 
-fn program_node_headline_map(nodes: List<RoadmapNode>) -> Map<String, String> {
+fn program_node_headline_map(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> Map<String, String> {
   nodes |> fold(init: empty_map(), f: (acc, n) => {
     let id = n.node as String
-    let headline = match line_ticket(item: n.line) {
+    let headline = match gunbc.roadmap.roadmap_status.line_ticket(item: n.line) {
       Present { value: t } => t.headline
       Absent => id
     }
@@ -228,7 +211,7 @@ fn program_headline_lookup(headlines: Map<String, String>, id: String) -> String
 }
 
 fn program_node_standing(
-  n: RoadmapNode,
+  n: gunbc.roadmap.roadmap_model.RoadmapNode,
   parent_index: Map<String, List<String>>,
   accepted_map: Map<String, Bool>,
   in_flight_map: Map<String, Bool>,
@@ -236,18 +219,18 @@ fn program_node_standing(
   let id = n.node as String
   let unmet = program_parent_ids_index(index: parent_index, node: id)
     |> filter(p => !program_map_member(map: accepted_map, id: p))
-    |> map(p => p as RoadmapNodeId)
+    |> map(p => p as gunbc.roadmap.roadmap_model.RoadmapNodeId)
   let state = if program_map_member(map: accepted_map, id: id) {
     ObligationAccepted
   } else {
     if count(unmet) > 0 {
       ObligationDependencyHeld { unmet: unmet }
     } else {
-      match contract_closure(contract: n.execution) {
-        ContractCloses { validations: _ } => ObligationStartable
-        ContractDeclaresNoValidation => ObligationContractHeld
-        ContractClosesNothing => ObligationContractHeld
-        ContractNotAgentWork { mode: _ } => ObligationNotAgentWork
+      match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: n.execution) {
+        gunbc.roadmap.roadmap_execution_contract.ContractCloses { validations: _ } => ObligationStartable
+        gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => ObligationContractHeld
+        gunbc.roadmap.roadmap_execution_contract.ContractClosesNothing => ObligationContractHeld
+        gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: _ } => ObligationNotAgentWork
       }
     }
   }
@@ -256,8 +239,8 @@ fn program_node_standing(
     state: state,
     in_flight: program_map_member(map: in_flight_map, id: id),
     undispatchable: match n.dispatch {
-      NotDispatchable => true
-      Dispatchable { repo: _, acceptance: _ } => false
+      gunbc.roadmap.roadmap_model.NotDispatchable => true
+      gunbc.roadmap.roadmap_model.Dispatchable { repo: _, acceptance: _ } => false
     },
   }
 }
@@ -339,7 +322,7 @@ fn program_depth_weight(accepted_map: Map<String, Bool>, id: String) -> Int {
 
 fn program_parent_index_step(
   acc: Map<String, List<String>>,
-  edge: RoadmapEdge,
+  edge: gunbc.roadmap.roadmap_model.RoadmapEdge,
 ) -> Map<String, List<String>> {
   let child = edge.child as String
   let parent = edge.parent as String
@@ -349,7 +332,7 @@ fn program_parent_index_step(
   }
 }
 
-fn program_parent_index(edges: List<RoadmapEdge>) -> Map<String, List<String>> {
+fn program_parent_index(edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> Map<String, List<String>> {
   edges |> fold(init: empty_map(), f: program_parent_index_step)
 }
 
@@ -364,10 +347,10 @@ fn program_reverse_reachable_members(
   reverse_adj: Map<String, List<String>>,
   start: String,
 ) -> List<String> {
-  let reached = dfs_collect_component(
+  let reached = std.graph.dfs_collect_component(
     node: start,
     adjacency: reverse_adj,
-    acc: SccComponentAcc { visited: empty_set(), members: [] },
+    acc: std.graph.SccComponentAcc { visited: empty_set(), members: [] },
   )
   reached.members |> filter(member => member != start)
 }
@@ -448,7 +431,7 @@ fn program_sequential_depth_map(
 
 fn program_line_scope_ids(
   reverse_adj: Map<String, List<String>>,
-  lines: List<V1FinishLineSpec>,
+  lines: List<gunbc.v1.v1_deletion_plan.V1FinishLineSpec>,
 ) -> List<String> {
   program_dedupe_ids(
     fold(lines, init: [], f: (acc, l) => concat(acc,
@@ -457,7 +440,7 @@ fn program_line_scope_ids(
 
 fn program_union_scope_ids(
   reverse_adj: Map<String, List<String>>,
-  lines: List<V1FinishLineSpec>,
+  lines: List<gunbc.v1.v1_deletion_plan.V1FinishLineSpec>,
   fronts: List<ConvergenceFrontSpec>,
 ) -> List<String> {
   let line_scope = program_line_scope_ids(reverse_adj: reverse_adj, lines: lines)
@@ -483,7 +466,7 @@ type ConstraintKind
   | NonAgentWorkConstraint
 
 type ConstraintView {
-  subject: RoadmapNodeId
+  subject: gunbc.roadmap.roadmap_model.RoadmapNodeId
   kind: ConstraintKind
   headline: String
   in_flight: Bool
@@ -560,7 +543,7 @@ type FrontView {
   key: String
   name: String
   purpose: String
-  gates: List<RoadmapNodeId>
+  gates: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
   gates_total: Int
   gates_accepted: Int
   closed: Bool
@@ -569,11 +552,11 @@ type FrontView {
 }
 
 type FinishLineView {
-  line: V1FinishLine
+  line: gunbc.v1.v1_deletion_plan.V1FinishLine
   key: String
   name: String
   claim: String
-  node: RoadmapNodeId
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
   accepted: Bool
   contributing_fronts: List<V1ConvergenceFront>
   remaining: RemainingShape
@@ -588,19 +571,19 @@ type V1DeletionProgramView {
 }
 
 type ProgramViewRefusalCause
-  = FinishLineNodeUnresolved { line_key: String, node: RoadmapNodeId }
-  | FrontGateUnresolved { front_key: String, gate: RoadmapNodeId }
-  | DuplicateAcceptanceReceipt { node: RoadmapNodeId }
-  | DuplicateProgramNodeId { node: RoadmapNodeId }
+  = FinishLineNodeUnresolved { line_key: String, node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | FrontGateUnresolved { front_key: String, gate: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | DuplicateAcceptanceReceipt { identity: gunbc.planning.piece.MintedIdentity }
+  | DuplicateProgramNodeId { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
 fn program_duplicate_receipt_causes(
-  receipts: List<RoadmapAcceptanceReceipt>,
+  receipts: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>,
 ) -> List<ProgramViewRefusalCause> {
   let counts = program_receipt_counts(receipts: receipts)
   receipts |> fold(init: [], f: (acc, r) => {
-    let id = r.node as String
+    let id = r.identity
     if acc |> any(c => match c {
-      DuplicateAcceptanceReceipt { node } => (node as String) == id
+      DuplicateAcceptanceReceipt { identity } => identity == id
       FinishLineNodeUnresolved { line_key: _, node: _ } => false
       FrontGateUnresolved { front_key: _, gate: _ } => false
       DuplicateProgramNodeId { node: _ } => false
@@ -610,7 +593,7 @@ fn program_duplicate_receipt_causes(
       match map_get(counts, id) {
         Present { value: c } =>
           if c > 1 {
-            concat(acc, [DuplicateAcceptanceReceipt { node: r.node }])
+            concat(acc, [DuplicateAcceptanceReceipt { identity: r.identity }])
           } else {
             acc
           }
@@ -625,17 +608,17 @@ type V1ProgramViewResult
   | ProgramViewRefused { causes: List<ProgramViewRefusalCause> }
 
 fn program_view(
-  lines: List<V1FinishLineSpec>,
+  lines: List<gunbc.v1.v1_deletion_plan.V1FinishLineSpec>,
   fronts: List<ConvergenceFrontSpec>,
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
-  receipts: List<RoadmapAcceptanceReceipt>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  receipts: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>,
   in_flight: List<String>,
 ) -> V1ProgramViewResult {
   let ids = nodes |> map(n => n.node as String)
   let line_causes = lines
     |> filter(l => !(ids |> any(id => id == (l.node as String))))
-    |> map(l => FinishLineNodeUnresolved { line_key: v1_finish_line_key(l: l.line), node: l.node })
+    |> map(l => FinishLineNodeUnresolved { line_key: gunbc.v1.v1_deletion_plan.v1_finish_line_key(l: l.line), node: l.node })
   let gate_causes = fold(fronts, init: [], f: (acc, fs) => concat(acc,
     fs.gates
       |> filter(g => !(ids |> any(id => id == (g as String))))
@@ -649,9 +632,9 @@ fn program_view(
   } else {
     let node_index = node_acc.by_id
     let graph = roadmap_dependency_graph(edges: edges)
-    let reverse_adj = reverse_adjacency(names: ids, graph: graph)
+    let reverse_adj = std.graph.reverse_adjacency(names: ids, graph: graph)
     let parent_index = program_parent_index(edges: edges)
-    let accepted = program_accepted_ids(node_index: node_index, receipts: receipts)
+    let accepted = program_accepted_ids(nodes: nodes, receipts: receipts)
     let accepted_map = program_member_map(ids: accepted)
     let in_flight_map = program_member_map(ids: in_flight)
     let scope_ids = program_union_scope_ids(reverse_adj: reverse_adj, lines: lines, fronts: fronts)
@@ -754,7 +737,7 @@ fn program_front_view(
 }
 
 fn program_finish_line_view(
-  l: V1FinishLineSpec,
+  l: gunbc.v1.v1_deletion_plan.V1FinishLineSpec,
   fronts: List<ConvergenceFrontSpec>,
   front_views: List<FrontView>,
   reverse_adj: Map<String, List<String>>,
@@ -771,7 +754,7 @@ fn program_finish_line_view(
   let line_accepted = program_map_member(map: accepted_map, id: l.node as String)
   FinishLineView {
     line: l.line,
-    key: v1_finish_line_key(l: l.line),
+    key: gunbc.v1.v1_deletion_plan.v1_finish_line_key(l: l.line),
     name: l.name,
     claim: l.claim,
     node: l.node,
@@ -797,13 +780,13 @@ fn program_finish_line_view(
 }
 
 fn v1_program_view(
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
-  receipts: List<RoadmapAcceptanceReceipt>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  receipts: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>,
   in_flight: List<String>,
 ) -> V1ProgramViewResult {
   program_view(
-    lines: v1_exit_finish_lines(),
+    lines: gunbc.v1.v1_deletion_plan.v1_exit_finish_lines(),
     fronts: v1_convergence_fronts(),
     nodes: nodes,
     edges: edges,

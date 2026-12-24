@@ -1,25 +1,5 @@
 module test.claim.compute.restricted_compile_source_subject_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.content_hash { Sha256Digest, sha256_hex_digest, serialize_content_hash }
-import std.cache_identity { source_subject_artifact_kind, compute_work_artifact_kind, typed_module_artifact_kind }
-import std.materialization_provider {
-  ArtifactRequest, SourceSubjectRequest, request_key, request_kind,
-  addressed_request, RequestAddressed, RequestAddressRefused,
-}
-import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot }
-import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCompileServing }
-import gunbc.materialization_store_budgets { materialization_store_family_budgets_for, materialization_store_durable_family_budgets }
-import extdeps.realization.materialization_store_local { store_marker_catalog_field }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import gunbc.compute.work_provider_local { compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused, ComputeMemoized, ComputeRecomputed }
-import gunbc.compute.restricted_compile_source_subject {
-  RestrictedCompileSourceSubject,
-  restricted_compile_source_subject_text, restricted_compile_source_subject_decode,
-  RestrictedCompileSourceSubjectDecoded, RestrictedCompileSourceSubjectUndecodable,
-}
 
 fn hex40(c: String) -> String {
   join([c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
@@ -29,63 +9,71 @@ fn hex64(c: String) -> String {
   join([hex40(c: c), c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
 }
 
-fn subject_req(tree: String, revision: String, environment: String) -> ArtifactRequest? {
-  match git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
-    Absent => none
-    Present { value: t } =>
-      match git_object_id_from_untagged_hex(hex: hex40(c: revision)) {
-        Absent => none
-        Present { value: r } =>
-          match sha256_hex_digest(hex: hex64(c: environment)) {
-            Absent => none
-            Present { value: e } => Present { value: SourceSubjectRequest { tree: t, provider_revision: r, environment: e } }
+fn subject_req(tree: String, revision: String, environment: String) -> std.materialization_provider.ArtifactRequest? {
+  subject_req_composed(tree: tree, revision: revision, environment: environment, composition: "e")
+}
+
+fn subject_req_composed(tree: String, revision: String, environment: String, composition: String) -> std.materialization_provider.ArtifactRequest? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
+    std.optional.Absent => none
+    std.optional.Present { value: t } =>
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex40(c: revision)) {
+        std.optional.Absent => none
+        std.optional.Present { value: r } =>
+          match std.content_hash.sha256_hex_digest(hex: hex64(c: environment)) {
+            std.optional.Absent => none
+            std.optional.Present { value: e } =>
+              match std.content_hash.sha256_hex_digest(hex: hex64(c: composition)) {
+                std.optional.Absent => none
+                std.optional.Present { value: c } => std.optional.Present { value: std.materialization_provider.SourceSubjectRequest { tree: t, provider_revision: r, environment: e, composition: c } }
+              }
           }
       }
   }
 }
 
-fn key_text(req: ArtifactRequest?) -> String {
-  match req { Absent => ""  Present { value: r } => serialize_content_hash(hash: request_key(req: r)) as String }
+fn key_text(req: std.materialization_provider.ArtifactRequest?) -> String {
+  match req { std.optional.Absent => ""  std.optional.Present { value: r } => std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: r)) as String }
 }
 
-fn digest(c: String) -> Sha256Digest? {
-  sha256_hex_digest(hex: hex64(c: c))
+fn digest(c: String) -> std.content_hash.Sha256Digest? {
+  std.content_hash.sha256_hex_digest(hex: hex64(c: c))
 }
 
 data catalog_already_written: String = "12:compute_work=1073741824;12:typed_module=4294967296;"
 
 test fn every_other_store_scope_keeps_the_catalog_its_marker_already_carries() -> Bool {
-  let others: List<MaterializationStoreRoot> = [
-    DurableHostVolume,
-    PersistentInstanceWorkspace { scope: MacbookLocal },
-    PersistentInstanceWorkspace { scope: Srv2Deploy },
-    FrameJobWorkspace { frame: 7 },
-    WitnessScratchRoot { root: "/tmp/gunbc_witness" },
+  let others: std.types.List<std.materialization_store_grant.MaterializationStoreRoot> = [
+    std.materialization_store_grant.DurableHostVolume,
+    std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.MacbookLocal },
+    std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv2Deploy },
+    std.materialization_store_grant.FrameJobWorkspace { frame: 7 },
+    std.materialization_store_grant.WitnessScratchRoot { root: "/tmp/gunbc_witness" },
   ]
-  all(others, r => store_marker_catalog_field(budgets: materialization_store_family_budgets_for(root: r)) == catalog_already_written)
-    && store_marker_catalog_field(budgets: materialization_store_durable_family_budgets) == catalog_already_written
+  all(others, r => extdeps.realization.materialization_store_local.store_marker_catalog_field(budgets: gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: r)) == catalog_already_written)
+    && extdeps.realization.materialization_store_local.store_marker_catalog_field(budgets: gunbc.materialization_store_budgets.materialization_store_durable_family_budgets) == catalog_already_written
 }
 
 test fn only_the_restricted_compile_store_declares_source_subjects() -> Bool {
-  let restricted = materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing })
-  let field = store_marker_catalog_field(budgets: restricted)
-  count(restricted) == count(materialization_store_durable_family_budgets) + 1
-    && any(restricted, b => b.family == source_subject_artifact_kind)
-    && any(restricted, b => b.family == compute_work_artifact_kind)
-    && any(restricted, b => b.family == typed_module_artifact_kind)
+  let restricted = gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.RestrictedCompileServing })
+  let field = extdeps.realization.materialization_store_local.store_marker_catalog_field(budgets: restricted)
+  count(restricted) == count(gunbc.materialization_store_budgets.materialization_store_durable_family_budgets) + 1
+    && any(restricted, b => b.family == std.cache_identity.source_subject_artifact_kind)
+    && any(restricted, b => b.family == std.cache_identity.compute_work_artifact_kind)
+    && any(restricted, b => b.family == std.cache_identity.typed_module_artifact_kind)
     && field != catalog_already_written
-    && string_contains(s: field, pattern: "14:source_subject=268435456;")
+    && std.algebra.string_contains(s: field, pattern: "14:source_subject=268435456;")
 }
 
 test fn the_source_subject_key_moves_with_each_of_its_inputs_and_nothing_else() -> Bool {
   let base = subject_req(tree: "a", revision: "b", environment: "c")
   let admitted = match base {
-    Absent => false
-    Present { value: r } =>
-      request_kind(req: r) == source_subject_artifact_kind
-        && match addressed_request(req: r) {
-          RequestAddressed { addressed: _ } => true
-          RequestAddressRefused { components: _, scope: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      std.materialization_provider.request_kind(req: r) == std.cache_identity.source_subject_artifact_kind
+        && match std.materialization_provider.addressed_request(req: r) {
+          std.materialization_provider.RequestAddressed { addressed: _ } => true
+          std.materialization_provider.RequestAddressRefused { components: _, scope: _ } => false
         }
   }
   admitted
@@ -95,57 +83,58 @@ test fn the_source_subject_key_moves_with_each_of_its_inputs_and_nothing_else() 
     && key_text(req: base) != key_text(req: subject_req(tree: "a", revision: "d", environment: "c"))
     && key_text(req: base) != key_text(req: subject_req(tree: "a", revision: "b", environment: "d"))
     && key_text(req: base) != key_text(req: subject_req(tree: "b", revision: "a", environment: "c"))
+    && key_text(req: base) != key_text(req: subject_req_composed(tree: "a", revision: "b", environment: "c", composition: "d"))
 }
 
-fn plan_word(budgets_root: MaterializationStoreRoot) -> String {
+fn plan_word(budgets_root: std.materialization_store_grant.MaterializationStoreRoot) -> String {
   match subject_req(tree: "a", revision: "b", environment: "c") {
-    Absent => "malformed"
-    Present { value: req } => plan_word_of(budgets_root: budgets_root, req: req)
+    std.optional.Absent => "malformed"
+    std.optional.Present { value: req } => plan_word_of(budgets_root: budgets_root, req: req)
   }
 }
 
-fn plan_word_of(budgets_root: MaterializationStoreRoot, req: ArtifactRequest) -> String {
-  match compute_materialization_plan(budgets: materialization_store_family_budgets_for(root: budgets_root), req: req) {
-    ComputeMaterializationRefused { detail: _ } => "refused"
-    ComputeMaterializationPlanned { plan } => match plan { ComputeMemoized => "memoized"  ComputeRecomputed { verdict: _ } => "recomputed" }
+fn plan_word_of(budgets_root: std.materialization_store_grant.MaterializationStoreRoot, req: std.materialization_provider.ArtifactRequest) -> String {
+  match gunbc.compute.work_provider_local.compute_materialization_plan(budgets: gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: budgets_root), req: req) {
+    gunbc.compute.work_provider_local.ComputeMaterializationRefused { detail: _ } => "refused"
+    gunbc.compute.work_provider_local.ComputeMaterializationPlanned { plan } => match plan { gunbc.compute.work_provider_local.ComputeMemoized => "memoized"  gunbc.compute.work_provider_local.ComputeRecomputed { verdict: _ } => "recomputed" }
   }
 }
 
 test fn the_ladder_memoizes_source_subjects_only_where_the_catalog_declares_them() -> Bool {
-  plan_word(budgets_root: PersistentInstanceWorkspace { scope: RestrictedCompileServing }) == "memoized"
-    && plan_word(budgets_root: PersistentInstanceWorkspace { scope: Srv2Deploy }) == "refused"
-    && plan_word(budgets_root: DurableHostVolume) == "refused"
+  plan_word(budgets_root: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.RestrictedCompileServing }) == "memoized"
+    && plan_word(budgets_root: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv2Deploy }) == "refused"
+    && plan_word(budgets_root: std.materialization_store_grant.DurableHostVolume) == "refused"
 }
 
-fn decodes_to(text: String, expected: RestrictedCompileSourceSubject) -> Bool {
-  match restricted_compile_source_subject_decode(text: text) {
-    RestrictedCompileSourceSubjectDecoded { subject } =>
+fn decodes_to(text: String, expected: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject) -> Bool {
+  match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_decode(text: text) {
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectDecoded { subject } =>
       subject.manifest.hex == expected.manifest.hex && subject.build_manifest.hex == expected.build_manifest.hex && subject.paths == expected.paths
-    RestrictedCompileSourceSubjectUndecodable { reason: _ } => false
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectUndecodable { reason: _ } => false
   }
 }
 
 fn undecodable(text: String) -> Bool {
-  match restricted_compile_source_subject_decode(text: text) {
-    RestrictedCompileSourceSubjectDecoded { subject: _ } => false
-    RestrictedCompileSourceSubjectUndecodable { reason: _ } => true
+  match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_decode(text: text) {
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectDecoded { subject: _ } => false
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectUndecodable { reason: _ } => true
   }
 }
 
 test fn the_record_round_trips_and_every_other_text_refuses() -> Bool {
   match digest(c: "1") {
-    Absent => false
-    Present { value: one } =>
+    std.optional.Absent => false
+    std.optional.Present { value: one } =>
       match digest(c: "2") {
-        Absent => false
-        Present { value: two } => record_round_trips(one: one, two: two)
+        std.optional.Absent => false
+        std.optional.Present { value: two } => record_round_trips(one: one, two: two)
       }
   }
 }
 
-fn record_round_trips(one: Sha256Digest, two: Sha256Digest) -> Bool {
-  let subject = RestrictedCompileSourceSubject { manifest: one, build_manifest: two, paths: ["Cargo.toml", "src/lib.rs", "Cargo.lock"] }
-  let text = restricted_compile_source_subject_text(subject: subject)
+fn record_round_trips(one: std.content_hash.Sha256Digest, two: std.content_hash.Sha256Digest) -> Bool {
+  let subject = gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: one, build_manifest: two, paths: ["Cargo.toml", "src/lib.rs", "Cargo.lock"] }
+  let text = gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_text(subject: subject)
   let m = one.hex as String
   let b = two.hex as String
   decodes_to(text: text, expected: subject)

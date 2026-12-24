@@ -1,186 +1,50 @@
 module gunbc.review_sheet_converge_cli
 
-import std.types { NonEmptyStr, String, Bool, Secret, List }
-import gunbc.review_sheet_format_actuator {
-  FormatConvergeOutcome,
-  converge_review_sheet_format,
-  format_converge_text,
-  format_converge_is_converged,
-}
-import gunbc.review_sheet_projection {
-  ValidatedHeaderSchema,
-  ReviewSheetProjection,
-}
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.ensure { EnsurePolicy, EnsureMayApply, EnsureObserveOnly }
-import extdeps.cloud.gcp.gcp { GcpProjectId, ServiceAccountEmail }
-import extdeps.google.drive { drive_serviceusage_api_id }
-import extdeps.google.sheets { sheets_serviceusage_api_id }
-import gunbc.gcp.gcp_estate_observation {
-  sheets_calling_home,
-  SheetsCallingHomeUnresolved,
-  SheetsCallingHomeSelected,
-}
-import gunbc.review_sheet_operator {
-  ReviewSheetResidency,
-  ResidencyUnobserved,
-  SheetInOwnerMyDrive,
-  SheetInSharedDrive,
-  review_sheet_residency,
-}
-import gunbc.sheets_bootstrap_converge {
-  ServiceEnableOutcome,
-  ServiceAlreadyEnabled,
-  ServiceEnableAccepted,
-  ServiceEnableRefused,
-  ServiceAccountConvergeOutcome,
-  ServiceAccountAlreadyPresent,
-  ServiceAccountCreatedAndVerified,
-  ServiceAccountCreateUnverified,
-  ServiceAccountConvergeRefused,
-  converge_service_enablement,
-  converge_service_account,
-}
-import gunbc.review_sheet_drive_actuator {
-  MembershipConvergeOutcome,
-  MembershipAlreadyHeld,
-  MembershipGrantedAndVerified,
-  MembershipGrantUnverified,
-  MembershipConvergeRefused,
-  converge_drive_membership,
-  membership_outcome_text,
-}
-import gunbc.review_sheet_spreadsheet_actuator {
-  SpreadsheetConvergeOutcome,
-  SpreadsheetAdopted,
-  SpreadsheetAdoptedByDeclaredId,
-  SpreadsheetCreatedAndVerified,
-  SpreadsheetCreateUnverified,
-  SpreadsheetConvergeRefused,
-  converge_review_spreadsheet,
-  spreadsheet_outcome_text,
-}
-import std.optional { Absent, Present }
-import gunbc.review_sheet_federation { WriterTokenStanding, WriterTokenMinted, WriterTokenRefused, observe_writer_token }
-import std.upsert_decision { Noop, Apply, Refuse }
-import extdeps.google.sheets { ValueRange }
-import gunbc.review_sheet_kind {
-  ReviewSheetKind,
-  AdmittedReviewSheetTab,
-  ReviewSheetKindAdmission,
-  ReviewSheetKindAdmitted,
-  ReviewSheetKindRefused,
-  ReviewTabRows,
-  TabRowsProjected,
-  TabRowsWrittenElsewhere,
-  admit_review_sheet_kind,
-  review_sheet_kind_tab_titles,
-  review_sheet_tab_widths,
-}
-import gunbc.review_sheet_kind_roster { review_sheet_kind_roster, review_sheet_roster_collisions }
-import gunbc.review_sheet_tab_set {
-  TabSetConvergeOutcome,
-  converge_review_tab_set,
-  tab_set_converge_is_converged,
-  tab_set_converge_text,
-}
-import gunbc.review_sheet_sheets {
-  A1RangeEncoded,
-  A1TitleApostropheUnsupported,
-  review_sheet_get_values_request,
-  sheet_a1_range_wire,
-  review_sheet_ensure_assess,
-  review_sheet_ensure_decide,
-}
-import gunbc.review_sheet_formula_observation { observe_formula_whole_tab }
-import gunbc.review_sheet_header_init {
-  HeaderInitPlan,
-  HeaderInitWriteHeaderRow,
-  HeaderInitTabOccupied,
-  HeaderInitHeaderRowUnaddressable,
-  HeaderInitTabTitleUnquotable,
-  HeaderInitObservationRefused,
-  plan_header_init,
-  header_row_value_range_write,
-  header_init_plan_text,
-}
-import gunbc.review_sheet_values_actuator {
-  ValuesWriteOutcome,
-  ValuesAlreadyMatch,
-  ValuesWrittenAndVerified,
-  ValuesWriteUnverified,
-  ValuesWriteRefused,
-  ValuesRead,
-  ValuesUnreadable,
-  converge_sheet_values,
-  read_values,
-  values_outcome_text,
-}
-import gunbc.review_sheet_batch_actuator {
-  ReviewSheetWriteReceipt,
-  WriteVerifiedConverged,
-  WriteUnverified,
-  WriteNotCommitted,
-  write_and_verify_review_sheet,
-  review_sheet_write_receipt_text,
-}
-import gunbc.review_sheet_tab_locator {
-  ReviewTabStanding,
-  TabLocated,
-  TabAbsent,
-  TabAmbiguous,
-  TabUnreadable,
-  locate_review_tab,
-  review_tab_standing_text,
-}
 
 type ReviewSheetConvergeReport {
-  sheets_api: ServiceEnableOutcome
-  drive_api: ServiceEnableOutcome
-  writer: ServiceAccountConvergeOutcome
-  membership: MembershipConvergeOutcome
-  spreadsheet: SpreadsheetConvergeOutcome
+  sheets_api: gunbc.sheets_bootstrap_converge.ServiceEnableOutcome
+  drive_api: gunbc.sheets_bootstrap_converge.ServiceEnableOutcome
+  writer: gunbc.sheets_bootstrap_converge.ServiceAccountConvergeOutcome
+  membership: gunbc.review_sheet_drive_actuator.MembershipConvergeOutcome
+  spreadsheet: gunbc.review_sheet_spreadsheet_actuator.SpreadsheetConvergeOutcome
 }
 
-data review_sheet_writer_account_id: NonEmptyStr = "review-sheet-writer"
+data review_sheet_writer_account_id: std.types.NonEmptyStr = "review-sheet-writer"
 
-data review_sheet_writer_display_name: NonEmptyStr = "Review sheet writer (Sheets only, shared-drive member)"
+data review_sheet_writer_display_name: std.types.NonEmptyStr = "Review sheet writer (Sheets only, shared-drive member)"
 
 
 type ResidencyDriveResolution
-  = DriveResolved { drive_id: NonEmptyStr }
-  | DriveUnresolved { cause: NonEmptyStr }
+  = DriveResolved { drive_id: std.types.NonEmptyStr }
+  | DriveUnresolved { cause: std.types.NonEmptyStr }
 
-fn residency_drive(residency: ReviewSheetResidency) -> ResidencyDriveResolution {
+fn residency_drive(residency: gunbc.review_sheet_operator.ReviewSheetResidency) -> ResidencyDriveResolution {
   match residency {
-    SheetInSharedDrive { drive_id: id, drive_name: _ } => DriveResolved { drive_id: id }
-    SheetInOwnerMyDrive =>
+    gunbc.review_sheet_operator.SheetInSharedDrive { drive_id: id, drive_name: _ } => DriveResolved { drive_id: id }
+    gunbc.review_sheet_operator.SheetInOwnerMyDrive =>
       DriveUnresolved {
-        cause: "residency is a My Drive sheet, whose access is a per-sheet share this converge does not perform" as NonEmptyStr
+        cause: "residency is a My Drive sheet, whose access is a per-sheet share this converge does not perform" as std.types.NonEmptyStr
       }
-    ResidencyUnobserved =>
+    gunbc.review_sheet_operator.ResidencyUnobserved =>
       DriveUnresolved {
-        cause: "residency is unobserved; no drive has been recorded to converge against" as NonEmptyStr
+        cause: "residency is unobserved; no drive has been recorded to converge against" as std.types.NonEmptyStr
       }
   }
 }
 
 type CallingHomeResolution
-  = HomeResolved { project_id: GcpProjectId, writer: ServiceAccountEmail }
-  | HomeUnresolved { cause: NonEmptyStr }
+  = HomeResolved { project_id: extdeps.cloud.gcp.gcp.GcpProjectId, writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail }
+  | HomeUnresolved { cause: std.types.NonEmptyStr }
 
 fn calling_home_resolution() -> CallingHomeResolution {
-  match sheets_calling_home() {
-    SheetsCallingHomeSelected {
+  match gunbc.gcp.gcp_estate_observation.sheets_calling_home() {
+    gunbc.gcp.gcp_estate_observation.SheetsCallingHomeSelected {
       project_id: p,
       writer: w,
       refused_api_surface_project: _,
       refused_writer: _,
     } => HomeResolved { project_id: p, writer: w }
-    SheetsCallingHomeUnresolved {
+    gunbc.gcp.gcp_estate_observation.SheetsCallingHomeUnresolved {
       refused_api_surface_project: _,
       refused_writer: _,
       candidate_writer_in_secrets: _,
@@ -189,32 +53,32 @@ fn calling_home_resolution() -> CallingHomeResolution {
       sts_host_without_sheets: _,
     } =>
       HomeUnresolved {
-        cause: "sheets_calling_home is unresolved; no project has been selected to converge against" as NonEmptyStr
+        cause: "sheets_calling_home is unresolved; no project has been selected to converge against" as std.types.NonEmptyStr
       }
   }
 }
 
 fn converge_review_sheet_all(
   token: Secret,
-  project_id: GcpProjectId,
-  writer: ServiceAccountEmail,
-  drive_id: NonEmptyStr,
-  kind: ReviewSheetKind,
-  policy: EnsurePolicy,
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  drive_id: std.types.NonEmptyStr,
+  kind: gunbc.review_sheet_kind.ReviewSheetKind,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ReviewSheetConvergeReport {
-  let sheets_api = converge_service_enablement(
+  let sheets_api = gunbc.sheets_bootstrap_converge.converge_service_enablement(
     token: token,
     project_id: project_id,
-    service_id: sheets_serviceusage_api_id,
+    service_id: extdeps.google.sheets.sheets_serviceusage_api_id,
     policy: policy,
   )
-  let drive_api = converge_service_enablement(
+  let drive_api = gunbc.sheets_bootstrap_converge.converge_service_enablement(
     token: token,
     project_id: project_id,
-    service_id: drive_serviceusage_api_id,
+    service_id: extdeps.google.drive.drive_serviceusage_api_id,
     policy: policy,
   )
-  let writer_account = converge_service_account(
+  let writer_account = gunbc.sheets_bootstrap_converge.converge_service_account(
     token: token,
     project_id: project_id,
     account_id: review_sheet_writer_account_id,
@@ -222,12 +86,12 @@ fn converge_review_sheet_all(
     sa_email: writer,
     policy: policy,
   )
-  let membership = converge_drive_membership(
+  let membership = gunbc.review_sheet_drive_actuator.converge_drive_membership(
     drive_id: drive_id,
     writer: writer,
     policy: policy,
   )
-  let spreadsheet = converge_review_spreadsheet(
+  let spreadsheet = gunbc.review_sheet_spreadsheet_actuator.converge_review_spreadsheet(
     drive_id: drive_id,
     sheet_name: kind.sheet_name,
     marker_value: kind.marker_value,
@@ -242,39 +106,39 @@ fn converge_review_sheet_all(
   }
 }
 
-fn service_enable_is_converged(o: ServiceEnableOutcome) -> Bool {
+fn service_enable_is_converged(o: gunbc.sheets_bootstrap_converge.ServiceEnableOutcome) -> Bool {
   match o {
-    ServiceAlreadyEnabled { service_id: _ } => true
-    ServiceEnableAccepted { service_id: _, operation_name: _ } => false
-    ServiceEnableRefused { cause: _ } => false
+    gunbc.sheets_bootstrap_converge.ServiceAlreadyEnabled { service_id: _ } => true
+    gunbc.sheets_bootstrap_converge.ServiceEnableAccepted { service_id: _, operation_name: _ } => false
+    gunbc.sheets_bootstrap_converge.ServiceEnableRefused { cause: _ } => false
   }
 }
 
-fn service_account_is_converged(o: ServiceAccountConvergeOutcome) -> Bool {
+fn service_account_is_converged(o: gunbc.sheets_bootstrap_converge.ServiceAccountConvergeOutcome) -> Bool {
   match o {
-    ServiceAccountAlreadyPresent { email: _ } => true
-    ServiceAccountCreatedAndVerified { email: _ } => true
-    ServiceAccountCreateUnverified { cause: _ } => false
-    ServiceAccountConvergeRefused { cause: _ } => false
+    gunbc.sheets_bootstrap_converge.ServiceAccountAlreadyPresent { email: _ } => true
+    gunbc.sheets_bootstrap_converge.ServiceAccountCreatedAndVerified { email: _ } => true
+    gunbc.sheets_bootstrap_converge.ServiceAccountCreateUnverified { cause: _ } => false
+    gunbc.sheets_bootstrap_converge.ServiceAccountConvergeRefused { cause: _ } => false
   }
 }
 
-fn membership_is_converged(o: MembershipConvergeOutcome) -> Bool {
+fn membership_is_converged(o: gunbc.review_sheet_drive_actuator.MembershipConvergeOutcome) -> Bool {
   match o {
-    MembershipAlreadyHeld { role: _ } => true
-    MembershipGrantedAndVerified { role: _ } => true
-    MembershipGrantUnverified { cause: _ } => false
-    MembershipConvergeRefused { cause: _ } => false
+    gunbc.review_sheet_drive_actuator.MembershipAlreadyHeld { role: _ } => true
+    gunbc.review_sheet_drive_actuator.MembershipGrantedAndVerified { role: _ } => true
+    gunbc.review_sheet_drive_actuator.MembershipGrantUnverified { cause: _ } => false
+    gunbc.review_sheet_drive_actuator.MembershipConvergeRefused { cause: _ } => false
   }
 }
 
-fn spreadsheet_is_converged(o: SpreadsheetConvergeOutcome) -> Bool {
+fn spreadsheet_is_converged(o: gunbc.review_sheet_spreadsheet_actuator.SpreadsheetConvergeOutcome) -> Bool {
   match o {
-    SpreadsheetAdopted { file_id: _ } => true
-    SpreadsheetAdoptedByDeclaredId { file_id: _ } => true
-    SpreadsheetCreatedAndVerified { file_id: _ } => true
-    SpreadsheetCreateUnverified { cause: _ } => false
-    SpreadsheetConvergeRefused { cause: _ } => false
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetAdopted { file_id: _ } => true
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetAdoptedByDeclaredId { file_id: _ } => true
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetCreatedAndVerified { file_id: _ } => true
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetCreateUnverified { cause: _ } => false
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetConvergeRefused { cause: _ } => false
   }
 }
 
@@ -286,21 +150,21 @@ fn report_is_converged(r: ReviewSheetConvergeReport) -> Bool {
     && spreadsheet_is_converged(o: r.spreadsheet)
 }
 
-fn service_enable_text(o: ServiceEnableOutcome) -> String {
+fn service_enable_text(o: gunbc.sheets_bootstrap_converge.ServiceEnableOutcome) -> String {
   match o {
-    ServiceAlreadyEnabled { service_id: s } => join(["already enabled: ", s as String], "")
-    ServiceEnableAccepted { service_id: s, operation_name: op } =>
+    gunbc.sheets_bootstrap_converge.ServiceAlreadyEnabled { service_id: s } => join(["already enabled: ", s as String], "")
+    gunbc.sheets_bootstrap_converge.ServiceEnableAccepted { service_id: s, operation_name: op } =>
       join(["enable ACCEPTED (not yet on): ", s as String, " via ", op], "")
-    ServiceEnableRefused { cause: c } => join(["REFUSED: ", c as String], "")
+    gunbc.sheets_bootstrap_converge.ServiceEnableRefused { cause: c } => join(["REFUSED: ", c as String], "")
   }
 }
 
-fn service_account_text(o: ServiceAccountConvergeOutcome) -> String {
+fn service_account_text(o: gunbc.sheets_bootstrap_converge.ServiceAccountConvergeOutcome) -> String {
   match o {
-    ServiceAccountAlreadyPresent { email: e } => join(["already present: ", e as String], "")
-    ServiceAccountCreatedAndVerified { email: e } => join(["created and verified: ", e as String], "")
-    ServiceAccountCreateUnverified { cause: c } => join(["UNVERIFIED: ", c as String], "")
-    ServiceAccountConvergeRefused { cause: c } => join(["REFUSED: ", c as String], "")
+    gunbc.sheets_bootstrap_converge.ServiceAccountAlreadyPresent { email: e } => join(["already present: ", e as String], "")
+    gunbc.sheets_bootstrap_converge.ServiceAccountCreatedAndVerified { email: e } => join(["created and verified: ", e as String], "")
+    gunbc.sheets_bootstrap_converge.ServiceAccountCreateUnverified { cause: c } => join(["UNVERIFIED: ", c as String], "")
+    gunbc.sheets_bootstrap_converge.ServiceAccountConvergeRefused { cause: c } => join(["REFUSED: ", c as String], "")
   }
 }
 
@@ -310,88 +174,88 @@ fn report_text(r: ReviewSheetConvergeReport) -> String {
       "sheets api: ", service_enable_text(o: r.sheets_api),
       "\ndrive api:  ", service_enable_text(o: r.drive_api),
       "\nwriter:     ", service_account_text(o: r.writer),
-      "\nmembership: ", membership_outcome_text(o: r.membership),
-      "\nsheet:      ", spreadsheet_outcome_text(o: r.spreadsheet),
+      "\nmembership: ", gunbc.review_sheet_drive_actuator.membership_outcome_text(o: r.membership),
+      "\nsheet:      ", gunbc.review_sheet_spreadsheet_actuator.spreadsheet_outcome_text(o: r.spreadsheet),
     ],
     "",
   )
 }
 
-fn converge_report_exit(report: ReviewSheetConvergeReport) -> ProcessExit {
+fn converge_report_exit(report: ReviewSheetConvergeReport) -> std.process.ProcessExit {
   if report_is_converged(r: report) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: report_text(r: report))
+    std.process.exit_failure(reason: report_text(r: report))
   }
 }
 
 
 type ReviewTabHeader
-  = TabHeaderWritten { outcome: ValuesWriteOutcome }
+  = TabHeaderWritten { outcome: gunbc.review_sheet_values_actuator.ValuesWriteOutcome }
   | TabHeaderPresent
-  | TabHeaderRefused { cause: NonEmptyStr }
+  | TabHeaderRefused { cause: std.types.NonEmptyStr }
 
 type ReviewTabRowsOutcome
   = TabRowsAlreadyConverged
-  | TabRowsWritten { receipt: ReviewSheetWriteReceipt }
-  | TabRowsLeftToWriter { writer: NonEmptyStr }
-  | TabRowsRefused { cause: NonEmptyStr }
+  | TabRowsWritten { receipt: gunbc.review_sheet_batch_actuator.ReviewSheetWriteReceipt }
+  | TabRowsLeftToWriter { writer: std.types.NonEmptyStr }
+  | TabRowsRefused { cause: std.types.NonEmptyStr }
 
 type ReviewTabReport {
-  title: NonEmptyStr
+  title: std.types.NonEmptyStr
   header: ReviewTabHeader
   rows: ReviewTabRowsOutcome
   format: FormatDisposition
 }
 
 type ReviewSheetKindSheet
-  = KindSheetConverged { tab_set: TabSetConvergeOutcome, tabs: List<ReviewTabReport> }
-  | KindSheetSkipped { cause: NonEmptyStr }
+  = KindSheetConverged { tab_set: gunbc.review_sheet_tab_set.TabSetConvergeOutcome, tabs: std.types.List<ReviewTabReport> }
+  | KindSheetSkipped { cause: std.types.NonEmptyStr }
 
 type ReviewSheetKindReport {
-  kind_id: NonEmptyStr
-  spreadsheet: SpreadsheetConvergeOutcome?
+  kind_id: std.types.NonEmptyStr
+  spreadsheet: gunbc.review_sheet_spreadsheet_actuator.SpreadsheetConvergeOutcome?
   sheet: ReviewSheetKindSheet
 }
 
 type DriveHalfReport {
-  membership: MembershipConvergeOutcome
-  kinds: List<ReviewSheetKindReport>
+  membership: gunbc.review_sheet_drive_actuator.MembershipConvergeOutcome
+  kinds: std.types.List<ReviewSheetKindReport>
 }
 
 fn converge_review_tab_header(
-  spreadsheet_id: NonEmptyStr,
-  at: AdmittedReviewSheetTab,
-  policy: EnsurePolicy,
+  spreadsheet_id: std.types.NonEmptyStr,
+  at: gunbc.review_sheet_kind.AdmittedReviewSheetTab,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ReviewTabHeader {
-  let plan = plan_header_init(
-    reading: observe_formula_whole_tab(spreadsheet_id: spreadsheet_id, requested: review_sheet_get_values_request(tab: at.tab.title)),
+  let plan = gunbc.review_sheet_header_init.plan_header_init(
+    reading: gunbc.review_sheet_formula_observation.observe_formula_whole_tab(spreadsheet_id: spreadsheet_id, requested: gunbc.review_sheet_sheets.review_sheet_get_values_request(tab: at.tab.title)),
     validated: at.validated,
   )
   match plan {
-    HeaderInitTabOccupied { tab: _, first: _ } => TabHeaderPresent
-    HeaderInitWriteHeaderRow { authorization: a } =>
+    gunbc.review_sheet_header_init.HeaderInitTabOccupied { tab: _, first: _ } => TabHeaderPresent
+    gunbc.review_sheet_header_init.HeaderInitWriteHeaderRow { authorization: a } =>
       match policy {
-        EnsureObserveOnly => TabHeaderRefused { cause: join(["observe-only, and the tab needs: ", header_init_plan_text(plan: plan)], "") as NonEmptyStr }
-        EnsureMayApply => {
-          let w = header_row_value_range_write(authorization: a)
-          let written = converge_sheet_values(
+        gunbc.ensure.EnsureObserveOnly => TabHeaderRefused { cause: join(["observe-only, and the tab needs: ", gunbc.review_sheet_header_init.header_init_plan_text(plan: plan)], "") as std.types.NonEmptyStr }
+        gunbc.ensure.EnsureMayApply => {
+          let w = gunbc.review_sheet_header_init.header_row_value_range_write(authorization: a)
+          let written = gunbc.review_sheet_values_actuator.converge_sheet_values(
             spreadsheet_id: spreadsheet_id,
             a1: w.range,
-            desired: ValueRange { range: w.range, majorDimension: Present { value: w.majorDimension }, values: Present { value: w.values } },
+            desired: extdeps.google.sheets.ValueRange { range: w.range, majorDimension: std.optional.Present { value: w.majorDimension }, values: std.optional.Present { value: w.values } },
           )
           match written {
-            ValuesAlreadyMatch { rows: _ } => TabHeaderWritten { outcome: written }
-            ValuesWrittenAndVerified { rows: _ } => TabHeaderWritten { outcome: written }
-            ValuesWriteUnverified { cause: c } => TabHeaderRefused { cause: c }
-            ValuesWriteRefused { cause: c } => TabHeaderRefused { cause: c }
+            gunbc.review_sheet_values_actuator.ValuesAlreadyMatch { rows: _ } => TabHeaderWritten { outcome: written }
+            gunbc.review_sheet_values_actuator.ValuesWrittenAndVerified { rows: _ } => TabHeaderWritten { outcome: written }
+            gunbc.review_sheet_values_actuator.ValuesWriteUnverified { cause: c } => TabHeaderRefused { cause: c }
+            gunbc.review_sheet_values_actuator.ValuesWriteRefused { cause: c } => TabHeaderRefused { cause: c }
           }
         }
       }
-    HeaderInitHeaderRowUnaddressable { tab: _, header_count: _, addressable_columns: _ } =>
-      TabHeaderRefused { cause: header_init_plan_text(plan: plan) as NonEmptyStr }
-    HeaderInitTabTitleUnquotable { tab: _ } => TabHeaderRefused { cause: header_init_plan_text(plan: plan) as NonEmptyStr }
-    HeaderInitObservationRefused { refusal: _ } => TabHeaderRefused { cause: header_init_plan_text(plan: plan) as NonEmptyStr }
+    gunbc.review_sheet_header_init.HeaderInitHeaderRowUnaddressable { tab: _, header_count: _, addressable_columns: _ } =>
+      TabHeaderRefused { cause: gunbc.review_sheet_header_init.header_init_plan_text(plan: plan) as std.types.NonEmptyStr }
+    gunbc.review_sheet_header_init.HeaderInitTabTitleUnquotable { tab: _ } => TabHeaderRefused { cause: gunbc.review_sheet_header_init.header_init_plan_text(plan: plan) as std.types.NonEmptyStr }
+    gunbc.review_sheet_header_init.HeaderInitObservationRefused { refusal: _ } => TabHeaderRefused { cause: gunbc.review_sheet_header_init.header_init_plan_text(plan: plan) as std.types.NonEmptyStr }
   }
 }
 
@@ -404,31 +268,31 @@ fn tab_header_is_established(h: ReviewTabHeader) -> Bool {
 }
 
 fn converge_review_tab_rows(
-  spreadsheet_id: NonEmptyStr,
-  at: AdmittedReviewSheetTab,
-  policy: EnsurePolicy,
+  spreadsheet_id: std.types.NonEmptyStr,
+  at: gunbc.review_sheet_kind.AdmittedReviewSheetTab,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ReviewTabRowsOutcome {
   match at.tab.rows {
-    TabRowsWrittenElsewhere { writer: w } => TabRowsLeftToWriter { writer: w }
-    TabRowsProjected { rows: rows } => {
-      let requested = review_sheet_get_values_request(tab: at.tab.title)
-      let projection = ReviewSheetProjection { schema: at.tab.schema, rows: rows }
-      match sheet_a1_range_wire(range: requested) {
-        A1TitleApostropheUnsupported { title: t } =>
-          TabRowsRefused { cause: join(["tab ", t as String, " cannot be quoted in A1 notation"], "") as NonEmptyStr }
-        A1RangeEncoded { wire: a1 } =>
-          match read_values(spreadsheet_id: spreadsheet_id, a1: a1) {
-            ValuesUnreadable { cause: c } => TabRowsRefused { cause: c }
-            ValuesRead { range: got } =>
-              match review_sheet_ensure_decide(
+    gunbc.review_sheet_kind.TabRowsWrittenElsewhere { writer: w } => TabRowsLeftToWriter { writer: w }
+    gunbc.review_sheet_kind.TabRowsProjected { rows: rows } => {
+      let requested = gunbc.review_sheet_sheets.review_sheet_get_values_request(tab: at.tab.title)
+      let projection = gunbc.review_sheet_projection.ReviewSheetProjection { schema: at.tab.schema, rows: rows }
+      match gunbc.review_sheet_sheets.sheet_a1_range_wire(range: requested) {
+        extdeps.google.sheets.A1TitleApostropheUnsupported { title: t } =>
+          TabRowsRefused { cause: join(["tab ", t as String, " cannot be quoted in A1 notation"], "") as std.types.NonEmptyStr }
+        extdeps.google.sheets.A1RangeEncoded { wire: a1 } =>
+          match gunbc.review_sheet_values_actuator.read_values(spreadsheet_id: spreadsheet_id, a1: a1) {
+            gunbc.review_sheet_values_actuator.ValuesUnreadable { cause: c } => TabRowsRefused { cause: c }
+            gunbc.review_sheet_values_actuator.ValuesRead { range: got } =>
+              match gunbc.review_sheet_sheets.review_sheet_ensure_decide(
                 policy: policy,
-                assessment: review_sheet_ensure_assess(requested: requested, range: got, projection: projection, erasures: []),
+                assessment: gunbc.review_sheet_sheets.review_sheet_ensure_assess(requested: requested, range: got, projection: projection, erasures: []),
               ) {
-                Noop => TabRowsAlreadyConverged
-                Refuse { reason: r } => TabRowsRefused { cause: r }
-                Apply { plan: bound } =>
+                std.upsert_decision.Noop => TabRowsAlreadyConverged
+                std.upsert_decision.Refuse { reason: r } => TabRowsRefused { cause: r }
+                std.upsert_decision.Apply { plan: bound } =>
                   TabRowsWritten {
-                    receipt: write_and_verify_review_sheet(spreadsheet_id: spreadsheet_id, bound: bound, projection: projection, erasures: []),
+                    receipt: gunbc.review_sheet_batch_actuator.write_and_verify_review_sheet(spreadsheet_id: spreadsheet_id, bound: bound, projection: projection, erasures: []),
                   }
               }
           }
@@ -442,9 +306,9 @@ fn tab_rows_is_converged(o: ReviewTabRowsOutcome) -> Bool {
     TabRowsAlreadyConverged => true
     TabRowsWritten { receipt: r } =>
       match r {
-        WriteVerifiedConverged { commit: _, observed: _ } => true
-        WriteUnverified { commit: _, readback_assessment: _ } => false
-        WriteNotCommitted { cause: _ } => false
+        gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: _, observed: _ } => true
+        gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: _ } => false
+        gunbc.review_sheet_batch_actuator.WriteNotCommitted { cause: _ } => false
       }
     TabRowsLeftToWriter { writer: _ } => true
     TabRowsRefused { cause: _ } => false
@@ -454,7 +318,7 @@ fn tab_rows_is_converged(o: ReviewTabRowsOutcome) -> Bool {
 fn tab_rows_text(o: ReviewTabRowsOutcome) -> String {
   match o {
     TabRowsAlreadyConverged => "rows: already the projection"
-    TabRowsWritten { receipt: r } => join(["rows: ", review_sheet_write_receipt_text(receipt: r)], "")
+    TabRowsWritten { receipt: r } => join(["rows: ", gunbc.review_sheet_batch_actuator.review_sheet_write_receipt_text(receipt: r)], "")
     TabRowsLeftToWriter { writer: w } => join(["rows: written by ", w as String, ", not by this converge"], "")
     TabRowsRefused { cause: c } => join(["rows REFUSED: ", c as String], "")
   }
@@ -462,16 +326,16 @@ fn tab_rows_text(o: ReviewTabRowsOutcome) -> String {
 
 fn tab_header_text(h: ReviewTabHeader) -> String {
   match h {
-    TabHeaderWritten { outcome: o } => join(["header: ", values_outcome_text(o: o)], "")
+    TabHeaderWritten { outcome: o } => join(["header: ", gunbc.review_sheet_values_actuator.values_outcome_text(o: o)], "")
     TabHeaderPresent => "header: the tab is occupied; the row converge checks its header"
     TabHeaderRefused { cause: c } => join(["header REFUSED: ", c as String], "")
   }
 }
 
 fn converge_review_tab(
-  spreadsheet_id: NonEmptyStr,
-  at: AdmittedReviewSheetTab,
-  policy: EnsurePolicy,
+  spreadsheet_id: std.types.NonEmptyStr,
+  at: gunbc.review_sheet_kind.AdmittedReviewSheetTab,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> ReviewTabReport {
   let header = converge_review_tab_header(spreadsheet_id: spreadsheet_id, at: at, policy: policy)
   if tab_header_is_established(h: header) {
@@ -483,15 +347,15 @@ fn converge_review_tab(
       format: if tab_rows_is_converged(o: rows) {
         format_located_tab(file_id: spreadsheet_id, at: at)
       } else {
-        FormatSkipped { cause: "the rows did not converge" as NonEmptyStr }
+        FormatSkipped { cause: "the rows did not converge" as std.types.NonEmptyStr }
       },
     }
   } else {
     ReviewTabReport {
       title: at.tab.title,
       header: header,
-      rows: TabRowsRefused { cause: "the header was not established" as NonEmptyStr },
-      format: FormatSkipped { cause: "the header was not established" as NonEmptyStr },
+      rows: TabRowsRefused { cause: "the header was not established" as std.types.NonEmptyStr },
+      format: FormatSkipped { cause: "the header was not established" as std.types.NonEmptyStr },
     }
   }
 }
@@ -504,31 +368,31 @@ fn review_tab_text(r: ReviewTabReport) -> String {
   join(["  tab ", r.title as String, ":\n    ", tab_header_text(h: r.header), "\n    ", tab_rows_text(o: r.rows), "\n    ", format_disposition_text(d: r.format)], "")
 }
 
-fn converge_kind_sheet(file_id: NonEmptyStr, tabs: List<AdmittedReviewSheetTab>, kind: ReviewSheetKind, policy: EnsurePolicy) -> ReviewSheetKindSheet {
-  let tab_set = converge_review_tab_set(spreadsheet_id: file_id, declared: review_sheet_kind_tab_titles(kind: kind), policy: policy)
-  if tab_set_converge_is_converged(o: tab_set) {
+fn converge_kind_sheet(file_id: std.types.NonEmptyStr, tabs: std.types.List<gunbc.review_sheet_kind.AdmittedReviewSheetTab>, kind: gunbc.review_sheet_kind.ReviewSheetKind, policy: gunbc.ensure.EnsurePolicy) -> ReviewSheetKindSheet {
+  let tab_set = gunbc.review_sheet_tab_set.converge_review_tab_set(spreadsheet_id: file_id, declared: gunbc.review_sheet_kind.review_sheet_kind_tab_titles(kind: kind), policy: policy)
+  if gunbc.review_sheet_tab_set.tab_set_converge_is_converged(o: tab_set) {
     KindSheetConverged { tab_set: tab_set, tabs: map(tabs, at => converge_review_tab(spreadsheet_id: file_id, at: at, policy: policy)) }
   } else {
     KindSheetConverged { tab_set: tab_set, tabs: [] }
   }
 }
 
-fn converged_file_id(o: SpreadsheetConvergeOutcome) -> NonEmptyStr? {
+fn converged_file_id(o: gunbc.review_sheet_spreadsheet_actuator.SpreadsheetConvergeOutcome) -> std.types.NonEmptyStr? {
   match o {
-    SpreadsheetAdopted { file_id: id } => Present { value: id }
-    SpreadsheetAdoptedByDeclaredId { file_id: id } => Present { value: id }
-    SpreadsheetCreatedAndVerified { file_id: id } => Present { value: id }
-    SpreadsheetCreateUnverified { cause: _ } => none
-    SpreadsheetConvergeRefused { cause: _ } => none
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetAdopted { file_id: id } => std.optional.Present { value: id }
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetAdoptedByDeclaredId { file_id: id } => std.optional.Present { value: id }
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetCreatedAndVerified { file_id: id } => std.optional.Present { value: id }
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetCreateUnverified { cause: _ } => none
+    gunbc.review_sheet_spreadsheet_actuator.SpreadsheetConvergeRefused { cause: _ } => none
   }
 }
 
-fn converge_review_sheet_kind(drive_id: NonEmptyStr, kind: ReviewSheetKind, policy: EnsurePolicy) -> ReviewSheetKindReport {
-  match admit_review_sheet_kind(kind: kind) {
-    ReviewSheetKindRefused { kind_id: k, cause: c } =>
+fn converge_review_sheet_kind(drive_id: std.types.NonEmptyStr, kind: gunbc.review_sheet_kind.ReviewSheetKind, policy: gunbc.ensure.EnsurePolicy) -> ReviewSheetKindReport {
+  match gunbc.review_sheet_kind.admit_review_sheet_kind(kind: kind) {
+    gunbc.review_sheet_kind.ReviewSheetKindRefused { kind_id: k, cause: c } =>
       ReviewSheetKindReport { kind_id: k, spreadsheet: none, sheet: KindSheetSkipped { cause: c } }
-    ReviewSheetKindAdmitted { kind: admitted, tabs: tabs } => {
-      let spreadsheet = converge_review_spreadsheet(
+    gunbc.review_sheet_kind.ReviewSheetKindAdmitted { kind: admitted, tabs: tabs } => {
+      let spreadsheet = gunbc.review_sheet_spreadsheet_actuator.converge_review_spreadsheet(
         drive_id: drive_id,
         sheet_name: admitted.sheet_name,
         marker_value: admitted.marker_value,
@@ -536,10 +400,10 @@ fn converge_review_sheet_kind(drive_id: NonEmptyStr, kind: ReviewSheetKind, poli
       )
       ReviewSheetKindReport {
         kind_id: admitted.kind_id,
-        spreadsheet: Present { value: spreadsheet },
+        spreadsheet: std.optional.Present { value: spreadsheet },
         sheet: match converged_file_id(o: spreadsheet) {
-          Present { value: id } => converge_kind_sheet(file_id: id, tabs: tabs, kind: admitted, policy: policy)
-          Absent => KindSheetSkipped { cause: spreadsheet_outcome_text(o: spreadsheet) as NonEmptyStr }
+          std.optional.Present { value: id } => converge_kind_sheet(file_id: id, tabs: tabs, kind: admitted, policy: policy)
+          std.optional.Absent => KindSheetSkipped { cause: gunbc.review_sheet_spreadsheet_actuator.spreadsheet_outcome_text(o: spreadsheet) as std.types.NonEmptyStr }
         },
       }
     }
@@ -547,18 +411,18 @@ fn converge_review_sheet_kind(drive_id: NonEmptyStr, kind: ReviewSheetKind, poli
 }
 
 fn converge_drive_half(
-  drive_id: NonEmptyStr,
-  writer: ServiceAccountEmail,
-  kinds: List<ReviewSheetKind>,
-  policy: EnsurePolicy,
+  drive_id: std.types.NonEmptyStr,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  kinds: std.types.List<gunbc.review_sheet_kind.ReviewSheetKind>,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> DriveHalfReport {
-  let membership = converge_drive_membership(drive_id: drive_id, writer: writer, policy: policy)
+  let membership = gunbc.review_sheet_drive_actuator.converge_drive_membership(drive_id: drive_id, writer: writer, policy: policy)
   DriveHalfReport {
     membership: membership,
     kinds: if membership_is_converged(o: membership) {
       map(kinds, k => converge_review_sheet_kind(drive_id: drive_id, kind: k, policy: policy))
     } else {
-      map(kinds, k => ReviewSheetKindReport { kind_id: k.kind_id, spreadsheet: none, sheet: KindSheetSkipped { cause: "the writer is not a member of the drive" as NonEmptyStr } })
+      map(kinds, k => ReviewSheetKindReport { kind_id: k.kind_id, spreadsheet: none, sheet: KindSheetSkipped { cause: "the writer is not a member of the drive" as std.types.NonEmptyStr } })
     },
   }
 }
@@ -567,19 +431,19 @@ fn kind_report_is_converged(r: ReviewSheetKindReport) -> Bool {
   match r.sheet {
     KindSheetSkipped { cause: _ } => false
     KindSheetConverged { tab_set: t, tabs: tabs } =>
-      tab_set_converge_is_converged(o: t) && count(filter(tabs, tab => !review_tab_is_converged(r: tab))) == 0
+      gunbc.review_sheet_tab_set.tab_set_converge_is_converged(o: t) && count(filter(tabs, tab => !review_tab_is_converged(r: tab))) == 0
   }
 }
 
 fn kind_report_text(r: ReviewSheetKindReport) -> String {
   let sheet_line = match r.spreadsheet {
-    Present { value: o } => join(["  sheet: ", spreadsheet_outcome_text(o: o)], "")
-    Absent => "  sheet: not converged"
+    std.optional.Present { value: o } => join(["  sheet: ", gunbc.review_sheet_spreadsheet_actuator.spreadsheet_outcome_text(o: o)], "")
+    std.optional.Absent => "  sheet: not converged"
   }
   let body = match r.sheet {
     KindSheetSkipped { cause: c } => join(["  SKIPPED: ", c as String], "")
     KindSheetConverged { tab_set: t, tabs: tabs } =>
-      join(concat([join(["  ", tab_set_converge_text(o: t)], "")], map(tabs, tab => review_tab_text(r: tab))), "\n")
+      join(concat([join(["  ", gunbc.review_sheet_tab_set.tab_set_converge_text(o: t)], "")], map(tabs, tab => review_tab_text(r: tab))), "\n")
   }
   join(["kind ", r.kind_id as String, ":\n", sheet_line, "\n", body], "")
 }
@@ -589,126 +453,126 @@ fn drive_half_is_converged(r: DriveHalfReport) -> Bool {
 }
 
 fn drive_half_text(r: DriveHalfReport) -> String {
-  join(concat([join(["membership: ", membership_outcome_text(o: r.membership)], "")], map(r.kinds, k => kind_report_text(r: k))), "\n")
+  join(concat([join(["membership: ", gunbc.review_sheet_drive_actuator.membership_outcome_text(o: r.membership)], "")], map(r.kinds, k => kind_report_text(r: k))), "\n")
 }
 
-fn converge_drive_half_cli() -> ProcessExit {
-  let collisions = review_sheet_roster_collisions(kinds: review_sheet_kind_roster())
+fn converge_drive_half_cli() -> std.process.ProcessExit {
+  let collisions = gunbc.review_sheet_kind_roster.review_sheet_roster_collisions(kinds: gunbc.review_sheet_kind_roster.review_sheet_kind_roster())
   if count(collisions) > 0 {
-    exit_failure(reason: join(["the kind roster has kinds sharing an identity, marker or file name: ", join(map(collisions, k => k as String), ", ")], ""))
+    std.process.exit_failure(reason: join(["the kind roster has kinds sharing an identity, marker or file name: ", join(map(collisions, k => k as String), ", ")], ""))
   } else {
-    match observe_writer_token() {
-      WriterTokenRefused { cause: c } => exit_failure(reason: c as String)
-      WriterTokenMinted => converge_drive_half_roster()
+    match gunbc.review_sheet_federation.observe_writer_token() {
+      gunbc.review_sheet_federation.WriterTokenRefused { cause: c } => std.process.exit_failure(reason: c as String)
+      gunbc.review_sheet_federation.WriterTokenMinted => converge_drive_half_roster()
     }
   }
 }
 
-fn converge_drive_half_roster() -> ProcessExit {
+fn converge_drive_half_roster() -> std.process.ProcessExit {
   match calling_home_resolution() {
-    HomeUnresolved { cause: c } => exit_failure(reason: c as String)
+    HomeUnresolved { cause: c } => std.process.exit_failure(reason: c as String)
     HomeResolved { project_id: _, writer: w } =>
-      match residency_drive(residency: review_sheet_residency) {
-        DriveUnresolved { cause: c } => exit_failure(reason: c as String)
+      match residency_drive(residency: gunbc.review_sheet_operator.review_sheet_residency) {
+        DriveUnresolved { cause: c } => std.process.exit_failure(reason: c as String)
         DriveResolved { drive_id: d } =>
           drive_half_exit(
-            report: converge_drive_half(drive_id: d, writer: w, kinds: review_sheet_kind_roster(), policy: EnsureMayApply)
+            report: converge_drive_half(drive_id: d, writer: w, kinds: gunbc.review_sheet_kind_roster.review_sheet_kind_roster(), policy: gunbc.ensure.EnsureMayApply)
           )
       }
   }
 }
 
 type FormatDisposition
-  = FormatAttempted { outcome: FormatConvergeOutcome }
-  | FormatSkipped { cause: NonEmptyStr }
+  = FormatAttempted { outcome: gunbc.review_sheet_format_actuator.FormatConvergeOutcome }
+  | FormatSkipped { cause: std.types.NonEmptyStr }
 
-fn format_located_tab(file_id: NonEmptyStr, at: AdmittedReviewSheetTab) -> FormatDisposition {
-  let standing = locate_review_tab(spreadsheet_id: file_id, title: at.tab.title)
+fn format_located_tab(file_id: std.types.NonEmptyStr, at: gunbc.review_sheet_kind.AdmittedReviewSheetTab) -> FormatDisposition {
+  let standing = gunbc.review_sheet_tab_locator.locate_review_tab(spreadsheet_id: file_id, title: at.tab.title)
   match standing {
-    TabLocated { tab: t } =>
-      FormatAttempted { outcome: converge_review_sheet_format(tab: t, validated: at.validated, rules: at.tab.rules, widths: review_sheet_tab_widths(tab: at.tab)) }
-    TabAbsent => FormatSkipped { cause: review_tab_standing_text(s: standing) as NonEmptyStr }
-    TabAmbiguous { candidates: _ } => FormatSkipped { cause: review_tab_standing_text(s: standing) as NonEmptyStr }
-    TabUnreadable { cause: _ } => FormatSkipped { cause: review_tab_standing_text(s: standing) as NonEmptyStr }
+    gunbc.review_sheet_tab_locator.TabLocated { tab: t } =>
+      FormatAttempted { outcome: gunbc.review_sheet_format_actuator.converge_review_sheet_format(tab: t, validated: at.validated, rules: at.tab.rules, widths: gunbc.review_sheet_kind.review_sheet_tab_widths(tab: at.tab)) }
+    gunbc.review_sheet_tab_locator.TabAbsent => FormatSkipped { cause: gunbc.review_sheet_tab_locator.review_tab_standing_text(s: standing) as std.types.NonEmptyStr }
+    gunbc.review_sheet_tab_locator.TabAmbiguous { candidates: _ } => FormatSkipped { cause: gunbc.review_sheet_tab_locator.review_tab_standing_text(s: standing) as std.types.NonEmptyStr }
+    gunbc.review_sheet_tab_locator.TabUnreadable { cause: _ } => FormatSkipped { cause: gunbc.review_sheet_tab_locator.review_tab_standing_text(s: standing) as std.types.NonEmptyStr }
   }
 }
 
 fn format_disposition_text(d: FormatDisposition) -> String {
   match d {
-    FormatAttempted { outcome: o } => format_converge_text(o: o)
+    FormatAttempted { outcome: o } => gunbc.review_sheet_format_actuator.format_converge_text(o: o)
     FormatSkipped { cause: c } => join(["formatting skipped: ", c as String], "")
   }
 }
 
 fn format_disposition_is_applied(d: FormatDisposition) -> Bool {
   match d {
-    FormatAttempted { outcome: o } => format_converge_is_converged(o: o)
+    FormatAttempted { outcome: o } => gunbc.review_sheet_format_actuator.format_converge_is_converged(o: o)
     FormatSkipped { cause: _ } => false
   }
 }
 
-fn drive_half_exit(report: DriveHalfReport) -> ProcessExit {
+fn drive_half_exit(report: DriveHalfReport) -> std.process.ProcessExit {
   if drive_half_is_converged(r: report) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: drive_half_text(r: report))
+    std.process.exit_failure(reason: drive_half_text(r: report))
   }
 }
 
-data review_sheet_whole_estate_consumer_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "ReviewSheetConvergeReport"),
+data review_sheet_whole_estate_consumer_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "ReviewSheetConvergeReport"),
     reason: "the whole-estate report record: the four converge outcomes a full run would produce. Nothing constructs it but converge_review_sheet_all. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "converge_review_sheet_all"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "converge_review_sheet_all"),
     reason: "the full four-step converge -- both service enablements, the writer service account, and the drive half. It takes a Secret because the GCP half cannot read one in-process. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "converge_report_exit"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "converge_report_exit"),
     reason: "the process exit for that report. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "report_is_converged"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "report_is_converged"),
     reason: "the whole-report convergence predicate. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "report_text"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "report_text"),
     reason: "the whole-report operator text. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_enable_is_converged"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_enable_is_converged"),
     reason: "service-enablement convergence predicate, reached only through report_is_converged. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_account_is_converged"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_account_is_converged"),
     reason: "service-account convergence predicate, reached only through report_is_converged. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_enable_text"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_enable_text"),
     reason: "service-enablement operator text, reached only through report_text. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_account_text"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "service_account_text"),
     reason: "service-account operator text, reached only through report_text. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "review_sheet_writer_account_id"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "review_sheet_writer_account_id"),
     reason: "the writer account id the service-account create would request. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "review_sheet_writer_display_name"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_converge_cli", decl_name: "review_sheet_writer_display_name"),
     reason: "the writer display name the service-account create would request. the GCP operations this subtree calls take their token as an operation input (auth: Bearer with auth_input) because they are shared with consumers this lane does not own, so no argv-free entry can reach them. The capability that dissolves this row is an in-process credential read for those services -- an auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or gunbc.auth.access_token_source growing an in-process reader -- landing together with the entry point that calls this declaration. Drive and Sheets already have that read, which is why the drive half has a working argv-free entry and this half does not",
-    dissolution: unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
+    dissolution: std.dissolution.unbound_dissolution(description: "an in-process credential read for the GCP services (auth_source on extdeps.cloud.gcp.serviceusage, iam and iam_admin, or an in-process reader in gunbc.auth.access_token_source), landing with the argv-free entry point that calls this declaration"),
   )
 ]

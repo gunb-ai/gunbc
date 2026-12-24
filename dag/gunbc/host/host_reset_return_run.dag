@@ -1,184 +1,71 @@
 module gunbc.host.host_reset_return_run
 
-import gunbc.host.megarac_operation_standing { MegaRacOperationEvidence }
-import std.optional { Absent, Present }
-import gunbc.host.managed_host_unit_hold {
-  UnitHoldProof, UnitHeld, UnitHoldRefused, unit_hold_acquire, unit_hold_release, unit_hold_proof_refusal,
-  host_reset_owner, UnitHoldSubjectAdmitted, UnitHoldNotRequired, UnitHoldUndecided,
-}
-import gunbc.host_state_root { host_state_tree }
-import std.decl_ref { decl_ref }
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.nat { Nat, nat_range_inclusive }
-import std.measure { Second, second }
-import std.algebra { trim }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import extdeps.clock {
-  ClockUnixMillisObserved,
-  ClockUnixMillisRead,
-  ClockUnixMillisRefused,
-  clock_unix_millis_read,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import extdeps.ssh.session
-import extdeps.tools.hostname
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import extdeps.github.actions_environment { github_run_id_variable_name }
-import gunbc.actions_run_binding { ActionsVariableAbsent, ActionsVariablePresent, actions_variable_read }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_reset_return {
-  AttemptReceiptMinted,
-  AttemptReceiptPairingRefused,
-  HostDrivenBackToKnownState,
-  HostNeverObservedDown,
-  HostObservedDownAndNotBack,
-  HostObservedDownThenBack,
-  HostReturnObservation,
-  HostReturnUnobserved,
-  ObserverDistinctFromSubject,
-  ObserverIsTheSubjectMachine,
-  ObserverSelfIdentity,
-  ObserverHostnameNotConverged,
-  host_reset_return_receipt_path,
-  host_reset_observer_label_env,
-  reset_return_refusal_cause_wire,
-  reset_issuance_block,
-  ObserverSelfIdentityUnreadable,
-  ResetObserverSelection,
-  IssuedThroughConverge,
-  ResetAccepted,
-  ResetAttemptMint,
-  ResetCommandAcknowledgement,
-  ResetIssuanceRoute,
-  ResetIssuanceRouteRead,
-  ResetPreflightRefusal,
-  BmcCredentialPathUnset,
-  ObserverLabelUnset,
-  IssuingRunUnidentified,
-  ObserverNotAssigned,
-  SubjectHasNoRosterRow,
-  UnitHoldStoreNotOnObserver,
-  UnitHeldForMaintenance,
-  SubjectHoldUndecided,
-  reset_preflight_refusal_wire,
-  ResetDispatchAdmitted,
-  ResetDispatchNotThisMode,
-  ResetDispatchObserverUnnamed,
-  admit_reset_dispatch,
-  reset_dispatch_observer_unnamed_diagnostic,
-  RouteEstablished,
-  RouteUnidentified,
-  ResetNotAttempted,
-  ResetRefusedByController,
-  ResetReturnRefused,
-  ResetReturnVerdict,
-  ResetAttemptObservation,
-  SubjectNotUpBeforeIssuance,
-  mint_reset_attempt_receipt,
-  observer_self_identity,
-  reset_dispatch_pairings,
-  reset_return_verdict_of_mint,
-  select_reset_observer,
-  subject_for_observer,
-  consumed_release_of_mint,
-}
-import gunbc.host.bmc_control_binding { bmc_control_route_account, bmc_control_route_observation }
-import gunbc.host.host_reset_subject_roster {
-  AdmittedResetSubject,
-  reset_lookup_subject,
-  reset_observer_peer_roster,
-  reset_roster_hosts,
-  reset_subject_for,
-  reset_subject_roster,
-}
-import gunbc.machine_intake.oob_boot_handoff {
-  oob_boot_handoff,
-  BootControlIssued,
-  BootHandoffNotAdmitted,
-  BootSelectionFlagInvalid,
-  BootSelectionNotApplied,
-  BootSelectionFirmwareMismatch,
-  BootSelectionNotOneShot,
-  BootSelectionRefused,
-  BootSelectionUnverifiable,
-  OobBootHandoffOutcome,
-  PowerCommandAcceptedNoTransition,
-  oob_power_action_verb,
-  power_transition_progress_text,
-  PowerCommandRefused,
-  PowerStateReadFailed,
-}
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity }
-import extdeps.bmc.ipmi_chassis_control { chassis_observation_text }
-import gunbc.host.managed_host_boot_handoff { admitted_release_of }
 
-data host_reset_return_probe_label: NonEmptyStr = "ssh.Session.Reachability, BatchMode, ConnectTimeout=5"
+data host_reset_return_probe_label: std.types.NonEmptyStr = "ssh.Session.Reachability, BatchMode, ConnectTimeout=5"
 
-fn host_is_reachable(host: NonEmptyStr) -> Bool
+fn host_is_reachable(host: std.types.NonEmptyStr) -> Bool
 {
-  return ssh.Session.Reachability(host: host).reachable
+  return extdeps.ssh.session.ssh.Session.Reachability(host: host).reachable
 }
 
 type LivenessWatch
-  = WatchSaw { at: EpochMs, samples: Int }
-  | WatchTimedOut { samples: Int, watched_until: EpochMs }
+  = WatchSaw { at: std.types.EpochMs, samples: Int }
+  | WatchTimedOut { samples: Int, watched_until: std.types.EpochMs }
   | WatchClockRefused { detail: String }
 
 type WatchFold {
   outcome: LivenessWatch?
   samples: Int
-  last_seen_at: EpochMs
+  last_seen_at: std.types.EpochMs
 }
 
-fn watch_step(acc: WatchFold, want_reachable: Bool, host: NonEmptyStr) -> WatchFold
+fn watch_step(acc: WatchFold, want_reachable: Bool, host: std.types.NonEmptyStr) -> WatchFold
 {
   return match acc.outcome {
-    Present { value: _ } => acc
-    Absent =>
-      match clock_unix_millis_read() {
-        ClockUnixMillisRefused { detail: d } =>
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent =>
+      match extdeps.clock.clock_unix_millis_read() {
+        extdeps.clock.ClockUnixMillisRefused { detail: d } =>
           WatchFold {
-            outcome: Present { value: WatchClockRefused { detail: d } },
+            outcome: std.optional.Present { value: WatchClockRefused { detail: d } },
             samples: acc.samples,
             last_seen_at: acc.last_seen_at,
           }
-        ClockUnixMillisObserved { millis: now } =>
+        extdeps.clock.ClockUnixMillisObserved { millis: now } =>
           if host_is_reachable(host: host) == want_reachable {
             WatchFold {
-              outcome: Present { value: WatchSaw { at: now, samples: acc.samples + 1 } },
+              outcome: std.optional.Present { value: WatchSaw { at: now, samples: acc.samples + 1 } },
               samples: acc.samples + 1,
               last_seen_at: now,
             }
           } else {
-            let _s = sleep_delay_seconds_second_carrier_projection(duration: host_reset_watch_sample_cadence)
+            let _s = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: host_reset_watch_sample_cadence)
             WatchFold { outcome: none, samples: acc.samples + 1, last_seen_at: now }
           }
       }
   }
 }
 
-fn watch_for(host: NonEmptyStr, want_reachable: Bool, max_samples: Nat) -> LivenessWatch
+fn watch_for(host: std.types.NonEmptyStr, want_reachable: Bool, max_samples: std.nat.Nat) -> LivenessWatch
 {
   let done = fold(
-    nat_range_inclusive(lo: 1, hi: max_samples),
+    std.nat.nat_range_inclusive(lo: 1, hi: max_samples),
     init: WatchFold { outcome: none, samples: 0, last_seen_at: 0 },
     f: (acc, _i) => watch_step(acc: acc, want_reachable: want_reachable, host: host),
   )
   return match done.outcome {
-    Present { value: o } => o
-    Absent => WatchTimedOut { samples: done.samples, watched_until: done.last_seen_at }
+    std.optional.Present { value: o } => o
+    std.optional.Absent => WatchTimedOut { samples: done.samples, watched_until: done.last_seen_at }
   }
 }
 
-fn observe_reset_return(host: NonEmptyStr, down_samples_max: Nat, back_samples_max: Nat) -> HostReturnObservation
+fn observe_reset_return(host: std.types.NonEmptyStr, down_samples_max: std.nat.Nat, back_samples_max: std.nat.Nat) -> gunbc.host.host_reset_return.HostReturnObservation
 {
   return match watch_for(host: host, want_reachable: false, max_samples: down_samples_max) {
     WatchClockRefused { detail: d } =>
-      HostReturnUnobserved { cause: join(["the observer could not read its own clock while watching for the host to go down: ", d], "") as NonEmptyStr }
+      gunbc.host.host_reset_return.HostReturnUnobserved { cause: join(["the observer could not read its own clock while watching for the host to go down: ", d], "") as std.types.NonEmptyStr }
     WatchTimedOut { samples: n, watched_until: until } =>
-      HostNeverObservedDown {
+      gunbc.host.host_reset_return.HostNeverObservedDown {
         probe: host_reset_return_probe_label,
         samples: n,
         watched_until: until,
@@ -186,15 +73,15 @@ fn observe_reset_return(host: NonEmptyStr, down_samples_max: Nat, back_samples_m
     WatchSaw { at: down_at, samples: down_n } =>
       match watch_for(host: host, want_reachable: true, max_samples: back_samples_max) {
         WatchClockRefused { detail: d } =>
-          HostReturnUnobserved { cause: join(["the observer could not read its own clock while watching for the host to return: ", d], "") as NonEmptyStr }
+          gunbc.host.host_reset_return.HostReturnUnobserved { cause: join(["the observer could not read its own clock while watching for the host to return: ", d], "") as std.types.NonEmptyStr }
         WatchTimedOut { samples: _, watched_until: until } =>
-          HostObservedDownAndNotBack {
+          gunbc.host.host_reset_return.HostObservedDownAndNotBack {
             probe: host_reset_return_probe_label,
             down_first_seen_at: down_at,
             waited_until: until,
           }
         WatchSaw { at: back_at, samples: back_n } =>
-          HostObservedDownThenBack {
+          gunbc.host.host_reset_return.HostObservedDownThenBack {
             probe: host_reset_return_probe_label,
             down_first_seen_at: down_at,
             back_first_seen_at: back_at,
@@ -205,58 +92,58 @@ fn observe_reset_return(host: NonEmptyStr, down_samples_max: Nat, back_samples_m
   }
 }
 
-fn observer_self_corroboration(observer: HostIdentity, subject: HostIdentity) -> ObserverSelfIdentity
+fn observer_self_corroboration(observer: product.host_identity.HostIdentity, subject: product.host_identity.HostIdentity) -> gunbc.host.host_reset_return.ObserverSelfIdentity
 {
-  let observed = os.Hostname.ReadShort()
+  let observed = extdeps.tools.hostname.os.Hostname.ReadShort()
   if observed.success == false {
-    return ObserverSelfIdentityUnreadable {
+    return gunbc.host.host_reset_return.ObserverSelfIdentityUnreadable {
       cause: "the observer could not read its own short hostname, so it cannot establish that it is not the subject machine",
     }
   }
-  return match canonical_hostname_for_fleet_slot(fleet_slot: subject) {
-    Absent =>
-      ObserverSelfIdentityUnreadable {
+  return match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: subject) {
+    std.optional.Absent =>
+      gunbc.host.host_reset_return.ObserverSelfIdentityUnreadable {
         cause: join(
           [
             "the subject has no canonical hostname allocated in gunbc.hostname_allocation, so the observer cannot compare itself against it: ",
             subject as String,
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    Present { value: subject_hostname } =>
-      match canonical_hostname_for_fleet_slot(fleet_slot: observer) {
-        Absent =>
-          ObserverSelfIdentityUnreadable {
+    std.optional.Present { value: subject_hostname } =>
+      match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: observer) {
+        std.optional.Absent =>
+          gunbc.host.host_reset_return.ObserverSelfIdentityUnreadable {
             cause: join(
               [
                 "the observer has no canonical hostname allocated, so its own reported name is evidence about nothing: ",
                 observer as String,
               ],
               "",
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
-        Present { value: observer_hostname } =>
-          observer_self_identity(
-            observer_machine_id: trim(s: observed.value) as NonEmptyStr,
-            observer_allocated_hostname: observer_hostname as NonEmptyStr,
-            subject_machine_id: subject_hostname as NonEmptyStr,
+        std.optional.Present { value: observer_hostname } =>
+          gunbc.host.host_reset_return.observer_self_identity(
+            observer_machine_id: std.algebra.trim(s: observed.value) as std.types.NonEmptyStr,
+            observer_allocated_hostname: observer_hostname as std.types.NonEmptyStr,
+            subject_machine_id: subject_hostname as std.types.NonEmptyStr,
           )
       }
   }
 }
 
-fn subject_baseline(host: NonEmptyStr) -> HostReturnObservation?
+fn subject_baseline(host: std.types.NonEmptyStr) -> gunbc.host.host_reset_return.HostReturnObservation?
 {
   if host_is_reachable(host: host) {
     return none
   }
-  return match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } =>
-      Present { value: HostReturnUnobserved { cause: join(["the observer could not read its own clock while taking the pre-issuance baseline: ", d], "") as NonEmptyStr } }
-    ClockUnixMillisObserved { millis: now } =>
-      Present {
-        value: SubjectNotUpBeforeIssuance {
+  return match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } =>
+      std.optional.Present { value: gunbc.host.host_reset_return.HostReturnUnobserved { cause: join(["the observer could not read its own clock while taking the pre-issuance baseline: ", d], "") as std.types.NonEmptyStr } }
+    extdeps.clock.ClockUnixMillisObserved { millis: now } =>
+      std.optional.Present {
+        value: gunbc.host.host_reset_return.SubjectNotUpBeforeIssuance {
           probe: host_reset_return_probe_label,
           checked_at: now,
         },
@@ -264,136 +151,139 @@ fn subject_baseline(host: NonEmptyStr) -> HostReturnObservation?
   }
 }
 
-fn acknowledgement_of_handoff(outcome: OobBootHandoffOutcome, issued_at: EpochMs) -> ResetCommandAcknowledgement {
+fn acknowledgement_of_handoff(outcome: gunbc.machine_intake.oob_boot_handoff.OobBootHandoffOutcome, issued_at: std.types.EpochMs) -> gunbc.host.host_reset_return.ResetCommandAcknowledgement {
   match outcome {
-    BootControlIssued { selected: d, power: _, admitted: _ } =>
-      ResetAccepted {
-        controller_response: join(["boot source override verified for '", d as String, "' and the chassis power transition was observed; this is BootControlIssued, not proof the artifact booted"], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: d, power: _, admitted: _ } =>
+      gunbc.host.host_reset_return.ResetAccepted {
+        controller_response: join(["boot source override verified for '", d as String, "' and the chassis power transition was observed; this is BootControlIssued, not proof the artifact booted"], "") as std.types.NonEmptyStr,
         issued_at: issued_at,
       }
-    BootSelectionRefused =>
-      ResetRefusedByController { diagnostic: "the controller refused the boot source override; nothing was cycled" }
-    BootSelectionNotApplied { requested: d, readback: r } =>
-      ResetRefusedByController {
-        diagnostic: join(["the override for '", d as String, "' did not take; boot parameter 5 read back: ", r], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused =>
+      gunbc.host.host_reset_return.ResetRefusedByController { diagnostic: "the controller refused the boot source override; nothing was cycled" }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: d, readback: r } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["the override for '", d as String, "' did not take; boot parameter 5 read back: ", r], "") as std.types.NonEmptyStr,
       }
-    BootSelectionFlagInvalid { requested: d, readback: r } =>
-      ResetRefusedByController {
-        diagnostic: join(["the override for '", d as String, "' was reported alongside an INVALID boot flag, so it will not be honoured; read back: ", r], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: d, readback: r } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["the override for '", d as String, "' was reported alongside an INVALID boot flag, so it will not be honoured; read back: ", r], "") as std.types.NonEmptyStr,
       }
-    BootSelectionNotOneShot { requested: d, readback: r } =>
-      ResetRefusedByController {
-        diagnostic: join(["the override for '", d as String, "' is not one-shot next-boot; read back: ", r], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: d, readback: r } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["the override for '", d as String, "' is not one-shot next-boot; read back: ", r], "") as std.types.NonEmptyStr,
       }
-    BootSelectionFirmwareMismatch { requested: d, readback: r } =>
-      ResetRefusedByController {
-        diagnostic: join(["the override for '", d as String, "' does not match the required firmware mode; read back: ", r], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: d, readback: r } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["the override for '", d as String, "' does not match the required firmware mode; read back: ", r], "") as std.types.NonEmptyStr,
       }
-    BootSelectionUnverifiable { requested: d, readback: r } =>
-      ResetRefusedByController {
-        diagnostic: join(["boot parameter 5 did not read back, so the override for '", d as String, "' is unverified; output: ", r], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: d, readback: r } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["boot parameter 5 did not read back, so the override for '", d as String, "' is unverified; output: ", r], "") as std.types.NonEmptyStr,
       }
-    PowerStateReadFailed { selected: d, observed_state: o } =>
-      ResetRefusedByController {
-        diagnostic: join(["the override for '", d as String, "' APPLIED but chassis power read ", chassis_observation_text(observation: o) as String, ", so no power action was selected; the controller holds an unconsumed next-boot override"], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: d, observed_state: o } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["the override for '", d as String, "' APPLIED but chassis power read ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: o) as String, ", so no power action was selected; the controller holds an unconsumed next-boot override"], "") as std.types.NonEmptyStr,
       }
-    PowerCommandRefused { selected: d, action: a } =>
-      ResetRefusedByController {
-        diagnostic: join(["the override for '", d as String, "' APPLIED but chassis power ", oob_power_action_verb(action: a) as String, " was refused; the controller holds an unconsumed next-boot override"], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: d, action: a } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["the override for '", d as String, "' APPLIED but chassis power ", gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) as String, " was refused; the controller holds an unconsumed next-boot override"], "") as std.types.NonEmptyStr,
       }
-    PowerCommandAcceptedNoTransition { selected: d, action: a, progress: pr, last_observed: o } =>
-      ResetRefusedByController {
-        diagnostic: join(["the override for '", d as String, "' APPLIED and chassis power ", oob_power_action_verb(action: a) as String, " exited 0 but the transition did not complete within the bound: ", power_transition_progress_text(progress: pr) as String, "; last chassis power ", chassis_observation_text(observation: o) as String], "") as NonEmptyStr,
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandAcceptedNoTransition { selected: d, action: a, progress: pr, last_observed: o } =>
+      gunbc.host.host_reset_return.ResetRefusedByController {
+        diagnostic: join(["the override for '", d as String, "' APPLIED and chassis power ", gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) as String, " exited 0 but the transition did not complete within the bound: ", gunbc.machine_intake.oob_boot_handoff.power_transition_progress_text(progress: pr) as String, "; last chassis power ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: o) as String], "") as std.types.NonEmptyStr,
       }
-    BootHandoffNotAdmitted { admission: _ } =>
-      ResetNotAttempted { cause: "the controller was not admitted for out-of-band drive; no write was attempted" }
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } =>
+      gunbc.host.host_reset_return.ResetNotAttempted { cause: "the controller was not admitted for out-of-band drive; no write was attempted" }
   }
 }
 
-data host_reset_watch_sample_cadence: Second = second(count: 1)
+data host_reset_watch_sample_cadence: std.measure.Second = std.measure.second(count: 1)
 
-data host_reset_down_watch_samples: Nat = 120
+data host_reset_down_watch_samples: std.nat.Nat = 120
 
-data host_reset_back_watch_samples: Nat = 200
+data host_reset_back_watch_samples: std.nat.Nat = 200
 
-fn reset_unit_hold_gate(candidate: AdmittedResetSubject, proof: UnitHoldProof?) -> NonEmptyStr? {
+fn reset_unit_hold_gate(candidate: gunbc.host.host_reset_subject_roster.AdmittedResetSubject, proof: gunbc.host.managed_host_unit_hold.UnitHoldProof?) -> std.types.NonEmptyStr? {
   match candidate.hold {
-    UnitHoldNotRequired { host: _ } => none
-    UnitHoldUndecided { host: _ } =>
-      Present { value: join(["subject ", candidate.host.host as String, " has no unit hold decision, and an undecided subject is never driven as if it needed no hold; no controller write was attempted"], "") as NonEmptyStr }
-    UnitHoldSubjectAdmitted { subject: _ } =>
+    gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: _ } => none
+    gunbc.host.managed_host_unit_hold.UnitHoldUndecided { host: _ } =>
+      std.optional.Present { value: join(["subject ", candidate.host.host as String, " has no unit hold decision, and an undecided subject is never driven as if it needed no hold; no controller write was attempted"], "") as std.types.NonEmptyStr }
+    gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: _ } =>
       match proof {
-        Absent => Present { value: join(["subject ", candidate.host.host as String, " is hold-gated and no unit hold proof was presented; no controller write was attempted"], "") as NonEmptyStr }
-        Present { value: p } =>
-          match unit_hold_proof_refusal(proof: p, host: candidate.host.host, label: "host reset-return") {
-            Present { value: why } => Present { value: why as NonEmptyStr }
-            Absent => none
+        std.optional.Absent => std.optional.Present { value: join(["subject ", candidate.host.host as String, " is hold-gated and no unit hold proof was presented; no controller write was attempted"], "") as std.types.NonEmptyStr }
+        std.optional.Present { value: p } =>
+          match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: p, host: candidate.host.host, label: "host reset-return") {
+            std.optional.Present { value: why } => std.optional.Present { value: why as std.types.NonEmptyStr }
+            std.optional.Absent => none
           }
       }
   }
 }
 
 fn host_reset_return_attempt(
-  evidence: MegaRacOperationEvidence,
-  proof: UnitHoldProof?,
-  candidate: AdmittedResetSubject,
-  observer: NonEmptyStr,
-  attempt: NonEmptyStr,
-  route: ResetIssuanceRoute,
-  password_file: NonEmptyStr,
-) -> ResetAttemptMint
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof?,
+  candidate: gunbc.host.host_reset_subject_roster.AdmittedResetSubject,
+  observer: std.types.NonEmptyStr,
+  attempt: std.types.NonEmptyStr,
+  route: gunbc.host.host_reset_return.ResetIssuanceRoute,
+  password_file: std.types.NonEmptyStr,
+) -> gunbc.host.host_reset_return.ResetAttemptMint
 {
-  let subject = candidate.host.host as NonEmptyStr
-  let subjects = reset_roster_hosts(entries: reset_subject_roster(evidence: evidence))
-  let selection = select_reset_observer(
+  let subject = candidate.host.host as std.types.NonEmptyStr
+  let subjects = gunbc.host.host_reset_subject_roster.reset_roster_hosts(entries: gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: evidence))
+  let selection = gunbc.host.host_reset_return.select_reset_observer(
     subject_roster: subjects,
-    peer_roster: reset_observer_peer_roster(subjects: subjects),
+    peer_roster: gunbc.host.host_reset_subject_roster.reset_observer_peer_roster(subjects: subjects),
     subject: subject,
     observer: observer,
   )
-  let identity = observer_self_corroboration(observer: observer as HostIdentity, subject: candidate.host.host)
-  match reset_issuance_block(selection: selection, identity: identity) {
-    Present { value: blocked } =>
-      return mint_reset_attempt_receipt(
+  let identity = match gunbc.hostname_allocation.registered_host_handle(raw: observer as String) {
+    std.optional.Absent => gunbc.host.host_reset_return.ObserverSelfIdentityUnreadable { cause: "the reset observer has no registered machine handle" }
+    std.optional.Present { value: handle } => observer_self_corroboration(observer: handle, subject: candidate.host.host)
+  }
+  match gunbc.host.host_reset_return.reset_issuance_block(selection: selection, identity: identity) {
+    std.optional.Present { value: blocked } =>
+      return gunbc.host.host_reset_return.mint_reset_attempt_receipt(
         selection: selection,
         attempt: attempt,
         route: route,
         self_identity: identity,
-        acknowledgement: ResetNotAttempted {
+        acknowledgement: gunbc.host.host_reset_return.ResetNotAttempted {
           cause: join([
             "issuance was blocked before any controller write: ",
-            reset_return_refusal_cause_wire(cause: blocked),
-          ], "") as NonEmptyStr,
+            gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: blocked),
+          ], "") as std.types.NonEmptyStr,
         },
-        observation: HostReturnUnobserved { cause: "no reset was issued, so nothing was watched" },
+        observation: gunbc.host.host_reset_return.HostReturnUnobserved { cause: "no reset was issued, so nothing was watched" },
         admitted: none,
       )
-    Absent => none
+    std.optional.Absent => none
   }
   return match subject_baseline(host: subject) {
-    Present { value: refused } =>
-      mint_reset_attempt_receipt(
+    std.optional.Present { value: refused } =>
+      gunbc.host.host_reset_return.mint_reset_attempt_receipt(
         selection: selection,
         attempt: attempt,
         route: route,
         self_identity: identity,
-        acknowledgement: ResetNotAttempted { cause: "the pre-issuance baseline refused, so no controller write was attempted" },
+        acknowledgement: gunbc.host.host_reset_return.ResetNotAttempted { cause: "the pre-issuance baseline refused, so no controller write was attempted" },
         observation: refused,
         admitted: none,
       )
-    Absent =>
-      match clock_unix_millis_read() {
-        ClockUnixMillisRefused { detail: d } =>
-          mint_reset_attempt_receipt(
+    std.optional.Absent =>
+      match extdeps.clock.clock_unix_millis_read() {
+        extdeps.clock.ClockUnixMillisRefused { detail: d } =>
+          gunbc.host.host_reset_return.mint_reset_attempt_receipt(
             selection: selection,
             attempt: attempt,
             route: route,
             self_identity: identity,
-            acknowledgement: ResetNotAttempted { cause: join(["the observer could not read its own clock, so no issuance instant exists and no write was attempted: ", d], "") as NonEmptyStr },
-            observation: HostReturnUnobserved { cause: "no issuance instant was established, so nothing was watched" },
+            acknowledgement: gunbc.host.host_reset_return.ResetNotAttempted { cause: join(["the observer could not read its own clock, so no issuance instant exists and no write was attempted: ", d], "") as std.types.NonEmptyStr },
+            observation: gunbc.host.host_reset_return.HostReturnUnobserved { cause: "no issuance instant was established, so nothing was watched" },
             admitted: none,
           )
-        ClockUnixMillisObserved { millis: issued_at } =>
+        extdeps.clock.ClockUnixMillisObserved { millis: issued_at } =>
           host_reset_return_issue_and_watch(
             proof: proof,
             candidate: candidate,
@@ -409,46 +299,46 @@ fn host_reset_return_attempt(
 }
 
 fn host_reset_return_issue_and_watch(
-  proof: UnitHoldProof?,
-  candidate: AdmittedResetSubject,
-  selection: ResetObserverSelection,
-  identity: ObserverSelfIdentity,
-  attempt: NonEmptyStr,
-  route: ResetIssuanceRoute,
-  password_file: NonEmptyStr,
-  issued_at: EpochMs,
-) -> ResetAttemptMint
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof?,
+  candidate: gunbc.host.host_reset_subject_roster.AdmittedResetSubject,
+  selection: gunbc.host.host_reset_return.ResetObserverSelection,
+  identity: gunbc.host.host_reset_return.ObserverSelfIdentity,
+  attempt: std.types.NonEmptyStr,
+  route: gunbc.host.host_reset_return.ResetIssuanceRoute,
+  password_file: std.types.NonEmptyStr,
+  issued_at: std.types.EpochMs,
+) -> gunbc.host.host_reset_return.ResetAttemptMint
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_attempt"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_attempt"),
   ]
 {
   match reset_unit_hold_gate(candidate: candidate, proof: proof) {
-    Present { value: why } =>
-      return mint_reset_attempt_receipt(
+    std.optional.Present { value: why } =>
+      return gunbc.host.host_reset_return.mint_reset_attempt_receipt(
         selection: selection,
         attempt: attempt,
         route: route,
         self_identity: identity,
-        acknowledgement: ResetNotAttempted { cause: why },
-        observation: HostReturnUnobserved { cause: "no reset was issued, so nothing was watched" },
+        acknowledgement: gunbc.host.host_reset_return.ResetNotAttempted { cause: why },
+        observation: gunbc.host.host_reset_return.HostReturnUnobserved { cause: "no reset was issued, so nothing was watched" },
         admitted: none,
       )
-    Absent => {}
+    std.optional.Absent => {}
   }
-  match bmc_control_route_account(route: candidate.route) {
-    Absent =>
-      return mint_reset_attempt_receipt(
+  match gunbc.host.bmc_control_binding.bmc_control_route_account(route: candidate.route) {
+    std.optional.Absent =>
+      return gunbc.host.host_reset_return.mint_reset_attempt_receipt(
         selection: selection,
         attempt: attempt,
         route: route,
         self_identity: identity,
-        acknowledgement: ResetNotAttempted { cause: "the bound route names no managed account; refusing before any controller write" },
-        observation: HostReturnUnobserved { cause: "no reset was issued, so nothing was watched" },
+        acknowledgement: gunbc.host.host_reset_return.ResetNotAttempted { cause: "the bound route names no managed account; refusing before any controller write" },
+        observation: gunbc.host.host_reset_return.HostReturnUnobserved { cause: "no reset was issued, so nothing was watched" },
         admitted: none,
       )
-    Present { value: account } => {
-      let outcome = oob_boot_handoff(
-        observation: bmc_control_route_observation(route: candidate.route),
+    std.optional.Present { value: account } => {
+      let outcome = gunbc.machine_intake.oob_boot_handoff.oob_boot_handoff(
+        observation: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: candidate.route),
         username: account,
         password_file: password_file,
         selection: candidate.boot_selection,
@@ -456,66 +346,66 @@ fn host_reset_return_issue_and_watch(
       )
       let ack = acknowledgement_of_handoff(outcome: outcome, issued_at: issued_at)
       let observation = observe_reset_return(
-        host: candidate.host.host as NonEmptyStr,
+        host: candidate.host.host as std.types.NonEmptyStr,
         down_samples_max: host_reset_down_watch_samples,
         back_samples_max: host_reset_back_watch_samples,
       )
-      return mint_reset_attempt_receipt(
+      return gunbc.host.host_reset_return.mint_reset_attempt_receipt(
         selection: selection,
         attempt: attempt,
         route: route,
         self_identity: identity,
         acknowledgement: ack,
         observation: observation,
-        admitted: admitted_release_of(outcome: outcome),
+        admitted: gunbc.host.managed_host_boot_handoff.admitted_release_of(outcome: outcome),
       )
     }
   }
 }
 
-data host_reset_bmc_credential_path_env: NonEmptyStr = "GUNBC_HOST_RESET_BMC_CREDENTIAL_FILE" as NonEmptyStr
+data host_reset_bmc_credential_path_env: std.types.NonEmptyStr = "GUNBC_HOST_RESET_BMC_CREDENTIAL_FILE" as std.types.NonEmptyStr
 
-fn host_reset_return_preflight_exit(refusal: ResetPreflightRefusal, remedy: String) -> ProcessExit
+fn host_reset_return_preflight_exit(refusal: gunbc.host.host_reset_return.ResetPreflightRefusal, remedy: String) -> std.process.ProcessExit
 {
-  let wire = reset_preflight_refusal_wire(refusal: refusal)
-  let _w = Filesystem.Write(
-    path: host_reset_return_receipt_path as String,
+  let wire = gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: refusal)
+  let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: gunbc.host.host_reset_return.host_reset_return_receipt_path as String,
     content: join(["attempt=none-minted verdict=refused-before-attempt downtime_ms=unavailable cause=", wire, "\n"], ""),
   )
-  return exit_failure(
-    reason: join(["host reset-return refused before any attempt: ", wire, " -- ", remedy, " (receipt at ", host_reset_return_receipt_path as String, ")"], ""),
+  return std.process.exit_failure(
+    reason: join(["host reset-return refused before any attempt: ", wire, " -- ", remedy, " (receipt at ", gunbc.host.host_reset_return.host_reset_return_receipt_path as String, ")"], ""),
   )
 }
 
-fn host_reset_return_dispatch_admission_wet() -> ProcessExit
+fn host_reset_return_dispatch_admission_wet() -> std.process.ProcessExit
 {
-  let mode_raw = match shell.Env.Get(name: host_reset_dispatch_mode_env).value {
-    Absent => ""
-    Present { value: v } => v
+  let mode_raw = match extdeps.shell.shell.Env.Get(name: host_reset_dispatch_mode_env).value {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => v
   }
-  let observer_raw = match shell.Env.Get(name: host_reset_observer_label_env).value {
-    Absent => ""
-    Present { value: v } => v
+  let observer_raw = match extdeps.shell.shell.Env.Get(name: gunbc.host.host_reset_return.host_reset_observer_label_env).value {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => v
   }
-  return match admit_reset_dispatch(mode: mode_raw, reset_observer: observer_raw) {
-    ResetDispatchNotThisMode { mode: _ } => ExitSuccess
-    ResetDispatchAdmitted { mode: _ } => ExitSuccess
-    ResetDispatchObserverUnnamed { mode: _ } =>
-      exit_failure(reason: reset_dispatch_observer_unnamed_diagnostic as String)
+  return match gunbc.host.host_reset_return.admit_reset_dispatch(mode: mode_raw, reset_observer: observer_raw) {
+    gunbc.host.host_reset_return.ResetDispatchNotThisMode { mode: _ } => std.process.ExitSuccess
+    gunbc.host.host_reset_return.ResetDispatchAdmitted { mode: _ } => std.process.ExitSuccess
+    gunbc.host.host_reset_return.ResetDispatchObserverUnnamed { mode: _ } =>
+      std.process.exit_failure(reason: gunbc.host.host_reset_return.reset_dispatch_observer_unnamed_diagnostic as String)
   }
 }
 
-data host_reset_dispatch_mode_env: NonEmptyStr = "GUNBC_HOST_RESET_DISPATCH_MODE" as NonEmptyStr
+data host_reset_dispatch_mode_env: std.types.NonEmptyStr = "GUNBC_HOST_RESET_DISPATCH_MODE" as std.types.NonEmptyStr
 
 fn host_reset_return_attempt_exit(
-  evidence: MegaRacOperationEvidence,
-  proof: UnitHoldProof?,
-  candidate: AdmittedResetSubject,
-  observer: NonEmptyStr,
-  subject: NonEmptyStr,
-  route: ResetIssuanceRoute,
-  password_file: NonEmptyStr,
-) -> ProcessExit
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof?,
+  candidate: gunbc.host.host_reset_subject_roster.AdmittedResetSubject,
+  observer: std.types.NonEmptyStr,
+  subject: std.types.NonEmptyStr,
+  route: gunbc.host.host_reset_return.ResetIssuanceRoute,
+  password_file: std.types.NonEmptyStr,
+) -> std.process.ProcessExit
   uses net: std.resources.Network
 {
   let mint = host_reset_return_attempt(
@@ -528,90 +418,90 @@ fn host_reset_return_attempt_exit(
     password_file: password_file,
   )
   host_reset_return_exit(
-    verdict: reset_return_verdict_of_mint(mint: mint),
+    verdict: gunbc.host.host_reset_return.reset_return_verdict_of_mint(mint: mint),
     subject: subject,
     attempt: host_reset_return_attempt_label(observer: observer, subject: subject),
-    consumed: consumed_release_of_mint(mint: mint),
+    consumed: gunbc.host.host_reset_return.consumed_release_of_mint(mint: mint),
   )
 }
 
-fn host_reset_return_wet(evidence: MegaRacOperationEvidence) -> ProcessExit
+fn host_reset_return_wet(evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence) -> std.process.ProcessExit
 {
-  let credential = shell.Env.Get(name: host_reset_bmc_credential_path_env).value
+  let credential = extdeps.shell.shell.Env.Get(name: host_reset_bmc_credential_path_env).value
   let password_file_raw = match credential {
-    Absent => ""
-    Present { value: raw } => trim(s: raw)
+    std.optional.Absent => ""
+    std.optional.Present { value: raw } => std.algebra.trim(s: raw)
   }
   if password_file_raw == "" {
     return host_reset_return_preflight_exit(
-      refusal: BmcCredentialPathUnset { variable: host_reset_bmc_credential_path_env },
+      refusal: gunbc.host.host_reset_return.BmcCredentialPathUnset { variable: host_reset_bmc_credential_path_env },
       remedy: "no controller credential was materialized, so nothing was written to any controller; the workflow step that would materialize it is the declared frontier for this mode",
     )
   }
-  let label = shell.Env.Get(name: host_reset_observer_label_env).value
+  let label = extdeps.shell.shell.Env.Get(name: gunbc.host.host_reset_return.host_reset_observer_label_env).value
   let observer_raw = match label {
-    Absent => ""
-    Present { value: raw } => trim(s: raw)
+    std.optional.Absent => ""
+    std.optional.Present { value: raw } => std.algebra.trim(s: raw)
   }
   if observer_raw == "" {
     return host_reset_return_preflight_exit(
-      refusal: ObserverLabelUnset { variable: host_reset_observer_label_env },
+      refusal: gunbc.host.host_reset_return.ObserverLabelUnset { variable: gunbc.host.host_reset_return.host_reset_observer_label_env },
       remedy: "this run does not know which observer the dispatch placed it as, and it deliberately does NOT fall back to its own hostname: that would make the label and the machine one reading, and the corroboration between them is the only thing standing between a mislabelled runner and a host resetting itself",
     )
   }
-  let observer = observer_raw as NonEmptyStr
+  let observer = observer_raw as std.types.NonEmptyStr
   let route = match host_reset_return_converge_route_read() {
-    RouteUnidentified { variable: v, detail: d } =>
+    gunbc.host.host_reset_return.RouteUnidentified { variable: v, detail: d } =>
       return host_reset_return_preflight_exit(
-        refusal: IssuingRunUnidentified { variable: v, detail: d },
+        refusal: gunbc.host.host_reset_return.IssuingRunUnidentified { variable: v, detail: d },
         remedy: "a receipt minted here could not name the run that drove the machine, and this mode's whole claim is that the reset was unattended and went through converge, which a receipt no reader can trace back to its run does not establish",
       )
-    RouteEstablished { route: r } => r
+    gunbc.host.host_reset_return.RouteEstablished { route: r } => r
   }
-  let subjects = reset_roster_hosts(entries: reset_subject_roster(evidence: evidence))
-  let assignment = reset_dispatch_pairings(
+  let subjects = gunbc.host.host_reset_subject_roster.reset_roster_hosts(entries: gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: evidence))
+  let assignment = gunbc.host.host_reset_return.reset_dispatch_pairings(
     subject_roster: subjects,
-    peer_roster: reset_observer_peer_roster(subjects: subjects),
+    peer_roster: gunbc.host.host_reset_subject_roster.reset_observer_peer_roster(subjects: subjects),
   )
-  return match subject_for_observer(assignment: assignment, observer: observer) {
-    Absent =>
+  return match gunbc.host.host_reset_return.subject_for_observer(assignment: assignment, observer: observer) {
+    std.optional.Absent =>
       host_reset_return_preflight_exit(
-        refusal: ObserverNotAssigned { observer: observer },
+        refusal: gunbc.host.host_reset_return.ObserverNotAssigned { observer: observer },
         remedy: "this runner is not an assigned observer, so it has no subject to watch",
       )
-    Present { value: subject } =>
-      match reset_lookup_subject(lookup: reset_subject_for(evidence: evidence, host: subject)) {
-        Absent =>
+    std.optional.Present { value: subject } =>
+      match gunbc.host.host_reset_subject_roster.reset_lookup_subject(lookup: gunbc.host.host_reset_subject_roster.reset_subject_for(evidence: evidence, host: subject)) {
+        std.optional.Absent =>
           host_reset_return_preflight_exit(
-            refusal: SubjectHasNoRosterRow { subject: subject },
+            refusal: gunbc.host.host_reset_return.SubjectHasNoRosterRow { subject: subject },
             remedy: "the assigned subject has no roster row carrying its controller evidence",
           )
-        Present { value: candidate } =>
+        std.optional.Present { value: candidate } =>
           match candidate.hold {
-            UnitHoldNotRequired { host: _ } =>
-              host_reset_return_attempt_exit(evidence: evidence, proof: none, candidate: candidate, observer: observer, subject: subject, route: route, password_file: password_file_raw as NonEmptyStr)
-            UnitHoldUndecided { host: _ } =>
+            gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: _ } =>
+              host_reset_return_attempt_exit(evidence: evidence, proof: none, candidate: candidate, observer: observer, subject: subject, route: route, password_file: password_file_raw as std.types.NonEmptyStr)
+            gunbc.host.managed_host_unit_hold.UnitHoldUndecided { host: _ } =>
               host_reset_return_preflight_exit(
-                refusal: SubjectHoldUndecided { subject: subject },
+                refusal: gunbc.host.host_reset_return.SubjectHoldUndecided { subject: subject },
                 remedy: "the subject has no unit hold decision (gunbc.host.host_maintenance_hold_reason unit_hold_decision); decide whether driving it must take a hold before resetting it; nothing was written to its controller",
               )
-            UnitHoldSubjectAdmitted { subject: held } =>
+            gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: held } =>
               if (observer as String) != (held.store_host as String) {
                 host_reset_return_preflight_exit(
-                  refusal: UnitHoldStoreNotOnObserver { subject: subject, observer: observer, store_host: held.store_host },
+                  refusal: gunbc.host.host_reset_return.UnitHoldStoreNotOnObserver { subject: subject, observer: observer, store_host: held.store_host },
                   remedy: "the subject's maintenance hold lives on the store host; a reset observed from anywhere else would take a hold in a store the operator never sees",
                 )
               } else {
-                match unit_hold_acquire(subject: held, owner: host_reset_owner(attempt: host_reset_return_attempt_label(observer: observer, subject: subject)), tree: host_state_tree()) {
-                  UnitHoldRefused { reason: r } =>
+                match gunbc.host.managed_host_unit_hold.unit_hold_acquire(subject: held, owner: gunbc.host.managed_host_unit_hold.host_reset_owner(attempt: host_reset_return_attempt_label(observer: observer, subject: subject)), tree: gunbc.host_state_root.host_state_tree()) {
+                  gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: r } =>
                     host_reset_return_preflight_exit(
-                      refusal: UnitHeldForMaintenance { subject: subject, reason: r },
+                      refusal: gunbc.host.host_reset_return.UnitHeldForMaintenance { subject: subject, reason: r },
                       remedy: "the unit hold was not acquired: it is held (maintenance or another run), or this runner was not observed on the hold store's host; nothing was written to its controller",
                     )
-                  UnitHeld { proof: p } =>
-                    unit_hold_release(
+                  gunbc.host.managed_host_unit_hold.UnitHeld { proof: p } =>
+                    gunbc.host.managed_host_unit_hold.unit_hold_release(
                       proof: p,
-                      outcome: host_reset_return_attempt_exit(evidence: evidence, proof: Present { value: p }, candidate: candidate, observer: observer, subject: subject, route: route, password_file: password_file_raw as NonEmptyStr),
+                      outcome: host_reset_return_attempt_exit(evidence: evidence, proof: std.optional.Present { value: p }, candidate: candidate, observer: observer, subject: subject, route: route, password_file: password_file_raw as std.types.NonEmptyStr),
                     )
                 }
               }
@@ -620,50 +510,50 @@ fn host_reset_return_wet(evidence: MegaRacOperationEvidence) -> ProcessExit
   }
 }
 
-fn host_reset_return_converge_route_read() -> ResetIssuanceRouteRead
+fn host_reset_return_converge_route_read() -> gunbc.host.host_reset_return.ResetIssuanceRouteRead
 {
-  match actions_variable_read(name: github_run_id_variable_name) {
-    ActionsVariableAbsent { variable: v, detail: d } =>
-      RouteUnidentified { variable: v as NonEmptyStr, detail: d as NonEmptyStr }
-    ActionsVariablePresent { value: run_id } =>
-      RouteEstablished {
-        route: IssuedThroughConverge {
+  match gunbc.actions_run_binding.actions_variable_read(name: extdeps.github.actions_environment.github_run_id_variable_name) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
+      gunbc.host.host_reset_return.RouteUnidentified { variable: v as std.types.NonEmptyStr, detail: d as std.types.NonEmptyStr }
+    gunbc.actions_run_binding.ActionsVariablePresent { value: run_id } =>
+      gunbc.host.host_reset_return.RouteEstablished {
+        route: gunbc.host.host_reset_return.IssuedThroughConverge {
           workflow: "fleet-converge",
           mode: "host_reset_return",
-          run_id: run_id as NonEmptyStr,
+          run_id: run_id as std.types.NonEmptyStr,
         },
       }
   }
 }
 
-fn host_reset_return_attempt_label(observer: NonEmptyStr, subject: NonEmptyStr) -> NonEmptyStr {
-  join([subject as String, "-observed-by-", observer as String], "") as NonEmptyStr
+fn host_reset_return_attempt_label(observer: std.types.NonEmptyStr, subject: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([subject as String, "-observed-by-", observer as String], "") as std.types.NonEmptyStr
 }
 
-fn host_reset_return_receipt_line(verdict: ResetReturnVerdict, subject: NonEmptyStr, attempt: NonEmptyStr, consumed: BmcFirmwareReleaseIdentity?) -> String {
+fn host_reset_return_receipt_line(verdict: gunbc.host.host_reset_return.ResetReturnVerdict, subject: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, consumed: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?) -> String {
   let consumed_part = match consumed {
-    Absent => " consumed=none"
-    Present { value: c } => join([" consumed=", c.raw_version as String], "")
+    std.optional.Absent => " consumed=none"
+    std.optional.Present { value: c } => join([" consumed=", c.raw_version as String], "")
   }
   match verdict {
-    HostDrivenBackToKnownState { downtime: ms } =>
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: ms } =>
       join(["attempt=", attempt as String, " subject=", subject as String, " verdict=driven-back downtime_ms=", to_string(ms), consumed_part, "\n"], "")
-    ResetReturnRefused { cause: c } =>
-      join(["attempt=", attempt as String, " subject=", subject as String, " verdict=refused downtime_ms=unavailable cause=", reset_return_refusal_cause_wire(cause: c), consumed_part, "\n"], "")
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      join(["attempt=", attempt as String, " subject=", subject as String, " verdict=refused downtime_ms=unavailable cause=", gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: c), consumed_part, "\n"], "")
   }
 }
 
-fn host_reset_return_exit(verdict: ResetReturnVerdict, subject: NonEmptyStr, attempt: NonEmptyStr, consumed: BmcFirmwareReleaseIdentity?) -> ProcessExit
+fn host_reset_return_exit(verdict: gunbc.host.host_reset_return.ResetReturnVerdict, subject: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, consumed: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?) -> std.process.ProcessExit
 {
-  let _w = Filesystem.Write(
-    path: host_reset_return_receipt_path as String,
+  let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: gunbc.host.host_reset_return.host_reset_return_receipt_path as String,
     content: host_reset_return_receipt_line(verdict: verdict, subject: subject, attempt: attempt, consumed: consumed),
   )
   return match verdict {
-    HostDrivenBackToKnownState { downtime: _ } => ExitSuccess
-    ResetReturnRefused { cause: c } =>
-      exit_failure(
-        reason: join(["host reset-return refused for ", subject as String, ": ", reset_return_refusal_cause_wire(cause: c), " (receipt at ", host_reset_return_receipt_path as String, ")"], "")
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => std.process.ExitSuccess
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      std.process.exit_failure(
+        reason: join(["host reset-return refused for ", subject as String, ": ", gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: c), " (receipt at ", gunbc.host.host_reset_return.host_reset_return_receipt_path as String, ")"], "")
       )
   }
 }

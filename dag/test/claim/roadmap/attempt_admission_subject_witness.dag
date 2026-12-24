@@ -1,103 +1,85 @@
 module test.claim.roadmap.attempt_admission_subject_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import std.content_hash { Sha1Digest, Sha1DigestHex, content_hash_eq_structural }
-import extdeps.git.object_store { GitObjectId, GitSha1ObjectId, git_object_id_eq }
-import gunbc.merge_admission_subject { parse_git_object_id_wire }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
-import gunbc.roadmap.roadmap_execution_contract {
-  ExecutionContract, ExecutionContractUnspecified, PathsUnrestricted, PathsAllowed, CargoFmtValidation,
-  CargoTestValidation, CargoCapability, PublicWorktreeLayout, PinnedPublicPlusLocalRoot,
-}
-import gunbc.roadmap.roadmap_dispatch_destination {
-  AttemptAdmissionSubject, AttemptSubjectAdmission, AttemptSubjectAdmitted, AttemptSubjectRefused,
-  AttemptSubjectInputMissing, AttemptSubjectDestinationUnobserved, AttemptSubjectSealStale,
-  AttemptSubjectRevisionInvalid, AdmittedBaseRevision, AdmittedPublicRevision,
-  AdmittedGreen, AdmittedDespiteRed,
-  DestinationIdentity, DispatchDestinationResolved, DispatchDestinationMissing,
-  DestinationPrivacyObserved, DestinationPrivacyUnobserved,
-  DestinationDefaultBranchObserved, DestinationDefaultBranchUnobserved,
-  admit_attempt_subject, join_attempt_subject, attempt_admission_subject_identity,
-}
 
-data fixture_node: RoadmapNodeIdentity = "rnfx_ADMISSIONSUBJECT000000001" as RoadmapNodeIdentity
 
-fn fixture_admission(change: String) -> AttemptSubjectAdmission {
-  let base_id = parse_git_object_id_wire(raw: if change == "invalid_base" { "sha1:x" }
+data fixture_node: gunbc.planning.piece.MintedIdentity = "rnfx_ADMISSIONSUBJECT000000001" as gunbc.planning.piece.MintedIdentity
+
+fn fixture_admission(change: String) -> gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmission {
+  let base_id = gunbc.merge_admission_subject.parse_git_object_id_wire(raw: if change == "invalid_base" { "sha1:x" }
     else if change == "base_revision" { "sha1:2222222222222222222222222222222222222222" }
     else if change == "sha256" { "sha256:1111111111111111111111111111111111111111111111111111111111111111" }
     else { "sha1:1111111111111111111111111111111111111111" })
   let base = match base_id {
     Absent => none
     Present { value: revision } =>
-      if change == "missing_base" { none } else { Present { value: AdmittedBaseRevision {
+      if change == "missing_base" { none } else { Present { value: gunbc.roadmap.roadmap_dispatch_destination.AdmittedBaseRevision {
         revision: revision,
         admitted_by: if change == "admitted_by" { "second operator" } else { "fixture operator" },
         admitted_on: if change == "admitted_on" { "2026-09-15" } else { "2026-09-14" },
       } } }
   }
   let public_revision = if change == "missing_public" { none } else {
-    parse_git_object_id_wire(raw: if change == "public_revision" { "sha1:4444444444444444444444444444444444444444" }
+    gunbc.merge_admission_subject.parse_git_object_id_wire(raw: if change == "public_revision" { "sha1:4444444444444444444444444444444444444444" }
       else { "sha1:3333333333333333333333333333333333333333" })
   }
   let standing = if change == "missing_standing" { none }
-    else if change == "standing" { Present { value: AdmittedDespiteRed {
+    else if change == "standing" { Present { value: gunbc.roadmap.roadmap_dispatch_destination.AdmittedDespiteRed {
       witnesses_run: "fixture run", observed_on: "2026-09-14",
       red_cause: "fixture failure", why_unreachable: "fixture isolation", revisit_when: "fixture boundary changes",
     } } }
-    else { Present { value: AdmittedGreen { witnesses_run: "fixture run", observed_on: "2026-09-14" } } }
-  let destination = if change == "missing_destination" { DispatchDestinationMissing { reason: "fixture read failed" } }
-    else { DispatchDestinationResolved { identity: DestinationIdentity {
+    else { Present { value: gunbc.roadmap.roadmap_dispatch_destination.AdmittedGreen { witnesses_run: "fixture run", observed_on: "2026-09-14" } } }
+  let destination = if change == "missing_destination" { gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationMissing { reason: "fixture read failed" } }
+    else { gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationResolved { identity: gunbc.roadmap.roadmap_dispatch_destination.DestinationIdentity {
       owner: "fixture",
       name: if change == "destination" { "other" } else { "target" },
       full_name: if change == "destination" { "fixture/other" } else { "fixture/target" },
-      privacy: if change == "missing_privacy" { DestinationPrivacyUnobserved } else { DestinationPrivacyObserved { private: true } },
-      default_branch: if change == "missing_branch" { DestinationDefaultBranchUnobserved }
-        else { DestinationDefaultBranchObserved { branch: if change == "branch" { "release" } else if change == "empty_branch" { "" } else { "main" } } },
+      privacy: if change == "missing_privacy" { gunbc.roadmap.roadmap_dispatch_destination.DestinationPrivacyUnobserved } else { gunbc.roadmap.roadmap_dispatch_destination.DestinationPrivacyObserved { private: true } },
+      default_branch: if change == "missing_branch" { gunbc.roadmap.roadmap_dispatch_destination.DestinationDefaultBranchUnobserved }
+        else { gunbc.roadmap.roadmap_dispatch_destination.DestinationDefaultBranchObserved { branch: if change == "branch" { "release" } else if change == "empty_branch" { "" } else { "main" } } },
     } } }
-  admit_attempt_subject(
-    node: if change == "node" { "rnfx_ADMISSIONSUBJECT000000002" as RoadmapNodeIdentity } else { fixture_node },
+  gunbc.roadmap.roadmap_dispatch_destination.admit_attempt_subject(
+    node: if change == "node" { "rnfx_ADMISSIONSUBJECT000000002" as gunbc.planning.piece.MintedIdentity } else { fixture_node },
     destination: destination,
     base: base,
     public_revision: public_revision,
     public_standing: standing,
-    execution: if change == "missing_execution" { ExecutionContractUnspecified }
-      else { ExecutionContract {
-        validations: if change == "validations" { [CargoTestValidation { filter: "fixture" }] } else { [CargoFmtValidation] },
-        extra_capabilities: if change == "extra_capabilities" { [CargoCapability] } else { [] },
-        path_scope: if change == "path_scope" { PathsAllowed { prefixes: ["dag" as FilePath] } } else { PathsUnrestricted },
-        source_roots: if change == "source_roots" { PublicWorktreeLayout }
-          else { PinnedPublicPlusLocalRoot { public_prefix: "public" } },
+    execution: if change == "missing_execution" { gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified }
+      else { gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
+        validations: if change == "validations" { [gunbc.roadmap.roadmap_execution_contract.CargoTestValidation { filter: "fixture" }] } else { [gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation] },
+        extra_capabilities: if change == "extra_capabilities" { [gunbc.roadmap.roadmap_execution_contract.CargoCapability] } else { [] },
+        path_scope: if change == "path_scope" { gunbc.roadmap.roadmap_execution_contract.PathsAllowed { prefixes: ["dag" as std.types.FilePath] } } else { gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted },
+        source_roots: if change == "source_roots" { gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout }
+          else { gunbc.roadmap.roadmap_execution_contract.PinnedPublicPlusLocalRoot { public_prefix: "public" } },
       } },
   )
 }
 
-fn fixture_missing(change: String, expected: NonEmptyStr) -> Bool {
+fn fixture_missing(change: String, expected: std.types.NonEmptyStr) -> Bool {
   match fixture_admission(change: change) {
-    AttemptSubjectAdmitted { subject: _ } => false
-    AttemptSubjectRefused { node, cause } =>
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node, cause } =>
       (node as String) == (fixture_node as String) && match cause {
-        AttemptSubjectInputMissing { field } => field == expected
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectInputMissing { field } => field == expected
         _ => false
       }
   }
 }
 
-fn fixture_stale(change: String, expected: NonEmptyStr) -> Bool {
+fn fixture_stale(change: String, expected: std.types.NonEmptyStr) -> Bool {
   match fixture_admission(change: "unchanged") {
-    AttemptSubjectRefused { node: _, cause: _ } => false
-    AttemptSubjectAdmitted { subject: sealed } =>
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: sealed } =>
       match fixture_admission(change: change) {
-        AttemptSubjectRefused { node: _, cause: _ } => false
-        AttemptSubjectAdmitted { subject: current } =>
-          !content_hash_eq_structural(
-            left: attempt_admission_subject_identity(subject: sealed),
-            right: attempt_admission_subject_identity(subject: current),
-          ) && match join_attempt_subject(sealed: sealed, current: AttemptSubjectAdmitted { subject: current }) {
-            AttemptSubjectAdmitted { subject: _ } => false
-            AttemptSubjectRefused { node, cause } =>
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: current } =>
+          !std.content_hash.content_hash_eq_structural(
+            left: gunbc.roadmap.roadmap_dispatch_destination.attempt_admission_subject_identity(subject: sealed),
+            right: gunbc.roadmap.roadmap_dispatch_destination.attempt_admission_subject_identity(subject: current),
+          ) && match gunbc.roadmap.roadmap_dispatch_destination.join_attempt_subject(sealed: sealed, current: (gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: current })) {
+            gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: _ } => false
+            gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node, cause } =>
               (node as String) == (fixture_node as String) && match cause {
-                AttemptSubjectSealStale { field, sealed: before, current: after } =>
+                gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectSealStale { field, sealed: before, current: after } =>
                   field == expected && before != after
                 _ => false
               }
@@ -108,36 +90,36 @@ fn fixture_stale(change: String, expected: NonEmptyStr) -> Bool {
 
 test fn unchanged_subject_admits() -> Bool {
   match fixture_admission(change: "unchanged") {
-    AttemptSubjectRefused { node: _, cause: _ } => false
-    AttemptSubjectAdmitted { subject } =>
-      match join_attempt_subject(sealed: subject, current: fixture_admission(change: "unchanged")) {
-        AttemptSubjectRefused { node: _, cause: _ } => false
-        AttemptSubjectAdmitted { subject: joined } =>
-          content_hash_eq_structural(left: attempt_admission_subject_identity(subject: subject), right: attempt_admission_subject_identity(subject: joined))
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject } =>
+      match gunbc.roadmap.roadmap_dispatch_destination.join_attempt_subject(sealed: subject, current: fixture_admission(change: "unchanged")) {
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: joined } =>
+          std.content_hash.content_hash_eq_structural(left: gunbc.roadmap.roadmap_dispatch_destination.attempt_admission_subject_identity(subject: subject), right: gunbc.roadmap.roadmap_dispatch_destination.attempt_admission_subject_identity(subject: joined))
       }
   }
 }
 
 test fn sha256_admits_without_becoming_sha1() -> Bool {
   match fixture_admission(change: "sha256") {
-    AttemptSubjectRefused { node: _, cause: _ } => false
-    AttemptSubjectAdmitted { subject } =>
-      match join_attempt_subject(sealed: subject, current: fixture_admission(change: "sha256")) {
-        AttemptSubjectRefused { node: _, cause: _ } => false
-        AttemptSubjectAdmitted { subject: _ } => fixture_stale(change: "sha256", expected: "base_revision")
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject } =>
+      match gunbc.roadmap.roadmap_dispatch_destination.join_attempt_subject(sealed: subject, current: fixture_admission(change: "sha256")) {
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: _ } => fixture_stale(change: "sha256", expected: "base_revision")
       }
   }
 }
 
 test fn moved_standing_refuses_the_join() -> Bool {
   match fixture_admission(change: "unchanged") {
-    AttemptSubjectRefused { node: _, cause: _ } => false
-    AttemptSubjectAdmitted { subject: green } =>
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: green } =>
       match fixture_admission(change: "standing") {
-        AttemptSubjectRefused { node: _, cause: _ } => false
-        AttemptSubjectAdmitted { subject: red } =>
-          git_object_id_eq(left: green.base.revision, right: red.base.revision)
-            && git_object_id_eq(left: green.public_revision.revision, right: red.public_revision.revision)
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: red } =>
+          extdeps.git.object_store.git_object_id_eq(left: green.base.revision, right: red.base.revision)
+            && extdeps.git.object_store.git_object_id_eq(left: green.public_revision.revision, right: red.public_revision.revision)
             && fixture_stale(change: "standing", expected: "public_revision_standing")
       }
   }
@@ -177,10 +159,10 @@ test fn missing_inputs_refuse_at_the_node_and_field() -> Bool {
 test fn unobserved_destination_never_defaults_to_gunbc() -> Bool {
   all(["missing_destination", "missing_privacy", "missing_branch", "empty_branch"], change =>
     match fixture_admission(change: change) {
-      AttemptSubjectAdmitted { subject: _ } => false
-      AttemptSubjectRefused { node, cause } =>
+      gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: _ } => false
+      gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node, cause } =>
         (node as String) == (fixture_node as String) && match cause {
-          AttemptSubjectDestinationUnobserved { reason } => (reason as String) != ""
+          gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectDestinationUnobserved { reason } => (reason as String) != ""
           _ => false
         }
     })
@@ -188,31 +170,31 @@ test fn unobserved_destination_never_defaults_to_gunbc() -> Bool {
 
 test fn missing_current_standing_refuses_the_join() -> Bool {
   match fixture_admission(change: "unchanged") {
-    AttemptSubjectRefused { node: _, cause: _ } => false
-    AttemptSubjectAdmitted { subject } =>
-      match join_attempt_subject(sealed: subject, current: fixture_admission(change: "missing_standing")) {
-        AttemptSubjectAdmitted { subject: _ } => false
-        AttemptSubjectRefused { node, cause } =>
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject } =>
+      match gunbc.roadmap.roadmap_dispatch_destination.join_attempt_subject(sealed: subject, current: fixture_admission(change: "missing_standing")) {
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: _ } => false
+        gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node, cause } =>
           (node as String) == (fixture_node as String) && match cause {
-            AttemptSubjectInputMissing { field } => field == "public_revision_standing"
+            gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectInputMissing { field } => field == "public_revision_standing"
             _ => false
           }
       }
   }
 }
 
-fn raw_sha1(text: String) -> GitObjectId {
-  GitSha1ObjectId { digest: Sha1Digest { hex: text as Sha1DigestHex } }
+fn raw_sha1(text: String) -> extdeps.git.object_store.GitObjectId {
+  extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: text as std.content_hash.Sha1DigestHex } }
 }
 
-fn raw_revision_subject(subject: AttemptAdmissionSubject, raw: GitObjectId, public: Bool) -> AttemptAdmissionSubject {
-  AttemptAdmissionSubject {
+fn raw_revision_subject(subject: gunbc.roadmap.roadmap_dispatch_destination.AttemptAdmissionSubject, raw: extdeps.git.object_store.GitObjectId, public: Bool) -> gunbc.roadmap.roadmap_dispatch_destination.AttemptAdmissionSubject {
+  gunbc.roadmap.roadmap_dispatch_destination.AttemptAdmissionSubject {
     node: subject.node, destination: subject.destination,
-    base: AdmittedBaseRevision {
+    base: gunbc.roadmap.roadmap_dispatch_destination.AdmittedBaseRevision {
       revision: if public { subject.base.revision } else { raw },
       admitted_by: subject.base.admitted_by, admitted_on: subject.base.admitted_on,
     },
-    public_revision: AdmittedPublicRevision {
+    public_revision: gunbc.roadmap.roadmap_dispatch_destination.AdmittedPublicRevision {
       revision: if public { raw } else { subject.public_revision.revision }, standing: subject.public_revision.standing,
     },
     sealed_validations: subject.sealed_validations,
@@ -224,27 +206,27 @@ fn raw_revision_subject(subject: AttemptAdmissionSubject, raw: GitObjectId, publ
 
 fn raw_revision_refuses(text: String, public: Bool) -> Bool {
   match fixture_admission(change: "unchanged") {
-    AttemptSubjectRefused { node: _, cause: _ } => false
-    AttemptSubjectAdmitted { subject } =>
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node: _, cause: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject } =>
       let forged = raw_revision_subject(subject: subject, raw: raw_sha1(text: text), public: public)
-      let current = AttemptSubjectAdmitted { subject: forged }
-      let minted = admit_attempt_subject(
-        node: forged.node, destination: DispatchDestinationResolved { identity: forged.destination },
+      let current = gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: forged }
+      let minted = gunbc.roadmap.roadmap_dispatch_destination.admit_attempt_subject(
+        node: forged.node, destination: gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationResolved { identity: forged.destination },
         base: Present { value: forged.base }, public_revision: Present { value: forged.public_revision.revision },
         public_standing: Present { value: forged.public_revision.standing },
-        execution: ExecutionContract {
+        execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
           validations: forged.sealed_validations,
           extra_capabilities: forged.sealed_extra_capabilities,
           path_scope: forged.sealed_path_scope,
           source_roots: forged.sealed_source_roots,
         },
       )
-      all([minted, join_attempt_subject(sealed: subject, current: current), join_attempt_subject(sealed: forged, current: current)], result =>
+      all([minted, gunbc.roadmap.roadmap_dispatch_destination.join_attempt_subject(sealed: subject, current: current), gunbc.roadmap.roadmap_dispatch_destination.join_attempt_subject(sealed: forged, current: current)], result =>
         match result {
-          AttemptSubjectAdmitted { subject: _ } => false
-          AttemptSubjectRefused { node, cause } =>
+          gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectAdmitted { subject: _ } => false
+          gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRefused { node, cause } =>
             (node as String) == (fixture_node as String) && match cause {
-              AttemptSubjectRevisionInvalid { field } => field == if public { "public_revision" } else { "base_revision" }
+              gunbc.roadmap.roadmap_dispatch_destination.AttemptSubjectRevisionInvalid { field } => field == if public { "public_revision" } else { "base_revision" }
               _ => false
             }
         })

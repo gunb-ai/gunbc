@@ -1,57 +1,36 @@
 module test.claim.roadmap.roadmap_dispatch_orientation_witness
 
-import std.types { String, List, Bool, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { NotDispatchable, RoadmapNode, RoadmapNodeId, ManualAcceptance, Dispatchable }
-import gunbc.roadmap.roadmap_status { ticket_outputs, TicketLine, line_ticket }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
-import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
-import gunbc.roadmap.roadmap_launch_canary {
-  roadmap_launch_canary_parent_identity, roadmap_launch_canary_execution_contract,
-  roadmap_launch_canary_ticket, roadmap_launch_canary_parent_lineage,
-}
-import gunbc.design_argument { source_prose_guidance }
-import gunbc.roadmap.roadmap_dispatch_orientation { dispatch_orientation_preamble }
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchAdmitted, LaunchRefused, launch_admission, LaunchGraphStanding, launch_graph_of_document,
-}
-import gunbc.roadmap.roadmap_spawn_mode { Operator }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  dispatch_brief_with_orientation, dispatch_slot_fields,
-}
-import test.claim.roadmap.roadmap_launch_canary_witness { canary_doc }
-import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_standing_clear }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn planless_node() -> RoadmapNode {
-  RoadmapNode {
-    identity: roadmap_launch_canary_parent_identity,
-    node: "orientation-fixture-planless" as NonEmptyStr as RoadmapNodeId,
-    line: TicketLine { ticket: roadmap_launch_canary_ticket() },
+fn planless_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_identity,
+    node: "orientation-fixture-planless" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_ticket() },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: ManualAcceptance },
-    execution: roadmap_launch_canary_execution_contract(),
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance },
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
     owner: "",
-    parent: roadmap_launch_canary_parent_lineage(),
+    parent: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_lineage(),
   }
 }
 
-fn graph_of(n: RoadmapNode) -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [n], edges: []), accepted: [], withheld: [], receipt_mismatched: [])
+fn graph_of(n: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [n], edges: []), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 test fn a_node_with_dispatch_and_contract_and_no_plan_admits() -> Bool {
-  match launch_admission(
-    cause: Operator,
-    standing: launch_fixture_standing_clear(mode: ManualReady),
+  match gunbc.roadmap.roadmap_launch_admission.launch_admission(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady),
     graph: graph_of(n: planless_node()),
     merged: [],
     node_id: "orientation-fixture-planless",
     reserved: 0,
   ) {
-    LaunchAdmitted { identity: _ } => true
-    LaunchRefused { refusal: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => true
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false
   }
 }
 
@@ -59,37 +38,81 @@ fn occurs_exactly_once(s: String, x: String) -> Bool {
   count(split(s: s, delimiter: x)) == 2
 }
 
-fn brief_for(n: RoadmapNode) -> String {
-  dispatch_brief_with_orientation(fields: dispatch_slot_fields(node: n, repo: "gunbc"))
+fn brief_for(n: gunbc.roadmap.roadmap_model.RoadmapNode) -> String {
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_brief_with_orientation(fields: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_slot_fields(node: n, repo: "gunbc"))
 }
 
-fn outputs_of(n: RoadmapNode) -> String {
-  match line_ticket(item: n.line) {
-    Present { value: t } => ticket_outputs(t: t)
+fn outputs_of(n: gunbc.roadmap.roadmap_model.RoadmapNode) -> String {
+  match gunbc.roadmap.roadmap_status.line_ticket(item: n.line) {
+    Present { value: t } => gunbc.roadmap.roadmap_status.ticket_outputs(t: t)
     Absent => ""
   }
 }
 
 test fn the_brief_carries_the_orientation_preamble_exactly_once_and_the_outputs() -> Bool {
   let brief = brief_for(n: planless_node())
-  occurs_exactly_once(s: brief, x: source_prose_guidance)
-    && occurs_exactly_once(s: brief, x: dispatch_orientation_preamble)
+  occurs_exactly_once(s: brief, x: gunbc.design_argument.source_prose_guidance)
+    && occurs_exactly_once(s: brief, x: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble)
     && outputs_of(n: planless_node()) != ""
     && string_contains(s: brief, pattern: outputs_of(n: planless_node()))
 }
 
 test fn the_preamble_does_not_restate_how_to_test() -> Bool {
-  !string_contains(s: dispatch_orientation_preamble, pattern: "Operational essentials")
-    && !string_contains(s: dispatch_orientation_preamble, pattern: "test_process_command")
-    && string_contains(s: dispatch_orientation_preamble, pattern: "IterateNarrowThenAccept")
+  !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "Operational essentials")
+    && !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "test_process_command")
+    && string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "IterateNarrowThenAccept")
 }
 
 test fn the_preamble_does_not_call_itself_centering() -> Bool {
-  !string_contains(s: dispatch_orientation_preamble, pattern: "Centering")
-    && !string_contains(s: dispatch_orientation_preamble, pattern: "centering")
+  !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "Centering")
+    && !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "centering")
 }
 
-data shell_dag_migration_node_ids: List<String> = [
+test fn the_preamble_orients_on_the_piece_model_and_not_the_retired_authority_row() -> Bool {
+  string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "gunbc.planning.piece")
+    && string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "gunbc.planning.plan_as_roadmap")
+    && string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "plan_with_results")
+    && !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "first_slice")
+    && !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "first-slice")
+    && !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "shell-dag-cron-entry-line-builder")
+    && !string_contains(s: gunbc.roadmap.roadmap_dispatch_orientation.dispatch_orientation_preamble, pattern: "gunbc_claim_execution_contract")
+}
+
+fn checks_only_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_identity,
+    node: "orientation-fixture-checks-only" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: gunbc.roadmap.roadmap_status.TicketFields {
+      headline: "Orientation fixture: existing checks, nothing produced",
+      produces: [],
+      needs: [],
+      checks: [gunbc.planning.piece.seed_tests(module_path: "test.claim.roadmap.roadmap_dispatch_orientation_witness", anchor: "a_node_with_dispatch_and_contract_and_no_plan_admits")],
+    } },
+    carriers: [],
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance },
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
+    owner: "",
+    parent: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_lineage(),
+  }
+}
+
+test fn a_checks_only_brief_asks_for_findings_and_the_non_ready_exit_not_a_diff() -> Bool {
+  let brief = brief_for(n: checks_only_node())
+  outputs_of(n: checks_only_node()) == ""
+    && !string_contains(s: brief, pattern: "implementation diff")
+    && string_contains(s: brief, pattern: "Expected artifact: findings plus receipts")
+    && string_contains(s: brief, pattern: "needs-context")
+    && string_contains(s: brief, pattern: "WHEN PRODUCES IS EMPTY")
+}
+
+test fn a_brief_with_declared_output_still_asks_for_the_implementation_diff() -> Bool {
+  let brief = brief_for(n: planless_node())
+  outputs_of(n: planless_node()) != ""
+    && string_contains(s: brief, pattern: "Expected artifact: implementation diff plus receipts")
+    && !string_contains(s: brief, pattern: "Expected artifact: findings")
+}
+
+data shell_dag_migration_node_ids: std.types.List<String> = [
   "shell-dag-cron-entry-line-builder",
   "shell-dag-compile-pool-slice-install",
   "shell-dag-slot-population-census-read",
@@ -99,18 +122,18 @@ data shell_dag_migration_node_ids: List<String> = [
 ]
 
 test fn closed_shell_migrations_have_no_dispatch_brief() -> Bool {
-  let nodes = declared_roadmap_nodes()
+  let nodes = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
   all(shell_dag_migration_node_ids, id => match first(filter(nodes, n => (n.node as String) == id)) {
     Absent => false
     Present { value: n } => match n.dispatch {
-      NotDispatchable => outputs_of(n: n) == ""
-      Dispatchable { repo: _, acceptance: _ } => false
+      gunbc.roadmap.roadmap_model.NotDispatchable => outputs_of(n: n) == ""
+      gunbc.roadmap.roadmap_model.Dispatchable { repo: _, acceptance: _ } => false
     }
   })
 }
 
 test fn a_live_piece_carries_its_output_references_into_dispatch() -> Bool {
-  match first(filter(declared_roadmap_nodes(), n => (n.node as String) == "ci-parse-publication-guard")) {
+  match first(filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => (n.node as String) == "ci-parse-publication-guard")) {
     Absent => false
     Present { value: n } =>
       string_contains(s: outputs_of(n: n), pattern: "parse_verdict_publish_save_step_guarded")

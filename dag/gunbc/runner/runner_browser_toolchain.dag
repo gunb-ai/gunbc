@@ -1,185 +1,95 @@
 module gunbc.runner.runner_browser_toolchain
 
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
-import std.types { Bool, Int, List, NonEmptyStr, FilePath }
-import extdeps.shell
-import extdeps.posix.test_utility { test_exists_command }
-import std.measure { ByteSize, byte_size }
-import std.algebra { Cons, Empty, list_append, trim, length }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.optional { Present, Absent }
-import std.env_binding { EnvBinding, EnvSet }
-import extdeps.exec.command { ArgvCommand, env_prefixed_command_in, env_cleared_command_in }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.github.actions { SelfHosted, HostedRunner, RunsOnExpression, RunnerSpec }
-import extdeps.automation.playwright {
-  PlaywrightBuild, playwright_1_62_1,
-  PlaywrightNpmTarball, playwright_1_62_1_npm_tarball, playwright_core_1_62_1_npm_tarball,
-  playwright_npm_tarball_strip_components,
-  PlaywrightBrowserDownload, playwright_chromium_1234_linux_arm64, playwright_chromium_headless_shell_1234_linux_arm64,
-  playwright_browsers_path_env, PlaywrightHostLibraryPackage,
-  playwright_chromium_install_deps_ubuntu2404_arm64, playwright_package_for_soname,
-}
-import extdeps.browser.chromium { ChromiumBuild, chromium_151_0_7922_34, chromium_version_command, chromium_version_line }
-import extdeps.tools.node {
-  NodeReleaseArchive, node_v24_21_0_linux_arm64, node_release_archive_strip_components,
-  node_release_binary_relative, node_version_command, node_eval_command,
-}
-import extdeps.tools.unzip { unzip_cli_tool, unzip_extract_command }
-import extdeps.tools.ldd { ldd_command, ldd_reading_of, LddAllResolved, LddUnresolved, LddUnreadable }
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.tar { tar_extract_command }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.findutils { find_regular_files_sha256_command, find_owner_executable_files_command, find_symlink_targets_command }
-import extdeps.tools.gnu_coreutils { rm_recursive_force_command, mv_exact_destination_command, sort_in_place_command, ls_one_per_line_command }
-import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.languages.json.emit { serialize_json_object, json_kv, json_string }
-import std.markup { Fragment, Element, FragmentText, attr }
-import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
-import std.content_hash { content_hash_atom }
-import extdeps.tools { apt_package_of }
-import extdeps.package_managers.apt { package_xz_utils }
-import gunbc.command_runner {
-  ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused, run_shell_command_capture, process_outcome_admitted, LocalExec,
-}
-import gunbc.host.verified_archive_install {
-  ArchiveDigestPin, ArchiveSha256, ArchiveNpmIntegrity,
-  ArchiveDigestVerdict, ArchiveDigestMatches, ArchiveDigestMismatch, ArchiveDigestUnverifiable,
-  verify_archive_digest, verified_archive_install, VerifiedArchiveInstallOutcome, ArchiveInstalled,
-  verified_archive_install_text,
-  StagedArchive, ArchiveExtraction, ExtractTar, ExtractZip, archive_extraction_text,
-  ArchivePlacement, archive_placement_holds, archive_placements_text,
-  stage_archives_wet, archives_all_staged, publish_staged_tree_wet,
-}
-import gunbc.host.host_effect { HostEffectTransport, FleetSsh }
-import gunbc.host.host_effect_realize {
-  Srv3HostPredicate, Srv3PredicateHolds, Srv3PredicateFails, Srv3PredicateUnobserved,
-  srv3_ensure_apt, AptPresenceSubject, AptBinaryOnPath, AptPackageInstalled,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.ci.ci_runner_target { gunbc_ci_selected_runner_spec }
-import gunbc.runner.runner_registration_labels { gunbc_user_session_label, runner_declared_registration_labels, RegistrationLabelsResolved, RegistrationLabelsRefused }
-import gunbc.runner.runner_host_deploy { RunnerHostDeploy, RunnerHostSpec, fleet_runner_host_deploys }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_home_directory }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,SshTarget, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused, fleet_ssh_target_at_standard_port, ssh_target_refusal_text }
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.hostname_read { HostnameShortCaptured, HostnameShortCaptureRefused, hostname_short_read }
-import gunbc.hostname_allocation { observed_host_identity, ObservedHostIdentityResolved, ObservedHostIdentityRefused, observed_host_identity_refusal_text }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.runner.runner_microvm_host_ready {
-  microvm_host_binding_wet, MicrovmHostBound, MicrovmHostBindingRefused, microvm_host_binding_refusal_text,
-}
-import gunbc.clock_read { clock_now_probed_at, probed_at_word }
-import v2.std.node { Node }
-import gunbc.runner.runner_unit { runner_unit_dropin_path }
-import gunbc.runner.runner_capability_labels { browser_ready_labels_dropin_path }
-import gunbc.runner.runner_unit_file { runner_host_browser_ready_labels_dropin_text, RunnerUnitText, RunnerUnitTextRefused }
-import gunbc.host.host_effect_realize {
-  run_argv_over_host_effect_transport, run_argv_stdin_over_host_effect_transport,
-  run_argv_transport_succeeded, RunArgvTransportOutcome,
-}
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.sudo.elevation { sudo_elevate_command }
-import extdeps.systemd.systemctl { systemctl_daemon_reload_command }
-import extdeps.tools.gnu_coreutils { dd_overwrite_path_command, rm_force_command }
-import std.roster_frontier { FrontierRow, PathSubject }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 
-data runner_browser_toolchain_automation: PlaywrightBuild = playwright_1_62_1
+data runner_browser_toolchain_automation: extdeps.automation.playwright.PlaywrightBuild = extdeps.automation.playwright.playwright_1_62_1
 
-data runner_browser_toolchain_browser: ChromiumBuild = chromium_151_0_7922_34
+data runner_browser_toolchain_browser: extdeps.browser.chromium.ChromiumBuild = extdeps.browser.chromium.chromium_151_0_7922_34
 
-data runner_browser_toolchain_node: NodeReleaseArchive = node_v24_21_0_linux_arm64
+data runner_browser_toolchain_node: extdeps.tools.node.NodeReleaseArchive = extdeps.tools.node.node_v24_21_0_linux_arm64
 
 type BrowserArchiveDigestReceipt {
-  download: PlaywrightBrowserDownload
-  sha256: NonEmptyStr
-  byte_count: ByteSize
-  observed_on: NonEmptyStr
-  observed_by: NonEmptyStr
+  download: extdeps.automation.playwright.PlaywrightBrowserDownload
+  sha256: std.types.NonEmptyStr
+  byte_count: std.measure.ByteSize
+  observed_on: std.types.NonEmptyStr
+  observed_by: std.types.NonEmptyStr
 }
 
 data chromium_1234_linux_arm64_digest_receipt: BrowserArchiveDigestReceipt = BrowserArchiveDigestReceipt {
-  download: playwright_chromium_1234_linux_arm64,
+  download: extdeps.automation.playwright.playwright_chromium_1234_linux_arm64,
   sha256: "b5ad7d8fe70f230b34198ddb5626d717c016db2f627cb44b922babbcaf3479b9",
-  byte_count: byte_size(count: 204732694),
+  byte_count: std.measure.byte_size(count: 204732694),
   observed_on: "2026-09-28",
   observed_by: "gunbc.runner.runner_browser_toolchain runner_browser_toolchain_archive_sha256_of_wet (curl -fsL of the download url, then sha256sum), first run 2026-09-28",
 }
 
 data chromium_headless_shell_1234_linux_arm64_digest_receipt: BrowserArchiveDigestReceipt = BrowserArchiveDigestReceipt {
-  download: playwright_chromium_headless_shell_1234_linux_arm64,
+  download: extdeps.automation.playwright.playwright_chromium_headless_shell_1234_linux_arm64,
   sha256: "b03443e1e1a60d06e07b6cdfe650b8c2bfcbb3db497d2b652f73dc6912f4ae15",
-  byte_count: byte_size(count: 116380215),
+  byte_count: std.measure.byte_size(count: 116380215),
   observed_on: "2026-09-28",
   observed_by: "gunbc.runner.runner_browser_toolchain runner_browser_toolchain_archive_sha256_of_wet (curl -fsL of the download url, then sha256sum), first run 2026-09-28",
 }
 
-fn write_digest_receipt(receipt: String, line: String) -> ProcessExit {
-  let w = Filesystem.Write(path: receipt, content: concat(line, "\n"))
-  if w.success { ExitSuccess } else { exit_failure(reason: join(["the digest receipt could not be written at ", receipt, ": ", w.error, " (", line, ")"], "")) }
+fn write_digest_receipt(receipt: String, line: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: concat(line, "\n"))
+  if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["the digest receipt could not be written at ", receipt, ": ", w.error, " (", line, ")"], "")) }
 }
 
-fn archive_digest_receipt(url: String, destination: String, receipt: String) -> ProcessExit {
-  match sha256sum_file_digest_via_shell(path: destination as NonEmptyStr) {
-    Sha256FileDigestUnavailable { path: _, reason: r } => exit_failure(reason: r)
-    Sha256FileDigest { digest: d } => write_digest_receipt(receipt: receipt, line: join(["archive_sha256=", d.hex as String, " url=", url], ""))
+fn archive_digest_receipt(url: String, destination: String, receipt: String) -> std.process.ProcessExit {
+  match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: destination as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => std.process.exit_failure(reason: r)
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => write_digest_receipt(receipt: receipt, line: join(["archive_sha256=", d.hex as String, " url=", url], ""))
   }
 }
 
-fn runner_browser_toolchain_archive_sha256_of_wet(url: String, destination: String, receipt: String) -> ProcessExit {
-  match run_shell_command_capture(command: curl_download_command(url: url, destination: destination), transport: LocalExec) {
-    ProcessRefused { exit_code: c, stderr: e } => exit_failure(reason: join(["fetch failed (exit ", to_string(c), "): ", trim(s: e)], ""))
-    ProcessOutputPresent { text: _ } => archive_digest_receipt(url: url, destination: destination, receipt: receipt)
-    ProcessOutputAbsent => archive_digest_receipt(url: url, destination: destination, receipt: receipt)
+fn runner_browser_toolchain_archive_sha256_of_wet(url: String, destination: String, receipt: String) -> std.process.ProcessExit {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.curl.curl_download_command(url: url, destination: destination), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } => std.process.exit_failure(reason: join(["fetch failed (exit ", to_string(c), "): ", std.algebra.trim(s: e)], ""))
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => archive_digest_receipt(url: url, destination: destination, receipt: receipt)
+    extdeps.shell.exec.ProcessOutputAbsent => archive_digest_receipt(url: url, destination: destination, receipt: receipt)
   }
 }
 
 type RunnerBrowserToolchainLocation {
-  recipe: NonEmptyStr
-  base: NonEmptyStr
-  root: NonEmptyStr
-  archives: NonEmptyStr
-  node_binary: NonEmptyStr
-  node_path: NonEmptyStr
-  playwright_module: NonEmptyStr
-  browsers_path: NonEmptyStr
-  chromium: NonEmptyStr
-  headless_shell: NonEmptyStr
+  recipe: std.types.NonEmptyStr
+  base: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
+  archives: std.types.NonEmptyStr
+  node_binary: std.types.NonEmptyStr
+  node_path: std.types.NonEmptyStr
+  playwright_module: std.types.NonEmptyStr
+  browsers_path: std.types.NonEmptyStr
+  chromium: std.types.NonEmptyStr
+  headless_shell: std.types.NonEmptyStr
 }
 
-fn runner_browser_toolchain_base(job_user: NonEmptyStr) -> String {
-  join([fleet_posix_home_directory(login: job_user) as String, "/.local/share/gunbc-browser-toolchain"], "")
+fn runner_browser_toolchain_base(job_user: std.types.NonEmptyStr) -> String {
+  join([gunbc.fleet.fleet_posix_accounts.fleet_posix_home_directory(login: job_user) as String, "/.local/share/gunbc-browser-toolchain"], "")
 }
 
-fn browser_download_executable(browsers_path: String, download: PlaywrightBrowserDownload) -> String {
+fn browser_download_executable(browsers_path: String, download: extdeps.automation.playwright.PlaywrightBrowserDownload) -> String {
   join([browsers_path, "/", download.install_directory as String, "/", download.executable_relative as String], "")
 }
 
-fn runner_browser_toolchain_location_at(base: String, recipe: NonEmptyStr) -> RunnerBrowserToolchainLocation {
+fn runner_browser_toolchain_location_at(base: String, recipe: std.types.NonEmptyStr) -> RunnerBrowserToolchainLocation {
   let root = join([base, "/", recipe as String], "")
   let browsers = join([root, "/ms-playwright"], "")
   RunnerBrowserToolchainLocation {
     recipe: recipe,
-    base: base as NonEmptyStr,
-    root: root as NonEmptyStr,
-    archives: join([base, "/archives"], "") as NonEmptyStr,
-    node_binary: join([root, "/node/", node_release_binary_relative as String], "") as NonEmptyStr,
-    node_path: join([root, "/node_modules"], "") as NonEmptyStr,
-    playwright_module: join([root, "/node_modules/playwright"], "") as NonEmptyStr,
-    browsers_path: browsers as NonEmptyStr,
-    chromium: browser_download_executable(browsers_path: browsers, download: playwright_chromium_1234_linux_arm64) as NonEmptyStr,
-    headless_shell: browser_download_executable(browsers_path: browsers, download: playwright_chromium_headless_shell_1234_linux_arm64) as NonEmptyStr,
+    base: base as std.types.NonEmptyStr,
+    root: root as std.types.NonEmptyStr,
+    archives: join([base, "/archives"], "") as std.types.NonEmptyStr,
+    node_binary: join([root, "/node/", extdeps.tools.node.node_release_binary_relative as String], "") as std.types.NonEmptyStr,
+    node_path: join([root, "/node_modules"], "") as std.types.NonEmptyStr,
+    playwright_module: join([root, "/node_modules/playwright"], "") as std.types.NonEmptyStr,
+    browsers_path: browsers as std.types.NonEmptyStr,
+    chromium: browser_download_executable(browsers_path: browsers, download: extdeps.automation.playwright.playwright_chromium_1234_linux_arm64) as std.types.NonEmptyStr,
+    headless_shell: browser_download_executable(browsers_path: browsers, download: extdeps.automation.playwright.playwright_chromium_headless_shell_1234_linux_arm64) as std.types.NonEmptyStr,
   }
 }
 
-fn runner_browser_toolchain_location(job_user: NonEmptyStr) -> RunnerBrowserToolchainLocation {
+fn runner_browser_toolchain_location(job_user: std.types.NonEmptyStr) -> RunnerBrowserToolchainLocation {
   runner_browser_toolchain_location_at(
     base: runner_browser_toolchain_base(job_user: job_user),
     recipe: runner_browser_toolchain_recipe_identity(archives: runner_browser_toolchain_archives, tree_sha256: runner_browser_toolchain_tree_sha256),
@@ -190,44 +100,44 @@ data runner_browser_toolchain_system_path: String = "/usr/sbin:/usr/bin:/sbin:/b
 
 data playwright_skip_host_validation_env: String = "PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS"
 
-fn runner_browser_toolchain_env(location: RunnerBrowserToolchainLocation, directory: String) -> List<EnvBinding> {
+fn runner_browser_toolchain_env(location: RunnerBrowserToolchainLocation, directory: String) -> std.types.List<std.env_binding.EnvBinding> {
   [
-    EnvSet { name: playwright_browsers_path_env as String, value: location.browsers_path as String },
-    EnvSet { name: "HOME", value: directory },
-    EnvSet { name: "PATH", value: runner_browser_toolchain_system_path },
-    EnvSet { name: playwright_skip_host_validation_env, value: "1" },
+    std.env_binding.EnvSet { name: extdeps.automation.playwright.playwright_browsers_path_env as String, value: location.browsers_path as String },
+    std.env_binding.EnvSet { name: "HOME", value: directory },
+    std.env_binding.EnvSet { name: "PATH", value: runner_browser_toolchain_system_path },
+    std.env_binding.EnvSet { name: playwright_skip_host_validation_env, value: "1" },
   ]
 }
 
-fn runner_browser_toolchain_cleared_command(location: RunnerBrowserToolchainLocation, directory: String, command: ArgvCommand) -> ArgvCommand {
-  env_cleared_command_in(directory: directory, bindings: runner_browser_toolchain_env(location: location, directory: directory), command: command)
+fn runner_browser_toolchain_cleared_command(location: RunnerBrowserToolchainLocation, directory: String, command: extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_cleared_command_in(directory: directory, bindings: runner_browser_toolchain_env(location: location, directory: directory), command: command)
 }
 
 fn runner_browser_toolchain_node_command(
   location: RunnerBrowserToolchainLocation,
   directory: String,
   script: String,
-  operands: List<String>,
-) -> ArgvCommand {
+  operands: std.types.List<String>,
+) -> extdeps.exec.command.ArgvCommand {
   runner_browser_toolchain_cleared_command(
     location: location,
     directory: directory,
-    command: node_eval_command(node_binary: location.node_binary, script: script, operands: operands),
+    command: extdeps.tools.node.node_eval_command(node_binary: location.node_binary, script: script, operands: operands),
   )
 }
 
 type BrowserToolchainPool
-  = BrowserToolchainPoolDerived { hosts: List<RunnerHostDeploy> }
+  = BrowserToolchainPoolDerived { hosts: std.types.List<gunbc.runner.runner_host_deploy.RunnerHostDeploy> }
   | BrowserToolchainPoolUndefined { cause: String }
 
-fn labels_cover(have: List<String>, want: List<String>) -> Bool {
+fn labels_cover(have: std.types.List<String>, want: std.types.List<String>) -> Bool {
   fold(want, init: true, f: (acc, w) => acc && fold(have, init: false, f: (found, h) => found || h == w))
 }
 
-fn host_runs_floor_labels(deploy: RunnerHostDeploy, floor_labels: List<String>) -> Bool {
-  match runner_declared_registration_labels(host: (deploy.host_label as String) as HostIdentity) {
-    RegistrationLabelsResolved { labels: ls } => labels_cover(have: ls, want: floor_labels)
-    RegistrationLabelsRefused { host: _, cause: _ } => false
+fn host_runs_floor_labels(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, floor_labels: std.types.List<String>) -> Bool {
+  match gunbc.runner.runner_registration_labels.runner_declared_registration_labels(host: deploy.host) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: ls } => labels_cover(have: ls, want: floor_labels)
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => false
   }
 }
 
@@ -243,78 +153,74 @@ fn browser_toolchain_pool_selects_evidence_label() -> BrowserToolchainPool {
   }
 }
 
-fn runner_browser_toolchain_pool_for_spec(deploys: List<RunnerHostDeploy>, spec: RunnerSpec) -> BrowserToolchainPool {
+fn runner_browser_toolchain_pool_for_spec(deploys: std.types.List<gunbc.runner.runner_host_deploy.RunnerHostDeploy>, spec: extdeps.github.actions.RunnerSpec) -> BrowserToolchainPool {
   match spec {
-    SelfHosted { labels: floor_labels } =>
-      if any(floor_labels, l => l == gunbc_user_session_label) {
+    extdeps.github.actions.SelfHosted { labels: floor_labels } =>
+      if any(floor_labels, l => l == gunbc.runner.runner_registration_labels.gunbc_user_session_label) {
         browser_toolchain_pool_selects_evidence_label()
       } else {
         BrowserToolchainPoolDerived {
           hosts: fold(deploys, init: [], f: (acc, d) =>
-            if host_runs_floor_labels(deploy: d, floor_labels: floor_labels) { list_append(left: acc, right: [d]) } else { acc }),
+            if host_runs_floor_labels(deploy: d, floor_labels: floor_labels) { std.algebra.list_append(left: acc, right: [d]) } else { acc }),
         }
       }
-    HostedRunner { label: _ } => browser_toolchain_pool_not_self_hosted()
-    RunsOnExpression { expression: _ } => browser_toolchain_pool_not_self_hosted()
+    extdeps.github.actions.HostedRunner { label: _ } => browser_toolchain_pool_not_self_hosted()
+    extdeps.github.actions.RunsOnExpression { expression: _ } => browser_toolchain_pool_not_self_hosted()
   }
 }
 
-fn runner_browser_toolchain_pool_of(deploys: List<RunnerHostDeploy>) -> BrowserToolchainPool {
-  runner_browser_toolchain_pool_for_spec(deploys: deploys, spec: gunbc_ci_selected_runner_spec())
+fn runner_browser_toolchain_pool_of(deploys: std.types.List<gunbc.runner.runner_host_deploy.RunnerHostDeploy>) -> BrowserToolchainPool {
+  runner_browser_toolchain_pool_for_spec(deploys: deploys, spec: gunbc.ci.ci_runner_target.gunbc_ci_selected_runner_spec())
 }
 
 fn runner_browser_toolchain_pool() -> BrowserToolchainPool {
-  runner_browser_toolchain_pool_of(deploys: fleet_runner_host_deploys)
+  runner_browser_toolchain_pool_of(deploys: gunbc.runner.runner_host_deploy.fleet_runner_host_deploys)
 }
 
-fn runner_browser_toolchain_pool_host_labels() -> List<String> {
+fn runner_browser_toolchain_pool_host_labels() -> std.types.List<String> {
   match runner_browser_toolchain_pool() {
-    BrowserToolchainPoolDerived { hosts: hs } => map(hs, d => d.host_label as String)
+    BrowserToolchainPoolDerived { hosts: hs } => map(hs, d => d.host as String)
     BrowserToolchainPoolUndefined { cause: _ } => []
   }
 }
 
 type BrowserToolchainHostAdmission
-  = BrowserToolchainHostAdmitted { deploy: RunnerHostDeploy, location: RunnerBrowserToolchainLocation }
-  | BrowserToolchainHostRefused { host: NonEmptyStr, cause: String }
+  = BrowserToolchainHostAdmitted { deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, location: RunnerBrowserToolchainLocation }
+  | BrowserToolchainHostRefused { host: std.types.NonEmptyStr, cause: String }
 
-fn pool_member_identity(hosts: List<RunnerHostDeploy>, wanted: HostIdentity) -> RunnerHostDeploy? {
+fn pool_member_identity(hosts: std.types.List<gunbc.runner.runner_host_deploy.RunnerHostDeploy>, wanted: product.host_identity.HostIdentity) -> gunbc.runner.runner_host_deploy.RunnerHostDeploy? {
   match hosts {
-    Empty => none
-    Cons { head: d, tail: rest } =>
-      match observed_host_identity(observed: d.host_label as String) {
-        ObservedHostIdentityResolved { host: declared } =>
-          if host_identity_eq(a: declared, b: wanted) {
-            Present { value: d }
-          } else { pool_member_identity(hosts: rest, wanted: wanted) }
-        ObservedHostIdentityRefused { refusal: _ } => pool_member_identity(hosts: rest, wanted: wanted)
-      }
+    std.algebra.Empty => none
+    std.algebra.Cons { head: d, tail: rest } =>
+      if product.host_identity.host_identity_eq(a: d.host, b: wanted) {
+        std.optional.Present { value: d }
+      } else { pool_member_identity(hosts: rest, wanted: wanted) }
   }
 }
 
-fn runner_browser_toolchain_host_admission_in(pool: BrowserToolchainPool, host: NonEmptyStr) -> BrowserToolchainHostAdmission {
+fn runner_browser_toolchain_host_admission_in(pool: BrowserToolchainPool, host: std.types.NonEmptyStr) -> BrowserToolchainHostAdmission {
   match pool {
     BrowserToolchainPoolUndefined { cause: c } => BrowserToolchainHostRefused { host: host, cause: c }
     BrowserToolchainPoolDerived { hosts: hs } =>
-      match observed_host_identity(observed: host as String) {
-        ObservedHostIdentityRefused { refusal: r } =>
+      match gunbc.hostname_allocation.observed_host_identity(observed: host as String) {
+        gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
           BrowserToolchainHostRefused {
             host: host,
             cause: join(["runner_browser_toolchain: ", host as String,
                          " does not resolve to a host, so no browser toolchain is admitted for it: ",
-                         observed_host_identity_refusal_text(refusal: r)], ""),
+                         gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r)], ""),
           }
-        ObservedHostIdentityResolved { host: identity } =>
+        gunbc.hostname_allocation.ObservedHostIdentityResolved { host: identity } =>
           match pool_member_identity(hosts: hs, wanted: identity) {
-            Present { value: d } =>
+            std.optional.Present { value: d } =>
               BrowserToolchainHostAdmitted { deploy: d, location: runner_browser_toolchain_location(job_user: d.job_user) }
-            Absent =>
+            std.optional.Absent =>
               BrowserToolchainHostRefused {
                 host: host,
                 cause: join([
                   "runner_browser_toolchain: ", host as String,
                   " (", identity as String, ") is not in the pool that runs the floor job (derived pool: ",
-                  join(map(hs, d => d.host_label as String), ", "),
+                  join(map(hs, d => d.host as String), ", "),
                   "), so no browser toolchain is declared for it",
                 ], ""),
               }
@@ -323,81 +229,81 @@ fn runner_browser_toolchain_host_admission_in(pool: BrowserToolchainPool, host: 
   }
 }
 
-fn runner_browser_toolchain_host_admission(host: NonEmptyStr) -> BrowserToolchainHostAdmission {
+fn runner_browser_toolchain_host_admission(host: std.types.NonEmptyStr) -> BrowserToolchainHostAdmission {
   runner_browser_toolchain_host_admission_in(pool: runner_browser_toolchain_pool(), host: host)
 }
 
-fn npm_tarball_archive(t: PlaywrightNpmTarball) -> StagedArchive {
-  StagedArchive {
-    file_name: join([t.package as String, "-", t.build.version as String, ".tgz"], "") as NonEmptyStr,
+fn npm_tarball_archive(t: extdeps.automation.playwright.PlaywrightNpmTarball) -> gunbc.host.verified_archive_install.StagedArchive {
+  gunbc.host.verified_archive_install.StagedArchive {
+    file_name: join([t.package as String, "-", t.build.version as String, ".tgz"], "") as std.types.NonEmptyStr,
     url: t.tarball_url,
-    pin: ArchiveNpmIntegrity { wire: t.integrity },
-    destination_relative: join(["node_modules/", t.package as String], "") as NonEmptyStr,
-    extraction: ExtractTar { strip_components: playwright_npm_tarball_strip_components },
+    pin: gunbc.host.verified_archive_install.ArchiveNpmIntegrity { wire: t.integrity },
+    destination_relative: join(["node_modules/", t.package as String], "") as std.types.NonEmptyStr,
+    extraction: gunbc.host.verified_archive_install.ExtractTar { strip_components: extdeps.automation.playwright.playwright_npm_tarball_strip_components },
   }
 }
 
-fn browser_zip_archive(r: BrowserArchiveDigestReceipt) -> StagedArchive {
-  StagedArchive {
-    file_name: join([r.download.install_directory as String, "-linux-arm64.zip"], "") as NonEmptyStr,
+fn browser_zip_archive(r: BrowserArchiveDigestReceipt) -> gunbc.host.verified_archive_install.StagedArchive {
+  gunbc.host.verified_archive_install.StagedArchive {
+    file_name: join([r.download.install_directory as String, "-linux-arm64.zip"], "") as std.types.NonEmptyStr,
     url: r.download.url,
-    pin: ArchiveSha256 { hex: r.sha256 },
-    destination_relative: join(["ms-playwright/", r.download.install_directory as String], "") as NonEmptyStr,
-    extraction: ExtractZip,
+    pin: gunbc.host.verified_archive_install.ArchiveSha256 { hex: r.sha256 },
+    destination_relative: join(["ms-playwright/", r.download.install_directory as String], "") as std.types.NonEmptyStr,
+    extraction: gunbc.host.verified_archive_install.ExtractZip,
   }
 }
 
-fn node_release_archive(n: NodeReleaseArchive) -> StagedArchive {
-  StagedArchive {
+fn node_release_archive(n: extdeps.tools.node.NodeReleaseArchive) -> gunbc.host.verified_archive_install.StagedArchive {
+  gunbc.host.verified_archive_install.StagedArchive {
     file_name: n.file_name,
     url: n.url,
-    pin: ArchiveSha256 { hex: n.sha256 },
+    pin: gunbc.host.verified_archive_install.ArchiveSha256 { hex: n.sha256 },
     destination_relative: "node",
-    extraction: ExtractTar { strip_components: node_release_archive_strip_components },
+    extraction: gunbc.host.verified_archive_install.ExtractTar { strip_components: extdeps.tools.node.node_release_archive_strip_components },
   }
 }
 
-data runner_browser_toolchain_archives: List<StagedArchive> = [
+data runner_browser_toolchain_archives: std.types.List<gunbc.host.verified_archive_install.StagedArchive> = [
   node_release_archive(n: runner_browser_toolchain_node),
-  npm_tarball_archive(t: playwright_core_1_62_1_npm_tarball),
-  npm_tarball_archive(t: playwright_1_62_1_npm_tarball),
+  npm_tarball_archive(t: extdeps.automation.playwright.playwright_core_1_62_1_npm_tarball),
+  npm_tarball_archive(t: extdeps.automation.playwright.playwright_1_62_1_npm_tarball),
   browser_zip_archive(r: chromium_headless_shell_1234_linux_arm64_digest_receipt),
   browser_zip_archive(r: chromium_1234_linux_arm64_digest_receipt),
 ]
 
-fn archive_pin_text(pin: ArchiveDigestPin) -> String {
+fn archive_pin_text(pin: gunbc.host.verified_archive_install.ArchiveDigestPin) -> String {
   match pin {
-    ArchiveSha256 { hex: h } => concat("sha256:", h as String)
-    ArchiveNpmIntegrity { wire: w } => concat("npm:", w as String)
+    gunbc.host.verified_archive_install.ArchiveSha256 { hex: h } => concat("sha256:", h as String)
+    gunbc.host.verified_archive_install.ArchiveNpmIntegrity { wire: w } => concat("npm:", w as String)
   }
 }
 
 data runner_browser_toolchain_launch_policy_text: String = "PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1"
 
-fn runner_browser_toolchain_recipe_text(archives: List<StagedArchive>, tree_sha256: NonEmptyStr) -> String {
-  join(list_append(
-    left: map(archives, a => join([a.file_name as String, a.url as String, archive_pin_text(pin: a.pin), a.destination_relative as String, archive_extraction_text(e: a.extraction)], " ")),
+fn runner_browser_toolchain_recipe_text(archives: std.types.List<gunbc.host.verified_archive_install.StagedArchive>, tree_sha256: std.types.NonEmptyStr) -> String {
+  join(std.algebra.list_append(
+    left: map(archives, a => join([a.file_name as String, a.url as String, archive_pin_text(pin: a.pin), a.destination_relative as String, gunbc.host.verified_archive_install.archive_extraction_text(e: a.extraction)], " ")),
     right: [concat("tree:", tree_sha256 as String), concat("launch-policy:", runner_browser_toolchain_launch_policy_text)],
   ), "\n")
 }
 
-fn runner_browser_toolchain_recipe_identity(archives: List<StagedArchive>, tree_sha256: NonEmptyStr) -> NonEmptyStr {
-  ((content_hash_atom(value: runner_browser_toolchain_recipe_text(archives: archives, tree_sha256: tree_sha256) as NonEmptyStr).digest as String) as NonEmptyStr)
+fn runner_browser_toolchain_recipe_identity(archives: std.types.List<gunbc.host.verified_archive_install.StagedArchive>, tree_sha256: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  ((std.content_hash.content_hash_atom(value: runner_browser_toolchain_recipe_text(archives: archives, tree_sha256: tree_sha256) as std.types.NonEmptyStr).digest as String) as std.types.NonEmptyStr)
 }
 
-data runner_browser_toolchain_tree_sha256: NonEmptyStr = "829fefb8a71c317c9c45775878c93778967a93f993cd5ba099bde893c241b2cb"
+data runner_browser_toolchain_tree_sha256: std.types.NonEmptyStr = "829fefb8a71c317c9c45775878c93778967a93f993cd5ba099bde893c241b2cb"
 
 type TreeDigestObservation
-  = TreeDigestObserved { hex: NonEmptyStr }
+  = TreeDigestObserved { hex: std.types.NonEmptyStr }
   | TreeDigestUnobservable { reason: String }
 
 type TreeAdmission
   = TreeAdmitted
-  | TreeAbsent { tree: NonEmptyStr }
-  | TreeContentMismatch { tree: NonEmptyStr, expected: NonEmptyStr, observed: NonEmptyStr }
-  | TreeUnobservable { tree: NonEmptyStr, reason: String }
+  | TreeAbsent { tree: std.types.NonEmptyStr }
+  | TreeContentMismatch { tree: std.types.NonEmptyStr, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | TreeUnobservable { tree: std.types.NonEmptyStr, reason: String }
 
-fn tree_admission_of(tree: NonEmptyStr, present: Bool, pinned: NonEmptyStr, observation: TreeDigestObservation) -> TreeAdmission {
+fn tree_admission_of(tree: std.types.NonEmptyStr, present: Bool, pinned: std.types.NonEmptyStr, observation: TreeDigestObservation) -> TreeAdmission {
   if present == false {
     TreeAbsent { tree: tree }
   } else {
@@ -435,34 +341,34 @@ fn tree_manifest_text_of(tree: String, sha_lines: String, exec_lines: String, li
   ], "\n")
 }
 
-fn capture_or_empty(command: ArgvCommand) -> ToolchainCapture {
-  match run_shell_command_capture(command: command, transport: LocalExec) {
-    ProcessOutputPresent { text: t } => ToolchainCapturedText { text: t }
-    ProcessOutputAbsent => ToolchainCapturedText { text: "" }
-    ProcessRefused { exit_code: c, stderr: e } => ToolchainCaptureRefused { reason: join(["exited ", to_string(c), ": ", trim(s: e)], "") }
+fn capture_or_empty(command: extdeps.exec.command.ArgvCommand) -> ToolchainCapture {
+  match gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => ToolchainCapturedText { text: t }
+    extdeps.shell.exec.ProcessOutputAbsent => ToolchainCapturedText { text: "" }
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } => ToolchainCaptureRefused { reason: join(["exited ", to_string(c), ": ", std.algebra.trim(s: e)], "") }
   }
 }
 
 fn tree_sha256_wet(tree: String, manifest_path: String) -> TreeDigestObservation {
-  match capture_or_empty(command: find_regular_files_sha256_command(root: tree)) {
+  match capture_or_empty(command: extdeps.tools.findutils.find_regular_files_sha256_command(root: tree)) {
     ToolchainCaptureRefused { reason: r } => TreeDigestUnobservable { reason: concat("hashing the tree's files failed: ", r) }
     ToolchainCapturedText { text: shas } =>
-      match capture_or_empty(command: find_owner_executable_files_command(root: tree)) {
+      match capture_or_empty(command: extdeps.tools.findutils.find_owner_executable_files_command(root: tree)) {
         ToolchainCaptureRefused { reason: r } => TreeDigestUnobservable { reason: concat("listing the tree's executable files failed: ", r) }
         ToolchainCapturedText { text: execs } =>
-          match capture_or_empty(command: find_symlink_targets_command(root: tree)) {
+          match capture_or_empty(command: extdeps.tools.findutils.find_symlink_targets_command(root: tree)) {
             ToolchainCaptureRefused { reason: r } => TreeDigestUnobservable { reason: concat("listing the tree's symlinks failed: ", r) }
             ToolchainCapturedText { text: links } => {
-              let wrote = Filesystem.Write(path: manifest_path, content: tree_manifest_text_of(tree: tree, sha_lines: shas, exec_lines: execs, link_lines: links))
+              let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: manifest_path, content: tree_manifest_text_of(tree: tree, sha_lines: shas, exec_lines: execs, link_lines: links))
               if wrote.success == false {
                 TreeDigestUnobservable { reason: concat("the tree manifest could not be written at ", manifest_path) }
               } else {
-                match run_shell_command_capture(command: env_prefixed_command_in(directory: "/", bindings: [EnvSet { name: "LC_ALL", value: "C" }], command: sort_in_place_command(path: manifest_path)), transport: LocalExec) {
-                  ProcessRefused { exit_code: c, stderr: e } => TreeDigestUnobservable { reason: join(["sorting the tree manifest failed (exit ", to_string(c), "): ", trim(s: e)], "") }
+                match gunbc.command_runner.run_shell_command_capture(command: extdeps.exec.command.env_prefixed_command_in(directory: "/", bindings: [(std.env_binding.EnvSet { name: "LC_ALL", value: "C" })], command: extdeps.tools.gnu_coreutils.sort_in_place_command(path: manifest_path)), transport: extdeps.exec.command.LocalExec) {
+                  extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } => TreeDigestUnobservable { reason: join(["sorting the tree manifest failed (exit ", to_string(c), "): ", std.algebra.trim(s: e)], "") }
                   _ =>
-                    match sha256sum_file_digest_via_shell(path: manifest_path as NonEmptyStr) {
-                      Sha256FileDigestUnavailable { path: _, reason: r } => TreeDigestUnobservable { reason: r }
-                      Sha256FileDigest { digest: d } => TreeDigestObserved { hex: d.hex }
+                    match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: manifest_path as std.types.NonEmptyStr) {
+                      extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => TreeDigestUnobservable { reason: r }
+                      extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => TreeDigestObserved { hex: d.hex }
                     }
                 }
               }
@@ -472,7 +378,7 @@ fn tree_sha256_wet(tree: String, manifest_path: String) -> TreeDigestObservation
   }
 }
 
-fn admit_tree_wet(tree: NonEmptyStr, manifest_path: String, pinned: NonEmptyStr) -> TreeAdmission {
+fn admit_tree_wet(tree: std.types.NonEmptyStr, manifest_path: String, pinned: std.types.NonEmptyStr) -> TreeAdmission {
   let present = path_exists_wet(path: tree as String)
   tree_admission_of(
     tree: tree,
@@ -482,83 +388,83 @@ fn admit_tree_wet(tree: NonEmptyStr, manifest_path: String, pinned: NonEmptyStr)
   )
 }
 
-fn runner_browser_toolchain_tree_sha256_of_wet(tree: String, manifest: String, receipt: String) -> ProcessExit {
+fn runner_browser_toolchain_tree_sha256_of_wet(tree: String, manifest: String, receipt: String) -> std.process.ProcessExit {
   match tree_sha256_wet(tree: tree, manifest_path: manifest) {
-    TreeDigestUnobservable { reason: r } => exit_failure(reason: r)
+    TreeDigestUnobservable { reason: r } => std.process.exit_failure(reason: r)
     TreeDigestObserved { hex: h } => write_digest_receipt(receipt: receipt, line: join(["tree_sha256=", h as String, " tree=", tree], ""))
   }
 }
 
 type BrowserToolchainAptRequirement {
-  label: NonEmptyStr
-  subject: AptPresenceSubject
-  package: NonEmptyStr
+  label: std.types.NonEmptyStr
+  subject: gunbc.host.host_effect_realize.AptPresenceSubject
+  package: std.types.NonEmptyStr
 }
 
-fn library_requirement(p: PlaywrightHostLibraryPackage) -> BrowserToolchainAptRequirement {
+fn library_requirement(p: extdeps.automation.playwright.PlaywrightHostLibraryPackage) -> BrowserToolchainAptRequirement {
   BrowserToolchainAptRequirement {
-    label: (p as NonEmptyStr),
-    subject: AptPackageInstalled { package: (p as NonEmptyStr) },
-    package: (p as NonEmptyStr),
+    label: (p as std.types.NonEmptyStr),
+    subject: gunbc.host.host_effect_realize.AptPackageInstalled { package: (p as std.types.NonEmptyStr) },
+    package: (p as std.types.NonEmptyStr),
   }
 }
 
-fn runner_browser_toolchain_apt_requirements() -> List<BrowserToolchainAptRequirement> {
-  list_append(
+fn runner_browser_toolchain_apt_requirements() -> std.types.List<BrowserToolchainAptRequirement> {
+  std.algebra.list_append(
     left: [
       BrowserToolchainAptRequirement {
-        label: unzip_cli_tool.program.invocation,
-        subject: AptBinaryOnPath { tool: unzip_cli_tool },
-        package: match apt_package_of(tool: unzip_cli_tool) { Present { value: p } => p  Absent => unzip_cli_tool.program.invocation },
+        label: extdeps.tools.unzip.unzip_cli_tool.program.invocation,
+        subject: gunbc.host.host_effect_realize.AptBinaryOnPath { tool: extdeps.tools.unzip.unzip_cli_tool },
+        package: match extdeps.tools.apt_package_of(tool: extdeps.tools.unzip.unzip_cli_tool) { std.optional.Present { value: p } => p  std.optional.Absent => extdeps.tools.unzip.unzip_cli_tool.program.invocation },
       },
       BrowserToolchainAptRequirement {
-        label: package_xz_utils,
-        subject: AptPackageInstalled { package: package_xz_utils },
-        package: package_xz_utils,
+        label: extdeps.package_managers.apt.package_xz_utils,
+        subject: gunbc.host.host_effect_realize.AptPackageInstalled { package: extdeps.package_managers.apt.package_xz_utils },
+        package: extdeps.package_managers.apt.package_xz_utils,
       },
     ],
-    right: map(playwright_chromium_install_deps_ubuntu2404_arm64, p => library_requirement(p: p)),
+    right: map(extdeps.automation.playwright.playwright_chromium_install_deps_ubuntu2404_arm64, p => library_requirement(p: p)),
   )
 }
 
 type BrowserToolchainAptOutcome {
-  label: NonEmptyStr
-  verdict: Srv3HostPredicate
+  label: std.types.NonEmptyStr
+  verdict: gunbc.host.host_effect_realize.Srv3HostPredicate
 }
 
-fn converge_browser_toolchain_apt(transport: HostEffectTransport) -> List<BrowserToolchainAptOutcome> {
+fn converge_browser_toolchain_apt(transport: gunbc.host.host_effect.HostEffectTransport) -> std.types.List<BrowserToolchainAptOutcome> {
   map(runner_browser_toolchain_apt_requirements(), r => BrowserToolchainAptOutcome {
     label: r.label,
-    verdict: srv3_ensure_apt(subject: r.subject, package: r.package, require_version_probe: false, transport: transport),
+    verdict: gunbc.host.host_effect_realize.srv3_ensure_apt(subject: r.subject, package: r.package, require_version_probe: false, transport: transport),
   })
 }
 
 fn apt_outcome_holds(o: BrowserToolchainAptOutcome) -> Bool {
-  match o.verdict { Srv3PredicateHolds => true  _ => false }
+  match o.verdict { gunbc.host.host_effect_realize.Srv3PredicateHolds => true  _ => false }
 }
 
 fn apt_outcome_text(o: BrowserToolchainAptOutcome) -> String {
   concat(concat(o.label as String, "="), match o.verdict {
-    Srv3PredicateHolds => "present"
-    Srv3PredicateFails => "absent"
-    Srv3PredicateUnobserved { reason: r } => concat("unobserved:", r)
+    gunbc.host.host_effect_realize.Srv3PredicateHolds => "present"
+    gunbc.host.host_effect_realize.Srv3PredicateFails => "absent"
+    gunbc.host.host_effect_realize.Srv3PredicateUnobserved { reason: r } => concat("unobserved:", r)
   })
 }
 
 type VersionReadback
-  = VersionMatches { subject: NonEmptyStr, observed: String }
-  | VersionMismatch { subject: NonEmptyStr, expected: String, observed: String }
-  | VersionUnreadable { subject: NonEmptyStr, reason: String }
+  = VersionMatches { subject: std.types.NonEmptyStr, observed: String }
+  | VersionMismatch { subject: std.types.NonEmptyStr, expected: String, observed: String }
+  | VersionUnreadable { subject: std.types.NonEmptyStr, reason: String }
 
 type MissingHostLibrary {
-  soname: NonEmptyStr
-  package: PlaywrightHostLibraryPackage?
+  soname: std.types.NonEmptyStr
+  package: extdeps.automation.playwright.PlaywrightHostLibraryPackage?
 }
 
 type HostLibraryReadback
-  = HostLibrariesResolved { binary: NonEmptyStr }
-  | HostLibrariesMissing { binary: NonEmptyStr, missing: List<MissingHostLibrary> }
-  | HostLibrariesUnreadable { binary: NonEmptyStr, reason: String }
+  = HostLibrariesResolved { binary: std.types.NonEmptyStr }
+  | HostLibrariesMissing { binary: std.types.NonEmptyStr, missing: std.types.List<MissingHostLibrary> }
+  | HostLibrariesUnreadable { binary: std.types.NonEmptyStr, reason: String }
 
 type BrowserLaunchReadback
   = BrowserLaunchRendered { title: String, rendered_width: String, resolved_module: String }
@@ -568,26 +474,26 @@ type BrowserLaunchReadback
   | BrowserLaunchNotAttempted { reason: String }
 
 type RunnerBrowserToolchainStanding {
-  host: NonEmptyStr
+  host: std.types.NonEmptyStr
   location: RunnerBrowserToolchainLocation
   tree: TreeAdmission
-  versions: List<VersionReadback>
-  libraries: List<HostLibraryReadback>
+  versions: std.types.List<VersionReadback>
+  libraries: std.types.List<HostLibraryReadback>
   launch: BrowserLaunchReadback
   after: TreeAdmission
 }
 
-fn host_library_readback_of(binary: NonEmptyStr, ldd_output: String) -> HostLibraryReadback {
-  match ldd_reading_of(output: ldd_output) {
-    LddAllResolved => HostLibrariesResolved { binary: binary }
-    LddUnreadable { reason: r } => HostLibrariesUnreadable { binary: binary, reason: r }
-    LddUnresolved { sonames: ss } =>
-      HostLibrariesMissing { binary: binary, missing: map(ss, so => MissingHostLibrary { soname: so as NonEmptyStr, package: playwright_package_for_soname(soname: so) }) }
+fn host_library_readback_of(binary: std.types.NonEmptyStr, ldd_output: String) -> HostLibraryReadback {
+  match extdeps.tools.ldd.ldd_reading_of(output: ldd_output) {
+    extdeps.tools.ldd.LddAllResolved => HostLibrariesResolved { binary: binary }
+    extdeps.tools.ldd.LddUnreadable { reason: r } => HostLibrariesUnreadable { binary: binary, reason: r }
+    extdeps.tools.ldd.LddUnresolved { sonames: ss } =>
+      HostLibrariesMissing { binary: binary, missing: map(ss, so => MissingHostLibrary { soname: so as std.types.NonEmptyStr, package: extdeps.automation.playwright.playwright_package_for_soname(soname: so) }) }
   }
 }
 
-fn exact_version_readback_of(subject: NonEmptyStr, expected: String, output: String) -> VersionReadback {
-  let t = trim(s: output)
+fn exact_version_readback_of(subject: std.types.NonEmptyStr, expected: String, output: String) -> VersionReadback {
+  let t = std.algebra.trim(s: output)
   if t == "" {
     VersionUnreadable { subject: subject, reason: "the version command printed nothing" }
   } else if t == expected {
@@ -601,20 +507,20 @@ data browser_toolchain_probe_title: String = "gunbc-browser-toolchain-inhabitanc
 
 data browser_toolchain_probe_width_px: String = "137"
 
-fn browser_toolchain_probe_fragment() -> Fragment {
-  Element {
+fn browser_toolchain_probe_fragment() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "html",
     attributes: [],
     children: [
-      Element { tag: "head", attributes: [], children: [Element { tag: "title", attributes: [], children: [FragmentText { content: browser_toolchain_probe_title }] }] },
-      Element {
+      std.markup.Element { tag: "head", attributes: [], children: [std.markup.Element { tag: "title", attributes: [], children: [std.markup.FragmentText { content: browser_toolchain_probe_title }] }] },
+      std.markup.Element {
         tag: "body",
         attributes: [],
         children: [
-          Element {
+          std.markup.Element {
             tag: "div",
-            attributes: [attr(name: "id", value: "probe"), attr(name: "style", value: join(["width:", browser_toolchain_probe_width_px, "px;height:11px"], ""))],
-            children: [FragmentText { content: "rendered" }],
+            attributes: [std.markup.attr(name: "id", value: "probe"), std.markup.attr(name: "style", value: join(["width:", browser_toolchain_probe_width_px, "px;height:11px"], ""))],
+            children: [std.markup.FragmentText { content: "rendered" }],
           },
         ],
       },
@@ -626,16 +532,16 @@ fn browser_toolchain_probe_page_path(scratch: String) -> String {
   join([scratch, "/inhabitance.html"], "")
 }
 
-data runner_browser_toolchain_probe_script_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data runner_browser_toolchain_probe_script_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.runner.runner_browser_toolchain",
     decl_name: "runner_browser_toolchain_probe_script_dissolution_trigger",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data runner_browser_toolchain_probe_script_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: gunbc.runner.runner_browser_toolchain browser_toolchain_launch_script, browser_toolchain_package_version_script and browser_toolchain_decoy_index -- JavaScript held as strings (two run by node -e, one written as the decoy module node would load). RETIRED BY THE CAPABILITY: a .dag browser-automation realization SUFFICIENT TO LAUNCH THE PINNED HEADLESS CHROMIUM THROUGH THE PINNED PLAYWRIGHT, LOAD A LOCAL PAGE, MEASURE AN ELEMENT'S LAID-OUT GEOMETRY, AND REPORT THE RESOLVED IMPLEMENTATION IDENTITY -- the same capability class that retires gunbc.machine_intake.megarac_kvm_still megarac_kvm_observer_script. An artifact covering only part of that (a launch without a measurement, or a measurement without the resolved identity) does not retire it. Admission: operator escalation msg_87357a75, default-approved on recommendation A, 2026-09-28")
+data runner_browser_toolchain_probe_script_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: gunbc.runner.runner_browser_toolchain browser_toolchain_launch_script, browser_toolchain_package_version_script and browser_toolchain_decoy_index -- JavaScript held as strings (two run by node -e, one written as the decoy module node would load). RETIRED BY THE CAPABILITY: a .dag browser-automation realization SUFFICIENT TO LAUNCH THE PINNED HEADLESS CHROMIUM THROUGH THE PINNED PLAYWRIGHT, LOAD A LOCAL PAGE, MEASURE AN ELEMENT'S LAID-OUT GEOMETRY, AND REPORT THE RESOLVED IMPLEMENTATION IDENTITY -- the same capability class that retires gunbc.machine_intake.megarac_kvm_still megarac_kvm_observer_script. An artifact covering only part of that (a launch without a measurement, or a measurement without the resolved identity) does not retire it. Admission: operator escalation msg_87357a75, default-approved on recommendation A, 2026-09-28")
 
 data browser_toolchain_launch_script: String = "const m = process.argv[2]; const { chromium } = require(m); (async () => { const b = await chromium.launch({ headless: true }); try { const p = await b.newPage(); await p.goto('file://' + process.argv[1]); const w = await p.evaluate(() => document.getElementById('probe').getBoundingClientRect().width); console.log([await p.title(), String(w), require.resolve(m)].join('\\n')); } finally { await b.close(); } })().catch(e => { console.error(String(e && e.stack || e)); process.exit(1); });"
 
@@ -643,10 +549,10 @@ data browser_toolchain_package_version_script: String = "console.log(require(pro
 
 data browser_toolchain_decoy_version: String = "0.0.0-gunbc-decoy"
 
-data browser_toolchain_decoy_package_json: String = serialize_json_object(members: [
-  json_kv(key: "name", value: json_string(s: "playwright")),
-  json_kv(key: "version", value: json_string(s: browser_toolchain_decoy_version)),
-  json_kv(key: "main", value: json_string(s: "index.js")),
+data browser_toolchain_decoy_package_json: String = extdeps.languages.json.emit.serialize_json_object(members: [
+  extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: "playwright")),
+  extdeps.languages.json.emit.json_kv(key: "version", value: extdeps.languages.json.emit.json_string(s: browser_toolchain_decoy_version)),
+  extdeps.languages.json.emit.json_kv(key: "main", value: extdeps.languages.json.emit.json_string(s: "index.js")),
 ])
 
 data browser_toolchain_decoy_index: String = "throw new Error('gunbc decoy playwright resolved: a workspace package shadowed the converged toolchain');"
@@ -664,16 +570,16 @@ fn browser_toolchain_expected_resolution(location: RunnerBrowserToolchainLocatio
 }
 
 fn launch_readback_of(output: String, expected_resolution: String) -> BrowserLaunchReadback {
-  match split(trim(s: output), "\n") {
-    Cons { head: t, tail: Cons { head: w, tail: Cons { head: r, tail: Empty } } } =>
+  match split(std.algebra.trim(s: output), "\n") {
+    std.algebra.Cons { head: t, tail: std.algebra.Cons { head: w, tail: std.algebra.Cons { head: r, tail: std.algebra.Empty } } } =>
       if t != browser_toolchain_probe_title || w != browser_toolchain_probe_width_px {
-        BrowserLaunchWrongPage { observed: trim(s: output) }
+        BrowserLaunchWrongPage { observed: std.algebra.trim(s: output) }
       } else if r != expected_resolution {
         BrowserLaunchWrongModule { resolved: r, expected: expected_resolution }
       } else {
         BrowserLaunchRendered { title: t, rendered_width: w, resolved_module: r }
       }
-    _ => BrowserLaunchWrongPage { observed: trim(s: output) }
+    _ => BrowserLaunchWrongPage { observed: std.algebra.trim(s: output) }
   }
 }
 
@@ -681,29 +587,29 @@ type ToolchainCapture
   = ToolchainCapturedText { text: String }
   | ToolchainCaptureRefused { reason: String }
 
-fn capture_text(command: ArgvCommand) -> ToolchainCapture {
-  match run_shell_command_capture(command: command, transport: LocalExec) {
-    ProcessOutputPresent { text: t } => ToolchainCapturedText { text: t }
-    ProcessOutputAbsent => ToolchainCaptureRefused { reason: "the command exited zero and printed nothing" }
-    ProcessRefused { exit_code: c, stderr: e } => ToolchainCaptureRefused { reason: join(["exited ", to_string(c), ": ", trim(s: e)], "") }
+fn capture_text(command: extdeps.exec.command.ArgvCommand) -> ToolchainCapture {
+  match gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => ToolchainCapturedText { text: t }
+    extdeps.shell.exec.ProcessOutputAbsent => ToolchainCaptureRefused { reason: "the command exited zero and printed nothing" }
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } => ToolchainCaptureRefused { reason: join(["exited ", to_string(c), ": ", std.algebra.trim(s: e)], "") }
   }
 }
 
-fn version_readback_wet(subject: NonEmptyStr, expected: String, command: ArgvCommand) -> VersionReadback {
+fn version_readback_wet(subject: std.types.NonEmptyStr, expected: String, command: extdeps.exec.command.ArgvCommand) -> VersionReadback {
   match capture_text(command: command) {
     ToolchainCaptureRefused { reason: r } => VersionUnreadable { subject: subject, reason: r }
     ToolchainCapturedText { text: t } => exact_version_readback_of(subject: subject, expected: expected, output: t)
   }
 }
 
-fn library_readback_wet(binary: NonEmptyStr, run_as: ArgvCommand) -> HostLibraryReadback {
+fn library_readback_wet(binary: std.types.NonEmptyStr, run_as: extdeps.exec.command.ArgvCommand) -> HostLibraryReadback {
   match capture_text(command: run_as) {
     ToolchainCaptureRefused { reason: r } => HostLibrariesUnreadable { binary: binary, reason: r }
     ToolchainCapturedText { text: t } => host_library_readback_of(binary: binary, ldd_output: t)
   }
 }
 
-fn package_version_command(location: RunnerBrowserToolchainLocation, scratch: String, package: String) -> ArgvCommand {
+fn package_version_command(location: RunnerBrowserToolchainLocation, scratch: String, package: String) -> extdeps.exec.command.ArgvCommand {
   runner_browser_toolchain_node_command(
     location: location,
     directory: browser_toolchain_decoy_root(scratch: scratch),
@@ -713,31 +619,31 @@ fn package_version_command(location: RunnerBrowserToolchainLocation, scratch: St
 }
 
 fn plant_probe_wet(scratch: String) -> Bool {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: mkdir_parents_command(path: browser_toolchain_decoy_package_dir(scratch: scratch)), transport: LocalExec))
-    && Filesystem.Write(path: join([browser_toolchain_decoy_package_dir(scratch: scratch), "/package.json"], ""), content: browser_toolchain_decoy_package_json).success
-    && Filesystem.Write(path: join([browser_toolchain_decoy_package_dir(scratch: scratch), "/index.js"], ""), content: browser_toolchain_decoy_index).success
-    && match try_serialize_html_source(node: browser_toolchain_probe_fragment()) {
-      EmitOk { html: h } => Filesystem.Write(path: browser_toolchain_probe_page_path(scratch: scratch), content: h).success
-      EmitRejected { reason: _ } => false
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.mkdir.mkdir_parents_command(path: browser_toolchain_decoy_package_dir(scratch: scratch)), transport: extdeps.exec.command.LocalExec))
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([browser_toolchain_decoy_package_dir(scratch: scratch), "/package.json"], ""), content: browser_toolchain_decoy_package_json).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([browser_toolchain_decoy_package_dir(scratch: scratch), "/index.js"], ""), content: browser_toolchain_decoy_index).success
+    && match extdeps.languages.html.try_serialize_html_source(node: browser_toolchain_probe_fragment()) {
+      extdeps.languages.html.EmitOk { html: h } => extdeps.filesystem.filesystem_io.Filesystem.Write(path: browser_toolchain_probe_page_path(scratch: scratch), content: h).success
+      extdeps.languages.html.EmitRejected { reason: _ } => false
     }
 }
 
-fn libraries_resolved(libraries: List<HostLibraryReadback>) -> Bool {
+fn libraries_resolved(libraries: std.types.List<HostLibraryReadback>) -> Bool {
   match libraries {
-    Empty => false
-    Cons { head: _, tail: _ } => fold(libraries, init: true, f: (acc, l) => acc && match l { HostLibrariesResolved { binary: _ } => true  _ => false })
+    std.algebra.Empty => false
+    std.algebra.Cons { head: _, tail: _ } => fold(libraries, init: true, f: (acc, l) => acc && match l { HostLibrariesResolved { binary: _ } => true  _ => false })
   }
 }
 
-fn versions_match(versions: List<VersionReadback>) -> Bool {
+fn versions_match(versions: std.types.List<VersionReadback>) -> Bool {
   match versions {
-    Empty => false
-    Cons { head: _, tail: _ } => fold(versions, init: true, f: (acc, v) => acc && match v { VersionMatches { subject: _, observed: _ } => true  _ => false })
+    std.algebra.Empty => false
+    std.algebra.Cons { head: _, tail: _ } => fold(versions, init: true, f: (acc, v) => acc && match v { VersionMatches { subject: _, observed: _ } => true  _ => false })
   }
 }
 
-fn runner_browser_toolchain_readback_at_wet(host: NonEmptyStr, location: RunnerBrowserToolchainLocation, pinned: NonEmptyStr) -> RunnerBrowserToolchainStanding {
-  let scratch_dir = shell.Mktemp.Dir()
+fn runner_browser_toolchain_readback_at_wet(host: std.types.NonEmptyStr, location: RunnerBrowserToolchainLocation, pinned: std.types.NonEmptyStr) -> RunnerBrowserToolchainStanding {
+  let scratch_dir = extdeps.shell.shell.Mktemp.Dir()
   if scratch_dir.success == false {
     RunnerBrowserToolchainStanding {
       host: host, location: location, tree: TreeUnobservable { tree: location.root, reason: "no per-invocation scratch directory could be created" }, versions: [], libraries: [],
@@ -745,13 +651,13 @@ fn runner_browser_toolchain_readback_at_wet(host: NonEmptyStr, location: RunnerB
       after: TreeUnobservable { tree: location.root, reason: "no per-invocation scratch directory could be created" },
     }
   } else {
-    let standing = runner_browser_toolchain_readback_in_wet(host: host, location: location, pinned: pinned, scratch: trim(s: scratch_dir.path as String))
-    let cleaned = shell.Remove.RecursiveForce(path: scratch_dir.path)
+    let standing = runner_browser_toolchain_readback_in_wet(host: host, location: location, pinned: pinned, scratch: std.algebra.trim(s: scratch_dir.path as String))
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: scratch_dir.path)
     standing
   }
 }
 
-fn runner_browser_toolchain_readback_in_wet(host: NonEmptyStr, location: RunnerBrowserToolchainLocation, pinned: NonEmptyStr, scratch: String) -> RunnerBrowserToolchainStanding {
+fn runner_browser_toolchain_readback_in_wet(host: std.types.NonEmptyStr, location: RunnerBrowserToolchainLocation, pinned: std.types.NonEmptyStr, scratch: String) -> RunnerBrowserToolchainStanding {
   let admission = admit_tree_wet(tree: location.root, manifest_path: join([scratch, "/tree.manifest"], ""), pinned: pinned)
   if tree_admitted(a: admission) == false {
     RunnerBrowserToolchainStanding {
@@ -767,15 +673,15 @@ fn runner_browser_toolchain_readback_in_wet(host: NonEmptyStr, location: RunnerB
     }
   } else {
     let libraries = [
-      library_readback_wet(binary: location.headless_shell, run_as: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: ldd_command(binary: location.headless_shell as String))),
-      library_readback_wet(binary: location.chromium, run_as: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: ldd_command(binary: location.chromium as String))),
+      library_readback_wet(binary: location.headless_shell, run_as: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: extdeps.tools.ldd.ldd_command(binary: location.headless_shell as String))),
+      library_readback_wet(binary: location.chromium, run_as: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: extdeps.tools.ldd.ldd_command(binary: location.chromium as String))),
     ]
     let versions = [
-      version_readback_wet(subject: "node", expected: runner_browser_toolchain_node.version as String, command: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: node_version_command(node_binary: location.node_binary))),
+      version_readback_wet(subject: "node", expected: runner_browser_toolchain_node.version as String, command: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: extdeps.tools.node.node_version_command(node_binary: location.node_binary))),
       version_readback_wet(subject: "playwright-core", expected: runner_browser_toolchain_automation.version as String, command: package_version_command(location: location, scratch: scratch, package: "playwright-core")),
       version_readback_wet(subject: "playwright", expected: runner_browser_toolchain_automation.version as String, command: package_version_command(location: location, scratch: scratch, package: "playwright")),
       if libraries_resolved(libraries: libraries) {
-        version_readback_wet(subject: "chromium", expected: chromium_version_line(build: runner_browser_toolchain_browser), command: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: chromium_version_command(binary: location.chromium)))
+        version_readback_wet(subject: "chromium", expected: extdeps.browser.chromium.chromium_version_line(build: runner_browser_toolchain_browser), command: runner_browser_toolchain_cleared_command(location: location, directory: browser_toolchain_decoy_root(scratch: scratch), command: extdeps.browser.chromium.chromium_version_command(binary: location.chromium)))
       } else {
         VersionUnreadable { subject: "chromium", reason: "not run: a host library did not resolve" }
       },
@@ -798,7 +704,7 @@ fn runner_browser_toolchain_readback_in_wet(host: NonEmptyStr, location: RunnerB
   }
 }
 
-fn runner_browser_toolchain_readback_wet(host: NonEmptyStr, location: RunnerBrowserToolchainLocation) -> RunnerBrowserToolchainStanding {
+fn runner_browser_toolchain_readback_wet(host: std.types.NonEmptyStr, location: RunnerBrowserToolchainLocation) -> RunnerBrowserToolchainStanding {
   runner_browser_toolchain_readback_at_wet(host: host, location: location, pinned: runner_browser_toolchain_tree_sha256)
 }
 
@@ -819,7 +725,7 @@ fn version_readback_text(v: VersionReadback) -> String {
 }
 
 fn missing_library_text(m: MissingHostLibrary) -> String {
-  join([m.soname as String, " (package ", match m.package { Present { value: p } => (p as NonEmptyStr) as String  Absent => "unnamed by Playwright's lib2package table" }, ")"], "")
+  join([m.soname as String, " (package ", match m.package { std.optional.Present { value: p } => (p as std.types.NonEmptyStr) as String  std.optional.Absent => "unnamed by Playwright's lib2package table" }, ")"], "")
 }
 
 fn library_readback_text(l: HostLibraryReadback) -> String {
@@ -859,21 +765,21 @@ type RunnerBrowserToolchainResolution
   | BrowserToolchainUnresolved { cause: String }
 
 fn runner_browser_toolchain_here_wet() -> RunnerBrowserToolchainResolution {
-  match hostname_short_read(transport: LocalShell) {
-    HostnameShortCaptureRefused { reason: r } =>
+  match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: r } =>
       BrowserToolchainUnresolved { cause: join(["runner_browser_toolchain: the host could not name itself (", r, ")"], "") }
-    HostnameShortCaptured { value: v } =>
-      match observed_host_identity(observed: v) {
-        ObservedHostIdentityRefused { refusal: r } =>
+    gunbc.hostname_read.HostnameShortCaptured { value: v } =>
+      match gunbc.hostname_allocation.observed_host_identity(observed: v) {
+        gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
           BrowserToolchainUnresolved {
             cause: join(["runner_browser_toolchain: the kernel hostname does not resolve to a host: ",
-                         observed_host_identity_refusal_text(refusal: r)], "")
+                         gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r)], "")
           }
-        ObservedHostIdentityResolved { host: identity } =>
-          match runner_browser_toolchain_host_admission(host: identity as NonEmptyStr) {
+        gunbc.hostname_allocation.ObservedHostIdentityResolved { host: identity } =>
+          match runner_browser_toolchain_host_admission(host: identity as std.types.NonEmptyStr) {
             BrowserToolchainHostRefused { host: _, cause: c } => BrowserToolchainUnresolved { cause: c }
             BrowserToolchainHostAdmitted { deploy: _, location: loc } => {
-              let standing = runner_browser_toolchain_readback_wet(host: identity as NonEmptyStr, location: loc)
+              let standing = runner_browser_toolchain_readback_wet(host: identity as std.types.NonEmptyStr, location: loc)
               if runner_browser_toolchain_ready(s: standing) {
                 BrowserToolchainReady { location: loc, standing: standing }
               } else {
@@ -887,8 +793,8 @@ fn runner_browser_toolchain_here_wet() -> RunnerBrowserToolchainResolution {
 
 type ToolchainPlacement
   = ToolchainAlreadyAdmitted
-  | ToolchainPublished { archives: List<ArchivePlacement> }
-  | ToolchainPlacementRefused { archives: List<ArchivePlacement>, cause: String }
+  | ToolchainPublished { archives: std.types.List<gunbc.host.verified_archive_install.ArchivePlacement> }
+  | ToolchainPlacementRefused { archives: std.types.List<gunbc.host.verified_archive_install.ArchivePlacement>, cause: String }
 
 fn toolchain_placement_holds(p: ToolchainPlacement) -> Bool {
   match p {
@@ -901,40 +807,40 @@ fn toolchain_placement_holds(p: ToolchainPlacement) -> Bool {
 fn toolchain_placement_text(p: ToolchainPlacement) -> String {
   match p {
     ToolchainAlreadyAdmitted => "placement=already-admitted (no fetch, no extraction)"
-    ToolchainPublished { archives: ps } => join(["placement=published ", archive_placements_text(ps: ps)], "")
-    ToolchainPlacementRefused { archives: ps, cause: c } => join(["placement=REFUSED (", c, ") ", archive_placements_text(ps: ps)], "")
+    ToolchainPublished { archives: ps } => join(["placement=published ", gunbc.host.verified_archive_install.archive_placements_text(ps: ps)], "")
+    ToolchainPlacementRefused { archives: ps, cause: c } => join(["placement=REFUSED (", c, ") ", gunbc.host.verified_archive_install.archive_placements_text(ps: ps)], "")
   }
 }
 
 fn path_exists_wet(path: String) -> Bool {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: test_exists_command(path: path), transport: LocalExec))
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: path), transport: extdeps.exec.command.LocalExec))
 }
 
-fn run_ok(command: ArgvCommand) -> Bool {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: command, transport: LocalExec))
+fn run_ok(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec))
 }
 
 fn publish_staged_wet(location: RunnerBrowserToolchainLocation, staging: String) -> Bool {
-  publish_staged_tree_wet(staging: staging, root: location.root as String, transport: LocalShell)
+  gunbc.host.verified_archive_install.publish_staged_tree_wet(staging: staging, root: location.root as String, transport: gunbc.host.host_effect.LocalShell)
 }
 
-fn place_toolchain_wet(location: RunnerBrowserToolchainLocation, archives: List<StagedArchive>, pinned: NonEmptyStr) -> ToolchainPlacement {
-  let scratch_dir = shell.Mktemp.Dir()
+fn place_toolchain_wet(location: RunnerBrowserToolchainLocation, archives: std.types.List<gunbc.host.verified_archive_install.StagedArchive>, pinned: std.types.NonEmptyStr) -> ToolchainPlacement {
+  let scratch_dir = extdeps.shell.shell.Mktemp.Dir()
   if scratch_dir.success == false {
     ToolchainPlacementRefused { archives: [], cause: "no per-invocation scratch directory could be created" }
   } else {
-    let placement = place_toolchain_in_wet(location: location, archives: archives, pinned: pinned, scratch: trim(s: scratch_dir.path as String))
-    let cleaned = shell.Remove.RecursiveForce(path: scratch_dir.path)
+    let placement = place_toolchain_in_wet(location: location, archives: archives, pinned: pinned, scratch: std.algebra.trim(s: scratch_dir.path as String))
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: scratch_dir.path)
     placement
   }
 }
 
-fn stage_and_publish_wet(location: RunnerBrowserToolchainLocation, archives: List<StagedArchive>, pinned: NonEmptyStr, scratch: String, staging: String) -> ToolchainPlacement {
-  let staged = stage_archives_wet(archives_dir: location.archives as String, staging: staging, archives: archives, transport: LocalShell)
-  if archives_all_staged(ps: staged, archives: archives) == false {
+fn stage_and_publish_wet(location: RunnerBrowserToolchainLocation, archives: std.types.List<gunbc.host.verified_archive_install.StagedArchive>, pinned: std.types.NonEmptyStr, scratch: String, staging: String) -> ToolchainPlacement {
+  let staged = gunbc.host.verified_archive_install.stage_archives_wet(archives_dir: location.archives as String, staging: staging, archives: archives, transport: gunbc.host.host_effect.LocalShell)
+  if gunbc.host.verified_archive_install.archives_all_staged(ps: staged, archives: archives) == false {
     ToolchainPlacementRefused { archives: staged, cause: "an archive did not verify or extract into staging; nothing was published" }
   } else {
-    match admit_tree_wet(tree: staging as NonEmptyStr, manifest_path: join([scratch, "/staging.manifest"], ""), pinned: pinned) {
+    match admit_tree_wet(tree: staging as std.types.NonEmptyStr, manifest_path: join([scratch, "/staging.manifest"], ""), pinned: pinned) {
       TreeAdmitted =>
         if publish_staged_wet(location: location, staging: staging) {
           ToolchainPublished { archives: staged }
@@ -946,7 +852,7 @@ fn stage_and_publish_wet(location: RunnerBrowserToolchainLocation, archives: Lis
   }
 }
 
-fn place_toolchain_in_wet(location: RunnerBrowserToolchainLocation, archives: List<StagedArchive>, pinned: NonEmptyStr, scratch: String) -> ToolchainPlacement {
+fn place_toolchain_in_wet(location: RunnerBrowserToolchainLocation, archives: std.types.List<gunbc.host.verified_archive_install.StagedArchive>, pinned: std.types.NonEmptyStr, scratch: String) -> ToolchainPlacement {
   match admit_tree_wet(tree: location.root, manifest_path: join([scratch, "/tree.manifest"], ""), pinned: pinned) {
     TreeAdmitted => ToolchainAlreadyAdmitted
     TreeUnobservable { tree: t, reason: r } =>
@@ -957,54 +863,54 @@ fn place_toolchain_in_wet(location: RunnerBrowserToolchainLocation, archives: Li
   }
 }
 
-fn stage_in_fresh_directory_wet(location: RunnerBrowserToolchainLocation, archives: List<StagedArchive>, pinned: NonEmptyStr, scratch: String) -> ToolchainPlacement {
-  if run_ok(command: mkdir_parents_command(path: location.base as String)) == false {
+fn stage_in_fresh_directory_wet(location: RunnerBrowserToolchainLocation, archives: std.types.List<gunbc.host.verified_archive_install.StagedArchive>, pinned: std.types.NonEmptyStr, scratch: String) -> ToolchainPlacement {
+  if run_ok(command: extdeps.tools.mkdir.mkdir_parents_command(path: location.base as String)) == false {
     ToolchainPlacementRefused { archives: [], cause: concat("the toolchain base could not be created: ", location.base as String) }
   } else {
-    let made = shell.Mktemp.DirWithTemplate(template: join([location.base as String, "/staging.XXXXXXXX"], "") as FilePath)
+    let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join([location.base as String, "/staging.XXXXXXXX"], "") as std.types.FilePath)
     if made.success == false {
       ToolchainPlacementRefused { archives: [], cause: concat("no per-invocation staging directory could be created under ", location.base as String) }
     } else {
-      let staging = trim(s: made.path as String)
+      let staging = std.algebra.trim(s: made.path as String)
       let result = stage_and_publish_wet(location: location, archives: archives, pinned: pinned, scratch: scratch, staging: staging)
-      let dropped = run_ok(command: rm_recursive_force_command(path: staging))
+      let dropped = run_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: staging))
       result
     }
   }
 }
 
 type SupersededTrees
-  = SupersededTreesObserved { entries: List<String> }
+  = SupersededTreesObserved { entries: std.types.List<String> }
   | SupersededTreesUnobservable { cause: String }
 
 data runner_browser_toolchain_archives_entry: String = "archives"
 
 data runner_browser_toolchain_staging_prefix: String = "staging."
 
-fn superseded_entries_of(entries: List<String>, current: String) -> List<String> {
+fn superseded_entries_of(entries: std.types.List<String>, current: String) -> std.types.List<String> {
   fold(entries, init: [], f: (acc, e) => {
-    let n = trim(s: e)
+    let n = std.algebra.trim(s: e)
     if n == "" || n == current || n == runner_browser_toolchain_archives_entry || starts_with(s: n, prefix: runner_browser_toolchain_staging_prefix) {
       acc
     } else {
-      list_append(left: acc, right: [n])
+      std.algebra.list_append(left: acc, right: [n])
     }
   })
 }
 
 fn observe_superseded_trees_wet(location: RunnerBrowserToolchainLocation) -> SupersededTrees {
-  match run_shell_command_capture(command: ls_one_per_line_command(path: location.base as String), transport: LocalExec) {
-    ProcessRefused { exit_code: c, stderr: e } =>
-      SupersededTreesUnobservable { cause: join(["the toolchain base could not be listed (exit ", to_string(c), "): ", trim(s: e)], "") }
-    ProcessOutputAbsent => SupersededTreesObserved { entries: [] }
-    ProcessOutputPresent { text: t } => SupersededTreesObserved { entries: superseded_entries_of(entries: split(t, "\n"), current: location.recipe as String) }
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: location.base as String), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } =>
+      SupersededTreesUnobservable { cause: join(["the toolchain base could not be listed (exit ", to_string(c), "): ", std.algebra.trim(s: e)], "") }
+    extdeps.shell.exec.ProcessOutputAbsent => SupersededTreesObserved { entries: [] }
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => SupersededTreesObserved { entries: superseded_entries_of(entries: split(t, "\n"), current: location.recipe as String) }
   }
 }
 
 fn superseded_trees_text(r: SupersededTrees) -> String {
   match r {
     SupersededTreesObserved { entries: es } =>
-      if length(es) == 0 { "superseded-retained=none" } else { join(["superseded-retained=", join(es, ","), " (retirement outstanding: nothing establishes these trees are unused)"], "") }
+      if std.algebra.length(es) == 0 { "superseded-retained=none" } else { join(["superseded-retained=", join(es, ","), " (retirement outstanding: nothing establishes these trees are unused)"], "") }
     SupersededTreesUnobservable { cause: c } => concat("superseded=unobservable ", c)
   }
 }
@@ -1014,44 +920,44 @@ type BrowserReadyLabelsPosture
   | ReadyLabelsUnprivileged
 
 type BrowserReadyLabelsReload
-  = ReadyLabelsReloadRun { command: ArgvCommand }
+  = ReadyLabelsReloadRun { command: extdeps.exec.command.ArgvCommand }
   | ReadyLabelsReloadPostureSkipped { cause: String }
 
 type BrowserReadyLabelsTarget {
-  dropin: NonEmptyStr
+  dropin: std.types.NonEmptyStr
   posture: BrowserReadyLabelsPosture
 }
 
 data browser_ready_labels_production_target: BrowserReadyLabelsTarget = BrowserReadyLabelsTarget {
-  dropin: browser_ready_labels_dropin_path,
+  dropin: gunbc.runner.runner_capability_labels.browser_ready_labels_dropin_path,
   posture: ReadyLabelsSudoElevated,
 }
 
 type BrowserReadyLabelsPlan
-  = BrowserReadyLabelsGrantReady { write: ArgvCommand, content: String, reload: BrowserReadyLabelsReload }
-  | BrowserReadyLabelsRevokeReady { remove: ArgvCommand, reload: BrowserReadyLabelsReload }
+  = BrowserReadyLabelsGrantReady { write: extdeps.exec.command.ArgvCommand, content: String, reload: BrowserReadyLabelsReload }
+  | BrowserReadyLabelsRevokeReady { remove: extdeps.exec.command.ArgvCommand, reload: BrowserReadyLabelsReload }
   | BrowserReadyLabelsUnrenderable { cause: String }
 
-fn browser_ready_labels_posture_argv(posture: BrowserReadyLabelsPosture, command: ArgvCommand) -> ArgvCommand {
+fn browser_ready_labels_posture_argv(posture: BrowserReadyLabelsPosture, command: extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
   match posture {
-    ReadyLabelsSudoElevated => sudo_elevate_command(command: argv_words(command: command))
+    ReadyLabelsSudoElevated => extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: command))
     ReadyLabelsUnprivileged => command
   }
 }
 
 fn browser_ready_labels_reload_leg(posture: BrowserReadyLabelsPosture) -> BrowserReadyLabelsReload {
   match posture {
-    ReadyLabelsSudoElevated => ReadyLabelsReloadRun { command: systemctl_daemon_reload_command() }
+    ReadyLabelsSudoElevated => ReadyLabelsReloadRun { command: extdeps.systemd.systemctl.systemctl_daemon_reload_command() }
     ReadyLabelsUnprivileged => ReadyLabelsReloadPostureSkipped { cause: "unprivileged posture: daemon-reload requires root and is skipped, not fabricated" as String }
   }
 }
 
-fn browser_ready_labels_grant_plan(host: HostIdentity, target: BrowserReadyLabelsTarget, receipt: RunnerUserSessionReceiptInput) -> BrowserReadyLabelsPlan {
-  match runner_host_browser_ready_labels_dropin_text(host: host, receipt: receipt) {
-    RunnerUnitTextRefused { reason: r } => BrowserReadyLabelsUnrenderable { cause: r as String }
-    RunnerUnitText { text: content } =>
+fn browser_ready_labels_grant_plan(host: product.host_identity.HostIdentity, target: BrowserReadyLabelsTarget, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> BrowserReadyLabelsPlan {
+  match gunbc.runner.runner_unit_file.runner_host_browser_ready_labels_dropin_text(host: host, receipt: receipt) {
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: r } => BrowserReadyLabelsUnrenderable { cause: r as String }
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: content } =>
       BrowserReadyLabelsGrantReady {
-        write: browser_ready_labels_posture_argv(posture: target.posture, command: dd_overwrite_path_command(path: target.dropin as String)),
+        write: browser_ready_labels_posture_argv(posture: target.posture, command: extdeps.tools.gnu_coreutils.dd_overwrite_path_command(path: target.dropin as String)),
         content: content,
         reload: browser_ready_labels_reload_leg(posture: target.posture),
       }
@@ -1060,7 +966,7 @@ fn browser_ready_labels_grant_plan(host: HostIdentity, target: BrowserReadyLabel
 
 fn browser_ready_labels_revoke_plan(target: BrowserReadyLabelsTarget) -> BrowserReadyLabelsPlan {
   BrowserReadyLabelsRevokeReady {
-    remove: browser_ready_labels_posture_argv(posture: target.posture, command: rm_force_command(path: target.dropin as String)),
+    remove: browser_ready_labels_posture_argv(posture: target.posture, command: extdeps.tools.gnu_coreutils.rm_force_command(path: target.dropin as String)),
     reload: browser_ready_labels_reload_leg(posture: target.posture),
   }
 }
@@ -1087,11 +993,11 @@ fn browser_ready_labels_outcome_holds(o: BrowserReadyLabelsOutcome, ready: Bool)
 }
 
 
-fn browser_ready_labels_reload_then(success: BrowserReadyLabelsOutcome, reload: BrowserReadyLabelsReload, transport: HostEffectTransport) -> BrowserReadyLabelsOutcome {
+fn browser_ready_labels_reload_then(success: BrowserReadyLabelsOutcome, reload: BrowserReadyLabelsReload, transport: gunbc.host.host_effect.HostEffectTransport) -> BrowserReadyLabelsOutcome {
   match reload {
     ReadyLabelsReloadRun { command: rc } => {
-      let reloaded = run_argv_over_host_effect_transport(command: rc, transport: transport)
-      if run_argv_transport_succeeded(outcome: reloaded) {
+      let reloaded = gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: rc, transport: transport)
+      if gunbc.host.host_effect_realize.run_argv_transport_succeeded(outcome: reloaded) {
         success
       } else {
         browser_ready_labels_step_failed(step: "daemon-reload", outcome: reloaded)
@@ -1101,22 +1007,22 @@ fn browser_ready_labels_reload_then(success: BrowserReadyLabelsOutcome, reload: 
   }
 }
 
-fn browser_ready_labels_converge_wet(host: NonEmptyStr, ready: Bool, transport: HostEffectTransport, target: BrowserReadyLabelsTarget, receipt: RunnerUserSessionReceiptInput) -> BrowserReadyLabelsOutcome {
-  let plan = if ready { browser_ready_labels_grant_plan(host: (host as String) as HostIdentity, target: target, receipt: receipt) } else { browser_ready_labels_revoke_plan(target: target) }
+fn browser_ready_labels_converge_wet(host: std.types.NonEmptyStr, ready: Bool, transport: gunbc.host.host_effect.HostEffectTransport, target: BrowserReadyLabelsTarget, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> BrowserReadyLabelsOutcome {
+  let plan = if ready { browser_ready_labels_grant_plan(host: (host as String) as product.host_identity.HostIdentity, target: target, receipt: receipt) } else { browser_ready_labels_revoke_plan(target: target) }
   match plan {
     BrowserReadyLabelsUnrenderable { cause: c } =>
       BrowserReadyLabelsFailed { cause: concat("the readiness labels drop-in does not render: ", c) }
     BrowserReadyLabelsGrantReady { write: w, content: payload, reload: r } => {
-      let written = run_argv_stdin_over_host_effect_transport(command: w, stdin_payload: payload, transport: transport)
-      if run_argv_transport_succeeded(outcome: written) {
+      let written = gunbc.host.host_effect_realize.run_argv_stdin_over_host_effect_transport(command: w, stdin_payload: payload, transport: transport)
+      if gunbc.host.host_effect_realize.run_argv_transport_succeeded(outcome: written) {
         browser_ready_labels_reload_then(success: BrowserReadyLabelsGranted, reload: r, transport: transport)
       } else {
         browser_ready_labels_step_failed(step: "the readiness labels drop-in write", outcome: written)
       }
     }
     BrowserReadyLabelsRevokeReady { remove: rm, reload: r } => {
-      let removed = run_argv_over_host_effect_transport(command: rm, transport: transport)
-      if run_argv_transport_succeeded(outcome: removed) {
+      let removed = gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: rm, transport: transport)
+      if gunbc.host.host_effect_realize.run_argv_transport_succeeded(outcome: removed) {
         browser_ready_labels_reload_then(success: BrowserReadyLabelsRevoked, reload: r, transport: transport)
       } else {
         browser_ready_labels_step_failed(step: "the readiness labels drop-in removal", outcome: removed)
@@ -1125,7 +1031,7 @@ fn browser_ready_labels_converge_wet(host: NonEmptyStr, ready: Bool, transport: 
   }
 }
 
-fn browser_ready_labels_step_failed(step: String, outcome: RunArgvTransportOutcome) -> BrowserReadyLabelsOutcome {
+fn browser_ready_labels_step_failed(step: String, outcome: gunbc.host.host_effect_realize.RunArgvTransportOutcome) -> BrowserReadyLabelsOutcome {
   match outcome {
     RunArgvTransportRefused { reason: why } =>
       BrowserReadyLabelsFailed { cause: join([step, ": the transport refused before the leg ran: ", why], "") }
@@ -1138,30 +1044,30 @@ data runner_browser_toolchain_converge_attempt_raw: String = "runner-browser-too
 
 data runner_browser_toolchain_converge_receipt_path: String = "target/runner-browser-toolchain-converge-receipt.txt"
 
-fn browser_toolchain_admin_target(host: NonEmptyStr) -> SshTargetResolution {
-  fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host as String), principal: executor_bootstrap_principal.login)
+fn browser_toolchain_admin_target(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution {
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host as String), principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login)
 }
 
-fn browser_toolchain_admin_transport(target: SshTarget, context: FleetSshExecutionContext) -> HostEffectTransport {
-  FleetSsh {kind: ActuationLeg, target: target, context: context }
+fn browser_toolchain_admin_transport(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.host.host_effect.HostEffectTransport {
+  gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, target: target, context: context }
 }
 
-fn runner_browser_toolchain_converge_ci_wet() -> ProcessExit
+fn runner_browser_toolchain_converge_ci_wet() -> std.process.ProcessExit
 {
-  match microvm_host_binding_wet() {
-    MicrovmHostBindingRefused { cause: c } =>
-      exit_failure(reason: join(["runner_browser_toolchain_converge: ", microvm_host_binding_refusal_text(c: c)], ""))
-    MicrovmHostBound { spec: _, host: host } =>
+  match gunbc.runner.runner_microvm_host_ready.microvm_host_binding_wet() {
+    gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } =>
+      std.process.exit_failure(reason: join(["runner_browser_toolchain_converge: ", gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c)], ""))
+    gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: _, host: host } =>
       match runner_browser_toolchain_host_admission(host: host) {
-        BrowserToolchainHostRefused { host: _, cause: c } => exit_failure(reason: c)
+        BrowserToolchainHostRefused { host: _, cause: c } => std.process.exit_failure(reason: c)
         BrowserToolchainHostAdmitted { deploy: _, location: location } =>
-          match prepare_fleet_ssh_agent_context(attempt_raw: runner_browser_toolchain_converge_attempt_raw) {
-            FleetSshContextRefused { cause: c } => exit_failure(reason: c)
-            FleetSshContextReady { context: context, receipt: context_receipt } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: runner_browser_toolchain_converge_attempt_raw) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: c)
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } =>
               match browser_toolchain_admin_target(host: host) {
-              SshTargetRefused { endpoint: e, refusal: why } =>
-                exit_failure(reason: join(["runner_browser_toolchain_converge: ", ssh_target_refusal_text(endpoint: e, refusal: why)], ""))
-              SshTargetResolved { target: admin } => {
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
+                std.process.exit_failure(reason: join(["runner_browser_toolchain_converge: ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why)], ""))
+              gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: admin } => {
               let apt = converge_browser_toolchain_apt(transport: browser_toolchain_admin_transport(target: admin, context: context))
               let apt_ok = fold(apt, init: true, f: (ok, o) => ok && apt_outcome_holds(o: o))
               let placement = if apt_ok {
@@ -1170,21 +1076,21 @@ fn runner_browser_toolchain_converge_ci_wet() -> ProcessExit
                 ToolchainPlacementRefused { archives: [], cause: "an apt prerequisite did not hold" }
               }
               let standing = if toolchain_placement_holds(p: placement) {
-                Present { value: runner_browser_toolchain_readback_wet(host: host, location: location) }
+                std.optional.Present { value: runner_browser_toolchain_readback_wet(host: host, location: location) }
               } else {
                 none
               }
-              let ready = match standing { Present { value: st } => runner_browser_toolchain_ready(s: st)  Absent => false }
-              let labels = browser_ready_labels_converge_wet(host: host, ready: ready, transport: browser_toolchain_admin_transport(target: admin, context: context), target: browser_ready_labels_production_target, receipt: runner_user_session_receipt_observed(host: (host as String) as HostIdentity))
+              let ready = match standing { std.optional.Present { value: st } => runner_browser_toolchain_ready(s: st)  std.optional.Absent => false }
+              let labels = browser_ready_labels_converge_wet(host: host, ready: ready, transport: browser_toolchain_admin_transport(target: admin, context: context), target: browser_ready_labels_production_target, receipt: gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: (host as String) as product.host_identity.HostIdentity))
               let retirement_text = superseded_trees_text(r: observe_superseded_trees_wet(location: location))
               let readback_text = match standing {
-                Present { value: st } => runner_browser_toolchain_standing_text(s: st)
-                Absent => "readback=not-run (placement did not hold, so no candidate was executed)\nstanding=not-ready"
+                std.optional.Present { value: st } => runner_browser_toolchain_standing_text(s: st)
+                std.optional.Absent => "readback=not-run (placement did not hold, so no candidate was executed)\nstanding=not-ready"
               }
               let body = join([
                 "runner_browser_toolchain_converge host=", host as String,
                 " recipe=", location.recipe as String,
-                " probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, "\n",
+                " probed_at=", gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()) as String, "\n",
                 context_receipt,
                 "apt: ", join(map(apt, o => apt_outcome_text(o: o)), " "), "\n",
                 toolchain_placement_text(p: placement), "\n",
@@ -1192,13 +1098,13 @@ fn runner_browser_toolchain_converge_ci_wet() -> ProcessExit
                 retirement_text, "\n",
                 browser_ready_labels_outcome_text(o: labels), "\n",
               ], "")
-              let w = Filesystem.Write(path: runner_browser_toolchain_converge_receipt_path, content: body)
+              let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: runner_browser_toolchain_converge_receipt_path, content: body)
               if w.success == false {
-                exit_failure(reason: join(["runner_browser_toolchain_converge: receipt write failed: ", w.error, "\n", body], ""))
+                std.process.exit_failure(reason: join(["runner_browser_toolchain_converge: receipt write failed: ", w.error, "\n", body], ""))
               } else if apt_ok && toolchain_placement_holds(p: placement) && ready && browser_ready_labels_outcome_holds(o: labels, ready: ready) {
-                ExitSuccess
+                std.process.ExitSuccess
               } else {
-                exit_failure(reason: body)
+                std.process.exit_failure(reason: body)
               }
             }
               }
@@ -1207,10 +1113,10 @@ fn runner_browser_toolchain_converge_ci_wet() -> ProcessExit
   }
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "apt_outcome_holds" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "libraries_resolved" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "runner_browser_toolchain_ready" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "tree_sha256_wet" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "versions_match" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "apt_outcome_holds" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "libraries_resolved" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "runner_browser_toolchain_ready" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "tree_sha256_wet" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "versions_match" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

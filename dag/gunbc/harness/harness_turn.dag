@@ -1,99 +1,5 @@
 module gunbc.harness.harness_turn
 
-import std.types { String, Bool, Int, List, FilePath, NonEmptyStr }
-import std.measure { TokenCount, token_count_value, Second, second, second_count }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.algebra { trim, length }
-import extdeps.languages.json.emit {
-  JsonValue, JsonKeyValue, JsonBool, JsonObject, JsonArray, JsonString, json_kv, json_string, json_int, json_array, json_object, serialize_json,
-}
-import gunbc.harness.harness_reasoning_wire {
-  HarnessServingUnit, HarnessReasoningLevel, HarnessReasoningKwargs,
-  ReasoningKwargsAdmitted, ReasoningLevelUnsupported,
-  harness_reasoning_kwargs_for, harness_unit_thinking_requested,
-  harness_unit_thinking_end_token, harness_unit_reasoning_field,
-  harness_serving_unit_wire, harness_reasoning_level_wire,
-}
-import gunbc.harness.harness_hosted_route {
-  HarnessBackendAccess, BackendAdmittedBySeat, BackendAdmittedByHostedQuota, BackendAdmittedByOperatorEndpoint, HarnessHostedQuota, HostedRoundCharged,
-  HostedRoundQuotaFull, HostedRoundUnleasable, harness_hosted_round_charge, harness_hosted_refusal_cause,
-  HostedRoundLease,
-}
-import extdeps.openrouter.openrouter {
-  openrouter_decode_rate_limited, openrouter_rate_limit_wire,
-}
-import extdeps.http.header_dump { HttpHeaderDump, HeaderDumpRead, HeaderDumpUnread, http_header_dump_status }
-import gunbc.harness.harness_session_recovery {
-  UnexplainedEngineRefusal, SessionValidation, harness_unexplained_refusal, session_messages_validation,
-  session_event_recovery_needed, session_cause_text,
-  SessionRecovery, SessionRecoveryNone, SessionRecoveryPending, SessionRecoveryMalformed, SessionRecoveryUnreadable, session_recovery_of_events, session_conversation_from_request,
-  session_conversation_messages, session_validation_interrupted_ids, session_event_resumed, session_resume_bound,
-  session_event_request_pending, session_event_request_redelivered, session_request_pending_since_of, session_request_redeliveries_of, SessionRecoveryRequestPending,
-  RequestPendingCause, PendingNoCardServing, PendingCardUnanswered, PendingUpstreamBusy, PendingNoResponse,
-}
-import gunbc.harness.hosted_failure {
-  HostedHttpFailure, HostedRateLimited, hosted_classify_round, hosted_http_failure_label, hosted_http_failure_wire,
-}
-import gunbc.harness.harness_seat {
-  HostedInflightRead, HostedInflightUnread, HostedInflightHeld, HostedInflightRefused, harness_hosted_inflight_read,
-  harness_hosted_inflight_acquire, harness_hosted_inflight_release, hosted_inflight_carried,
-}
-import gunbc.fabric.fabric_quota { quota_window_start }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding
-}
-import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read }
-import extdeps.http.client
-import gunbc.harness.harness_operator_route { OperatorRoundFault, operator_round_fault, operator_round_fault_text, operator_pinned_post_request }
-import extdeps.git.inspect
-import extdeps.filesystem.filesystem_io
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text }
-import gunbc.roadmap.roadmap_supervisor {
-  SupervisorVerdict, VerdictContinue, VerdictSteer, VerdictPlanDefect, VerdictStuck,
-  supervisor_verdict_decode, VerdictDecoded, VerdictNotDecodable,
-  supervisor_verdict_route_key, supervisor_verdict_statement,
-}
-import gunbc.harness.harness_supervisor_guidance { supervisor_system_prompt_at, supervisor_brief_for }
-import gunbc.harness.harness_throughput { throughput_is_usage_row, UsageRowIsOurs, UsageRowIsAnotherEvent, UsageRowUnreadable }
-import gunbc.roadmap.roadmap_alignment_verdict {
-  AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict,
-  alignment_verdict_key, alignment_verdict_json, alignment_verdict_decode_json,
-}
-import extdeps.filesystem.filesystem_io { Filesystem,
-  filesystem_listing_observation, filesystem_entry_presence,
-  FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
-  filesystem_file_observation, filesystem_read_outcome,
-  filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-}
-import gunbc.roadmap.roadmap_submission {
-  submission_artifact_name, submission_decode, SubmissionDecoded, SubmissionNotDecodable,
-}
-import gunbc.harness.harness_guidance {
-  HarnessPremise, RoundsRemaining, EarlierRoundsDropped, harness_premise_text,
-  HarnessConclusion, ActBeforeTheRoundsRun, ReRunForDroppedOutput, harness_conclusion_text,
-}
-import gunbc.harness.harness_wire {
-  HarnessWireShape, AnthropicMessagesShape, OpenAiChatCompletionsShape, harness_decode_for_shape,
-  HarnessWireBlock, WireTextBlock, WireThinkingBlock, WireToolUseBlock,
-  HarnessResponseRead, HarnessResponseParsed, HarnessResponseUnreadable,
-  HarnessUsageRead, UsageRead, UsageUnreadable,
-  harness_decode_response, harness_stop_reason_wire, harness_tool_result_block,
-}
-import gunbc.harness.harness_tool {
-  HarnessToolEnvironment, HarnessToolOutcome, ToolCompleted, ToolRefused,
-  harness_execute_tool_use, harness_outcome_text, harness_outcome_is_error,
-  harness_run_command_schema, harness_run_command_description,
-  harness_wait_schema, harness_wait_description, harness_job_id_schema, harness_job_output_description, harness_job_kill_description,
-  HarnessValidationRoute, ValidationNotOffered, ValidationRoutedRemote, harness_validate_worktree_schema, harness_validate_worktree_description,
-}
-import gunbc.harness.harness_tool_kind { harness_tool_of_wire_name, harness_tool_read_item_type, harness_tool_wire_name, RunCommandTool, WaitJobsTool, ReadJobOutputTool, KillJobTool }
-import extdeps.llm.anthropic_messages_api {
-  AnthropicStopReason, EndTurn, MaxTokens, StopSequence, ToolUse, PauseTurn, Refusal,
-  ModelContextWindowExceeded,
-}
-import std.algebra { length }
 
 type HarnessTurnCompletion
   = CompletesOnProviderStop
@@ -108,31 +14,31 @@ fn harness_completion_observe(completion: HarnessTurnCompletion) -> HarnessCompl
   match completion {
     CompletesOnProviderStop => CompletionNotReached
     CompletesWhenEntryPresent { directory, name } => {
-      let listing = Filesystem.List(path: directory)
-      match filesystem_entry_presence(
-        listing: filesystem_listing_observation(directory: directory, success: listing.success, entries: listing.entries, error: listing.error),
+      let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+      match extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+        listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: directory, success: listing.success, entries: listing.entries, error: listing.error),
         name: name,
       ) {
-        FilesystemEntryAbsent(_) => CompletionNotReached
-        FilesystemEntryListed { directory: d, name: n } => CompletionReached { path: join([d as String, "/", n], "") }
-        FilesystemEntryPresenceIndeterminate { cause } => CompletionIndeterminate { cause: cause }
-        FilesystemEntrySubjectRefused { directory: _, name: _, cause } => CompletionIndeterminate { cause: cause }
+        extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => CompletionNotReached
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: d, name: n } => CompletionReached { path: join([d as String, "/", n], "") }
+        extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause } => CompletionIndeterminate { cause: cause }
+        extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause } => CompletionIndeterminate { cause: cause }
       }
     }
   }
 }
 
 fn harness_event_completion_indeterminate(cause: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "completion.indeterminate")),
-    json_kv(key: "cause", value: json_string(s: cause)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "completion.indeterminate")),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause)),
   ]))
 }
 
 fn harness_event_turn_completed_by_artifact(path: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.completed")),
-    json_kv(key: "artifact", value: json_string(s: path)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.completed")),
+    extdeps.languages.json.emit.json_kv(key: "artifact", value: extdeps.languages.json.emit.json_string(s: path)),
   ]))
 }
 
@@ -153,29 +59,29 @@ fn harness_submission_gate_read(artifact: String?) -> SubmissionGateObservation 
   match artifact {
     Absent => GateArtifactAbsent
     Present { value: content } =>
-      match submission_decode(text: content) {
-        SubmissionDecoded { submission: _ } => GateArtifactDeclared
-        SubmissionNotDecodable { reason } => GateArtifactUndecodable { reason: reason }
+      match gunbc.roadmap.roadmap_submission.submission_decode(text: content) {
+        gunbc.roadmap.roadmap_submission.SubmissionDecoded { submission: _ } => GateArtifactDeclared
+        gunbc.roadmap.roadmap_submission.SubmissionNotDecodable { reason } => GateArtifactUndecodable { reason: reason }
       }
   }
 }
 
-fn harness_submission_gate_observe(environment: HarnessToolEnvironment) -> SubmissionGateObservation {
+fn harness_submission_gate_observe(environment: gunbc.harness.harness_tool.HarnessToolEnvironment) -> SubmissionGateObservation {
   let dir = environment.working_directory as String
-  let path = join([dir, "/", submission_artifact_name as String], "")
-  let listing = Filesystem.List(path: dir)
-  let read = Filesystem.Read(path: path)
-  match filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
-    name: submission_artifact_name as String,
+  let path = join([dir, "/", gunbc.roadmap.roadmap_submission.submission_artifact_name as String], "")
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
+    name: gunbc.roadmap.roadmap_submission.submission_artifact_name as String,
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   ) {
-    FilesystemFileAbsent(_) => GateArtifactAbsent
-    FilesystemFileRead { path: _, content } => harness_submission_gate_read(artifact: Present { value: content })
-    FilesystemFileIndeterminate { cause } => GateArtifactUnobservable { cause: cause }
-    FilesystemFileObservationsDisagree { path: _, cause } => GateArtifactUnobservable { cause: cause }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause } => GateArtifactUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => GateArtifactAbsent
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => harness_submission_gate_read(artifact: Present { value: content })
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => GateArtifactUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => GateArtifactUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => GateArtifactUnobservable { cause: cause }
   }
 }
 
@@ -195,7 +101,7 @@ fn harness_submission_gate_judge(observation: SubmissionGateObservation, repairs
 
 fn harness_submission_repair_text(reason: String, repairs_used: Int) -> String {
   join([
-    "[harness] Your submission artifact ", submission_artifact_name as String,
+    "[harness] Your submission artifact ", gunbc.roadmap.roadmap_submission.submission_artifact_name as String,
     " exists but does not decode, so it is not a declaration: ", reason,
     ". Repair it to the exact declared shape (the schema member, readiness, explanation and limitations keys from the completion term) and stop again. This is repair round ",
     to_string(value: repairs_used), " of ", to_string(value: harness_submission_repair_bound),
@@ -204,16 +110,16 @@ fn harness_submission_repair_text(reason: String, repairs_used: Int) -> String {
 }
 
 fn harness_event_submission_repair(reason: String, repair_round: Int) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "submission.repair")),
-    json_kv(key: "reason", value: json_string(s: reason)),
-    json_kv(key: "repair_round", value: json_int(n: repair_round)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "submission.repair")),
+    extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
+    extdeps.languages.json.emit.json_kv(key: "repair_round", value: extdeps.languages.json.emit.json_int(n: repair_round)),
   ]))
 }
 
 fn harness_submission_terminal_cause(reason: String) -> String {
   join([
-    "the submission artifact ", submission_artifact_name as String,
+    "the submission artifact ", gunbc.roadmap.roadmap_submission.submission_artifact_name as String,
     " exists but does not decode after ", to_string(value: harness_submission_repair_bound),
     " repair rounds: ", reason,
     " -- the tree is preserved as a checkpoint and never advances",
@@ -229,22 +135,22 @@ type HarnessTurnConfig {
   backend_url: String
   model: String
   max_tokens: Int
-  serving_unit: HarnessServingUnit
-  reasoning_mode: HarnessReasoningLevel
-  wire_shape: HarnessWireShape
+  serving_unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit
+  reasoning_mode: gunbc.harness.harness_reasoning_wire.HarnessReasoningLevel
+  wire_shape: gunbc.harness.harness_wire.HarnessWireShape
   system_prompt: String
   supervision: HarnessSupervision
-  request_scratch_path: FilePath
-  events_path: FilePath
-  context_budget: TokenCount
-  request_deadline: Second
-  environment: HarnessToolEnvironment
+  request_scratch_path: std.types.FilePath
+  events_path: std.types.FilePath
+  context_budget: std.measure.TokenCount
+  request_deadline: std.measure.Second
+  environment: gunbc.harness.harness_tool.HarnessToolEnvironment
   completion: HarnessTurnCompletion
-  backend_access: HarnessBackendAccess
+  backend_access: gunbc.harness.harness_hosted_route.HarnessBackendAccess
 }
 
-fn harness_context_exhausted(input_tokens: TokenCount, budget: TokenCount) -> Bool {
-  token_count_value(t: input_tokens) >= token_count_value(t: budget)
+fn harness_context_exhausted(input_tokens: std.measure.TokenCount, budget: std.measure.TokenCount) -> Bool {
+  std.measure.token_count_value(t: input_tokens) >= std.measure.token_count_value(t: budget)
 }
 
 type HarnessEventWrite
@@ -252,121 +158,121 @@ type HarnessEventWrite
   | HarnessEventsUnwritable { detail: String }
 
 fn harness_event_type_only(event_type: String) -> String {
-  serialize_json(v: json_object([json_kv(key: "type", value: json_string(s: event_type))]))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: event_type))]))
 }
 
 fn harness_event_item(event_type: String, item_type: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: event_type)),
-    json_kv(key: "item", value: json_object([
-      json_kv(key: "type", value: json_string(s: item_type)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: event_type)),
+    extdeps.languages.json.emit.json_kv(key: "item", value: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: item_type)),
     ])),
   ]))
 }
 
 fn harness_event_agent_message(message: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "item.completed")),
-    json_kv(key: "item", value: json_object([
-      json_kv(key: "type", value: json_string(s: "agent_message")),
-      json_kv(key: "message", value: json_string(s: message)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "item.completed")),
+    extdeps.languages.json.emit.json_kv(key: "item", value: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "agent_message")),
+      extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: message)),
     ])),
   ]))
 }
 
 fn harness_event_round_usage(
   step: Int,
-  input_tokens: TokenCount,
-  output_tokens: TokenCount,
-  clock: ClockUnixMillisRead,
+  input_tokens: std.measure.TokenCount,
+  output_tokens: std.measure.TokenCount,
+  clock: extdeps.clock.ClockUnixMillisRead,
   tool_calls: Int,
   files_changed: Int?,
 ) -> String {
-  serialize_json(v: json_object(concat([
-    json_kv(key: "type", value: json_string(s: "round.usage")),
-    json_kv(key: "step", value: json_int(n: step)),
-    json_kv(key: "input_tokens", value: json_int(n: token_count_value(t: input_tokens))),
-    json_kv(key: "output_tokens", value: json_int(n: token_count_value(t: output_tokens))),
-    json_kv(key: "tool_calls", value: json_int(n: tool_calls)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(concat([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "round.usage")),
+    extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_int(n: step)),
+    extdeps.languages.json.emit.json_kv(key: "input_tokens", value: extdeps.languages.json.emit.json_int(n: std.measure.token_count_value(t: input_tokens))),
+    extdeps.languages.json.emit.json_kv(key: "output_tokens", value: extdeps.languages.json.emit.json_int(n: std.measure.token_count_value(t: output_tokens))),
+    extdeps.languages.json.emit.json_kv(key: "tool_calls", value: extdeps.languages.json.emit.json_int(n: tool_calls)),
     match clock {
-      ClockUnixMillisObserved { millis: m } => json_kv(key: "epoch_ms", value: json_int(n: m))
-      ClockUnixMillisRefused { detail: d } =>
-        json_kv(key: "clock_refused", value: json_string(s: d))
+      extdeps.clock.ClockUnixMillisObserved { millis: m } => extdeps.languages.json.emit.json_kv(key: "epoch_ms", value: extdeps.languages.json.emit.json_int(n: m))
+      extdeps.clock.ClockUnixMillisRefused { detail: d } =>
+        extdeps.languages.json.emit.json_kv(key: "clock_refused", value: extdeps.languages.json.emit.json_string(s: d))
     },
   ], match files_changed {
-    Present { value: n } => [json_kv(key: "files_changed", value: json_int(n: n))]
+    Present { value: n } => [extdeps.languages.json.emit.json_kv(key: "files_changed", value: extdeps.languages.json.emit.json_int(n: n))]
     Absent => []
   })))
 }
 
-fn harness_event_round_usage_unavailable(step: Int, cause: String, clock: ClockUnixMillisRead) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "round.usage_unavailable")),
-    json_kv(key: "step", value: json_int(n: step)),
-    json_kv(key: "cause", value: json_string(s: cause)),
+fn harness_event_round_usage_unavailable(step: Int, cause: String, clock: extdeps.clock.ClockUnixMillisRead) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "round.usage_unavailable")),
+    extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_int(n: step)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause)),
     match clock {
-      ClockUnixMillisObserved { millis: m } => json_kv(key: "epoch_ms", value: json_int(n: m))
-      ClockUnixMillisRefused { detail: d } => json_kv(key: "clock_refused", value: json_string(s: d))
+      extdeps.clock.ClockUnixMillisObserved { millis: m } => extdeps.languages.json.emit.json_kv(key: "epoch_ms", value: extdeps.languages.json.emit.json_int(n: m))
+      extdeps.clock.ClockUnixMillisRefused { detail: d } => extdeps.languages.json.emit.json_kv(key: "clock_refused", value: extdeps.languages.json.emit.json_string(s: d))
     },
   ]))
 }
 
-fn harness_worktree_files_changed(environment: HarnessToolEnvironment) -> Int? {
-  let status = git.Inspect.WorkingTreeStatus(repository_path: environment.working_directory as String)
+fn harness_worktree_files_changed(environment: gunbc.harness.harness_tool.HarnessToolEnvironment) -> Int? {
+  let status = extdeps.git.inspect.git.Inspect.WorkingTreeStatus(repository_path: environment.working_directory as String)
   if !status.success {
     none
   } else {
-    Present { value: length(xs: split(s: status.entries_nul, delimiter: "\u{0}") |> filter(e => e != "")) }
+    Present { value: std.algebra.length(xs: split(s: status.entries_nul, delimiter: "\u{0}") |> filter(e => e != "")) }
   }
 }
 
 fn harness_event_turn_budget_exhausted(steps_taken: Int) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.budget_exhausted")),
-    json_kv(key: "steps_taken", value: json_int(n: steps_taken)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.budget_exhausted")),
+    extdeps.languages.json.emit.json_kv(key: "steps_taken", value: extdeps.languages.json.emit.json_int(n: steps_taken)),
   ]))
 }
 
 fn harness_event_turn_failed(message: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.failed")),
-    json_kv(key: "error", value: json_object([
-      json_kv(key: "message", value: json_string(s: message)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.failed")),
+    extdeps.languages.json.emit.json_kv(key: "error", value: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: message)),
     ])),
   ]))
 }
 
 fn harness_event_wire_log_unwritable(detail: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.wire_log_unwritable")),
-    json_kv(key: "detail", value: json_string(s: detail)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.wire_log_unwritable")),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
   ]))
 }
 
 fn harness_event_placement_waiting(wait: Int, wait_cap: Int, reason: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.placement_waiting")),
-    json_kv(key: "wait", value: json_int(n: wait)),
-    json_kv(key: "wait_cap", value: json_int(n: wait_cap)),
-    json_kv(key: "reason", value: json_string(s: reason)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.placement_waiting")),
+    extdeps.languages.json.emit.json_kv(key: "wait", value: extdeps.languages.json.emit.json_int(n: wait)),
+    extdeps.languages.json.emit.json_kv(key: "wait_cap", value: extdeps.languages.json.emit.json_int(n: wait_cap)),
+    extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
   ]))
 }
 
-fn harness_tool_use_item_events(block: HarnessWireBlock) -> List<String> {
+fn harness_tool_use_item_events(block: gunbc.harness.harness_wire.HarnessWireBlock) -> std.types.List<String> {
   match block {
-    WireToolUseBlock { id: _, name: name, input: _ } => {
-      let item_type = harness_tool_read_item_type(read: harness_tool_of_wire_name(name: name))
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: name, input: _ } => {
+      let item_type = gunbc.harness.harness_tool_kind.harness_tool_read_item_type(read: gunbc.harness.harness_tool_kind.harness_tool_of_wire_name(name: name))
       [
         harness_event_item(event_type: "item.started", item_type: item_type),
         harness_event_item(event_type: "item.completed", item_type: item_type),
       ]
     }
-    WireTextBlock { text: _ } => []
-    WireThinkingBlock { thinking: _ } => []
+    gunbc.harness.harness_wire.WireTextBlock { text: _ } => []
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => []
   }
 }
 
-fn harness_tool_round_events(uses: List<HarnessWireBlock>) -> List<String> {
+fn harness_tool_round_events(uses: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>) -> std.types.List<String> {
   fold(
     uses,
     init: [],
@@ -374,36 +280,36 @@ fn harness_tool_round_events(uses: List<HarnessWireBlock>) -> List<String> {
   )
 }
 
-fn harness_events_body(events: List<String>) -> String {
+fn harness_events_body(events: std.types.List<String>) -> String {
   concat(join(events, "\n"), "\n")
 }
 
 type HarnessEventsPrior
-  = HarnessEventsPriorRead { events: List<String> }
+  = HarnessEventsPriorRead { events: std.types.List<String> }
   | HarnessEventsPriorUnreadable { detail: String }
 
 fn harness_events_prior(path: String) -> HarnessEventsPrior {
-  let read = Filesystem.Read(path: path)
-  match filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
-    FilesystemExactPathRead { path: _, content } => HarnessEventsPriorRead { events: split(s: content, delimiter: "\n") |> filter(e => e != "") }
-    FilesystemExactPathAbsent { path: _ } => HarnessEventsPriorRead { events: [] }
-    FilesystemExactPathUnreadable { path: _, kind: _, error } => HarnessEventsPriorUnreadable { detail: join(["prior events unreadable: ", error], "") }
-    FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => HarnessEventsPriorUnreadable { detail: join(["prior events unreadable: ", error], "") }
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => HarnessEventsPriorRead { events: split(s: content, delimiter: "\n") |> filter(e => e != "") }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => HarnessEventsPriorRead { events: [] }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => HarnessEventsPriorUnreadable { detail: join(["prior events unreadable: ", error], "") }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => HarnessEventsPriorUnreadable { detail: join(["prior events unreadable: ", error], "") }
   }
 }
 
-fn harness_events_append(path: String, lines: List<String>) -> HarnessEventWrite {
+fn harness_events_append(path: String, lines: std.types.List<String>) -> HarnessEventWrite {
   match harness_events_prior(path: path) {
     HarnessEventsPriorUnreadable { detail: d } => HarnessEventsUnwritable { detail: d }
     HarnessEventsPriorRead { events: prior } => {
-      let written = Filesystem.Write(path: path, content: harness_events_body(events: concat(prior, lines)))
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: harness_events_body(events: concat(prior, lines)))
       if written.success { HarnessEventsWritten } else { HarnessEventsUnwritable { detail: written.error } }
     }
   }
 }
 
-fn harness_write_events(config: HarnessTurnConfig, events: List<String>) -> HarnessEventWrite {
-  let written = Filesystem.Write(
+fn harness_write_events(config: HarnessTurnConfig, events: std.types.List<String>) -> HarnessEventWrite {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: config.events_path as String,
     content: harness_events_body(events: events),
   )
@@ -439,7 +345,7 @@ type HarnessTurnOutcome
   | TurnSupervisionUnavailable { cause: String, steps_taken: Int }
   | TurnHostedQuotaFull { wire: String, steps_taken: Int }
   | TurnHostedQuotaUnleasable { detail: String, steps_taken: Int }
-  | TurnHostedFailure { failure: HostedHttpFailure, steps_taken: Int }
+  | TurnHostedFailure { failure: gunbc.harness.hosted_failure.HostedHttpFailure, steps_taken: Int }
 
 fn harness_outcome_label(outcome: HarnessTurnOutcome) -> String {
   match outcome {
@@ -464,7 +370,7 @@ fn harness_outcome_label(outcome: HarnessTurnOutcome) -> String {
     TurnSupervisionUnavailable { cause: _, steps_taken: _ } => "supervision-unavailable"
     TurnHostedQuotaFull { wire: _, steps_taken: _ } => "hosted-quota-full"
     TurnHostedQuotaUnleasable { detail: _, steps_taken: _ } => "hosted-quota-unleasable"
-    TurnHostedFailure { failure: f, steps_taken: _ } => hosted_http_failure_label(f: f)
+    TurnHostedFailure { failure: f, steps_taken: _ } => gunbc.harness.hosted_failure.hosted_http_failure_label(f: f)
   }
 }
 
@@ -530,7 +436,7 @@ fn harness_outcome_detail(outcome: HarnessTurnOutcome) -> String {
       ], "")
     TurnHostedFailure { failure: f, steps_taken: k } =>
       join([
-        "after ", to_string(value: k), " tool rounds ", hosted_http_failure_wire(f: f),
+        "after ", to_string(value: k), " tool rounds ", gunbc.harness.hosted_failure.hosted_http_failure_wire(f: f),
         "; the turn stopped rather than retrying, and a caller that waits owns when it asks again",
       ], "")
     TurnRequestPending { re_deliveries: w, steps_taken: n } =>
@@ -551,201 +457,201 @@ fn harness_outcome_detail(outcome: HarnessTurnOutcome) -> String {
 
 fn harness_request_json(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
-  reasoning_kwargs: List<JsonKeyValue>,
-) -> JsonValue {
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  reasoning_kwargs: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+) -> extdeps.languages.json.emit.JsonValue {
   match config.wire_shape {
-    AnthropicMessagesShape => harness_messages_request_json(config: config, messages: messages, reasoning_kwargs: reasoning_kwargs)
-    OpenAiChatCompletionsShape => harness_chat_request_json(config: config, messages: messages, reasoning_kwargs: reasoning_kwargs)
+    gunbc.harness.harness_wire.AnthropicMessagesShape => harness_messages_request_json(config: config, messages: messages, reasoning_kwargs: reasoning_kwargs)
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape => harness_chat_request_json(config: config, messages: messages, reasoning_kwargs: reasoning_kwargs)
   }
 }
 
 fn harness_messages_request_json(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
-  reasoning_kwargs: List<JsonKeyValue>,
-) -> JsonValue {
-  json_object(concat([
-    json_kv(key: "model", value: json_string(s: config.model)),
-    json_kv(key: "max_tokens", value: json_int(n: config.max_tokens)),
-    json_kv(key: "system", value: json_string(s: config.system_prompt)),
-    json_kv(key: "messages", value: json_array(elements: messages)),
-    json_kv(key: "tools", value: harness_tool_contract_json(shape: AnthropicMessagesShape, validation: config.environment.validation)),
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  reasoning_kwargs: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(concat([
+    extdeps.languages.json.emit.json_kv(key: "model", value: extdeps.languages.json.emit.json_string(s: config.model)),
+    extdeps.languages.json.emit.json_kv(key: "max_tokens", value: extdeps.languages.json.emit.json_int(n: config.max_tokens)),
+    extdeps.languages.json.emit.json_kv(key: "system", value: extdeps.languages.json.emit.json_string(s: config.system_prompt)),
+    extdeps.languages.json.emit.json_kv(key: "messages", value: extdeps.languages.json.emit.json_array(elements: messages)),
+    extdeps.languages.json.emit.json_kv(key: "tools", value: harness_tool_contract_json(shape: gunbc.harness.harness_wire.AnthropicMessagesShape, validation: config.environment.validation)),
   ], reasoning_kwargs))
 }
 
 fn harness_chat_request_json(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
-  reasoning_kwargs: List<JsonKeyValue>,
-) -> JsonValue {
-  json_object(concat([
-    json_kv(key: "model", value: json_string(s: config.model)),
-    json_kv(key: "max_tokens", value: json_int(n: config.max_tokens)),
-    json_kv(key: "messages", value: json_array(elements: concat([
-      json_object([
-        json_kv(key: "role", value: json_string(s: "system")),
-        json_kv(key: "content", value: json_string(s: config.system_prompt)),
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  reasoning_kwargs: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(concat([
+    extdeps.languages.json.emit.json_kv(key: "model", value: extdeps.languages.json.emit.json_string(s: config.model)),
+    extdeps.languages.json.emit.json_kv(key: "max_tokens", value: extdeps.languages.json.emit.json_int(n: config.max_tokens)),
+    extdeps.languages.json.emit.json_kv(key: "messages", value: extdeps.languages.json.emit.json_array(elements: concat([
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "system")),
+        extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_string(s: config.system_prompt)),
       ]),
     ], messages))),
-    json_kv(key: "tools", value: harness_tool_contract_json(shape: OpenAiChatCompletionsShape, validation: config.environment.validation)),
+    extdeps.languages.json.emit.json_kv(key: "tools", value: harness_tool_contract_json(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, validation: config.environment.validation)),
   ], reasoning_kwargs))
 }
 
-fn harness_tool_contract_json(shape: HarnessWireShape, validation: HarnessValidationRoute) -> JsonValue {
-  json_array(elements: concat(
+fn harness_tool_contract_json(shape: gunbc.harness.harness_wire.HarnessWireShape, validation: gunbc.harness.harness_tool.HarnessValidationRoute) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_array(elements: concat(
     [
-      harness_tool_declaration_json(shape: shape, name: harness_tool_wire_name(tool: RunCommandTool), description: harness_run_command_description, schema: harness_run_command_schema()),
-      harness_tool_declaration_json(shape: shape, name: harness_tool_wire_name(tool: WaitJobsTool), description: harness_wait_description, schema: harness_wait_schema()),
-      harness_tool_declaration_json(shape: shape, name: harness_tool_wire_name(tool: ReadJobOutputTool), description: harness_job_output_description, schema: harness_job_id_schema(description: "Job id from the command table.")),
-      harness_tool_declaration_json(shape: shape, name: harness_tool_wire_name(tool: KillJobTool), description: harness_job_kill_description, schema: harness_job_id_schema(description: "Job id of a running job from the command table.")),
+      harness_tool_declaration_json(shape: shape, name: gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: gunbc.harness.harness_tool_kind.RunCommandTool), description: gunbc.harness.harness_tool.harness_run_command_description, schema: gunbc.harness.harness_tool.harness_run_command_schema()),
+      harness_tool_declaration_json(shape: shape, name: gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: gunbc.harness.harness_tool_kind.WaitJobsTool), description: gunbc.harness.harness_tool.harness_wait_description, schema: gunbc.harness.harness_tool.harness_wait_schema()),
+      harness_tool_declaration_json(shape: shape, name: gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: gunbc.harness.harness_tool_kind.ReadJobOutputTool), description: gunbc.harness.harness_tool.harness_job_output_description, schema: gunbc.harness.harness_tool.harness_job_id_schema(description: "Job id from the command table.")),
+      harness_tool_declaration_json(shape: shape, name: gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: gunbc.harness.harness_tool_kind.KillJobTool), description: gunbc.harness.harness_tool.harness_job_kill_description, schema: gunbc.harness.harness_tool.harness_job_id_schema(description: "Job id of a running job from the command table.")),
     ],
     match validation {
-      ValidationNotOffered => []
-      ValidationRoutedRemote =>
-        [harness_tool_declaration_json(shape: shape, name: "validate_worktree", description: harness_validate_worktree_description, schema: harness_validate_worktree_schema())]
+      gunbc.harness.harness_tool.ValidationNotOffered => []
+      gunbc.harness.harness_tool.ValidationRoutedRemote =>
+        [harness_tool_declaration_json(shape: shape, name: "validate_worktree", description: gunbc.harness.harness_tool.harness_validate_worktree_description, schema: gunbc.harness.harness_tool.harness_validate_worktree_schema())]
     },
   ))
 }
 
-fn harness_tool_declaration_json(shape: HarnessWireShape, name: String, description: String, schema: JsonValue) -> JsonValue {
+fn harness_tool_declaration_json(shape: gunbc.harness.harness_wire.HarnessWireShape, name: String, description: String, schema: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
   match shape {
-    AnthropicMessagesShape =>
-      json_object([
-        json_kv(key: "name", value: json_string(s: name)),
-        json_kv(key: "description", value: json_string(s: description)),
-        json_kv(key: "input_schema", value: schema),
+    gunbc.harness.harness_wire.AnthropicMessagesShape =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: name)),
+        extdeps.languages.json.emit.json_kv(key: "description", value: extdeps.languages.json.emit.json_string(s: description)),
+        extdeps.languages.json.emit.json_kv(key: "input_schema", value: schema),
       ])
-    OpenAiChatCompletionsShape =>
-      json_object([
-        json_kv(key: "type", value: json_string(s: "function")),
-        json_kv(key: "function", value: json_object([
-          json_kv(key: "name", value: json_string(s: name)),
-          json_kv(key: "description", value: json_string(s: description)),
-          json_kv(key: "parameters", value: schema),
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "function")),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_object([
+          extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: name)),
+          extdeps.languages.json.emit.json_kv(key: "description", value: extdeps.languages.json.emit.json_string(s: description)),
+          extdeps.languages.json.emit.json_kv(key: "parameters", value: schema),
         ])),
       ])
   }
 }
 
-fn harness_tool_contract_wire(shape: HarnessWireShape, validation: HarnessValidationRoute) -> String {
-  serialize_json(v: harness_tool_contract_json(shape: shape, validation: validation))
+fn harness_tool_contract_wire(shape: gunbc.harness.harness_wire.HarnessWireShape, validation: gunbc.harness.harness_tool.HarnessValidationRoute) -> String {
+  extdeps.languages.json.emit.serialize_json(v: harness_tool_contract_json(shape: shape, validation: validation))
 }
 
-fn harness_split_text_block(unit: HarnessServingUnit, text: String) -> List<HarnessWireBlock> {
-  match harness_unit_thinking_end_token(unit: unit) {
-    Absent => [WireTextBlock { text: text }]
+fn harness_split_text_block(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, text: String) -> std.types.List<gunbc.harness.harness_wire.HarnessWireBlock> {
+  match gunbc.harness.harness_reasoning_wire.harness_unit_thinking_end_token(unit: unit) {
+    Absent => [gunbc.harness.harness_wire.WireTextBlock { text: text }]
     Present { value: end_token } => harness_split_text_at(unit: unit, text: text, end_token: end_token as String)
   }
 }
 
-fn harness_split_text_at(unit: HarnessServingUnit, text: String, end_token: String) -> List<HarnessWireBlock> {
+fn harness_split_text_at(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, text: String, end_token: String) -> std.types.List<gunbc.harness.harness_wire.HarnessWireBlock> {
   let parts = split(s: text, delimiter: end_token)
   match parts.first() {
-    Absent => [WireTextBlock { text: text }]
+    Absent => [gunbc.harness.harness_wire.WireTextBlock { text: text }]
     Present { value: reasoning } =>
-      if length(xs: parts) < 2 {
-        [WireTextBlock { text: text }]
+      if std.algebra.length(xs: parts) < 2 {
+        [gunbc.harness.harness_wire.WireTextBlock { text: text }]
       } else {
         let speech = join(parts.skip(n: 1), end_token)
         concat(
-          if reasoning == "" { [] } else { [WireThinkingBlock { thinking: reasoning }] },
-          if speech == "" { [] } else { [WireTextBlock { text: speech }] },
+          if reasoning == "" { [] } else { [gunbc.harness.harness_wire.WireThinkingBlock { thinking: reasoning }] },
+          if speech == "" { [] } else { [gunbc.harness.harness_wire.WireTextBlock { text: speech }] },
         )
       }
   }
 }
 
-fn harness_split_inline_reasoning(unit: HarnessServingUnit, blocks: List<HarnessWireBlock>) -> List<HarnessWireBlock> {
+fn harness_split_inline_reasoning(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>) -> std.types.List<gunbc.harness.harness_wire.HarnessWireBlock> {
   flat_map(blocks, b => match b {
-    WireTextBlock { text } =>
-      match harness_unit_thinking_end_token(unit: unit) {
+    gunbc.harness.harness_wire.WireTextBlock { text } =>
+      match gunbc.harness.harness_reasoning_wire.harness_unit_thinking_end_token(unit: unit) {
         Present { value: end_token } => if text.contains(end_token as String) { harness_split_text_at(unit: unit, text: text, end_token: end_token as String) } else { [b] }
         Absent => [b]
       }
-    WireThinkingBlock { thinking: _ } => [b]
-    WireToolUseBlock { id: _, name: _, input: _ } => [b]
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => [b]
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: _ } => [b]
   })
 }
 
-fn harness_has_thinking_block(blocks: List<HarnessWireBlock>) -> Bool {
+fn harness_has_thinking_block(blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>) -> Bool {
   any(blocks, b => match b {
-    WireThinkingBlock { thinking: _ } => true
-    WireTextBlock { text: _ } => false
-    WireToolUseBlock { id: _, name: _, input: _ } => false
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => true
+    gunbc.harness.harness_wire.WireTextBlock { text: _ } => false
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: _ } => false
   })
 }
 
-fn harness_assistant_message_json(unit: HarnessServingUnit, shape: HarnessWireShape, blocks: List<HarnessWireBlock>) -> JsonValue {
+fn harness_assistant_message_json(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, shape: gunbc.harness.harness_wire.HarnessWireShape, blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>) -> extdeps.languages.json.emit.JsonValue {
   match shape {
-    AnthropicMessagesShape =>
-      json_object([
-        json_kv(key: "role", value: json_string(s: "assistant")),
-        json_kv(key: "content", value: json_array(elements: map(blocks, b => harness_wire_block_json(block: b)))),
+    gunbc.harness.harness_wire.AnthropicMessagesShape =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "assistant")),
+        extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_array(elements: map(blocks, b => harness_wire_block_json(block: b)))),
       ])
-    OpenAiChatCompletionsShape => harness_chat_assistant_message_json(unit: unit, blocks: blocks)
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape => harness_chat_assistant_message_json(unit: unit, blocks: blocks)
   }
 }
 
-fn harness_chat_assistant_message_json(unit: HarnessServingUnit, blocks: List<HarnessWireBlock>) -> JsonValue {
-  let speech = join(flat_map(blocks, b => match b { WireTextBlock { text } => [text]  WireThinkingBlock { thinking: _ } => []  WireToolUseBlock { id: _, name: _, input: _ } => [] }), "")
-  let reasoning = join(flat_map(blocks, b => match b { WireThinkingBlock { thinking } => [thinking]  WireTextBlock { text: _ } => []  WireToolUseBlock { id: _, name: _, input: _ } => [] }), "")
+fn harness_chat_assistant_message_json(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>) -> extdeps.languages.json.emit.JsonValue {
+  let speech = join(flat_map(blocks, b => match b { gunbc.harness.harness_wire.WireTextBlock { text } => [text]  gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => []  gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: _ } => [] }), "")
+  let reasoning = join(flat_map(blocks, b => match b { gunbc.harness.harness_wire.WireThinkingBlock { thinking } => [thinking]  gunbc.harness.harness_wire.WireTextBlock { text: _ } => []  gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: _ } => [] }), "")
   let calls = flat_map(blocks, b => match b {
-    WireToolUseBlock { id, name, input } => [json_object([
-      json_kv(key: "id", value: json_string(s: id)),
-      json_kv(key: "type", value: json_string(s: "function")),
-      json_kv(key: "function", value: json_object([
-        json_kv(key: "name", value: json_string(s: name)),
-        json_kv(key: "arguments", value: json_string(s: serialize_json(v: input))),
+    gunbc.harness.harness_wire.WireToolUseBlock { id, name, input } => [extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: id)),
+      extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "function")),
+      extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: name)),
+        extdeps.languages.json.emit.json_kv(key: "arguments", value: extdeps.languages.json.emit.json_string(s: extdeps.languages.json.emit.serialize_json(v: input))),
       ])),
     ])]
-    WireTextBlock { text: _ } => []
-    WireThinkingBlock { thinking: _ } => []
+    gunbc.harness.harness_wire.WireTextBlock { text: _ } => []
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => []
   })
-  json_object(concat(concat(
-    [json_kv(key: "role", value: json_string(s: "assistant")),
-     json_kv(key: "content", value: json_string(s: speech))],
+  extdeps.languages.json.emit.json_object(concat(concat(
+    [extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "assistant")),
+     extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_string(s: speech))],
     if reasoning == "" { [] } else {
-      match harness_unit_reasoning_field(unit: unit) {
-        Present { value: f } => [json_kv(key: f as String, value: json_string(s: reasoning))]
-        Absent => [] as List<JsonKeyValue>
+      match gunbc.harness.harness_reasoning_wire.harness_unit_reasoning_field(unit: unit) {
+        Present { value: f } => [extdeps.languages.json.emit.json_kv(key: f as String, value: extdeps.languages.json.emit.json_string(s: reasoning))]
+        Absent => [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
       } }),
-    if length(xs: calls) == 0 { [] } else { [json_kv(key: "tool_calls", value: json_array(elements: calls))] }))
+    if std.algebra.length(xs: calls) == 0 { [] } else { [extdeps.languages.json.emit.json_kv(key: "tool_calls", value: extdeps.languages.json.emit.json_array(elements: calls))] }))
 }
 
-fn harness_wire_block_json(block: HarnessWireBlock) -> JsonValue {
+fn harness_wire_block_json(block: gunbc.harness.harness_wire.HarnessWireBlock) -> extdeps.languages.json.emit.JsonValue {
   match block {
-    WireTextBlock { text } =>
-      json_object([
-        json_kv(key: "type", value: json_string(s: "text")),
-        json_kv(key: "text", value: json_string(s: text)),
+    gunbc.harness.harness_wire.WireTextBlock { text } =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "text")),
+        extdeps.languages.json.emit.json_kv(key: "text", value: extdeps.languages.json.emit.json_string(s: text)),
       ])
-    WireThinkingBlock { thinking } =>
-      json_object([
-        json_kv(key: "type", value: json_string(s: "thinking")),
-        json_kv(key: "thinking", value: json_string(s: thinking)),
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking } =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "thinking")),
+        extdeps.languages.json.emit.json_kv(key: "thinking", value: extdeps.languages.json.emit.json_string(s: thinking)),
       ])
-    WireToolUseBlock { id, name, input } =>
-      json_object([
-        json_kv(key: "type", value: json_string(s: "tool_use")),
-        json_kv(key: "id", value: json_string(s: id)),
-        json_kv(key: "name", value: json_string(s: name)),
-        json_kv(key: "input", value: input),
+    gunbc.harness.harness_wire.WireToolUseBlock { id, name, input } =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "tool_use")),
+        extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: id)),
+        extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: name)),
+        extdeps.languages.json.emit.json_kv(key: "input", value: input),
       ])
   }
 }
 
 fn harness_budget_notice_text(steps_remaining: Int) -> String {
   join([
-    harness_premise_text(p: RoundsRemaining { rounds: steps_remaining }), " ",
-    harness_conclusion_text(c: ActBeforeTheRoundsRun { rounds: steps_remaining }),
+    gunbc.harness.harness_guidance.harness_premise_text(p: gunbc.harness.harness_guidance.RoundsRemaining { rounds: steps_remaining }), " ",
+    gunbc.harness.harness_guidance.harness_conclusion_text(c: gunbc.harness.harness_guidance.ActBeforeTheRoundsRun { rounds: steps_remaining }),
   ], "")
 }
 
-fn harness_budget_notice_block(steps_remaining: Int) -> JsonValue {
-  json_object([
-    json_kv(key: "type", value: json_string(s: "text")),
-    json_kv(key: "text", value: json_string(s: harness_budget_notice_text(steps_remaining: steps_remaining))),
+fn harness_budget_notice_block(steps_remaining: Int) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "text")),
+    extdeps.languages.json.emit.json_kv(key: "text", value: extdeps.languages.json.emit.json_string(s: harness_budget_notice_text(steps_remaining: steps_remaining))),
   ])
 }
 
@@ -757,83 +663,83 @@ fn harness_supervision_counts_down(s: HarnessSupervision) -> Bool {
 }
 
 fn harness_tool_result_messages_json(
-  shape: HarnessWireShape,
-  results: List<HarnessToolResult>,
+  shape: gunbc.harness.harness_wire.HarnessWireShape,
+  results: std.types.List<HarnessToolResult>,
   steps_remaining: Int,
   countdown: Bool,
-) -> List<JsonValue> {
+) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   match shape {
-    AnthropicMessagesShape =>
-      [json_object([
-        json_kv(key: "role", value: json_string(s: "user")),
-        json_kv(key: "content", value: json_array(
+    gunbc.harness.harness_wire.AnthropicMessagesShape =>
+      [extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "user")),
+        extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_array(
           elements: concat(
-            map(results, r => harness_tool_result_block(tool_use_id: r.tool_use_id, text: r.text, is_error: r.is_error)),
-            if countdown { [harness_budget_notice_block(steps_remaining: steps_remaining)] } else { [] as List<JsonValue> },
+            map(results, r => gunbc.harness.harness_wire.harness_tool_result_block(tool_use_id: r.tool_use_id, text: r.text, is_error: r.is_error)),
+            if countdown { [harness_budget_notice_block(steps_remaining: steps_remaining)] } else { [] as std.types.List<extdeps.languages.json.emit.JsonValue> },
           ),
         )),
       ])]
-    OpenAiChatCompletionsShape =>
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape =>
       concat(
-        map(results, r => json_object([
-          json_kv(key: "role", value: json_string(s: "tool")),
-          json_kv(key: "tool_call_id", value: json_string(s: r.tool_use_id)),
-          json_kv(key: "content", value: json_string(s: r.text)),
+        map(results, r => extdeps.languages.json.emit.json_object([
+          extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "tool")),
+          extdeps.languages.json.emit.json_kv(key: "tool_call_id", value: extdeps.languages.json.emit.json_string(s: r.tool_use_id)),
+          extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_string(s: r.text)),
         ])),
         if countdown {
-          [json_object([
-            json_kv(key: "role", value: json_string(s: "user")),
-            json_kv(key: "content", value: json_string(s: harness_budget_notice_text(steps_remaining: steps_remaining))),
+          [extdeps.languages.json.emit.json_object([
+            extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "user")),
+            extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_string(s: harness_budget_notice_text(steps_remaining: steps_remaining))),
           ])]
-        } else { [] as List<JsonValue> },
+        } else { [] as std.types.List<extdeps.languages.json.emit.JsonValue> },
       )
   }
 }
 
-fn harness_user_text_message_json(shape: HarnessWireShape, text: String) -> JsonValue {
+fn harness_user_text_message_json(shape: gunbc.harness.harness_wire.HarnessWireShape, text: String) -> extdeps.languages.json.emit.JsonValue {
   match shape {
-    AnthropicMessagesShape =>
-      json_object([
-        json_kv(key: "role", value: json_string(s: "user")),
-        json_kv(key: "content", value: json_array(elements: [
-          json_object([
-            json_kv(key: "type", value: json_string(s: "text")),
-            json_kv(key: "text", value: json_string(s: text)),
+    gunbc.harness.harness_wire.AnthropicMessagesShape =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "user")),
+        extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_array(elements: [
+          extdeps.languages.json.emit.json_object([
+            extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "text")),
+            extdeps.languages.json.emit.json_kv(key: "text", value: extdeps.languages.json.emit.json_string(s: text)),
           ]),
         ])),
       ])
-    OpenAiChatCompletionsShape =>
-      json_object([
-        json_kv(key: "role", value: json_string(s: "user")),
-        json_kv(key: "content", value: json_string(s: text)),
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape =>
+      extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "user")),
+        extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_string(s: text)),
       ])
   }
 }
 
-fn harness_blocks_text(blocks: List<HarnessWireBlock>) -> String {
+fn harness_blocks_text(blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>) -> String {
   join(
     map(blocks, b => match b {
-      WireTextBlock { text } => text
-      WireThinkingBlock { thinking: _ } => ""
-      WireToolUseBlock { id: _, name: n, input: _ } => join(["[tool_use ", n, "]"], "")
+      gunbc.harness.harness_wire.WireTextBlock { text } => text
+      gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => ""
+      gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: n, input: _ } => join(["[tool_use ", n, "]"], "")
     }),
     "",
   )
 }
 
-fn harness_tool_use_blocks(blocks: List<HarnessWireBlock>) -> List<HarnessWireBlock> {
+fn harness_tool_use_blocks(blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>) -> std.types.List<gunbc.harness.harness_wire.HarnessWireBlock> {
   filter(blocks, b => match b {
-    WireToolUseBlock { id: _, name: _, input: _ } => true
-    WireTextBlock { text: _ } => false
-    WireThinkingBlock { thinking: _ } => false
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: _ } => true
+    gunbc.harness.harness_wire.WireTextBlock { text: _ } => false
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => false
   })
 }
 
-fn harness_tool_use_id(block: HarnessWireBlock) -> String {
+fn harness_tool_use_id(block: gunbc.harness.harness_wire.HarnessWireBlock) -> String {
   match block {
-    WireToolUseBlock { id, name: _, input: _ } => id
-    WireTextBlock { text: _ } => ""
-    WireThinkingBlock { thinking: _ } => ""
+    gunbc.harness.harness_wire.WireToolUseBlock { id, name: _, input: _ } => id
+    gunbc.harness.harness_wire.WireTextBlock { text: _ } => ""
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => ""
   }
 }
 
@@ -844,27 +750,27 @@ type HarnessToolResult {
 }
 
 type HarnessExecutedTools {
-  environment: HarnessToolEnvironment
-  results: List<HarnessToolResult>
+  environment: gunbc.harness.harness_tool.HarnessToolEnvironment
+  results: std.types.List<HarnessToolResult>
 }
 
-fn harness_accumulate_tool(acc: HarnessExecutedTools, block: HarnessWireBlock) -> HarnessExecutedTools {
-  let step = harness_execute_tool_use(environment: acc.environment, block: block)
+fn harness_accumulate_tool(acc: HarnessExecutedTools, block: gunbc.harness.harness_wire.HarnessWireBlock) -> HarnessExecutedTools {
+  let step = gunbc.harness.harness_tool.harness_execute_tool_use(environment: acc.environment, block: block)
   HarnessExecutedTools {
     environment: step.environment,
     results: concat(acc.results, [
       HarnessToolResult {
         tool_use_id: harness_tool_use_id(block: block),
-        text: harness_outcome_text(outcome: step.outcome),
-        is_error: harness_outcome_is_error(outcome: step.outcome),
+        text: gunbc.harness.harness_tool.harness_outcome_text(outcome: step.outcome),
+        is_error: gunbc.harness.harness_tool.harness_outcome_is_error(outcome: step.outcome),
       },
     ]),
   }
 }
 
 fn harness_execute_tools(
-  environment: HarnessToolEnvironment,
-  uses: List<HarnessWireBlock>,
+  environment: gunbc.harness.harness_tool.HarnessToolEnvironment,
+  uses: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>,
 ) -> HarnessExecutedTools {
   fold(
     uses,
@@ -873,7 +779,7 @@ fn harness_execute_tools(
   )
 }
 
-fn harness_turn_config_with_environment(config: HarnessTurnConfig, environment: HarnessToolEnvironment) -> HarnessTurnConfig {
+fn harness_turn_config_with_environment(config: HarnessTurnConfig, environment: gunbc.harness.harness_tool.HarnessToolEnvironment) -> HarnessTurnConfig {
   HarnessTurnConfig {
     backend_url: config.backend_url,
     model: config.model,
@@ -893,21 +799,21 @@ fn harness_turn_config_with_environment(config: HarnessTurnConfig, environment: 
   }
 }
 
-fn harness_stop_reason_truncated(reason: AnthropicStopReason) -> Bool {
+fn harness_stop_reason_truncated(reason: extdeps.llm.anthropic_messages_api.AnthropicStopReason) -> Bool {
   match reason {
-    MaxTokens => true
-    EndTurn => false
-    ToolUse => false
-    StopSequence => false
-    PauseTurn => false
-    Refusal => false
-    ModelContextWindowExceeded => false
+    extdeps.llm.anthropic_messages_api.MaxTokens => true
+    extdeps.llm.anthropic_messages_api.EndTurn => false
+    extdeps.llm.anthropic_messages_api.ToolUse => false
+    extdeps.llm.anthropic_messages_api.StopSequence => false
+    extdeps.llm.anthropic_messages_api.PauseTurn => false
+    extdeps.llm.anthropic_messages_api.Refusal => false
+    extdeps.llm.anthropic_messages_api.ModelContextWindowExceeded => false
   }
 }
 
 
-fn harness_thinking_format_cause(unit: HarnessServingUnit, blocks: List<HarnessWireBlock>, mode: HarnessReasoningLevel, stop: AnthropicStopReason) -> String {
-  if harness_unit_thinking_requested(unit: unit, level: mode)
+fn harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>, mode: gunbc.harness.harness_reasoning_wire.HarnessReasoningLevel, stop: extdeps.llm.anthropic_messages_api.AnthropicStopReason) -> String {
+  if gunbc.harness.harness_reasoning_wire.harness_unit_thinking_requested(unit: unit, level: mode)
     && harness_stop_reason_truncated(reason: stop)
     && !harness_has_thinking_block(blocks: harness_split_inline_reasoning(unit: unit, blocks: blocks)) {
     "invalid thinking format: thinking was requested and the completion stopped at the token ceiling with no end-of-thinking closer and no thinking block; the chain of thought is truncated, and a truncated chain of thought must not be transcribed as speech"
@@ -917,18 +823,18 @@ fn harness_thinking_format_cause(unit: HarnessServingUnit, blocks: List<HarnessW
 }
 
 type HarnessPostedRound {
-  read: HarnessResponseRead
+  read: gunbc.harness.harness_wire.HarnessResponseRead
   wire_log_detail: String?
   inflight_release_detail: String?
-  hosted_failure: HostedHttpFailure?
-  unexplained: UnexplainedEngineRefusal?
-  pending_cause: RequestPendingCause?
+  hosted_failure: gunbc.harness.hosted_failure.HostedHttpFailure?
+  unexplained: gunbc.harness.harness_session_recovery.UnexplainedEngineRefusal?
+  pending_cause: gunbc.harness.harness_session_recovery.RequestPendingCause?
 }
 
 fn harness_event_inflight_release_unrecorded(detail: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.inflight_release_unrecorded")),
-    json_kv(key: "detail", value: json_string(s: detail)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.inflight_release_unrecorded")),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
   ]))
 }
 
@@ -944,13 +850,13 @@ fn harness_wire_log_path(config: HarnessTurnConfig, round: Int, kind: String) ->
 
 fn harness_post_round(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
   round: Int,
 ) -> HarnessRoundPost {
-  match harness_reasoning_kwargs_for(unit: config.serving_unit, level: config.reasoning_mode) {
-    ReasoningLevelUnsupported { unit, level, cause } =>
+  match gunbc.harness.harness_reasoning_wire.harness_reasoning_kwargs_for(unit: config.serving_unit, level: config.reasoning_mode) {
+    gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { unit, level, cause } =>
       RoundPosted { posted: HarnessPostedRound {
-        read: HarnessResponseUnreadable {
+        read: gunbc.harness.harness_wire.HarnessResponseUnreadable {
           cause: join([
             "the serving unit ", unit as String, " cannot express reasoning level ", level as String,
             ": ", cause as String,
@@ -962,39 +868,39 @@ fn harness_post_round(
         unexplained: none,
         pending_cause: none,
       } }
-    ReasoningKwargsAdmitted { kwargs } =>
+    gunbc.harness.harness_reasoning_wire.ReasoningKwargsAdmitted { kwargs } =>
       match harness_prepare_round(config: config, messages: messages, reasoning_kwargs: kwargs, round: round) {
         RoundUnprepared { posted: p } => RoundPosted { posted: p }
         RoundPrepared { wire_request_detail: wd } =>
           match config.backend_access {
-            BackendAdmittedBySeat => RoundPosted { posted: harness_send_round(config: config, round: round, header_file: none, wire_request_detail: wd) }
-            BackendAdmittedByOperatorEndpoint { header_file: hf } => RoundPosted { posted: harness_send_round(config: config, round: round, header_file: Present { value: hf }, wire_request_detail: wd) }
-            BackendAdmittedByHostedQuota { header_file: hf, quota: q } => harness_hosted_round_post(config: config, round: round, header_file: hf, quota: q, wire_request_detail: wd)
+            gunbc.harness.harness_hosted_route.BackendAdmittedBySeat => RoundPosted { posted: harness_send_round(config: config, round: round, header_file: none, wire_request_detail: wd) }
+            gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: hf } => RoundPosted { posted: harness_send_round(config: config, round: round, header_file: Present { value: hf }, wire_request_detail: wd) }
+            gunbc.harness.harness_hosted_route.BackendAdmittedByHostedQuota { header_file: hf, quota: q } => harness_hosted_round_post(config: config, round: round, header_file: hf, quota: q, wire_request_detail: wd)
           }
       }
   }
 }
 
-fn harness_hosted_round_post(config: HarnessTurnConfig, round: Int, header_file: NonEmptyStr, quota: HarnessHostedQuota, wire_request_detail: String?) -> HarnessRoundPost {
-  match harness_hosted_inflight_read(quota: quota) {
-    HostedInflightUnread { detail: d } => RoundQuotaUnleasable { detail: join(["the in-flight sends could not be counted, so the charge cannot cover them: ", d], "") }
-    HostedInflightRead { pool: p, generation: _, store: store, release_hint: hint } =>
-      match now_epoch_seconds() {
+fn harness_hosted_round_post(config: HarnessTurnConfig, round: Int, header_file: std.types.NonEmptyStr, quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota, wire_request_detail: String?) -> HarnessRoundPost {
+  match gunbc.harness.harness_seat.harness_hosted_inflight_read(quota: quota) {
+    gunbc.harness.harness_seat.HostedInflightUnread { detail: d } => RoundQuotaUnleasable { detail: join(["the in-flight sends could not be counted, so the charge cannot cover them: ", d], "") }
+    gunbc.harness.harness_seat.HostedInflightRead { pool: p, generation: _, store: store, release_hint: hint } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
         Absent => RoundQuotaUnleasable { detail: "the clock could not be read as epoch seconds" }
         Present { value: now } =>
-          match quota_window_start(limit: quota.per_minute, at: now) {
+          match gunbc.fabric.fabric_quota.quota_window_start(limit: quota.per_minute, at: now) {
             Absent => RoundQuotaUnleasable { detail: "the minute window has no start at this instant" }
             Present { value: minute_start } =>
-              match quota_window_start(limit: quota.per_day, at: now) {
+              match gunbc.fabric.fabric_quota.quota_window_start(limit: quota.per_day, at: now) {
                 Absent => RoundQuotaUnleasable { detail: "the day window has no start at this instant" }
                 Present { value: day_start } =>
                   harness_hosted_round_charged_post(
                     config: config, round: round, header_file: header_file, quota: quota, wire_request_detail: wire_request_detail, store: store,
-                    reference: join([quota.actor as String, "@", to_string(value: now), "#round", to_string(value: round)], "") as NonEmptyStr,
-                    charge: harness_hosted_round_charge(
+                    reference: join([quota.actor as String, "@", to_string(value: now), "#round", to_string(value: round)], "") as std.types.NonEmptyStr,
+                    charge: gunbc.harness.harness_hosted_route.harness_hosted_round_charge(
                       quota: quota,
-                      carried_minute: hosted_inflight_carried(pool: p, window_start: minute_start),
-                      carried_day: hosted_inflight_carried(pool: p, window_start: day_start),
+                      carried_minute: gunbc.harness.harness_seat.hosted_inflight_carried(pool: p, window_start: minute_start),
+                      carried_day: gunbc.harness.harness_seat.hosted_inflight_carried(pool: p, window_start: day_start),
                       release_hint: hint,
                     ),
                   )
@@ -1004,17 +910,17 @@ fn harness_hosted_round_post(config: HarnessTurnConfig, round: Int, header_file:
   }
 }
 
-fn harness_hosted_round_charged_post(config: HarnessTurnConfig, round: Int, header_file: NonEmptyStr, quota: HarnessHostedQuota, wire_request_detail: String?, store: FabricStorageBinding, reference: NonEmptyStr, charge: HostedRoundLease) -> HarnessRoundPost {
+fn harness_hosted_round_charged_post(config: HarnessTurnConfig, round: Int, header_file: std.types.NonEmptyStr, quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota, wire_request_detail: String?, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, reference: std.types.NonEmptyStr, charge: gunbc.harness.harness_hosted_route.HostedRoundLease) -> HarnessRoundPost {
   match charge {
-    HostedRoundQuotaFull { wire: w } => RoundQuotaFull { wire: w }
-    HostedRoundUnleasable { detail: d } => RoundQuotaUnleasable { detail: d }
-    HostedRoundCharged =>
-      match harness_hosted_inflight_acquire(quota: quota, store: store, reference: reference, term: config.request_deadline) {
-        HostedInflightRefused { detail: d } => RoundQuotaUnleasable { detail: d }
-        HostedInflightHeld { reference: r, store: st } => {
-          let hold = HostedInflightHeld { reference: r, store: st }
+    gunbc.harness.harness_hosted_route.HostedRoundQuotaFull { wire: w } => RoundQuotaFull { wire: w }
+    gunbc.harness.harness_hosted_route.HostedRoundUnleasable { detail: d } => RoundQuotaUnleasable { detail: d }
+    gunbc.harness.harness_hosted_route.HostedRoundCharged =>
+      match gunbc.harness.harness_seat.harness_hosted_inflight_acquire(quota: quota, store: store, reference: reference, term: config.request_deadline) {
+        gunbc.harness.harness_seat.HostedInflightRefused { detail: d } => RoundQuotaUnleasable { detail: d }
+        gunbc.harness.harness_seat.HostedInflightHeld { reference: r, store: st } => {
+          let hold = gunbc.harness.harness_seat.HostedInflightHeld { reference: r, store: st }
           let posted = harness_send_round(config: config, round: round, header_file: Present { value: header_file }, wire_request_detail: wire_request_detail)
-          let released = harness_hosted_inflight_release(quota: quota, hold: hold, reason: "the transport returned" as NonEmptyStr)
+          let released = gunbc.harness.harness_seat.harness_hosted_inflight_release(quota: quota, hold: hold, reason: "the transport returned" as std.types.NonEmptyStr)
           RoundPosted { posted: HarnessPostedRound { read: posted.read, wire_log_detail: posted.wire_log_detail, inflight_release_detail: released, hosted_failure: posted.hosted_failure, unexplained: posted.unexplained, pending_cause: posted.pending_cause } }
         }
       }
@@ -1027,15 +933,15 @@ type HarnessRoundPreparation
 
 fn harness_prepare_round(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
-  reasoning_kwargs: List<JsonKeyValue>,
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  reasoning_kwargs: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
   round: Int,
 ) -> HarnessRoundPreparation {
-  let body = serialize_json(v: harness_request_json(config: config, messages: messages, reasoning_kwargs: reasoning_kwargs))
-  let written = Filesystem.Write(path: config.request_scratch_path as String, content: body)
+  let body = extdeps.languages.json.emit.serialize_json(v: harness_request_json(config: config, messages: messages, reasoning_kwargs: reasoning_kwargs))
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: config.request_scratch_path as String, content: body)
   if !written.success {
     RoundUnprepared { posted: HarnessPostedRound {
-      read: HarnessResponseUnreadable {
+      read: gunbc.harness.harness_wire.HarnessResponseUnreadable {
         cause: join([
           "request body could not be written to ", config.request_scratch_path as String,
           ": ", written.error,
@@ -1049,31 +955,32 @@ fn harness_prepare_round(
     } }
   } else {
     let wire_request_path = harness_wire_log_path(config: config, round: round, kind: ".request.json")
-    let wire_request = Filesystem.Write(path: wire_request_path, content: body)
+    let wire_request = extdeps.filesystem.filesystem_io.Filesystem.Write(path: wire_request_path, content: body)
     RoundPrepared {
       wire_request_detail: if wire_request.success { none } else { Present { value: join(["request wire log ", wire_request_path, " could not be written: ", wire_request.error], "") } },
     }
   }
 }
 
-fn harness_route_is_fleet_engine(access: HarnessBackendAccess) -> Bool {
+fn harness_route_is_fleet_engine(access: gunbc.harness.harness_hosted_route.HarnessBackendAccess) -> Bool {
   match access {
-    BackendAdmittedBySeat => true
-    BackendAdmittedByOperatorEndpoint { header_file: _ } => true
-    BackendAdmittedByHostedQuota { header_file: _, quota: _ } => false
+    gunbc.harness.harness_hosted_route.BackendAdmittedBySeat => true
+    gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: _ } => true
+    gunbc.harness.harness_hosted_route.BackendAdmittedByHostedQuota { header_file: _, quota: _ } => false
   }
 }
 
 fn harness_send_round(
   config: HarnessTurnConfig,
   round: Int,
-  header_file: NonEmptyStr?,
+  header_file: std.types.NonEmptyStr?,
   wire_request_detail: String?,
 ) -> HarnessPostedRound {
-    let posted = harness_post_json(config: config, header_file: header_file)
+    let waited = harness_post_json_waiting_while_busy(config: config, header_file: header_file)
+    let posted = waited.posted
     let wire_response_path = harness_wire_log_path(config: config, round: round, kind: ".response.json")
-    let wire_response = Filesystem.Write(path: wire_response_path, content: posted.body)
-    let kept = Filesystem.Write(
+    let wire_response = extdeps.filesystem.filesystem_io.Filesystem.Write(path: wire_response_path, content: posted.body)
+    let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(
       path: join([config.request_scratch_path as String, ".response.json"], ""),
       content: posted.body,
     )
@@ -1089,7 +996,7 @@ fn harness_send_round(
     match harness_hosted_failure(config: config, posted: posted) {
       Present { value: f } =>
         HarnessPostedRound {
-          read: HarnessResponseUnreadable { cause: hosted_http_failure_wire(f: f) },
+          read: gunbc.harness.harness_wire.HarnessResponseUnreadable { cause: gunbc.harness.hosted_failure.hosted_http_failure_wire(f: f) },
           wire_log_detail: wire_log_detail,
           inflight_release_detail: none,
           hosted_failure: Present { value: f },
@@ -1099,28 +1006,29 @@ fn harness_send_round(
       Absent =>
     if !posted.success {
       HarnessPostedRound {
-        read: HarnessResponseUnreadable {
+        read: gunbc.harness.harness_wire.HarnessResponseUnreadable {
           cause: join([
             "the backend refused the request or the transport failed; ",
-            match posted.fault { Present { value: f } => operator_round_fault_text(fault: f)  Absent => "" },
+            harness_busy_wait_text(waited: waited),
+            match posted.fault { Present { value: f } => gunbc.harness.harness_operator_route.operator_round_fault_text(fault: f)  Absent => "" },
             harness_refusal_body_text(config: config, body: posted.body),
           ], ""),
         },
         wire_log_detail: wire_log_detail,
         inflight_release_detail: none,
         hosted_failure: none,
-        unexplained: harness_unexplained_refusal(
+        unexplained: gunbc.harness.harness_session_recovery.harness_unexplained_refusal(
           route_qualifies: harness_route_is_fleet_engine(access: config.backend_access),
           success: posted.success,
           body: posted.body,
           headers: posted.headers,
-          request_body: Filesystem.Read(path: config.request_scratch_path as String).content,
+          request_body: extdeps.filesystem.filesystem_io.Filesystem.Read(path: config.request_scratch_path as String).content,
         ),
         pending_cause: harness_request_pending_cause(access: config.backend_access, posted: posted),
       }
     } else if !kept.success {
       HarnessPostedRound {
-        read: HarnessResponseUnreadable {
+        read: gunbc.harness.harness_wire.HarnessResponseUnreadable {
           cause: join(["the response could not be kept beside the request: ", kept.error, "; refusing to decode a body no one can re-read"], ""),
         },
         wire_log_detail: wire_log_detail,
@@ -1131,7 +1039,7 @@ fn harness_send_round(
       }
     } else {
       HarnessPostedRound {
-        read: harness_decode_for_shape(unit: config.serving_unit, shape: config.wire_shape, body: posted.body),
+        read: gunbc.harness.harness_wire.harness_decode_for_shape(unit: config.serving_unit, shape: config.wire_shape, body: posted.body),
         wire_log_detail: wire_log_detail,
         inflight_release_detail: none,
         hosted_failure: none,
@@ -1142,29 +1050,77 @@ fn harness_send_round(
     }
 }
 
+data harness_busy_wait_window: std.measure.Second = std.measure.second(count: 900)
+
+type HarnessBusyWait {
+  posted: HarnessPostOutcome
+  waited: Int
+  posts: Int
+  stopped: String?
+}
+
+fn harness_busy_retry_after(access: gunbc.harness.harness_hosted_route.HarnessBackendAccess, posted: HarnessPostOutcome) -> Int? {
+  match harness_request_pending_cause(access: access, posted: posted) {
+    Present { value: gunbc.harness.harness_session_recovery.PendingUpstreamBusy } => match posted.headers {
+      Present { value: dump } => match extdeps.http.header_dump.http_header_dump_retry_after(dump: dump) {
+        extdeps.ietf.http_semantics.RetryAfterSeconds { seconds: s } => Present { value: if (std.measure.second_count(s: s) as Int) < 1 { 1 } else { std.measure.second_count(s: s) as Int } }
+        _ => none
+      }
+      Absent => none
+    }
+    _ => none
+  }
+}
+
+fn harness_post_json_waiting_while_busy(config: HarnessTurnConfig, header_file: std.types.NonEmptyStr?) -> HarnessBusyWait {
+  let window = std.measure.second_count(s: harness_busy_wait_window) as Int
+  fold(std.nat.nat_range_inclusive(lo: 1, hi: std.measure.second_count(s: harness_busy_wait_window)), init: HarnessBusyWait { posted: harness_post_json(config: config, header_file: header_file), waited: 0, posts: 1, stopped: none }, f: (acc, _) =>
+    match acc.stopped {
+      Present { value: _ } => acc
+      Absent => match harness_busy_retry_after(access: config.backend_access, posted: acc.posted) {
+        Absent => acc
+        Present { value: ra } =>
+          if acc.waited + ra > window {
+            HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the wait window ended" } }
+          } else if !extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: ra)) {
+            HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the retry delay did not elapse (sleep failed)" } }
+          } else {
+            HarnessBusyWait { posted: harness_post_json(config: config, header_file: header_file), waited: acc.waited + ra, posts: acc.posts + 1, stopped: none }
+          }
+      }
+    })
+}
+
+fn harness_busy_wait_text(waited: HarnessBusyWait) -> String {
+  if waited.posts < 2 { "" } else {
+    join(["the request was posted ", to_string(value: waited.posts), " times over ", to_string(value: waited.waited), " s, obeying each busy answer's Retry-After",
+      match waited.stopped { Present { value: why } => join([", until ", why], "") Absent => "" }, "; "], "")
+  }
+}
+
 fn harness_post_drew_no_response(posted: HarnessPostOutcome) -> Bool {
-  !posted.success && trim(posted.body) == "" && (match posted.headers {
+  !posted.success && std.algebra.trim(posted.body) == "" && (match posted.headers {
     Absent => true
-    Present { value: HeaderDumpRead { text } } => trim(text) == ""
-    Present { value: HeaderDumpUnread { cause: _ } } => true
+    Present { value: extdeps.http.header_dump.HeaderDumpRead { text } } => std.algebra.trim(text) == ""
+    Present { value: extdeps.http.header_dump.HeaderDumpUnread { cause: _ } } => true
   })
 }
 
-fn harness_request_pending_cause(access: HarnessBackendAccess, posted: HarnessPostOutcome) -> RequestPendingCause? {
+fn harness_request_pending_cause(access: gunbc.harness.harness_hosted_route.HarnessBackendAccess, posted: HarnessPostOutcome) -> gunbc.harness.harness_session_recovery.RequestPendingCause? {
   if !harness_route_is_fleet_engine(access: access) || posted.success {
     none
   } else {
     let status = match posted.headers {
-      Present { value: dump } => http_header_dump_status(dump: dump)
+      Present { value: dump } => extdeps.http.header_dump.http_header_dump_status(dump: dump)
       Absent => none
     }
     match status {
-      Present { value: 503 } => Present { value: PendingNoCardServing }
-      Present { value: 502 } => Present { value: PendingCardUnanswered }
-      Present { value: 429 } => Present { value: PendingUpstreamBusy }
+      Present { value: 503 } => Present { value: gunbc.harness.harness_session_recovery.PendingNoCardServing }
+      Present { value: 502 } => Present { value: gunbc.harness.harness_session_recovery.PendingCardUnanswered }
+      Present { value: 429 } => Present { value: gunbc.harness.harness_session_recovery.PendingUpstreamBusy }
       _ =>
         if harness_post_drew_no_response(posted: posted) {
-          Present { value: PendingNoResponse }
+          Present { value: gunbc.harness.harness_session_recovery.PendingNoResponse }
         } else {
           none
         }
@@ -1175,25 +1131,25 @@ fn harness_request_pending_cause(access: HarnessBackendAccess, posted: HarnessPo
 type HarnessPostOutcome {
   body: String
   success: Bool
-  headers: HttpHeaderDump?
-  fault: OperatorRoundFault?
+  headers: extdeps.http.header_dump.HttpHeaderDump?
+  fault: gunbc.harness.harness_operator_route.OperatorRoundFault?
 }
 
-fn harness_hosted_failure(config: HarnessTurnConfig, posted: HarnessPostOutcome) -> HostedHttpFailure? {
+fn harness_hosted_failure(config: HarnessTurnConfig, posted: HarnessPostOutcome) -> gunbc.harness.hosted_failure.HostedHttpFailure? {
   match config.backend_access {
-    BackendAdmittedBySeat => none
-    BackendAdmittedByOperatorEndpoint { header_file: _ } => none
-    BackendAdmittedByHostedQuota { header_file: _, quota: _ } => {
+    gunbc.harness.harness_hosted_route.BackendAdmittedBySeat => none
+    gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: _ } => none
+    gunbc.harness.harness_hosted_route.BackendAdmittedByHostedQuota { header_file: _, quota: _ } => {
       let dump = match posted.headers {
         Present { value: d } => d
-        Absent => HeaderDumpUnread { cause: "no response header dump was taken for this request" }
+        Absent => extdeps.http.header_dump.HeaderDumpUnread { cause: "no response header dump was taken for this request" }
       }
-      match hosted_classify_round(body: posted.body, dump: dump) {
+      match gunbc.harness.hosted_failure.hosted_classify_round(body: posted.body, dump: dump) {
         Present { value: f } => Present { value: f }
         Absent =>
-          match openrouter_decode_rate_limited(body: posted.body, header_dump: dump) {
+          match extdeps.openrouter.openrouter.openrouter_decode_rate_limited(body: posted.body, header_dump: dump) {
             Present { value: r } =>
-              Present { value: HostedRateLimited { status: 429, retry_after: r.hints.retry_after, body_note: openrouter_rate_limit_wire(r: r) } }
+              Present { value: gunbc.harness.hosted_failure.HostedRateLimited { status: 429, retry_after: r.hints.retry_after, body_note: extdeps.openrouter.openrouter.openrouter_rate_limit_wire(r: r) } }
             Absent => none
           }
       }
@@ -1205,51 +1161,51 @@ fn harness_response_headers_path(config: HarnessTurnConfig) -> String {
   join([config.request_scratch_path as String, ".response.headers"], "")
 }
 
-fn harness_post_json(config: HarnessTurnConfig, header_file: NonEmptyStr?) -> HarnessPostOutcome {
+fn harness_post_json(config: HarnessTurnConfig, header_file: std.types.NonEmptyStr?) -> HarnessPostOutcome {
   match header_file {
     Absent => {
-      let posted = http.Client.PostJsonFromFile(
-        url: config.backend_url as NonEmptyStr,
-        request_body_file: config.request_scratch_path as String as NonEmptyStr,
-        max_seconds: to_string(value: second_count(s: config.request_deadline)) as NonEmptyStr,
+      let posted = extdeps.http.client.http.Client.PostJsonFromFile(
+        url: config.backend_url as std.types.NonEmptyStr,
+        request_body_file: config.request_scratch_path as String as std.types.NonEmptyStr,
+        max_seconds: to_string(value: std.measure.second_count(s: config.request_deadline)) as std.types.NonEmptyStr,
       )
       HarnessPostOutcome { body: posted.body, success: posted.success, headers: none, fault: none }
     }
     Present { value: hf } =>
       match config.backend_access {
-        BackendAdmittedByOperatorEndpoint { header_file: _ } => harness_post_json_pinned(config: config, hf: hf)
-        BackendAdmittedBySeat => harness_post_json_with_header(config: config, hf: hf)
-        BackendAdmittedByHostedQuota { header_file: _, quota: _ } => harness_post_json_with_header(config: config, hf: hf)
+        gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: _ } => harness_post_json_pinned(config: config, hf: hf)
+        gunbc.harness.harness_hosted_route.BackendAdmittedBySeat => harness_post_json_with_header(config: config, hf: hf)
+        gunbc.harness.harness_hosted_route.BackendAdmittedByHostedQuota { header_file: _, quota: _ } => harness_post_json_with_header(config: config, hf: hf)
       }
   }
 }
 
-fn harness_post_json_with_header(config: HarnessTurnConfig, hf: NonEmptyStr) -> HarnessPostOutcome {
-  let posted = http.Client.PostJsonFromFileWithHeaderFile(
-    url: config.backend_url as NonEmptyStr,
-    request_body_file: config.request_scratch_path as String as NonEmptyStr,
+fn harness_post_json_with_header(config: HarnessTurnConfig, hf: std.types.NonEmptyStr) -> HarnessPostOutcome {
+  let posted = extdeps.http.client.http.Client.PostJsonFromFileWithHeaderFile(
+    url: config.backend_url as std.types.NonEmptyStr,
+    request_body_file: config.request_scratch_path as String as std.types.NonEmptyStr,
     header_file: hf,
-    response_headers_file: harness_response_headers_path(config: config) as NonEmptyStr,
-    max_seconds: to_string(value: second_count(s: config.request_deadline)) as NonEmptyStr,
+    response_headers_file: harness_response_headers_path(config: config) as std.types.NonEmptyStr,
+    max_seconds: to_string(value: std.measure.second_count(s: config.request_deadline)) as std.types.NonEmptyStr,
   )
-  let dump = Filesystem.Read(path: harness_response_headers_path(config: config))
+  let dump = extdeps.filesystem.filesystem_io.Filesystem.Read(path: harness_response_headers_path(config: config))
   HarnessPostOutcome {
     body: posted.body,
     success: posted.success,
-    headers: Present { value: if dump.success { HeaderDumpRead { text: dump.content } } else { HeaderDumpUnread { cause: join(["the curl header dump ", harness_response_headers_path(config: config), " could not be read: ", dump.error], "") } } },
+    headers: Present { value: if dump.success { extdeps.http.header_dump.HeaderDumpRead { text: dump.content } } else { extdeps.http.header_dump.HeaderDumpUnread { cause: join(["the curl header dump ", harness_response_headers_path(config: config), " could not be read: ", dump.error], "") } } },
     fault: none,
   }
 }
 
-fn harness_post_json_pinned(config: HarnessTurnConfig, hf: NonEmptyStr) -> HarnessPostOutcome {
-  let r = operator_pinned_post_request(
-    url: config.backend_url as NonEmptyStr,
-    request_body_file: config.request_scratch_path as String as NonEmptyStr,
-    response_headers_file: harness_response_headers_path(config: config) as NonEmptyStr,
-    max_seconds: to_string(value: second_count(s: config.request_deadline)) as NonEmptyStr,
+fn harness_post_json_pinned(config: HarnessTurnConfig, hf: std.types.NonEmptyStr) -> HarnessPostOutcome {
+  let r = gunbc.harness.harness_operator_route.operator_pinned_post_request(
+    url: config.backend_url as std.types.NonEmptyStr,
+    request_body_file: config.request_scratch_path as String as std.types.NonEmptyStr,
+    response_headers_file: harness_response_headers_path(config: config) as std.types.NonEmptyStr,
+    max_seconds: to_string(value: std.measure.second_count(s: config.request_deadline)) as std.types.NonEmptyStr,
     hf: hf,
   )
-  let posted = http.Client.PostJsonFromFileWithHeaderFilePinned(
+  let posted = extdeps.http.client.http.Client.PostJsonFromFileWithHeaderFilePinned(
     url: r.url,
     request_body_file: r.request_body_file,
     header_file: r.header_file,
@@ -1258,20 +1214,20 @@ fn harness_post_json_pinned(config: HarnessTurnConfig, hf: NonEmptyStr) -> Harne
     pinned_pubkey_file: r.pinned_pubkey_file,
     max_seconds: r.max_seconds,
   )
-  let dump = Filesystem.Read(path: harness_response_headers_path(config: config))
+  let dump = extdeps.filesystem.filesystem_io.Filesystem.Read(path: harness_response_headers_path(config: config))
   HarnessPostOutcome {
     body: posted.body,
     success: posted.success,
-    headers: Present { value: if dump.success { HeaderDumpRead { text: dump.content } } else { HeaderDumpUnread { cause: join(["the curl header dump ", harness_response_headers_path(config: config), " could not be read: ", dump.error], "") } } },
-    fault: operator_round_fault(success: posted.success, curl_exit: posted.exit_code),
+    headers: Present { value: if dump.success { extdeps.http.header_dump.HeaderDumpRead { text: dump.content } } else { extdeps.http.header_dump.HeaderDumpUnread { cause: join(["the curl header dump ", harness_response_headers_path(config: config), " could not be read: ", dump.error], "") } } },
+    fault: gunbc.harness.harness_operator_route.operator_round_fault(success: posted.success, curl_exit: posted.exit_code),
   }
 }
 
 fn harness_refusal_body_text(config: HarnessTurnConfig, body: String) -> String {
   match config.backend_access {
-    BackendAdmittedBySeat => join(["body was: ", body], "")
-    BackendAdmittedByOperatorEndpoint { header_file: _ } => join(["operator endpoint answered: ", body], "")
-    BackendAdmittedByHostedQuota { header_file: _, quota: _ } => join(["upstream answered: ", harness_hosted_refusal_cause(body: body)], "")
+    gunbc.harness.harness_hosted_route.BackendAdmittedBySeat => join(["body was: ", body], "")
+    gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: _ } => join(["operator endpoint answered: ", body], "")
+    gunbc.harness.harness_hosted_route.BackendAdmittedByHostedQuota { header_file: _, quota: _ } => join(["upstream answered: ", gunbc.harness.harness_hosted_route.harness_hosted_refusal_cause(body: body)], "")
   }
 }
 
@@ -1281,26 +1237,26 @@ data harness_compaction_input_share_denominator: Int = 4
 
 data harness_retained_tool_rounds: Int = 24
 
-fn harness_compaction_due(input_tokens: TokenCount, budget: TokenCount) -> Bool {
-  token_count_value(t: input_tokens) * harness_compaction_input_share_denominator
-    >= token_count_value(t: budget) * harness_compaction_input_share_numerator
+fn harness_compaction_due(input_tokens: std.measure.TokenCount, budget: std.measure.TokenCount) -> Bool {
+  std.measure.token_count_value(t: input_tokens) * harness_compaction_input_share_denominator
+    >= std.measure.token_count_value(t: budget) * harness_compaction_input_share_numerator
 }
 
-fn harness_compaction_notice(shape: HarnessWireShape, dropped_rounds: Int) -> JsonValue {
+fn harness_compaction_notice(shape: gunbc.harness.harness_wire.HarnessWireShape, dropped_rounds: Int) -> extdeps.languages.json.emit.JsonValue {
   harness_user_text_message_json(
     shape: shape,
     text: join([
-      harness_premise_text(p: EarlierRoundsDropped { rounds: dropped_rounds }), " ",
-      harness_conclusion_text(c: ReRunForDroppedOutput { rounds: dropped_rounds }),
+      gunbc.harness.harness_guidance.harness_premise_text(p: gunbc.harness.harness_guidance.EarlierRoundsDropped { rounds: dropped_rounds }), " ",
+      gunbc.harness.harness_guidance.harness_conclusion_text(c: gunbc.harness.harness_guidance.ReRunForDroppedOutput { rounds: dropped_rounds }),
     ], ""),
   )
 }
 
 fn harness_compact_messages(
-  messages: List<JsonValue>,
-  input_tokens: TokenCount,
-  budget: TokenCount,
- shape: HarnessWireShape) -> List<JsonValue> {
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  input_tokens: std.measure.TokenCount,
+  budget: std.measure.TokenCount,
+ shape: gunbc.harness.harness_wire.HarnessWireShape) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   if !harness_compaction_due(input_tokens: input_tokens, budget: budget) {
     messages
   } else {
@@ -1308,8 +1264,8 @@ fn harness_compact_messages(
   }
 }
 
-fn harness_compact_messages_now(messages: List<JsonValue>, shape: HarnessWireShape) -> List<JsonValue> {
-  let total = length(xs: messages)
+fn harness_compact_messages_now(messages: std.types.List<extdeps.languages.json.emit.JsonValue>, shape: gunbc.harness.harness_wire.HarnessWireShape) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
+  let total = std.algebra.length(xs: messages)
   let retained = harness_retained_tool_rounds * 2
   if total <= retained + 1 {
     messages
@@ -1331,10 +1287,10 @@ fn harness_event_write_refusal(config: HarnessTurnConfig, detail: String) -> Har
 
 fn harness_turn_loop(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
   steps_remaining: Int,
   steps_taken: Int,
-  events: List<String>,
+  events: std.types.List<String>,
   repairs_used: Int,
 ) -> HarnessTurnOutcome {
   if steps_remaining <= 0 {
@@ -1379,17 +1335,17 @@ fn harness_turn_loop(
   }
 }
 
-fn harness_record_request_pending(config: HarnessTurnConfig, events: List<String>, cause: RequestPendingCause, steps_taken: Int, messages: List<JsonValue>) -> HarnessTurnOutcome {
-  match now_epoch_seconds() {
+fn harness_record_request_pending(config: HarnessTurnConfig, events: std.types.List<String>, cause: gunbc.harness.harness_session_recovery.RequestPendingCause, steps_taken: Int, messages: std.types.List<extdeps.languages.json.emit.JsonValue>) -> HarnessTurnOutcome {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
     Absent => TurnTransportRefused { detail: join(["the request drew no answer and the clock could not be read as epoch seconds, so the pending window could not be recorded; the request still stands (", cause, ")"], "") }
     Present { value: now } => {
       let round = steps_taken + 1
       let pending = concat(events, [
-        session_event_request_pending(round: round, cause: cause, since: session_request_pending_since_of(lines: events, round: round, now: now), validation: session_messages_validation(messages: messages)),
+        gunbc.harness.harness_session_recovery.session_event_request_pending(round: round, cause: cause, since: gunbc.harness.harness_session_recovery.session_request_pending_since_of(lines: events, round: round, now: now), validation: gunbc.harness.harness_session_recovery.session_messages_validation(messages: messages)),
       ])
       match harness_write_events(config: config, events: pending) {
         HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
-        HarnessEventsWritten => TurnRequestPending { re_deliveries: session_request_redeliveries_of(lines: events, round: round), steps_taken: steps_taken }
+        HarnessEventsWritten => TurnRequestPending { re_deliveries: gunbc.harness.harness_session_recovery.session_request_redeliveries_of(lines: events, round: round), steps_taken: steps_taken }
       }
     }
   }
@@ -1397,10 +1353,10 @@ fn harness_record_request_pending(config: HarnessTurnConfig, events: List<String
 
 fn harness_turn_after_post(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
   steps_remaining: Int,
   steps_taken: Int,
-  events: List<String>,
+  events: std.types.List<String>,
   repairs_used: Int,
   posted_round: HarnessPostedRound,
 ) -> HarnessTurnOutcome {
@@ -1413,14 +1369,14 @@ fn harness_turn_after_post(
       Absent => events_after_release
     }
     match posted_round.read {
-      HarnessResponseUnreadable { cause: c } =>
+      gunbc.harness.harness_wire.HarnessResponseUnreadable { cause: c } =>
         match posted_round.pending_cause {
           Present { value: pending } =>
             harness_record_request_pending(config: config, events: events_after_wire, cause: pending, steps_taken: steps_taken, messages: messages)
           Absent =>
         match posted_round.hosted_failure {
           Present { value: failed_hosted } => {
-            let failed = concat(events_after_wire, [harness_event_turn_failed(message: hosted_http_failure_wire(f: failed_hosted))])
+            let failed = concat(events_after_wire, [harness_event_turn_failed(message: gunbc.harness.hosted_failure.hosted_http_failure_wire(f: failed_hosted))])
             match harness_write_events(config: config, events: failed) {
               HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
               HarnessEventsWritten => TurnHostedFailure { failure: failed_hosted, steps_taken: steps_taken }
@@ -1429,11 +1385,11 @@ fn harness_turn_after_post(
           Absent =>
             match posted_round.unexplained {
               Present { value: refusal } => {
-                let validation = session_messages_validation(messages: messages)
-                let cause = session_cause_text(round: steps_taken + 1, refusal: refusal)
+                let validation = gunbc.harness.harness_session_recovery.session_messages_validation(messages: messages)
+                let cause = gunbc.harness.harness_session_recovery.session_cause_text(round: steps_taken + 1, refusal: refusal)
                 let failed = concat(events_after_wire, [
                   harness_event_turn_failed(message: c),
-                  session_event_recovery_needed(round: steps_taken + 1, refusal: refusal, validation: validation),
+                  gunbc.harness.harness_session_recovery.session_event_recovery_needed(round: steps_taken + 1, refusal: refusal, validation: validation),
                 ])
                 match harness_write_events(config: config, events: failed) {
                   HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
@@ -1451,11 +1407,11 @@ fn harness_turn_after_post(
             }
         }
         }
-      HarnessResponseParsed { blocks: raw_blocks, stop_reason, usage: usage_read } =>
+      gunbc.harness.harness_wire.HarnessResponseParsed { blocks: raw_blocks, stop_reason, usage: usage_read } =>
         match usage_read {
-          UsageUnreadable { cause: uc } => {
+          gunbc.harness.harness_wire.UsageUnreadable { cause: uc } => {
             let unavailable = concat(events_after_wire, [
-              harness_event_round_usage_unavailable(step: steps_taken + 1, cause: uc, clock: clock_unix_millis_read()),
+              harness_event_round_usage_unavailable(step: steps_taken + 1, cause: uc, clock: extdeps.clock.clock_unix_millis_read()),
               harness_event_turn_failed(
                 message: join([
                   "the round's token counts were not observed (", uc,
@@ -1468,7 +1424,7 @@ fn harness_turn_after_post(
               HarnessEventsWritten => TurnUsageUnavailable { cause: uc, steps_taken: steps_taken + 1 }
             }
           }
-          UsageRead { input_tokens, output_tokens } =>
+          gunbc.harness.harness_wire.UsageRead { input_tokens, output_tokens } =>
             harness_turn_round(
               config: config, messages: messages, raw_blocks: raw_blocks, stop_reason: stop_reason,
               input_tokens: input_tokens, output_tokens: output_tokens,
@@ -1481,12 +1437,12 @@ fn harness_turn_after_post(
 
 fn harness_turn_provider_stopped(
   config: HarnessTurnConfig,
-  events: List<String>,
+  events: std.types.List<String>,
   usage: String,
   text: String,
-  stop_reason: AnthropicStopReason,
-  input_tokens: TokenCount,
-  output_tokens: TokenCount,
+  stop_reason: extdeps.llm.anthropic_messages_api.AnthropicStopReason,
+  input_tokens: std.measure.TokenCount,
+  output_tokens: std.measure.TokenCount,
   steps_taken: Int,
 ) -> HarnessTurnOutcome {
   let completed = concat(events, [
@@ -1498,39 +1454,39 @@ fn harness_turn_provider_stopped(
     HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
     HarnessEventsWritten =>
       TurnProviderStopped {
-        wire_stop_reason: harness_stop_reason_wire(reason: stop_reason),
+        wire_stop_reason: gunbc.harness.harness_wire.harness_stop_reason_wire(reason: stop_reason),
         assistant_text: text,
         steps_taken: steps_taken + 1,
-        input_tokens: token_count_value(t: input_tokens),
-        output_tokens: token_count_value(t: output_tokens),
+        input_tokens: std.measure.token_count_value(t: input_tokens),
+        output_tokens: std.measure.token_count_value(t: output_tokens),
       }
   }
 }
 
 fn harness_turn_round(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
-  raw_blocks: List<HarnessWireBlock>,
-  stop_reason: AnthropicStopReason,
-  input_tokens: TokenCount,
-  output_tokens: TokenCount,
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  raw_blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>,
+  stop_reason: extdeps.llm.anthropic_messages_api.AnthropicStopReason,
+  input_tokens: std.measure.TokenCount,
+  output_tokens: std.measure.TokenCount,
   steps_remaining: Int,
   steps_taken: Int,
-  events: List<String>,
+  events: std.types.List<String>,
   repairs_used: Int,
 ) -> HarnessTurnOutcome {
         let blocks = harness_split_inline_reasoning(unit: config.serving_unit, blocks: raw_blocks)
-        let clock = clock_unix_millis_read()
+        let clock = extdeps.clock.clock_unix_millis_read()
         let uses = harness_tool_use_blocks(blocks: blocks)
         let usage = harness_event_round_usage(
           step: steps_taken + 1,
           input_tokens: input_tokens,
           output_tokens: output_tokens,
           clock: clock,
-          tool_calls: length(xs: uses),
+          tool_calls: std.algebra.length(xs: uses),
           files_changed: none,
         )
-        if length(xs: uses) > 0 && harness_stop_reason_truncated(reason: stop_reason) {
+        if std.algebra.length(xs: uses) > 0 && harness_stop_reason_truncated(reason: stop_reason) {
           let truncated = concat(events, [
             usage,
             harness_event_turn_failed(
@@ -1546,7 +1502,7 @@ fn harness_turn_round(
             HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
             HarnessEventsWritten =>
               TurnTruncatedMidToolCall {
-                output_tokens: token_count_value(t: output_tokens),
+                output_tokens: std.measure.token_count_value(t: output_tokens),
                 ceiling: config.max_tokens,
                 steps_taken: steps_taken + 1,
               }
@@ -1564,7 +1520,7 @@ fn harness_turn_round(
                 steps_taken: steps_taken + 1,
               }
           }
-        } else if length(xs: uses) == 0 {
+        } else if std.algebra.length(xs: uses) == 0 {
           let text = harness_blocks_text(blocks: blocks)
           match config.completion {
             CompletesWhenEntryPresent { directory: _, name: _ } =>
@@ -1634,9 +1590,9 @@ fn harness_turn_round(
             usage,
             harness_event_turn_failed(
               message: join([
-                "context window exhausted: the backend counted ", to_string(value: token_count_value(t: input_tokens)),
+                "context window exhausted: the backend counted ", to_string(value: std.measure.token_count_value(t: input_tokens)),
                 " input tokens against a declared budget of ",
-                to_string(value: token_count_value(t: config.context_budget)),
+                to_string(value: std.measure.token_count_value(t: config.context_budget)),
                 "; this turn cannot make another request",
               ], ""),
             ),
@@ -1645,8 +1601,8 @@ fn harness_turn_round(
             HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
             HarnessEventsWritten =>
               TurnContextWindowExhausted {
-                input_tokens: token_count_value(t: input_tokens),
-                budget: token_count_value(t: config.context_budget),
+                input_tokens: std.measure.token_count_value(t: input_tokens),
+                budget: std.measure.token_count_value(t: config.context_budget),
                 steps_taken: steps_taken + 1,
               }
           }
@@ -1659,7 +1615,7 @@ fn harness_turn_round(
             input_tokens: input_tokens,
             output_tokens: output_tokens,
             clock: clock,
-            tool_calls: length(xs: uses),
+            tool_calls: std.algebra.length(xs: uses),
             files_changed: harness_worktree_files_changed(environment: config_after.environment),
           )
           let stepped = concat(concat(events, [usage_after_tools]), harness_tool_round_events(uses: uses))
@@ -1692,13 +1648,13 @@ fn harness_turn_round(
 
 fn harness_turn_continue(
   config: HarnessTurnConfig,
-  messages: List<JsonValue>,
-  blocks: List<HarnessWireBlock>,
-  results: List<HarnessToolResult>,
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  blocks: std.types.List<gunbc.harness.harness_wire.HarnessWireBlock>,
+  results: std.types.List<HarnessToolResult>,
   steps_remaining: Int,
   steps_taken: Int,
-  input_tokens: TokenCount,
-  events: List<String>,
+  input_tokens: std.measure.TokenCount,
+  events: std.types.List<String>,
   repairs_used: Int,
 ) -> HarnessTurnOutcome {
               harness_turn_loop(
@@ -1733,7 +1689,7 @@ fn harness_run_turn(config: HarnessTurnConfig, prompt: String, step_budget: Int)
   }
 }
 
-fn harness_run_turn_seeded(config: HarnessTurnConfig, prompt: String, step_budget: Int, started: List<String>) -> HarnessTurnOutcome {
+fn harness_run_turn_seeded(config: HarnessTurnConfig, prompt: String, step_budget: Int, started: std.types.List<String>) -> HarnessTurnOutcome {
   match harness_write_events(config: config, events: started) {
     HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
     HarnessEventsWritten =>
@@ -1749,51 +1705,51 @@ fn harness_run_turn_seeded(config: HarnessTurnConfig, prompt: String, step_budge
 }
 
 fn harness_resume_turn(config: HarnessTurnConfig, step_budget: Int) -> HarnessTurnOutcome {
-  let prior = Filesystem.Read(path: config.events_path as String)
+  let prior = extdeps.filesystem.filesystem_io.Filesystem.Read(path: config.events_path as String)
   if !prior.success {
     TurnResumeRefused { cause: join(["the session's event stream ", config.events_path as String, " could not be read: ", prior.error], "") }
   } else {
-    let lines = split(s: prior.content, delimiter: "\n") |> filter(l => trim(l) != "")
-    match session_recovery_of_events(lines: lines) {
-      SessionRecoveryNone => TurnResumeRefused { cause: "the session's stream records no recovery-needed refusal that is still unanswered, so there is nothing to resume" }
-      SessionRecoveryMalformed { mismatch: mismatch } => TurnResumeRefused { cause: join(["the session's recovery record is unreadable, so it is not resumable: ", mismatch], "") }
-      SessionRecoveryUnreadable { detail } => TurnResumeRefused { cause: join(["the session's attempt event log could not be read, so it is not resumable: ", detail], "") }
-      SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: wakes, last_delivery_at: _, resumable: _, interrupted_calls: interrupted, resume_round: round } =>
-        match now_epoch_seconds() {
+    let lines = split(s: prior.content, delimiter: "\n") |> filter(l => std.algebra.trim(l) != "")
+    match gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: lines) {
+      gunbc.harness.harness_session_recovery.SessionRecoveryNone => TurnResumeRefused { cause: "the session's stream records no recovery-needed refusal that is still unanswered, so there is nothing to resume" }
+      gunbc.harness.harness_session_recovery.SessionRecoveryMalformed { mismatch: mismatch } => TurnResumeRefused { cause: join(["the session's recovery record is unreadable, so it is not resumable: ", mismatch], "") }
+      gunbc.harness.harness_session_recovery.SessionRecoveryUnreadable { detail } => TurnResumeRefused { cause: join(["the session's attempt event log could not be read, so it is not resumable: ", detail], "") }
+      gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: wakes, last_delivery_at: _, resumable: _, interrupted_calls: interrupted, resume_round: round } =>
+        match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
           Absent => TurnResumeRefused { cause: "the clock could not be read as epoch seconds, so this re-delivery of the pending round could not be stamped; the request still stands pending" }
-          Present { value: now } => harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: session_event_request_redelivered(ordinal: wakes + 1, round: round, at: now))
+          Present { value: now } => harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: wakes + 1, round: round, at: now))
         }
-      SessionRecoveryPending { causes: causes, resumes_made: made, wakes_made: wakes, interrupted_calls: interrupted, resume_round: round } =>
-        if made >= session_resume_bound {
+      gunbc.harness.harness_session_recovery.SessionRecoveryPending { causes: causes, resumes_made: made, wakes_made: wakes, interrupted_calls: interrupted, resume_round: round } =>
+        if made >= gunbc.harness.harness_session_recovery.session_resume_bound {
           TurnResumeRefused { cause: join(["the session has already been resumed ", to_string(value: made), " times, the bound; causes: ", join(causes, " | ")], "") }
         } else {
-          harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: session_event_resumed(ordinal: wakes + 1, round: round, cause: join(causes, " | ")))
+          harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: wakes + 1, round: round, cause: join(causes, " | ")))
         }
     }
   }
 }
 
-fn harness_resume_from_round(config: HarnessTurnConfig, step_budget: Int, prior_content: String, round: Int, interrupted: List<String>, resumed_event: String) -> HarnessTurnOutcome {
-  if length(xs: interrupted) > 0 {
+fn harness_resume_from_round(config: HarnessTurnConfig, step_budget: Int, prior_content: String, round: Int, interrupted: std.types.List<String>, resumed_event: String) -> HarnessTurnOutcome {
+  if std.algebra.length(xs: interrupted) > 0 {
     TurnResumeRefused { cause: join(["the session stopped with tool calls that have no recorded result (", join(interrupted, ", "), "); their effects are not established, so it is not resumable"], "") }
   } else {
-    let request = Filesystem.Read(path: harness_wire_log_path(config: config, round: round, kind: ".request.json"))
+    let request = extdeps.filesystem.filesystem_io.Filesystem.Read(path: harness_wire_log_path(config: config, round: round, kind: ".request.json"))
     if !request.success {
       TurnResumeRefused { cause: join(["the refused round's request ", harness_wire_log_path(config: config, round: round, kind: ".request.json"), " could not be read: ", request.error], "") }
     } else {
-      let leading_system = match config.wire_shape { OpenAiChatCompletionsShape => true AnthropicMessagesShape => false }
-      match session_conversation_from_request(request_body: request.content, leading_system: leading_system) {
+      let leading_system = match config.wire_shape { gunbc.harness.harness_wire.OpenAiChatCompletionsShape => true gunbc.harness.harness_wire.AnthropicMessagesShape => false }
+      match gunbc.harness.harness_session_recovery.session_conversation_from_request(request_body: request.content, leading_system: leading_system) {
         Absent => TurnResumeRefused { cause: "the refused round's request does not decode into a conversation" }
         Present { value: conversation } => {
-          let messages = session_conversation_messages(conversation: conversation)
-            let validation = session_messages_validation(messages: messages)
+          let messages = gunbc.harness.harness_session_recovery.session_conversation_messages(conversation: conversation)
+            let validation = gunbc.harness.harness_session_recovery.session_messages_validation(messages: messages)
             match validation {
               SessionInterrupted { unrecorded_call_ids: ids } =>
                 TurnResumeRefused { cause: join(["the refused round's conversation stopped with tool calls that have no recorded result (", join(ids, ", "), ")"], "") }
               SessionUnresumable { cause: why } =>
                 TurnResumeRefused { cause: join(["the refused round's conversation is not a validated state: ", why], "") }
               SessionValidated => {
-                let resumed = concat(split(s: prior_content, delimiter: "\n") |> filter(l => trim(l) != ""), [resumed_event])
+                let resumed = concat(split(s: prior_content, delimiter: "\n") |> filter(l => std.algebra.trim(l) != ""), [resumed_event])
                 match harness_write_events(config: config, events: resumed) {
                   HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
                   HarnessEventsWritten =>
@@ -1814,11 +1770,11 @@ fn harness_resume_from_round(config: HarnessTurnConfig, step_budget: Int, prior_
   }
 }
 
-fn harness_backend_header_file(access: HarnessBackendAccess) -> NonEmptyStr? {
+fn harness_backend_header_file(access: gunbc.harness.harness_hosted_route.HarnessBackendAccess) -> std.types.NonEmptyStr? {
   match access {
-    BackendAdmittedBySeat => none
-    BackendAdmittedByOperatorEndpoint { header_file: hf } => Present { value: hf }
-    BackendAdmittedByHostedQuota { header_file: hf, quota: _ } => Present { value: hf }
+    gunbc.harness.harness_hosted_route.BackendAdmittedBySeat => none
+    gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: hf } => Present { value: hf }
+    gunbc.harness.harness_hosted_route.BackendAdmittedByHostedQuota { header_file: hf, quota: _ } => Present { value: hf }
   }
 }
 
@@ -1842,14 +1798,14 @@ fn harness_supervision_bounded(text: String) -> String {
 
 data harness_supervision_observed_message_cap: Int = 120
 
-fn harness_supervision_observation_text(messages: List<JsonValue>, round_steps: Int) -> String {
-  let n = length(xs: messages)
+fn harness_supervision_observation_text(messages: std.types.List<extdeps.languages.json.emit.JsonValue>, round_steps: Int) -> String {
+  let n = std.algebra.length(xs: messages)
   let tail = if 3 * round_steps < harness_supervision_observed_message_cap { 3 * round_steps } else { harness_supervision_observed_message_cap }
   let from = if n - tail < 1 { 1 } else { n - tail }
   join(
     enumerate(messages)
       |> filter(pair => pair.first >= from)
-      |> map(pair => harness_supervision_bounded(text: serialize_json(v: pair.second))),
+      |> map(pair => harness_supervision_bounded(text: extdeps.languages.json.emit.serialize_json(v: pair.second))),
     "\n",
   )
 }
@@ -1893,8 +1849,8 @@ fn harness_supervision_nested_config(
     wire_shape: config.wire_shape,
     system_prompt: system_prompt,
     supervision: Unsupervised,
-    request_scratch_path: harness_supervision_artifact_path(check_directory: check_directory, kind: join([kind, "-request"], ""), steps_taken: steps_taken, extension: ".json") as FilePath,
-    events_path: harness_supervision_artifact_path(check_directory: check_directory, kind: join([kind, "-events"], ""), steps_taken: steps_taken, extension: ".jsonl") as FilePath,
+    request_scratch_path: harness_supervision_artifact_path(check_directory: check_directory, kind: join([kind, "-request"], ""), steps_taken: steps_taken, extension: ".json") as std.types.FilePath,
+    events_path: harness_supervision_artifact_path(check_directory: check_directory, kind: join([kind, "-events"], ""), steps_taken: steps_taken, extension: ".jsonl") as std.types.FilePath,
     context_budget: config.context_budget,
     request_deadline: config.request_deadline,
     environment: config.environment,
@@ -1911,14 +1867,14 @@ fn harness_supervision_verdict_name(kind: String, steps_taken: Int) -> String {
 }
 
 type HarnessSupervisionVerdictRead
-  = SupervisionVerdictDecoded { verdict: AlignmentVerdict }
+  = SupervisionVerdictDecoded { verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict }
   | SupervisionVerdictUnreadable { cause: String }
 
 fn harness_supervision_verdict_decode(text: String) -> HarnessSupervisionVerdictRead {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } => SupervisionVerdictUnreadable { cause: join(["the verdict is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match alignment_verdict_decode_json(v: doc) {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => SupervisionVerdictUnreadable { cause: join(["the verdict is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_decode_json(v: doc) {
         Present { value: v } => SupervisionVerdictDecoded { verdict: v }
         Absent => SupervisionVerdictUnreadable { cause: "the verdict names no kind the check can act on, or omits the direction, conflict or reason its kind requires" }
       }
@@ -1926,9 +1882,9 @@ fn harness_supervision_verdict_decode(text: String) -> HarnessSupervisionVerdict
 }
 
 fn harness_supervisor_receipt_decode(text: String, steps_taken: Int) -> HarnessSupervisorRead {
-  match supervisor_verdict_decode(text: text) {
-    VerdictNotDecodable { reason } => SupervisorReadUnreadable { cause: reason }
-    VerdictDecoded { receipt } =>
+  match gunbc.roadmap.roadmap_supervisor.supervisor_verdict_decode(text: text) {
+    gunbc.roadmap.roadmap_supervisor.VerdictNotDecodable { reason } => SupervisorReadUnreadable { cause: reason }
+    gunbc.roadmap.roadmap_supervisor.VerdictDecoded { receipt } =>
       if receipt.adjudicated_turn == steps_taken {
         SupervisorReadDecoded { verdict: receipt.verdict }
       } else {
@@ -1940,12 +1896,12 @@ fn harness_supervisor_receipt_decode(text: String, steps_taken: Int) -> HarnessS
 }
 
 type HarnessSupervisorRead
-  = SupervisorReadDecoded { verdict: SupervisorVerdict }
+  = SupervisorReadDecoded { verdict: gunbc.roadmap.roadmap_supervisor.SupervisorVerdict }
   | SupervisorReadUnreadable { cause: String }
 
 type HarnessNestedTurnRead
-  = NestedTurnWrote { text: String, carried: List<String> }
-  | NestedTurnUndecided { cause: String, carried: List<String> }
+  = NestedTurnWrote { text: String, carried: std.types.List<String> }
+  | NestedTurnUndecided { cause: String, carried: std.types.List<String> }
 
 fn harness_outcome_artifact_path(outcome: HarnessTurnOutcome) -> String? {
   match outcome {
@@ -1971,31 +1927,31 @@ fn harness_outcome_artifact_path(outcome: HarnessTurnOutcome) -> String? {
   }
 }
 
-fn harness_nested_usage_lines(body: String) -> List<String> {
+fn harness_nested_usage_lines(body: String) -> std.types.List<String> {
   split(s: body, delimiter: "\n") |> filter(line => harness_nested_line_carried(line: line))
 }
 
 fn harness_nested_line_carried(line: String) -> Bool {
-  if trim(line) == "" {
+  if std.algebra.trim(line) == "" {
     false
   } else {
-    match parse_json_document(s: line) {
-      JsonDocumentUnreadable { gap: _ } => true
-      JsonDocumentParsed { value: doc } =>
-        match throughput_is_usage_row(doc: doc) {
-          UsageRowIsOurs => true
-          UsageRowUnreadable { cause: _ } => true
-          UsageRowIsAnotherEvent => line.contains("\"round.usage_unavailable\"")
+    match extdeps.languages.json.parse.parse_json_document(s: line) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => true
+      extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+        match gunbc.harness.harness_throughput.throughput_is_usage_row(doc: doc) {
+          gunbc.harness.harness_throughput.UsageRowIsOurs => true
+          gunbc.harness.harness_throughput.UsageRowUnreadable { cause: _ } => true
+          gunbc.harness.harness_throughput.UsageRowIsAnotherEvent => line.contains("\"round.usage_unavailable\"")
         }
     }
   }
 }
 
 fn harness_nested_turn(config: HarnessTurnConfig, prompt: String, step_budget: Int, verdict_path: String) -> HarnessNestedTurnRead {
-  if Filesystem.Read(path: verdict_path).success {
+  if extdeps.filesystem.filesystem_io.Filesystem.Read(path: verdict_path).success {
     NestedTurnUndecided {
       cause: join(["found a verdict already at ", verdict_path, " before it ran; a verdict written before the pause is never read as the pause's own"], ""),
-      carried: [] as List<String>,
+      carried: [] as std.types.List<String>,
     }
   } else {
     harness_nested_turn_run(config: config, prompt: prompt, step_budget: step_budget)
@@ -2004,8 +1960,8 @@ fn harness_nested_turn(config: HarnessTurnConfig, prompt: String, step_budget: I
 
 fn harness_nested_turn_run(config: HarnessTurnConfig, prompt: String, step_budget: Int) -> HarnessNestedTurnRead {
   let outcome = harness_run_turn(config: config, prompt: prompt, step_budget: step_budget)
-  let events = Filesystem.Read(path: config.events_path as String)
-  let carried = if events.success { harness_nested_usage_lines(body: events.content) } else { [] as List<String> }
+  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: config.events_path as String)
+  let carried = if events.success { harness_nested_usage_lines(body: events.content) } else { [] as std.types.List<String> }
   if !events.success {
     NestedTurnUndecided { cause: join(["its event stream at ", config.events_path as String, " could not be read back, so its usage cannot be metered: ", events.error], ""), carried: carried }
   } else {
@@ -2016,7 +1972,7 @@ fn harness_nested_turn_run(config: HarnessTurnConfig, prompt: String, step_budge
           carried: carried,
         }
       Present { value: path } => {
-        let read = Filesystem.Read(path: path)
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         if read.success {
           NestedTurnWrote { text: read.content, carried: carried }
         } else {
@@ -2027,45 +1983,45 @@ fn harness_nested_turn_run(config: HarnessTurnConfig, prompt: String, step_budge
   }
 }
 
-fn harness_event_supervision_verdict(steps_taken: Int, verdict: AlignmentVerdict) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "supervision.verdict")),
-    json_kv(key: "after_turn", value: json_int(n: steps_taken)),
-    json_kv(key: "verdict", value: alignment_verdict_json(v: verdict)),
+fn harness_event_supervision_verdict(steps_taken: Int, verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "supervision.verdict")),
+    extdeps.languages.json.emit.json_kv(key: "after_turn", value: extdeps.languages.json.emit.json_int(n: steps_taken)),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_json(v: verdict)),
   ]))
 }
 
-fn harness_event_supervisor_verdict(steps_taken: Int, verdict: SupervisorVerdict) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "supervision.supervisor_verdict")),
-    json_kv(key: "after_turn", value: json_int(n: steps_taken)),
-    json_kv(key: "route", value: json_string(s: supervisor_verdict_route_key(verdict: verdict))),
-    json_kv(key: "statement", value: json_string(s: supervisor_verdict_statement(verdict: verdict))),
+fn harness_event_supervisor_verdict(steps_taken: Int, verdict: gunbc.roadmap.roadmap_supervisor.SupervisorVerdict) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "supervision.supervisor_verdict")),
+    extdeps.languages.json.emit.json_kv(key: "after_turn", value: extdeps.languages.json.emit.json_int(n: steps_taken)),
+    extdeps.languages.json.emit.json_kv(key: "route", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_supervisor.supervisor_verdict_route_key(verdict: verdict))),
+    extdeps.languages.json.emit.json_kv(key: "statement", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_supervisor.supervisor_verdict_statement(verdict: verdict))),
   ]))
 }
 
 fn harness_event_stopped_by_supervision(steps_taken: Int, verdict: String, detail: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.stopped_by_supervision")),
-    json_kv(key: "after_turn", value: json_int(n: steps_taken)),
-    json_kv(key: "verdict", value: json_string(s: verdict)),
-    json_kv(key: "detail", value: json_string(s: detail)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.stopped_by_supervision")),
+    extdeps.languages.json.emit.json_kv(key: "after_turn", value: extdeps.languages.json.emit.json_int(n: steps_taken)),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: verdict)),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
   ]))
 }
 
 fn harness_event_supervision_unavailable(steps_taken: Int, cause: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.supervision_unavailable")),
-    json_kv(key: "after_turn", value: json_int(n: steps_taken)),
-    json_kv(key: "cause", value: json_string(s: cause)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "turn.supervision_unavailable")),
+    extdeps.languages.json.emit.json_kv(key: "after_turn", value: extdeps.languages.json.emit.json_int(n: steps_taken)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause)),
   ]))
 }
 
-fn harness_messages_with_steer(shape: HarnessWireShape, messages: List<JsonValue>, steer: String) -> List<JsonValue> {
+fn harness_messages_with_steer(shape: gunbc.harness.harness_wire.HarnessWireShape, messages: std.types.List<extdeps.languages.json.emit.JsonValue>, steer: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   match shape {
-    OpenAiChatCompletionsShape => concat(messages, [harness_user_text_message_json(shape: shape, text: steer)])
-    AnthropicMessagesShape => {
-      let n = length(xs: messages)
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape => concat(messages, [harness_user_text_message_json(shape: shape, text: steer)])
+    gunbc.harness.harness_wire.AnthropicMessagesShape => {
+      let n = std.algebra.length(xs: messages)
       match messages.last() {
         Absent => [harness_user_text_message_json(shape: shape, text: steer)]
         Present { value: last } =>
@@ -2079,26 +2035,26 @@ fn harness_messages_with_steer(shape: HarnessWireShape, messages: List<JsonValue
   }
 }
 
-fn harness_member_is(m: JsonKeyValue, key: String, text: String) -> Bool {
-  m.key == key && (match m.value { JsonString { value: v } => v == text  _ => false })
+fn harness_member_is(m: extdeps.languages.json.emit.JsonKeyValue, key: String, text: String) -> Bool {
+  m.key == key && (match m.value { extdeps.languages.json.emit.JsonString { value: v } => v == text  _ => false })
 }
 
-fn harness_member_is_array(m: JsonKeyValue, key: String) -> Bool {
-  m.key == key && (match m.value { JsonArray { elements: _ } => true  _ => false })
+fn harness_member_is_array(m: extdeps.languages.json.emit.JsonKeyValue, key: String) -> Bool {
+  m.key == key && (match m.value { extdeps.languages.json.emit.JsonArray { elements: _ } => true  _ => false })
 }
 
-fn harness_user_message_with_text_block(message: JsonValue, text: String) -> JsonValue? {
+fn harness_user_message_with_text_block(message: extdeps.languages.json.emit.JsonValue, text: String) -> extdeps.languages.json.emit.JsonValue? {
   match message {
-    JsonObject { members } =>
+    extdeps.languages.json.emit.JsonObject { members } =>
       if any(members, m => harness_member_is(m: m, key: "role", text: "user")) && any(members, m => harness_member_is_array(m: m, key: "content")) {
         Present {
-          value: JsonObject {
+          value: extdeps.languages.json.emit.JsonObject {
             members: members |> map(m => match m.value {
-              JsonArray { elements } =>
+              extdeps.languages.json.emit.JsonArray { elements } =>
                 if m.key == "content" {
-                  json_kv(key: "content", value: json_array(elements: concat(elements, [json_object([
-                    json_kv(key: "type", value: json_string(s: "text")),
-                    json_kv(key: "text", value: json_string(s: text)),
+                  extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_array(elements: concat(elements, [extdeps.languages.json.emit.json_object([
+                    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "text")),
+                    extdeps.languages.json.emit.json_kv(key: "text", value: extdeps.languages.json.emit.json_string(s: text)),
                   ])])))
                 } else {
                   m
@@ -2115,24 +2071,24 @@ fn harness_user_message_with_text_block(message: JsonValue, text: String) -> Jso
 }
 
 type SupervisionStopVerdict
-  = StoppedByAlignmentCheck { verdict: AlignmentVerdict }
-  | StoppedBySupervisor { verdict: SupervisorVerdict }
+  = StoppedByAlignmentCheck { verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict }
+  | StoppedBySupervisor { verdict: gunbc.roadmap.roadmap_supervisor.SupervisorVerdict }
 
 fn supervision_stop_verdict_key(v: SupervisionStopVerdict) -> String {
   match v {
-    StoppedByAlignmentCheck { verdict: a } => alignment_verdict_key(v: a)
-    StoppedBySupervisor { verdict: sv } => supervisor_verdict_route_key(verdict: sv)
+    StoppedByAlignmentCheck { verdict: a } => gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_key(v: a)
+    StoppedBySupervisor { verdict: sv } => gunbc.roadmap.roadmap_supervisor.supervisor_verdict_route_key(verdict: sv)
   }
 }
 
-fn harness_turn_stop_by_supervision(config: HarnessTurnConfig, verdict: SupervisionStopVerdict, detail: String, steps_taken: Int, events: List<String>) -> HarnessTurnOutcome {
+fn harness_turn_stop_by_supervision(config: HarnessTurnConfig, verdict: SupervisionStopVerdict, detail: String, steps_taken: Int, events: std.types.List<String>) -> HarnessTurnOutcome {
   match harness_write_events(config: config, events: concat(events, [harness_event_stopped_by_supervision(steps_taken: steps_taken, verdict: supervision_stop_verdict_key(v: verdict), detail: detail)])) {
     HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
     HarnessEventsWritten => TurnStoppedBySupervision { verdict: verdict, detail: detail, steps_taken: steps_taken }
   }
 }
 
-fn harness_turn_supervision_unavailable(config: HarnessTurnConfig, cause: String, steps_taken: Int, events: List<String>) -> HarnessTurnOutcome {
+fn harness_turn_supervision_unavailable(config: HarnessTurnConfig, cause: String, steps_taken: Int, events: std.types.List<String>) -> HarnessTurnOutcome {
   match harness_write_events(config: config, events: concat(events, [harness_event_supervision_unavailable(steps_taken: steps_taken, cause: cause)])) {
     HarnessEventsUnwritable { detail: d } => harness_event_write_refusal(config: config, detail: d)
     HarnessEventsWritten => TurnSupervisionUnavailable { cause: cause, steps_taken: steps_taken }
@@ -2145,16 +2101,16 @@ type HarnessSupervisionPause {
   check_directory: String
   round_steps: Int
   observation: String
-  messages: List<JsonValue>
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>
   steps_taken: Int
   repairs_used: Int
 }
 
-fn harness_pause_continue(pause: HarnessSupervisionPause, events: List<String>) -> HarnessTurnOutcome {
+fn harness_pause_continue(pause: HarnessSupervisionPause, events: std.types.List<String>) -> HarnessTurnOutcome {
   harness_turn_loop(config: pause.config, messages: pause.messages, steps_remaining: pause.round_steps, steps_taken: pause.steps_taken, events: events, repairs_used: pause.repairs_used)
 }
 
-fn harness_pause_steer(pause: HarnessSupervisionPause, direction: String, events: List<String>) -> HarnessTurnOutcome {
+fn harness_pause_steer(pause: HarnessSupervisionPause, direction: String, events: std.types.List<String>) -> HarnessTurnOutcome {
   harness_turn_loop(
     config: pause.config,
     messages: harness_messages_with_steer(shape: pause.config.wire_shape, messages: pause.messages, steer: direction),
@@ -2165,18 +2121,18 @@ fn harness_pause_steer(pause: HarnessSupervisionPause, direction: String, events
   )
 }
 
-fn harness_pause_convene_supervisor(pause: HarnessSupervisionPause, check_verdict: AlignmentVerdict, events: List<String>) -> HarnessTurnOutcome {
+fn harness_pause_convene_supervisor(pause: HarnessSupervisionPause, check_verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict, events: std.types.List<String>) -> HarnessTurnOutcome {
   let verdict_path = join([pause.check_directory, "/", harness_supervision_verdict_name(kind: "supervisor", steps_taken: pause.steps_taken)], "")
   let config = harness_supervision_nested_config(
     config: pause.config,
     check_directory: pause.check_directory,
     kind: "supervisor",
     steps_taken: pause.steps_taken,
-    system_prompt: supervisor_system_prompt_at(worktree: pause.config.environment.working_directory as String, verdict_path: verdict_path),
+    system_prompt: gunbc.harness.harness_supervisor_guidance.supervisor_system_prompt_at(worktree: pause.config.environment.working_directory as String, verdict_path: verdict_path),
   )
-  let brief = supervisor_brief_for(
+  let brief = gunbc.harness.harness_supervisor_guidance.supervisor_brief_for(
     chain: pause.check_prompt,
-    check_verdict: serialize_json(v: alignment_verdict_json(v: check_verdict)),
+    check_verdict: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_json(v: check_verdict)),
     observation: pause.observation,
     adjudicated_turn: pause.steps_taken,
   )
@@ -2190,11 +2146,11 @@ fn harness_pause_convene_supervisor(pause: HarnessSupervisionPause, check_verdic
         SupervisorReadDecoded { verdict } => {
           let recorded = concat(concat(events, carried), [harness_event_supervisor_verdict(steps_taken: pause.steps_taken, verdict: verdict)])
           match verdict {
-            VerdictContinue { basis: _ } => harness_pause_continue(pause: pause, events: recorded)
-            VerdictSteer { direction } => harness_pause_steer(pause: pause, direction: direction, events: recorded)
-            VerdictPlanDefect { defect } =>
+            gunbc.roadmap.roadmap_supervisor.VerdictContinue { basis: _ } => harness_pause_continue(pause: pause, events: recorded)
+            gunbc.roadmap.roadmap_supervisor.VerdictSteer { direction } => harness_pause_steer(pause: pause, direction: direction, events: recorded)
+            gunbc.roadmap.roadmap_supervisor.VerdictPlanDefect { defect } =>
               harness_turn_stop_by_supervision(config: pause.config, verdict: StoppedBySupervisor { verdict: verdict }, detail: defect, steps_taken: pause.steps_taken, events: recorded)
-            VerdictStuck { cause } =>
+            gunbc.roadmap.roadmap_supervisor.VerdictStuck { cause } =>
               harness_turn_stop_by_supervision(config: pause.config, verdict: StoppedBySupervisor { verdict: verdict }, detail: cause, steps_taken: pause.steps_taken, events: recorded)
           }
         }
@@ -2208,17 +2164,17 @@ type HarnessPauseAction
   | PauseConvenesSupervisor
   | PauseStops { verdict: SupervisionStopVerdict, detail: String }
 
-fn harness_pause_action(verdict: AlignmentVerdict) -> HarnessPauseAction {
+fn harness_pause_action(verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict) -> HarnessPauseAction {
   match verdict {
-    Aligned => PauseContinues
-    Misaligned { direction } => PauseSteers { direction: direction }
-    ExtremelyMisaligned { direction: _ } => PauseConvenesSupervisor
-    RoutedConflict { conflict: _ } => PauseConvenesSupervisor
-    CatastrophicallyMisaligned { reason } => PauseStops { verdict: StoppedByAlignmentCheck { verdict: verdict }, detail: reason }
+    gunbc.roadmap.roadmap_alignment_verdict.Aligned => PauseContinues
+    gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction } => PauseSteers { direction: direction }
+    gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: _ } => PauseConvenesSupervisor
+    gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: _ } => PauseConvenesSupervisor
+    gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason } => PauseStops { verdict: StoppedByAlignmentCheck { verdict: verdict }, detail: reason }
   }
 }
 
-fn harness_pause_apply(pause: HarnessSupervisionPause, verdict: AlignmentVerdict, events: List<String>) -> HarnessTurnOutcome {
+fn harness_pause_apply(pause: HarnessSupervisionPause, verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict, events: std.types.List<String>) -> HarnessTurnOutcome {
   let recorded = concat(events, [harness_event_supervision_verdict(steps_taken: pause.steps_taken, verdict: verdict)])
   match harness_pause_action(verdict: verdict) {
     PauseContinues => harness_pause_continue(pause: pause, events: recorded)
@@ -2234,14 +2190,14 @@ fn harness_turn_supervise(
   check_prompt: String,
   check_directory: String,
   round_steps: Int,
-  messages: List<JsonValue>,
+  messages: std.types.List<extdeps.languages.json.emit.JsonValue>,
   steps_taken: Int,
-  events: List<String>,
+  events: std.types.List<String>,
   repairs_used: Int,
 ) -> HarnessTurnOutcome {
   let observation = harness_supervision_observation_text(messages: messages, round_steps: round_steps)
   let observation_path = harness_supervision_artifact_path(check_directory: check_directory, kind: "observation", steps_taken: steps_taken, extension: ".txt")
-  let persisted = Filesystem.Write(path: observation_path, content: observation)
+  let persisted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: observation_path, content: observation)
   if !persisted.success {
     harness_turn_supervision_unavailable(
       config: config,

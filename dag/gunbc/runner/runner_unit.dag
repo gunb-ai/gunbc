@@ -1,61 +1,64 @@
 module gunbc.runner.runner_unit
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import extdeps.systemd.unit_file {
-  SystemdKillMode,
-  SystemdExitType,
-  ExitTypeMain,
-  ExitTypeCgroup,
-  KillModeControlGroup,
-  systemd_kill_mode_reaches_whole_cgroup,
-}
 
-data gunbc_runner_unit_scope_disposition: ConstructionMechanism = SingleAuthority
+data gunbc_runner_unit_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 data runner_unit_prefix: String = "actions-runner@"
 
 data runner_unit_suffix: String = ".service"
 
-data runner_unit_template_name: NonEmptyStr = join([runner_unit_prefix, runner_unit_suffix], "") as NonEmptyStr
+data runner_unit_template_name: std.types.NonEmptyStr = join([runner_unit_prefix, runner_unit_suffix], "") as std.types.NonEmptyStr
 
-data runner_unit_dropin_dir: NonEmptyStr = join(["/etc/systemd/system/", runner_unit_template_name as String, ".d"], "") as NonEmptyStr
+data runner_unit_dropin_dir: std.types.NonEmptyStr = join(["/etc/systemd/system/", runner_unit_template_name as String, ".d"], "") as std.types.NonEmptyStr
 
-fn runner_unit_dropin_path(file_name: NonEmptyStr) -> NonEmptyStr {
-  join([runner_unit_dropin_dir as String, "/", file_name as String], "") as NonEmptyStr
+fn runner_unit_dropin_path(file_name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([runner_unit_dropin_dir as String, "/", file_name as String], "") as std.types.NonEmptyStr
 }
 
-fn runner_slot_unit_dropin_path(slot: RunnerSlotIdentity, file_name: NonEmptyStr) -> NonEmptyStr {
-  join(["/etc/systemd/system/", runner_slot_unit_name(slot: slot) as String, ".d/", file_name as String], "") as NonEmptyStr
+fn runner_slot_unit_dropin_path(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, file_name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", runner_slot_unit_name(slot: slot) as String, ".d/", file_name as String], "") as std.types.NonEmptyStr
 }
 
-fn runner_registration_name(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  runner_slot_instance_name(slot: slot) as NonEmptyStr
+fn runner_registration_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+  gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) as std.types.NonEmptyStr
 }
 
-fn runner_slot_unit_name(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  join([runner_unit_prefix, runner_slot_instance_name(slot: slot), runner_unit_suffix], "") as NonEmptyStr
+fn runner_slot_unit_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+  runner_unit_name_of_registration(registration_name: runner_registration_name(slot: slot))
 }
 
-fn runner_unit_name_of_registration(registration_name: NonEmptyStr) -> NonEmptyStr {
-  join([runner_unit_prefix, registration_name as String, runner_unit_suffix], "") as NonEmptyStr
+fn runner_unit_name_of_registration(registration_name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([runner_unit_prefix, registration_name as String, runner_unit_suffix], "") as std.types.NonEmptyStr
 }
 
-data runner_all_slots_unit_glob: NonEmptyStr = join([runner_unit_prefix, "*", runner_unit_suffix], "") as NonEmptyStr
+data runner_all_slots_unit_glob: std.types.NonEmptyStr = join([runner_unit_prefix, "*", runner_unit_suffix], "") as std.types.NonEmptyStr
 
-fn runner_host_slots_unit_glob(host: HostIdentity) -> NonEmptyStr {
-  join([runner_unit_prefix, host as String, "-*", runner_unit_suffix], "") as NonEmptyStr
+fn runner_host_slots_unit_glob(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  runner_unit_name_of_registration(registration_name: concat(gunbc.build_cache.build_cache_instance.runner_slot_instance_name_prefix(host: host), "*") as std.types.NonEmptyStr)
+}
+
+fn runner_slot_name_in_host_grammar(host: product.host_identity.HostIdentity, instance_name: std.types.NonEmptyStr) -> Bool {
+  let name = instance_name as String
+  let prefix = gunbc.build_cache.build_cache_instance.runner_slot_instance_name_prefix(host: host)
+  let start = string_length(s: prefix)
+  let end = string_length(s: name)
+  if end <= start || !starts_with(s: name, prefix: prefix) {
+    false
+  } else {
+    match parse_int(s: substring(s: name, start: start, end: end)) {
+      std.optional.Absent => false
+      std.optional.Present { value: i } =>
+        i > 0 && gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i }) == name
+    }
+  }
 }
 
 type RunnerUnitNameReading
-  = NotARunnerUnit { observed: NonEmptyStr }
-  | RunnerUnitInstanceMalformed { observed: NonEmptyStr, cause: NonEmptyStr }
-  | RunnerUnitInstance { registration_name: NonEmptyStr }
+  = NotARunnerUnit { observed: std.types.NonEmptyStr }
+  | RunnerUnitInstanceMalformed { observed: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | RunnerUnitInstance { registration_name: std.types.NonEmptyStr }
 
-fn read_runner_unit_name(observed: NonEmptyStr) -> RunnerUnitNameReading {
+fn read_runner_unit_name(observed: std.types.NonEmptyStr) -> RunnerUnitNameReading {
   let text = observed as String
   if text.starts_with(runner_unit_prefix) && text.ends_with(runner_unit_suffix) {
     let instance = text.substring(
@@ -65,17 +68,17 @@ fn read_runner_unit_name(observed: NonEmptyStr) -> RunnerUnitNameReading {
     if instance == "" {
       RunnerUnitInstanceMalformed {
         observed: observed,
-        cause: "the name carries the runner unit prefix and suffix but no instance, so it names no slot" as NonEmptyStr,
+        cause: "the name carries the runner unit prefix and suffix but no instance, so it names no slot" as std.types.NonEmptyStr,
       }
     } else {
-      RunnerUnitInstance { registration_name: instance as NonEmptyStr }
+      RunnerUnitInstance { registration_name: instance as std.types.NonEmptyStr }
     }
   } else {
     NotARunnerUnit { observed: observed }
   }
 }
 
-fn runner_unit_name_round_trips(slot: RunnerSlotIdentity) -> Bool {
+fn runner_unit_name_round_trips(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
   match read_runner_unit_name(observed: runner_slot_unit_name(slot: slot)) {
     RunnerUnitInstance { registration_name: n } => (n as String) == (runner_registration_name(slot: slot) as String)
     RunnerUnitInstanceMalformed { observed: _, cause: _ } => false
@@ -84,21 +87,21 @@ fn runner_unit_name_round_trips(slot: RunnerSlotIdentity) -> Bool {
 }
 
 type RunnerUnitLifecycleIntent {
-  exit_type: SystemdExitType
-  kill_mode: SystemdKillMode
+  exit_type: extdeps.systemd.unit_file.SystemdExitType
+  kill_mode: extdeps.systemd.unit_file.SystemdKillMode
 }
 
 fn lifecycle_intent_stops_finished_incarnation(intent: RunnerUnitLifecycleIntent, main_exits_when_incarnation_ends: Bool) -> Bool {
-  systemd_kill_mode_reaches_whole_cgroup(mode: intent.kill_mode)
+  extdeps.systemd.unit_file.systemd_kill_mode_reaches_whole_cgroup(mode: intent.kill_mode)
     && match intent.exit_type {
-      ExitTypeMain => main_exits_when_incarnation_ends
-      ExitTypeCgroup => false
+      extdeps.systemd.unit_file.ExitTypeMain => main_exits_when_incarnation_ends
+      extdeps.systemd.unit_file.ExitTypeCgroup => false
     }
 }
 
 data gunbc_runner_lifecycle_intent: RunnerUnitLifecycleIntent = RunnerUnitLifecycleIntent {
-  exit_type: ExitTypeMain,
-  kill_mode: KillModeControlGroup,
+  exit_type: extdeps.systemd.unit_file.ExitTypeMain,
+  kill_mode: extdeps.systemd.unit_file.KillModeControlGroup,
 }
 
 data gunbc_runner_main_exits_when_incarnation_ends: Bool = true

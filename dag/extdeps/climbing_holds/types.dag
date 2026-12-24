@@ -1,27 +1,19 @@
 module extdeps.climbing_holds.types
 
-import std.types { NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { Millimeter }
-import std.affine_space { Point3, Vector3 }
-import std.content_hash { ContentHash }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Climbing_hold"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.climbing_holds.types",
       decl_name: "ClimbingHoldCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -35,61 +27,61 @@ type HoldMaterial
   | MachinedRockComposite
   | Plywood
   | Hardwood
-  | HoldMaterialUnread { obligation: NonEmptyStr }
+  | HoldMaterialUnread { obligation: std.types.NonEmptyStr }
 
-data hold_material_failure_mode_note: NonEmptyStr = "Polyurethane that is too soft splits when tightened or lets the bolt pull through; polyester is inflexible and cracks when tightened against a face that is not flat. Both are tightening failures, so a hold that is removed and refitted at each service visit accumulates exposure a wall hold never sees."
+data hold_material_failure_mode_note: std.types.NonEmptyStr = "Polyurethane that is too soft splits when tightened or lets the bolt pull through; polyester is inflexible and cracks when tightened against a face that is not flat. Both are tightening failures, so a hold that is removed and refitted at each service visit accumulates exposure a wall hold never sees."
 
 type FastenerThread
-  = ImperialUncThread { designation: NonEmptyStr }
-  | MetricCoarseThread { designation: NonEmptyStr }
-  | FastenerThreadUnread { obligation: NonEmptyStr }
+  = ImperialUncThread { designation: std.types.NonEmptyStr }
+  | MetricCoarseThread { designation: std.types.NonEmptyStr }
+  | FastenerThreadUnread { obligation: std.types.NonEmptyStr }
 
 type HoldMountingFace
   = SingleFlatMountingFace
-  | ContouredMountingFace { obligation: NonEmptyStr }
-  | HoldMountingFaceUnread { obligation: NonEmptyStr }
+  | ContouredMountingFace { obligation: std.types.NonEmptyStr }
+  | HoldMountingFaceUnread { obligation: std.types.NonEmptyStr }
 
 type ClimbingHoldFrame
 
 type HoldLocalFrameStanding
   = HoldLocalFrameReady {
-      bolt_axis_origin: Point3<ClimbingHoldFrame>
-      outward_normal: Vector3<ClimbingHoldFrame>
-      anti_rotation_direction: Vector3<ClimbingHoldFrame>
-      evidence: NonEmptyStr
+      bolt_axis_origin: std.affine_space.Point3<ClimbingHoldFrame>
+      outward_normal: std.affine_space.Vector3<ClimbingHoldFrame>
+      anti_rotation_direction: std.affine_space.Vector3<ClimbingHoldFrame>
+      evidence: std.types.NonEmptyStr
     }
-  | HoldLocalFrameIncomplete { obligations: List<NonEmptyStr> }
+  | HoldLocalFrameIncomplete { obligations: std.types.List<std.types.NonEmptyStr> }
 
 type HoldHardwareCompatibilityStanding
-  = HoldHardwareCompatible { designation: NonEmptyStr, evidence: NonEmptyStr }
-  | HoldHardwareIncomplete { obligations: List<NonEmptyStr> }
+  = HoldHardwareCompatible { designation: std.types.NonEmptyStr, evidence: std.types.NonEmptyStr }
+  | HoldHardwareIncomplete { obligations: std.types.List<std.types.NonEmptyStr> }
 
 type HoldFixationInterface {
   primary_bolt_thread: FastenerThread
-  primary_bolt_count: Nat
-  anti_rotation_fixing_count: Nat
-  anti_rotation_fixing_note: NonEmptyStr
+  primary_bolt_count: std.nat.Nat
+  anti_rotation_fixing_count: std.nat.Nat
+  anti_rotation_fixing_note: std.types.NonEmptyStr
   mounting_face: HoldMountingFace
   local_frame: HoldLocalFrameStanding
 }
 
 type DimensionEvidence
-  = VendorPageRead { authority: ExternalAuthority, read_on: NonEmptyStr }
-  | VendorDrawingRead { authority: ExternalAuthority, read_on: NonEmptyStr }
-  | OperatorRelayedDocument { authority: ExternalAuthority, relay_note: NonEmptyStr }
-  | SearchSummaryOnly { obligation: NonEmptyStr }
-  | SampleMeasured { receipt: NonEmptyStr }
-  | DimensionUnread { obligation: NonEmptyStr }
+  = VendorPageRead { authority: extdeps.external_authority.ExternalAuthority, read_on: std.types.NonEmptyStr }
+  | VendorDrawingRead { authority: extdeps.external_authority.ExternalAuthority, read_on: std.types.NonEmptyStr }
+  | OperatorRelayedDocument { authority: extdeps.external_authority.ExternalAuthority, relay_note: std.types.NonEmptyStr }
+  | SearchSummaryOnly { obligation: std.types.NonEmptyStr }
+  | SampleMeasured { receipt: std.types.NonEmptyStr }
+  | DimensionUnread { obligation: std.types.NonEmptyStr }
 
-data operator_relay_note: NonEmptyStr = "Vendor and reference hosts are unreachable from this environment; outbound fetches are refused by egress policy. Documents supplied by the operator are recorded as relayed readings — stronger than a search summary because the full text was present, and distinct from a first-party fetch because the chain includes a person."
+data operator_relay_note: std.types.NonEmptyStr = "Vendor and reference hosts are unreachable from this environment; outbound fetches are refused by egress policy. Documents supplied by the operator are recorded as relayed readings — stronger than a search summary because the full text was present, and distinct from a first-party fetch because the chain includes a person."
 
-data hold_mounting_convention_note: NonEmptyStr = "Bolt-on holds pass a hex-head bolt into a t-nut already set in the panel; screw-on holds use several small screws. The general reference states the convention and states NO thread designation, so a thread may only enter this tree from a vendor document or a measurement."
+data hold_mounting_convention_note: std.types.NonEmptyStr = "Bolt-on holds pass a hex-head bolt into a t-nut already set in the panel; screw-on holds use several small screws. The general reference states the convention and states NO thread designation, so a thread may only enter this tree from a vendor document or a measurement."
 
 type SourceLengthUnit = Inch | MillimetreExact
 
 type SourceNativeLength {
-  numerator: Nat
-  denominator: Nat
+  numerator: std.nat.Nat
+  denominator: std.nat.Nat
   unit: SourceLengthUnit
 }
 
@@ -99,13 +91,13 @@ type CatalogLengthReading {
 }
 
 type ClearanceEnvelopeDerivation
-  = RoundedUpFromSourceReading { source_note: NonEmptyStr }
-  | MeasuredWithMargin { receipt: NonEmptyStr }
+  = RoundedUpFromSourceReading { source_note: std.types.NonEmptyStr }
+  | MeasuredWithMargin { receipt: std.types.NonEmptyStr }
 
 type ConservativeClearanceEnvelope {
-  width_mm: Millimeter
-  height_mm: Millimeter
-  projection_mm: Millimeter
+  width_mm: std.measure.Millimeter
+  height_mm: std.measure.Millimeter
+  projection_mm: std.measure.Millimeter
   derivation: ClearanceEnvelopeDerivation
   evidence: DimensionEvidence
 }
@@ -120,13 +112,13 @@ type HoldGraspKind
   | Edge
   | Volume
   | NoTex
-  | HoldGraspKindUnread { obligation: NonEmptyStr }
+  | HoldGraspKindUnread { obligation: std.types.NonEmptyStr }
 
 type HoldGraspProfile {
   kind: HoldGraspKind
   usable_internal_width: CatalogLengthReading
   lip_thickness: CatalogLengthReading
-  incut_note: NonEmptyStr
+  incut_note: std.types.NonEmptyStr
 }
 
 type ShapeArtifactFormat = StepAp214 | Stl | Obj | Gltf
@@ -134,19 +126,19 @@ type ShapeArtifactFormat = StepAp214 | Stl | Obj | Gltf
 type HoldShapeEvidence
   = ShapeArtifactHeld {
       format: ShapeArtifactFormat
-      artifact_hash: ContentHash
-      units_note: NonEmptyStr
-      frame_alignment_note: NonEmptyStr
+      artifact_hash: std.content_hash.ContentHash
+      units_note: std.types.NonEmptyStr
+      frame_alignment_note: std.types.NonEmptyStr
     }
-  | ShapeArtifactAbsent { obligation: NonEmptyStr }
+  | ShapeArtifactAbsent { obligation: std.types.NonEmptyStr }
 
 type ProductSkuStanding
-  = ProductSkuObserved { value: NonEmptyStr, authority: ExternalAuthority }
-  | ProductSkuUnread { obligation: NonEmptyStr }
+  = ProductSkuObserved { value: std.types.NonEmptyStr, authority: extdeps.external_authority.ExternalAuthority }
+  | ProductSkuUnread { obligation: std.types.NonEmptyStr }
 
 type ProductNameStanding {
-  canonical_page_title: NonEmptyStr
-  marketing_aliases: List<NonEmptyStr>
+  canonical_page_title: std.types.NonEmptyStr
+  marketing_aliases: std.types.List<std.types.NonEmptyStr>
   manufacturer_sku: ProductSkuStanding
 }
 
@@ -207,13 +199,13 @@ fn hold_catalog_clearance_envelope_is_spendable(row: ClimbingHoldCatalogRow) -> 
 
 type HoldPlacementStanding
   = HoldPlacementResolved {
-      scene_id: NonEmptyStr
-      placement_id: NonEmptyStr
-      checked_relations: List<NonEmptyStr>
-      receipt: NonEmptyStr
+      scene_id: std.types.NonEmptyStr
+      placement_id: std.types.NonEmptyStr
+      checked_relations: std.types.List<std.types.NonEmptyStr>
+      receipt: std.types.NonEmptyStr
     }
-  | HoldPlacementUnresolved { obligations: List<NonEmptyStr> }
-  | HoldPlacementRefused { conflicts: List<NonEmptyStr> }
+  | HoldPlacementUnresolved { obligations: std.types.List<std.types.NonEmptyStr> }
+  | HoldPlacementRefused { conflicts: std.types.List<std.types.NonEmptyStr> }
 
 fn hold_placement_is_resolved(standing: HoldPlacementStanding) -> Bool {
   match standing {
@@ -234,4 +226,4 @@ fn hold_lift_role_is_admissible(
     && proof_load_receipt_held
 }
 
-data climbing_hold_scope_note: NonEmptyStr = "This module models holds as purchasable parts. It says nothing about whether a hold is fit for any particular load, and a vendor's climbing-wall standing does not transfer to another use: loading direction, cycle count, panel stock, edge distance and failure consequence all differ. A consumer carrying a hold outside climbing owes its own qualification receipt."
+data climbing_hold_scope_note: std.types.NonEmptyStr = "This module models holds as purchasable parts. It says nothing about whether a hold is fit for any particular load, and a vendor's climbing-wall standing does not transfer to another use: loading direction, cycle count, panel stock, edge distance and failure consequence all differ. A consumer carrying a hold outside climbing owes its own qualification receipt."

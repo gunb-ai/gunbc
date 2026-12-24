@@ -1,125 +1,89 @@
 module test.claim.fleet.fleet_bootstrap_principal_session_witness
 
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name }
-import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualified }
-import std.types { Bool, List, String, NonEmptyStr }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user, fleet_bootstrap_principal_login }
-import gunbc.host.host_cli_dependency { HostCliDependencyAbsence }
-import extdeps.tools.sshpass { sshpass_cli_tool }
-import gunbc.fleet.fleet_bootstrap_principal_session {
-  FleetSshPrincipalSession,
-  FleetSshKeySession,
-  FleetSshPasswordSession,
-  fleet_ssh_session_for_principal,
-  fleet_bootstrap_credential_path_env,
-  FleetBootstrapCredentialLocus,
-  BootstrapCredentialFileHeld,
-  BootstrapCredentialInRunEnvironment,
-  BootstrapCredentialNotHeld,
-  FleetBootstrapCredentialPathReady,
-  FleetBootstrapCredentialPathAbsent,
-  resolve_fleet_bootstrap_credential_path,
-  PasswordLegPrerequisiteReady,
-  PasswordLegPrerequisiteRefused,
-  fleet_password_leg_from_host_observation,
-  exec_as_fleet_principal_with_stdin_observed,
-  FleetPrincipalLegRan,
-  FleetPrincipalLegRefused,
-  FleetPrincipalLegOverran,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { SshTarget, portable_remote_words, FleetOpenSshTrustPolicy, ProbeLeg }
-import std.optional { Present, Absent }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture {
-  fixture_attempt,
-  known_hosts_anchor_hermetic_witness_fixture,
-  rental_known_hosts_anchor_hermetic_witness_fixture,
-  fleet_openssh_trust_policy_hermetic_witness_fixture,
-  fleet_ssh_execution_context_hermetic_witness_fixture,
-}
 
-fn session_is_password(session: FleetSshPrincipalSession) -> Bool {
+fn session_is_password(session: gunbc.fleet.fleet_bootstrap_principal_session.FleetSshPrincipalSession) -> Bool {
   match session {
-    FleetSshPasswordSession => true
-    FleetSshKeySession => false
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetSshPasswordSession => true
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetSshKeySession => false
   }
 }
 
 test fn the_bootstrap_principal_resolves_to_the_password_session() -> Bool {
-  with_trust(rental: false, f: t => session_is_password(session: fleet_ssh_session_for_principal(principal: fleet_bootstrap_principal_login(), trust: t)))
+  with_trust(rental: false, f: t => session_is_password(session: gunbc.fleet.fleet_bootstrap_principal_session.fleet_ssh_session_for_principal(principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(), trust: t)))
 }
 
-fn with_trust(rental: Bool, f: fn(FleetOpenSshTrustPolicy) -> Bool) -> Bool {
-  match fixture_attempt() {
-    Absent => false
-    Present { value: a } =>
-      f(fleet_openssh_trust_policy_hermetic_witness_fixture(anchor: if rental { rental_known_hosts_anchor_hermetic_witness_fixture(attempt: a) } else { known_hosts_anchor_hermetic_witness_fixture(attempt: a) }))
+fn with_trust(rental: Bool, f: fn(gunbc.fleet.fleet_known_hosts_anchor.FleetOpenSshTrustPolicy) -> Bool) -> Bool {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_attempt() {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      f(test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_openssh_trust_policy_hermetic_witness_fixture(anchor: if rental { test.claim.typed_remote_file_write_fleet_ssh_fixture.rental_known_hosts_anchor_hermetic_witness_fixture(attempt: a) } else { test.claim.typed_remote_file_write_fleet_ssh_fixture.known_hosts_anchor_hermetic_witness_fixture(attempt: a) }))
   }
 }
 
 test fn a_rental_logging_in_as_the_bootstrap_name_keeps_its_declared_key_session() -> Bool {
-  with_trust(rental: true, f: t => !session_is_password(session: fleet_ssh_session_for_principal(principal: fleet_bootstrap_principal_login(), trust: t)))
+  with_trust(rental: true, f: t => !session_is_password(session: gunbc.fleet.fleet_bootstrap_principal_session.fleet_ssh_session_for_principal(principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(), trust: t)))
 }
 
 test fn the_bootstrap_login_is_the_operator_account_from_the_account_model() -> Bool {
-  (fleet_bootstrap_principal_login() as String) == (fleet_posix_operator_user.name as String)
+  (gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name as String)
 }
 
 test fn the_managed_executor_resolves_to_the_key_session() -> Bool {
   with_trust(rental: false, f: t => managed_executor_is_key(t: t))
 }
 
-fn managed_executor_is_key(t: FleetOpenSshTrustPolicy) -> Bool {
-  !session_is_password(session: fleet_ssh_session_for_principal(principal: "gunbc-automation" as NonEmptyStr, trust: t))
-    && !session_is_password(session: fleet_ssh_session_for_principal(principal: "gunbc-inference" as NonEmptyStr, trust: t))
-    && !session_is_password(session: fleet_ssh_session_for_principal(principal: "ghrunner" as NonEmptyStr, trust: t))
-    && !session_is_password(session: fleet_ssh_session_for_principal(principal: "root" as NonEmptyStr, trust: t))
+fn managed_executor_is_key(t: gunbc.fleet.fleet_known_hosts_anchor.FleetOpenSshTrustPolicy) -> Bool {
+  !session_is_password(session: gunbc.fleet.fleet_bootstrap_principal_session.fleet_ssh_session_for_principal(principal: "gunbc-automation" as std.types.NonEmptyStr, trust: t))
+    && !session_is_password(session: gunbc.fleet.fleet_bootstrap_principal_session.fleet_ssh_session_for_principal(principal: "gunbc-inference" as std.types.NonEmptyStr, trust: t))
+    && !session_is_password(session: gunbc.fleet.fleet_bootstrap_principal_session.fleet_ssh_session_for_principal(principal: "ghrunner" as std.types.NonEmptyStr, trust: t))
+    && !session_is_password(session: gunbc.fleet.fleet_bootstrap_principal_session.fleet_ssh_session_for_principal(principal: "root" as std.types.NonEmptyStr, trust: t))
 }
 
 test fn a_held_credential_file_resolves_to_that_exact_path() -> Bool {
-  match resolve_fleet_bootstrap_credential_path(
-    locus: BootstrapCredentialFileHeld { path: "/run/gunbc-witness-credential" as NonEmptyStr },
+  match gunbc.fleet.fleet_bootstrap_principal_session.resolve_fleet_bootstrap_credential_path(
+    locus: (gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialFileHeld { path: "/run/gunbc-witness-credential" as std.types.NonEmptyStr }),
   ) {
-    FleetBootstrapCredentialPathReady { path: p } => (p as String) == "/run/gunbc-witness-credential"
-    FleetBootstrapCredentialPathAbsent { cause: _ } => false
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetBootstrapCredentialPathReady { path: p } => (p as String) == "/run/gunbc-witness-credential"
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetBootstrapCredentialPathAbsent { cause: _ } => false
   }
 }
 
 test fn declaring_no_credential_refuses_and_names_the_bootstrap_principal() -> Bool {
-  match resolve_fleet_bootstrap_credential_path(locus: BootstrapCredentialNotHeld) {
-    FleetBootstrapCredentialPathAbsent { cause: why } =>
-      string_contains(why as String, fleet_bootstrap_principal_login() as String)
+  match gunbc.fleet.fleet_bootstrap_principal_session.resolve_fleet_bootstrap_credential_path(locus: gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialNotHeld) {
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetBootstrapCredentialPathAbsent { cause: why } =>
+      string_contains(why as String, gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String)
         && string_contains(why as String, "NOT attempted")
-    FleetBootstrapCredentialPathReady { path: _ } => false
+    gunbc.fleet.fleet_bootstrap_principal_session.FleetBootstrapCredentialPathReady { path: _ } => false
   }
 }
 
 test fn the_credential_environment_variable_names_a_file_and_not_a_secret() -> Bool {
-  string_contains(fleet_bootstrap_credential_path_env as String, "FILE")
-    && !string_contains(fleet_bootstrap_credential_path_env as String, "PASSWORD")
-    && !string_contains(fleet_bootstrap_credential_path_env as String, "SECRET")
+  string_contains(gunbc.fleet.fleet_bootstrap_principal_session.fleet_bootstrap_credential_path_env as String, "FILE")
+    && !string_contains(gunbc.fleet.fleet_bootstrap_principal_session.fleet_bootstrap_credential_path_env as String, "PASSWORD")
+    && !string_contains(gunbc.fleet.fleet_bootstrap_principal_session.fleet_bootstrap_credential_path_env as String, "SECRET")
 }
 
-data witness_bootstrap_target_address: SocketAddress = socket_address(host: host_by_name(name: HostName { name: DomainName { labels: ["srv-test" as DnsLabel, "example" as DnsLabel] }, qualification: PartiallyQualified }), port: 22)
+data witness_bootstrap_target_address: extdeps.network.endpoint.SocketAddress = extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: ["srv-test" as extdeps.dns.domain_name.DnsLabel, "example" as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified }), port: 22)
 
-fn witness_leg_stdout(principal: NonEmptyStr, credential: FleetBootstrapCredentialLocus) -> String? {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => none
-    Present { value: context } =>
-      match portable_remote_words(raws: ["id", "-un"]) {
-        Absent => none
-        Present { value: words } =>
-          match exec_as_fleet_principal_with_stdin_observed(
+fn witness_leg_stdout(principal: std.types.NonEmptyStr, credential: gunbc.fleet.fleet_bootstrap_principal_session.FleetBootstrapCredentialLocus) -> String? {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => none
+    std.optional.Present { value: context } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["id", "-un"]) {
+        std.optional.Absent => none
+        std.optional.Present { value: words } =>
+          match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_with_stdin_observed(
             context: context,
-            target: SshTarget { address: witness_bootstrap_target_address, principal: principal },
+            target: (gunbc.fleet.fleet_known_hosts_anchor.SshTarget { address: witness_bootstrap_target_address, principal: principal }),
             words: words,
             stdin_payload: "",
             credential: credential,
             absence: none,
-            kind: ProbeLeg,
+            kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
           ) {
-            FleetPrincipalLegRefused { cause: _ } => none
-            FleetPrincipalLegOverran { session: _, deadline: _ } => none
-            FleetPrincipalLegRan { session: _, result: r } => Present { value: r.stdout }
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: _ } => none
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { session: _, deadline: _ } => none
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } => std.optional.Present { value: r.stdout }
           }
       }
   }
@@ -127,11 +91,11 @@ fn witness_leg_stdout(principal: NonEmptyStr, credential: FleetBootstrapCredenti
 
 test fn the_bootstrap_principal_leg_reaches_the_password_transport_by_execution() -> Bool {
   match witness_leg_stdout(
-    principal: fleet_bootstrap_principal_login(),
-    credential: BootstrapCredentialFileHeld { path: "/run/gunbc-witness-credential" as NonEmptyStr },
+    principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
+    credential: (gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialFileHeld { path: "/run/gunbc-witness-credential" as std.types.NonEmptyStr }),
   ) {
-    Absent => false
-    Present { value: out } =>
+    std.optional.Absent => false
+    std.optional.Present { value: out } =>
       out == "mock-password-file-ssh-portable-words-stdin"
         && out != "mock-ssh-portable-words-stdin"
   }
@@ -139,45 +103,45 @@ test fn the_bootstrap_principal_leg_reaches_the_password_transport_by_execution(
 
 test fn the_managed_principal_leg_reaches_the_key_transport_by_execution() -> Bool {
   match witness_leg_stdout(
-    principal: "gunbc-automation" as NonEmptyStr,
-    credential: BootstrapCredentialNotHeld,
+    principal: "gunbc-automation" as std.types.NonEmptyStr,
+    credential: gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialNotHeld,
   ) {
-    Absent => false
-    Present { value: out } =>
+    std.optional.Absent => false
+    std.optional.Present { value: out } =>
       out == "mock-ssh-portable-words-stdin"
         && out != "mock-password-file-ssh-portable-words-stdin"
   }
 }
 
 test fn a_missing_password_session_binary_refuses_before_the_transport() -> Bool {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => false
-    Present { value: context } =>
-      match portable_remote_words(raws: ["id", "-un"]) {
-        Absent => false
-        Present { value: words } =>
-          match exec_as_fleet_principal_with_stdin_observed(
-            kind: ProbeLeg,
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => false
+    std.optional.Present { value: context } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["id", "-un"]) {
+        std.optional.Absent => false
+        std.optional.Present { value: words } =>
+          match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_with_stdin_observed(
+            kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
             context: context,
-            target: SshTarget {
+            target: (gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
               address: witness_bootstrap_target_address,
-              principal: fleet_bootstrap_principal_login(),
-            },
+              principal: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
+            }),
             words: words,
             stdin_payload: "",
-            credential: BootstrapCredentialFileHeld {
-              path: "/run/gunbc-witness-credential" as NonEmptyStr,
-            },
-            absence: Present {
-              value: HostCliDependencyAbsence {
-                tool: sshpass_cli_tool.program.invocation,
+            credential: (gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialFileHeld {
+              path: "/run/gunbc-witness-credential" as std.types.NonEmptyStr,
+            }),
+            absence: (std.optional.Present {
+              value: (gunbc.host.host_cli_dependency.HostCliDependencyAbsence {
+                tool: extdeps.tools.sshpass.sshpass_cli_tool.program.invocation,
                 hint: "apt install sshpass",
-              },
-            },
+              }),
+            }),
           ) {
-            FleetPrincipalLegRan { session: _, result: _ } => false
-            FleetPrincipalLegOverran { session: _, deadline: _ } => false
-            FleetPrincipalLegRefused { cause: c } =>
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: _ } => false
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { session: _, deadline: _ } => false
+            gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: c } =>
               string_contains(c as String, "sshpass")
                 && string_contains(c as String, "NOT attempted")
           }
@@ -186,12 +150,12 @@ test fn a_missing_password_session_binary_refuses_before_the_transport() -> Bool
 }
 
 test fn a_present_password_session_binary_reaches_the_credential() -> Bool {
-  match fleet_password_leg_from_host_observation(
+  match gunbc.fleet.fleet_bootstrap_principal_session.fleet_password_leg_from_host_observation(
     absence: none,
-    credential: BootstrapCredentialFileHeld { path: "/run/gunbc-witness-credential" as NonEmptyStr },
+    credential: (gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialFileHeld { path: "/run/gunbc-witness-credential" as std.types.NonEmptyStr }),
   ) {
-    PasswordLegPrerequisiteReady { password_file: p } =>
+    gunbc.fleet.fleet_bootstrap_principal_session.PasswordLegPrerequisiteReady { password_file: p } =>
       (p as String) == "/run/gunbc-witness-credential"
-    PasswordLegPrerequisiteRefused { cause: _ } => false
+    gunbc.fleet.fleet_bootstrap_principal_session.PasswordLegPrerequisiteRefused { cause: _ } => false
   }
 }

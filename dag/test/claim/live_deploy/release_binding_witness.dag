@@ -1,64 +1,35 @@
 module test.claim.live_deploy.release_binding_witness
 
-import std.types { String, NonEmptyStr, Bool, CommitSha }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
-import extdeps.git
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
-import gunbc.running_release_identity {
-  RunningReleaseIdentity,
-  RunningReleaseIdentified,
-  RunningReleaseUnidentified,
-  RunningReleaseObservation,
-  ReleaseRevisionAbsent,
-}
-import gunbc.live_deploy.deployed_tree_observation {
-  DeployedTreeObservation,
-  DeployedTreeObserved,
-  DeployedTreeUnobservable,
-  DeployedScopeMatchesCommit,
-  DeployedScopeDiverged,
-}
-import gunbc.live_deploy.release_binding {
-  DeployedReleaseBinding,
-  ReleaseBoundToTree,
-  ReleaseMixed,
-  ReleaseSurfaceMixed,
-  ReleaseBindingUnobserved,
-  deployed_release_binding,
-  release_binding_holds,
-  release_binding_line,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data hex_a: String = "8a472fff9e9000600e33cc3559ecfad4ba55e3a3"
 data hex_b: String = "1111111111111111111111111111111111111111"
 
-fn probe_surface() -> Fnv1a64Structural {
-  Fnv1a64Structural { digest: "0123456789abcdef" as Fnv1a64StructuralDigestHex }
+fn probe_surface() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" as std.content_hash.Fnv1a64StructuralDigestHex }
 }
 
-fn other_surface() -> Fnv1a64Structural {
-  Fnv1a64Structural { digest: "fedcba9876543210" as Fnv1a64StructuralDigestHex }
+fn other_surface() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.Fnv1a64Structural { digest: "fedcba9876543210" as std.content_hash.Fnv1a64StructuralDigestHex }
 }
 
-fn oid(hex: String) -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: hex)
+fn oid(hex: String) -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex)
 }
 
-fn tree_at(hex: String) -> DeployedTreeObservation? {
+fn tree_at(hex: String) -> gunbc.live_deploy.deployed_tree_observation.DeployedTreeObservation? {
   match oid(hex: hex) {
     Absent => none
     Present { value: o } =>
-      Present { value: DeployedTreeObserved { revision: o, tree: o, content: DeployedScopeMatchesCommit } }
+      Present { value: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: o, tree: o, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit } }
   }
 }
 
-fn process_saying(hex: String, surface: Fnv1a64Structural) -> RunningReleaseIdentity {
-  RunningReleaseIdentified {
-    observation: RunningReleaseObservation {
-      revision: hex as CommitSha,
+fn process_saying(hex: String, surface: std.content_hash.Fnv1a64Structural) -> gunbc.running_release_identity.RunningReleaseIdentity {
+  gunbc.running_release_identity.RunningReleaseIdentified {
+    observation: gunbc.running_release_identity.RunningReleaseObservation {
+      revision: hex as std.types.CommitSha,
       surface_bundle_identity: surface,
     },
   }
@@ -71,7 +42,7 @@ test fn witness_the_probe_revisions_decode_and_differ() -> Bool {
       match oid(hex: hex_b) {
         Absent => false
         Present { value: b } =>
-          (git_object_id_wire_hex(oid: a) as String) != (git_object_id_wire_hex(oid: b) as String)
+          (extdeps.git.object_store.git_object_id_wire_hex(oid: a) as String) != (extdeps.git.object_store.git_object_id_wire_hex(oid: b) as String)
       }
   }
 }
@@ -80,11 +51,11 @@ test fn witness_a_process_stating_the_trees_revision_is_bound() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match deployed_release_binding(observation: t, identity: process_saying(hex: hex_a, surface: probe_surface()), expected_surface: probe_surface()) {
-        ReleaseBoundToTree { revision: r, surface: _ } => (git_object_id_wire_hex(oid: r) as String) == hex_a
-        ReleaseMixed { tree_revision: _, process_revision: _ } => false
-        ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
-        ReleaseBindingUnobserved { cause: _ } => false
+      match gunbc.live_deploy.release_binding.deployed_release_binding(observation: t, identity: process_saying(hex: hex_a, surface: probe_surface()), expected_surface: probe_surface()) {
+        gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: r, surface: _ } => (extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String) == hex_a
+        gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } => false
       }
   }
 }
@@ -93,12 +64,12 @@ test fn witness_a_process_stating_another_revision_is_mixed_and_names_both() -> 
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match deployed_release_binding(observation: t, identity: process_saying(hex: hex_b, surface: probe_surface()), expected_surface: probe_surface()) {
-        ReleaseMixed { tree_revision: tr, process_revision: pr } =>
-          (git_object_id_wire_hex(oid: tr) as String) == hex_a && (pr as String) == hex_b
-        ReleaseBoundToTree { revision: _, surface: _ } => false
-        ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
-        ReleaseBindingUnobserved { cause: _ } => false
+      match gunbc.live_deploy.release_binding.deployed_release_binding(observation: t, identity: process_saying(hex: hex_b, surface: probe_surface()), expected_surface: probe_surface()) {
+        gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: tr, process_revision: pr } =>
+          (extdeps.git.object_store.git_object_id_wire_hex(oid: tr) as String) == hex_a && (pr as String) == hex_b
+        gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: _, surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } => false
       }
   }
 }
@@ -107,33 +78,33 @@ test fn witness_modifications_do_not_change_the_binding() -> Bool {
   match oid(hex: hex_a) {
     Absent => false
     Present { value: a } =>
-      match deployed_release_binding(
-        observation: DeployedTreeObserved {
+      match gunbc.live_deploy.release_binding.deployed_release_binding(
+        observation: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved {
           revision: a,
           tree: a,
-          content: DeployedScopeDiverged { changed_paths: "dag/x.dag" as NonEmptyStr },
-        },
+          content: (gunbc.live_deploy.deployed_tree_observation.DeployedScopeDiverged { changed_paths: "dag/x.dag" as std.types.NonEmptyStr }),
+        }),
         identity: process_saying(hex: hex_a, surface: probe_surface()),
         expected_surface: probe_surface(),
       ) {
-        ReleaseBoundToTree { revision: _, surface: _ } => true
-        ReleaseMixed { tree_revision: _, process_revision: _ } => false
-        ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
-        ReleaseBindingUnobserved { cause: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: _, surface: _ } => true
+        gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } => false
       }
   }
 }
 
 test fn witness_an_unreadable_tree_makes_the_binding_undecidable() -> Bool {
-  match deployed_release_binding(
-    observation: DeployedTreeUnobservable { cause: TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } },
+  match gunbc.live_deploy.release_binding.deployed_release_binding(
+    observation: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } }),
     identity: process_saying(hex: hex_a, surface: probe_surface()),
     expected_surface: probe_surface(),
   ) {
-    ReleaseBindingUnobserved { cause: c } => string_contains(s: c, pattern: "ssh refused")
-    ReleaseBoundToTree { revision: _, surface: _ } => false
-    ReleaseMixed { tree_revision: _, process_revision: _ } => false
-    ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
+    gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: c } => string_contains(s: c, pattern: "ssh refused")
+    gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: _, surface: _ } => false
+    gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } => false
+    gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
   }
 }
 
@@ -141,15 +112,15 @@ test fn witness_a_process_stating_no_identity_makes_the_binding_undecidable() ->
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match deployed_release_binding(
+      match gunbc.live_deploy.release_binding.deployed_release_binding(
         observation: t,
-        identity: RunningReleaseUnidentified { cause: ReleaseRevisionAbsent },
+        identity: (gunbc.running_release_identity.RunningReleaseUnidentified { cause: gunbc.running_release_identity.ReleaseRevisionAbsent }),
         expected_surface: probe_surface(),
       ) {
-        ReleaseBindingUnobserved { cause: _ } => true
-        ReleaseBoundToTree { revision: _, surface: _ } => false
-        ReleaseMixed { tree_revision: _, process_revision: _ } => false
-        ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } => true
+        gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: _, surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
       }
   }
 }
@@ -158,16 +129,16 @@ test fn witness_only_the_bound_arm_holds() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      release_binding_holds(
-        binding: deployed_release_binding(observation: t, identity: process_saying(hex: hex_a, surface: probe_surface()), expected_surface: probe_surface()),
+      gunbc.live_deploy.release_binding.release_binding_holds(
+        binding: gunbc.live_deploy.release_binding.deployed_release_binding(observation: t, identity: process_saying(hex: hex_a, surface: probe_surface()), expected_surface: probe_surface()),
       )
-        && !release_binding_holds(
-          binding: deployed_release_binding(observation: t, identity: process_saying(hex: hex_b, surface: probe_surface()), expected_surface: probe_surface()),
+        && !gunbc.live_deploy.release_binding.release_binding_holds(
+          binding: gunbc.live_deploy.release_binding.deployed_release_binding(observation: t, identity: process_saying(hex: hex_b, surface: probe_surface()), expected_surface: probe_surface()),
         )
-        && !release_binding_holds(
-          binding: deployed_release_binding(
+        && !gunbc.live_deploy.release_binding.release_binding_holds(
+          binding: gunbc.live_deploy.release_binding.deployed_release_binding(
             observation: t,
-            identity: RunningReleaseUnidentified { cause: ReleaseRevisionAbsent },
+            identity: gunbc.running_release_identity.RunningReleaseUnidentified { cause: gunbc.running_release_identity.ReleaseRevisionAbsent },
             expected_surface: probe_surface(),
           ),
         )
@@ -178,13 +149,13 @@ test fn witness_every_binding_arm_renders_a_distinct_label() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } => {
-      let bound = release_binding_line(
-        binding: deployed_release_binding(observation: t, identity: process_saying(hex: hex_a, surface: probe_surface()), expected_surface: probe_surface()),
+      let bound = gunbc.live_deploy.release_binding.release_binding_line(
+        binding: gunbc.live_deploy.release_binding.deployed_release_binding(observation: t, identity: process_saying(hex: hex_a, surface: probe_surface()), expected_surface: probe_surface()),
       )
-      let mixed = release_binding_line(
-        binding: deployed_release_binding(observation: t, identity: process_saying(hex: hex_b, surface: probe_surface()), expected_surface: probe_surface()),
+      let mixed = gunbc.live_deploy.release_binding.release_binding_line(
+        binding: gunbc.live_deploy.release_binding.deployed_release_binding(observation: t, identity: process_saying(hex: hex_b, surface: probe_surface()), expected_surface: probe_surface()),
       )
-      let unobs = release_binding_line(binding: ReleaseBindingUnobserved { cause: "why" })
+      let unobs = gunbc.live_deploy.release_binding.release_binding_line(binding: gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "why" })
       bound != mixed && bound != unobs && mixed != unobs
         && string_contains(s: mixed, pattern: hex_a)
         && string_contains(s: mixed, pattern: hex_b)
@@ -196,18 +167,18 @@ test fn witness_a_process_rendering_another_surface_is_surface_mixed_and_names_b
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match deployed_release_binding(
+      match gunbc.live_deploy.release_binding.deployed_release_binding(
         observation: t,
         identity: process_saying(hex: hex_a, surface: other_surface()),
         expected_surface: probe_surface(),
       ) {
-        ReleaseSurfaceMixed { revision: r, expected_surface: want, process_surface: got } =>
-          (git_object_id_wire_hex(oid: r) as String) == hex_a
+        gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: r, expected_surface: want, process_surface: got } =>
+          (extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String) == hex_a
             && (want.digest as String) == (probe_surface().digest as String)
             && (got.digest as String) == (other_surface().digest as String)
-        ReleaseBoundToTree { revision: _, surface: _ } => false
-        ReleaseMixed { tree_revision: _, process_revision: _ } => false
-        ReleaseBindingUnobserved { cause: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: _, surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } => false
       }
   }
 }
@@ -216,20 +187,20 @@ test fn witness_a_surface_disagreement_refuses_and_renders_distinctly() -> Bool 
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } => {
-      let surface_mixed = deployed_release_binding(
+      let surface_mixed = gunbc.live_deploy.release_binding.deployed_release_binding(
         observation: t,
         identity: process_saying(hex: hex_a, surface: other_surface()),
         expected_surface: probe_surface(),
       )
-      let revision_mixed = deployed_release_binding(
+      let revision_mixed = gunbc.live_deploy.release_binding.deployed_release_binding(
         observation: t,
         identity: process_saying(hex: hex_b, surface: probe_surface()),
         expected_surface: probe_surface(),
       )
-      !release_binding_holds(binding: surface_mixed)
-        && release_binding_line(binding: surface_mixed) != release_binding_line(binding: revision_mixed)
-        && string_contains(s: release_binding_line(binding: surface_mixed), pattern: probe_surface().digest as String)
-        && string_contains(s: release_binding_line(binding: surface_mixed), pattern: other_surface().digest as String)
+      !gunbc.live_deploy.release_binding.release_binding_holds(binding: surface_mixed)
+        && gunbc.live_deploy.release_binding.release_binding_line(binding: surface_mixed) != gunbc.live_deploy.release_binding.release_binding_line(binding: revision_mixed)
+        && string_contains(s: gunbc.live_deploy.release_binding.release_binding_line(binding: surface_mixed), pattern: probe_surface().digest as String)
+        && string_contains(s: gunbc.live_deploy.release_binding.release_binding_line(binding: surface_mixed), pattern: other_surface().digest as String)
     }
   }
 }
@@ -238,15 +209,15 @@ test fn witness_a_revision_disagreement_dominates_a_surface_one() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match deployed_release_binding(
+      match gunbc.live_deploy.release_binding.deployed_release_binding(
         observation: t,
         identity: process_saying(hex: hex_b, surface: other_surface()),
         expected_surface: probe_surface(),
       ) {
-        ReleaseMixed { tree_revision: _, process_revision: _ } => true
-        ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
-        ReleaseBoundToTree { revision: _, surface: _ } => false
-        ReleaseBindingUnobserved { cause: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } => true
+        gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: _, surface: _ } => false
+        gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } => false
       }
   }
 }

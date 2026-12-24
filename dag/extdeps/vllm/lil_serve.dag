@@ -1,59 +1,46 @@
 module extdeps.vllm.lil_serve
 
-import std.types { List, NonEmptyStr, String, Port }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.algebra { list_append, list_flat_map }
-import std.measure { TokenCount, token_count_value }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.engine_args {
-  VllmMemoryRequest, VllmPrefixCachingRequest, ChunkedPrefillRequest, VllmKvCacheDtypeRequest,
-  ChunkedPrefillRequested,
-  vllm_memory_request_argv, vllm_prefix_caching_argv, vllm_kv_cache_dtype_wire,
-}
 
-data lil_serve_read_obligation: NonEmptyStr =
-  "Read the lab image's /opt/lil/runtime/launcher.py (the launcher behind /usr/local/bin/lil-serve) and its --help for the --profile / --hardware / --env contract and the `--` passthrough rule; this repository has read only the wrapper's exec line and the running container's argv, on srv1, 2026-10-25." as NonEmptyStr
+data lil_serve_read_obligation: std.types.NonEmptyStr =
+  "Read the lab image's /opt/lil/runtime/launcher.py (the launcher behind /usr/local/bin/lil-serve) and its --help for the --profile / --hardware / --env contract and the `--` passthrough rule; this repository has read only the wrapper's exec line and the running container's argv, on srv1, 2026-10-25." as std.types.NonEmptyStr
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "huggingface.co/local-inference-lab",
   },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.lil_serve",
       decl_name: "lil_serve_read_obligation",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [],
 }
 
-type LilServeProfile = LilServeProfileName { name: NonEmptyStr }
+type LilServeProfile = LilServeProfileName { name: std.types.NonEmptyStr }
 
 data lil_serve_profile_qwen38_flash_next: LilServeProfile = LilServeProfileName {
-  name: "qwen38-flash-next" as NonEmptyStr,
+  name: "qwen38-flash-next" as std.types.NonEmptyStr,
 }
 
-type LilServeHardware = LilServeHardwareName { name: NonEmptyStr }
+type LilServeHardware = LilServeHardwareName { name: std.types.NonEmptyStr }
 
 data lil_serve_hardware_rtx_pro_6000_pcie: LilServeHardware = LilServeHardwareName {
-  name: "rtx-pro-6000-pcie" as NonEmptyStr,
+  name: "rtx-pro-6000-pcie" as std.types.NonEmptyStr,
 }
 
 type LilServeEnvironmentEntry {
-  key: NonEmptyStr
-  value: NonEmptyStr
+  key: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
-fn lil_serve_environment_entry(key: NonEmptyStr, value: NonEmptyStr) -> LilServeEnvironmentEntry {
+fn lil_serve_environment_entry(key: std.types.NonEmptyStr, value: std.types.NonEmptyStr) -> LilServeEnvironmentEntry {
   LilServeEnvironmentEntry { key: key, value: value }
 }
 
@@ -61,65 +48,65 @@ fn lil_serve_environment_wire(e: LilServeEnvironmentEntry) -> String {
   join([e.key as String, e.value as String], "=")
 }
 
-fn lil_serve_environment_argv(e: LilServeEnvironmentEntry) -> List<String> {
+fn lil_serve_environment_argv(e: LilServeEnvironmentEntry) -> std.types.List<String> {
   ["--env" as String, lil_serve_environment_wire(e: e)]
 }
 
-type LilServeLauncherFlag = LilServeLauncherFlagName { name: NonEmptyStr }
+type LilServeLauncherFlag = LilServeLauncherFlagName { name: std.types.NonEmptyStr }
 
-fn lil_serve_launcher_flag(name: NonEmptyStr) -> LilServeLauncherFlag {
+fn lil_serve_launcher_flag(name: std.types.NonEmptyStr) -> LilServeLauncherFlag {
   LilServeLauncherFlagName { name: name }
 }
 
-fn lil_serve_launcher_flag_name(f: LilServeLauncherFlag) -> NonEmptyStr {
+fn lil_serve_launcher_flag_name(f: LilServeLauncherFlag) -> std.types.NonEmptyStr {
   match f { LilServeLauncherFlagName { name: n } => n }
 }
 
-fn lil_serve_launcher_flag_argv(f: LilServeLauncherFlag) -> List<String> {
+fn lil_serve_launcher_flag_argv(f: LilServeLauncherFlag) -> std.types.List<String> {
   [lil_serve_launcher_flag_name(f: f) as String]
 }
 
 data lil_serve_launcher_flag_emergency_evict_for_prefetch: LilServeLauncherFlag =
-  lil_serve_launcher_flag(name: "--emergency-evict-for-prefetch" as NonEmptyStr)
+  lil_serve_launcher_flag(name: "--emergency-evict-for-prefetch" as std.types.NonEmptyStr)
 
 data lil_serve_launcher_flag_checkpoint_protected_share: LilServeLauncherFlag =
-  lil_serve_launcher_flag(name: "--checkpoint-protected-share" as NonEmptyStr)
+  lil_serve_launcher_flag(name: "--checkpoint-protected-share" as std.types.NonEmptyStr)
 
-data lil_serve_environment_key_checkpoint_protected_share: NonEmptyStr =
-  "LMCACHE_CHECKPOINT_PROTECTED_SHARE" as NonEmptyStr
+data lil_serve_environment_key_checkpoint_protected_share: std.types.NonEmptyStr =
+  "LMCACHE_CHECKPOINT_PROTECTED_SHARE" as std.types.NonEmptyStr
 
-data lil_serve_checkpoint_protection_read_obligation: NonEmptyStr =
+data lil_serve_checkpoint_protection_read_obligation: std.types.NonEmptyStr =
   "read /opt/lil/runtime/cache.py (the module the operator's brief already names as the one that CHOOSES the L2 store policy) and LMCache's eviction controller, in the admitted image digest, and state: (1) which tier LMCACHE_CHECKPOINT_PROTECTED_SHARE / --checkpoint-protected-share bounds — the RAM tier or the disk tier; (2) what a protected checkpoint is protected FROM — eviction by the L2 watermark, the evict-immediately path, or neither; (3) what the eviction controller's `outcome` field reports and what outcome=none means, so the 2172-of-2173 reading has a referent; and (4) how the share and the eviction watermark compose — whether a declared share of 0.5 and a watermark of 0.80 can both hold, which is the tension gunbc.serving.srv1_serving_replica_layout::srv1_checkpoint_protection_verdict prices from our two rows and cannot resolve from them. Re-read on an image upgrade: the digest, not the date, is what makes the reading the same one."
 
-fn lil_serve_profile_name(p: LilServeProfile) -> NonEmptyStr {
+fn lil_serve_profile_name(p: LilServeProfile) -> std.types.NonEmptyStr {
   match p { LilServeProfileName { name: n } => n }
 }
 
 type LilServeApiKeySource
-  = LilServeApiKeyFromFile { path: NonEmptyStr }
+  = LilServeApiKeyFromFile { path: std.types.NonEmptyStr }
 
 type LilServeEngineFlags {
-  served_model_name: NonEmptyStr?
-  kv_cache_dtype: VllmKvCacheDtypeRequest?
-  memory: VllmMemoryRequest?
-  max_model_len: TokenCount?
-  max_num_seqs: Nat?
-  max_num_batched_tokens: TokenCount?
-  chunked_prefill: ChunkedPrefillRequest?
-  prefix_caching: VllmPrefixCachingRequest?
-  unmodeled_tail: List<String>
+  served_model_name: std.types.NonEmptyStr?
+  kv_cache_dtype: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest?
+  memory: extdeps.vllm.engine_args.VllmMemoryRequest?
+  max_model_len: std.measure.TokenCount?
+  max_num_seqs: std.nat.Nat?
+  max_num_batched_tokens: std.measure.TokenCount?
+  chunked_prefill: extdeps.vllm.engine_args.ChunkedPrefillRequest?
+  prefix_caching: extdeps.vllm.engine_args.VllmPrefixCachingRequest?
+  unmodeled_tail: std.types.List<String>
 }
 
 fn lil_serve_engine_flags(
-  served_model_name: NonEmptyStr?,
-  kv_cache_dtype: VllmKvCacheDtypeRequest?,
-  memory: VllmMemoryRequest?,
-  max_model_len: TokenCount?,
-  max_num_seqs: Nat?,
-  max_num_batched_tokens: TokenCount?,
-  chunked_prefill: ChunkedPrefillRequest?,
-  prefix_caching: VllmPrefixCachingRequest?,
-  unmodeled_tail: List<String>,
+  served_model_name: std.types.NonEmptyStr?,
+  kv_cache_dtype: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest?,
+  memory: extdeps.vllm.engine_args.VllmMemoryRequest?,
+  max_model_len: std.measure.TokenCount?,
+  max_num_seqs: std.nat.Nat?,
+  max_num_batched_tokens: std.measure.TokenCount?,
+  chunked_prefill: extdeps.vllm.engine_args.ChunkedPrefillRequest?,
+  prefix_caching: extdeps.vllm.engine_args.VllmPrefixCachingRequest?,
+  unmodeled_tail: std.types.List<String>,
 ) -> LilServeEngineFlags {
   LilServeEngineFlags {
     served_model_name: served_model_name,
@@ -137,17 +124,17 @@ fn lil_serve_engine_flags(
 type LilServeLaunch {
   profile: LilServeProfile
   hardware: LilServeHardware
-  environment: List<LilServeEnvironmentEntry>
-  launcher_flags: List<LilServeLauncherFlag>
+  environment: std.types.List<LilServeEnvironmentEntry>
+  launcher_flags: std.types.List<LilServeLauncherFlag>
   engine: LilServeEngineFlags
-  ssl_keyfile: NonEmptyStr
-  ssl_certfile: NonEmptyStr
+  ssl_keyfile: std.types.NonEmptyStr
+  ssl_certfile: std.types.NonEmptyStr
   api_key: LilServeApiKeySource
-  listen_port: Port
-  standing: CitedFigureStanding
+  listen_port: std.types.Port
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn lil_serve_launch_argv(launch: LilServeLaunch, api_key_wire: String) -> List<String> {
+fn lil_serve_launch_argv(launch: LilServeLaunch, api_key_wire: String) -> std.types.List<String> {
   let head = [
     "lil-serve" as String,
     "--profile" as String,
@@ -155,11 +142,11 @@ fn lil_serve_launch_argv(launch: LilServeLaunch, api_key_wire: String) -> List<S
     "--hardware" as String,
     match launch.hardware { LilServeHardwareName { name: h } => h as String },
   ]
-  let launcher_flags = list_flat_map(
+  let launcher_flags = std.algebra.list_flat_map(
     xs: launch.launcher_flags,
     f: x => lil_serve_launcher_flag_argv(f: x),
   )
-  let env_spelled = list_flat_map(
+  let env_spelled = std.algebra.list_flat_map(
     xs: launch.environment,
     f: e => lil_serve_environment_argv(e: e),
   )
@@ -175,52 +162,52 @@ fn lil_serve_launch_argv(launch: LilServeLaunch, api_key_wire: String) -> List<S
     api_key_wire,
   ]
   let served = match launch.engine.served_model_name {
-    Absent => []
-    Present { value: s } => ["--served-model-name" as String, s as String]
+    std.optional.Absent => []
+    std.optional.Present { value: s } => ["--served-model-name" as String, s as String]
   }
   let kv = match launch.engine.kv_cache_dtype {
-    Absent => []
-    Present { value: k } => ["--kv-cache-dtype" as String, vllm_kv_cache_dtype_wire(request: k) as String]
+    std.optional.Absent => []
+    std.optional.Present { value: k } => ["--kv-cache-dtype" as String, extdeps.vllm.engine_args.vllm_kv_cache_dtype_wire(request: k) as String]
   }
   let mem = match launch.engine.memory {
-    Absent => []
-    Present { value: m } => vllm_memory_request_argv(r: m)
+    std.optional.Absent => []
+    std.optional.Present { value: m } => extdeps.vllm.engine_args.vllm_memory_request_argv(r: m)
   }
   let model_len = match launch.engine.max_model_len {
-    Absent => []
-    Present { value: n } => ["--max-model-len" as String, to_string(token_count_value(t: n))]
+    std.optional.Absent => []
+    std.optional.Present { value: n } => ["--max-model-len" as String, to_string(std.measure.token_count_value(t: n))]
   }
   let seqs = match launch.engine.max_num_seqs {
-    Absent => []
-    Present { value: n } => ["--max-num-seqs" as String, to_string(n)]
+    std.optional.Absent => []
+    std.optional.Present { value: n } => ["--max-num-seqs" as String, to_string(n)]
   }
   let batched = match launch.engine.max_num_batched_tokens {
-    Absent => []
-    Present { value: n } => ["--max-num-batched-tokens" as String, to_string(token_count_value(t: n))]
+    std.optional.Absent => []
+    std.optional.Present { value: n } => ["--max-num-batched-tokens" as String, to_string(std.measure.token_count_value(t: n))]
   }
   let pre = match launch.engine.chunked_prefill {
-    Absent => []
-    Present { value: ChunkedPrefillRequested } => ["--enable-chunked-prefill" as String]
-    Present { value: _ } => []
+    std.optional.Absent => []
+    std.optional.Present { value: extdeps.vllm.engine_args.ChunkedPrefillRequested } => ["--enable-chunked-prefill" as String]
+    std.optional.Present { value: _ } => []
   }
   let prec = match launch.engine.prefix_caching {
-    Absent => []
-    Present { value: p } => vllm_prefix_caching_argv(r: p)
+    std.optional.Absent => []
+    std.optional.Present { value: p } => extdeps.vllm.engine_args.vllm_prefix_caching_argv(r: p)
   }
-  list_append(
-    left: list_append(
-      left: list_append(left: head, right: launcher_flags),
+  std.algebra.list_append(
+    left: std.algebra.list_append(
+      left: std.algebra.list_append(left: head, right: launcher_flags),
       right: env_spelled
     ),
-    right: list_append(
+    right: std.algebra.list_append(
       left: passthrough_head,
-      right: list_append(
-        left: list_append(left: served, right: kv),
-        right: list_append(
-          left: list_append(left: mem, right: model_len),
-          right: list_append(
-            left: list_append(left: seqs, right: batched),
-            right: list_append(left: pre, right: list_append(left: prec, right: launch.engine.unmodeled_tail)),
+      right: std.algebra.list_append(
+        left: std.algebra.list_append(left: served, right: kv),
+        right: std.algebra.list_append(
+          left: std.algebra.list_append(left: mem, right: model_len),
+          right: std.algebra.list_append(
+            left: std.algebra.list_append(left: seqs, right: batched),
+            right: std.algebra.list_append(left: pre, right: std.algebra.list_append(left: prec, right: launch.engine.unmodeled_tail)),
           ),
         ),
       ),

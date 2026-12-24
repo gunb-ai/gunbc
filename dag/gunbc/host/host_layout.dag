@@ -1,66 +1,51 @@
 module gunbc.host.host_layout
 
-import std.types { String, NonEmptyStr, FilePath }
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import gunbc.managed_directory { ManagedDirectory, attempt_state_directory_at }
-import gunbc.provider_account {
-  codex_account_state_root,
-  codex_roadmap_account_selection,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.codex_runtime_paths {
-  srv1_codex_runtime_release_root,
-  codex_bundled_executable_at_current_link,
-}
-import gunbc.package_delivery { codex_linux_arm64_native_executable_rel }
 
-data srv1_gunbc_repo_root: FilePath = "/opt/gunbc/gunbc" as FilePath
+data srv1_gunbc_repo_root: std.types.FilePath = "/opt/gunbc/gunbc" as std.types.FilePath
 
-data srv1_gunbc_approval_broker_root: FilePath = "/opt/gunbc/approval-broker" as FilePath
+data srv1_gunbc_approval_broker_root: std.types.FilePath = "/opt/gunbc/approval-broker" as std.types.FilePath
 
-data srv1_gunbc_serve_binary: FilePath = "/opt/gunbc/bin/gunbc" as FilePath
+data srv1_gunbc_serve_binary: std.types.FilePath = "/opt/gunbc/bin/gunbc" as std.types.FilePath
 
-data srv1_dispatch_worktree_root: FilePath = "/opt/gunbc/dispatch-worktrees" as FilePath
+data srv1_dispatch_worktree_root: std.types.FilePath = "/opt/gunbc/dispatch-worktrees" as std.types.FilePath
 
-data operator_home_root: FilePath = "/home/briansrls" as FilePath
+data operator_home_root: std.types.FilePath = "/home/briansrls" as std.types.FilePath
 
-data srv1_dispatch_attempt_state_root: FilePath = "/opt/gunbc/attempt-state" as FilePath
+data srv1_dispatch_attempt_state_root: std.types.FilePath = "/opt/gunbc/attempt-state" as std.types.FilePath
 
 
-fn srv1_attempt_state_directory() -> ManagedDirectory {
-  attempt_state_directory_at(path: srv1_dispatch_attempt_state_root)
+fn srv1_attempt_state_directory() -> gunbc.managed_directory.ManagedDirectory {
+  gunbc.managed_directory.attempt_state_directory_at(path: srv1_dispatch_attempt_state_root)
 }
 
-data srv1_devboot_artifact_store_root: FilePath = "/var/lib/gunbc/artifacts.git" as FilePath
+data srv1_devboot_artifact_store_root: std.types.FilePath = "/var/lib/gunbc/artifacts.git" as std.types.FilePath
 
-data srv1_roadmap_codex_home: FilePath = codex_account_state_root(
+data srv1_roadmap_codex_home: std.types.FilePath = gunbc.provider_account.codex_account_state_root(
   home: operator_home_root,
-  selection: codex_roadmap_account_selection(),
-) as String as FilePath
+  selection: gunbc.provider_account.codex_roadmap_account_selection(),
+) as String as std.types.FilePath
 
 type GunbcHostLayout {
-  host_identity: NonEmptyStr
-  gunbc_serve_binary: FilePath
-  roadmap_codex_home: FilePath
-  controller_repo: FilePath
-  codex_bundled_executable: FilePath?
+  host_identity: std.types.NonEmptyStr
+  gunbc_serve_binary: std.types.FilePath
+  roadmap_codex_home: std.types.FilePath
+  controller_repo: std.types.FilePath
+  codex_bundled_executable: std.types.FilePath?
 }
 
-data srv1_dashboard_controller_repo: FilePath = "/home/briansrls/.worktrees/gunbc/codex-provider-feedback-v0" as FilePath
+data srv1_dashboard_controller_repo: std.types.FilePath = "/home/briansrls/.worktrees/gunbc/codex-provider-feedback-v0" as std.types.FilePath
 
-fn srv1_codex_bundled_executable() -> FilePath? {
-  codex_bundled_executable_for_host(host: "srv1" as HostIdentity)
+fn srv1_codex_bundled_executable() -> std.types.FilePath? {
+  codex_bundled_executable_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
 }
 
-fn srv2_codex_bundled_executable() -> FilePath? {
-  codex_bundled_executable_for_host(host: "srv2" as HostIdentity)
+fn srv2_codex_bundled_executable() -> std.types.FilePath? {
+  codex_bundled_executable_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
 }
 
 fn srv1_host_layout() -> GunbcHostLayout {
   GunbcHostLayout {
-    host_identity: "srv1" as NonEmptyStr,
+    host_identity: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr,
     gunbc_serve_binary: srv1_gunbc_serve_binary,
     roadmap_codex_home: srv1_roadmap_codex_home,
     controller_repo: srv1_dashboard_controller_repo,
@@ -68,18 +53,18 @@ fn srv1_host_layout() -> GunbcHostLayout {
   }
 }
 
-data srv2_gunbc_serve_binary: FilePath = "/opt/gunbc/bin/gunbc" as FilePath
+data srv2_gunbc_serve_binary: std.types.FilePath = "/opt/gunbc/bin/gunbc" as std.types.FilePath
 
-data srv2_roadmap_codex_home: FilePath = codex_account_state_root(
+data srv2_roadmap_codex_home: std.types.FilePath = gunbc.provider_account.codex_account_state_root(
   home: operator_home_root,
-  selection: codex_roadmap_account_selection(),
-) as String as FilePath
+  selection: gunbc.provider_account.codex_roadmap_account_selection(),
+) as String as std.types.FilePath
 
-data srv2_dashboard_controller_repo: FilePath = "/home/briansrls/.worktrees/gunbc/codex-provider-feedback-v0" as FilePath
+data srv2_dashboard_controller_repo: std.types.FilePath = "/home/briansrls/.worktrees/gunbc/codex-provider-feedback-v0" as std.types.FilePath
 
 fn srv2_host_layout() -> GunbcHostLayout {
   GunbcHostLayout {
-    host_identity: "srv2" as NonEmptyStr,
+    host_identity: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr,
     gunbc_serve_binary: srv2_gunbc_serve_binary,
     roadmap_codex_home: srv2_roadmap_codex_home,
     controller_repo: srv2_dashboard_controller_repo,
@@ -87,7 +72,7 @@ fn srv2_host_layout() -> GunbcHostLayout {
   }
 }
 
-data gunbc_managed_compile_pool_slice: NonEmptyStr = "gunbc-compile-pool.slice" as NonEmptyStr
+data gunbc_managed_compile_pool_slice: std.types.NonEmptyStr = "gunbc-compile-pool.slice" as std.types.NonEmptyStr
 
 type CompilePoolPlacement
   = CompilePoolSliceDeclared { slice_unit: String }
@@ -95,30 +80,46 @@ type CompilePoolPlacement
 
 data gunbc_compile_pool_placement: CompilePoolPlacement = CompilePoolInRunnerSlots
 
-data belt_spawn_workdir_env_var: NonEmptyStr = "GUNBC_BELT_SPAWN_WORKDIR" as NonEmptyStr
+data belt_spawn_workdir_env_var: std.types.NonEmptyStr = "GUNBC_BELT_SPAWN_WORKDIR" as std.types.NonEmptyStr
 
-fn bmc_known_hosts_path(machine: HostIdentity) -> NonEmptyStr? {
-  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
-    Absent => Absent
-    Present { value: name } => Present { value: concat("/etc/gunbc/bmc-known-hosts/", name as String) as NonEmptyStr }
+fn bmc_known_hosts_path_of_name(name: extdeps.dns.domain_name.DnsLabel) -> std.types.NonEmptyStr {
+  concat("/etc/gunbc/bmc-known-hosts/", name as String) as std.types.NonEmptyStr
+}
+
+fn bmc_known_hosts_path(machine: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: name } => std.optional.Present { value: bmc_known_hosts_path_of_name(name: name) }
   }
 }
 
-fn bmc_identity_path(machine: HostIdentity) -> NonEmptyStr? {
-  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
-    Absent => Absent
-    Present { value: name } => Present { value: concat("/etc/gunbc/bmc-identities/", name as String, "-machine-id") as NonEmptyStr }
+fn bmc_identity_path_of_name(name: extdeps.dns.domain_name.DnsLabel) -> std.types.NonEmptyStr {
+  concat("/etc/gunbc/bmc-identities/", name as String, "-machine-id") as std.types.NonEmptyStr
+}
+
+fn bmc_identity_path(machine: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: name } => std.optional.Present { value: bmc_identity_path_of_name(name: name) }
   }
 }
 
 data fleet_converge_receipt_dir: String = "/opt/gunbc/receipts"
 
-fn instance_receipts_dir(instance_root: String) -> NonEmptyStr {
-  join([instance_root, "/receipts"], "") as NonEmptyStr
+fn fleet_converge_receipt_path(host: String) -> String {
+  join([fleet_converge_receipt_dir, "/", gunbc.fleet.installed_machine_key.installed_machine_key(host: host), "-converge-receipt.txt"], "")
 }
 
-fn attempt_exit_spool_root(instance_root: String) -> NonEmptyStr {
-  join([instance_root, "/attempt-exit-spool"], "") as NonEmptyStr
+fn fleet_converge_receipt_staging_path(host: String) -> String {
+  join([fleet_converge_receipt_dir, "/", gunbc.fleet.installed_machine_key.installed_machine_key(host: host), "-converge-receipt.staging"], "")
+}
+
+fn instance_receipts_dir(instance_root: String) -> std.types.NonEmptyStr {
+  join([instance_root, "/receipts"], "") as std.types.NonEmptyStr
+}
+
+fn attempt_exit_spool_root(instance_root: String) -> std.types.NonEmptyStr {
+  join([instance_root, "/attempt-exit-spool"], "") as std.types.NonEmptyStr
 }
 
 fn attempt_exit_stalled_dir(instance_root: String) -> String {
@@ -129,81 +130,81 @@ fn attempt_exit_stall_record_path(instance_root: String) -> String {
   join([attempt_exit_stalled_dir(instance_root: instance_root), "/stall.json"], "")
 }
 
-fn attempt_unit_spool_root(instance_root: String) -> NonEmptyStr {
-  join([instance_root, "/attempt-unit-spool"], "") as NonEmptyStr
+fn attempt_unit_spool_root(instance_root: String) -> std.types.NonEmptyStr {
+  join([instance_root, "/attempt-unit-spool"], "") as std.types.NonEmptyStr
 }
 
-fn attempt_unit_spool_staging_dir(instance_root: String) -> NonEmptyStr {
-  join([attempt_unit_spool_root(instance_root: instance_root), "/requests-staging"], "") as NonEmptyStr
+fn attempt_unit_spool_staging_dir(instance_root: String) -> std.types.NonEmptyStr {
+  join([attempt_unit_spool_root(instance_root: instance_root), "/requests-staging"], "") as std.types.NonEmptyStr
 }
 
-fn attempt_unit_spool_answer_dir(instance_root: String) -> NonEmptyStr {
-  join([attempt_unit_spool_root(instance_root: instance_root), "/answers"], "") as NonEmptyStr
+fn attempt_unit_spool_answer_dir(instance_root: String) -> std.types.NonEmptyStr {
+  join([attempt_unit_spool_root(instance_root: instance_root), "/answers"], "") as std.types.NonEmptyStr
 }
 
-fn attempt_unit_spool_stalled_dir(instance_root: String) -> NonEmptyStr {
-  join([attempt_unit_spool_root(instance_root: instance_root), "/stalled"], "") as NonEmptyStr
+fn attempt_unit_spool_stalled_dir(instance_root: String) -> std.types.NonEmptyStr {
+  join([attempt_unit_spool_root(instance_root: instance_root), "/stalled"], "") as std.types.NonEmptyStr
 }
 
 fn attempt_unit_spool_stall_record_path(instance_root: String) -> String {
   join([attempt_unit_spool_stalled_dir(instance_root: instance_root), "/stall.json"], "")
 }
 
-fn publication_spool_root(instance_root: String) -> NonEmptyStr {
-  join([instance_root, "/publication-spool"], "") as NonEmptyStr
+fn publication_spool_root(instance_root: String) -> std.types.NonEmptyStr {
+  join([instance_root, "/publication-spool"], "") as std.types.NonEmptyStr
 }
 
-fn publication_answer_dir(instance_root: String) -> NonEmptyStr {
-  join([publication_spool_root(instance_root: instance_root), "/answers"], "") as NonEmptyStr
+fn publication_answer_dir(instance_root: String) -> std.types.NonEmptyStr {
+  join([publication_spool_root(instance_root: instance_root), "/answers"], "") as std.types.NonEmptyStr
 }
 
-fn publication_bare_mirror_path(instance_root: String) -> FilePath {
-  join([publication_spool_root(instance_root: instance_root), "/mirror.git"], "") as FilePath
+fn publication_bare_mirror_path(instance_root: String) -> std.types.FilePath {
+  join([publication_spool_root(instance_root: instance_root), "/mirror.git"], "") as std.types.FilePath
 }
 
-fn publication_started_dir(instance_root: String) -> NonEmptyStr {
-  join([publication_spool_root(instance_root: instance_root), "/started"], "") as NonEmptyStr
+fn publication_started_dir(instance_root: String) -> std.types.NonEmptyStr {
+  join([publication_spool_root(instance_root: instance_root), "/started"], "") as std.types.NonEmptyStr
 }
 
 type ProviderRuntimePlacement {
-  runtime_release_root: FilePath
-  runtime_mutable_state_root: FilePath
-  wire_evidence_root: FilePath
+  runtime_release_root: std.types.FilePath
+  runtime_mutable_state_root: std.types.FilePath
+  wire_evidence_root: std.types.FilePath
 }
 
-data srv1_codex_runtime_mutable_state_root: FilePath = "/opt/gunbc/provider-runtime/codex-state" as FilePath
+data srv1_codex_runtime_mutable_state_root: std.types.FilePath = "/opt/gunbc/provider-runtime/codex-state" as std.types.FilePath
 
-data srv1_provider_wire_evidence_root: FilePath = "/opt/gunbc/provider-runtime/evidence" as FilePath
+data shared_provider_wire_evidence_root: std.types.FilePath = "/opt/gunbc/provider-runtime/evidence" as std.types.FilePath
 
-fn srv1_provider_runtime_placement() -> ProviderRuntimePlacement {
+fn shared_provider_runtime_placement() -> ProviderRuntimePlacement {
   ProviderRuntimePlacement {
-    runtime_release_root: srv1_codex_runtime_release_root,
+    runtime_release_root: gunbc.codex_runtime_paths.srv1_codex_runtime_release_root,
     runtime_mutable_state_root: srv1_codex_runtime_mutable_state_root,
-    wire_evidence_root: srv1_provider_wire_evidence_root,
+    wire_evidence_root: shared_provider_wire_evidence_root,
   }
 }
 
-fn provider_runtime_placement_for_host(host: HostIdentity) -> ProviderRuntimePlacement? {
-  if host == operator_host_srv1
-    || host == operator_host_srv2
-    || host == operator_host_srv3
-    || host == operator_host_srv4
-  {
-    Present { value: srv1_provider_runtime_placement() }
+data provider_runtime_hosts: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+]
+
+fn provider_runtime_placement_for_host(host: product.host_identity.HostIdentity) -> ProviderRuntimePlacement? {
+  if any(provider_runtime_hosts, member => member == host) {
+    std.optional.Present { value: shared_provider_runtime_placement() }
   } else {
     none
   }
 }
 
-fn codex_bundled_executable_for_host(host: HostIdentity) -> FilePath? {
+fn codex_bundled_executable_for_host(host: product.host_identity.HostIdentity) -> std.types.FilePath? {
   match provider_runtime_placement_for_host(host: host) {
-    Absent => none
-    Present { value: placement } =>
-      match codex_linux_arm64_native_executable_rel() {
-        Absent => none
-        Present { value: rel } =>
-          Present {
-            value: codex_bundled_executable_at_current_link(
+    std.optional.Absent => none
+    std.optional.Present { value: placement } =>
+      match gunbc.package_delivery.codex_linux_arm64_native_executable_rel() {
+        std.optional.Absent => none
+        std.optional.Present { value: rel } =>
+          std.optional.Present {
+            value: gunbc.codex_runtime_paths.codex_bundled_executable_at_current_link(
               release_parent: placement.runtime_release_root,
               native_executable_rel: rel,
             )

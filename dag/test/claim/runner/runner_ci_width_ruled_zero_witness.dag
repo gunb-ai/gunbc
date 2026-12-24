@@ -1,45 +1,17 @@
 module test.claim.runner.runner_ci_width_ruled_zero_witness
 
-import std.types { Bool, Int, String }
-import std.algebra { length }
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_srv14 }
-import gunbc.design_ruling { hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13 }
-import std.measure { ByteSize, byte_size }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.runner.runner_slot_allocation {
-  HostWidthFacts, host_width_facts, committed_width_of, gunbc_runner_committed_width,
-  RunnerWidthDerived, RunnerWidthUnresolved, RunnerWidthResolution,
-  WidthComputeOfferAbsent, CpuWidthOfferAbsent,
-  ruled_ci_widths, host_ci_width_is_ruled_zero,
-  HostRunnerSlotAllocation, HostSlotAllocationAdmitted, HostSlotAllocationWidthUnresolved,
-  gunbc_committed_host_runner_slot_allocation, runner_slot_allocation_zero_is_authorized,
-  gunbc_runner_slot_allocation_wall_holds,
-  committed_slot_identities, CommittedSlotPopulation, CommittedPopulationDerived,
-  CommittedPopulationWidthUnresolved,
-}
-import gunbc.runner.runner_host_deploy {
-  runner_host_deploy_from_width, runner_host_spec_for,
-  RunnerHostSpec, RunnerHostDeployAdmission, RunnerHostSpecFound, RunnerHostSpecAbsent,
-  RunnerHostDeployZeroWidthAdmitted, RunnerHostDeployWidthRefused,
-}
 
-fn srv14_spec_or_none() -> RunnerHostSpec? {
-  match runner_host_spec_for(host: operator_host_srv14) {
-    RunnerHostSpecFound { spec: s } => Present { value: s }
-    RunnerHostSpecAbsent { host: _ } => Absent
+fn srv14_spec_or_none() -> gunbc.runner.runner_host_deploy.RunnerHostSpec? {
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: s } => std.optional.Present { value: s }
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => std.optional.Absent
   }
 }
 
-fn deploy_at(host: HostIdentity, spec: RunnerHostSpec, resolved: RunnerWidthResolution) -> RunnerHostDeployAdmission {
-  runner_host_deploy_from_width(host: host, spec: spec, resolved: resolved)
-}
-
-fn no_cpu_offer_record_for(f: HostWidthFacts) -> HostWidthFacts {
-  HostWidthFacts {
+fn no_cpu_offer_record_for(f: gunbc.runner.runner_slot_allocation.HostWidthFacts) -> gunbc.runner.runner_slot_allocation.HostWidthFacts {
+  gunbc.runner.runner_slot_allocation.HostWidthFacts {
     host: f.host,
-    cpu: CpuWidthOfferAbsent { host: f.host },
+    cpu: gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: f.host },
     usable_ram: f.usable_ram,
     fixed_overhead: f.fixed_overhead,
     session: f.session,
@@ -51,100 +23,100 @@ fn no_cpu_offer_record_for(f: HostWidthFacts) -> HostWidthFacts {
 }
 
 test fn the_ruled_zero_row_is_authorized_by_the_ruling() -> Bool {
-  ruled_ci_widths.any(r =>
-    (r.host as String) == (operator_host_srv14 as String)
+  gunbc.runner.runner_slot_allocation.ruled_ci_widths.any(r =>
+    (r.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
       && r.slots == 0
-      && r.ruling == hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference)
-    && ruled_ci_widths.any(r =>
-      (r.host as String) == (operator_host_srv2 as String)
+      && r.ruling == gunbc.design_ruling.hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference)
+    && gunbc.runner.runner_slot_allocation.ruled_ci_widths.any(r =>
+      (r.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
         && r.slots == 0
-        && r.ruling == srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference)
+        && r.ruling == gunbc.design_ruling.srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference)
 }
 
 test fn a_host_that_keeps_ci_is_not_ruled_zero() -> Bool {
-  !host_ci_width_is_ruled_zero(host: operator_host_srv3)
+  !gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn butch_width_is_a_decided_zero() -> Bool {
-  match gunbc_runner_committed_width(host: operator_host_srv14) {
-    RunnerWidthDerived { slots: 0 } => true
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 0 } => true
     _ => false
   }
 }
 
 test fn butch_deploy_admits_the_zero_width() -> Bool {
   match srv14_spec_or_none() {
-    Present { value: s } =>
-      match deploy_at(host: operator_host_srv14, spec: s, resolved: gunbc_runner_committed_width(host: operator_host_srv14)) {
-        RunnerHostDeployZeroWidthAdmitted { spec: _ } => true
+    std.optional.Present { value: s } =>
+      match gunbc.runner.runner_host_deploy.runner_host_deploy_from_width(spec: s, resolved: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)) {
+        gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidthAdmitted { spec: _ } => true
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn an_unruled_host_with_no_offer_stays_an_absence() -> Bool {
-  match committed_width_of(f: no_cpu_offer_record_for(f: host_width_facts(host: operator_host_srv3))) {
-    RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } } => (h as String) == (operator_host_srv3 as String)
+  match gunbc.runner.runner_slot_allocation.committed_width_of(f: no_cpu_offer_record_for(f: gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: gunbc.runner.runner_slot_allocation.WidthComputeOfferAbsent { host: h } } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
     _ => false
   }
 }
 
 test fn butch_with_an_unresolved_width_still_refuses_the_deploy() -> Bool {
   match srv14_spec_or_none() {
-    Present { value: s } =>
-      match deploy_at(host: operator_host_srv14, spec: s, resolved: RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: operator_host_srv14 } }) {
-        RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } => true
+    std.optional.Present { value: s } =>
+      match gunbc.runner.runner_host_deploy.runner_host_deploy_from_width(spec: s, resolved: (gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: (gunbc.runner.runner_slot_allocation.WidthComputeOfferAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa }) })) {
+        gunbc.runner.runner_host_deploy.RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } => true
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_host_that_keeps_ci_keeps_a_positive_width() -> Bool {
-  match gunbc_runner_committed_width(host: operator_host_srv3) {
-    RunnerWidthDerived { slots: n } => n > 0
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n > 0
     _ => false
   }
 }
 
-fn hand_row(host: HostIdentity, slots: Int, slice_cap: ByteSize) -> HostRunnerSlotAllocation {
-  HostRunnerSlotAllocation {
+fn hand_row(host: product.host_identity.HostIdentity, slots: Int, slice_cap: std.measure.ByteSize) -> gunbc.runner.runner_slot_allocation.HostRunnerSlotAllocation {
+  gunbc.runner.runner_slot_allocation.HostRunnerSlotAllocation {
     host: host,
     slots_per_host: slots,
     runner_slice_cap: slice_cap,
-    per_slot: gunbc_runner_slot_desired(),
+    per_slot: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired(),
   }
 }
 
 test fn the_allocation_wall_tolerates_only_the_authorized_zero() -> Bool {
-  let butch_row_is_authorized = match gunbc_committed_host_runner_slot_allocation(host: operator_host_srv14) {
-    HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host == 0 && runner_slot_allocation_zero_is_authorized(a: a)
-    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
+  let butch_row_is_authorized = match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host == 0 && gunbc.runner.runner_slot_allocation.runner_slot_allocation_zero_is_authorized(a: a)
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
   }
-  let srv3_row_is_authorized = match gunbc_committed_host_runner_slot_allocation(host: operator_host_srv3) {
-    HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host > 0 && runner_slot_allocation_zero_is_authorized(a: a)
-    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
+  let srv3_row_is_authorized = match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host > 0 && gunbc.runner.runner_slot_allocation.runner_slot_allocation_zero_is_authorized(a: a)
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
   }
-  let srv2_row_is_authorized = match gunbc_committed_host_runner_slot_allocation(host: operator_host_srv2) {
-    HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host == 0 && runner_slot_allocation_zero_is_authorized(a: a)
-    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
+  let srv2_row_is_authorized = match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: a } => a.slots_per_host == 0 && gunbc.runner.runner_slot_allocation.runner_slot_allocation_zero_is_authorized(a: a)
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
   }
   butch_row_is_authorized
     && srv2_row_is_authorized
     && srv3_row_is_authorized
-    && !runner_slot_allocation_zero_is_authorized(a: hand_row(host: operator_host_srv3, slots: 0, slice_cap: byte_size(count: 0)))
-    && !runner_slot_allocation_zero_is_authorized(a: hand_row(host: operator_host_srv14, slots: 0, slice_cap: byte_size(count: 429496729600)))
-    && gunbc_runner_slot_allocation_wall_holds()
+    && !gunbc.runner.runner_slot_allocation.runner_slot_allocation_zero_is_authorized(a: hand_row(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slots: 0, slice_cap: std.measure.byte_size(count: 0)))
+    && !gunbc.runner.runner_slot_allocation.runner_slot_allocation_zero_is_authorized(a: hand_row(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, slots: 0, slice_cap: std.measure.byte_size(count: 429496729600)))
+    && gunbc.runner.runner_slot_allocation.gunbc_runner_slot_allocation_wall_holds()
 }
 
 test fn butch_committed_ci_population_is_empty_and_srv3s_is_not() -> Bool {
-  match committed_slot_identities(host: operator_host_srv14) {
-    CommittedPopulationDerived { members: m } => length(m) == 0
-    CommittedPopulationWidthUnresolved { host: _, cause: _ } => false
+  match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: m } => std.algebra.length(m) == 0
+    gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: _, cause: _ } => false
   }
-    && match committed_slot_identities(host: operator_host_srv3) {
-      CommittedPopulationDerived { members: m } => length(m) > 0
-      CommittedPopulationWidthUnresolved { host: _, cause: _ } => false
+    && match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+      gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: m } => std.algebra.length(m) > 0
+      gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: _, cause: _ } => false
     }
 }

@@ -1,120 +1,83 @@
 module test.claim.runner.runner_slot_job_role_witness
 
-import gunbc.runner.runner_host_deploy { runner_host_spec_of }
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.optional { Absent, Present }
-import v2.std.diagnostic { outcome_accepted_value }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
-import gunbc.ci.deploy_slot_tenancy {
-  deploy_slot_job_user, deploy_slot_runner_group_name,
-  RunnerGroupEnsureReceipt, deploy_slot_runner_group_id, deploy_slot_runner_group_ensure_receipt,
-  DeploySlotPathReading, DeploySlotPathRead, DeploySlotPathAbsent, DeploySlotPathUnread,
-  DeploySlotJobUserIdentity, DeploySlotJobUserRead, DeploySlotJobUserUnread,
-  DeploySlotPrivacy, DeploySlotPathsPrivate, DeploySlotPathReachable, DeploySlotPrivacyUnread, deploy_slot_privacy,
-}
-import extdeps.access.posix { FileMode, FileOwnership, file_mode_of_octal_text }
-import extdeps.github.actions_jit_runner { JitRunnerGroupId }
-import gunbc.runner.runner_slot_allocation { srv1_deploy_slot, identity_in_list, gunbc_runner_committed_width, RunnerWidthDerived, RunnerWidthUnresolved }
-import gunbc.runner.runner_slot_job_role {
-  CiJobSlot, DeployJobSlot, runner_slot_job_role, runner_slot_job_user, runner_slot_job_role_runs_containers,
-  runner_instance_job_role, host_committed_deploy_members,
-  host_committed_github_members, runner_host_has_deploy_slot,
-}
-import gunbc.runner.runner_registration_labels {
-  runner_declared_slot_registration_labels, runner_slot_labels_conform, RegistrationLabelsResolved, RegistrationLabelsRefused,
-  RegistrationLabelsConform, RegistrationLabelsDiverge, gunbc_browser_ready_label,
-}
-import gunbc.runner.runner_unit_file { runner_unit_slot_role_dropin_text, RunnerUnitText, RunnerUnitTextRefused }
-import gunbc.executor_privileged_operation { executor_privileged_operations_sudoers_body }
-import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound }
-import gunbc.runner.runner_host_grants { runner_host_sudoers_content, deploy_slot_privileged_operations }
-import gunbc.fleet.fleet_posix_accounts { fleet_principal_intent, FleetAccountDeployJob, FleetAccountCiRunner, FleetPrincipalIntent }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_host_pinned_runner_spec, fleet_converge_microvm_controller_install_job, fleet_converge_microvm_controller_install_admission_step, fleet_converge_dashboard_deploy_job }
-import extdeps.github.actions { RunsOnExpression, RunnerSpec, Step, RunStep, UsesStep }
-import extdeps.languages.yaml.types { YamlString }
-import gunbc.auth.access_token_source { workload_identity_token_env }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ci_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
+fn ci_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 }
 }
 
 fn committed_srv1() -> Int {
-  match gunbc_runner_committed_width(host: operator_host_srv1) {
-    RunnerWidthDerived { slots: n } => n
-    RunnerWidthUnresolved { cause: _ } => 0
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => 0
   }
 }
 
-fn labels_of(slot: RunnerSlotIdentity) -> List<String> {
-  match runner_declared_slot_registration_labels(slot: slot) {
-    RegistrationLabelsResolved { labels: ls } => ls
-    RegistrationLabelsRefused { host: _, cause: _ } => []
+fn labels_of(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<String> {
+  match gunbc.runner.runner_registration_labels.runner_declared_slot_registration_labels(slot: slot) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: ls } => ls
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => []
   }
 }
 
-fn has(labels: List<String>, l: String) -> Bool {
+fn has(labels: std.types.List<String>, l: String) -> Bool {
   count(filter(labels, x => x == l)) > 0
 }
 
 test fn witness_role_selects_the_job_user_and_only_the_deploy_slot_is_containerless() -> Bool {
-  let ci = "ghrunner" as NonEmptyStr
-  runner_slot_job_role(slot: srv1_deploy_slot()) == DeployJobSlot
-    && runner_slot_job_role(slot: ci_slot()) == CiJobSlot
-    && (runner_slot_job_user(role: DeployJobSlot, ci_job_user: ci) as String) == "ghdeploy"
-    && (runner_slot_job_user(role: CiJobSlot, ci_job_user: ci) as String) == "ghrunner"
-    && !runner_slot_job_role_runs_containers(role: DeployJobSlot)
-    && runner_slot_job_role_runs_containers(role: CiJobSlot)
-    && runner_instance_job_role(host: operator_host_srv1, instance_name: "srv1-02" as NonEmptyStr) == DeployJobSlot
-    && runner_instance_job_role(host: operator_host_srv1, instance_name: "srv1-01" as NonEmptyStr) == CiJobSlot
+  let ci = "ghrunner" as std.types.NonEmptyStr
+  gunbc.runner.runner_slot_job_role.runner_slot_job_role(slot: gunbc.runner.runner_slot_allocation.srv1_deploy_slot()) == gunbc.runner.runner_slot_job_role.DeployJobSlot
+    && gunbc.runner.runner_slot_job_role.runner_slot_job_role(slot: ci_slot()) == gunbc.runner.runner_slot_job_role.CiJobSlot
+    && (gunbc.runner.runner_slot_job_role.runner_slot_job_user(role: gunbc.runner.runner_slot_job_role.DeployJobSlot, ci_job_user: ci) as String) == "ghdeploy"
+    && (gunbc.runner.runner_slot_job_role.runner_slot_job_user(role: gunbc.runner.runner_slot_job_role.CiJobSlot, ci_job_user: ci) as String) == "ghrunner"
+    && !gunbc.runner.runner_slot_job_role.runner_slot_job_role_runs_containers(role: gunbc.runner.runner_slot_job_role.DeployJobSlot)
+    && gunbc.runner.runner_slot_job_role.runner_slot_job_role_runs_containers(role: gunbc.runner.runner_slot_job_role.CiJobSlot)
+    && gunbc.runner.runner_slot_job_role.runner_instance_job_role(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 2)) == gunbc.runner.runner_slot_job_role.DeployJobSlot
+    && gunbc.runner.runner_slot_job_role.runner_instance_job_role(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 1)) == gunbc.runner.runner_slot_job_role.CiJobSlot
 }
 
 test fn witness_srv1_population_at_committed_width_is_the_deploy_slot_charged_first_plus_the_transitional_ci_slot() -> Bool {
   let n = committed_srv1()
   n == 4
-    && count(host_committed_github_members(host: operator_host_srv1, committed: n)) == 2
-    && identity_in_list(identity: ci_slot(), members: host_committed_github_members(host: operator_host_srv1, committed: n))
-    && count(host_committed_deploy_members(host: operator_host_srv1, committed: n)) == 1
-    && identity_in_list(identity: srv1_deploy_slot(), members: host_committed_deploy_members(host: operator_host_srv1, committed: n))
-    && runner_host_has_deploy_slot(host: operator_host_srv1)
-    && !runner_host_has_deploy_slot(host: operator_host_srv3)
+    && count(gunbc.runner.runner_slot_job_role.host_committed_github_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n)) == 2
+    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: ci_slot(), members: gunbc.runner.runner_slot_job_role.host_committed_github_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n))
+    && count(gunbc.runner.runner_slot_job_role.host_committed_deploy_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n)) == 1
+    && gunbc.runner.runner_slot_allocation.identity_in_list(identity: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), members: gunbc.runner.runner_slot_job_role.host_committed_deploy_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: n))
+    && gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && !gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn witness_deploy_slot_labels_exclude_the_ci_class_and_the_ci_slot_is_unchanged() -> Bool {
-  let d = labels_of(srv1_deploy_slot())
+  let d = labels_of(gunbc.runner.runner_slot_allocation.srv1_deploy_slot())
   let c = labels_of(ci_slot())
-  has(d, deploy_slot_runner_group_name as String)
+  has(d, gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String)
     && !has(d, "gunbc-heavy")
     && has(c, "gunbc-heavy")
-    && !has(c, deploy_slot_runner_group_name as String)
+    && !has(c, gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String)
     && has(d, "srv1") == has(c, "srv1")
-    && runner_slot_labels_conform(receipt: ReceiptAbsent, slot: srv1_deploy_slot(), observed: d) == RegistrationLabelsConform
-    && runner_slot_labels_conform(receipt: ReceiptAbsent, slot: srv1_deploy_slot(), observed: c) == RegistrationLabelsDiverge
-    && runner_slot_labels_conform(receipt: ReceiptAbsent, slot: srv1_deploy_slot(), observed: concat(d, [gunbc_browser_ready_label])) == RegistrationLabelsDiverge
-    && runner_slot_labels_conform(receipt: ReceiptAbsent, slot: ci_slot(), observed: concat(c, [gunbc_browser_ready_label])) == RegistrationLabelsConform
+    && gunbc.runner.runner_registration_labels.runner_slot_labels_conform(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, slot: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), observed: d) == gunbc.runner.runner_registration_labels.RegistrationLabelsConform
+    && gunbc.runner.runner_registration_labels.runner_slot_labels_conform(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, slot: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), observed: c) == gunbc.runner.runner_registration_labels.RegistrationLabelsDiverge
+    && gunbc.runner.runner_registration_labels.runner_slot_labels_conform(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, slot: gunbc.runner.runner_slot_allocation.srv1_deploy_slot(), observed: concat(d, [gunbc.runner.runner_registration_labels.gunbc_browser_ready_label])) == gunbc.runner.runner_registration_labels.RegistrationLabelsDiverge
+    && gunbc.runner.runner_registration_labels.runner_slot_labels_conform(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, slot: ci_slot(), observed: concat(c, [gunbc.runner.runner_registration_labels.gunbc_browser_ready_label])) == gunbc.runner.runner_registration_labels.RegistrationLabelsConform
 }
 
-fn dropin_text(slot: RunnerSlotIdentity) -> String? {
-  match runner_host_deploy_for(host: operator_host_srv1) {
-    RunnerHostDeployFound { deploy: d } =>
-      match runner_unit_slot_role_dropin_text(spec: runner_host_spec_of(deploy: d), slot: slot) {
-        Present { value: RunnerUnitText { text: t } } => Present { value: t }
-        _ => Absent
+fn dropin_text(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> String? {
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } =>
+      match gunbc.runner.runner_unit_file.runner_unit_slot_role_dropin_text(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d), slot: slot) {
+        std.optional.Present { value: gunbc.runner.runner_unit_file.RunnerUnitText { text: t } } => std.optional.Present { value: t }
+        _ => std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
 test fn witness_deploy_instance_dropin_sets_user_labels_and_clears_the_docker_socket() -> Bool {
-  let deploy_ok = match dropin_text(slot: srv1_deploy_slot()) {
-    Absent => false
-    Present { value: t } =>
+  let deploy_ok = match dropin_text(slot: gunbc.runner.runner_slot_allocation.srv1_deploy_slot()) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       string_contains(s: t, pattern: "CTRL_RUNNER_JOB_USER=ghdeploy")
         && string_contains(s: t, pattern: "RUNNER_GROUP_ID=10")
         && string_contains(s: t, pattern: "gunbc-deploy")
@@ -125,18 +88,18 @@ test fn witness_deploy_instance_dropin_sets_user_labels_and_clears_the_docker_so
         && string_contains(s: t, pattern: "UMask=0077")
   }
   let ci_none = match dropin_text(slot: ci_slot()) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
   deploy_ok && ci_none
 }
 
 test fn witness_deploy_account_holds_per_unit_grants_and_no_whole_binary_entry() -> Bool {
-  match runner_host_deploy_for(host: operator_host_srv1) {
-    RunnerHostDeployFound { deploy: d } => {
-      let body = runner_host_sudoers_content(deploy: d, artifact_path: "x")
-      let block = executor_privileged_operations_sudoers_body(grantee: deploy_slot_job_user, ops: deploy_slot_privileged_operations(spec: runner_host_spec_of(deploy: d)))
-      count(deploy_slot_privileged_operations(spec: runner_host_spec_of(deploy: d))) > 0
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => {
+      let body = gunbc.runner.runner_host_grants.runner_host_sudoers_content(deploy: d, artifact_path: "x")
+      let block = gunbc.executor_privileged_operation.executor_privileged_operations_sudoers_body(grantee: gunbc.ci.deploy_slot_tenancy.deploy_slot_job_user, ops: gunbc.runner.runner_host_grants.deploy_slot_privileged_operations(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d)))
+      count(gunbc.runner.runner_host_grants.deploy_slot_privileged_operations(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d))) > 0
         && string_contains(s: body, pattern: block)
         && string_contains(s: block, pattern: "ghdeploy")
         && string_contains(s: block, pattern: "/usr/bin/systemctl mask --now")
@@ -150,35 +113,35 @@ test fn witness_deploy_account_holds_per_unit_grants_and_no_whole_binary_entry()
 }
 
 test fn witness_each_slot_directory_is_granted_at_its_roles_mode() -> Bool {
-  let srv1_ok = match runner_host_deploy_for(host: operator_host_srv1) {
-    RunnerHostDeployFound { deploy: d } => {
-      let body = runner_host_sudoers_content(deploy: d, artifact_path: "x")
+  let srv1_ok = match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => {
+      let body = gunbc.runner.runner_host_grants.runner_host_sudoers_content(deploy: d, artifact_path: "x")
       string_contains(s: body, pattern: "/usr/bin/install -d -m 00700 -o ghdeploy -g ghdeploy /opt/actions-runner/srv1-02\n")
         && !string_contains(s: body, pattern: "/usr/bin/install -d -m 00755 -o ghdeploy")
     }
     _ => false
   }
-  let ci_ok = match runner_host_deploy_for(host: operator_host_srv3) {
-    RunnerHostDeployFound { deploy: d } => string_contains(s: runner_host_sudoers_content(deploy: d, artifact_path: "x"), pattern: "/usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /opt/actions-runner/srv3-01\n")
+  let ci_ok = match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => string_contains(s: gunbc.runner.runner_host_grants.runner_host_sudoers_content(deploy: d, artifact_path: "x"), pattern: "/usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /opt/actions-runner/srv3-01\n")
     _ => false
   }
   srv1_ok && ci_ok
 }
 
-fn mode(octal: String) -> FileMode {
-  match file_mode_of_octal_text(text: octal) { Present { value: m } => m Absent => mode(octal: "0") }
+fn mode(octal: String) -> extdeps.access.posix.FileMode {
+  match extdeps.access.posix.file_mode_of_octal_text(text: octal) { std.optional.Present { value: m } => m std.optional.Absent => mode(octal: "0") }
 }
-fn at(path: String, dir: Bool, uid: Int, gid: Int, octal: String) -> DeploySlotPathReading {
-  DeploySlotPathRead { path: path as NonEmptyStr, directory: dir, ownership: FileOwnership { uid: uid, gid: gid }, mode: mode(octal: octal) }
+fn at(path: String, dir: Bool, uid: Int, gid: Int, octal: String) -> gunbc.ci.deploy_slot_tenancy.DeploySlotPathReading {
+  gunbc.ci.deploy_slot_tenancy.DeploySlotPathRead { path: path as std.types.NonEmptyStr, directory: dir, ownership: extdeps.access.posix.FileOwnership { uid: uid, gid: gid }, mode: mode(octal: octal) }
 }
 fn slot_root() -> String { "/opt/actions-runner/srv1-02" }
-fn private_paths() -> List<NonEmptyStr> {
-  map([slot_root(), concat(slot_root(), "/.runner"), concat(slot_root(), "/.credentials"), concat(slot_root(), "/.credentials_rsaparams"), concat(slot_root(), "/_work"), concat(slot_root(), "/_diag")], p => p as NonEmptyStr)
+fn private_paths() -> std.types.List<std.types.NonEmptyStr> {
+  map([slot_root(), concat(slot_root(), "/.runner"), concat(slot_root(), "/.credentials"), concat(slot_root(), "/.credentials_rsaparams"), concat(slot_root(), "/_work"), concat(slot_root(), "/_diag")], p => p as std.types.NonEmptyStr)
 }
-fn ancestors() -> List<DeploySlotPathReading> {
+fn ancestors() -> std.types.List<gunbc.ci.deploy_slot_tenancy.DeploySlotPathReading> {
   [at(path: "/opt", dir: true, uid: 0, gid: 0, octal: "755"), at(path: "/opt/actions-runner", dir: true, uid: 1000, gid: 1000, octal: "755")]
 }
-fn slot_readings(root: String, files: String) -> List<DeploySlotPathReading> {
+fn slot_readings(root: String, files: String) -> std.types.List<gunbc.ci.deploy_slot_tenancy.DeploySlotPathReading> {
   concat(ancestors(), [
     at(path: slot_root(), dir: true, uid: 990, gid: 982, octal: root),
     at(path: concat(slot_root(), "/.runner"), dir: false, uid: 990, gid: 982, octal: files),
@@ -188,17 +151,17 @@ fn slot_readings(root: String, files: String) -> List<DeploySlotPathReading> {
     at(path: concat(slot_root(), "/_diag"), dir: true, uid: 990, gid: 982, octal: root),
   ])
 }
-fn ghrunner() -> DeploySlotJobUserIdentity { DeploySlotJobUserRead { user: "ghrunner" as NonEmptyStr, uid: 999, gids: [987] } }
-fn privacy_wire(p: DeploySlotPrivacy) -> String {
+fn ghrunner() -> gunbc.ci.deploy_slot_tenancy.DeploySlotJobUserIdentity { gunbc.ci.deploy_slot_tenancy.DeploySlotJobUserRead { user: "ghrunner" as std.types.NonEmptyStr, uid: 999, gids: [987] } }
+fn privacy_wire(p: gunbc.ci.deploy_slot_tenancy.DeploySlotPrivacy) -> String {
   match p {
-    DeploySlotPathsPrivate => "private"
-    DeploySlotPathReachable { path, user } => join(["reachable ", path as String, " ", user as String], "")
-    DeploySlotPrivacyUnread { subject, reason: _ } => concat("unread ", subject as String)
+    gunbc.ci.deploy_slot_tenancy.DeploySlotPathsPrivate => "private"
+    gunbc.ci.deploy_slot_tenancy.DeploySlotPathReachable { path, user } => join(["reachable ", path as String, " ", user as String], "")
+    gunbc.ci.deploy_slot_tenancy.DeploySlotPrivacyUnread { subject, reason: _ } => concat("unread ", subject as String)
     _ => "other"
   }
 }
-fn judged(readings: List<DeploySlotPathReading>, others: List<DeploySlotJobUserIdentity>) -> String {
-  privacy_wire(p: deploy_slot_privacy(private_paths: private_paths(), readings: readings, others: others))
+fn judged(readings: std.types.List<gunbc.ci.deploy_slot_tenancy.DeploySlotPathReading>, others: std.types.List<gunbc.ci.deploy_slot_tenancy.DeploySlotJobUserIdentity>) -> String {
+  privacy_wire(p: gunbc.ci.deploy_slot_tenancy.deploy_slot_privacy(private_paths: private_paths(), readings: readings, others: others))
 }
 
 test fn witness_the_slot_as_read_is_reachable_and_the_converged_slot_is_private() -> Bool {
@@ -218,100 +181,100 @@ test fn witness_group_membership_and_root_reach_what_other_bits_do_not() -> Bool
     at(path: concat(slot_root(), "/_diag"), dir: true, uid: 990, gid: 987, octal: "750"),
   ])
   judged(readings: shared_group, others: [ghrunner()]) == "reachable /opt/actions-runner/srv1-02 ghrunner"
-    && judged(readings: shared_group, others: [DeploySlotJobUserRead { user: "other" as NonEmptyStr, uid: 1001, gids: [1001] }]) == "private"
-    && judged(readings: slot_readings(root: "700", files: "600"), others: [DeploySlotJobUserRead { user: "root" as NonEmptyStr, uid: 0, gids: [0] }]) == "reachable /opt/actions-runner/srv1-02 root"
+    && judged(readings: shared_group, others: [gunbc.ci.deploy_slot_tenancy.DeploySlotJobUserRead { user: "other" as std.types.NonEmptyStr, uid: 1001, gids: [1001] }]) == "private"
+    && judged(readings: slot_readings(root: "700", files: "600"), others: [gunbc.ci.deploy_slot_tenancy.DeploySlotJobUserRead { user: "root" as std.types.NonEmptyStr, uid: 0, gids: [0] }]) == "reachable /opt/actions-runner/srv1-02 root"
     && judged(readings: slot_readings(root: "755", files: "644"), others: []) == "private"
 }
 
 test fn witness_an_unread_path_or_account_refuses_and_only_an_observed_absence_is_private() -> Bool {
-  let without_key = filter(slot_readings(root: "700", files: "600"), r => match r { DeploySlotPathRead { path: p, directory: _, ownership: _, mode: _ } => (p as String) != concat(slot_root(), "/.credentials_rsaparams") _ => true })
-  judged(readings: concat(without_key, [DeploySlotPathAbsent { path: concat(slot_root(), "/.credentials_rsaparams") as NonEmptyStr }]), others: [ghrunner()]) == "private"
+  let without_key = filter(slot_readings(root: "700", files: "600"), r => match r { gunbc.ci.deploy_slot_tenancy.DeploySlotPathRead { path: p, directory: _, ownership: _, mode: _ } => (p as String) != concat(slot_root(), "/.credentials_rsaparams") _ => true })
+  judged(readings: concat(without_key, [gunbc.ci.deploy_slot_tenancy.DeploySlotPathAbsent { path: concat(slot_root(), "/.credentials_rsaparams") as std.types.NonEmptyStr }]), others: [ghrunner()]) == "private"
     && judged(readings: without_key, others: [ghrunner()]) == "unread /opt/actions-runner/srv1-02/.credentials_rsaparams"
-    && judged(readings: concat(without_key, [DeploySlotPathUnread { path: concat(slot_root(), "/.credentials_rsaparams") as NonEmptyStr, reason: "ls refused" }]), others: [ghrunner()]) == "unread /opt/actions-runner/srv1-02/.credentials_rsaparams"
-    && judged(readings: slot_readings(root: "700", files: "600"), others: [DeploySlotJobUserUnread { user: "ghrunner" as NonEmptyStr, reason: "id failed" }]) == "unread ghrunner"
+    && judged(readings: concat(without_key, [gunbc.ci.deploy_slot_tenancy.DeploySlotPathUnread { path: concat(slot_root(), "/.credentials_rsaparams") as std.types.NonEmptyStr, reason: "ls refused" }]), others: [ghrunner()]) == "unread /opt/actions-runner/srv1-02/.credentials_rsaparams"
+    && judged(readings: slot_readings(root: "700", files: "600"), others: [gunbc.ci.deploy_slot_tenancy.DeploySlotJobUserUnread { user: "ghrunner" as std.types.NonEmptyStr, reason: "id failed" }]) == "unread ghrunner"
 }
 
 test fn witness_deploy_job_account_is_declared_with_no_binary_grants() -> Bool {
-  match fleet_principal_intent(key: FleetAccountDeployJob) {
-    FleetPrincipalIntent { principal: _, login_policy: _, name_requirements: _, sudo_grants: gs } => count(gs) == 0
+  match gunbc.fleet.fleet_posix_accounts.fleet_principal_intent(key: gunbc.fleet.fleet_posix_accounts.FleetAccountDeployJob) {
+    gunbc.fleet.fleet_posix_accounts.FleetPrincipalIntent { principal: _, login_policy: _, name_requirements: _, sudo_grants: gs } => count(gs) == 0
   }
 }
 
-fn runs_on_text(spec: RunnerSpec) -> String {
+fn runs_on_text(spec: extdeps.github.actions.RunnerSpec) -> String {
   match spec {
-    RunsOnExpression { expression: e } => e
+    extdeps.github.actions.RunsOnExpression { expression: e } => e
     _ => ""
   }
 }
 
 test fn witness_only_the_administrator_edge_job_selects_the_deploy_slot() -> Bool {
-  let host_pinned = runs_on_text(spec: fleet_converge_host_pinned_runner_spec())
-  match outcome_accepted_value(fleet_converge_microvm_controller_install_job()) {
-    Present { value: ji } => match outcome_accepted_value(fleet_converge_dashboard_deploy_job()) {
-      Present { value: jd } =>
+  let host_pinned = runs_on_text(spec: gunbc.fleet.fleet_converge_workflow.fleet_converge_host_pinned_runner_spec())
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job()) {
+    std.optional.Present { value: ji } => match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job()) {
+      std.optional.Present { value: jd } =>
         let install = runs_on_text(spec: ji.runner)
         host_pinned != ""
-          && !string_contains(s: host_pinned, pattern: deploy_slot_runner_group_name as String)
+          && !string_contains(s: host_pinned, pattern: gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String)
           && runs_on_text(spec: jd.runner) == host_pinned
           && string_contains(s: install, pattern: "github.event.inputs.host == 'srv1'")
-          && string_contains(s: install, pattern: concat("\"", concat(deploy_slot_runner_group_name as String, "\"")))
+          && string_contains(s: install, pattern: concat("\"", concat(gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String, "\"")))
           && string_contains(s: install, pattern: "|| fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', github.event.inputs.host))")
-      Absent => false
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn admission_step_run_and_wif_env(st: Outcome<Step>) -> Bool {
-  match outcome_accepted_value(st) {
-    Absent => false
-    Present { value: accepted } => match accepted {
-    RunStep { name: _, id: _, run: r, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+fn admission_step_run_and_wif_env(st: Outcome<extdeps.github.actions.Step>) -> Bool {
+  match v2.std.diagnostic.outcome_accepted_value(st) {
+    std.optional.Absent => false
+    std.optional.Present { value: accepted } => match accepted {
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       string_contains(s: r, pattern: "\"organization_self_hosted_runners\": \"read\"")
         && string_contains(s: r, pattern: "export GUNBC_ORG_ADMIN_TOKEN")
         && string_contains(s: r, pattern: "--function microvm_controller_install_admission_wet")
         && match e {
-          Present { value: kvs } => any(kvs, x => x.key == workload_identity_token_env as String
-            && match x.value { YamlString { value: v } => v == "${{ steps.wif_auth.outputs.access_token }}" _ => false })
-          Absent => false
+          std.optional.Present { value: kvs } => any(kvs, x => x.key == gunbc.auth.access_token_source.workload_identity_token_env as String
+            && match x.value { extdeps.languages.yaml.types.YamlString { value: v } => v == "${{ steps.wif_auth.outputs.access_token }}" _ => false })
+          std.optional.Absent => false
         }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   }
   }
 }
 
 test fn witness_the_admission_step_mints_a_read_only_roster_token_with_its_workload_identity() -> Bool {
-  admission_step_run_and_wif_env(st: fleet_converge_microvm_controller_install_admission_step())
+  admission_step_run_and_wif_env(st: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_admission_step())
 }
 
-fn job_step_id(st: Step) -> String {
+fn job_step_id(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: _, id: Present { value: i }, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
-    UsesStep { name: _, id: Present { value: i }, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
+    extdeps.github.actions.RunStep { name: _, id: std.optional.Present { value: i }, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
+    extdeps.github.actions.UsesStep { name: _, id: std.optional.Present { value: i }, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
     _ => ""
   }
 }
 
-fn job_step_name(st: Step) -> String {
+fn job_step_name(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: Present { value: n }, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
-    UsesStep { name: Present { value: n }, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
+    extdeps.github.actions.RunStep { name: std.optional.Present { value: n }, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
+    extdeps.github.actions.UsesStep { name: std.optional.Present { value: n }, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
     _ => ""
   }
 }
 
-fn job_step_if(st: Step) -> String {
+fn job_step_if(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: Present { value: c }, continue_on_error: _, timeout_minutes: _ } => c
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: Present { value: c }, continue_on_error: _, timeout_minutes: _ } => c
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: std.optional.Present { value: c }, continue_on_error: _, timeout_minutes: _ } => c
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: std.optional.Present { value: c }, continue_on_error: _, timeout_minutes: _ } => c
     _ => ""
   }
 }
 
 test fn witness_the_fleet_key_is_loaded_only_after_the_tenancy_admission() -> Bool {
-  match outcome_accepted_value(fleet_converge_microvm_controller_install_job()) {
-    Absent => false
-    Present { value: j } => {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: j } => {
       let reached = fold(j.steps, init: 0, f: fn(at, st) {
         let id = job_step_id(st: st)
         if at < 0 { at }
@@ -336,16 +299,16 @@ test fn witness_the_fleet_key_is_loaded_only_after_the_tenancy_admission() -> Bo
   }
 }
 
-fn id_of(x: RunnerGroupEnsureReceipt) -> Int {
-  match deploy_slot_runner_group_id(receipt: x) {
-    Absent => 0 - 1
-    Present { value: g } => g.value
+fn id_of(x: gunbc.ci.deploy_slot_tenancy.RunnerGroupEnsureReceipt) -> Int {
+  match gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_id(receipt: x) {
+    std.optional.Absent => 0 - 1
+    std.optional.Present { value: g } => g.value
   }
 }
 
 test fn witness_the_deploy_group_id_comes_only_from_a_receipt_for_this_group_and_workflow() -> Bool {
-  let r = deploy_slot_runner_group_ensure_receipt
+  let r = gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_ensure_receipt
   id_of(x: r) == 10
-    && id_of(x: RunnerGroupEnsureReceipt { run_id: r.run_id, observed_at: r.observed_at, name: "heal-publisher-private", group: JitRunnerGroupId { value: 9 }, selected_workflow: r.selected_workflow }) == 0 - 1
-    && id_of(x: RunnerGroupEnsureReceipt { run_id: r.run_id, observed_at: r.observed_at, name: r.name, group: r.group, selected_workflow: "gunb-ai/gunbc/.github/workflows/witnesses.yml@refs/heads/main" }) == 0 - 1
+    && id_of(x: gunbc.ci.deploy_slot_tenancy.RunnerGroupEnsureReceipt { run_id: r.run_id, observed_at: r.observed_at, name: "heal-publisher-private", group: extdeps.github.actions_jit_runner.JitRunnerGroupId { value: 9 }, selected_workflow: r.selected_workflow }) == 0 - 1
+    && id_of(x: gunbc.ci.deploy_slot_tenancy.RunnerGroupEnsureReceipt { run_id: r.run_id, observed_at: r.observed_at, name: r.name, group: r.group, selected_workflow: "gunb-ai/gunbc/.github/workflows/witnesses.yml@refs/heads/main" }) == 0 - 1
 }

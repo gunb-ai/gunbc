@@ -1,101 +1,25 @@
 module gunbc.compute.restricted_compile_setup
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.human_intervention { EveryProvision }
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, ReversibleByReapply, NoBillingConsequence, UnderApprovedRule,
-  AuthorizationPatternSelection, select_authorization_pattern,
-}
-import gunbc.auth.approved_rule { restricted_compile_start_approved_rule }
-import gunbc.design_ruling { restricted_compile_hermetic_claims_operator_approved_2026_12_07 }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.optional { Optional, Present, Absent }
-import std.algebra { zip_map, trim, skip, string_contains }
-import std.process { ExitSuccess, ExitFailure }
-import std.measure { ByteSize, byte_size_count, hardware_thread_count_value }
-import std.materialization_store_grant { materialization_store_root_path }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import product.host_identity { HostIdentity }
-import extdeps.access.posix { FileMode, file_mode_of_octal_text, file_mode_octal, PosixUser, LoginShellObserved, LoginShellUnobserved }
-import extdeps.posix.identity { PosixOwnerNames }
-import extdeps.exec.command { argv_words }
-import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.git { git_rev_parse_head_args }
-import extdeps.posix.getent { getent_passwd_command, getent_group_command, getent_key_not_found_exit }
-import extdeps.shadow.account_creation { groupadd_with_gid_argv, useradd_declared_account_argv, usermod_append_group_argv }
-import extdeps.tools.env { env_absolute_program }
-import extdeps.tools.gnu_coreutils { coreutils_install_file_owned_argv, mktemp_directory_command, rm_recursive_force_one_file_system_command }
-import extdeps.systemd {
-  SystemdCgroupMemoryLimit, MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent, parse_systemd_memory_limit_show,
-  SystemdUnitProperty, NeedDaemonReload, PrivateNetworkProperty, DynamicUserProperty, StandardOutputProperty,
-  User, WorkingDirectoryProperty, EnvironmentProperty, MemoryMax, MemorySwapMax, CPUQuota, TasksMax, RuntimeMaxSecProperty,
-}
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
-import gunbc.remote_shell_command { ShellSimpleCommand, emit_remote_shell }
-import extdeps.systemd.systemctl {
-  systemctl_version_command, systemctl_show_properties_command, systemctl_show_property_value, systemctl_daemon_reload_argv,
-  systemctl_start_argv, systemd_user_manager_unit, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv,
-  systemctl_user_show_properties_for_uid_argv,
-}
-import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty, systemd_run_transient_wait_unit_command, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_option_words_refused_cause_detail }
-import extdeps.systemd.loginctl { loginctl_enable_linger_argv }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file, systemd_directive_value_wire, DirectiveByteCount, DirectiveCpuTime }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses, ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverExited,
-  owned_directory_ensure_observed, owned_directory_observe, owned_directory_stat_args, owned_directory_install_argv, owned_directory_path,
-  owned_directory_outcome_converged, owned_directory_outcome_detail,
-}
-import gunbc.managed_directory { DirectoryOwnerOnly, DirectoryOwnerAllEveryoneTraverse }
-import gunbc.ensure { EnsureMayApply }
-import gunbc.fleet.fleet_posix_accounts { FleetPosixGroup, FleetOwnedGroup, HostOwnedGroup }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.live_deploy.spec { gunbc_user_work_slice_unit_path }
-import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling, UserWorkSliceUnitFile, UserWorkSliceUnitFileReady, UserWorkSliceUnitFileRefused }
-import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
-import gunbc.compute.host_capacity { host_capacity_home_directories_admitted, user_work_slice_memory_max_for_host, restricted_compile_slots_for_host, restricted_compile_concurrency_for_host }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_serving_account, RemoteBuildServingAccount, remote_build_host_is_serving_candidate }
-import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
-import gunbc.compute.remote_build_serve { serve_identity_document, remote_build_render_entry, RemoteBuildEntryRendered, remote_build_forced_command_words }
-import gunbc.compute.remote_build { RemoteBuildCandidate }
-import extdeps.access.posix { file_mode_of_octal_text, FileMode }
-import extdeps.ssh.keys { authorized_key_entry_line }
-import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store }
-import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent, restricted_compile_standing_for_host }
-import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle,
-  restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
-  restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_install_root, restricted_compile_approved_dir,
-  restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
-  RestrictedCompileApproved, RestrictedCompileUnapproved,
-  restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
-}
-import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused, restricted_compile_measuring_line }
-import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_serve_hand_off }
-import gunbc.resolved_program_store_root { resolved_program_store_root }
-import extdeps.tools.util_linux_setpriv { setpriv_reuid_regid_argv }
-import std.measure { second_count }
-import std.nat { nat_to_decimal_string }
 
-fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
-  PrivilegedEffect {
-    subject: restricted_compile_start_approved_rule.effect_subject,
-    frequency: EveryProvision,
-    reversibility: ReversibleByReapply,
-    surface: ApiSurface,
-    workload_identity: WorkloadIdentityUnbindable { cause: "a host-local start from the service account to a temporary account: no federated provider admits it" as NonEmptyStr },
-    minted_reach: MintsNoCredential,
-    billing: NoBillingConsequence,
-    witness_discharge: UnderApprovedRule { ruling: restricted_compile_hermetic_claims_operator_approved_2026_12_07.reference },
+fn restricted_compile_start_privileged_effect() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: gunbc.auth.approved_rule.restricted_compile_start_approved_rule.effect_subject,
+    frequency: std.human_intervention.EveryProvision,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+    workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "a host-local start from the service account to a temporary account: no federated provider admits it" as std.types.NonEmptyStr },
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.UnderApprovedRule { ruling: gunbc.design_ruling.restricted_compile_hermetic_claims_operator_approved_2026_12_07.reference },
   }
 }
 
-fn restricted_compile_start_authorization() -> AuthorizationPatternSelection {
-  select_authorization_pattern(e: restricted_compile_start_privileged_effect())
+fn restricted_compile_start_authorization() -> gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection {
+  gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: restricted_compile_start_privileged_effect())
 }
 
 data restricted_compile_unit_install_directory: String = "/etc/systemd/system"
-data restricted_compile_root_owner: PosixOwnerNames = PosixOwnerNames { user: "root", group: "root" }
+data restricted_compile_root_owner: extdeps.posix.identity.PosixOwnerNames = extdeps.posix.identity.PosixOwnerNames { user: "root", group: "root" }
 
 type RestrictedCompileApprovedCopy
   = ApprovedKernelRelease
@@ -103,22 +27,23 @@ type RestrictedCompileApprovedCopy
   | ApprovedSystemdVersion
 
 type RestrictedCompileSetupStep
-  = SetupGroup { name: NonEmptyStr, gid: Int }
-  | SetupAccount { user: PosixUser, shell: NonEmptyStr, home: String }
-  | SetupMembership { group: NonEmptyStr, member: NonEmptyStr }
-  | SetupDirectory { target: OwnedDirectoryTarget }
+  = SetupGroup { name: std.types.NonEmptyStr, gid: Int }
+  | SetupAccount { user: extdeps.access.posix.PosixUser, shell: std.types.NonEmptyStr, home: String }
+  | SetupMembership { group: std.types.NonEmptyStr, member: std.types.NonEmptyStr }
+  | SetupDirectory { target: gunbc.owned_directory.OwnedDirectoryTarget }
   | SetupBundleInstalled { manifest: String }
-  | SetupFile { path: String, owner: PosixOwnerNames, mode: FileMode, content: String }
-  | SetupServeBinaryBuild { account: NonEmptyStr, bundle: NonEmptyStr, workdir: String, command: List<String>, built: String }
-  | SetupServeBinary { install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String, source: RestrictedCompileServeBinarySource }
-  | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: FileMode }
+  | SetupFile { path: String, owner: extdeps.posix.identity.PosixOwnerNames, mode: extdeps.access.posix.FileMode, content: String }
+  | SetupServeBinaryBuild { account: std.types.NonEmptyStr, bundle: std.types.NonEmptyStr, workdir: String, command: std.types.List<String>, built: String }
+  | SetupServeBinary { install_path: String, owner: extdeps.posix.identity.PosixOwnerNames, mode: extdeps.access.posix.FileMode, repo_root: String, source: RestrictedCompileServeBinarySource }
+  | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: extdeps.access.posix.FileMode }
   | SetupSystemReload
-  | SetupLinger { account: NonEmptyStr }
-  | SetupUserManager { uid: Int, slice_memory_max: ByteSize }
-  | SetupResolvedPrograms { account: PosixUser, home: String, workdir: String, store: String, runs: List<List<String>> }
+  | SetupUnitEnabled { unit: std.types.NonEmptyStr }
+  | SetupLinger { account: std.types.NonEmptyStr }
+  | SetupUserManager { uid: Int, slice_memory_max: std.measure.ByteSize }
+  | SetupResolvedPrograms { account: extdeps.access.posix.PosixUser, home: String, workdir: String, store: String, runs: std.types.List<std.types.List<String>> }
 
 type RestrictedCompileSetupPlan
-  = RestrictedCompileSetupPlanned { steps: List<RestrictedCompileSetupStep> }
+  = RestrictedCompileSetupPlanned { steps: std.types.List<RestrictedCompileSetupStep> }
   | RestrictedCompileSetupUnplannable { reason: String }
 
 type RestrictedCompileServeBinaryProducer
@@ -126,25 +51,25 @@ type RestrictedCompileServeBinaryProducer
   | ServeBinaryBuiltWithTheBundle
 
 type RestrictedCompileServeBinaryProducerRow {
-  architecture: Architecture
+  architecture: extdeps.toolchain.types.Architecture
   producer: RestrictedCompileServeBinaryProducer
 }
 
-data restricted_compile_serve_binary_producers: List<RestrictedCompileServeBinaryProducerRow> = [
-  RestrictedCompileServeBinaryProducerRow { architecture: Aarch64, producer: ServeBinaryNamedAtApply },
-  RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryBuiltWithTheBundle },
+data restricted_compile_serve_binary_producers: std.types.List<RestrictedCompileServeBinaryProducerRow> = [
+  RestrictedCompileServeBinaryProducerRow { architecture: extdeps.toolchain.types.Aarch64, producer: ServeBinaryNamedAtApply },
+  RestrictedCompileServeBinaryProducerRow { architecture: extdeps.toolchain.types.X86_64, producer: ServeBinaryBuiltWithTheBundle },
 ]
 
 type RestrictedCompileServeBinaryProducerSelection
   = ServeBinaryProducerSelected { producer: RestrictedCompileServeBinaryProducer }
-  | ServeBinaryProducerUndeclared { architecture: Architecture }
-  | ServeBinaryProducerAmbiguous { architecture: Architecture }
+  | ServeBinaryProducerUndeclared { architecture: extdeps.toolchain.types.Architecture }
+  | ServeBinaryProducerAmbiguous { architecture: extdeps.toolchain.types.Architecture }
 
-fn restricted_compile_serve_binary_producer_in(table: List<RestrictedCompileServeBinaryProducerRow>, architecture: Architecture) -> RestrictedCompileServeBinaryProducerSelection {
+fn restricted_compile_serve_binary_producer_in(table: std.types.List<RestrictedCompileServeBinaryProducerRow>, architecture: extdeps.toolchain.types.Architecture) -> RestrictedCompileServeBinaryProducerSelection {
   let rows = table |> filter(r => r.architecture == architecture)
   match rows |> first {
-    Absent => ServeBinaryProducerUndeclared { architecture: architecture }
-    Present { value: r } => if count(rows) > 1 { ServeBinaryProducerAmbiguous { architecture: architecture } } else { ServeBinaryProducerSelected { producer: r.producer } }
+    std.optional.Absent => ServeBinaryProducerUndeclared { architecture: architecture }
+    std.optional.Present { value: r } => if count(rows) > 1 { ServeBinaryProducerAmbiguous { architecture: architecture } } else { ServeBinaryProducerSelected { producer: r.producer } }
   }
 }
 
@@ -154,51 +79,51 @@ type RestrictedCompileServeBinarySource
 
 type RestrictedCompileServeBinaryBuild
   = ServeBinaryNotBuiltHere
-  | ServeBinaryBuildPlanned { scratch: String, command: List<String>, built: String }
+  | ServeBinaryBuildPlanned { scratch: String, command: std.types.List<String>, built: String }
   | ServeBinaryBuildRefused { reason: String }
 
-data restricted_compile_serve_build_member: NonEmptyStr = "serve-build"
-data restricted_compile_serve_build_unit: NonEmptyStr = "gunbc-compile-serve-binary-build"
+data restricted_compile_serve_build_member: std.types.NonEmptyStr = "serve-build"
+data restricted_compile_serve_build_unit: std.types.NonEmptyStr = "gunbc-compile-serve-binary-build"
 
-fn restricted_compile_serve_binary_scratch(instance: HostDashboardInstance) -> String {
+fn restricted_compile_serve_binary_scratch(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
   join([instance.instance_root as String, "/", restricted_compile_serve_build_member as String], "")
 }
 
-fn rcs_setting(property: SystemdUnitProperty, value: String) -> SystemdRunProperty {
-  NamedUnitSetting { property: property, value: value as NonEmptyStr }
+fn rcs_setting(property: extdeps.systemd.SystemdUnitProperty, value: String) -> extdeps.systemd.systemd_run.SystemdRunProperty {
+  extdeps.systemd.systemd_run.NamedUnitSetting { property: property, value: value as std.types.NonEmptyStr }
 }
 
 type RestrictedCompileBundleBuild
-  = BundleBuildReady { command: List<String>, built: String }
+  = BundleBuildReady { command: std.types.List<String>, built: String }
   | BundleBuildRefused { reason: String }
 
-fn restricted_compile_bundle_build(unit: NonEmptyStr, runner: List<SystemdRunProperty>, workdir: String, scratch: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
-  match restricted_compile_bundle_platform(bundle: bundle) {
-    Absent => BundleBuildRefused { reason: "the approved bundle's triple names no Rust target or no dynamic linker, so its build environment cannot be written" }
-    Present { value: platform } => {
+fn restricted_compile_bundle_build(unit: std.types.NonEmptyStr, runner: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, workdir: String, scratch: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+  match gunbc.compute.restricted_compile_units.restricted_compile_bundle_platform(bundle: bundle) {
+    std.optional.Absent => BundleBuildRefused { reason: "the approved bundle's triple names no Rust target or no dynamic linker, so its build environment cannot be written" }
+    std.optional.Present { value: platform } => {
       let bounds = concat(runner, [
-        rcs_setting(property: WorkingDirectoryProperty, value: workdir),
-        rcs_setting(property: MemoryMax, value: systemd_directive_value_wire(value: DirectiveByteCount { bytes: restricted_compile_memory_bytes(memory: limits.memory) })),
-        rcs_setting(property: MemorySwapMax, value: "0"),
-        rcs_setting(property: CPUQuota, value: systemd_directive_value_wire(value: DirectiveCpuTime { threads: limits.cpu })),
-        rcs_setting(property: TasksMax, value: to_string(value: limits.tasks)),
-        rcs_setting(property: RuntimeMaxSecProperty, value: to_string(value: command_seconds)),
+        rcs_setting(property: extdeps.systemd.WorkingDirectoryProperty, value: workdir),
+        rcs_setting(property: extdeps.systemd.MemoryMax, value: extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveByteCount { bytes: gunbc.compute.restricted_compile_capacity.restricted_compile_memory_bytes(memory: limits.memory) })),
+        rcs_setting(property: extdeps.systemd.MemorySwapMax, value: "0"),
+        rcs_setting(property: extdeps.systemd.CPUQuota, value: extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveCpuTime { threads: limits.cpu })),
+        rcs_setting(property: extdeps.systemd.TasksMax, value: to_string(value: limits.tasks)),
+        rcs_setting(property: extdeps.systemd.RuntimeMaxSecProperty, value: to_string(value: command_seconds)),
       ])
-      let environment = map(restricted_compile_build_environment(bundle: bundle, platform: platform, scratch: scratch), a => rcs_setting(property: EnvironmentProperty, value: a))
-      match systemd_run_transient_wait_unit_command(unit: unit, properties: concat(bounds, environment), command_argv: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)) {
-        SystemdRunCommandRefused { cause } => BundleBuildRefused { reason: concat("the build's systemd-run command was refused: ", systemd_run_option_words_refused_cause_detail(cause: cause)) }
-        SystemdRunCommandReady { command } => BundleBuildReady { command: argv_words(command: command), built: restricted_compile_built_gunbc_under(scratch: scratch) }
+      let environment = map(gunbc.compute.restricted_compile_units.restricted_compile_build_environment(bundle: bundle, platform: platform, scratch: scratch), a => rcs_setting(property: extdeps.systemd.EnvironmentProperty, value: a))
+      match extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(unit: unit, properties: concat(bounds, environment), command_argv: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)) {
+        extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause } => BundleBuildRefused { reason: concat("the build's systemd-run command was refused: ", extdeps.systemd.systemd_run.systemd_run_option_words_refused_cause_detail(cause: cause)) }
+        extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => BundleBuildReady { command: extdeps.exec.command.argv_words(command: command), built: gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc_under(scratch: scratch) }
       }
     }
   }
 }
 
-fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryProducer, account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
+fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryProducer, account: extdeps.access.posix.PosixUser, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
   match producer {
     ServeBinaryNamedAtApply => ServeBinaryNotBuiltHere
     ServeBinaryBuiltWithTheBundle => {
       let scratch = restricted_compile_serve_binary_scratch(instance: instance)
-      match restricted_compile_bundle_build(unit: restricted_compile_serve_build_unit, runner: [rcs_setting(property: User, value: account.name as String)], workdir: instance.repo_root as String, scratch: scratch, bundle: bundle, limits: limits, command_seconds: command_seconds) {
+      match restricted_compile_bundle_build(unit: restricted_compile_serve_build_unit, runner: [rcs_setting(property: extdeps.systemd.User, value: account.name as String)], workdir: instance.repo_root as String, scratch: scratch, bundle: bundle, limits: limits, command_seconds: command_seconds) {
         BundleBuildRefused { reason } => ServeBinaryBuildRefused { reason: reason }
         BundleBuildReady { command, built } => ServeBinaryBuildPlanned { scratch: scratch, command: command, built: built }
       }
@@ -206,9 +131,9 @@ fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryP
   }
 }
 
-data restricted_compile_bootstrap_build_unit: NonEmptyStr = "gunbc-compile-bootstrap-build"
+data restricted_compile_bootstrap_build_unit: std.types.NonEmptyStr = "gunbc-compile-bootstrap-build"
 
-fn restricted_compile_bootstrap_build(producer: RestrictedCompileServeBinaryProducer, checkout: String, stage: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+fn restricted_compile_bootstrap_build(producer: RestrictedCompileServeBinaryProducer, checkout: String, stage: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
   match producer {
     ServeBinaryNamedAtApply => BundleBuildRefused { reason: "this architecture's gunbc is built elsewhere and staged, so the bootstrap is not its producer" }
     ServeBinaryBuiltWithTheBundle =>
@@ -220,37 +145,37 @@ fn restricted_compile_bootstrap_build(producer: RestrictedCompileServeBinaryProd
   }
 }
 
-fn rcs_account_directory(account: PosixUser, member: NonEmptyStr, path: String) -> RestrictedCompileSetupStep {
-  SetupDirectory { target: OwnedDirectoryDeclared {
+fn rcs_account_directory(account: extdeps.access.posix.PosixUser, member: std.types.NonEmptyStr, path: String) -> RestrictedCompileSetupStep {
+  SetupDirectory { target: gunbc.owned_directory.OwnedDirectoryDeclared {
     member: member,
-    path: path as FilePath,
-    owner: PosixOwnerNames { user: account.name, group: account.name },
-    mode: DirectoryOwnerOnly,
-    group_adoption: ForeignOwnershipRefuses,
+    path: path as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames { user: account.name, group: account.name },
+    mode: gunbc.managed_directory.DirectoryOwnerOnly,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   } }
 }
 
-fn rcs_root_directory(member: NonEmptyStr, path: String) -> RestrictedCompileSetupStep {
-  SetupDirectory { target: OwnedDirectoryDeclared {
+fn rcs_root_directory(member: std.types.NonEmptyStr, path: String) -> RestrictedCompileSetupStep {
+  SetupDirectory { target: gunbc.owned_directory.OwnedDirectoryDeclared {
     member: member,
-    path: path as FilePath,
+    path: path as std.types.FilePath,
     owner: restricted_compile_root_owner,
-    mode: DirectoryOwnerAllEveryoneTraverse,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   } }
 }
 
-fn rcs_groups(account: RemoteBuildServingAccount) -> List<RestrictedCompileSetupStep> {
+fn rcs_groups(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount) -> std.types.List<RestrictedCompileSetupStep> {
   concat(
     [SetupGroup { name: account.user.name, gid: account.user.gid }],
     flat_map(account.groups, g => match g.ownership {
-      FleetOwnedGroup { gid } => [SetupGroup { name: g.name, gid: gid }]
-      HostOwnedGroup => []
+      gunbc.fleet.fleet_posix_accounts.FleetOwnedGroup { gid } => [SetupGroup { name: g.name, gid: gid }]
+      gunbc.fleet.fleet_posix_accounts.HostOwnedGroup => []
     }),
   )
 }
 
-fn rcs_account_directories(account: RemoteBuildServingAccount, instance: HostDashboardInstance, store_root: String) -> List<RestrictedCompileSetupStep> {
+fn rcs_account_directories(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, store_root: String) -> std.types.List<RestrictedCompileSetupStep> {
   let home = account.home
   [
     rcs_account_directory(account: account.user, member: "ssh", path: concat(home, "/.ssh")),
@@ -258,48 +183,48 @@ fn rcs_account_directories(account: RemoteBuildServingAccount, instance: HostDas
     rcs_account_directory(account: account.user, member: "local-share", path: concat(home, "/.local/share")),
     rcs_account_directory(account: account.user, member: "instance", path: instance.instance_root as String),
     rcs_account_directory(account: account.user, member: "bin", path: concat(instance.instance_root as String, "/bin")),
-    rcs_account_directory(account: account.user, member: "resolved-program-store", path: resolved_program_store_root(serve_binary: instance.serve_binary) as String),
+    rcs_account_directory(account: account.user, member: "resolved-program-store", path: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary) as String),
     rcs_account_directory(account: account.user, member: "result-store", path: store_root),
-    rcs_account_directory(account: account.user, member: "consumption-records", path: restricted_compile_records_root(instance: instance)),
-    rcs_account_directory(account: account.user, member: "request-scratch", path: restricted_compile_scratch_parent(instance: instance)),
+    rcs_account_directory(account: account.user, member: "consumption-records", path: gunbc.compute.restricted_request_attempt.restricted_compile_records_root(instance: instance)),
+    rcs_account_directory(account: account.user, member: "request-scratch", path: gunbc.compute.restricted_compile_serve.restricted_compile_scratch_parent(instance: instance)),
   ]
 }
 
-fn rcs_root_directories() -> List<RestrictedCompileSetupStep> {
+fn rcs_root_directories() -> std.types.List<RestrictedCompileSetupStep> {
   [
-    rcs_root_directory(member: "install", path: restricted_compile_install_root as String),
-    rcs_root_directory(member: "approved", path: restricted_compile_approved_dir()),
-    rcs_root_directory(member: "empty-root", path: restricted_compile_empty_root()),
+    rcs_root_directory(member: "install", path: gunbc.compute.restricted_compile_units.restricted_compile_install_root as String),
+    rcs_root_directory(member: "approved", path: gunbc.compute.restricted_compile_units.restricted_compile_approved_dir()),
+    rcs_root_directory(member: "empty-root", path: gunbc.compute.restricted_compile_units.restricted_compile_empty_root()),
   ]
 }
 
-fn rcs_unit_files(units: List<RestrictedCompileUnitText>, mode: FileMode) -> List<RestrictedCompileSetupStep> {
+fn rcs_unit_files(units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, mode: extdeps.access.posix.FileMode) -> std.types.List<RestrictedCompileSetupStep> {
   map(units, u => SetupFile { path: join([restricted_compile_unit_install_directory, "/", u.name as String], ""), owner: restricted_compile_root_owner, mode: mode, content: u.text })
 }
 
-fn rcs_approved_files(mode: FileMode) -> List<RestrictedCompileSetupStep> {
+fn rcs_approved_files(mode: extdeps.access.posix.FileMode) -> std.types.List<RestrictedCompileSetupStep> {
   [
-    SetupApprovedFile { path: restricted_compile_approved_kernel_release(), copy: ApprovedKernelRelease, mode: mode },
-    SetupApprovedFile { path: restricted_compile_approved_net_dev(), copy: ApprovedNetDev, mode: mode },
-    SetupApprovedFile { path: restricted_compile_approved_systemd_version(), copy: ApprovedSystemdVersion, mode: mode },
+    SetupApprovedFile { path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release(), copy: ApprovedKernelRelease, mode: mode },
+    SetupApprovedFile { path: gunbc.compute.restricted_compile_units.restricted_compile_approved_net_dev(), copy: ApprovedNetDev, mode: mode },
+    SetupApprovedFile { path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version(), copy: ApprovedSystemdVersion, mode: mode },
   ]
 }
 
 data restricted_compile_root_file_mode_text: String = "0644"
 
-fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
-  if !remote_build_host_is_restricted_compile_intended(host: host) {
+fn restricted_compile_setup_plan(host: product.host_identity.HostIdentity, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
+  if !gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: host) {
     RestrictedCompileSetupUnplannable { reason: concat("the host is not intended for the restricted compile route: ", host as String) }
   } else {
-    let account = remote_build_serving_account(host: host)
-    let instance = remote_build_serving_instance(host: host)
-    let slice_memory_max = user_work_slice_memory_max_for_host(host: host)
+    let account = gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host)
+    let instance = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host)
+    let slice_memory_max = gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host)
     restricted_compile_setup_plan_of(
       account: account,
       instance: instance,
-      ledger: host_capacity_home_directories_admitted(host: host),
+      ledger: gunbc.compute.host_capacity.host_capacity_home_directories_admitted(host: host),
       keys: serving_forced_command_line(host: host, times: times),
-      slice: user_work_slice_unit_file_for_host_ceiling(memory_max: slice_memory_max),
+      slice: gunbc.live_deploy.emit.user_work_slice_unit_file_for_host_ceiling(memory_max: slice_memory_max),
       slice_memory_max: slice_memory_max,
       bundle: bundle,
       units: units,
@@ -309,7 +234,7 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
   }
 }
 
-fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
+fn restricted_compile_serve_binary_build_for(account: extdeps.access.posix.PosixUser, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
   match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
     ServeBinaryProducerUndeclared { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_undeclared_reason(architecture: architecture) }
     ServeBinaryProducerAmbiguous { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_ambiguous_reason(architecture: architecture) }
@@ -317,15 +242,15 @@ fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostD
   }
 }
 
-fn rcs_producer_undeclared_reason(architecture: Architecture) -> String {
-  join(["no serve binary producer is declared for ", architecture_diagnostic_name(arch: architecture) as String, " (gunbc.compute.restricted_compile_setup restricted_compile_serve_binary_producers)"], "")
+fn rcs_producer_undeclared_reason(architecture: extdeps.toolchain.types.Architecture) -> String {
+  join(["no serve binary producer is declared for ", extdeps.toolchain.types.architecture_diagnostic_name(arch: architecture) as String, " (gunbc.compute.restricted_compile_setup restricted_compile_serve_binary_producers)"], "")
 }
 
-fn rcs_producer_ambiguous_reason(architecture: Architecture) -> String {
-  join(["more than one serve binary producer is declared for ", architecture_diagnostic_name(arch: architecture) as String, ", so none is chosen"], "")
+fn rcs_producer_ambiguous_reason(architecture: extdeps.toolchain.types.Architecture) -> String {
+  join(["more than one serve binary producer is declared for ", extdeps.toolchain.types.architecture_diagnostic_name(arch: architecture) as String, ", so none is chosen"], "")
 }
 
-fn restricted_compile_bootstrap_build_for(checkout: String, stage: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+fn restricted_compile_bootstrap_build_for(checkout: String, stage: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
   match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
     ServeBinaryProducerUndeclared { architecture } => BundleBuildRefused { reason: rcs_producer_undeclared_reason(architecture: architecture) }
     ServeBinaryProducerAmbiguous { architecture } => BundleBuildRefused { reason: rcs_producer_ambiguous_reason(architecture: architecture) }
@@ -333,36 +258,36 @@ fn restricted_compile_bootstrap_build_for(checkout: String, stage: String, bundl
   }
 }
 
-fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDashboardInstance, times: RemoteBuildRenderedTimes) -> List<List<String>> {
-  let hand_off = remote_build_serve_hand_off(
-    serve_binary: instance.serve_binary as NonEmptyStr,
-    repo_root: instance.repo_root as NonEmptyStr,
+fn restricted_compile_resolved_program_runs(host: product.host_identity.HostIdentity, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> std.types.List<std.types.List<String>> {
+  let hand_off = gunbc.compute.remote_build_wire.remote_build_serve_hand_off(
+    serve_binary: instance.serve_binary as std.types.NonEmptyStr,
+    repo_root: instance.repo_root as std.types.NonEmptyStr,
     host: host as String,
-    leg_ceiling: nat_to_decimal_string(value: second_count(s: times.leg_ceiling)) as NonEmptyStr,
-    command_seconds: nat_to_decimal_string(value: times.command_seconds) as NonEmptyStr,
+    leg_ceiling: std.nat.nat_to_decimal_string(value: std.measure.second_count(s: times.leg_ceiling)) as std.types.NonEmptyStr,
+    command_seconds: std.nat.nat_to_decimal_string(value: times.command_seconds) as std.types.NonEmptyStr,
     accept_instant: "0",
   )
   [
-    map(remote_build_forced_command_words(candidate: RemoteBuildCandidate { host: host, instance: instance }, times: times), w => w as String),
+    map(gunbc.compute.remote_build_serve.remote_build_forced_command_words(candidate: gunbc.compute.remote_build.RemoteBuildCandidate { host: host, instance: instance }, times: times), w => w as String),
     concat([hand_off.program as String], hand_off.arguments),
   ]
 }
 
-fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, slice_memory_max: ByteSize, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan_of(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ledger: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, keys: String?, slice: gunbc.live_deploy.emit.UserWorkSliceUnitFile, slice_memory_max: std.measure.ByteSize, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, resolved_program_runs: std.types.List<std.types.List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
   match serve_binary_build {
     ServeBinaryBuildRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the serve binary build: ", reason) }
     _ => restricted_compile_setup_plan_with(account: account, instance: instance, ledger: ledger, keys: keys, slice: slice, slice_memory_max: slice_memory_max, bundle: bundle, units: units, resolved_program_runs: resolved_program_runs, serve_binary_build: serve_binary_build)
   }
 }
 
-fn rcs_serve_binary_directories(account: PosixUser, build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
+fn rcs_serve_binary_directories(account: extdeps.access.posix.PosixUser, build: RestrictedCompileServeBinaryBuild) -> std.types.List<RestrictedCompileSetupStep> {
   match build {
     ServeBinaryBuildPlanned { scratch, command: _, built: _ } => [rcs_account_directory(account: account, member: restricted_compile_serve_build_member, path: scratch)]
     _ => []
   }
 }
 
-fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: FileMode, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
+fn rcs_serve_binary_steps(account: extdeps.access.posix.PosixUser, owner: extdeps.posix.identity.PosixOwnerNames, mode: extdeps.access.posix.FileMode, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, build: RestrictedCompileServeBinaryBuild) -> std.types.List<RestrictedCompileSetupStep> {
   match build {
     ServeBinaryBuildPlanned { scratch: _, command, built } => [
       SetupServeBinaryBuild { account: account.name, bundle: bundle.version, workdir: instance.repo_root as String, command: command, built: built },
@@ -372,40 +297,41 @@ fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: File
   }
 }
 
-fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, slice_memory_max: ByteSize, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan_with(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ledger: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, keys: String?, slice: gunbc.live_deploy.emit.UserWorkSliceUnitFile, slice_memory_max: std.measure.ByteSize, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, resolved_program_runs: std.types.List<std.types.List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
   match account.user.shell {
-    LoginShellUnobserved => RestrictedCompileSetupUnplannable { reason: "the service account's login shell is not declared" }
-    LoginShellObserved { path: shell } =>
-      match compute_store(instance: instance) {
-        Absent => RestrictedCompileSetupUnplannable { reason: "the serving instance declares no private result store" }
-        Present { value: store } =>
+    extdeps.access.posix.LoginShellUnobserved => RestrictedCompileSetupUnplannable { reason: "the service account's login shell is not declared" }
+    extdeps.access.posix.LoginShellObserved { path: shell } =>
+      match gunbc.compute.work_provider_local.compute_store(instance: instance) {
+        std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the serving instance declares no private result store" }
+        std.optional.Present { value: store } =>
           match keys {
-            Absent => RestrictedCompileSetupUnplannable { reason: "the forced-command authorized_keys line could not be rendered for this host" }
-            Present { value: keys_text } =>
-              match file_mode_of_octal_text(text: restricted_compile_root_file_mode_text) {
-                Absent => RestrictedCompileSetupUnplannable { reason: "the root file mode does not parse" }
-                Present { value: root_file } =>
+            std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the forced-command authorized_keys line could not be rendered for this host" }
+            std.optional.Present { value: keys_text } =>
+              match extdeps.access.posix.file_mode_of_octal_text(text: restricted_compile_root_file_mode_text) {
+                std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the root file mode does not parse" }
+                std.optional.Present { value: root_file } =>
                   match serving_authorized_keys_declared_mode() {
-                    Absent => RestrictedCompileSetupUnplannable { reason: "the authorized_keys mode does not parse" }
-                    Present { value: keys_mode } =>
+                    std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the authorized_keys mode does not parse" }
+                    std.optional.Present { value: keys_mode } =>
                       match serving_serve_binary_declared_mode() {
-                        Absent => RestrictedCompileSetupUnplannable { reason: "the serve binary mode does not parse" }
-                        Present { value: binary_mode } =>
+                        std.optional.Absent => RestrictedCompileSetupUnplannable { reason: "the serve binary mode does not parse" }
+                        std.optional.Present { value: binary_mode } =>
                           match slice {
-                            UserWorkSliceUnitFileRefused { cause } => RestrictedCompileSetupUnplannable { reason: concat("the user-work slice: ", cause) }
-                            UserWorkSliceUnitFileReady { file: slice_file } => {
-                              let owner = PosixOwnerNames { user: account.user.name, group: account.user.name }
+                            gunbc.live_deploy.emit.UserWorkSliceUnitFileRefused { cause } => RestrictedCompileSetupUnplannable { reason: concat("the user-work slice: ", cause) }
+                            gunbc.live_deploy.emit.UserWorkSliceUnitFileReady { file: slice_file } => {
+                              let owner = extdeps.posix.identity.PosixOwnerNames { user: account.user.name, group: account.user.name }
                               let identity = concat(rcs_groups(account: account), concat([SetupAccount { user: account.user, shell: shell, home: account.home }], map(account.groups, g => SetupMembership { group: g.name, member: account.user.name })))
-                              let directories = concat(concat(concat(rcs_root_directories(), map(ledger, t => SetupDirectory { target: t })), rcs_account_directories(account: account, instance: instance, store_root: materialization_store_root_path(root: store.root))), rcs_serve_binary_directories(account: account.user, build: serve_binary_build))
-                              let files = concat(concat(concat([SetupBundleInstalled { manifest: restricted_compile_bundle_manifest(bundle: bundle) }], rcs_unit_files(units: units, mode: root_file)), [
-                                SetupFile { path: gunbc_user_work_slice_unit_path() as String, owner: restricted_compile_root_owner, mode: root_file, content: serialize_systemd_unit_file(file: slice_file) },
+                              let directories = concat(concat(concat(rcs_root_directories(), map(ledger, t => SetupDirectory { target: t })), rcs_account_directories(account: account, instance: instance, store_root: std.materialization_store_grant.materialization_store_root_path(root: store.root))), rcs_serve_binary_directories(account: account.user, build: serve_binary_build))
+                              let files = concat(concat(concat([SetupBundleInstalled { manifest: gunbc.compute.restricted_compile_units.restricted_compile_bundle_manifest(bundle: bundle) }], rcs_unit_files(units: units, mode: root_file)), [
+                                SetupFile { path: gunbc.live_deploy.spec.gunbc_user_work_slice_unit_path() as String, owner: restricted_compile_root_owner, mode: root_file, content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: slice_file) },
                                 SetupFile { path: concat(account.home, "/.ssh/authorized_keys"), owner: owner, mode: keys_mode, content: concat(keys_text, "\n") },
                               ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build))
                               let host_state = concat(rcs_approved_files(mode: root_file), [
                                 SetupSystemReload,
+                                SetupUnitEnabled { unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name },
                                 SetupLinger { account: account.user.name },
                                 SetupUserManager { uid: account.user.uid, slice_memory_max: slice_memory_max },
-                                SetupResolvedPrograms { account: account.user, home: account.home, workdir: instance.repo_root as String, store: resolved_program_store_root(serve_binary: instance.serve_binary) as String, runs: resolved_program_runs },
+                                SetupResolvedPrograms { account: account.user, home: account.home, workdir: instance.repo_root as String, store: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary) as String, runs: resolved_program_runs },
                               ])
                               RestrictedCompileSetupPlanned { steps: concat(concat(identity, directories), concat(files, host_state)) }
                             }
@@ -420,7 +346,7 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
 
 fn rcs_approved_copy_text(c: RestrictedCompileApprovedCopy) -> String {
   match c {
-    ApprovedKernelRelease => "the running kernel release (/proc/sys/kernel/osrelease)"
+    ApprovedKernelRelease => join(["the running kernel release (", gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String, ")"], "")
     ApprovedNetDev => "/proc/net/dev as a transient unit with PrivateNetwork=yes and DynamicUser=yes reads it, written to a file by the manager"
     ApprovedSystemdVersion => "the running systemd's `systemctl --version`"
   }
@@ -439,34 +365,35 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupAccount { user, shell, home } => join(["account ", user.name as String, " uid ", to_string(value: user.uid), " gid ", to_string(value: user.gid), " home ", home, " shell ", shell as String, " (created if absent; other ids refuse); no sudo, forced-command login only"], "")
     SetupMembership { group, member } => join(["membership ", member as String, " in ", group as String], "")
     SetupDirectory { target } => match target {
-      OwnedDirectoryDeclared { member: _, path, owner, mode: _, group_adoption: _ } => join(["directory ", path as String, " owned by ", owner.user as String, ":", owner.group as String, " (another owner refuses)"], "")
-      _ => join(["directory ", owned_directory_path(t: target) as String], "")
+      gunbc.owned_directory.OwnedDirectoryDeclared { member: _, path, owner, mode: _, group_adoption: _ } => join(["directory ", path as String, " owned by ", owner.user as String, ":", owner.group as String, " (another owner refuses)"], "")
+      _ => join(["directory ", gunbc.owned_directory.owned_directory_path(t: target) as String], "")
     }
     SetupBundleInstalled { manifest } => join(["approved bundle present: ", manifest, " readable (root installs the bundle and checks every file against it first)"], "")
-    SetupFile { path, owner, mode, content: _ } => join(["file ", path, " owned by ", owner.user as String, ":", owner.group as String, " mode ", file_mode_octal(mode: mode)], "")
+    SetupFile { path, owner, mode, content: _ } => join(["file ", path, " owned by ", owner.user as String, ":", owner.group as String, " mode ", extdeps.access.posix.file_mode_octal(mode: mode)], "")
     SetupServeBinaryBuild { account, bundle, workdir, command, built } => join(["serve binary built as ", account as String, " in ", workdir, " with the approved bundle ", bundle as String, " into ", built, ": ", join(command, " ")], "")
-    SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
-    SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
-    SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
+    SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", extdeps.access.posix.file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
+    SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", extdeps.access.posix.file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
+    SetupSystemReload => "systemctl daemon-reload (no unit is started)"
+    SetupUnitEnabled { unit } => join(["unit ", unit as String, " enabled, not started: it starts at boot unless the closed-gate marker ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists"], "")
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
-    SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: byte_size_count(b: slice_memory_max))], "")
+    SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: std.measure.byte_size_count(b: slice_memory_max))], "")
     SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")
   }
 }
 
-fn restricted_compile_concurrency_line(host: HostIdentity) -> String {
-  match restricted_compile_concurrency_for_host(host: host) {
-    Absent => "builds at once: none -- no limits are approved, or the fleet census has not read this host's CPU threads"
-    Present { value: c } =>
+fn restricted_compile_concurrency_line(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.compute.host_capacity.restricted_compile_concurrency_for_host(host: host) {
+    std.optional.Absent => "builds at once: none -- no limits are approved, or the fleet census has not read this host's CPU threads"
+    std.optional.Present { value: c } =>
       join([
         "builds at once: ", to_string(value: c.slots),
-        " (the smaller of memory ", to_string(value: c.memory_fit), " -- the build pool less the census headroom, over ", to_string(value: byte_size_count(b: c.footprint)), " bytes a request",
-        " -- and CPU ", to_string(value: c.cpu_fit), " -- the host's threads less those held back, over ", to_string(value: hardware_thread_count_value(t: c.threads)), " threads a request)",
+        " (the smaller of memory ", to_string(value: c.memory_fit), " -- the build pool less the census headroom, over ", to_string(value: std.measure.byte_size_count(b: c.footprint)), " bytes a request",
+        " -- and CPU ", to_string(value: c.cpu_fit), " -- the host's threads less those held back, over ", to_string(value: std.measure.hardware_thread_count_value(t: c.threads)), " threads a request)",
       ], "")
   }
 }
 
-fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, plan: RestrictedCompileSetupPlan) -> String {
+fn restricted_compile_setup_text(host: product.host_identity.HostIdentity, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, plan: RestrictedCompileSetupPlan) -> String {
   let steps = match plan {
     RestrictedCompileSetupPlanned { steps } => map(steps, st => concat("  ", restricted_compile_setup_step_line(step: st)))
     RestrictedCompileSetupUnplannable { reason } => [concat("  host steps not derivable: ", reason)]
@@ -474,14 +401,14 @@ fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBu
   join(concat(concat(
     [
       join(["restricted compile setup for ", host as String, " -- NOTHING HERE HAS BEEN APPLIED; root applies it at the approved cutover with mode=apply"], ""),
-      join(["approved bundle root: ", restricted_compile_bundle_root(bundle: bundle), " (root-owned, every file checked against its manifest at install)"], ""),
+      join(["approved bundle root: ", gunbc.compute.restricted_compile_units.restricted_compile_bundle_root(bundle: bundle), " (root-owned, every file checked against its manifest at install)"], ""),
       "ledger directories another account owns are refused, never adopted: root removes the old, empty ones at cutover",
       restricted_compile_concurrency_line(host: host),
       "steps, in order:",
     ],
     steps,
   ), concat(
-    ["units (install under /etc/systemd/system, owner root, mode 0644; do not enable; start the socket by hand only for the approved checks):"],
+    [join(["units (install under /etc/systemd/system, owner root, mode 0644; setup enables the socket for boot and starts nothing; while ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists the socket does not start):"], "")],
     map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
   )), "\n")
 }
@@ -490,101 +417,101 @@ type RestrictedCompileStepOutcome
   = SetupStepHeld { detail: String }
   | SetupStepFailed { detail: String }
 
-fn rcs_run(argv: List<String>) -> ComputeExec {
-  compute_exec(program: env_absolute_program().invocation as String, workdir: "/", args: argv)
+fn rcs_run(argv: std.types.List<String>) -> gunbc.compute.compute_exec.ComputeExec {
+  gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: "/", args: argv)
 }
 
-fn rcs_ran(what: String, e: ComputeExec, held: String) -> RestrictedCompileStepOutcome {
+fn rcs_ran(what: String, e: gunbc.compute.compute_exec.ComputeExec, held: String) -> RestrictedCompileStepOutcome {
   match e {
-    ComputeExecOk { stdout: _, stderr: _ } => SetupStepHeld { detail: held }
-    ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join([what, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => SetupStepHeld { detail: held }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join([what, " exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
   }
 }
 
-fn rcs_field_at(parts: List<String>, i: Int) -> String {
-  match parts |> skip(n: i) |> first { Present { value: f } => f  Absent => "" }
+fn rcs_field_at(parts: std.types.List<String>, i: Int) -> String {
+  match parts |> skip(n: i) |> first { std.optional.Present { value: f } => f  std.optional.Absent => "" }
 }
 
 fn rcs_field(line: String, i: Int) -> String {
-  rcs_field_at(parts: split(s: trim(s: line), delimiter: ":"), i: i)
+  rcs_field_at(parts: split(s: std.algebra.trim(s: line), delimiter: ":"), i: i)
 }
 
 fn restricted_compile_group_line_holds(line: String, gid: Int) -> Bool {
   rcs_field(line: line, i: 2) == to_string(value: gid)
 }
 
-fn restricted_compile_passwd_line_holds(line: String, user: PosixUser, shell: NonEmptyStr, home: String) -> Bool {
+fn restricted_compile_passwd_line_holds(line: String, user: extdeps.access.posix.PosixUser, shell: std.types.NonEmptyStr, home: String) -> Bool {
   rcs_field(line: line, i: 2) == to_string(value: user.uid) && rcs_field(line: line, i: 3) == to_string(value: user.gid)
     && rcs_field(line: line, i: 5) == home && rcs_field(line: line, i: 6) == (shell as String)
 }
 
-fn restricted_compile_group_line_has_member(line: String, member: NonEmptyStr) -> Bool {
+fn restricted_compile_group_line_has_member(line: String, member: std.types.NonEmptyStr) -> Bool {
   any(split(s: rcs_field(line: line, i: 3), delimiter: ","), m => m == (member as String))
 }
 
-fn rcs_group(name: NonEmptyStr, gid: Int) -> RestrictedCompileStepOutcome {
-  match rcs_run(argv: argv_words(command: getent_group_command(key: name))) {
-    ComputeExecOk { stdout, stderr: _ } =>
+fn rcs_group(name: std.types.NonEmptyStr, gid: Int) -> RestrictedCompileStepOutcome {
+  match rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_group_command(key: name))) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
       if restricted_compile_group_line_holds(line: stdout, gid: gid) { SetupStepHeld { detail: "present at its gid" } }
-      else { SetupStepFailed { detail: concat("present at another gid, never renumbered: ", trim(s: stdout)) } }
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
-      if exit_code == getent_key_not_found_exit { rcs_ran(what: "groupadd", e: rcs_run(argv: groupadd_with_gid_argv(name: name, gid: gid)), held: "created") }
-      else { SetupStepFailed { detail: join(["getent group exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") } }
+      else { SetupStepFailed { detail: concat("present at another gid, never renumbered: ", std.algebra.trim(s: stdout)) } }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      if exit_code == extdeps.posix.getent.getent_key_not_found_exit { rcs_ran(what: "groupadd", e: rcs_run(argv: extdeps.shadow.account_creation.groupadd_with_gid_argv(name: name, gid: gid)), held: "created") }
+      else { SetupStepFailed { detail: join(["getent group exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") } }
   }
 }
 
-fn rcs_account(user: PosixUser, shell: NonEmptyStr, home: String) -> RestrictedCompileStepOutcome {
-  match rcs_run(argv: argv_words(command: getent_passwd_command(key: user.name))) {
-    ComputeExecOk { stdout, stderr: _ } =>
+fn rcs_account(user: extdeps.access.posix.PosixUser, shell: std.types.NonEmptyStr, home: String) -> RestrictedCompileStepOutcome {
+  match rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_passwd_command(key: user.name))) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
       if restricted_compile_passwd_line_holds(line: stdout, user: user, shell: shell, home: home) { SetupStepHeld { detail: "present with its ids, home and shell" } }
-      else { SetupStepFailed { detail: concat("present with other ids, home or shell, never adopted: ", trim(s: stdout)) } }
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
-      if exit_code == getent_key_not_found_exit { rcs_ran(what: "useradd", e: rcs_run(argv: useradd_declared_account_argv(name: user.name, uid: user.uid, gid: user.gid, shell: shell, home: home as NonEmptyStr)), held: "created") }
-      else { SetupStepFailed { detail: join(["getent passwd exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") } }
+      else { SetupStepFailed { detail: concat("present with other ids, home or shell, never adopted: ", std.algebra.trim(s: stdout)) } }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      if exit_code == extdeps.posix.getent.getent_key_not_found_exit { rcs_ran(what: "useradd", e: rcs_run(argv: extdeps.shadow.account_creation.useradd_declared_account_argv(name: user.name, uid: user.uid, gid: user.gid, shell: shell, home: home as std.types.NonEmptyStr)), held: "created") }
+      else { SetupStepFailed { detail: join(["getent passwd exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") } }
   }
 }
 
-fn rcs_membership(group: NonEmptyStr, member: NonEmptyStr) -> RestrictedCompileStepOutcome {
-  match rcs_run(argv: argv_words(command: getent_group_command(key: group))) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["getent group ", group as String, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
-    ComputeExecOk { stdout, stderr: _ } =>
+fn rcs_membership(group: std.types.NonEmptyStr, member: std.types.NonEmptyStr) -> RestrictedCompileStepOutcome {
+  match rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_group_command(key: group))) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["getent group ", group as String, " exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
       if restricted_compile_group_line_has_member(line: stdout, member: member) { SetupStepHeld { detail: "already a member" } }
-      else { rcs_ran(what: "usermod", e: rcs_run(argv: map(usermod_append_group_argv(login: member, group: group), w => w as String)), held: "added") }
+      else { rcs_ran(what: "usermod", e: rcs_run(argv: map(extdeps.shadow.account_creation.usermod_append_group_argv(login: member, group: group), w => w as String)), held: "added") }
   }
 }
 
-fn rcs_observer(argv: List<String>) -> ObserverRead {
+fn rcs_observer(argv: std.types.List<String>) -> gunbc.owned_directory.ObserverRead {
   match rcs_run(argv: argv) {
-    ComputeExecOk { stdout, stderr: _ } => ObserverReadOut { stdout: stdout }
-    ComputeExecFailed { exit_code, stdout: _, stderr } => ObserverReadFailed { origin: ObserverExited { exit_code: exit_code, stderr: stderr } }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => gunbc.owned_directory.ObserverReadOut { stdout: stdout }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: exit_code, stderr: stderr } }
   }
 }
 
-fn rcs_directory(target: OwnedDirectoryTarget) -> RestrictedCompileStepOutcome {
-  let outcome = owned_directory_ensure_observed(
-    policy: EnsureMayApply,
+fn rcs_directory(target: gunbc.owned_directory.OwnedDirectoryTarget) -> RestrictedCompileStepOutcome {
+  let outcome = gunbc.owned_directory.owned_directory_ensure_observed(
+    policy: gunbc.ensure.EnsureMayApply,
     target: target,
-    observe: p => owned_directory_observe(
+    observe: p => gunbc.owned_directory.owned_directory_observe(
       path: p,
       list: q => rcs_observer(argv: ["ls", "-1A", "--", q as String]),
-      stat: q => rcs_observer(argv: concat(["stat"], owned_directory_stat_args(path: q))),
+      stat: q => rcs_observer(argv: concat(["stat"], gunbc.owned_directory.owned_directory_stat_args(path: q))),
     ),
-    run: plan => match rcs_run(argv: owned_directory_install_argv(plan: plan)) { ComputeExecOk { stdout: _, stderr: _ } => true  ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false },
+    run: plan => match rcs_run(argv: gunbc.owned_directory.owned_directory_install_argv(plan: plan)) { gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true  gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false },
   )
-  if owned_directory_outcome_converged(o: outcome) { SetupStepHeld { detail: owned_directory_outcome_detail(o: outcome) } }
-  else { SetupStepFailed { detail: owned_directory_outcome_detail(o: outcome) } }
+  if gunbc.owned_directory.owned_directory_outcome_converged(o: outcome) { SetupStepHeld { detail: gunbc.owned_directory.owned_directory_outcome_detail(o: outcome) } }
+  else { SetupStepFailed { detail: gunbc.owned_directory.owned_directory_outcome_detail(o: outcome) } }
 }
 
-fn rcs_file(stage: String, path: String, owner: PosixOwnerNames, mode: FileMode, content: String) -> RestrictedCompileStepOutcome {
+fn rcs_file(stage: String, path: String, owner: extdeps.posix.identity.PosixOwnerNames, mode: extdeps.access.posix.FileMode, content: String) -> RestrictedCompileStepOutcome {
   let staged = concat(stage, "/file")
-  let w = Filesystem.Write(path: staged, content: content)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: content)
   if !w.success {
     SetupStepFailed { detail: concat("staging write failed: ", w.error) }
   } else {
-    match rcs_ran(what: "install", e: rcs_run(argv: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: owner.user, group: owner.group, source: staged, dest: path)), held: "installed") {
+    match rcs_ran(what: "install", e: rcs_run(argv: extdeps.tools.gnu_coreutils.coreutils_install_file_owned_argv(mode: extdeps.access.posix.file_mode_octal(mode: mode) as std.types.NonEmptyStr, owner: owner.user, group: owner.group, source: staged, dest: path)), held: "installed") {
       SetupStepFailed { detail } => SetupStepFailed { detail: detail }
       SetupStepHeld { detail: _ } => {
-        let back = Filesystem.Read(path: path)
+        let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         if back.success && back.content == content { SetupStepHeld { detail: "installed and read back" } }
         else { SetupStepFailed { detail: "installed, but the read-back is not the content" } }
       }
@@ -594,30 +521,30 @@ fn rcs_file(stage: String, path: String, owner: PosixOwnerNames, mode: FileMode,
 
 fn rcs_sha256(path: String) -> String? {
   match rcs_run(argv: ["sha256sum", "--", path]) {
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-    ComputeExecOk { stdout, stderr: _ } => match sha256sum_line_digest(line: stdout) { Present { value: d } => Present { value: d.hex as String }  Absent => none }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => match extdeps.crypto.hash.sha256sum_line_digest(line: stdout) { std.optional.Present { value: d } => std.optional.Present { value: d.hex as String }  std.optional.Absent => none }
   }
 }
 
-fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String) -> RestrictedCompileStepOutcome {
+fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: extdeps.posix.identity.PosixOwnerNames, mode: extdeps.access.posix.FileMode, repo_root: String) -> RestrictedCompileStepOutcome {
   match rcs_sha256(path: source) {
-    Absent => SetupStepFailed { detail: concat("the serve binary to install could not be digested: ", source) }
-    Present { value: want } =>
-      match rcs_ran(what: "install", e: rcs_run(argv: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: owner.user, group: owner.group, source: source, dest: install_path)), held: "installed") {
+    std.optional.Absent => SetupStepFailed { detail: concat("the serve binary to install could not be digested: ", source) }
+    std.optional.Present { value: want } =>
+      match rcs_ran(what: "install", e: rcs_run(argv: extdeps.tools.gnu_coreutils.coreutils_install_file_owned_argv(mode: extdeps.access.posix.file_mode_octal(mode: mode) as std.types.NonEmptyStr, owner: owner.user, group: owner.group, source: source, dest: install_path)), held: "installed") {
         SetupStepFailed { detail } => SetupStepFailed { detail: detail }
         SetupStepHeld { detail: _ } =>
           match rcs_sha256(path: install_path) {
-            Absent => SetupStepFailed { detail: "the installed serve binary could not be digested" }
-            Present { value: got } =>
+            std.optional.Absent => SetupStepFailed { detail: "the installed serve binary could not be digested" }
+            std.optional.Present { value: got } =>
               if got != want {
                 SetupStepFailed { detail: "the installed serve binary is not the source's bytes" }
               } else {
-                match rcs_run(argv: concat(["/usr/bin/git", "-c", concat("safe.directory=", repo_root)], git_rev_parse_head_args(repository_dir: repo_root))) {
-                  ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["the service checkout's revision could not be read (exit ", to_string(value: exit_code), "): ", trim(s: stderr)], "") }
-                  ComputeExecOk { stdout: revision, stderr: _ } =>
-                    match rcs_file(stage: stage, path: concat(install_path, ".identity"), owner: owner, mode: mode, content: serve_identity_document(revision: trim(s: revision), sha256: got)) {
+                match rcs_run(argv: concat(["/usr/bin/git", "-c", concat("safe.directory=", repo_root)], extdeps.git.git_rev_parse_head_args(repository_dir: repo_root))) {
+                  gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["the service checkout's revision could not be read (exit ", to_string(value: exit_code), "): ", std.algebra.trim(s: stderr)], "") }
+                  gunbc.compute.compute_exec.ComputeExecOk { stdout: revision, stderr: _ } =>
+                    match rcs_file(stage: stage, path: concat(install_path, ".identity"), owner: owner, mode: mode, content: gunbc.compute.remote_build_serve.serve_identity_document(revision: std.algebra.trim(s: revision), sha256: got)) {
                       SetupStepFailed { detail } => SetupStepFailed { detail: concat("identity file: ", detail) }
-                      SetupStepHeld { detail: _ } => SetupStepHeld { detail: join(["installed sha256 ", got, " at revision ", trim(s: revision)], "") }
+                      SetupStepHeld { detail: _ } => SetupStepHeld { detail: join(["installed sha256 ", got, " at revision ", std.algebra.trim(s: revision)], "") }
                     }
                 }
               }
@@ -629,32 +556,32 @@ fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: 
 fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> String? {
   match copy {
     ApprovedKernelRelease => {
-      let r = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
-      if r.success && trim(s: r.content) != "" { Present { value: r.content } } else { none }
+      let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String)
+      if r.success && std.algebra.trim(s: r.content) != "" { std.optional.Present { value: r.content } } else { none }
     }
     ApprovedSystemdVersion =>
-      match rcs_run(argv: argv_words(command: systemctl_version_command())) {
-        ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { none } else { Present { value: stdout } }
-        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+      match rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_version_command())) {
+        gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => if std.algebra.trim(s: stdout) == "" { none } else { std.optional.Present { value: stdout } }
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
       }
     ApprovedNetDev => {
       let captured = concat(stage, "/net-dev")
-      match systemd_run_transient_wait_unit_command(
+      match extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(
         unit: "gunbc-compile-approved-net-dev",
         properties: [
-          NamedUnitSetting { property: PrivateNetworkProperty, value: "yes" },
-          NamedUnitSetting { property: DynamicUserProperty, value: "yes" },
-          NamedUnitSetting { property: StandardOutputProperty, value: concat("truncate:", captured) as NonEmptyStr },
+          (extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.PrivateNetworkProperty, value: "yes" }),
+          (extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.DynamicUserProperty, value: "yes" }),
+          (extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.StandardOutputProperty, value: concat("truncate:", captured) as std.types.NonEmptyStr }),
         ],
         command_argv: ["/usr/bin/cat", "/proc/net/dev"],
       ) {
-        SystemdRunCommandRefused { cause: _ } => none
-        SystemdRunCommandReady { command } =>
-          match rcs_run(argv: argv_words(command: command)) {
-            ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-            ComputeExecOk { stdout: _, stderr: _ } => {
-              let r = Filesystem.Read(path: captured)
-              if r.success && trim(s: r.content) != "" { Present { value: r.content } } else { none }
+        extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => none
+        extdeps.systemd.systemd_run.SystemdRunCommandReady { command } =>
+          match rcs_run(argv: extdeps.exec.command.argv_words(command: command)) {
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => {
+              let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: captured)
+              if r.success && std.algebra.trim(s: r.content) != "" { std.optional.Present { value: r.content } } else { none }
             }
           }
       }
@@ -662,14 +589,14 @@ fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> S
   }
 }
 
-fn rcs_user_manager(uid: Int, slice_memory_max: ByteSize) -> RestrictedCompileStepOutcome {
-  match rcs_ran(what: "start the user manager", e: rcs_run(argv: systemctl_start_argv(unit: systemd_user_manager_unit(uid: uid))), held: "") {
+fn rcs_user_manager(uid: Int, slice_memory_max: std.measure.ByteSize) -> RestrictedCompileStepOutcome {
+  match rcs_ran(what: "start the user manager", e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_start_argv(unit: extdeps.systemd.systemctl.systemd_user_manager_unit(uid: uid))), held: "") {
     SetupStepFailed { detail } => SetupStepFailed { detail: detail }
     SetupStepHeld { detail: _ } =>
-      match rcs_ran(what: "user daemon-reload", e: rcs_run(argv: systemctl_user_daemon_reload_argv(uid: uid)), held: "") {
+      match rcs_ran(what: "user daemon-reload", e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_user_daemon_reload_argv(uid: uid)), held: "") {
         SetupStepFailed { detail } => SetupStepFailed { detail: detail }
         SetupStepHeld { detail: _ } =>
-          match rcs_ran(what: "start the user-work slice", e: rcs_run(argv: systemctl_user_start_for_uid_argv(unit: user_work_slice_unit_name, uid: uid)), held: "") {
+          match rcs_ran(what: "start the user-work slice", e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_user_start_for_uid_argv(unit: gunbc.live_deploy.slice_bounds.user_work_slice_unit_name, uid: uid)), held: "") {
             SetupStepFailed { detail } => SetupStepFailed { detail: detail }
             SetupStepHeld { detail: _ } => {
               let f = restricted_compile_slice_memory_finding(expected: slice_memory_max, read: restricted_compile_slice_memory_max(uid: uid))
@@ -680,55 +607,55 @@ fn rcs_user_manager(uid: Int, slice_memory_max: ByteSize) -> RestrictedCompileSt
   }
 }
 
-fn restricted_compile_slice_memory_max(uid: Int) -> SystemdCgroupMemoryLimit? {
-  match rcs_run(argv: systemctl_user_show_properties_for_uid_argv(unit: user_work_slice_unit_name, uid: uid, properties: [MemoryMax])) {
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-    ComputeExecOk { stdout, stderr: _ } =>
-      match systemctl_show_property_value(text: stdout, key: "MemoryMax") {
-        Absent => none
-        Present { value: raw } => Present { value: parse_systemd_memory_limit_show(raw: trim(s: raw)) }
+fn restricted_compile_slice_memory_max(uid: Int) -> extdeps.systemd.SystemdCgroupMemoryLimit? {
+  match rcs_run(argv: extdeps.systemd.systemctl.systemctl_user_show_properties_for_uid_argv(unit: gunbc.live_deploy.slice_bounds.user_work_slice_unit_name, uid: uid, properties: [extdeps.systemd.MemoryMax])) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
+      match extdeps.systemd.systemctl.systemctl_show_property_value(text: stdout, key: "MemoryMax") {
+        std.optional.Absent => none
+        std.optional.Present { value: raw } => std.optional.Present { value: extdeps.systemd.parse_systemd_memory_limit_show(raw: std.algebra.trim(s: raw)) }
       }
   }
 }
 
-fn restricted_compile_slice_memory_finding(expected: ByteSize, read: SystemdCgroupMemoryLimit?) -> RestrictedCompileFinding {
-  let subject = concat(user_work_slice_unit_name as String, " MemoryMax")
-  let want = to_string(value: byte_size_count(b: expected))
+fn restricted_compile_slice_memory_finding(expected: std.measure.ByteSize, read: extdeps.systemd.SystemdCgroupMemoryLimit?) -> RestrictedCompileFinding {
+  let subject = concat(gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String, " MemoryMax")
+  let want = to_string(value: std.measure.byte_size_count(b: expected))
   match read {
-    Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "MemoryMax could not be read from the account's manager" }
-    Present { value: limit } =>
+    std.optional.Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "MemoryMax could not be read from the account's manager" }
+    std.optional.Present { value: limit } =>
       match limit {
-        MemoryLimitUnbounded => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax reads infinity; the rendered ceiling is ", want) }
-        MemoryLimitAbsent => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax is empty or not a byte count; the rendered ceiling is ", want) }
-        MemoryLimitBytes { bytes } =>
-          if byte_size_count(b: bytes) == byte_size_count(b: expected) {
+        extdeps.systemd.MemoryLimitUnbounded => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax reads infinity; the rendered ceiling is ", want) }
+        extdeps.systemd.MemoryLimitAbsent => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax is empty or not a byte count; the rendered ceiling is ", want) }
+        extdeps.systemd.MemoryLimitBytes { bytes } =>
+          if std.measure.byte_size_count(b: bytes) == std.measure.byte_size_count(b: expected) {
             RestrictedCompileFinding { subject: subject, holds: true, detail: concat("MemoryMax reads the rendered ceiling ", want) }
           } else {
-            RestrictedCompileFinding { subject: subject, holds: false, detail: join(["MemoryMax reads ", to_string(value: byte_size_count(b: bytes)), "; the rendered ceiling is ", want], "") }
+            RestrictedCompileFinding { subject: subject, holds: false, detail: join(["MemoryMax reads ", to_string(value: std.measure.byte_size_count(b: bytes)), "; the rendered ceiling is ", want], "") }
           }
       }
   }
 }
 
 fn restricted_compile_run_stored_a_program(stderr: String) -> Bool {
-  (string_contains(s: stderr, pattern: "[resolved-program] committed entry ")
-    || string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
-    || string_contains(s: stderr, pattern: " published by another writer; its entry stands"))
-    && !string_contains(s: stderr, pattern: "[resolved-program] commit refused")
+  (std.algebra.string_contains(s: stderr, pattern: "[resolved-program] committed entry ")
+    || std.algebra.string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
+    || std.algebra.string_contains(s: stderr, pattern: " published by another writer; its entry stands"))
+    && !std.algebra.string_contains(s: stderr, pattern: "[resolved-program] commit refused")
 }
 
-fn rcs_resolved_program_run(account: PosixUser, home: String, workdir: String, words: List<String>) -> RestrictedCompileStepOutcome {
-  let env = env_absolute_program().invocation as String
+fn rcs_resolved_program_run(account: extdeps.access.posix.PosixUser, home: String, workdir: String, words: std.types.List<String>) -> RestrictedCompileStepOutcome {
+  let env = extdeps.tools.env.env_absolute_program().invocation as String
   let as_account = concat([env, "-u", "SSH_ORIGINAL_COMMAND", concat("HOME=", home), concat("XDG_RUNTIME_DIR=/run/user/", to_string(value: account.uid))], words)
-  let stderr = match compute_exec(program: env, workdir: workdir, args: setpriv_reuid_regid_argv(user: account.name, group: account.name, init_groups: true, command_argv: as_account)) {
-    ComputeExecOk { stdout: _, stderr } => stderr
-    ComputeExecFailed { exit_code: _, stdout: _, stderr } => stderr
+  let stderr = match gunbc.compute.compute_exec.compute_exec(program: env, workdir: workdir, args: extdeps.tools.util_linux_setpriv.setpriv_reuid_regid_argv(user: account.name, group: account.name, init_groups: true, command_argv: as_account)) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr } => stderr
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => stderr
   }
   if restricted_compile_run_stored_a_program(stderr: stderr) { SetupStepHeld { detail: "stored" } }
-  else { SetupStepFailed { detail: concat("the run reported no stored program: ", trim(s: stderr)) } }
+  else { SetupStepFailed { detail: concat("the run reported no stored program: ", std.algebra.trim(s: stderr)) } }
 }
 
-fn rcs_resolved_programs(account: PosixUser, home: String, workdir: String, runs: List<List<String>>) -> RestrictedCompileStepOutcome {
+fn rcs_resolved_programs(account: extdeps.access.posix.PosixUser, home: String, workdir: String, runs: std.types.List<std.types.List<String>>) -> RestrictedCompileStepOutcome {
   fold(runs, init: SetupStepHeld { detail: "" }, f: (acc, words) =>
     match acc {
       SetupStepFailed { detail } => SetupStepFailed { detail: detail }
@@ -744,37 +671,45 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
     SetupMembership { group, member } => rcs_membership(group: group, member: member)
     SetupDirectory { target } => rcs_directory(target: target)
     SetupBundleInstalled { manifest } =>
-      if Filesystem.Read(path: manifest).success { SetupStepHeld { detail: "the manifest is readable" } } else { SetupStepFailed { detail: "the approved bundle's manifest is not readable; install the bundle first" } }
+      if extdeps.filesystem.filesystem_io.Filesystem.Read(path: manifest).success { SetupStepHeld { detail: "the manifest is readable" } } else { SetupStepFailed { detail: "the approved bundle's manifest is not readable; install the bundle first" } }
     SetupFile { path, owner, mode, content } => rcs_file(stage: stage, path: path, owner: owner, mode: mode, content: content)
     SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command, built } =>
       match rcs_ran(what: "the serve binary build", e: rcs_run(argv: command), held: "") {
         SetupStepFailed { detail } => SetupStepFailed { detail: detail }
         SetupStepHeld { detail: _ } =>
           match rcs_sha256(path: built) {
-            Absent => SetupStepFailed { detail: concat("the build exited 0 but left no binary to digest at ", built) }
-            Present { value: d } => SetupStepHeld { detail: concat("built sha256 ", d) }
+            std.optional.Absent => SetupStepFailed { detail: concat("the build exited 0 but left no binary to digest at ", built) }
+            std.optional.Present { value: d } => SetupStepHeld { detail: concat("built sha256 ", d) }
           }
       }
     SetupServeBinary { install_path, owner, mode, repo_root, source } =>
       rcs_serve_binary(stage: stage, source: match source { ServeBinaryFromApplyArgument => serve_binary_source  ServeBinaryFromTheBuild { path } => path }, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
     SetupApprovedFile { path, copy, mode } =>
       match rcs_approved_content(stage: stage, copy: copy) {
-        Absent => SetupStepFailed { detail: concat("could not read ", rcs_approved_copy_text(c: copy)) }
-        Present { value: content } => rcs_file(stage: stage, path: path, owner: restricted_compile_root_owner, mode: mode, content: content)
+        std.optional.Absent => SetupStepFailed { detail: concat("could not read ", rcs_approved_copy_text(c: copy)) }
+        std.optional.Present { value: content } => rcs_file(stage: stage, path: path, owner: restricted_compile_root_owner, mode: mode, content: content)
       }
-    SetupSystemReload => rcs_ran(what: "daemon-reload", e: rcs_run(argv: systemctl_daemon_reload_argv()), held: "reloaded")
-    SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: loginctl_enable_linger_argv(subject: account)), held: "lingering")
+    SetupSystemReload => rcs_ran(what: "daemon-reload", e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()), held: "reloaded")
+    SetupUnitEnabled { unit } =>
+      match rcs_ran(what: concat("enable ", unit as String), e: rcs_run(argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: unit)), held: "") {
+        SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+        SetupStepHeld { detail: _ } => {
+          let f = restricted_compile_enablement_finding(unit: unit, read: restricted_compile_unit_enablement(unit: unit))
+          if f.holds { SetupStepHeld { detail: f.detail } } else { SetupStepFailed { detail: f.detail } }
+        }
+      }
+    SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: extdeps.systemd.loginctl.loginctl_enable_linger_argv(subject: account)), held: "lingering")
     SetupUserManager { uid, slice_memory_max } => rcs_user_manager(uid: uid, slice_memory_max: slice_memory_max)
     SetupResolvedPrograms { account, home, workdir, store: _, runs } => rcs_resolved_programs(account: account, home: home, workdir: workdir, runs: runs)
   }
 }
 
 type RestrictedCompileApplyFold {
-  lines: List<String>
+  lines: std.types.List<String>
   failed: Bool
 }
 
-fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, steps: List<RestrictedCompileSetupStep>) -> RestrictedCompileApplyFold {
+fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, steps: std.types.List<RestrictedCompileSetupStep>) -> RestrictedCompileApplyFold {
   fold(steps, init: RestrictedCompileApplyFold { lines: [], failed: false }, f: (acc, st) =>
     if acc.failed {
       RestrictedCompileApplyFold { lines: append(acc.lines, items: [concat("skip ", restricted_compile_setup_step_line(step: st))]), failed: true }
@@ -787,40 +722,40 @@ fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, st
   )
 }
 
-fn restricted_compile_apply_serve_binary_refusal(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> String? {
+fn restricted_compile_apply_serve_binary_refusal(steps: std.types.List<RestrictedCompileSetupStep>, serve_binary_source: String) -> String? {
   let named = any(steps, st => match st {
     SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false }
     _ => false
   })
   if named {
-    if serve_binary_source == "" || !starts_with(s: serve_binary_source, prefix: "/") { Present { value: "restricted-compile setup apply: serve_binary= must name the built gunbc to install, by absolute path" } } else { none }
+    if serve_binary_source == "" || !starts_with(s: serve_binary_source, prefix: "/") { std.optional.Present { value: "restricted-compile setup apply: serve_binary= must name the built gunbc to install, by absolute path" } } else { none }
   } else if serve_binary_source != "" {
-    Present { value: "restricted-compile setup apply: this host builds its serve binary with its approved bundle, so serve_binary= names a second producer of the installed binary and is refused" }
+    std.optional.Present { value: "restricted-compile setup apply: this host builds its serve binary with its approved bundle, so serve_binary= names a second producer of the installed binary and is refused" }
   } else {
     none
   }
 }
 
-fn restricted_compile_apply(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> CliWireResponse {
+fn restricted_compile_apply(steps: std.types.List<RestrictedCompileSetupStep>, serve_binary_source: String) -> gunbc.cli_wire.CliWireResponse {
   match restricted_compile_apply_serve_binary_refusal(steps: steps, serve_binary_source: serve_binary_source) {
-    Present { value: reason } => restricted_compile_mode_refused(reason: reason)
-    Absent => restricted_compile_apply_admitted(steps: steps, serve_binary_source: serve_binary_source)
+    std.optional.Present { value: reason } => restricted_compile_mode_refused(reason: reason)
+    std.optional.Absent => restricted_compile_apply_admitted(steps: steps, serve_binary_source: serve_binary_source)
   }
 }
 
-fn restricted_compile_apply_admitted(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> CliWireResponse {
-  match rcs_run(argv: argv_words(command: mktemp_directory_command(template: "/run/gunbc-compile-setup.XXXXXXXX"))) {
-    ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: root's staging directory could not be made: ", trim(s: stderr)))
-    ComputeExecOk { stdout, stderr: _ } => {
-      let stage = trim(s: stdout)
+fn restricted_compile_apply_admitted(steps: std.types.List<RestrictedCompileSetupStep>, serve_binary_source: String) -> gunbc.cli_wire.CliWireResponse {
+  match rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/run/gunbc-compile-setup.XXXXXXXX"))) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: root's staging directory could not be made: ", std.algebra.trim(s: stderr)))
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => {
+      let stage = std.algebra.trim(s: stdout)
       let applied = restricted_compile_apply_steps(stage: stage, serve_binary_source: serve_binary_source, steps: steps)
-      let removed = rcs_run(argv: argv_words(command: rm_recursive_force_one_file_system_command(path: stage)))
-      let cleanup = match removed { ComputeExecOk { stdout: _, stderr: _ } => []  ComputeExecFailed { exit_code: _, stdout: _, stderr } => [concat("FAIL root's staging directory could not be removed: ", trim(s: stderr))] }
+      let removed = rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: stage)))
+      let cleanup = match removed { gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => []  gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => [concat("FAIL root's staging directory could not be removed: ", std.algebra.trim(s: stderr))] }
       let text = concat(join(concat(applied.lines, cleanup), "\n"), "\n")
       if applied.failed || count(cleanup) > 0 {
-        CliWirePrintable { bytes: text, exit: ExitFailure { code: 1, reason: "restricted-compile setup apply: a step did not hold" } }
+        gunbc.cli_wire.CliWirePrintable { bytes: text, exit: std.process.ExitFailure { code: 1, reason: "restricted-compile setup apply: a step did not hold" } }
       } else {
-        CliWirePrintable { bytes: text, exit: ExitSuccess }
+        gunbc.cli_wire.CliWirePrintable { bytes: text, exit: std.process.ExitSuccess }
       }
     }
   }
@@ -836,64 +771,64 @@ fn restricted_compile_setup_mode_of(word: String) -> RestrictedCompileSetupMode 
 }
 
 fn restricted_compile_host_admitted(host: String) -> Bool {
-  remote_build_host_is_restricted_compile(host: host as HostIdentity) || remote_build_host_is_restricted_compile_intended(host: host as HostIdentity)
+  gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: host as product.host_identity.HostIdentity) || gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: host as product.host_identity.HostIdentity)
 }
 
-fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_binary: String = "") -> CliWireResponse {
+fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_binary: String = "") -> gunbc.cli_wire.CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile setup: not an intended restricted compile host: ", host))
   } else {
-    match restricted_compile_times_for_host(host: host as HostIdentity) {
-      RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the time rule does not derive the limits: ", reason))
-      RestrictedCompileTimesDerived { times } => restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times)
-      RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
-        restricted_compile_with_first_line(response: restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times), line: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
+    match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: host as product.host_identity.HostIdentity) {
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the time rule does not derive the limits: ", reason))
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times)
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
+        restricted_compile_with_first_line(response: restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times), line: gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
     }
   }
 }
 
-fn restricted_compile_bootstrap_cli(host: String, checkout: String, stage: String) -> CliWireResponse {
+fn restricted_compile_bootstrap_cli(host: String, checkout: String, stage: String) -> gunbc.cli_wire.CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: not an intended restricted compile host: ", host))
   } else {
-    match restricted_compile_times_for_host(host: host as HostIdentity) {
-      RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused, the time rule does not derive the limits: ", reason))
-      RestrictedCompileTimesDerived { times } => restricted_compile_bootstrap_standing(host: host, checkout: checkout, stage: stage, times: times)
-      RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
-        restricted_compile_with_first_line(response: restricted_compile_bootstrap_standing(host: host, checkout: checkout, stage: stage, times: times), line: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
+    match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: host as product.host_identity.HostIdentity) {
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused, the time rule does not derive the limits: ", reason))
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => restricted_compile_bootstrap_standing(host: host, checkout: checkout, stage: stage, times: times)
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
+        restricted_compile_with_first_line(response: restricted_compile_bootstrap_standing(host: host, checkout: checkout, stage: stage, times: times), line: gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
     }
   }
 }
 
-fn restricted_compile_bootstrap_standing(host: String, checkout: String, stage: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
-  match restricted_compile_standing_for_host(host: host as HostIdentity) {
-    RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused, the route is not approved: ", reason))
-    RestrictedCompileApproved { bundle, limits } =>
+fn restricted_compile_bootstrap_standing(host: String, checkout: String, stage: String, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: host as product.host_identity.HostIdentity) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused, the route is not approved: ", reason))
+    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
       match restricted_compile_bootstrap_build_for(checkout: checkout, stage: stage, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int) {
         BundleBuildRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused: ", reason))
         BundleBuildReady { command, built } =>
-          CliWirePrintable {
+          gunbc.cli_wire.CliWirePrintable {
             bytes: join([
-              emit_remote_shell(command: ShellSimpleCommand { words: map(command, w => w as NonEmptyStr), redirections: [] }) as String,
+              gunbc.remote_shell_command.emit_remote_shell(command: gunbc.remote_shell_command.ShellSimpleCommand { words: map(command, w => w as std.types.NonEmptyStr), redirections: [] }) as String,
               "\n", "built: ", built, "\n",
             ], ""),
-            exit: ExitSuccess,
+            exit: std.process.ExitSuccess,
           }
       }
   }
 }
 
-fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
-  match restricted_compile_standing_for_host(host: host as HostIdentity) {
-    RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
-    RestrictedCompileApproved { bundle, limits } =>
-      match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
-        RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
-        RestrictedCompileUnitsRendered { units } => {
-          let plan = restricted_compile_setup_plan(host: host as HostIdentity, bundle: bundle, limits: limits, units: units, times: times)
+fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: String, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: host as product.host_identity.HostIdentity) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
+    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
+      match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: host as product.host_identity.HostIdentity)) {
+        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
+        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } => {
+          let plan = restricted_compile_setup_plan(host: host as product.host_identity.HostIdentity, bundle: bundle, limits: limits, units: units, times: times)
           match restricted_compile_setup_mode_of(word: mode) {
             RestrictedCompileSetupModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: mode is print or apply, not: ", word))
-            RestrictedCompileSetupPrint => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units, plan: plan), "\n"), exit: ExitSuccess }
+            RestrictedCompileSetupPrint => gunbc.cli_wire.CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as product.host_identity.HostIdentity, bundle: bundle, units: units, plan: plan), "\n"), exit: std.process.ExitSuccess }
             RestrictedCompileSetupApply =>
               match plan {
                 RestrictedCompileSetupUnplannable { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: refused: ", reason))
@@ -911,136 +846,204 @@ type RestrictedCompileFinding {
   detail: String
 }
 
-fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, installed: List<String?>, dropins_present: List<Bool>) -> List<RestrictedCompileFinding> {
+fn restricted_compile_unit_findings(units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, installed: std.types.List<String?>, dropins_present: std.types.List<Bool>) -> std.types.List<RestrictedCompileFinding> {
   concat(
-    zip_map(a: units, b: installed, f: (u, i) => match i {
-      Absent => RestrictedCompileFinding { subject: u.name as String, holds: false, detail: "not installed or unreadable" }
-      Present { value: text } => RestrictedCompileFinding { subject: u.name as String, holds: text == u.text, detail: if text == u.text { "matches the rendered unit" } else { "differs from the rendered unit" } }
+    std.algebra.zip_map(a: units, b: installed, f: (u, i) => match i {
+      std.optional.Absent => RestrictedCompileFinding { subject: u.name as String, holds: false, detail: "not installed or unreadable" }
+      std.optional.Present { value: text } => RestrictedCompileFinding { subject: u.name as String, holds: text == u.text, detail: if text == u.text { "matches the rendered unit" } else { "differs from the rendered unit" } }
     }),
-    zip_map(a: units, b: dropins_present, f: (u, d) => RestrictedCompileFinding { subject: concat(u.name as String, ".d"), holds: !d, detail: if d { "a drop-in directory exists" } else { "no drop-in directory" } }),
+    std.algebra.zip_map(a: units, b: dropins_present, f: (u, d) => RestrictedCompileFinding { subject: concat(u.name as String, ".d"), holds: !d, detail: if d { "a drop-in directory exists" } else { "no drop-in directory" } }),
   )
 }
 
-fn restricted_compile_reload_findings(units: List<RestrictedCompileUnitText>, need_reload: List<String?>) -> List<RestrictedCompileFinding> {
-  zip_map(a: units, b: need_reload, f: (u, n) => match n {
-    Absent => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: false, detail: "NeedDaemonReload could not be read" }
-    Present { value: v } => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: v == "no", detail: if v == "no" { "no reload pending" } else { concat("a reload is pending: NeedDaemonReload=", v) } }
+fn restricted_compile_reload_findings(units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, need_reload: std.types.List<String?>) -> std.types.List<RestrictedCompileFinding> {
+  std.algebra.zip_map(a: units, b: need_reload, f: (u, n) => match n {
+    std.optional.Absent => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: false, detail: "NeedDaemonReload could not be read" }
+    std.optional.Present { value: v } => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: v == "no", detail: if v == "no" { "no reload pending" } else { concat("a reload is pending: NeedDaemonReload=", v) } }
   })
 }
 
 fn restricted_compile_systemd_finding(running: String?, approved: String?) -> RestrictedCompileFinding {
   match approved {
-    Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "no approved systemd version was saved by setup" }
-    Present { value: a } =>
+    std.optional.Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "no approved systemd version was saved by setup" }
+    std.optional.Present { value: a } =>
       match running {
-        Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "the running systemd's version could not be read" }
-        Present { value: r } => RestrictedCompileFinding { subject: "systemd version", holds: r == a, detail: if r == a { "the version setup saved" } else { "differs from the version setup saved" } }
+        std.optional.Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "the running systemd's version could not be read" }
+        std.optional.Present { value: r } => RestrictedCompileFinding { subject: "systemd version", holds: r == a, detail: if r == a { "the version setup saved" } else { "differs from the version setup saved" } }
       }
   }
 }
 
-fn restricted_compile_findings_text(findings: List<RestrictedCompileFinding>) -> String {
+fn restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExec) -> RestrictedCompileFinding {
+  let subject = concat("command status recorder ", extdeps.tools.gnu_time.gnu_time_program().invocation as String)
+  let probe = join(std.algebra.skip(xs: gunbc.compute.restricted_compile_units.restricted_compile_status_recorder_probe(), n: 2), " ")
+  match ran {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["it could not run ", probe, " (exit ", to_string(value: exit_code), "): ", std.algebra.trim(s: stderr)], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr } =>
+      match extdeps.tools.gnu_time.gnu_time_verbose_reports(text: stderr) |> first {
+        std.optional.Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "it ran, but wrote no -v report the build door can read" }
+        std.optional.Present { value: r } =>
+          if r.command_line == probe && r.exit_status == 0 && (match r.terminating_signal { std.optional.Absent => true  std.optional.Present { value: _ } => false }) {
+            RestrictedCompileFinding { subject: subject, holds: true, detail: join(["it ran ", probe, " and its -v report reads exit status 0"], "") }
+          } else {
+            RestrictedCompileFinding { subject: subject, holds: false, detail: join(["its -v report of ", probe, " reads command '", r.command_line, "', exit status ", to_string(value: r.exit_status)], "") }
+          }
+      }
+  }
+}
+
+fn restricted_compile_unit_enablement(unit: std.types.NonEmptyStr) -> String? {
+  let out = match rcs_run(argv: extdeps.systemd.systemctl.systemctl_is_enabled_argv(unit: unit)) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout, stderr: _ } => std.algebra.trim(s: stdout)
+  }
+  if out == "" { none } else { std.optional.Present { value: out } }
+}
+
+fn restricted_compile_enablement_finding(unit: std.types.NonEmptyStr, read: String?) -> RestrictedCompileFinding {
+  let subject = concat(unit as String, " enablement")
+  match read {
+    std.optional.Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "systemctl is-enabled reported nothing" }
+    std.optional.Present { value: state } =>
+      if state == "enabled" { RestrictedCompileFinding { subject: subject, holds: true, detail: "enabled, so it starts at boot unless the closed gate is in place" } }
+      else { RestrictedCompileFinding { subject: subject, holds: false, detail: concat("not enabled, so the door stays off after a reboot: is-enabled reads ", state) } }
+  }
+}
+
+type RestrictedCompileKernelApproval
+  = KernelReleaseApproved
+  | KernelReleaseDiffersFromApproval { running: String, approved: String }
+  | KernelReleaseApprovalUnread
+  | KernelReleaseUnread
+
+fn restricted_compile_kernel_approval(running: String?, approved: String?) -> RestrictedCompileKernelApproval {
+  match approved {
+    std.optional.Absent => KernelReleaseApprovalUnread
+    std.optional.Present { value: a } =>
+      match running {
+        std.optional.Absent => KernelReleaseUnread
+        std.optional.Present { value: r } => if r == a { KernelReleaseApproved } else { KernelReleaseDiffersFromApproval { running: std.algebra.trim(s: r), approved: std.algebra.trim(s: a) } }
+      }
+  }
+}
+
+fn restricted_compile_kernel_finding(approval: RestrictedCompileKernelApproval) -> RestrictedCompileFinding {
+  let subject = "kernel release"
+  match approval {
+    KernelReleaseApproved => RestrictedCompileFinding { subject: subject, holds: true, detail: "the release setup approved" }
+    KernelReleaseApprovalUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("no approved kernel release was saved by setup at ", gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()) }
+    KernelReleaseUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: "the running kernel release could not be read" }
+    KernelReleaseDiffersFromApproval { running, approved } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["the running kernel ", running, " is not the release setup approved, ", approved, ": every build refuses at its kernel-release start step until an operator accepts this kernel and re-runs setup apply, which records it"], "") }
+  }
+}
+
+fn restricted_compile_findings_text(findings: std.types.List<RestrictedCompileFinding>) -> String {
   join(map(findings, f => join([if f.holds { "ok   " } else { "FAIL " }, f.subject, ": ", f.detail], "")), "\n")
 }
 
 fn restricted_compile_read_optional(path: String) -> String? {
-  let r = Filesystem.Read(path: path)
-  if r.success { Present { value: r.content } } else { none }
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if r.success { std.optional.Present { value: r.content } } else { none }
 }
 
 fn restricted_compile_dropin_present(path: String) -> Bool {
-  let l = Filesystem.List(path: path)
+  let l = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
   !(!l.success && l.error_kind == "not_found")
 }
 
-fn restricted_compile_reload_subject(name: NonEmptyStr) -> NonEmptyStr {
+fn restricted_compile_reload_subject(name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   let parts = split(s: name as String, delimiter: "@.")
   if count(parts) == 2 {
-    join([rcs_field_at(parts: parts, i: 0), "@setup-check.", rcs_field_at(parts: parts, i: 1)], "") as NonEmptyStr
+    join([rcs_field_at(parts: parts, i: 0), "@setup-check.", rcs_field_at(parts: parts, i: 1)], "") as std.types.NonEmptyStr
   } else {
     name
   }
 }
 
-fn restricted_compile_need_reload(unit: NonEmptyStr) -> String? {
-  match rcs_run(argv: argv_words(command: systemctl_show_properties_command(unit: restricted_compile_reload_subject(name: unit), properties: [NeedDaemonReload]))) {
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-    ComputeExecOk { stdout, stderr: _ } => systemctl_show_property_value(text: stdout, key: "NeedDaemonReload")
+fn restricted_compile_need_reload(unit: std.types.NonEmptyStr) -> String? {
+  match rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: restricted_compile_reload_subject(name: unit), properties: [extdeps.systemd.NeedDaemonReload]))) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => extdeps.systemd.systemctl.systemctl_show_property_value(text: stdout, key: "NeedDaemonReload")
   }
 }
 
 fn restricted_compile_running_systemd() -> String? {
-  match rcs_run(argv: argv_words(command: systemctl_version_command())) {
-    ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { none } else { Present { value: stdout } }
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  match rcs_run(argv: extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_version_command())) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => if std.algebra.trim(s: stdout) == "" { none } else { std.optional.Present { value: stdout } }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
   }
 }
 
-fn restricted_compile_with_first_line(response: CliWireResponse, line: String) -> CliWireResponse {
+fn restricted_compile_with_first_line(response: gunbc.cli_wire.CliWireResponse, line: String) -> gunbc.cli_wire.CliWireResponse {
   match response {
-    CliWirePrintable { bytes, exit } => CliWirePrintable { bytes: join([line, "\n", bytes], ""), exit: exit }
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } => gunbc.cli_wire.CliWirePrintable { bytes: join([line, "\n", bytes], ""), exit: exit }
     _ => response
   }
 }
 
-fn restricted_compile_mode_refused(reason: String) -> CliWireResponse {
-  CliWirePrintable { bytes: concat(reason, "\n"), exit: ExitFailure { code: 2, reason: reason } }
+fn restricted_compile_mode_refused(reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: concat(reason, "\n"), exit: std.process.ExitFailure { code: 2, reason: reason } }
 }
 
-fn restricted_compile_check_cli(host: String) -> CliWireResponse {
+fn restricted_compile_check_cli(host: String) -> gunbc.cli_wire.CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile check: not an intended restricted compile host: ", host))
   } else {
-    match restricted_compile_times_for_host(host: host as HostIdentity) {
-      RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the time rule does not derive the limits: ", reason))
-      RestrictedCompileTimesDerived { times } => restricted_compile_check_standing(host: host, times: times, standing: [])
-      RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
-        restricted_compile_check_standing(host: host, times: times, standing: [RestrictedCompileFinding { subject: "time rule", holds: false, detail: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) }])
+    match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: host as product.host_identity.HostIdentity) {
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the time rule does not derive the limits: ", reason))
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => restricted_compile_check_standing(host: host, times: times, standing: [])
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
+        restricted_compile_check_standing(host: host, times: times, standing: [RestrictedCompileFinding { subject: "time rule", holds: false, detail: gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) }])
     }
   }
 }
 
-fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTimes, standing: List<RestrictedCompileFinding>) -> CliWireResponse {
-  match restricted_compile_standing_for_host(host: host as HostIdentity) {
-    RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
-    RestrictedCompileApproved { bundle, limits } =>
-      match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
-        RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused: ", reason))
-        RestrictedCompileUnitsRendered { units } => {
+fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes, standing: std.types.List<RestrictedCompileFinding>) -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: host as product.host_identity.HostIdentity) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
+    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
+      match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: host as product.host_identity.HostIdentity)) {
+        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused: ", reason))
+        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } => {
           let installed = map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], "")))
           let dropins = map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], "")))
           let findings = concat(concat(
             restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
             restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
           ), concat([
-            restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version())),
-            restricted_compile_slice_memory_finding(expected: user_work_slice_memory_max_for_host(host: host as HostIdentity), read: restricted_compile_slice_memory_max(uid: remote_build_serving_account(host: host as HostIdentity).user.uid)),
+            restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
+            restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
+            restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: restricted_compile_unit_enablement(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)),
+            restricted_compile_slice_memory_finding(expected: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_slice_memory_max(uid: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host as product.host_identity.HostIdentity).user.uid)),
+            restricted_compile_status_recorder_finding(ran: rcs_run(argv: gunbc.compute.restricted_compile_units.restricted_compile_status_recorder_probe())),
           ], standing))
           let text = restricted_compile_findings_text(findings: findings)
           if all(findings, f => f.holds) {
-            CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }
+            gunbc.cli_wire.CliWirePrintable { bytes: concat(text, "\n"), exit: std.process.ExitSuccess }
           } else {
-            CliWirePrintable { bytes: concat(text, "\n"), exit: ExitFailure { code: 1, reason: "restricted-compile check: a finding does not hold" } }
+            gunbc.cli_wire.CliWirePrintable { bytes: concat(text, "\n"), exit: std.process.ExitFailure { code: 1, reason: "restricted-compile check: a finding does not hold" } }
           }
         }
       }
   }
 }
 
-fn serving_forced_command_line(host: HostIdentity, times: RemoteBuildRenderedTimes) -> String? {
-  match remote_build_host_is_serving_candidate(host: host) {
-    false => Absent
-    true => match remote_build_render_entry(candidate: RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }, times: times) {
-      RemoteBuildEntryRendered { entries } => Present { value: join(map(entries, e => authorized_key_entry_line(e: e)), "\n") }
-      _ => Absent
+fn serving_forced_command_line(host: product.host_identity.HostIdentity, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes) -> String? {
+  match gunbc.compute.remote_build_hosts.remote_build_host_is_serving_candidate(host: host) {
+    false => std.optional.Absent
+    true => match gunbc.compute.remote_build_serve.remote_build_render_entry(candidate: (gunbc.compute.remote_build.RemoteBuildCandidate { host: host, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host) }), times: times) {
+      gunbc.compute.remote_build_serve.RemoteBuildEntryRendered { entries } => std.optional.Present { value: join(map(entries, e => extdeps.ssh.keys.authorized_key_entry_line(e: e)), "\n") }
+      _ => std.optional.Absent
     }
   }
 }
 
-fn serving_authorized_keys_declared_mode() -> FileMode? {
-  file_mode_of_octal_text(text: "0600")
+fn serving_authorized_keys_declared_mode() -> extdeps.access.posix.FileMode? {
+  extdeps.access.posix.file_mode_of_octal_text(text: "0600")
 }
 
-fn serving_serve_binary_declared_mode() -> FileMode? {
-  file_mode_of_octal_text(text: "0755")
+fn serving_serve_binary_declared_mode() -> extdeps.access.posix.FileMode? {
+  extdeps.access.posix.file_mode_of_octal_text(text: "0755")
 }

@@ -1,18 +1,15 @@
 module gunbc.planning.piece.v1_products_v1_free
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, seed_tests, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.v1_interpreter_delete { v1_interpreter_delete }
-import gunbc.planning.piece.v1_hand_queue_drain { v1_hand_queue_drain }
 
-data v1_products_v1_free_witness_module: NewModule = new_module(path: "test.claim.v1_products_v1_free_witness")
+data v1_products_v1_free_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.v1_products_v1_free_witness")
 
-data v1_products_v1_free: Piece = Piece {
-  id: pid(s: "v1-products-v1-free"),
-  identity: minted(s: "rn_NTQJM3ECTNN49NG2SSR9TNX2RX"),
-  owner: SelfHostOwner,
+data v1_products_v1_free: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v1-products-v1-free"),
+  identity: gunbc.planning.piece.minted(s: "rn_NTQJM3ECTNN49NG2SSR9TNX2RX"),
+  owner: gunbc.planning.piece.SelfHostOwner,
   name: "Every product builds with the old source directory absent",
-  produces: [creates(module_path: v1_products_v1_free_witness_module)],
+  produces: [gunbc.planning.piece.creates(module_path: v1_products_v1_free_witness_module)],
   delivers: [],
-  needs: [v1_interpreter_delete.id, v1_hand_queue_drain.id],
-  checks: [seed_tests(module_path: "test.claim.stage0_rust_product_reachability_witness", anchor: "product_reachability_exact_sets_partition_verdicts"), owed_tests(module_path: v1_products_v1_free_witness_module)],
+  needs: [gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id, gunbc.planning.piece.v1_hand_queue_drain.v1_hand_queue_drain.id, gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced.id],
+  checks: [gunbc.planning.piece.seed_tests(module_path: "test.claim.stage0_rust_product_reachability_witness", anchor: "product_reachability_exact_sets_partition_verdicts"), gunbc.planning.piece.owed_tests(module_path: v1_products_v1_free_witness_module)],
 }

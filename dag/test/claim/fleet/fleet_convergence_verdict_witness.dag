@@ -1,124 +1,95 @@
 module test.claim.fleet.fleet_convergence_verdict_witness
 
-import gunbc.network_identity_subsumption { srv3_post_install_lease_table_fixture }
-import gunbc.srv3.srv3_os_install_diagnostic { srv3_install_hang_no_router_lease_ms }
-import std.types { Bool, String, NonEmptyStr, List, Int }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.fleet_enrollment { fleet_enrollments }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import gunbc.fleet.fleet_converge_cli { ConvergeCliReceipt, ConvergeCliRefusalCause, KnobFrontier }
-import gunbc.host.host_converge { VerdictConverged, VerdictAbsent, Drifted }
-import gunbc.fleet.fleet_convergence_verdict {
-  fleet_convergence_verdict,
-  FleetConvergenceVerdict,
-  FleetConverged,
-  FleetNotConverged,
-  fleet_unobserved_cell_count,
-  host_knob_standing,
-  HostKnobStanding,
-  KnobConverged,
-  KnobNotConverged,
-  KnobUnobserved,
-  RequiredCellStanding,
-  CellConverged,
-  CellUnobserved,
-  CellUnreachable,
-  CellDrifted,
-  CellConflict,
-  cell_standing_is_converged,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn no_receipts() -> List<ConvergeCliReceipt> {
+fn no_receipts() -> std.types.List<gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt> {
   []
 }
 
-fn converged_receipt(host: String) -> ConvergeCliReceipt {
-  ConvergeCliReceipt { host: host, applied: 0, drifted: 0, verdict: VerdictConverged, reason: none }
+fn converged_receipt(host: String) -> gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt {
+  gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt { host: host, applied: 0, drifted: 0, verdict: gunbc.host.host_converge.VerdictConverged, reason: none }
 }
 
 test fn live_fleet_is_not_converged_and_unobserved_cells_are_counted() -> Bool {
-  match fleet_convergence_verdict(enrollments: fleet_enrollments, receipts: no_receipts()) {
-    FleetNotConverged { standings: ss } => fleet_unobserved_cell_count(standings: ss) > 0
-    FleetConverged { host_count: _ } => false
+  match gunbc.fleet.fleet_convergence_verdict.fleet_convergence_verdict(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, receipts: no_receipts()) {
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: ss } => gunbc.fleet.fleet_convergence_verdict.fleet_unobserved_cell_count(standings: ss) > 0
+    gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: _ } => false
   }
 }
 
 test fn knob_receipts_alone_cannot_converge_the_fleet() -> Bool {
-  let receipts = map(fleet_enrollments, e => converged_receipt(host: e.host as String))
-  match fleet_convergence_verdict(enrollments: fleet_enrollments, receipts: receipts) {
-    FleetNotConverged { standings: _ } => true
-    FleetConverged { host_count: _ } => false
+  let receipts = map(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => converged_receipt(host: e.host as String))
+  match gunbc.fleet.fleet_convergence_verdict.fleet_convergence_verdict(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, receipts: receipts) {
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: _ } => true
+    gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: _ } => false
   }
 }
 
 test fn empty_fleet_refuses_convergence() -> Bool {
-  let empty: List<HostEnrollmentIntent> = []
-  match fleet_convergence_verdict(enrollments: empty, receipts: no_receipts()) {
-    FleetNotConverged { standings: ss } => length(ss) == 0
-    FleetConverged { host_count: _ } => false
+  let empty: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent> = []
+  match gunbc.fleet.fleet_convergence_verdict.fleet_convergence_verdict(enrollments: empty, receipts: no_receipts()) {
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: ss } => length(ss) == 0
+    gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: _ } => false
   }
 }
 
 test fn knob_standing_three_arms_discriminate() -> Bool {
-  match host_knob_standing(host: operator_host_srv1, receipts: no_receipts()) {
-    KnobUnobserved { host: _ } => true
+  match gunbc.fleet.fleet_convergence_verdict.host_knob_standing(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, receipts: no_receipts()) {
+    gunbc.fleet.fleet_convergence_verdict.KnobUnobserved { host: _ } => true
     _ => false
   }
-    && match host_knob_standing(host: operator_host_srv1, receipts: [converged_receipt(host: operator_host_srv1 as String)]) {
-      KnobConverged { host: _ } => true
+    && match gunbc.fleet.fleet_convergence_verdict.host_knob_standing(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, receipts: [converged_receipt(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)]) {
+      gunbc.fleet.fleet_convergence_verdict.KnobConverged { host: _ } => true
       _ => false
     }
-    && match host_knob_standing(
-      host: operator_host_srv1,
-      receipts: [ConvergeCliReceipt {
-        host: operator_host_srv1 as String,
+    && match gunbc.fleet.fleet_convergence_verdict.host_knob_standing(
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+      receipts: [(gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt {
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
         applied: 0,
         drifted: 1,
-        verdict: VerdictAbsent,
-        reason: Present { value: KnobFrontier { reason: "witness fixture" } },
-      }],
+        verdict: gunbc.host.host_converge.VerdictAbsent,
+        reason: Present { value: (gunbc.fleet.fleet_converge_cli.KnobFrontier { reason: "witness fixture" }) },
+      })],
     ) {
-      KnobNotConverged { host: _, reason: _ } => true
+      gunbc.fleet.fleet_convergence_verdict.KnobNotConverged { host: _, reason: _ } => true
       _ => false
     }
 }
 
 test fn cell_standings_discriminate_and_only_converged_counts() -> Bool {
-  let h = operator_host_srv1
-  cell_standing_is_converged(s: CellConverged { host: h, phase_label: "p" })
-    && !cell_standing_is_converged(s: CellUnobserved { host: h, phase_label: "p" })
-    && !cell_standing_is_converged(s: CellUnreachable { host: h, phase_label: "p" })
-    && !cell_standing_is_converged(s: CellDrifted { host: h, phase_label: "p" })
-    && !cell_standing_is_converged(s: CellConflict { host: h, phase_label: "p" })
+  let h = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  gunbc.fleet.fleet_convergence_verdict.cell_standing_is_converged(s: gunbc.fleet.fleet_convergence_verdict.CellConverged { host: h, phase_label: "p" })
+    && !gunbc.fleet.fleet_convergence_verdict.cell_standing_is_converged(s: gunbc.fleet.fleet_convergence_verdict.CellUnobserved { host: h, phase_label: "p" })
+    && !gunbc.fleet.fleet_convergence_verdict.cell_standing_is_converged(s: gunbc.fleet.fleet_convergence_verdict.CellUnreachable { host: h, phase_label: "p" })
+    && !gunbc.fleet.fleet_convergence_verdict.cell_standing_is_converged(s: gunbc.fleet.fleet_convergence_verdict.CellDrifted { host: h, phase_label: "p" })
+    && !gunbc.fleet.fleet_convergence_verdict.cell_standing_is_converged(s: gunbc.fleet.fleet_convergence_verdict.CellConflict { host: h, phase_label: "p" })
 }
 
 test fn duplicate_receipts_for_one_host_are_ambiguity_never_a_pick() -> Bool {
   let a = converged_receipt(host: "srv5")
   let b = converged_receipt(host: "srv5")
-  match host_knob_standing(host: "srv5" as HostIdentity, receipts: [a, b]) {
-    KnobNotConverged { host: _, reason: r } => string_contains(s: r, pattern: "ambiguous")
+  match gunbc.fleet.fleet_convergence_verdict.host_knob_standing(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrv5), receipts: [a, b]) {
+    gunbc.fleet.fleet_convergence_verdict.KnobNotConverged { host: _, reason: r } => string_contains(s: r, pattern: "ambiguous")
     _ => false
   }
-    && match host_knob_standing(host: "srv5" as HostIdentity, receipts: [a]) {
-      KnobConverged { host: _ } => true
+    && match gunbc.fleet.fleet_convergence_verdict.host_knob_standing(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrv5), receipts: [a]) {
+      gunbc.fleet.fleet_convergence_verdict.KnobConverged { host: _ } => true
       _ => false
     }
 }
 
 test fn knob_standing_with_only_foreign_receipts_is_unobserved() -> Bool {
-  match host_knob_standing(host: "srv5" as HostIdentity, receipts: [converged_receipt(host: "srv6")]) {
-    KnobUnobserved { host: _ } => true
+  match gunbc.fleet.fleet_convergence_verdict.host_knob_standing(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrv5), receipts: [converged_receipt(host: "srv6")]) {
+    gunbc.fleet.fleet_convergence_verdict.KnobUnobserved { host: _ } => true
     _ => false
   }
 }
 
 test fn an_empty_fleet_never_reads_converged() -> Bool {
-  match fleet_convergence_verdict(enrollments: [], receipts: no_receipts()) {
-    FleetConverged { host_count: _ } => false
-    FleetNotConverged { standings: _ } => true
+  match gunbc.fleet.fleet_convergence_verdict.fleet_convergence_verdict(enrollments: [], receipts: no_receipts()) {
+    gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: _ } => false
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: _ } => true
   }
 }

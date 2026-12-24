@@ -1,54 +1,39 @@
 module gunbc.runner.runner_usage_receipt
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.optional { Optional, Present, Absent }
-import std.nat { Nat }
-import std.algebra { FieldOfFractions }
-import std.measure {
-  Nanosecond, ObservationInstant, HardwareThreadCount, HardwareThreadMinute, Measure, WallClock,
-  compare_instants, InstantBefore, InstantSame, InstantAfter, InstantIncomparable, nanosecond, nanosecond_count,
-  hardware_thread_count_value, minute, minute_to_millisecond, millisecond_to_nanosecond,
-}
-import product.fabric.identity { FabricIdentity, WorkKey, fabric_identity_eq }
-import std.scoped_authorization { AttemptIdentity }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.runner.runner_job_initiator {
-  JobInitiatorProvenance, JobInitiatorObserved, JobInitiatorUnobserved, RunnerEvidenceSource,
-}
 
 type RunnerAttemptSubject<P> {
-  work: FabricIdentity<P, WorkKey>
-  host: HostIdentity
-  boot_id: NonEmptyStr
-  attempt: AttemptIdentity
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  host: product.host_identity.HostIdentity
+  boot_id: std.types.NonEmptyStr
+  attempt: std.scoped_authorization.AttemptIdentity
 }
 
 fn runner_attempt_subject_eq<P>(a: RunnerAttemptSubject<P>, b: RunnerAttemptSubject<P>) -> Bool {
-  fabric_identity_eq(left: a.work, right: b.work) && host_identity_eq(a: a.host, b: b.host) &&
+  product.fabric.identity.fabric_identity_eq(left: a.work, right: b.work) && product.host_identity.host_identity_eq(a: a.host, b: b.host) &&
   (a.boot_id as String) == (b.boot_id as String) &&
   (a.attempt as String) == (b.attempt as String)
 }
 
 type RunnerInstantPair {
-  location: NonEmptyStr
-  earlier: ObservationInstant
-  later: ObservationInstant
+  location: std.types.NonEmptyStr
+  earlier: std.measure.ObservationInstant
+  later: std.measure.ObservationInstant
 }
 
 type RunnerInstantOrderRefusal
   = RunnerInstantsIncomparable { pair: RunnerInstantPair }
   | RunnerInstantsReversed { pair: RunnerInstantPair }
 
-fn runner_instant_order_refusal(pairs: List<RunnerInstantPair>) -> Optional<RunnerInstantOrderRefusal> {
-  pairs |> fold(init: Absent, f: fn(found, pair) {
+fn runner_instant_order_refusal(pairs: std.types.List<RunnerInstantPair>) -> std.optional.Optional<RunnerInstantOrderRefusal> {
+  pairs |> fold(init: std.optional.Absent, f: fn(found, pair) {
     match found {
-      Present { value: _ } => found
-      Absent => match compare_instants(a: pair.earlier, b: pair.later) {
-        InstantBefore => Absent
-        InstantSame => Absent
-        InstantAfter => Present { value: RunnerInstantsReversed { pair: pair } }
-        InstantIncomparable { left: _, right: _ } =>
-          Present { value: RunnerInstantsIncomparable { pair: pair } }
+      std.optional.Present { value: _ } => found
+      std.optional.Absent => match std.measure.compare_instants(a: pair.earlier, b: pair.later) {
+        std.measure.InstantBefore => std.optional.Absent
+        std.measure.InstantSame => std.optional.Absent
+        std.measure.InstantAfter => std.optional.Present { value: RunnerInstantsReversed { pair: pair } }
+        std.measure.InstantIncomparable { left: _, right: _ } =>
+          std.optional.Present { value: RunnerInstantsIncomparable { pair: pair } }
       }
     }
   })
@@ -56,23 +41,23 @@ fn runner_instant_order_refusal(pairs: List<RunnerInstantPair>) -> Optional<Runn
 
 type RunnerMeterObservation<P> {
   subject: RunnerAttemptSubject<P>
-  configured_vcpus: HardwareThreadCount
-  capacity_acquired: ObservationInstant
-  jailer_launched: ObservationInstant
-  vmm_reaped: ObservationInstant
-  capacity_retired: ObservationInstant
-  clock_resolution: Nanosecond
-  evidence: RunnerEvidenceSource
+  configured_vcpus: std.measure.HardwareThreadCount
+  capacity_acquired: std.measure.ObservationInstant
+  jailer_launched: std.measure.ObservationInstant
+  vmm_reaped: std.measure.ObservationInstant
+  capacity_retired: std.measure.ObservationInstant
+  clock_resolution: std.measure.Nanosecond
+  evidence: gunbc.runner.runner_job_initiator.RunnerEvidenceSource
 }
 
 type RunnerMeterReading<P>
   = RunnerMeterObserved { observation: RunnerMeterObservation<P> }
-  | RunnerMeterUnobserved { cause: NonEmptyStr }
+  | RunnerMeterUnobserved { cause: std.types.NonEmptyStr }
 
 type RunnerUsageRefusal
-  = UsageMeterMissing { cause: NonEmptyStr }
+  = UsageMeterMissing { cause: std.types.NonEmptyStr }
   | UsageSubjectMismatch
-  | UsageInitiatorMissing { cause: NonEmptyStr }
+  | UsageInitiatorMissing { cause: std.types.NonEmptyStr }
   | UsageInitiatorJobMismatch
   | UsageVcpuCountZero
   | UsageClockResolutionZero
@@ -80,19 +65,19 @@ type RunnerUsageRefusal
   | UsageIntervalOrderRefused { diagnostic: RunnerInstantOrderRefusal }
 
 type MeteredVcpuMinutes sole_constructor {
-  count: HardwareThreadMinute
+  count: std.measure.HardwareThreadMinute
 }
 
-fn metered_vcpu_minutes_measure(usage: MeteredVcpuMinutes) -> HardwareThreadMinute {
+fn metered_vcpu_minutes_measure(usage: MeteredVcpuMinutes) -> std.measure.HardwareThreadMinute {
   usage.count
 }
 
 type RunnerUsageReceipt<P> sole_constructor {
   meter: RunnerMeterObservation<P>
-  initiator: JobInitiatorProvenance<P>
+  initiator: gunbc.runner.runner_job_initiator.JobInitiatorProvenance<P>
   vcpu_minutes: MeteredVcpuMinutes
-  vm_elapsed: Nanosecond
-  capacity_held: Nanosecond
+  vm_elapsed: std.measure.Nanosecond
+  capacity_held: std.measure.Nanosecond
 }
 
 type RunnerUsageResult<P>
@@ -102,44 +87,44 @@ type RunnerUsageResult<P>
 fn runner_usage_from_observation<P>(
   expected: RunnerAttemptSubject<P>,
   meter: RunnerMeterObservation<P>,
-  initiator: JobInitiatorProvenance<P>,
+  initiator: gunbc.runner.runner_job_initiator.JobInitiatorProvenance<P>,
 ) -> RunnerUsageResult<P> {
   if !runner_attempt_subject_eq(a: expected, b: meter.subject) {
     RunnerUsageRefused { cause: UsageSubjectMismatch }
-  } else if hardware_thread_count_value(t: meter.configured_vcpus) == 0 {
+  } else if std.measure.hardware_thread_count_value(t: meter.configured_vcpus) == 0 {
     RunnerUsageRefused { cause: UsageVcpuCountZero }
-  } else if nanosecond_count(n: meter.clock_resolution) == 0 {
+  } else if std.measure.nanosecond_count(n: meter.clock_resolution) == 0 {
     RunnerUsageRefused { cause: UsageClockResolutionZero }
   } else {
     match meter.jailer_launched.basis {
-      WallClock => {
+      std.measure.WallClock => {
         match runner_instant_order_refusal(pairs: [
           RunnerInstantPair { location: "capacity_acquired/jailer_launched", earlier: meter.capacity_acquired, later: meter.jailer_launched },
           RunnerInstantPair { location: "jailer_launched/vmm_reaped", earlier: meter.jailer_launched, later: meter.vmm_reaped },
           RunnerInstantPair { location: "vmm_reaped/capacity_retired", earlier: meter.vmm_reaped, later: meter.capacity_retired },
         ]) {
-          Present { value: d } => RunnerUsageRefused { cause: UsageIntervalOrderRefused { diagnostic: d } }
-          Absent => {
+          std.optional.Present { value: d } => RunnerUsageRefused { cause: UsageIntervalOrderRefused { diagnostic: d } }
+          std.optional.Absent => {
             match initiator {
-              JobInitiatorUnobserved { cause: c } =>
+              gunbc.runner.runner_job_initiator.JobInitiatorUnobserved { cause: c } =>
                 RunnerUsageRefused { cause: UsageInitiatorMissing { cause: c } }
-              JobInitiatorObserved { work: w, attempt: a, class: _, principal: _, evidence: _ } => {
-                if !fabric_identity_eq(left: expected.work, right: w) || (expected.attempt as String) != (a as String) {
+              gunbc.runner.runner_job_initiator.JobInitiatorObserved { work: w, attempt: a, class: _, principal: _, evidence: _ } => {
+                if !product.fabric.identity.fabric_identity_eq(left: expected.work, right: w) || (expected.attempt as String) != (a as String) {
                   RunnerUsageRefused { cause: UsageInitiatorJobMismatch }
                 } else {
-                  let elapsed = nanosecond_count(n: meter.vmm_reaped.since_origin) -
-                    nanosecond_count(n: meter.jailer_launched.since_origin)
-                  let held = nanosecond_count(n: meter.capacity_retired.since_origin) -
-                    nanosecond_count(n: meter.capacity_acquired.since_origin)
+                  let elapsed = std.measure.nanosecond_count(n: meter.vmm_reaped.since_origin) -
+                    std.measure.nanosecond_count(n: meter.jailer_launched.since_origin)
+                  let held = std.measure.nanosecond_count(n: meter.capacity_retired.since_origin) -
+                    std.measure.nanosecond_count(n: meter.capacity_acquired.since_origin)
                   RunnerUsageProduced { receipt: RunnerUsageReceipt {
                     meter: meter,
                     initiator: initiator,
-                    vcpu_minutes: MeteredVcpuMinutes { count: Measure { count: FieldOfFractions {
-                      num: elapsed * hardware_thread_count_value(t: meter.configured_vcpus),
-                      denom: nanosecond_count(n: millisecond_to_nanosecond(m: minute_to_millisecond(m: minute(count: 1)))),
+                    vcpu_minutes: MeteredVcpuMinutes { count: std.measure.Measure { count: std.algebra.FieldOfFractions {
+                      num: elapsed * std.measure.hardware_thread_count_value(t: meter.configured_vcpus),
+                      denom: std.measure.nanosecond_count(n: std.measure.millisecond_to_nanosecond(m: std.measure.minute_to_millisecond(m: std.measure.minute(count: 1)))),
                     } } },
-                    vm_elapsed: nanosecond(count: elapsed),
-                    capacity_held: nanosecond(count: held),
+                    vm_elapsed: std.measure.nanosecond(count: elapsed),
+                    capacity_held: std.measure.nanosecond(count: held),
                   } }
                 }
               }
@@ -155,7 +140,7 @@ fn runner_usage_from_observation<P>(
 fn produce_runner_usage_receipt<P>(
   expected: RunnerAttemptSubject<P>,
   reading: RunnerMeterReading<P>,
-  initiator: JobInitiatorProvenance<P>,
+  initiator: gunbc.runner.runner_job_initiator.JobInitiatorProvenance<P>,
 ) -> RunnerUsageResult<P> {
   match reading {
     RunnerMeterUnobserved { cause: c } =>

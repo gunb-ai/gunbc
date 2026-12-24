@@ -1,38 +1,23 @@
 module gunbc.instruments.fabric_partition_read
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.capacity.event_chain {
-  PartitionId, ChainEnvelope, ChainWalk, ChainWalked, ChainIncomplete, ChainBudgetExhausted,
-  HeadExpectation, HeadAbsent, HeadAt,
-}
-import product.capacity.pool_events { PoolEvent, pool_event_wire_text }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageServed }
-import gunbc.fabric.fabric_storage_binding { fabric_storage_binding_for, fabric_storage_placement }
-import product.host_identity { HostIdentity }
-import gunbc.fabric.fabric_event_log {
-  PartitionRead, PartitionReadOk, PartitionReadRefused, event_log_read_partition, event_log_refusal_wire, event_log_read_budget,
-}
 
 type PartitionReadout {
-  head: HeadExpectation
-  events: List<ChainEnvelope<PoolEvent>>
+  head: product.capacity.event_chain.HeadExpectation
+  events: std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>>
 }
 
-fn head_word(head: HeadExpectation) -> String {
+fn head_word(head: product.capacity.event_chain.HeadExpectation) -> String {
   match head {
-    HeadAbsent => "absent"
-    HeadAt { id: h } => join(["at ", h as String], "")
+    product.capacity.event_chain.HeadAbsent => "absent"
+    product.capacity.event_chain.HeadAt { id: h } => join(["at ", h as String], "")
   }
 }
 
 fn readout_lines(readout: PartitionReadout) -> String {
-  join(map(readout.events, env => join([env.id as String, " ", pool_event_wire_text(event: env.event), "\n"], "")), "")
+  join(map(readout.events, env => join([env.id as String, " ", product.capacity.pool_events.pool_event_wire_text(event: env.event), "\n"], "")), "")
 }
 
-fn readout_text(partition: PartitionId, readout: PartitionReadout) -> String {
+fn readout_text(partition: product.capacity.event_chain.PartitionId, readout: PartitionReadout) -> String {
   join([
     "partition ", partition as String, "\n",
     "head ", head_word(head: readout.head), "\n",
@@ -45,48 +30,48 @@ type PartitionReadReport
   = PartitionReadReported { text: String }
   | PartitionReadUnreported { detail: String }
 
-fn partition_read_report(store: FabricStorageBinding, partition: PartitionId, budget: Nat) -> PartitionReadReport {
-  match event_log_read_partition(store: store, partition: partition, budget: budget) {
-    PartitionReadRefused { cause: c } => PartitionReadUnreported { detail: event_log_refusal_wire(cause: c) }
-    PartitionReadOk { head: head, walk: walk } =>
+fn partition_read_report(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, budget: std.nat.Nat) -> PartitionReadReport {
+  match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: partition, budget: budget) {
+    gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => PartitionReadUnreported { detail: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) }
+    gunbc.fabric.fabric_event_log.PartitionReadOk { head: head, walk: walk } =>
       match walk {
-        ChainWalked { oldest_first: xs } => PartitionReadReported { text: readout_text(partition: partition, readout: PartitionReadout { head: head, events: xs }) }
-        ChainIncomplete { missing: m, newest_first_so_far: _ } =>
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } => PartitionReadReported { text: readout_text(partition: partition, readout: PartitionReadout { head: head, events: xs }) }
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } =>
           PartitionReadUnreported { detail: join(["the chain is missing event ", m as String], "") }
-        ChainBudgetExhausted { at: a } =>
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } =>
           PartitionReadUnreported { detail: join(["the chain exceeded the read budget at ", a as String], "") }
       }
   }
 }
 
-fn partition_read_exit(report: PartitionReadReport, receipt: NonEmptyStr) -> ProcessExit {
+fn partition_read_exit(report: PartitionReadReport, receipt: std.types.NonEmptyStr) -> std.process.ProcessExit {
   match report {
-    PartitionReadUnreported { detail: why } => exit_failure(reason: join(["fabric partition read refused: ", why], ""))
+    PartitionReadUnreported { detail: why } => std.process.exit_failure(reason: join(["fabric partition read refused: ", why], ""))
     PartitionReadReported { text: text } => {
-      let w = Filesystem.Write(path: receipt as String, content: text)
-      if w.success { ExitSuccess } else { exit_failure(reason: join(["fabric partition read: receipt write failed: ", w.error], "")) }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt as String, content: text)
+      if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["fabric partition read: receipt write failed: ", w.error], "")) }
     }
   }
 }
 
 
-fn fabric_partition_read_served(endpoint: NonEmptyStr, partition: NonEmptyStr, receipt: NonEmptyStr) -> ProcessExit {
+fn fabric_partition_read_served(endpoint: std.types.NonEmptyStr, partition: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> std.process.ProcessExit {
   partition_read_exit(
     report: partition_read_report(
-      store: FabricStorageServed { endpoint: endpoint },
-      partition: (partition as String) as PartitionId,
-      budget: event_log_read_budget(),
+      store: gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: endpoint },
+      partition: (partition as String) as product.capacity.event_chain.PartitionId,
+      budget: gunbc.fabric.fabric_event_log.event_log_read_budget(),
     ),
     receipt: receipt,
   )
 }
 
-fn fabric_partition_read_local(host: NonEmptyStr, partition: NonEmptyStr, receipt: NonEmptyStr) -> ProcessExit {
+fn fabric_partition_read_local(host: std.types.NonEmptyStr, partition: std.types.NonEmptyStr, receipt: std.types.NonEmptyStr) -> std.process.ProcessExit {
   partition_read_exit(
     report: partition_read_report(
-      store: fabric_storage_binding_for(placement: fabric_storage_placement(), executor: host as String as HostIdentity),
-      partition: (partition as String) as PartitionId,
-      budget: event_log_read_budget(),
+      store: gunbc.fabric.fabric_storage_binding.fabric_storage_binding_for(placement: gunbc.fabric.fabric_storage_binding.fabric_storage_placement(), executor: host as String as product.host_identity.HostIdentity),
+      partition: (partition as String) as product.capacity.event_chain.PartitionId,
+      budget: gunbc.fabric.fabric_event_log.event_log_read_budget(),
     ),
     receipt: receipt,
   )

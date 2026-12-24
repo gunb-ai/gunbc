@@ -1,72 +1,57 @@
 module extdeps.systemd.systemd_run
 
-import std.algebra { list_append, trim }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { NonEmptyStr, List, Bool, Int, Unit, String }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.uri { Uri, Https }
-import extdeps.systemd {
-  SystemdUnitProperty, systemd_unit_property_wire,
-}
-import extdeps.systemd.systemctl { systemd_major_version }
-import extdeps.exec.command { ArgvCommand, argv_command, argv_words }
-import extdeps.systemd.unit_file { LoadCredential, systemd_service_directive_line }
 
 type SystemdRunProperty
-  = NamedUnitSetting { property: SystemdUnitProperty, value: NonEmptyStr }
+  = NamedUnitSetting { property: extdeps.systemd.SystemdUnitProperty, value: std.types.NonEmptyStr }
   | EmptyCapabilityBoundingSet
-  | LoadCredentialSetting { identifier: NonEmptyStr, source: NonEmptyStr }
+  | LoadCredentialSetting { identifier: std.types.NonEmptyStr, source: std.types.NonEmptyStr }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd-run.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systemd.systemd_run",
       decl_name: "systemd.SystemdRun",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data systemd_run_authority: ExternalAuthority = extdeps_external_authority_anchor
+data systemd_run_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-fn systemd_run_program() -> ProgramIdentity = uncataloged_program(invocation: "systemd-run")
+fn systemd_run_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "systemd-run")
 
 fn systemd_run_version_command() -> SystemdRunCommandReading {
   systemd_run_command_of(options: [Version], command_argv: [])
 }
 
-type SystemdSummaryPrintingWait { command: ArgvCommand }
+type SystemdSummaryPrintingWait { command: extdeps.exec.command.ArgvCommand }
 
 type SystemdSummaryPrintingWaitReading
   = SystemdSummaryPrintingWaitReady { wait: SystemdSummaryPrintingWait }
   | SystemdSummaryPrintingWaitRefused { cause: SystemdRunOptionWordsRefusedCause }
 
-fn systemd_summary_printing_wait_argv(w: SystemdSummaryPrintingWait) -> List<String> {
+fn systemd_summary_printing_wait_argv(w: SystemdSummaryPrintingWait) -> std.types.List<String> {
   systemd_run_command_argument_words(command: w.command)
 }
 
 type SystemdSetenvBinding {
-  name: NonEmptyStr,
-  value: NonEmptyStr,
+  name: std.types.NonEmptyStr,
+  value: std.types.NonEmptyStr,
 }
 
 type SystemdRunOption
-  = RunUnit { unit: NonEmptyStr }
+  = RunUnit { unit: std.types.NonEmptyStr }
   | RunUserManager
   | RunScope
   | PropertyShort { property: SystemdRunProperty }
@@ -82,7 +67,7 @@ type SystemdRunOption
 type SystemdRunOptionWordsRefusedCause
   = UnitNameContainsSlash
   | UnitNameMultiline
-  | UnitSettingValueMultiline { property: SystemdUnitProperty }
+  | UnitSettingValueMultiline { property: extdeps.systemd.SystemdUnitProperty }
   | SetenvNameContainsEquals
   | SetenvNameMultiline
   | SetenvValueMultiline
@@ -94,15 +79,15 @@ type SystemdRunPropertyAssignmentReading
   | SystemdRunPropertyAssignmentRefused { cause: SystemdRunOptionWordsRefusedCause }
 
 type SystemdRunPropertyAssignmentsReading
-  = SystemdRunPropertyAssignmentsReady { assignments: List<String> }
+  = SystemdRunPropertyAssignmentsReady { assignments: std.types.List<String> }
   | SystemdRunPropertyAssignmentsRefused { cause: SystemdRunOptionWordsRefusedCause }
 
 type SystemdRunOptionWordsReading
-  = SystemdRunOptionWordsProjected { words: List<String> }
+  = SystemdRunOptionWordsProjected { words: std.types.List<String> }
   | SystemdRunOptionWordsRefused { cause: SystemdRunOptionWordsRefusedCause }
 
 type SystemdRunCommandReading
-  = SystemdRunCommandReady { command: ArgvCommand }
+  = SystemdRunCommandReady { command: extdeps.exec.command.ArgvCommand }
   | SystemdRunCommandRefused { cause: SystemdRunOptionWordsRefusedCause }
 
 fn systemd_run_option_word_has_newline(s: String) -> Bool {
@@ -117,7 +102,7 @@ fn systemd_run_option_words_refused_cause_detail(cause: SystemdRunOptionWordsRef
   match cause {
     UnitNameContainsSlash => "a unit name never contains / (systemd.unit(5))"
     UnitNameMultiline => "a unit name is one line"
-    UnitSettingValueMultiline { property: p } => concat("unit setting value is one line, so --property= cannot carry a newline in: ", systemd_unit_property_wire(property: p))
+    UnitSettingValueMultiline { property: p } => concat("unit setting value is one line, so --property= cannot carry a newline in: ", extdeps.systemd.systemd_unit_property_wire(property: p))
     SetenvNameContainsEquals => "--setenv= takes NAME=VALUE, so the NAME side carries no = of its own"
     SetenvNameMultiline => "--setenv= takes NAME=VALUE, so the NAME side is one line"
     SetenvValueMultiline => "--setenv= takes NAME=VALUE, so the VALUE side is one line"
@@ -126,31 +111,31 @@ fn systemd_run_option_words_refused_cause_detail(cause: SystemdRunOptionWordsRef
   }
 }
 
-fn systemd_run_named_setting_assignment(property: SystemdUnitProperty, value: NonEmptyStr) -> SystemdRunPropertyAssignmentReading {
+fn systemd_run_named_setting_assignment(property: extdeps.systemd.SystemdUnitProperty, value: std.types.NonEmptyStr) -> SystemdRunPropertyAssignmentReading {
   if systemd_run_option_word_has_newline(s: value as String) {
     SystemdRunPropertyAssignmentRefused { cause: UnitSettingValueMultiline { property: property } }
   } else {
     SystemdRunPropertyAssignmentReady {
-      assignment: concat(systemd_unit_property_wire(property: property) as String, concat("=", value as String)),
+      assignment: concat(extdeps.systemd.systemd_unit_property_wire(property: property) as String, concat("=", value as String)),
     }
   }
 }
 
 data systemd_run_empty_capability_bounding_set_assignment: String = "CapabilityBoundingSet="
 
-fn systemd_run_credential_identifier_is_valid(identifier: NonEmptyStr) -> Bool {
+fn systemd_run_credential_identifier_is_valid(identifier: std.types.NonEmptyStr) -> Bool {
   let id = identifier as String
   id != "." && id != ".." && !string_contains(s: id, pattern: "/") && !string_contains(s: id, pattern: ":") && !systemd_run_option_word_has_newline(s: id)
 }
 
-fn systemd_run_load_credential_assignment(identifier: NonEmptyStr, source: NonEmptyStr) -> SystemdRunPropertyAssignmentReading {
+fn systemd_run_load_credential_assignment(identifier: std.types.NonEmptyStr, source: std.types.NonEmptyStr) -> SystemdRunPropertyAssignmentReading {
   if !systemd_run_credential_identifier_is_valid(identifier: identifier) {
     SystemdRunPropertyAssignmentRefused { cause: CredentialIdentifierInvalid }
   } else if !starts_with(s: source as String, prefix: "/") || systemd_run_option_word_has_newline(s: source as String) {
     SystemdRunPropertyAssignmentRefused { cause: CredentialSourceNotOneAbsolutePath }
   } else {
     SystemdRunPropertyAssignmentReady {
-      assignment: systemd_service_directive_line(directive: LoadCredential { identifier: identifier, source: source }),
+      assignment: extdeps.systemd.unit_file.systemd_service_directive_line(directive: extdeps.systemd.unit_file.LoadCredential { identifier: identifier, source: source }),
     }
   }
 }
@@ -164,7 +149,7 @@ fn systemd_run_property_assignment(property: SystemdRunProperty) -> SystemdRunPr
   }
 }
 
-fn systemd_run_property_assignments(properties: List<SystemdRunProperty>) -> SystemdRunPropertyAssignmentsReading {
+fn systemd_run_property_assignments(properties: std.types.List<SystemdRunProperty>) -> SystemdRunPropertyAssignmentsReading {
   fold(properties, init: SystemdRunPropertyAssignmentsReady { assignments: [] }, f: (acc, p) =>
     match acc {
       SystemdRunPropertyAssignmentsRefused { cause: c } => SystemdRunPropertyAssignmentsRefused { cause: c }
@@ -172,17 +157,17 @@ fn systemd_run_property_assignments(properties: List<SystemdRunProperty>) -> Sys
         match systemd_run_property_assignment(property: p) {
           SystemdRunPropertyAssignmentRefused { cause: c } => SystemdRunPropertyAssignmentsRefused { cause: c }
           SystemdRunPropertyAssignmentReady { assignment: a } =>
-            SystemdRunPropertyAssignmentsReady { assignments: list_append(left: words, right: [a]) }
+            SystemdRunPropertyAssignmentsReady { assignments: std.algebra.list_append(left: words, right: [a]) }
         }
     })
 }
 
-fn systemd_run_property_options_long(properties: List<SystemdRunProperty>) -> List<SystemdRunOption> {
-  fold(properties, init: [], f: (acc, p) => list_append(left: acc, right: [PropertyLong { property: p }]))
+fn systemd_run_property_options_long(properties: std.types.List<SystemdRunProperty>) -> std.types.List<SystemdRunOption> {
+  fold(properties, init: [], f: (acc, p) => std.algebra.list_append(left: acc, right: [PropertyLong { property: p }]))
 }
 
-fn systemd_run_property_options_short(properties: List<SystemdRunProperty>) -> List<SystemdRunOption> {
-  fold(properties, init: [], f: (acc, p) => list_append(left: acc, right: [PropertyShort { property: p }]))
+fn systemd_run_property_options_short(properties: std.types.List<SystemdRunProperty>) -> std.types.List<SystemdRunOption> {
+  fold(properties, init: [], f: (acc, p) => std.algebra.list_append(left: acc, right: [PropertyShort { property: p }]))
 }
 
 fn systemd_run_option_projection_step(acc: SystemdRunOptionWordsReading, option: SystemdRunOption) -> SystemdRunOptionWordsReading {
@@ -196,21 +181,21 @@ fn systemd_run_option_projection_step(acc: SystemdRunOptionWordsReading, option:
           } else if systemd_run_option_word_has_newline(s: unit as String) {
             systemd_run_option_word_refused(cause: UnitNameMultiline)
           } else {
-            SystemdRunOptionWordsProjected { words: list_append(left: words, right: [concat("--unit=", unit as String)]) }
+            SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: [concat("--unit=", unit as String)]) }
           }
-        RunUserManager => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--user"]) }
-        RunScope => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--scope"]) }
+        RunUserManager => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--user"]) }
+        RunScope => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--scope"]) }
         PropertyShort { property: p } =>
           match systemd_run_property_assignment(property: p) {
             SystemdRunPropertyAssignmentRefused { cause: c } => systemd_run_option_word_refused(cause: c)
             SystemdRunPropertyAssignmentReady { assignment: a } =>
-              SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["-p", a]) }
+              SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["-p", a]) }
           }
         PropertyLong { property: p } =>
           match systemd_run_property_assignment(property: p) {
             SystemdRunPropertyAssignmentRefused { cause: c } => systemd_run_option_word_refused(cause: c)
             SystemdRunPropertyAssignmentReady { assignment: a } =>
-              SystemdRunOptionWordsProjected { words: list_append(left: words, right: [concat("--property=", a)]) }
+              SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: [concat("--property=", a)]) }
           }
         SetEnv { binding: b } =>
           if string_contains(s: b.name as String, pattern: "=") {
@@ -220,68 +205,68 @@ fn systemd_run_option_projection_step(acc: SystemdRunOptionWordsReading, option:
           } else if systemd_run_option_word_has_newline(s: b.value as String) {
             systemd_run_option_word_refused(cause: SetenvValueMultiline)
           } else {
-            SystemdRunOptionWordsProjected { words: list_append(left: words, right: [concat("--setenv=", concat(b.name as String, concat("=", b.value as String)))]) }
+            SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: [concat("--setenv=", concat(b.name as String, concat("=", b.value as String)))]) }
           }
-        Wait => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--wait"]) }
-        Quiet => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--quiet"]) }
-        Pipe => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--pipe"]) }
-        Collect => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--collect"]) }
-        Version => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--version"]) }
-        EndOfOptions => SystemdRunOptionWordsProjected { words: list_append(left: words, right: ["--"]) }
+        Wait => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--wait"]) }
+        Quiet => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--quiet"]) }
+        Pipe => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--pipe"]) }
+        Collect => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--collect"]) }
+        Version => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--version"]) }
+        EndOfOptions => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--"]) }
       }
   }
 }
 
-data systemd_run_manager_side_claim_gap: DissolutionCondition = unbound_dissolution(description: "population: the typed SystemdRun builders' manager-side contract -- a retained transient stays manager-observable (still loaded) after a failing exit, a collecting transient's unit is not-found after removal, and the waited run reports the exact child exit; the three builders carry no RunUserManager arm, so they target the default (system) manager and the manual lifecycle receipt executes these same builders against it; current: no REQUIRED automated claim covers this population (no required lane can run systemd units under the privilege/elevation posture these builders need, and the manual lifecycle receipt's wet path is non-required real execution); trigger: a required-workflow lane exists that can execute these system-manager builders under their required privilege/elevation posture, at which point the retained/collected/waited claims are authored and enrolled through the same production integration and this row retires.")
+data systemd_run_manager_side_claim_gap: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "population: the typed SystemdRun builders' manager-side contract -- a retained transient stays manager-observable (still loaded) after a failing exit, a collecting transient's unit is not-found after removal, and the waited run reports the exact child exit; the three builders carry no RunUserManager arm, so they target the default (system) manager and the manual lifecycle receipt executes these same builders against it; current: no REQUIRED automated claim covers this population (no required lane can run systemd units under the privilege/elevation posture these builders need, and the manual lifecycle receipt's wet path is non-required real execution); trigger: a required-workflow lane exists that can execute these system-manager builders under their required privilege/elevation posture, at which point the retained/collected/waited claims are authored and enrolled through the same production integration and this row retires.")
 
-fn systemd_run_option_words(options: List<SystemdRunOption>) -> SystemdRunOptionWordsReading {
+fn systemd_run_option_words(options: std.types.List<SystemdRunOption>) -> SystemdRunOptionWordsReading {
   fold(options, init: SystemdRunOptionWordsProjected { words: [] }, f: systemd_run_option_projection_step)
 }
 
 type SystemdRunCommandTailFold {
   program_pending: Bool,
-  words: List<String>,
+  words: std.types.List<String>,
 }
 
-fn systemd_run_command_argument_words(command: ArgvCommand) -> List<String> {
-  fold(argv_words(command: command), init: SystemdRunCommandTailFold { program_pending: true, words: [] }, f: (acc, w) =>
+fn systemd_run_command_argument_words(command: extdeps.exec.command.ArgvCommand) -> std.types.List<String> {
+  fold(extdeps.exec.command.argv_words(command: command), init: SystemdRunCommandTailFold { program_pending: true, words: [] }, f: (acc, w) =>
     if acc.program_pending {
       SystemdRunCommandTailFold { program_pending: false, words: acc.words }
     } else {
-      SystemdRunCommandTailFold { program_pending: false, words: list_append(left: acc.words, right: [w]) }
+      SystemdRunCommandTailFold { program_pending: false, words: std.algebra.list_append(left: acc.words, right: [w]) }
     }
   ).words
 }
 
-fn systemd_run_command_of(options: List<SystemdRunOption>, command_argv: List<String>) -> SystemdRunCommandReading {
+fn systemd_run_command_of(options: std.types.List<SystemdRunOption>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
   match systemd_run_option_words(options: options) {
     SystemdRunOptionWordsRefused { cause: c } => SystemdRunCommandRefused { cause: c }
     SystemdRunOptionWordsProjected { words: option_words } =>
-      SystemdRunCommandReady { command: argv_command(program: systemd_run_program(), arguments: list_append(left: option_words, right: command_argv)) }
+      SystemdRunCommandReady { command: extdeps.exec.command.argv_command(program: systemd_run_program(), arguments: std.algebra.list_append(left: option_words, right: command_argv)) }
   }
 }
 
-fn systemd_run_setenv_options(bindings: List<SystemdSetenvBinding>) -> List<SystemdRunOption> {
-  fold(bindings, init: [], f: (acc, b) => list_append(left: acc, right: [SetEnv { binding: b }]))
+fn systemd_run_setenv_options(bindings: std.types.List<SystemdSetenvBinding>) -> std.types.List<SystemdRunOption> {
+  fold(bindings, init: [], f: (acc, b) => std.algebra.list_append(left: acc, right: [SetEnv { binding: b }]))
 }
 
-fn systemd_run_user_transient_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, setenv_bindings: List<SystemdSetenvBinding>, command_argv: List<String>) -> SystemdRunCommandReading {
+fn systemd_run_user_transient_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, setenv_bindings: std.types.List<SystemdSetenvBinding>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
   systemd_run_command_of(
-    options: list_append(left: [RunUserManager, RunUnit { unit: unit }], right: list_append(left: systemd_run_property_options_short(properties: properties), right: list_append(left: systemd_run_setenv_options(bindings: setenv_bindings), right: [EndOfOptions]))),
+    options: std.algebra.list_append(left: [RunUserManager, RunUnit { unit: unit }], right: std.algebra.list_append(left: systemd_run_property_options_short(properties: properties), right: std.algebra.list_append(left: systemd_run_setenv_options(bindings: setenv_bindings), right: [EndOfOptions]))),
     command_argv: command_argv,
   )
 }
 
-fn systemd_run_user_wait_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, setenv_bindings: List<SystemdSetenvBinding>, command_argv: List<String>) -> SystemdSummaryPrintingWaitReading {
+fn systemd_run_user_wait_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, setenv_bindings: std.types.List<SystemdSetenvBinding>, command_argv: std.types.List<String>) -> SystemdSummaryPrintingWaitReading {
   summary_printing_wait_of(reading: systemd_run_command_of(
-    options: list_append(left: [Wait, Pipe, Collect], right: list_append(left: [RunUserManager, RunUnit { unit: unit }], right: list_append(left: systemd_run_property_options_short(properties: properties), right: list_append(left: systemd_run_setenv_options(bindings: setenv_bindings), right: [EndOfOptions])))),
+    options: std.algebra.list_append(left: [Wait, Pipe, Collect], right: std.algebra.list_append(left: [RunUserManager, RunUnit { unit: unit }], right: std.algebra.list_append(left: systemd_run_property_options_short(properties: properties), right: std.algebra.list_append(left: systemd_run_setenv_options(bindings: setenv_bindings), right: [EndOfOptions])))),
     command_argv: command_argv,
   ))
 }
 
-fn systemd_run_user_wait_file_streams_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
+fn systemd_run_user_wait_file_streams_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
   systemd_run_command_of(
-    options: list_append(left: [RunUserManager, RunUnit { unit: unit }, Wait, Collect], right: list_append(left: systemd_run_property_options_short(properties: properties), right: [EndOfOptions])),
+    options: std.algebra.list_append(left: [RunUserManager, RunUnit { unit: unit }, Wait, Collect], right: std.algebra.list_append(left: systemd_run_property_options_short(properties: properties), right: [EndOfOptions])),
     command_argv: command_argv,
   )
 }
@@ -293,39 +278,43 @@ fn summary_printing_wait_of(reading: SystemdRunCommandReading) -> SystemdSummary
   }
 }
 
-fn systemd_run_transient_wait_pipe_summary_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdSummaryPrintingWaitReading {
-  summary_printing_wait_of(reading: systemd_run_command_of(options: list_append(left: [RunUnit { unit: unit }, Wait, Pipe, Collect], right: list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv))
+fn systemd_run_transient_wait_pipe_summary_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdSummaryPrintingWaitReading {
+  summary_printing_wait_of(reading: systemd_run_command_of(options: std.algebra.list_append(left: [RunUnit { unit: unit }, Wait, Pipe, Collect], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv))
 }
 
-fn systemd_run_system_scope_command(properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_command_of(options: list_append(left: [RunScope], right: list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+fn systemd_run_system_scope_command(properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: std.algebra.list_append(left: [RunScope], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
 }
 
-fn systemd_run_user_scope_command(properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_command_of(options: list_append(left: [RunUserManager, RunScope], right: list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+fn systemd_run_user_scope_command(properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: std.algebra.list_append(left: [RunUserManager, RunScope], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
 }
 
-fn systemd_run_transient_unit_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_command_of(options: list_append(left: [RunUnit { unit: unit }, Collect], right: list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+fn systemd_run_user_named_scope_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: std.algebra.list_append(left: [RunUserManager, RunScope, RunUnit { unit: unit }], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
 }
 
-fn systemd_run_transient_retained_unit_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_command_of(options: list_append(left: [RunUnit { unit: unit }], right: list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+fn systemd_run_transient_unit_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: std.algebra.list_append(left: [RunUnit { unit: unit }, Collect], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
 }
 
-fn systemd_run_transient_wait_unit_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_command_of(options: list_append(left: [RunUnit { unit: unit }, Wait, Quiet, Collect], right: list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+fn systemd_run_transient_retained_unit_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: std.algebra.list_append(left: [RunUnit { unit: unit }], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
 }
 
-fn systemd_run_transient_wait_pipe_unit_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_command_of(options: list_append(left: [RunUnit { unit: unit }, Wait, Pipe, Quiet, Collect], right: list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+fn systemd_run_transient_wait_unit_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: std.algebra.list_append(left: [RunUnit { unit: unit }, Wait, Quiet, Collect], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+}
+
+fn systemd_run_transient_wait_pipe_unit_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: std.algebra.list_append(left: [RunUnit { unit: unit }, Wait, Pipe, Quiet, Collect], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
 }
 
 
 service systemd.SystemdRun {
   operation RunTransient {
     requires opaque
-    input { command_argv: List<String> }
+    input { command_argv: std.types.List<String> }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -344,7 +333,7 @@ service systemd.SystemdRun {
 
   operation RunTransientAndWait {
     requires opaque
-    input { command_argv: List<String> }
+    input { command_argv: std.types.List<String> }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -402,7 +391,7 @@ fn summary_absence_wire(a: SummaryAbsence) -> String {
   }
 }
 
-data grounded_summary_format_majors: List<Int> = [255]
+data grounded_summary_format_majors: std.types.List<Int> = [255]
 
 type SummaryFormatStanding
   = SummaryFormatGrounded { major: Int }
@@ -410,8 +399,8 @@ type SummaryFormatStanding
   | SummaryFormatVersionUnreadable { line: String }
 
 fn summary_format_standing(version_line: String) -> SummaryFormatStanding {
-  match systemd_major_version(version_line: version_line) {
-    Absent => SummaryFormatVersionUnreadable { line: trim(s: version_line) }
+  match extdeps.systemd.systemctl.systemd_major_version(version_line: version_line) {
+    Absent => SummaryFormatVersionUnreadable { line: std.algebra.trim(s: version_line) }
     Present { value: v } =>
       if fold(grounded_summary_format_majors, init: false, f: (acc, g) => acc || g == v) {
         SummaryFormatGrounded { major: v }
@@ -438,7 +427,7 @@ type SystemdServiceResultReading
   | ServiceResultFormatNotGrounded { standing: SummaryFormatStanding }
 
 fn systemd_service_result_parse(wire: String) -> SystemdServiceResultReading {
-  let w = trim(s: wire)
+  let w = std.algebra.trim(s: wire)
   if w == "success" { ServiceResultRead { result: ServiceResultSuccess } }
   else if w == "protocol" { ServiceResultRead { result: ServiceResultProtocol } }
   else if w == "timeout" { ServiceResultRead { result: ServiceResultTimeout } }
@@ -454,14 +443,14 @@ fn systemd_service_result_parse(wire: String) -> SystemdServiceResultReading {
 }
 
 type SystemdFormattedBytes
-  = FormattedBytesExact { bytes: ByteSize }
-  | FormattedBytesBounded { printed: String, lower: ByteSize, upper: ByteSize }
+  = FormattedBytesExact { bytes: std.measure.ByteSize }
+  | FormattedBytesBounded { printed: String, lower: std.measure.ByteSize, upper: std.measure.ByteSize }
 
 type SystemdFormattedBytesReading
   = FormattedBytesRead { value: SystemdFormattedBytes }
   | FormattedBytesUnparseable { text: String }
 
-fn systemd_iec_suffix_factor(suffix: String) -> Nat? {
+fn systemd_iec_suffix_factor(suffix: String) -> std.nat.Nat? {
   if suffix == "K" { Present { value: 1024 } }
   else if suffix == "M" { Present { value: 1048576 } }
   else if suffix == "G" { Present { value: 1073741824 } }
@@ -472,7 +461,7 @@ fn systemd_iec_suffix_factor(suffix: String) -> Nat? {
 }
 
 fn systemd_formatted_bytes_parse(text: String) -> SystemdFormattedBytesReading {
-  let t = trim(s: text)
+  let t = std.algebra.trim(s: text)
   let n = string_length(s: t)
   if n < 2 {
     FormattedBytesUnparseable { text: t }
@@ -481,7 +470,7 @@ fn systemd_formatted_bytes_parse(text: String) -> SystemdFormattedBytesReading {
     let body = substring(s: t, start: 0, end: n - 1)
     if suffix == "B" {
       match parse_int(s: body) {
-        Present { value: v } => if v < 0 { FormattedBytesUnparseable { text: t } } else { FormattedBytesRead { value: FormattedBytesExact { bytes: byte_size(count: v) } } }
+        Present { value: v } => if v < 0 { FormattedBytesUnparseable { text: t } } else { FormattedBytesRead { value: FormattedBytesExact { bytes: std.measure.byte_size(count: v) } } }
         Absent => FormattedBytesUnparseable { text: t }
       }
     } else {
@@ -489,12 +478,12 @@ fn systemd_formatted_bytes_parse(text: String) -> SystemdFormattedBytesReading {
         Absent => FormattedBytesUnparseable { text: t }
         Present { value: factor } =>
           match split(body, ".") {
-            Cons { head: whole_text, tail: rest } =>
+            std.algebra.Cons { head: whole_text, tail: rest } =>
               match rest {
-                Cons { head: tenth_text, tail: more } =>
+                std.algebra.Cons { head: tenth_text, tail: more } =>
                   match more {
-                    Cons { head: _, tail: _ } => FormattedBytesUnparseable { text: t }
-                    Empty {} =>
+                    std.algebra.Cons { head: _, tail: _ } => FormattedBytesUnparseable { text: t }
+                    std.algebra.Empty {} =>
                       match parse_int(s: whole_text) {
                         Absent => FormattedBytesUnparseable { text: t }
                         Present { value: w } =>
@@ -506,23 +495,23 @@ fn systemd_formatted_bytes_parse(text: String) -> SystemdFormattedBytesReading {
                               } else {
                                 FormattedBytesRead { value: FormattedBytesBounded {
                                   printed: t,
-                                  lower: byte_size(count: (w * 10 + d) * factor / 10),
-                                  upper: byte_size(count: ((w * 10 + d + 2) * factor + 9) / 10),
+                                  lower: std.measure.byte_size(count: (w * 10 + d) * factor / 10),
+                                  upper: std.measure.byte_size(count: ((w * 10 + d + 2) * factor + 9) / 10),
                                 } }
                               }
                           }
                       }
                   }
-                Empty {} => FormattedBytesUnparseable { text: t }
+                std.algebra.Empty {} => FormattedBytesUnparseable { text: t }
               }
-            Empty {} => FormattedBytesUnparseable { text: t }
+            std.algebra.Empty {} => FormattedBytesUnparseable { text: t }
           }
       }
     }
   }
 }
 
-fn systemd_formatted_bytes_upper(b: SystemdFormattedBytes) -> ByteSize {
+fn systemd_formatted_bytes_upper(b: SystemdFormattedBytes) -> std.measure.ByteSize {
   match b {
     FormattedBytesExact { bytes } => bytes
     FormattedBytesBounded { printed: _, lower: _, upper } => upper
@@ -550,7 +539,7 @@ fn systemd_run_summary_last_value(stderr: String, prefix: String) -> String? {
     } else { acc })
 }
 
-fn systemd_argv_suppresses_summary(argv: List<String>) -> Bool {
+fn systemd_argv_suppresses_summary(argv: std.types.List<String>) -> Bool {
   fold(argv, init: false, f: (acc, w) => acc || w == "--quiet")
 }
 

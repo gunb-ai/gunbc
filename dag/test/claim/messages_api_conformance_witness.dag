@@ -1,55 +1,34 @@
 module test.claim.messages_api_conformance_witness
 
-import std.types { Bool, String }
-import extdeps.llm.anthropic_messages_api {
-  MessagesApiImplementation,
-  MessagesApiVersionBinding,
-  VersionHeaderSelectsRevision,
-  VersionHeaderAcceptedUnused,
-  current_api_version,
-  anthropic_chat_message_wire_contract,
-  anthropic_tool_result_block_wire_contract,
-  anthropic_messages_200_content_block_wire_contract
-}
-import extdeps.llm.anthropic { anthropic_messages_api_conformance }
-import extdeps.ollama.api {
-  OllamaEndpoint,
-  ApiV1Messages,
-  OllamaGet,
-  OllamaPost,
-  ollama_endpoint_path,
-  ollama_endpoint_method,
-  ollama_messages_api_conformance
-}
 
 test fn w_messages_api_version_binding_differs_by_implementation() -> Bool {
-  match anthropic_messages_api_conformance.version_binding {
-    VersionHeaderSelectsRevision {} => match ollama_messages_api_conformance.version_binding {
-      VersionHeaderAcceptedUnused {} =>
-        anthropic_messages_api_conformance.spec_version.version == current_api_version.version
-          && ollama_messages_api_conformance.spec_version.version == current_api_version.version
-      VersionHeaderSelectsRevision {} => false
+  match extdeps.llm.anthropic.anthropic_messages_api_conformance.version_binding {
+    extdeps.llm.anthropic_messages_api.VersionHeaderSelectsRevision {} => match extdeps.ollama.api.ollama_messages_api_conformance.version_binding {
+      extdeps.llm.anthropic_messages_api.VersionHeaderAcceptedUnused {} =>
+        extdeps.llm.anthropic.anthropic_messages_api_conformance.spec_version.version == extdeps.llm.anthropic_messages_api.current_api_version.version
+          && extdeps.ollama.api.ollama_messages_api_conformance.spec_version.version == extdeps.llm.anthropic_messages_api.current_api_version.version
+      extdeps.llm.anthropic_messages_api.VersionHeaderSelectsRevision {} => false
     }
-    VersionHeaderAcceptedUnused {} => false
+    extdeps.llm.anthropic_messages_api.VersionHeaderAcceptedUnused {} => false
   }
 }
 
 test fn w_messages_api_conformance_subjects_are_implementation_local() -> Bool {
-  anthropic_messages_api_conformance.implementation.declaration.module_path == "extdeps.llm.anthropic_rest"
-    && ollama_messages_api_conformance.implementation.declaration.module_path == "extdeps.ollama.api"
-    && anthropic_messages_api_conformance.citation.uri.locator != ollama_messages_api_conformance.citation.uri.locator
+  extdeps.llm.anthropic.anthropic_messages_api_conformance.implementation.declaration.module_path == "extdeps.llm.anthropic_rest"
+    && extdeps.ollama.api.ollama_messages_api_conformance.implementation.declaration.module_path == "extdeps.ollama.api"
+    && extdeps.llm.anthropic.anthropic_messages_api_conformance.citation.uri.locator != extdeps.ollama.api.ollama_messages_api_conformance.citation.uri.locator
 }
 
 test fn w_messages_api_wire_contracts_target_the_specification_module() -> Bool {
-  anthropic_chat_message_wire_contract.coproduct.module_path == "extdeps.llm.anthropic_messages_api"
-    && anthropic_tool_result_block_wire_contract.coproduct.module_path == "extdeps.llm.anthropic_messages_api"
-    && anthropic_messages_200_content_block_wire_contract.coproduct.module_path == "extdeps.llm.anthropic_messages_api"
+  extdeps.llm.anthropic_messages_api_contracts.anthropic_chat_message_wire_contract.coproduct.module_path == "extdeps.llm.anthropic_messages_api"
+    && extdeps.llm.anthropic_messages_api_contracts.anthropic_tool_result_block_wire_contract.coproduct.module_path == "extdeps.llm.anthropic_messages_api"
+    && extdeps.llm.anthropic_messages_api_contracts.anthropic_messages_200_content_block_wire_contract.coproduct.module_path == "extdeps.llm.anthropic_messages_api"
 }
 
 test fn w_ollama_serves_messages_specification_at_its_own_endpoint() -> Bool {
-  ollama_endpoint_path(endpoint: ApiV1Messages) == "/v1/messages"
-    && match ollama_endpoint_method(endpoint: ApiV1Messages) {
-      OllamaPost => true
-      OllamaGet => false
+  extdeps.ollama.api.ollama_endpoint_path(endpoint: extdeps.ollama.api.ApiV1Messages) == "/v1/messages"
+    && match extdeps.ollama.api.ollama_endpoint_method(endpoint: extdeps.ollama.api.ApiV1Messages) {
+      extdeps.ollama.api.OllamaPost => true
+      extdeps.ollama.api.OllamaGet => false
     }
 }

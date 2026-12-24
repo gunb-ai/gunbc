@@ -1,20 +1,5 @@
 module gunbc.provider_standing
 
-import std.types { String, NonEmptyStr, Bool, Int, List, EpochSecs }
-import std.algebra { length }
-import std.claim_evidence { RecordedFactId, RecordedFact }
-import std.measure { BasisPoint }
-import std.optional { optional_absent, optional_present }
-import extdeps.llm.cli_lifecycle {
-  ProviderInstance,
-  ProviderInstanceFieldUnobserved,
-  ProviderKind,
-  CodexCliProvider,
-  ClaudeCliProvider,
-  CursorCliProvider,
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type ProviderLimitDispatchDraw
   = LimitDispatchDrawUnspecified
@@ -22,132 +7,132 @@ type ProviderLimitDispatchDraw
   | LimitDispatchDrawAccount { credential: ProviderLimitCredentialIdentity }
   | LimitDispatchDrawModel {
       credential: ProviderLimitCredentialIdentity,
-      model: NonEmptyStr,
+      model: std.types.NonEmptyStr,
     }
   | LimitDispatchDrawNativeBucket {
       credential: ProviderLimitCredentialIdentity,
-      native_key: NonEmptyStr,
+      native_key: std.types.NonEmptyStr,
     }
 
 type ProviderLimitCredentialIdentity
   = LimitCredentialUnspecified
-  | LimitCredentialLabel { label: NonEmptyStr }
+  | LimitCredentialLabel { label: std.types.NonEmptyStr }
 
 type ProviderLimitSubject
   = ProviderAccountLimit { credential: ProviderLimitCredentialIdentity }
-  | ProviderWorkspaceLimit { workspace_account: NonEmptyStr }
+  | ProviderWorkspaceLimit { workspace_account: std.types.NonEmptyStr }
   | ProviderModelLimit {
       credential: ProviderLimitCredentialIdentity,
-      model: NonEmptyStr,
+      model: std.types.NonEmptyStr,
     }
   | ProviderNativeLimitBucket {
       credential: ProviderLimitCredentialIdentity,
-      native_key: NonEmptyStr,
+      native_key: std.types.NonEmptyStr,
     }
 
 type ProviderInstallationStanding
-  = InstallationStandingUnobserved { reason: NonEmptyStr }
+  = InstallationStandingUnobserved { reason: std.types.NonEmptyStr }
   | InstallationExecutableMissing
-  | InstallationVersionDrift { observed: NonEmptyStr, expected: NonEmptyStr }
+  | InstallationVersionDrift { observed: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
   | InstallationReady
 
 type ProviderAuthenticationStanding
-  = AuthenticationStandingUnobserved { reason: NonEmptyStr }
+  = AuthenticationStandingUnobserved { reason: std.types.NonEmptyStr }
   | AuthenticationCredentialsAbsent
   | AuthenticationRecordedUnverified
   | AuthenticationProfilePresentTokenAbsent {
-      subscription_tier: NonEmptyStr,
-      token_source: NonEmptyStr,
+      subscription_tier: std.types.NonEmptyStr,
+      token_source: std.types.NonEmptyStr,
     }
-  | AuthenticationRefreshFailed { reason: NonEmptyStr }
+  | AuthenticationRefreshFailed { reason: std.types.NonEmptyStr }
   | AuthenticationExpired
   | AuthenticationAuthenticated
 
 type ProviderEntitlementObservation
-  = EntitlementObservationUnobserved { reason: NonEmptyStr }
+  = EntitlementObservationUnobserved { reason: std.types.NonEmptyStr }
   | EntitlementObservedAvailable
-  | EntitlementRejected { reason: NonEmptyStr }
+  | EntitlementRejected { reason: std.types.NonEmptyStr }
 
 type ProviderNativeLimitCause
-  = NativeCauseReported { token: NonEmptyStr }
+  = NativeCauseReported { token: std.types.NonEmptyStr }
   | NativeCauseUnreported
 
 type ProviderLimitReset
-  = LimitResetAt { at: EpochSecs }
+  = LimitResetAt { at: std.types.EpochSecs }
   | LimitResetInstantUnobserved
 
 type ProviderLimitObservation
-  = LimitObservationUnobserved { reason: NonEmptyStr }
-  | LimitCapabilityGapUnobservable { reason: NonEmptyStr }
+  = LimitObservationUnobserved { reason: std.types.NonEmptyStr }
+  | LimitCapabilityGapUnobservable { reason: std.types.NonEmptyStr }
   | LimitSubjectUnobserved {
       subject: ProviderLimitSubject,
-      native_token: NonEmptyStr,
-      reason: NonEmptyStr,
+      native_token: std.types.NonEmptyStr,
+      reason: std.types.NonEmptyStr,
     }
   | LimitObservedAvailable { subject: ProviderLimitSubject }
   | LimitWarning {
       subject: ProviderLimitSubject,
-      native_token: NonEmptyStr,
-      utilization_basis_points: BasisPoint,
+      native_token: std.types.NonEmptyStr,
+      utilization_basis_points: std.measure.BasisPoint,
     }
   | LimitRejected {
       subject: ProviderLimitSubject,
-      native_token: NonEmptyStr,
-      reason: NonEmptyStr,
+      native_token: std.types.NonEmptyStr,
+      reason: std.types.NonEmptyStr,
     }
   | LimitUnavailableUntilReset {
       subject: ProviderLimitSubject,
       cause: ProviderNativeLimitCause,
       reset: ProviderLimitReset,
-      reason: NonEmptyStr,
+      reason: std.types.NonEmptyStr,
     }
-  | LimitExhausted { subject: ProviderLimitSubject, native_token: NonEmptyStr }
-  | LimitRateLimited { subject: ProviderLimitSubject, native_token: NonEmptyStr }
+  | LimitExhausted { subject: ProviderLimitSubject, native_token: std.types.NonEmptyStr }
+  | LimitRateLimited { subject: ProviderLimitSubject, native_token: std.types.NonEmptyStr }
 
 type ProviderTurnOutcome
-  = TurnOutcomeUnobserved { reason: NonEmptyStr }
+  = TurnOutcomeUnobserved { reason: std.types.NonEmptyStr }
   | TurnNotStarted
   | TurnSucceeded
-  | TurnFailed { reason: NonEmptyStr }
-  | TurnRefused { reason: NonEmptyStr }
+  | TurnFailed { reason: std.types.NonEmptyStr }
+  | TurnRefused { reason: std.types.NonEmptyStr }
 
 type ProviderToolEnvironmentStanding
-  = ToolEnvironmentStandingUnobserved { reason: NonEmptyStr }
-  | ToolEnvironmentUnavailable { reason: NonEmptyStr }
+  = ToolEnvironmentStandingUnobserved { reason: std.types.NonEmptyStr }
+  | ToolEnvironmentUnavailable { reason: std.types.NonEmptyStr }
   | ToolEnvironmentReady
 
 type ProviderStandingBundle {
   installation: ProviderInstallationStanding
   authentication: ProviderAuthenticationStanding
   entitlement: ProviderEntitlementObservation
-  limits: List<ProviderLimitObservation>
+  limits: std.types.List<ProviderLimitObservation>
   turn: ProviderTurnOutcome
   tool_environment: ProviderToolEnvironmentStanding
 }
 
 type ProviderStandingObservationFact {
-  provider: ProviderInstance
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance
   bundle: ProviderStandingBundle
 }
 
 type ProviderStanding
-  = ProviderStandingUnobserved { reason: NonEmptyStr }
+  = ProviderStandingUnobserved { reason: std.types.NonEmptyStr }
   | ProviderStandingFromFact {
-      fact: RecordedFact<ProviderStandingObservationFact>,
+      fact: std.claim_evidence.RecordedFact<ProviderStandingObservationFact>,
     }
 
-data inventory_declared_standing_unobserved_reason: NonEmptyStr = "inventory row is declared, not observed at selection time" as NonEmptyStr
+data inventory_declared_standing_unobserved_reason: std.types.NonEmptyStr = "inventory row is declared, not observed at selection time" as std.types.NonEmptyStr
 
-data selection_fixture_standing_fact_id: RecordedFactId = "dispatch-selection-standing-fixture" as RecordedFactId
+data selection_fixture_standing_fact_id: std.claim_evidence.RecordedFactId = "dispatch-selection-standing-fixture" as std.claim_evidence.RecordedFactId
 
-data provider_standing_live_probe_fact_id: RecordedFactId = "provider-standing-live-dashboard-probe" as RecordedFactId
+data provider_standing_live_probe_fact_id: std.claim_evidence.RecordedFactId = "provider-standing-live-dashboard-probe" as std.claim_evidence.RecordedFactId
 
 fn provider_standing_inventory_unobserved() -> ProviderStanding {
   ProviderStandingUnobserved { reason: inventory_declared_standing_unobserved_reason }
 }
 
 fn provider_standing_from_fixture_bundle(
-  provider: ProviderInstance,
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance,
   bundle: ProviderStandingBundle,
 ) -> ProviderStanding {
   provider_standing_from_observed_bundle(
@@ -158,12 +143,12 @@ fn provider_standing_from_fixture_bundle(
 }
 
 fn provider_standing_from_observed_bundle(
-  fact_id: RecordedFactId,
-  provider: ProviderInstance,
+  fact_id: std.claim_evidence.RecordedFactId,
+  provider: extdeps.llm.cli_lifecycle.ProviderInstance,
   bundle: ProviderStandingBundle,
 ) -> ProviderStanding {
   ProviderStandingFromFact {
-    fact: RecordedFact {
+    fact: std.claim_evidence.RecordedFact {
       id: fact_id,
       value: ProviderStandingObservationFact {
         provider: provider,
@@ -353,10 +338,10 @@ fn limit_observation_blocks_dispatch(
 }
 
 fn limit_observations_are_selection_eligible(
-  observations: List<ProviderLimitObservation>,
+  observations: std.types.List<ProviderLimitObservation>,
   draw: ProviderLimitDispatchDraw,
 ) -> Bool {
-  if length(xs: observations) == 0 {
+  if std.algebra.length(xs: observations) == 0 {
     false
   } else {
     !any(
@@ -394,8 +379,8 @@ fn provider_standing_is_selection_eligible(
 }
 
 fn first_blocking_native_limit_bucket_for_automatic_draw(
-  observations: List<ProviderLimitObservation>,
-) -> NonEmptyStr? {
+  observations: std.types.List<ProviderLimitObservation>,
+) -> std.types.NonEmptyStr? {
   fold(
     observations,
     init: none,
@@ -411,63 +396,63 @@ fn first_blocking_native_limit_bucket_for_automatic_draw(
               LimitExhausted { subject: s, native_token: _ } =>
                 match s {
                   ProviderNativeLimitBucket { credential: _, native_key: key } =>
-                    optional_present(value: key)
-                  ProviderAccountLimit { credential: _ } => optional_absent()
-                  ProviderWorkspaceLimit { workspace_account: _ } => optional_absent()
-                  ProviderModelLimit { credential: _, model: _ } => optional_absent()
+                    std.optional.optional_present(value: key)
+                  ProviderAccountLimit { credential: _ } => std.optional.optional_absent()
+                  ProviderWorkspaceLimit { workspace_account: _ } => std.optional.optional_absent()
+                  ProviderModelLimit { credential: _, model: _ } => std.optional.optional_absent()
                 }
               LimitRateLimited { subject: s, native_token: _ } =>
                 match s {
                   ProviderNativeLimitBucket { credential: _, native_key: key } =>
-                    optional_present(value: key)
-                  ProviderAccountLimit { credential: _ } => optional_absent()
-                  ProviderWorkspaceLimit { workspace_account: _ } => optional_absent()
-                  ProviderModelLimit { credential: _, model: _ } => optional_absent()
+                    std.optional.optional_present(value: key)
+                  ProviderAccountLimit { credential: _ } => std.optional.optional_absent()
+                  ProviderWorkspaceLimit { workspace_account: _ } => std.optional.optional_absent()
+                  ProviderModelLimit { credential: _, model: _ } => std.optional.optional_absent()
                 }
               LimitUnavailableUntilReset { subject: s, cause: _, reset: _, reason: _ } =>
                 match s {
                   ProviderNativeLimitBucket { credential: _, native_key: key } =>
-                    optional_present(value: key)
-                  ProviderAccountLimit { credential: _ } => optional_absent()
-                  ProviderWorkspaceLimit { workspace_account: _ } => optional_absent()
-                  ProviderModelLimit { credential: _, model: _ } => optional_absent()
+                    std.optional.optional_present(value: key)
+                  ProviderAccountLimit { credential: _ } => std.optional.optional_absent()
+                  ProviderWorkspaceLimit { workspace_account: _ } => std.optional.optional_absent()
+                  ProviderModelLimit { credential: _, model: _ } => std.optional.optional_absent()
                 }
-              LimitObservationUnobserved { reason: _ } => optional_absent()
-              LimitCapabilityGapUnobservable { reason: _ } => optional_absent()
-              LimitSubjectUnobserved { subject: _, native_token: _, reason: _ } => optional_absent()
-              LimitObservedAvailable { subject: _ } => optional_absent()
-              LimitWarning { subject: _, native_token: _, utilization_basis_points: _ } => optional_absent()
-              LimitRejected { subject: _, native_token: _, reason: _ } => optional_absent()
+              LimitObservationUnobserved { reason: _ } => std.optional.optional_absent()
+              LimitCapabilityGapUnobservable { reason: _ } => std.optional.optional_absent()
+              LimitSubjectUnobserved { subject: _, native_token: _, reason: _ } => std.optional.optional_absent()
+              LimitObservedAvailable { subject: _ } => std.optional.optional_absent()
+              LimitWarning { subject: _, native_token: _, utilization_basis_points: _ } => std.optional.optional_absent()
+              LimitRejected { subject: _, native_token: _, reason: _ } => std.optional.optional_absent()
             }
           } else {
-            optional_absent()
+            std.optional.optional_absent()
           }
       }
     },
   )
 }
 
-data dispatch_automatic_provider_preference: List<ProviderKind> = [
-  ClaudeCliProvider,
-  CursorCliProvider,
-  CodexCliProvider,
+data dispatch_automatic_provider_preference: std.types.List<extdeps.llm.cli_lifecycle.ProviderKind> = [
+  extdeps.llm.cli_lifecycle.ClaudeCliProvider,
+  extdeps.llm.cli_lifecycle.CursorCliProvider,
+  extdeps.llm.cli_lifecycle.CodexCliProvider,
 ]
 
 fn optional_kind_when_eligible(
-  kind: ProviderKind,
-  eligible_kinds: List<ProviderKind>,
-) -> ProviderKind? {
+  kind: extdeps.llm.cli_lifecycle.ProviderKind,
+  eligible_kinds: std.types.List<extdeps.llm.cli_lifecycle.ProviderKind>,
+) -> extdeps.llm.cli_lifecycle.ProviderKind? {
   if any(eligible_kinds, eligible => eligible == kind) {
-    optional_present(value: kind)
+    std.optional.optional_present(value: kind)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
 fn select_first_preferred_kind(
-  preference: List<ProviderKind>,
-  eligible_kinds: List<ProviderKind>,
-) -> ProviderKind? {
+  preference: std.types.List<extdeps.llm.cli_lifecycle.ProviderKind>,
+  eligible_kinds: std.types.List<extdeps.llm.cli_lifecycle.ProviderKind>,
+) -> extdeps.llm.cli_lifecycle.ProviderKind? {
   fold(
     preference,
     init: none,
@@ -503,9 +488,9 @@ fn fixture_standing_bundle_authenticated_unavailable_until_reset() -> ProviderSt
     limits: [
       LimitUnavailableUntilReset {
         subject: ProviderAccountLimit { credential: LimitCredentialUnspecified },
-        cause: NativeCauseReported { token: "seven_day" as NonEmptyStr },
+        cause: NativeCauseReported { token: "seven_day" as std.types.NonEmptyStr },
         reset: LimitResetInstantUnobserved,
-        reason: "weekly cap exhausted until reset" as NonEmptyStr,
+        reason: "weekly cap exhausted until reset" as std.types.NonEmptyStr,
       },
     ],
     turn: TurnNotStarted,
@@ -520,7 +505,7 @@ fn fixture_standing_bundle_cursor_capability_gap() -> ProviderStandingBundle {
     entitlement: EntitlementObservedAvailable,
     limits: [
       LimitCapabilityGapUnobservable {
-        reason: "cursor local has no account-level headroom surface" as NonEmptyStr,
+        reason: "cursor local has no account-level headroom surface" as std.types.NonEmptyStr,
       },
     ],
     turn: TurnNotStarted,
@@ -532,8 +517,8 @@ fn fixture_standing_bundle_claude_profile_present_token_absent() -> ProviderStan
   ProviderStandingBundle {
     installation: InstallationReady,
     authentication: AuthenticationProfilePresentTokenAbsent {
-      subscription_tier: "claude_max" as NonEmptyStr,
-      token_source: "none" as NonEmptyStr,
+      subscription_tier: "claude_max" as std.types.NonEmptyStr,
+      token_source: "none" as std.types.NonEmptyStr,
     },
     entitlement: EntitlementObservedAvailable,
     limits: [
@@ -542,7 +527,7 @@ fn fixture_standing_bundle_claude_profile_present_token_absent() -> ProviderStan
       },
     ],
     turn: TurnFailed {
-      reason: "authentication_failed" as NonEmptyStr,
+      reason: "authentication_failed" as std.types.NonEmptyStr,
     },
     tool_environment: ToolEnvironmentReady,
   }
@@ -550,21 +535,21 @@ fn fixture_standing_bundle_claude_profile_present_token_absent() -> ProviderStan
 
 data nfr_reason_provider_standing_limit_draw: String = "dispatch-scoped limit relevance folds (match on ProviderLimitDispatchDraw × ProviderLimitSubject and LimitRejected carve-outs with wildcard arms routing off-shape subjects) landed with provider_standing authority #7926; declared at landing so the ratchet re-arms"
 
-data nfr_dissolve_provider_standing_limit_draw: DissolutionCondition = unbound_dissolution(description: "cited model-to-native-token joins land per provider gap notes and limit_subject_covers_dispatch_draw becomes a total match — rows delete with that fold")
+data nfr_dissolve_provider_standing_limit_draw: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "cited model-to-native-token joins land per provider gap notes and limit_subject_covers_dispatch_draw becomes a total match — rows delete with that fold")
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow {
-      subject: PathSubject { path: "limit_subject_covers_dispatch_draw" },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "limit_subject_covers_dispatch_draw" },
       reason: nfr_reason_provider_standing_limit_draw,
       dissolution: nfr_dissolve_provider_standing_limit_draw,
     },
-  FrontierRow {
-      subject: PathSubject { path: "limit_observation_blocks_dispatch" },
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "limit_observation_blocks_dispatch" },
       reason: nfr_reason_provider_standing_limit_draw,
       dissolution: nfr_dissolve_provider_standing_limit_draw,
     },
-  FrontierRow {
-      subject: PathSubject { path: "provider_standing_bundle_is_selection_eligible" },
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "provider_standing_bundle_is_selection_eligible" },
       reason: nfr_reason_provider_standing_limit_draw,
       dissolution: nfr_dissolve_provider_standing_limit_draw,
     },

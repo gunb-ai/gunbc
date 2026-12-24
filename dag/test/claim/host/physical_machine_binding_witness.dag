@@ -1,120 +1,86 @@
 module test.claim.host.physical_machine_binding_witness
 
-import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
-import std.optional { Absent, Present }
-import gunbc.host.physical_machine_binding {
-  PhysicalMachineAdmitted,
-  PhysicalMachineRefused,
-  PhysicalMachineHostAllocationMismatch,
-  PhysicalMachineControlSubjectMismatch,
-  PhysicalMachineAllocationVerified,
-  PhysicalMachineAllocationUnobserved,
-  physical_machine_admission,
-  receipt_applies_to_binding,
-}
-import gunbc.machine_intake.subject {
-  UnitKey,
-  UnitKeyBound,
-  IntakeAttemptId,
-  MachineIntakeSubject,
-  FirmwareEntry,
-  FirmwareManifest,
-  qualification_subject_of,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import gunbc.fleet.fleet_host_backing { OwnedMachine, provisioning_over_bmc_via_virtual_media }
-import gunbc.fleet.fleet_host_backing { HostUnitUnobserved, resolve_host_unit }
-import gunbc.machine_intake.mtcollins1_bmc_secure_observation {
-  mtcollins1_unit_key_standing,
-  mtcollins1_assembly,
-  mtcollins1_firmware_manifest,
-  mtcollins1_bmc_secure_standing,
-}
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_access_standing }
-import gunbc.host.bmc_control_binding { bmc_control_binding, BmcControlBound }
-import gunbc.machine_intake.mtcollins1_managed_host_admission { mtcollins1_current_intake_subject }
 
-data unit_a: UnitKey = UnitKey { kind: BoardUnitKey, value: "02030A800FIXTUREA" }
-data unit_b: UnitKey = UnitKey { kind: BoardUnitKey, value: "02030A800FIXTUREB" }
-data attempt: IntakeAttemptId = "attn-1" as IntakeAttemptId
+data unit_a: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "02030A800FIXTUREA" }
+data unit_b: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "02030A800FIXTUREB" }
+data attempt: gunbc.machine_intake.subject.IntakeAttemptId = "attn-1" as gunbc.machine_intake.subject.IntakeAttemptId
 
-fn subject_for(unit: UnitKey) -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: qualification_subject_of(unit_key: unit, assembly: mtcollins1_assembly, firmware: mtcollins1_firmware_manifest),
+fn subject_for(unit: gunbc.machine_intake.subject.UnitKey) -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: unit, assembly: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_assembly, firmware: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_firmware_manifest),
     attempt_id: attempt,
   }
 }
 
-fn stale_firmware() -> FirmwareManifest {
-  FirmwareManifest { entries: [FirmwareEntry { component: "bmc", version: "0.31-stale" }], configuration_digests: [] }
+fn stale_firmware() -> gunbc.machine_intake.subject.FirmwareManifest {
+  gunbc.machine_intake.subject.FirmwareManifest { entries: [gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "0.31-stale" }], configuration_digests: [] }
 }
-fn stale_subject_for(unit: UnitKey) -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: qualification_subject_of(unit_key: unit, assembly: mtcollins1_assembly, firmware: stale_firmware()),
+fn stale_subject_for(unit: gunbc.machine_intake.subject.UnitKey) -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: unit, assembly: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_assembly, firmware: stale_firmware()),
     attempt_id: attempt,
   }
 }
 
-data red2_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_mtcollins1,
-  participation: [],
-  backing: OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: Present { value: UnitKeyBound { key: unit_b } },
+data red2_enrollment: gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost = gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost {
+  enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    participation: [],
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+  allocated: std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: unit_b } },
 }
 
-data red2_enrollment_resolved_same: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_mtcollins1,
-  participation: [],
-  backing: OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: Present { value: UnitKeyBound { key: unit_a } },
+data red2_enrollment_resolved_same: gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost = gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost {
+  enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    participation: [],
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+  allocated: std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: unit_a } },
 }
 
 test fn red1_superseded_receipt_refuses() -> Bool {
-  match physical_machine_admission(
-    host: operator_host_mtcollins1,
-    unit_standing: UnitKeyBound { key: unit_a },
-    current_subject: Present { value: subject_for(unit_a) },
-    fleet: Absent,
-    control: Absent,
+  match gunbc.host.physical_machine_binding.physical_machine_admission(
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: unit_a }),
+    current_subject: (std.optional.Present { value: subject_for(unit_a) }),
+    fleet: std.optional.Absent,
+    control: std.optional.Absent,
   ) {
-    PhysicalMachineAdmitted { binding } =>
-      receipt_applies_to_binding(binding: binding, receipt_subject: stale_subject_for(unit_a)) == false
-    PhysicalMachineRefused { cause: _ } => false
+    gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
+      gunbc.host.physical_machine_binding.receipt_applies_to_binding(binding: binding, receipt_subject: stale_subject_for(unit_a)) == false
+    gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: _ } => false
   }
 }
 
 test fn red2_host_allocation_other_unit_refuses() -> Bool {
-  match physical_machine_admission(
-    host: operator_host_mtcollins1,
-    unit_standing: UnitKeyBound { key: unit_a },
-    current_subject: Present { value: subject_for(unit_a) },
-    fleet: Present { value: red2_enrollment },
-    control: Absent,
+  match gunbc.host.physical_machine_binding.physical_machine_admission(
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: unit_a }),
+    current_subject: (std.optional.Present { value: subject_for(unit_a) }),
+    fleet: (std.optional.Present { value: red2_enrollment }),
+    control: std.optional.Absent,
   ) {
-    PhysicalMachineRefused { cause: PhysicalMachineHostAllocationMismatch { physical_unit: p, allocated_unit: a } } =>
+    gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: gunbc.host.physical_machine_binding.PhysicalMachineHostAllocationMismatch { physical_unit: p, allocated_unit: a } } =>
       p == unit_a && a == unit_b
     _ => false
   }
 }
 
 test fn red3_unenrolled_unit_is_valid_subject() -> Bool {
-  match physical_machine_admission(
-    host: operator_host_mtcollins1,
-    unit_standing: UnitKeyBound { key: unit_a },
-    current_subject: Present { value: subject_for(unit_a) },
-    fleet: Absent,
-    control: Absent,
+  match gunbc.host.physical_machine_binding.physical_machine_admission(
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: unit_a }),
+    current_subject: (std.optional.Present { value: subject_for(unit_a) }),
+    fleet: std.optional.Absent,
+    control: std.optional.Absent,
   ) {
-    PhysicalMachineAdmitted { binding } =>
+    gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
       match binding.fleet {
-        Absent => binding.unit_key == unit_a
+        std.optional.Absent => binding.unit_key == unit_a
         _ => false
       }
     _ => false
@@ -122,132 +88,132 @@ test fn red3_unenrolled_unit_is_valid_subject() -> Bool {
 }
 
 test fn positive_mtcollins1_resolves_to_unit_and_current_subject() -> Bool {
-  let current = mtcollins1_current_intake_subject()
+  let current = gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject()
   match current {
-    Present { value: cs } =>
-      match physical_machine_admission(
-        host: operator_host_mtcollins1,
-        unit_standing: mtcollins1_unit_key_standing,
-        current_subject: Present { value: cs },
-        fleet: Absent,
-        control: Absent,
+    std.optional.Present { value: cs } =>
+      match gunbc.host.physical_machine_binding.physical_machine_admission(
+        host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+        unit_standing: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_unit_key_standing,
+        current_subject: (std.optional.Present { value: cs }),
+        fleet: std.optional.Absent,
+        control: std.optional.Absent,
       ) {
-        PhysicalMachineAdmitted { binding } =>
-          match mtcollins1_unit_key_standing {
-            UnitKeyBound { key: u } => binding.unit_key == u && (binding.subject.subject.unit_key == u)
+        gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
+          match gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_unit_key_standing {
+            gunbc.machine_intake.subject.UnitKeyBound { key: u } => binding.unit_key == u && (binding.subject.subject.unit_key == u)
             _ => false
           }
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn red4_bound_control_route_other_unit_refuses() -> Bool {
-  match mtcollins1_bmc_secure_standing() {
-    Present { value: secured_b } =>
-      match bmc_control_binding(observed: mtcollins1_access_standing, secured: secured_b) {
-        BmcControlBound { route } =>
-          match physical_machine_admission(
-            host: operator_host_mtcollins1,
-            unit_standing: UnitKeyBound { key: unit_a },
-            current_subject: Present { value: subject_for(unit_a) },
-            fleet: Absent,
-            control: Present { value: BmcControlBound { route } },
+  match gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_bmc_secure_standing() {
+    std.optional.Present { value: secured_b } =>
+      match gunbc.host.bmc_control_binding.bmc_control_binding(observed: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_standing, secured: secured_b) {
+        gunbc.host.bmc_control_binding.BmcControlBound { route } =>
+          match gunbc.host.physical_machine_binding.physical_machine_admission(
+            host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+            unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: unit_a }),
+            current_subject: (std.optional.Present { value: subject_for(unit_a) }),
+            fleet: std.optional.Absent,
+            control: (std.optional.Present { value: (gunbc.host.bmc_control_binding.BmcControlBound { route }) }),
           ) {
-            PhysicalMachineRefused { cause: PhysicalMachineControlSubjectMismatch { physical_unit: p, control_unit: c } } =>
+            gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: gunbc.host.physical_machine_binding.PhysicalMachineControlSubjectMismatch { physical_unit: p, control_unit: c } } =>
               p == unit_a && (c == secured_b.subject.subject.unit_key)
             _ => false
           }
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn positive_mtcollins1_seals_with_bound_control_route() -> Bool {
-  match mtcollins1_bmc_secure_standing() {
-    Present { value: secured } =>
-      match bmc_control_binding(observed: mtcollins1_access_standing, secured: secured) {
-        BmcControlBound { route } =>
-          let current = mtcollins1_current_intake_subject()
+  match gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_bmc_secure_standing() {
+    std.optional.Present { value: secured } =>
+      match gunbc.host.bmc_control_binding.bmc_control_binding(observed: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_standing, secured: secured) {
+        gunbc.host.bmc_control_binding.BmcControlBound { route } =>
+          let current = gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject()
           match current {
-            Present { value: cs } =>
-              match physical_machine_admission(
-                host: operator_host_mtcollins1,
-                unit_standing: mtcollins1_unit_key_standing,
-                current_subject: Present { value: cs },
-                fleet: Absent,
-                control: Present { value: bmc_control_binding(observed: mtcollins1_access_standing, secured: secured) },
+            std.optional.Present { value: cs } =>
+              match gunbc.host.physical_machine_binding.physical_machine_admission(
+                host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+                unit_standing: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_unit_key_standing,
+                current_subject: (std.optional.Present { value: cs }),
+                fleet: std.optional.Absent,
+                control: (std.optional.Present { value: gunbc.host.bmc_control_binding.bmc_control_binding(observed: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_standing, secured: secured) }),
               ) {
-                PhysicalMachineAdmitted { binding } =>
+                gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
                   match binding.control {
-                    Present { value: BmcControlBound { route: sealed_route } } => sealed_route.binding.unit == route.binding.unit
+                    std.optional.Present { value: gunbc.host.bmc_control_binding.BmcControlBound { route: sealed_route } } => sealed_route.binding.unit == route.binding.unit
                     _ => false
                   }
                 _ => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-data srv_style_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_mtcollins1,
-  participation: [],
-  backing: OwnedMachine {
-    provisioning: provisioning_over_bmc_via_virtual_media(),
-    unit: Absent,
+data srv_style_enrollment: gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost = gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost {
+  enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    participation: [],
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+  allocated: std.optional.Absent,
 }
 
 test fn w_the_unobserved_allocation_frontier_travels_inside_the_sealed_subject() -> Bool {
-  match resolve_host_unit(backing: srv_style_enrollment.backing) {
-    HostUnitUnobserved { trigger: minted } =>
-      match physical_machine_admission(
-        host: operator_host_mtcollins1,
-        unit_standing: UnitKeyBound { key: unit_a },
-        current_subject: Present { value: subject_for(unit_a) },
-        fleet: Present { value: srv_style_enrollment },
-        control: Absent,
+  match gunbc.fleet.fleet_host_backing.resolve_host_unit(backing: srv_style_enrollment.enrollment.backing, unit_standing: srv_style_enrollment.allocated) {
+    gunbc.fleet.fleet_host_backing.HostUnitUnobserved { trigger: minted } =>
+      match gunbc.host.physical_machine_binding.physical_machine_admission(
+        host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+        unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: unit_a }),
+        current_subject: (std.optional.Present { value: subject_for(unit_a) }),
+        fleet: (std.optional.Present { value: srv_style_enrollment }),
+        control: std.optional.Absent,
       ) {
-        PhysicalMachineAdmitted { binding } =>
+        gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
           match binding.fleet {
-            Present { value: axis } =>
+            std.optional.Present { value: axis } =>
               match axis.allocation {
-                PhysicalMachineAllocationUnobserved { trigger, deferral: _ } =>
+                gunbc.host.physical_machine_binding.PhysicalMachineAllocationUnobserved { trigger, deferral: _ } =>
                   trigger.capability == minted.capability && trigger.awaiting == minted.awaiting
-                PhysicalMachineAllocationVerified => false
+                gunbc.host.physical_machine_binding.PhysicalMachineAllocationVerified => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
-        PhysicalMachineRefused { cause: _ } => false
+        gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: _ } => false
       }
     _ => false
   }
 }
 
 test fn w_a_resolved_allocation_seals_with_no_owed_frontier() -> Bool {
-  match physical_machine_admission(
-    host: operator_host_mtcollins1,
-    unit_standing: UnitKeyBound { key: unit_a },
-    current_subject: Present { value: subject_for(unit_a) },
-    fleet: Present { value: red2_enrollment_resolved_same },
-    control: Absent,
+  match gunbc.host.physical_machine_binding.physical_machine_admission(
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: unit_a }),
+    current_subject: (std.optional.Present { value: subject_for(unit_a) }),
+    fleet: (std.optional.Present { value: red2_enrollment_resolved_same }),
+    control: std.optional.Absent,
   ) {
-    PhysicalMachineAdmitted { binding } =>
+    gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
       match binding.fleet {
-        Present { value: axis } =>
+        std.optional.Present { value: axis } =>
           match axis.allocation {
-            PhysicalMachineAllocationVerified => binding.unit_key == unit_a
-            PhysicalMachineAllocationUnobserved { trigger: _, deferral: _ } => false
+            gunbc.host.physical_machine_binding.PhysicalMachineAllocationVerified => binding.unit_key == unit_a
+            gunbc.host.physical_machine_binding.PhysicalMachineAllocationUnobserved { trigger: _, deferral: _ } => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    PhysicalMachineRefused { cause: _ } => false
+    gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: _ } => false
   }
 }

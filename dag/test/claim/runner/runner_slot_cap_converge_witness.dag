@@ -1,236 +1,128 @@
 module test.claim.runner.runner_slot_cap_converge_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import extdeps.tools.grep { grep_files_with_fixed_strings_argv }
-import std.optional { Absent, Present }
-import std.algebra { string_contains, non_empty_singleton, non_empty_to_list, FreeSemigroup }
-import std.measure { byte_size_count, hardware_thread_count }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_slot_desired { RunnerSlotDesired, gunbc_runner_slot_desired }
-import gunbc.runner.runner_disk_reclaim { SlotHasLiveWorker, SlotIdle, SlotActivityUnobserved }
-import gunbc.runner.runner_slot_cap_converge {
-  HostNoReloadPending,
-  HostReloadsPending,
-  HostPopulationUnobserved,
-  HostPendingReloads,
-  UnitPendingReload,
-  PendingReloadOwed,
-  PendingReloadUnobserved,
-  PendingReloadOwedInertUntilActivated,
-  PendingReloadKind,
-  SlotCapLive,
-  SlotCapStanding,
-  SlotCapsAtDesired,
-  SlotCapsNeedRestart,
-  SlotCapsReadingsDisagree,
-  SlotCapsUnread,
-  SlotCapUnitStanding,
-  HostCapPlan,
-  HostCapsLeaveInPlace,
-  HostCapsWriteInPlace,
-  HostCapsDrainWriteRestart,
-  HostCapsWithheld,
-  host_cap_plan,
-  CapFilesState,
-  CapFilesSettled,
-  CapFilesDiffer,
-  CapFilesUnreadable,
-  host_cap_bracket_reloads,
-  host_cap_bracket_steps,
-  host_cap_step_reloads,
-  SlotCapsStopped,
-  SlotCapOutcome,
-  SlotCapsLeftInPlace,
-  SlotCapsRestartedAndRead,
-  SlotCapsSelfAtDesired,
-  SlotCapsSelfDeferred,
-  SlotCapsRefused,
-  SlotCapsHolderLedgerRefused,
-  slot_cap_standing,
-  slot_cap_live_of_show,
-  slot_cap_outcome_settled,
-  slot_cap_outcome_host_settled,
-  slot_cap_outcome_wire,
-  slot_cap_holder_verdict,
-  slot_cap_holder_deferral_outcome,
-  HolderDeferralLedger,
-  LedgerFresh,
-  LedgerCount,
-  LedgerUnwritable,
-  slot_cap_holder_deferral_bound,
-}
-import gunbc.runner.runner_host_file_converge {
-  DropinOverrideReading,
-  DropinsNoLaterSetter,
-  DropinsLaterSetter,
-  DropinsUnread,
-  dropin_setting_keys,
-  dropins_that_could_override,
-  parse_loaded_dropin_paths,
-  classify_dropin_override,
-  cap_in_place_readback_outcome,
-  runner_host_cap_files,
-  runner_host_cap_retirement_gate,
-  runner_host_cap_gate_cause,
-  runner_host_cap_phase_bars_reload,
-  runner_host_cap_pending_reloads,
-  CapPhaseRan,
-  SlotUnitUnread,
-  SlotReloadPending,
-  SlotReloadStatus,
-  SlotReloadNotPending,
-  SlotReloadOwed,
-  SlotReloadReach,
-  ReachesLiveCgroup,
-  ReloadInert,
-  runner_host_cap_extras,
-  SlotReloadUnobserved,
-  SlotFabricMemberRunsARunner,
-  classify_runner_slot_population_with_fabric,
-  runner_slot_expectation,
-  ManagerReloaded,
-  ManagerReloadRefused,
-  runner_host_cap_phase_settled,
-  runner_host_cap_phase_text,
-  CapPhaseWithheld,
-  CapPhaseNotOwed,
-  RunnerSlotPopulation,
-  SlotPopulationObserved,
-  SlotPopulationUnobservable,
-  RunnerSlotUnitResult,
-  SlotRetiredAsDeclared,
-  SlotRetirementIncomplete,
-  SlotTeardownEffective,
-  RunnerSlotUnitStanding,
-  RunnerHostManagerReload,
-  RunnerHostCapPhase,
-}
-import extdeps.systemd.systemctl { systemctl_mask_argv, systemctl_unmask_argv, systemctl_enable_argv, systemctl_start_argv, systemctl_stop_argv, systemctl_mask_step, systemctl_unmask_step, systemctl_enable_step, systemctl_start_step, systemctl_stop_step }
-import gunbc.host.host_axis_caps { derived_runner_slot_cap_members }
 
-fn desired() -> RunnerSlotDesired { gunbc_runner_slot_desired() }
+fn desired() -> gunbc.runner.runner_slot_desired.RunnerSlotDesired { gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired() }
 
-fn at_desired_live() -> SlotCapLive {
-  SlotCapLive {
-    unit_memory_max: to_string(byte_size_count(b: desired().memory_max)),
-    unit_swap_max: to_string(byte_size_count(b: desired().memory_swap_max)),
-    unit_memory_high: to_string(byte_size_count(b: desired().memory_high)),
+fn at_desired_live() -> gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+  gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+    unit_memory_max: to_string(std.measure.byte_size_count(b: desired().memory_max)),
+    unit_swap_max: to_string(std.measure.byte_size_count(b: desired().memory_swap_max)),
+    unit_memory_high: to_string(std.measure.byte_size_count(b: desired().memory_high)),
     unit_tasks_max: to_string(desired().tasks_max),
-    control_group: "/system.slice/actions-runner@srv3-01.service",
-    cgroup_memory_max: Present { value: concat(to_string(byte_size_count(b: desired().memory_max)), "\n") },
-    cgroup_swap_max: Present { value: "0\n" },
+    control_group: "/system.slice/actions-runner@fixture-west-01.service",
+    cgroup_memory_max: std.optional.Present { value: concat(to_string(std.measure.byte_size_count(b: desired().memory_max)), "\n") },
+    cgroup_swap_max: std.optional.Present { value: "0\n" },
     cgroup_memory_high: none,
   }
 }
 
-fn old_shape_live() -> SlotCapLive {
-  SlotCapLive {
-    unit_memory_max: to_string(byte_size_count(b: desired().memory_max)),
-    unit_swap_max: to_string(byte_size_count(b: desired().memory_swap_max)),
-    unit_memory_high: to_string(byte_size_count(b: desired().memory_high)),
+fn old_shape_live() -> gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+  gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+    unit_memory_max: to_string(std.measure.byte_size_count(b: desired().memory_max)),
+    unit_swap_max: to_string(std.measure.byte_size_count(b: desired().memory_swap_max)),
+    unit_memory_high: to_string(std.measure.byte_size_count(b: desired().memory_high)),
     unit_tasks_max: to_string(desired().tasks_max),
-    control_group: "/system.slice/actions-runner@srv3-01.service",
-    cgroup_memory_max: Present { value: "27917287424\n" },
-    cgroup_swap_max: Present { value: "34359738368\n" },
+    control_group: "/system.slice/actions-runner@fixture-west-01.service",
+    cgroup_memory_max: std.optional.Present { value: "27917287424\n" },
+    cgroup_swap_max: std.optional.Present { value: "34359738368\n" },
     cgroup_memory_high: none,
   }
 }
 
-fn unit(n: String) -> NonEmptyStr { concat("actions-runner@srv3-", n, ".service") as NonEmptyStr }
 
-fn standing_of(u: NonEmptyStr, live: SlotCapLive) -> SlotCapUnitStanding {
-  SlotCapUnitStanding { unit: u, standing: slot_cap_standing(live: live, desired: desired()) }
+fn standing_of(u: std.types.NonEmptyStr, live: gunbc.runner.runner_slot_cap_converge.SlotCapLive) -> gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding {
+  gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding { unit: u, standing: gunbc.runner.runner_slot_cap_converge.slot_cap_standing(live: live, desired: desired()) }
 }
 
 
-fn plan_drains(p: HostCapPlan) -> Bool { match p { HostCapsDrainWriteRestart => true HostCapsLeaveInPlace => false HostCapsWriteInPlace { paths: _ } => false HostCapsWithheld { cause: _ } => false } }
-fn plan_leaves(p: HostCapPlan) -> Bool { match p { HostCapsLeaveInPlace => true HostCapsDrainWriteRestart => false HostCapsWriteInPlace { paths: _ } => false HostCapsWithheld { cause: _ } => false } }
-fn plan_withheld_naming(p: HostCapPlan, needle: String) -> Bool { match p { HostCapsWithheld { cause: c } => string_contains(s: c, pattern: needle) HostCapsLeaveInPlace => false HostCapsDrainWriteRestart => false HostCapsWriteInPlace { paths: _ } => false } }
-fn plan_writes_in_place_naming(p: HostCapPlan, path: String) -> Bool { match p { HostCapsWriteInPlace { paths: ps } => any(non_empty_to_list(xs: ps), x => (x as String) == path) HostCapsLeaveInPlace => false HostCapsDrainWriteRestart => false HostCapsWithheld { cause: _ } => false } }
-fn differ_20() -> FreeSemigroup<NonEmptyStr> { non_empty_singleton(item: "/etc/systemd/system/actions-runner@.service.d/50-fleet-tasks.conf" as NonEmptyStr) }
+fn plan_drains(p: gunbc.runner.runner_slot_cap_converge.HostCapPlan) -> Bool { match p { gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart => true gunbc.runner.runner_slot_cap_converge.HostCapsLeaveInPlace => false gunbc.runner.runner_slot_cap_converge.HostCapsWriteInPlace { paths: _ } => false gunbc.runner.runner_slot_cap_converge.HostCapsWithheld { cause: _ } => false } }
+fn plan_leaves(p: gunbc.runner.runner_slot_cap_converge.HostCapPlan) -> Bool { match p { gunbc.runner.runner_slot_cap_converge.HostCapsLeaveInPlace => true gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart => false gunbc.runner.runner_slot_cap_converge.HostCapsWriteInPlace { paths: _ } => false gunbc.runner.runner_slot_cap_converge.HostCapsWithheld { cause: _ } => false } }
+fn plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.HostCapPlan, needle: String) -> Bool { match p { gunbc.runner.runner_slot_cap_converge.HostCapsWithheld { cause: c } => std.algebra.string_contains(s: c, pattern: needle) gunbc.runner.runner_slot_cap_converge.HostCapsLeaveInPlace => false gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart => false gunbc.runner.runner_slot_cap_converge.HostCapsWriteInPlace { paths: _ } => false } }
+fn plan_writes_in_place_naming(p: gunbc.runner.runner_slot_cap_converge.HostCapPlan, path: String) -> Bool { match p { gunbc.runner.runner_slot_cap_converge.HostCapsWriteInPlace { paths: ps } => any(std.algebra.non_empty_to_list(xs: ps), x => (x as String) == path) gunbc.runner.runner_slot_cap_converge.HostCapsLeaveInPlace => false gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart => false gunbc.runner.runner_slot_cap_converge.HostCapsWithheld { cause: _ } => false } }
+fn differ_20() -> std.algebra.FreeSemigroup<std.types.NonEmptyStr> { std.algebra.non_empty_singleton(item: "/etc/systemd/system/actions-runner@.service.d/50-fleet-tasks.conf" as std.types.NonEmptyStr) }
 
 test fn a_differing_cap_row_on_an_idle_host_drains_writes_and_restarts() -> Bool {
-  plan_drains(p: host_cap_plan(
-    standings: [standing_of(u: unit(n: "01"), live: old_shape_live()), standing_of(u: unit(n: "02"), live: old_shape_live())],
-    files: CapFilesSettled, pending_reloads: HostNoReloadPending, retirement_cause: none,
+  plan_drains(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(
+    standings: [standing_of(u: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), live: old_shape_live()), standing_of(u: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: old_shape_live())],
+    files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none,
     extras: [],
   ))
 }
 
 test fn identical_caps_are_left_in_place() -> Bool {
-  plan_leaves(p: host_cap_plan(
-    standings: [standing_of(u: unit(n: "01"), live: at_desired_live()), standing_of(u: unit(n: "02"), live: at_desired_live())],
-    files: CapFilesSettled, pending_reloads: HostNoReloadPending, retirement_cause: none,
+  plan_leaves(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(
+    standings: [standing_of(u: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), live: at_desired_live()), standing_of(u: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: at_desired_live())],
+    files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none,
     extras: [],
   ))
-    && slot_cap_outcome_settled(o: SlotCapsLeftInPlace { unit: unit(n: "01") })
+    && gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: gunbc.runner.runner_slot_cap_converge.SlotCapsLeftInPlace { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1) })
 }
 
 test fn a_readback_mismatch_refuses() -> Bool {
-  let disagree = SlotCapLive {
+  let disagree = gunbc.runner.runner_slot_cap_converge.SlotCapLive {
     unit_memory_max: "27917287424",
     unit_swap_max: "34359738368",
-    unit_memory_high: to_string(byte_size_count(b: desired().memory_high)),
+    unit_memory_high: to_string(std.measure.byte_size_count(b: desired().memory_high)),
     unit_tasks_max: to_string(desired().tasks_max),
-    control_group: "/system.slice/actions-runner@srv3-01.service",
-    cgroup_memory_max: Present { value: concat(to_string(byte_size_count(b: desired().memory_max)), "\n") },
-    cgroup_swap_max: Present { value: "0\n" },
+    control_group: "/system.slice/actions-runner@fixture-west-01.service",
+    cgroup_memory_max: std.optional.Present { value: concat(to_string(std.measure.byte_size_count(b: desired().memory_max)), "\n") },
+    cgroup_swap_max: std.optional.Present { value: "0\n" },
     cgroup_memory_high: none,
   }
-  plan_withheld_naming(p: host_cap_plan(standings: [standing_of(u: unit(n: "01"), live: disagree)], files: CapFilesSettled, pending_reloads: HostNoReloadPending, retirement_cause: none, extras: []), needle: "disagree")
-    && !slot_cap_outcome_settled(o: SlotCapsRefused { unit: unit(n: "01"), step: "live-readback", reason: "x" })
+  plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: [standing_of(u: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), live: disagree)], files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none, extras: []), needle: "disagree")
+    && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: gunbc.runner.runner_slot_cap_converge.SlotCapsRefused { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), step: "live-readback", reason: "x" })
 }
 
 test fn the_cgroup_row_is_keyed_by_the_slots_own_path() -> Bool {
   let show = "MemoryMax=100\nMemorySwapMax=0\nMemoryHigh=90\nTasksMax=16384\nControlGroup=/system.slice/a.slice/s.service\n"
   let out = "/sys/fs/cgroup/system.slice/a.slice/s.service/job/memory.max:5\n/sys/fs/cgroup/system.slice/a.slice/s.service/memory.max:100\n/sys/fs/cgroup/system.slice/a.slice/s.service/memory.swap.max:0\n"
-  match slot_cap_live_of_show(show_stdout: show, cgroup_stdout: out) {
-    Absent => false
-    Present { value: l } =>
-      (match l.cgroup_memory_max { Present { value: v } => v == "100" Absent => false })
-        && (match l.cgroup_swap_max { Present { value: v } => v == "0" Absent => false })
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_live_of_show(show_stdout: show, cgroup_stdout: out) {
+    std.optional.Absent => false
+    std.optional.Present { value: l } =>
+      (match l.cgroup_memory_max { std.optional.Present { value: v } => v == "100" std.optional.Absent => false })
+        && (match l.cgroup_swap_max { std.optional.Present { value: v } => v == "0" std.optional.Absent => false })
   }
 }
 
 test fn the_cap_files_are_the_one_member_list() -> Bool {
-  let files = runner_host_cap_files(host: "srv3" as HostIdentity)
-  let members = derived_runner_slot_cap_members()
+  let files = gunbc.runner.runner_host_file_converge.runner_host_cap_files(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let members = gunbc.host.host_axis_caps.derived_runner_slot_cap_members()
   length(files) == length(members)
     && all(files, f => any(members, m => (m.dropin_path as String) == (f.path as String) && m.content == f.content))
 }
 
-fn retired_unit() -> NonEmptyStr { "actions-runner@srv3-06.service" as NonEmptyStr }
+fn retired_unit() -> std.types.NonEmptyStr { test.fixture.synthetic_runner_slots.synthetic_unit(index: 6) }
 
 test fn caps_wait_for_the_retirees() -> Bool {
-  let done = SlotPopulationObserved { units: [RunnerSlotUnitResult { unit: retired_unit(), standing: SlotRetiredAsDeclared, reload: SlotReloadNotPending, reach: ReachesLiveCgroup }] }
-  let pending = SlotPopulationObserved { units: [RunnerSlotUnitResult { unit: retired_unit(), standing: SlotRetirementIncomplete { cause: "job" }, reload: SlotReloadNotPending, reach: ReachesLiveCgroup }] }
-  (match runner_host_cap_gate_cause(standing: runner_host_cap_retirement_gate(retired_units: [retired_unit()], population: done)) { Absent => true Present { value: _ } => false })
-    && (match runner_host_cap_gate_cause(standing: runner_host_cap_retirement_gate(retired_units: [retired_unit()], population: pending)) { Absent => false Present { value: _ } => true })
-    && (match runner_host_cap_gate_cause(standing: runner_host_cap_retirement_gate(retired_units: [retired_unit()], population: SlotPopulationUnobservable { reason: "ssh" })) { Absent => false Present { value: _ } => true })
+  let done = gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: [gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult { unit: retired_unit(), standing: gunbc.runner.runner_host_file_converge.SlotRetiredAsDeclared, reload: gunbc.runner.runner_host_file_converge.SlotReloadNotPending, reach: gunbc.runner.runner_host_file_converge.ReachesLiveCgroup }] }
+  let pending = gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: [gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult { unit: retired_unit(), standing: gunbc.runner.runner_host_file_converge.SlotRetirementIncomplete { cause: "job" }, reload: gunbc.runner.runner_host_file_converge.SlotReloadNotPending, reach: gunbc.runner.runner_host_file_converge.ReachesLiveCgroup }] }
+  (match gunbc.runner.runner_host_file_converge.runner_host_cap_gate_cause(standing: gunbc.runner.runner_host_file_converge.runner_host_cap_retirement_gate(retired_units: [retired_unit()], population: done)) { std.optional.Absent => true std.optional.Present { value: _ } => false })
+    && (match gunbc.runner.runner_host_file_converge.runner_host_cap_gate_cause(standing: gunbc.runner.runner_host_file_converge.runner_host_cap_retirement_gate(retired_units: [retired_unit()], population: pending)) { std.optional.Absent => false std.optional.Present { value: _ } => true })
+    && (match gunbc.runner.runner_host_file_converge.runner_host_cap_gate_cause(standing: gunbc.runner.runner_host_file_converge.runner_host_cap_retirement_gate(retired_units: [retired_unit()], population: (gunbc.runner.runner_host_file_converge.SlotPopulationUnobservable { reason: "ssh" }))) { std.optional.Absent => false std.optional.Present { value: _ } => true })
 }
 
-fn one_old() -> List<SlotCapUnitStanding> { [standing_of(u: unit(n: "01"), live: old_shape_live())] }
-fn one_at() -> List<SlotCapUnitStanding> { [standing_of(u: unit(n: "01"), live: at_desired_live())] }
+fn one_old() -> std.types.List<gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding> { [standing_of(u: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), live: old_shape_live())] }
+fn one_at() -> std.types.List<gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding> { [standing_of(u: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), live: at_desired_live())] }
 
 test fn an_extra_loaded_instance_withholds_the_host() -> Bool {
-  plan_withheld_naming(p: host_cap_plan(standings: one_old(), files: CapFilesSettled, pending_reloads: HostNoReloadPending, retirement_cause: none, extras: [unit(n: "99")]), needle: "actions-runner@srv3-99.service")
-    && plan_withheld_naming(p: host_cap_plan(standings: one_at(), files: CapFilesDiffer { paths: differ_20() }, pending_reloads: HostNoReloadPending, retirement_cause: none, extras: [unit(n: "99")]), needle: "actions-runner@srv3-99.service")
+  plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_old(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none, extras: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 99)]), needle: "actions-runner@fixture-west-99.service")
+    && plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none, extras: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 99)]), needle: "actions-runner@fixture-west-99.service")
 }
 
 test fn a_withheld_cap_phase_bars_the_reload() -> Bool {
-  runner_host_cap_phase_bars_reload(phase: CapPhaseWithheld { cause: "busy" }) && !runner_host_cap_phase_bars_reload(phase: CapPhaseNotOwed)
+  gunbc.runner.runner_host_file_converge.runner_host_cap_phase_bars_reload(phase: gunbc.runner.runner_host_file_converge.CapPhaseWithheld { cause: "busy" }) && !gunbc.runner.runner_host_file_converge.runner_host_cap_phase_bars_reload(phase: gunbc.runner.runner_host_file_converge.CapPhaseNotOwed)
 }
 
 test fn matching_live_caps_do_not_settle_a_differing_cap_file() -> Bool {
-  plan_writes_in_place_naming(p: host_cap_plan(standings: one_at(), files: CapFilesDiffer { paths: differ_20() }, pending_reloads: HostNoReloadPending, retirement_cause: none, extras: []), path: "/etc/systemd/system/actions-runner@.service.d/50-fleet-tasks.conf")
-    && plan_leaves(p: host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: HostNoReloadPending, retirement_cause: none, extras: []))
+  plan_writes_in_place_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none, extras: []), path: "/etc/systemd/system/actions-runner@.service.d/50-fleet-tasks.conf")
+    && plan_leaves(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none, extras: []))
 }
 
-fn live_with(cg: String, mm: String?, sw: String?) -> SlotCapLive {
-  SlotCapLive {
-    unit_memory_max: to_string(byte_size_count(b: desired().memory_max)),
+fn live_with(cg: String, mm: String?, sw: String?) -> gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+  gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+    unit_memory_max: to_string(std.measure.byte_size_count(b: desired().memory_max)),
     unit_swap_max: "0",
-    unit_memory_high: to_string(byte_size_count(b: desired().memory_high)),
+    unit_memory_high: to_string(std.measure.byte_size_count(b: desired().memory_high)),
     unit_tasks_max: to_string(desired().tasks_max),
     control_group: cg,
     cgroup_memory_max: mm,
@@ -239,212 +131,212 @@ fn live_with(cg: String, mm: String?, sw: String?) -> SlotCapLive {
   }
 }
 
-fn is_unread(s: SlotCapStanding) -> Bool { match s { SlotCapsUnread { cause: _ } => true SlotCapsAtDesired => false SlotCapsNeedRestart { detail: _ } => false SlotCapsReadingsDisagree { detail: _ } => false SlotCapsStopped => false } }
-fn is_stopped(s: SlotCapStanding) -> Bool { match s { SlotCapsStopped => true SlotCapsAtDesired => false SlotCapsNeedRestart { detail: _ } => false SlotCapsReadingsDisagree { detail: _ } => false SlotCapsUnread { cause: _ } => false } }
+fn is_unread(s: gunbc.runner.runner_slot_cap_converge.SlotCapStanding) -> Bool { match s { gunbc.runner.runner_slot_cap_converge.SlotCapsUnread { cause: _ } => true gunbc.runner.runner_slot_cap_converge.SlotCapsAtDesired => false gunbc.runner.runner_slot_cap_converge.SlotCapsNeedRestart { detail: _ } => false gunbc.runner.runner_slot_cap_converge.SlotCapsReadingsDisagree { detail: _ } => false gunbc.runner.runner_slot_cap_converge.SlotCapsStopped => false } }
+fn is_stopped(s: gunbc.runner.runner_slot_cap_converge.SlotCapStanding) -> Bool { match s { gunbc.runner.runner_slot_cap_converge.SlotCapsStopped => true gunbc.runner.runner_slot_cap_converge.SlotCapsAtDesired => false gunbc.runner.runner_slot_cap_converge.SlotCapsNeedRestart { detail: _ } => false gunbc.runner.runner_slot_cap_converge.SlotCapsReadingsDisagree { detail: _ } => false gunbc.runner.runner_slot_cap_converge.SlotCapsUnread { cause: _ } => false } }
 
 test fn missing_or_malformed_cgroup_files_are_unread_not_a_difference() -> Bool {
-  let cg = "/system.slice/actions-runner@srv3-01.service"
-  let full = concat(to_string(byte_size_count(b: desired().memory_max)), "\n")
-  is_unread(s: slot_cap_standing(live: live_with(cg: cg, mm: none, sw: none), desired: desired()))
-    && is_unread(s: slot_cap_standing(live: live_with(cg: cg, mm: Present { value: full }, sw: none), desired: desired()))
-    && is_unread(s: slot_cap_standing(live: live_with(cg: cg, mm: Present { value: "garbage\n" }, sw: Present { value: "0\n" }), desired: desired()))
+  let cg = "/system.slice/actions-runner@fixture-west-01.service"
+  let full = concat(to_string(std.measure.byte_size_count(b: desired().memory_max)), "\n")
+  is_unread(s: gunbc.runner.runner_slot_cap_converge.slot_cap_standing(live: live_with(cg: cg, mm: none, sw: none), desired: desired()))
+    && is_unread(s: gunbc.runner.runner_slot_cap_converge.slot_cap_standing(live: live_with(cg: cg, mm: std.optional.Present { value: full }, sw: none), desired: desired()))
+    && is_unread(s: gunbc.runner.runner_slot_cap_converge.slot_cap_standing(live: live_with(cg: cg, mm: std.optional.Present { value: "garbage\n" }, sw: std.optional.Present { value: "0\n" }), desired: desired()))
 }
 
 test fn only_an_empty_control_group_field_is_stopped() -> Bool {
-  let present_empty = join(["MemoryMax=", to_string(byte_size_count(b: desired().memory_max)), "\nMemorySwapMax=0\nMemoryHigh=", to_string(byte_size_count(b: desired().memory_high)), "\nTasksMax=", to_string(desired().tasks_max), "\nControlGroup=\n"], "")
+  let present_empty = join(["MemoryMax=", to_string(std.measure.byte_size_count(b: desired().memory_max)), "\nMemorySwapMax=0\nMemoryHigh=", to_string(std.measure.byte_size_count(b: desired().memory_high)), "\nTasksMax=", to_string(desired().tasks_max), "\nControlGroup=\n"], "")
   let field_missing = "MemoryMax=100\nMemorySwapMax=0\nMemoryHigh=90\nTasksMax=16384\n"
-  (match slot_cap_live_of_show(show_stdout: present_empty, cgroup_stdout: "") { Present { value: l } => is_stopped(s: slot_cap_standing(live: l, desired: desired())) Absent => false })
-    && (match slot_cap_live_of_show(show_stdout: field_missing, cgroup_stdout: "") { Present { value: _ } => false Absent => true })
+  (match gunbc.runner.runner_slot_cap_converge.slot_cap_live_of_show(show_stdout: present_empty, cgroup_stdout: "") { std.optional.Present { value: l } => is_stopped(s: gunbc.runner.runner_slot_cap_converge.slot_cap_standing(live: l, desired: desired())) std.optional.Absent => false })
+    && (match gunbc.runner.runner_slot_cap_converge.slot_cap_live_of_show(show_stdout: field_missing, cgroup_stdout: "") { std.optional.Present { value: _ } => false std.optional.Absent => true })
 }
 
 test fn the_cgroup_row_ignores_a_sibling_near_match_and_reads_the_escaped_path() -> Bool {
-  let show = "MemoryMax=100\nMemorySwapMax=0\nMemoryHigh=90\nTasksMax=16384\nControlGroup=/system.slice/system-actions\\x2drunner.slice/actions-runner@srv3-01.service\n"
-  let out = "/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@srv3-010.service/memory.max:5\n/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@srv3-010.service/memory.swap.max:5\n/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@srv3-01.service/memory.max:100\n/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@srv3-01.service/memory.swap.max:0\n"
-  match slot_cap_live_of_show(show_stdout: show, cgroup_stdout: out) {
-    Absent => false
-    Present { value: l } =>
-      (match l.cgroup_memory_max { Present { value: v } => v == "100" Absent => false })
-        && (match l.cgroup_swap_max { Present { value: v } => v == "0" Absent => false })
+  let show = "MemoryMax=100\nMemorySwapMax=0\nMemoryHigh=90\nTasksMax=16384\nControlGroup=/system.slice/system-actions\\x2drunner.slice/actions-runner@fixture-west-01.service\n"
+  let out = "/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@fixture-west-010.service/memory.max:5\n/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@fixture-west-010.service/memory.swap.max:5\n/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@fixture-west-01.service/memory.max:100\n/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@fixture-west-01.service/memory.swap.max:0\n"
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_live_of_show(show_stdout: show, cgroup_stdout: out) {
+    std.optional.Absent => false
+    std.optional.Present { value: l } =>
+      (match l.cgroup_memory_max { std.optional.Present { value: v } => v == "100" std.optional.Absent => false })
+        && (match l.cgroup_swap_max { std.optional.Present { value: v } => v == "0" std.optional.Absent => false })
   }
 }
 
-fn ran_with(rl: RunnerHostManagerReload, slots: List<SlotCapOutcome>) -> RunnerHostCapPhase { CapPhaseRan { files: [], reload: rl, slots: slots, certified: [] } }
+fn ran_with(rl: gunbc.runner.runner_host_file_converge.RunnerHostManagerReload, slots: std.types.List<gunbc.runner.runner_slot_cap_converge.SlotCapOutcome>) -> gunbc.runner.runner_host_file_converge.RunnerHostCapPhase { gunbc.runner.runner_host_file_converge.CapPhaseRan { files: [], reload: rl, slots: slots, certified: [] } }
 
 test fn an_unreadable_cap_file_plan_withholds_instead_of_draining() -> Bool {
-  plan_withheld_naming(p: host_cap_plan(standings: one_old(), files: CapFilesUnreadable { cause: "20-fleet-width.conf: privilege unproven" }, pending_reloads: HostNoReloadPending, retirement_cause: none, extras: []), needle: "20-fleet-width.conf: privilege unproven")
+  plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_old(), files: gunbc.runner.runner_slot_cap_converge.CapFilesUnreadable { cause: "20-fleet-width.conf: privilege unproven" }, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none, extras: []), needle: "20-fleet-width.conf: privilege unproven")
 }
 
 test fn a_ran_but_unsettled_cap_phase_still_bars_the_reload() -> Bool {
-  runner_host_cap_phase_bars_reload(phase: ran_with(rl: ManagerReloadRefused { reason: "x" }, slots: [SlotCapsRefused { unit: unit(n: "01"), step: "write", reason: "x" }]))
-    && runner_host_cap_phase_bars_reload(phase: ran_with(rl: ManagerReloaded, slots: [SlotCapsRefused { unit: unit(n: "01"), step: "live-readback", reason: "x" }]))
-    && !runner_host_cap_phase_bars_reload(phase: ran_with(rl: ManagerReloaded, slots: [SlotCapsRestartedAndRead { unit: unit(n: "01") }]))
+  gunbc.runner.runner_host_file_converge.runner_host_cap_phase_bars_reload(phase: ran_with(rl: gunbc.runner.runner_host_file_converge.ManagerReloadRefused { reason: "x" }, slots: [gunbc.runner.runner_slot_cap_converge.SlotCapsRefused { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), step: "write", reason: "x" }]))
+    && gunbc.runner.runner_host_file_converge.runner_host_cap_phase_bars_reload(phase: ran_with(rl: gunbc.runner.runner_host_file_converge.ManagerReloaded, slots: [gunbc.runner.runner_slot_cap_converge.SlotCapsRefused { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), step: "live-readback", reason: "x" }]))
+    && !gunbc.runner.runner_host_file_converge.runner_host_cap_phase_bars_reload(phase: ran_with(rl: gunbc.runner.runner_host_file_converge.ManagerReloaded, slots: [gunbc.runner.runner_slot_cap_converge.SlotCapsRestartedAndRead { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1) }]))
 }
 
 test fn the_brackets_mask_unmask_enable_and_reload_steps_reload_the_manager() -> Bool {
-  let u = unit(n: "01")
-  host_cap_bracket_reloads(unit: u)
-    && host_cap_step_reloads(step: systemctl_mask_step(unit: u))
-    && host_cap_step_reloads(step: systemctl_unmask_step(unit: u))
-    && host_cap_step_reloads(step: systemctl_enable_step(unit: u))
-    && !host_cap_step_reloads(step: systemctl_start_step(unit: u))
-    && !host_cap_step_reloads(step: systemctl_stop_step(unit: u))
-    && length(filter(host_cap_bracket_steps(unit: u), s => host_cap_step_reloads(step: s))) == 4
+  let u = test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)
+  gunbc.runner.runner_slot_cap_converge.host_cap_bracket_reloads(unit: u)
+    && gunbc.runner.runner_slot_cap_converge.host_cap_step_reloads(step: extdeps.systemd.systemctl.systemctl_mask_step(unit: u))
+    && gunbc.runner.runner_slot_cap_converge.host_cap_step_reloads(step: extdeps.systemd.systemctl.systemctl_unmask_step(unit: u))
+    && gunbc.runner.runner_slot_cap_converge.host_cap_step_reloads(step: extdeps.systemd.systemctl.systemctl_enable_step(unit: u))
+    && !gunbc.runner.runner_slot_cap_converge.host_cap_step_reloads(step: extdeps.systemd.systemctl.systemctl_start_step(unit: u))
+    && !gunbc.runner.runner_slot_cap_converge.host_cap_step_reloads(step: extdeps.systemd.systemctl.systemctl_stop_step(unit: u))
+    && length(filter(gunbc.runner.runner_slot_cap_converge.host_cap_bracket_steps(unit: u), s => gunbc.runner.runner_slot_cap_converge.host_cap_step_reloads(step: s))) == 4
 }
 
 test fn the_typed_steps_render_the_actuators_argv() -> Bool {
-  let u = unit(n: "01")
-  systemctl_mask_step(unit: u).argv == systemctl_mask_argv(unit: u)
-    && systemctl_unmask_step(unit: u).argv == systemctl_unmask_argv(unit: u)
-    && systemctl_enable_step(unit: u).argv == systemctl_enable_argv(unit: u)
-    && systemctl_start_step(unit: u).argv == systemctl_start_argv(unit: u)
-    && systemctl_stop_step(unit: u).argv == systemctl_stop_argv(unit: u)
+  let u = test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)
+  extdeps.systemd.systemctl.systemctl_mask_step(unit: u).argv == extdeps.systemd.systemctl.systemctl_mask_argv(unit: u)
+    && extdeps.systemd.systemctl.systemctl_unmask_step(unit: u).argv == extdeps.systemd.systemctl.systemctl_unmask_argv(unit: u)
+    && extdeps.systemd.systemctl.systemctl_enable_step(unit: u).argv == extdeps.systemd.systemctl.systemctl_enable_argv(unit: u)
+    && extdeps.systemd.systemctl.systemctl_start_step(unit: u).argv == extdeps.systemd.systemctl.systemctl_start_argv(unit: u)
+    && extdeps.systemd.systemctl.systemctl_stop_step(unit: u).argv == extdeps.systemd.systemctl.systemctl_stop_argv(unit: u)
 }
 
 test fn a_pending_unit_file_change_always_withholds() -> Bool {
-  plan_withheld_naming(p: host_cap_plan(standings: one_old(), files: CapFilesDiffer { paths: differ_20() }, pending_reloads: owed_01(), retirement_cause: none, extras: []), needle: "pending reload")
-    && plan_withheld_naming(p: host_cap_plan(standings: one_at(), files: CapFilesDiffer { paths: differ_20() }, pending_reloads: owed_01(), retirement_cause: none, extras: []), needle: "pending reload")
-    && plan_withheld_naming(p: host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: owed_01(), retirement_cause: none, extras: []), needle: "pending reload")
+  plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_old(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, pending_reloads: owed_01(), retirement_cause: none, extras: []), needle: "pending reload")
+    && plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, pending_reloads: owed_01(), retirement_cause: none, extras: []), needle: "pending reload")
+    && plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: owed_01(), retirement_cause: none, extras: []), needle: "pending reload")
 }
 
 test fn a_hand_placed_instance_dropin_pending_on_a_busy_slot_bars_the_reload() -> Bool {
-  let plan = host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: owed_01(), retirement_cause: none, extras: [])
+  let plan = gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: owed_01(), retirement_cause: none, extras: [])
   plan_withheld_naming(p: plan, needle: "pending reload") && !plan_leaves(p: plan)
 }
 
-fn owed_01() -> HostPendingReloads { HostReloadsPending { units: non_empty_singleton(item: UnitPendingReload { unit: unit(n: "01"), kind: PendingReloadOwed }) } }
+fn owed_01() -> gunbc.runner.runner_slot_cap_converge.HostPendingReloads { gunbc.runner.runner_slot_cap_converge.HostReloadsPending { units: std.algebra.non_empty_singleton(item: gunbc.runner.runner_slot_cap_converge.UnitPendingReload { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), kind: gunbc.runner.runner_slot_cap_converge.PendingReloadOwed }) } }
 
-fn pending_is(got: HostPendingReloads, kind: PendingReloadKind) -> Bool {
+fn pending_is(got: gunbc.runner.runner_slot_cap_converge.HostPendingReloads, kind: gunbc.runner.runner_slot_cap_converge.PendingReloadKind) -> Bool {
   match got {
-    HostReloadsPending { units: xs } => length(non_empty_to_list(xs: xs)) == 1 && any(non_empty_to_list(xs: xs), u => (u.unit as String) == "actions-runner@srv3-01.service" && pending_kind_same(a: u.kind, b: kind))
-    HostNoReloadPending => false
-    HostPopulationUnobserved { reason: _ } => false
+    gunbc.runner.runner_slot_cap_converge.HostReloadsPending { units: xs } => length(std.algebra.non_empty_to_list(xs: xs)) == 1 && any(std.algebra.non_empty_to_list(xs: xs), u => (u.unit as String) == "actions-runner@fixture-west-01.service" && pending_kind_same(a: u.kind, b: kind))
+    gunbc.runner.runner_slot_cap_converge.HostNoReloadPending => false
+    gunbc.runner.runner_slot_cap_converge.HostPopulationUnobserved { reason: _ } => false
   }
 }
 
-fn pending_kind_same(a: PendingReloadKind, b: PendingReloadKind) -> Bool {
+fn pending_kind_same(a: gunbc.runner.runner_slot_cap_converge.PendingReloadKind, b: gunbc.runner.runner_slot_cap_converge.PendingReloadKind) -> Bool {
   match a {
-    PendingReloadOwed => match b { PendingReloadOwed => true PendingReloadUnobserved => false PendingReloadOwedInertUntilActivated => false }
-    PendingReloadUnobserved => match b { PendingReloadUnobserved => true PendingReloadOwed => false PendingReloadOwedInertUntilActivated => false }
-    PendingReloadOwedInertUntilActivated => match b { PendingReloadOwedInertUntilActivated => true PendingReloadOwed => false PendingReloadUnobserved => false }
+    gunbc.runner.runner_slot_cap_converge.PendingReloadOwed => match b { gunbc.runner.runner_slot_cap_converge.PendingReloadOwed => true gunbc.runner.runner_slot_cap_converge.PendingReloadUnobserved => false gunbc.runner.runner_slot_cap_converge.PendingReloadOwedInertUntilActivated => false }
+    gunbc.runner.runner_slot_cap_converge.PendingReloadUnobserved => match b { gunbc.runner.runner_slot_cap_converge.PendingReloadUnobserved => true gunbc.runner.runner_slot_cap_converge.PendingReloadOwed => false gunbc.runner.runner_slot_cap_converge.PendingReloadOwedInertUntilActivated => false }
+    gunbc.runner.runner_slot_cap_converge.PendingReloadOwedInertUntilActivated => match b { gunbc.runner.runner_slot_cap_converge.PendingReloadOwedInertUntilActivated => true gunbc.runner.runner_slot_cap_converge.PendingReloadOwed => false gunbc.runner.runner_slot_cap_converge.PendingReloadUnobserved => false }
   }
 }
 
-fn pending_none(got: HostPendingReloads) -> Bool { match got { HostNoReloadPending => true HostReloadsPending { units: _ } => false HostPopulationUnobserved { reason: _ } => false } }
+fn pending_none(got: gunbc.runner.runner_slot_cap_converge.HostPendingReloads) -> Bool { match got { gunbc.runner.runner_slot_cap_converge.HostNoReloadPending => true gunbc.runner.runner_slot_cap_converge.HostReloadsPending { units: _ } => false gunbc.runner.runner_slot_cap_converge.HostPopulationUnobserved { reason: _ } => false } }
 
 test fn the_pending_reload_reading_carries_each_unit_and_its_status() -> Bool {
-  pending_is(got: runner_host_cap_pending_reloads(population: obs_with_reload(st: SlotTeardownEffective, rl: SlotReloadOwed), bracket_units: [unit(n: "01")]), kind: PendingReloadOwed)
-    && pending_is(got: runner_host_cap_pending_reloads(population: obs_with_reload(st: SlotUnitUnread, rl: SlotReloadUnobserved), bracket_units: [unit(n: "01")]), kind: PendingReloadUnobserved)
-    && (match runner_host_cap_pending_reloads(population: SlotPopulationUnobservable { reason: "x" }, bracket_units: [unit(n: "01")]) { HostPopulationUnobserved { reason: r } => r == "x" HostNoReloadPending => false HostReloadsPending { units: _ } => false })
-    && pending_none(got: runner_host_cap_pending_reloads(population: obs_of(st: SlotTeardownEffective), bracket_units: [unit(n: "01")]))
+  pending_is(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: obs_with_reload(st: gunbc.runner.runner_host_file_converge.SlotTeardownEffective, rl: gunbc.runner.runner_host_file_converge.SlotReloadOwed), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]), kind: gunbc.runner.runner_slot_cap_converge.PendingReloadOwed)
+    && pending_is(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: obs_with_reload(st: gunbc.runner.runner_host_file_converge.SlotUnitUnread, rl: gunbc.runner.runner_host_file_converge.SlotReloadUnobserved), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]), kind: gunbc.runner.runner_slot_cap_converge.PendingReloadUnobserved)
+    && (match gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: (gunbc.runner.runner_host_file_converge.SlotPopulationUnobservable { reason: "x" }), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]) { gunbc.runner.runner_slot_cap_converge.HostPopulationUnobserved { reason: r } => r == "x" gunbc.runner.runner_slot_cap_converge.HostNoReloadPending => false gunbc.runner.runner_slot_cap_converge.HostReloadsPending { units: _ } => false })
+    && pending_none(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: obs_of(st: gunbc.runner.runner_host_file_converge.SlotTeardownEffective), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]))
 }
 
 test fn the_pending_reload_refusal_renders_the_unit_and_status() -> Bool {
-  let owed = host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: runner_host_cap_pending_reloads(population: obs_with_reload(st: SlotTeardownEffective, rl: SlotReloadOwed), bracket_units: [unit(n: "01")]), retirement_cause: none, extras: [])
-  let unobserved = host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: runner_host_cap_pending_reloads(population: obs_with_reload(st: SlotUnitUnread, rl: SlotReloadUnobserved), bracket_units: [unit(n: "01")]), retirement_cause: none, extras: [])
-  plan_withheld_naming(p: owed, needle: "pending: actions-runner@srv3-01.service reload=owed")
-    && plan_withheld_naming(p: unobserved, needle: "pending: actions-runner@srv3-01.service reload=unobserved")
+  let owed = gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: obs_with_reload(st: gunbc.runner.runner_host_file_converge.SlotTeardownEffective, rl: gunbc.runner.runner_host_file_converge.SlotReloadOwed), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]), retirement_cause: none, extras: [])
+  let unobserved = gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: obs_with_reload(st: gunbc.runner.runner_host_file_converge.SlotUnitUnread, rl: gunbc.runner.runner_host_file_converge.SlotReloadUnobserved), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]), retirement_cause: none, extras: [])
+  plan_withheld_naming(p: owed, needle: "pending: actions-runner@fixture-west-01.service reload=owed")
+    && plan_withheld_naming(p: unobserved, needle: "pending: actions-runner@fixture-west-01.service reload=unobserved")
 }
 
 fn fabric_show(reload: String) -> String {
-  join(["Id=actions-runner@srv3-06.service\nLoadState=loaded\nNeedDaemonReload=", reload, "\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="], "")
+  join(["Id=actions-runner@fixture-west-06.service\nLoadState=loaded\nNeedDaemonReload=", reload, "\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="], "")
 }
-fn fabric_population_of(show: String) -> RunnerSlotPopulation {
-  let u = "actions-runner@srv3-06.service" as NonEmptyStr
-  SlotPopulationObserved { units: classify_runner_slot_population_with_fabric(units: [u], fabric: [u], retirements: [], show_stdout: show, expect: runner_slot_expectation(per_slot: hardware_thread_count(count: 7), fragment_delivered: false, residue_absent: false)) }
+fn fabric_population_of(show: String) -> gunbc.runner.runner_host_file_converge.RunnerSlotPopulation {
+  let u = test.fixture.synthetic_runner_slots.synthetic_unit(index: 6)
+  gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: gunbc.runner.runner_host_file_converge.classify_runner_slot_population_with_fabric(units: [u], fabric: [u], retirements: [], show_stdout: show, expect: gunbc.runner.runner_host_file_converge.runner_slot_expectation(per_slot: std.measure.hardware_thread_count(count: 7), fragment_delivered: false, residue_absent: false)) }
 }
-fn fabric_plan_for(show: String) -> HostCapPlan {
-  host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [unit(n: "01")]), retirement_cause: none, extras: [])
+fn fabric_plan_for(show: String) -> gunbc.runner.runner_slot_cap_converge.HostCapPlan {
+  gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]), retirement_cause: none, extras: [])
 }
 test fn a_pending_reload_on_a_loaded_fabric_member_survives_classification_and_withholds() -> Bool {
   let pop = fabric_population_of(show: fabric_show(reload: "yes"))
-  let lifecycle_is_fabric = match pop { SlotPopulationObserved { units: us } => any(us, r => match r.standing { SlotFabricMemberRunsARunner => true _ => false }) SlotPopulationUnobservable { reason: _ } => false }
+  let lifecycle_is_fabric = match pop { gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: us } => any(us, r => match r.standing { gunbc.runner.runner_host_file_converge.SlotFabricMemberRunsARunner => true _ => false }) gunbc.runner.runner_host_file_converge.SlotPopulationUnobservable { reason: _ } => false }
   lifecycle_is_fabric
-    && !pending_none(got: runner_host_cap_pending_reloads(population: pop, bracket_units: [unit(n: "01")]))
-    && plan_withheld_naming(p: fabric_plan_for(show: fabric_show(reload: "yes")), needle: "actions-runner@srv3-06.service reload=owed")
+    && !pending_none(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: pop, bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]))
+    && plan_withheld_naming(p: fabric_plan_for(show: fabric_show(reload: "yes")), needle: "actions-runner@fixture-west-06.service reload=owed")
     && plan_withheld_naming(p: fabric_plan_for(show: fabric_show(reload: "yes")), needle: "pending reload")
-    && runner_host_cap_phase_bars_reload(phase: CapPhaseWithheld { cause: "pending reload" })
+    && gunbc.runner.runner_host_file_converge.runner_host_cap_phase_bars_reload(phase: gunbc.runner.runner_host_file_converge.CapPhaseWithheld { cause: "pending reload" })
 }
 
 test fn a_loaded_fabric_member_with_no_pending_reload_leaves_settled_caps_in_place() -> Bool {
-  pending_none(got: runner_host_cap_pending_reloads(population: fabric_population_of(show: fabric_show(reload: "no")), bracket_units: [unit(n: "01")]))
+  pending_none(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: fabric_population_of(show: fabric_show(reload: "no")), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]))
     && plan_leaves(p: fabric_plan_for(show: fabric_show(reload: "no")))
 }
 
 test fn an_unread_fabric_member_counts_as_pending() -> Bool {
-  plan_withheld_naming(p: fabric_plan_for(show: ""), needle: "actions-runner@srv3-06.service reload=unobserved")
+  plan_withheld_naming(p: fabric_plan_for(show: ""), needle: "actions-runner@fixture-west-06.service reload=unobserved")
 }
 
 test fn a_stopped_unit_with_stale_loaded_caps_needs_a_restart() -> Bool {
-  let stale = SlotCapLive { unit_memory_max: "100", unit_swap_max: "0", unit_memory_high: "90", unit_tasks_max: "16384", control_group: "", cgroup_memory_max: none, cgroup_swap_max: none, cgroup_memory_high: none }
-  match slot_cap_standing(live: stale, desired: desired()) {
-    SlotCapsNeedRestart { detail: _ } => true
-    SlotCapsStopped => false
-    SlotCapsAtDesired => false
-    SlotCapsReadingsDisagree { detail: _ } => false
-    SlotCapsUnread { cause: _ } => false
+  let stale = gunbc.runner.runner_slot_cap_converge.SlotCapLive { unit_memory_max: "100", unit_swap_max: "0", unit_memory_high: "90", unit_tasks_max: "16384", control_group: "", cgroup_memory_max: none, cgroup_swap_max: none, cgroup_memory_high: none }
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_standing(live: stale, desired: desired()) {
+    gunbc.runner.runner_slot_cap_converge.SlotCapsNeedRestart { detail: _ } => true
+    gunbc.runner.runner_slot_cap_converge.SlotCapsStopped => false
+    gunbc.runner.runner_slot_cap_converge.SlotCapsAtDesired => false
+    gunbc.runner.runner_slot_cap_converge.SlotCapsReadingsDisagree { detail: _ } => false
+    gunbc.runner.runner_slot_cap_converge.SlotCapsUnread { cause: _ } => false
   }
 }
 
 test fn an_incomplete_retiree_withholds_a_differing_cap_and_not_a_settled_one() -> Bool {
-  plan_withheld_naming(p: host_cap_plan(standings: one_old(), files: CapFilesSettled, pending_reloads: HostNoReloadPending, retirement_cause: Present { value: "surplus slots have not retired: 05" }, extras: []), needle: "surplus slots have not retired: 05")
-    && plan_leaves(p: host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: HostNoReloadPending, retirement_cause: Present { value: "surplus slots have not retired: 05" }, extras: []))
+  plan_withheld_naming(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_old(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: std.optional.Present { value: "surplus slots have not retired: 05" }, extras: []), needle: "surplus slots have not retired: 05")
+    && plan_leaves(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: std.optional.Present { value: "surplus slots have not retired: 05" }, extras: []))
 }
 
-fn obs_of(st: RunnerSlotUnitStanding) -> RunnerSlotPopulation { obs_with_reload(st: st, rl: SlotReloadNotPending) }
-fn obs_with_reload(st: RunnerSlotUnitStanding, rl: SlotReloadStatus) -> RunnerSlotPopulation { SlotPopulationObserved { units: [RunnerSlotUnitResult { unit: unit(n: "01"), standing: st, reload: rl, reach: ReachesLiveCgroup }] } }
+fn obs_of(st: gunbc.runner.runner_host_file_converge.RunnerSlotUnitStanding) -> gunbc.runner.runner_host_file_converge.RunnerSlotPopulation { obs_with_reload(st: st, rl: gunbc.runner.runner_host_file_converge.SlotReloadNotPending) }
+fn obs_with_reload(st: gunbc.runner.runner_host_file_converge.RunnerSlotUnitStanding, rl: gunbc.runner.runner_host_file_converge.SlotReloadStatus) -> gunbc.runner.runner_host_file_converge.RunnerSlotPopulation { gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: [gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), standing: st, reload: rl, reach: gunbc.runner.runner_host_file_converge.ReachesLiveCgroup }] } }
 
 fn masked_show(load: String, active: String, cgroup: String) -> String {
   masked_show_reload(load: load, active: active, cgroup: cgroup, reload: "yes")
 }
 fn masked_show_reload(load: String, active: String, cgroup: String, reload: String) -> String {
-  join(["Id=actions-runner@srv3-06.service\nLoadState=", load, "\nNeedDaemonReload=", reload, "\nExitType=main\nKillMode=control-group\nActiveState=", active, "\nControlGroup=", cgroup, "\nCPUQuotaPerSecUSec=7s\nEnvironment="], "")
+  join(["Id=actions-runner@fixture-west-06.service\nLoadState=", load, "\nNeedDaemonReload=", reload, "\nExitType=main\nKillMode=control-group\nActiveState=", active, "\nControlGroup=", cgroup, "\nCPUQuotaPerSecUSec=7s\nEnvironment="], "")
 }
-fn masked_plan_for(show: String) -> HostCapPlan {
-  host_cap_plan(standings: one_at(), files: CapFilesSettled, pending_reloads: runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [unit(n: "01")]), retirement_cause: none, extras: [])
+fn masked_plan_for(show: String) -> gunbc.runner.runner_slot_cap_converge.HostCapPlan {
+  gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]), retirement_cause: none, extras: [])
 }
 
 test fn a_masked_inactive_cgroupless_owed_unit_does_not_withhold_the_caps() -> Bool {
   let show = masked_show(load: "masked", active: "inactive", cgroup: "")
-  pending_none(got: runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [unit(n: "01")]))
+  pending_none(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]))
     && plan_leaves(p: masked_plan_for(show: show))
 }
 
 test fn a_masked_failed_cgroupless_owed_unit_does_not_withhold_the_caps() -> Bool {
   let show = masked_show(load: "masked", active: "failed", cgroup: "")
-  pending_none(got: runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [unit(n: "01")]))
+  pending_none(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: fabric_population_of(show: show), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]))
     && plan_leaves(p: masked_plan_for(show: show))
-    && plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "masked", active: "failed", cgroup: "/system.slice/x")), needle: "actions-runner@srv3-06.service reload=owed")
-    && plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "masked", active: "activating", cgroup: "")), needle: "actions-runner@srv3-06.service reload=owed")
+    && plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "masked", active: "failed", cgroup: "/system.slice/x")), needle: "actions-runner@fixture-west-06.service reload=owed")
+    && plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "masked", active: "activating", cgroup: "")), needle: "actions-runner@fixture-west-06.service reload=owed")
 }
 
 test fn a_masked_but_active_owed_unit_still_withholds() -> Bool {
-  plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "masked", active: "active", cgroup: "/system.slice/x")), needle: "actions-runner@srv3-06.service reload=owed")
+  plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "masked", active: "active", cgroup: "/system.slice/x")), needle: "actions-runner@fixture-west-06.service reload=owed")
     && plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "masked", active: "inactive", cgroup: "/system.slice/x")), needle: "reload=owed")
 }
 
 test fn an_unmasked_inactive_owed_unit_still_withholds() -> Bool {
-  plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "loaded", active: "inactive", cgroup: "")), needle: "actions-runner@srv3-06.service reload=owed")
+  plan_withheld_naming(p: masked_plan_for(show: masked_show(load: "loaded", active: "inactive", cgroup: "")), needle: "actions-runner@fixture-west-06.service reload=owed")
 }
 
 test fn an_inert_owed_unit_inside_the_bracket_set_is_kept_as_inert() -> Bool {
-  let u = "actions-runner@srv3-06.service" as NonEmptyStr
-  let got = runner_host_cap_pending_reloads(population: fabric_population_of(show: masked_show(load: "masked", active: "inactive", cgroup: "")), bracket_units: [u])
+  let u = test.fixture.synthetic_runner_slots.synthetic_unit(index: 6)
+  let got = gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: fabric_population_of(show: masked_show(load: "masked", active: "inactive", cgroup: "")), bracket_units: [u])
   match got {
-    HostReloadsPending { units: xs } => all(non_empty_to_list(xs: xs), p => (p.unit as String) == (u as String) && pending_kind_same(a: p.kind, b: PendingReloadOwedInertUntilActivated))
-    HostNoReloadPending => false
-    HostPopulationUnobserved { reason: _ } => false
+    gunbc.runner.runner_slot_cap_converge.HostReloadsPending { units: xs } => all(std.algebra.non_empty_to_list(xs: xs), p => (p.unit as String) == (u as String) && pending_kind_same(a: p.kind, b: gunbc.runner.runner_slot_cap_converge.PendingReloadOwedInertUntilActivated))
+    gunbc.runner.runner_slot_cap_converge.HostNoReloadPending => false
+    gunbc.runner.runner_slot_cap_converge.HostPopulationUnobserved { reason: _ } => false
   }
 }
 
-fn deploy_slot_population(inert_show: String, running_reload: String) -> RunnerSlotPopulation {
-  let d = unit(n: "01")
-  let x = "actions-runner@srv3-06.service" as NonEmptyStr
-  let running = join(["Id=actions-runner@srv3-01.service\nLoadState=loaded\nNeedDaemonReload=", running_reload, "\nExitType=main\nKillMode=control-group\nActiveState=active\nControlGroup=/system.slice/y\nCPUQuotaPerSecUSec=7s\nEnvironment="], "")
-  SlotPopulationObserved { units: classify_runner_slot_population_with_fabric(units: [d, x], fabric: [], retirements: [], show_stdout: join([running, inert_show], "\n\n"), expect: runner_slot_expectation(per_slot: hardware_thread_count(count: 7), fragment_delivered: false, residue_absent: false)) }
+fn deploy_slot_population(inert_show: String, running_reload: String) -> gunbc.runner.runner_host_file_converge.RunnerSlotPopulation {
+  let d = test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)
+  let x = test.fixture.synthetic_runner_slots.synthetic_unit(index: 6)
+  let running = join(["Id=actions-runner@fixture-west-01.service\nLoadState=loaded\nNeedDaemonReload=", running_reload, "\nExitType=main\nKillMode=control-group\nActiveState=active\nControlGroup=/system.slice/y\nCPUQuotaPerSecUSec=7s\nEnvironment="], "")
+  gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: gunbc.runner.runner_host_file_converge.classify_runner_slot_population_with_fabric(units: [d, x], fabric: [], retirements: [], show_stdout: join([running, inert_show], "\n\n"), expect: gunbc.runner.runner_host_file_converge.runner_slot_expectation(per_slot: std.measure.hardware_thread_count(count: 7), fragment_delivered: false, residue_absent: false)) }
 }
-fn deploy_slot_plan(standings: List<SlotCapUnitStanding>, inert_show: String, running_reload: String) -> HostCapPlan {
-  let x = "actions-runner@srv3-06.service" as NonEmptyStr
-  host_cap_plan(standings: standings, files: CapFilesSettled, pending_reloads: runner_host_cap_pending_reloads(population: deploy_slot_population(inert_show: inert_show, running_reload: running_reload), bracket_units: [unit(n: "01"), x]), retirement_cause: none, extras: [])
+fn deploy_slot_plan(standings: std.types.List<gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding>, inert_show: String, running_reload: String) -> gunbc.runner.runner_slot_cap_converge.HostCapPlan {
+  let x = test.fixture.synthetic_runner_slots.synthetic_unit(index: 6)
+  gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: standings, files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled, pending_reloads: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: deploy_slot_population(inert_show: inert_show, running_reload: running_reload), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), x]), retirement_cause: none, extras: [])
 }
 
 test fn an_inert_owed_bracket_unit_leaves_settled_caps_in_place() -> Bool {
@@ -453,305 +345,305 @@ test fn an_inert_owed_bracket_unit_leaves_settled_caps_in_place() -> Bool {
 }
 
 test fn an_inert_owed_bracket_unit_withholds_a_differing_cap() -> Bool {
-  plan_withheld_naming(p: deploy_slot_plan(standings: one_old(), inert_show: masked_show(load: "masked", active: "inactive", cgroup: ""), running_reload: "no"), needle: "actions-runner@srv3-06.service reload=owed-inert")
+  plan_withheld_naming(p: deploy_slot_plan(standings: one_old(), inert_show: masked_show(load: "masked", active: "inactive", cgroup: ""), running_reload: "no"), needle: "actions-runner@fixture-west-06.service reload=owed-inert")
 }
 
 test fn a_running_slot_owing_a_reload_beside_an_inert_one_still_withholds() -> Bool {
-  plan_withheld_naming(p: deploy_slot_plan(standings: one_at(), inert_show: masked_show(load: "masked", active: "inactive", cgroup: ""), running_reload: "yes"), needle: "actions-runner@srv3-01.service reload=owed (")
+  plan_withheld_naming(p: deploy_slot_plan(standings: one_at(), inert_show: masked_show(load: "masked", active: "inactive", cgroup: ""), running_reload: "yes"), needle: "actions-runner@fixture-west-01.service reload=owed (")
 }
 
 test fn a_non_inert_owed_bracket_unit_still_withholds_settled_caps() -> Bool {
-  plan_withheld_naming(p: deploy_slot_plan(standings: one_at(), inert_show: masked_show(load: "masked", active: "active", cgroup: "/system.slice/x"), running_reload: "no"), needle: "actions-runner@srv3-06.service reload=owed (")
-    && plan_withheld_naming(p: deploy_slot_plan(standings: one_at(), inert_show: masked_show(load: "loaded", active: "inactive", cgroup: ""), running_reload: "no"), needle: "actions-runner@srv3-06.service reload=owed (")
+  plan_withheld_naming(p: deploy_slot_plan(standings: one_at(), inert_show: masked_show(load: "masked", active: "active", cgroup: "/system.slice/x"), running_reload: "no"), needle: "actions-runner@fixture-west-06.service reload=owed (")
+    && plan_withheld_naming(p: deploy_slot_plan(standings: one_at(), inert_show: masked_show(load: "loaded", active: "inactive", cgroup: ""), running_reload: "no"), needle: "actions-runner@fixture-west-06.service reload=owed (")
 }
 
 test fn a_masked_unit_missing_its_activity_keys_still_withholds() -> Bool {
-  let show = "Id=actions-runner@srv3-06.service\nLoadState=masked\nNeedDaemonReload=yes\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="
+  let show = "Id=actions-runner@fixture-west-06.service\nLoadState=masked\nNeedDaemonReload=yes\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="
   plan_withheld_naming(p: masked_plan_for(show: show), needle: "reload=owed")
 }
 
 fn declared_show() -> String {
-  "Id=actions-runner@srv3-01.service\nLoadState=loaded\nNeedDaemonReload=no\nExitType=main\nKillMode=control-group\nActiveState=active\nControlGroup=/system.slice/y\nCPUQuotaPerSecUSec=7s\nEnvironment="
+  "Id=actions-runner@fixture-west-01.service\nLoadState=loaded\nNeedDaemonReload=no\nExitType=main\nKillMode=control-group\nActiveState=active\nControlGroup=/system.slice/y\nCPUQuotaPerSecUSec=7s\nEnvironment="
 }
-fn extras_population_of(extra_show: String) -> RunnerSlotPopulation { extras_population_with(extra_show: extra_show, as_fabric: true) }
-fn extras_population_with(extra_show: String, as_fabric: Bool) -> RunnerSlotPopulation {
-  let d = unit(n: "01")
-  let x = "actions-runner@srv3-06.service" as NonEmptyStr
-  SlotPopulationObserved { units: classify_runner_slot_population_with_fabric(units: [d, x], fabric: if as_fabric { [x] } else { [] }, retirements: [], show_stdout: join([declared_show(), extra_show], "\n\n"), expect: runner_slot_expectation(per_slot: hardware_thread_count(count: 7), fragment_delivered: false, residue_absent: false)) }
+fn extras_population_of(extra_show: String) -> gunbc.runner.runner_host_file_converge.RunnerSlotPopulation { extras_population_with(extra_show: extra_show, as_fabric: true) }
+fn extras_population_with(extra_show: String, as_fabric: Bool) -> gunbc.runner.runner_host_file_converge.RunnerSlotPopulation {
+  let d = test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)
+  let x = test.fixture.synthetic_runner_slots.synthetic_unit(index: 6)
+  gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: gunbc.runner.runner_host_file_converge.classify_runner_slot_population_with_fabric(units: [d, x], fabric: if as_fabric { [x] } else { [] }, retirements: [], show_stdout: join([declared_show(), extra_show], "\n\n"), expect: gunbc.runner.runner_host_file_converge.runner_slot_expectation(per_slot: std.measure.hardware_thread_count(count: 7), fragment_delivered: false, residue_absent: false)) }
 }
-fn extras_plan_for(extra_show: String) -> HostCapPlan { extras_plan_with(extra_show: extra_show, as_fabric: true) }
-fn extras_plan_with(extra_show: String, as_fabric: Bool) -> HostCapPlan {
+fn extras_plan_for(extra_show: String) -> gunbc.runner.runner_slot_cap_converge.HostCapPlan { extras_plan_with(extra_show: extra_show, as_fabric: true) }
+fn extras_plan_with(extra_show: String, as_fabric: Bool) -> gunbc.runner.runner_slot_cap_converge.HostCapPlan {
   let pop = extras_population_with(extra_show: extra_show, as_fabric: as_fabric)
-  host_cap_plan(standings: one_old(), files: CapFilesDiffer { paths: differ_20() }, pending_reloads: runner_host_cap_pending_reloads(population: pop, bracket_units: [unit(n: "01")]), retirement_cause: none, extras: runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: pop))
+  gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_old(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, pending_reloads: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: pop, bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]), retirement_cause: none, extras: gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: pop))
 }
 
 test fn an_inert_masked_extra_goes_through_every_arm_and_the_caps_proceed() -> Bool {
   let show = masked_show(load: "masked", active: "inactive", cgroup: "")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_of(extra_show: show))) == 0
-    && pending_none(got: runner_host_cap_pending_reloads(population: extras_population_of(extra_show: show), bracket_units: [unit(n: "01")]))
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_of(extra_show: show))) == 0
+    && pending_none(got: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: extras_population_of(extra_show: show), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)]))
     && plan_drains(p: extras_plan_for(extra_show: show))
 }
 
 test fn a_masked_but_active_extra_withholds() -> Bool {
-  plan_withheld_naming(p: extras_plan_for(extra_show: masked_show(load: "masked", active: "active", cgroup: "/system.slice/x")), needle: "actions-runner@srv3-06.service")
+  plan_withheld_naming(p: extras_plan_for(extra_show: masked_show(load: "masked", active: "active", cgroup: "/system.slice/x")), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn an_unmasked_extra_withholds() -> Bool {
-  plan_withheld_naming(p: extras_plan_for(extra_show: masked_show(load: "loaded", active: "inactive", cgroup: "")), needle: "actions-runner@srv3-06.service")
+  plan_withheld_naming(p: extras_plan_for(extra_show: masked_show(load: "loaded", active: "inactive", cgroup: "")), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn an_extra_missing_its_activity_keys_withholds() -> Bool {
-  let show = "Id=actions-runner@srv3-06.service\nLoadState=masked\nNeedDaemonReload=yes\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="
-  plan_withheld_naming(p: extras_plan_for(extra_show: show), needle: "actions-runner@srv3-06.service")
+  let show = "Id=actions-runner@fixture-west-06.service\nLoadState=masked\nNeedDaemonReload=yes\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="
+  plan_withheld_naming(p: extras_plan_for(extra_show: show), needle: "actions-runner@fixture-west-06.service")
 }
 
 fn no_reload_missing_keys_show() -> String {
-  "Id=actions-runner@srv3-06.service\nLoadState=masked\nNeedDaemonReload=no\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="
+  "Id=actions-runner@fixture-west-06.service\nLoadState=masked\nNeedDaemonReload=no\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="
 }
 
 test fn a_non_fabric_masked_active_extra_without_a_pending_reload_withholds() -> Bool {
   let show = masked_show_reload(load: "masked", active: "active", cgroup: "/system.slice/x", reload: "no")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 1
-    && plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@srv3-06.service")
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 1
+    && plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn a_non_fabric_inert_extra_without_a_pending_reload_is_no_hazard() -> Bool {
   let show = masked_show_reload(load: "masked", active: "inactive", cgroup: "", reload: "no")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 0
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 0
     && plan_drains(p: extras_plan_with(extra_show: show, as_fabric: false))
 }
 
 test fn a_non_fabric_extra_missing_activity_keys_without_a_pending_reload_withholds() -> Bool {
-  plan_withheld_naming(p: extras_plan_with(extra_show: no_reload_missing_keys_show(), as_fabric: false), needle: "actions-runner@srv3-06.service")
+  plan_withheld_naming(p: extras_plan_with(extra_show: no_reload_missing_keys_show(), as_fabric: false), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn fabric_classification_alone_does_not_change_the_extras_decision() -> Bool {
   let active = masked_show_reload(load: "masked", active: "active", cgroup: "/system.slice/x", reload: "no")
   let inert = masked_show_reload(load: "masked", active: "inactive", cgroup: "", reload: "no")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: active, as_fabric: true)))
-      == length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: active, as_fabric: false)))
-    && length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: inert, as_fabric: true)))
-      == length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: inert, as_fabric: false)))
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: active, as_fabric: true)))
+      == length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: active, as_fabric: false)))
+    && length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: inert, as_fabric: true)))
+      == length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: inert, as_fabric: false)))
 }
 
 test fn a_non_fabric_not_found_inactive_cgroupless_extra_is_no_hazard() -> Bool {
   let show = masked_show_reload(load: "not-found", active: "inactive", cgroup: "", reload: "no")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 0
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 0
     && plan_drains(p: extras_plan_with(extra_show: show, as_fabric: false))
 }
 
 test fn a_non_fabric_not_found_active_extra_withholds() -> Bool {
   let show = masked_show_reload(load: "not-found", active: "active", cgroup: "/system.slice/x", reload: "no")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 1
-    && plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@srv3-06.service")
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 1
+    && plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn a_non_fabric_loaded_inactive_cgroupless_extra_still_withholds() -> Bool {
   let show = masked_show_reload(load: "loaded", active: "inactive", cgroup: "", reload: "no")
-  plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@srv3-06.service")
+  plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn a_non_fabric_unknown_load_state_extra_withholds() -> Bool {
   let show = masked_show_reload(load: "lodaed", active: "inactive", cgroup: "", reload: "no")
-  plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@srv3-06.service")
+  plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn a_non_fabric_bad_setting_or_error_extra_withholds() -> Bool {
-  plan_withheld_naming(p: extras_plan_with(extra_show: masked_show_reload(load: "bad-setting", active: "inactive", cgroup: "", reload: "no"), as_fabric: false), needle: "actions-runner@srv3-06.service")
-    && plan_withheld_naming(p: extras_plan_with(extra_show: masked_show_reload(load: "error", active: "inactive", cgroup: "", reload: "no"), as_fabric: false), needle: "actions-runner@srv3-06.service")
+  plan_withheld_naming(p: extras_plan_with(extra_show: masked_show_reload(load: "bad-setting", active: "inactive", cgroup: "", reload: "no"), as_fabric: false), needle: "actions-runner@fixture-west-06.service")
+    && plan_withheld_naming(p: extras_plan_with(extra_show: masked_show_reload(load: "error", active: "inactive", cgroup: "", reload: "no"), as_fabric: false), needle: "actions-runner@fixture-west-06.service")
 }
 
 test fn a_non_fabric_masked_inactive_cgroupless_extra_stays_inert() -> Bool {
   let show = masked_show_reload(load: "masked", active: "inactive", cgroup: "", reload: "no")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 0
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 0
 }
 
 test fn a_non_fabric_not_found_inactive_extra_with_a_cgroup_withholds() -> Bool {
   let show = masked_show_reload(load: "not-found", active: "inactive", cgroup: "/system.slice/x", reload: "no")
-  length(runner_host_cap_extras(desired_units: [unit(n: "01")], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 1
-    && plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@srv3-06.service")
+  length(gunbc.runner.runner_host_file_converge.runner_host_cap_extras(desired_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)], retired_units: [], population: extras_population_with(extra_show: show, as_fabric: false))) == 1
+    && plan_withheld_naming(p: extras_plan_with(extra_show: show, as_fabric: false), needle: "actions-runner@fixture-west-06.service")
 }
 
-fn holder_live(max: String, swap: String, high: String?) -> SlotCapLive {
-  SlotCapLive {
-    unit_memory_max: to_string(byte_size_count(b: desired().memory_max)),
-    unit_swap_max: to_string(byte_size_count(b: desired().memory_swap_max)),
-    unit_memory_high: to_string(byte_size_count(b: desired().memory_high)),
+fn holder_live(max: String, swap: String, high: String?) -> gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+  gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+    unit_memory_max: to_string(std.measure.byte_size_count(b: desired().memory_max)),
+    unit_swap_max: to_string(std.measure.byte_size_count(b: desired().memory_swap_max)),
+    unit_memory_high: to_string(std.measure.byte_size_count(b: desired().memory_high)),
     unit_tasks_max: to_string(desired().tasks_max),
-    control_group: "/system.slice/actions-runner@srv3-02.service",
-    cgroup_memory_max: Present { value: concat(max, "\n") },
-    cgroup_swap_max: Present { value: concat(swap, "\n") },
+    control_group: "/system.slice/actions-runner@fixture-west-02.service",
+    cgroup_memory_max: std.optional.Present { value: concat(max, "\n") },
+    cgroup_swap_max: std.optional.Present { value: concat(swap, "\n") },
     cgroup_memory_high: high,
   }
 }
 
-fn holder_at_desired_rows() -> SlotCapLive {
-  holder_live(max: to_string(byte_size_count(b: desired().memory_max)), swap: to_string(byte_size_count(b: desired().memory_swap_max)), high: Present { value: concat(to_string(byte_size_count(b: desired().memory_high)), "\n") })
+fn holder_at_desired_rows() -> gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+  holder_live(max: to_string(std.measure.byte_size_count(b: desired().memory_max)), swap: to_string(std.measure.byte_size_count(b: desired().memory_swap_max)), high: std.optional.Present { value: concat(to_string(std.measure.byte_size_count(b: desired().memory_high)), "\n") })
 }
 
 test fn a_holder_whose_live_cgroup_reads_back_at_desired_is_converged_and_settled() -> Bool {
-  match slot_cap_holder_verdict(unit: unit(n: "02"), live: holder_at_desired_rows(), desired: desired(), ledger: LedgerFresh) {
-    SlotCapsSelfAtDesired { unit: u } => (u as String) == "actions-runner@srv3-02.service" && slot_cap_outcome_settled(o: SlotCapsSelfAtDesired { unit: u })
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_holder_verdict(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: holder_at_desired_rows(), desired: desired(), ledger: gunbc.runner.runner_slot_cap_converge.LedgerFresh) {
+    gunbc.runner.runner_slot_cap_converge.SlotCapsSelfAtDesired { unit: u } => (u as String) == "actions-runner@fixture-west-02.service" && gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: gunbc.runner.runner_slot_cap_converge.SlotCapsSelfAtDesired { unit: u })
     _ => false
   }
 }
 
 test fn a_holder_not_read_back_is_deferred_never_converged_yet_never_bars_the_host() -> Bool {
-  let owed = holder_live(max: to_string(byte_size_count(b: desired().memory_max)), swap: to_string(byte_size_count(b: desired().memory_swap_max)), high: none)
-  let def = slot_cap_holder_verdict(unit: unit(n: "02"), live: owed, desired: desired(), ledger: LedgerFresh)
+  let owed = holder_live(max: to_string(std.measure.byte_size_count(b: desired().memory_max)), swap: to_string(std.measure.byte_size_count(b: desired().memory_swap_max)), high: none)
+  let def = gunbc.runner.runner_slot_cap_converge.slot_cap_holder_verdict(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: owed, desired: desired(), ledger: gunbc.runner.runner_slot_cap_converge.LedgerFresh)
   match def {
-    SlotCapsSelfDeferred { unit: u, detail: _ } =>
-      (u as String) == "actions-runner@srv3-02.service"
-        && !slot_cap_outcome_settled(o: def)
-        && slot_cap_outcome_host_settled(o: def)
-        && string_contains(s: slot_cap_outcome_wire(o: def), pattern: "DEFERRED-SELF")
-        && string_contains(s: slot_cap_outcome_wire(o: def), pattern: "actions-runner@srv3-02.service")
+    gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: u, detail: _ } =>
+      (u as String) == "actions-runner@fixture-west-02.service"
+        && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: def)
+        && gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_host_settled(o: def)
+        && std.algebra.string_contains(s: gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_wire(o: def), pattern: "DEFERRED-SELF")
+        && std.algebra.string_contains(s: gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_wire(o: def), pattern: "actions-runner@fixture-west-02.service")
     _ => false
   }
 }
 
 test fn a_holder_reading_stale_values_is_deferred_naming_the_disagreement() -> Bool {
-  let stale = holder_live(max: "27917287424", swap: "34359738368", high: Present { value: concat(to_string(byte_size_count(b: desired().memory_high)), "\n") })
-  match slot_cap_holder_verdict(unit: unit(n: "02"), live: stale, desired: desired(), ledger: LedgerFresh) {
-    SlotCapsSelfDeferred { unit: u, detail: d } =>
-      (u as String) == "actions-runner@srv3-02.service" && !slot_cap_outcome_settled(o: SlotCapsSelfDeferred { unit: u, detail: d })
-        && string_contains(s: d, pattern: "27917287424") && string_contains(s: d, pattern: to_string(byte_size_count(b: desired().memory_max)))
+  let stale = holder_live(max: "27917287424", swap: "34359738368", high: std.optional.Present { value: concat(to_string(std.measure.byte_size_count(b: desired().memory_high)), "\n") })
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_holder_verdict(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: stale, desired: desired(), ledger: gunbc.runner.runner_slot_cap_converge.LedgerFresh) {
+    gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: u, detail: d } =>
+      (u as String) == "actions-runner@fixture-west-02.service" && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: u, detail: d })
+        && std.algebra.string_contains(s: d, pattern: "27917287424") && std.algebra.string_contains(s: d, pattern: to_string(std.measure.byte_size_count(b: desired().memory_max)))
     _ => false
   }
 }
 
 test fn an_unreadable_holder_is_deferred_not_converged() -> Bool {
-  let unread = SlotCapLive { unit_memory_max: "", unit_swap_max: "", unit_memory_high: "", unit_tasks_max: "", control_group: "", cgroup_memory_max: none, cgroup_swap_max: none, cgroup_memory_high: none }
-  match slot_cap_holder_verdict(unit: unit(n: "02"), live: unread, desired: desired(), ledger: LedgerFresh) {
-    SlotCapsSelfDeferred { unit: u, detail: _ } => (u as String) == "actions-runner@srv3-02.service" && !slot_cap_outcome_settled(o: SlotCapsSelfDeferred { unit: u, detail: "x" })
+  let unread = gunbc.runner.runner_slot_cap_converge.SlotCapLive { unit_memory_max: "", unit_swap_max: "", unit_memory_high: "", unit_tasks_max: "", control_group: "", cgroup_memory_max: none, cgroup_swap_max: none, cgroup_memory_high: none }
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_holder_verdict(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: unread, desired: desired(), ledger: gunbc.runner.runner_slot_cap_converge.LedgerFresh) {
+    gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: u, detail: _ } => (u as String) == "actions-runner@fixture-west-02.service" && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: u, detail: "x" })
     _ => false
   }
 }
 
 test fn a_ran_phase_with_a_deferred_holder_settles_and_lists_the_debt() -> Bool {
-  let deferred = SlotCapsSelfDeferred { unit: unit(n: "02"), detail: "memory.high not read back" }
-  runner_host_cap_phase_settled(phase: ran_with(rl: ManagerReloaded, slots: [SlotCapsRestartedAndRead { unit: unit(n: "01") }, deferred]))
-    && !slot_cap_outcome_settled(o: deferred)
-    && string_contains(s: runner_host_cap_phase_text(phase: ran_with(rl: ManagerReloaded, slots: [SlotCapsRestartedAndRead { unit: unit(n: "01") }, deferred])), pattern: "actions-runner@srv3-02.service")
-    && !runner_host_cap_phase_settled(phase: ran_with(rl: ManagerReloaded, slots: [SlotCapsRefused { unit: unit(n: "01"), step: "live-readback", reason: "x" }]))
+  let deferred = gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), detail: "memory.high not read back" }
+  gunbc.runner.runner_host_file_converge.runner_host_cap_phase_settled(phase: ran_with(rl: gunbc.runner.runner_host_file_converge.ManagerReloaded, slots: [gunbc.runner.runner_slot_cap_converge.SlotCapsRestartedAndRead { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1) }, deferred]))
+    && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: deferred)
+    && std.algebra.string_contains(s: gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: ran_with(rl: gunbc.runner.runner_host_file_converge.ManagerReloaded, slots: [gunbc.runner.runner_slot_cap_converge.SlotCapsRestartedAndRead { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1) }, deferred])), pattern: "actions-runner@fixture-west-02.service")
+    && !gunbc.runner.runner_host_file_converge.runner_host_cap_phase_settled(phase: ran_with(rl: gunbc.runner.runner_host_file_converge.ManagerReloaded, slots: [gunbc.runner.runner_slot_cap_converge.SlotCapsRefused { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), step: "live-readback", reason: "x" }]))
 }
 
-fn owed_live() -> SlotCapLive {
-  holder_live(max: "27917287424", swap: "34359738368", high: Present { value: "34359738368\n" })
+fn owed_live() -> gunbc.runner.runner_slot_cap_converge.SlotCapLive {
+  holder_live(max: "27917287424", swap: "34359738368", high: std.optional.Present { value: "34359738368\n" })
 }
 
 test fn the_first_deferral_counts_pass_one_of_the_bound() -> Bool {
-  match slot_cap_holder_deferral_outcome(ledger: LedgerFresh, unit: unit(n: "02"), live: owed_live(), desired: desired()) {
-    SlotCapsSelfDeferred { unit: u, detail: d } =>
-      (u as String) == "actions-runner@srv3-02.service"
-        && string_contains(s: d, pattern: "pass 1 of 3")
-        && string_contains(s: d, pattern: "DIFFERENT slot")
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_outcome(ledger: gunbc.runner.runner_slot_cap_converge.LedgerFresh, unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: owed_live(), desired: desired()) {
+    gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: u, detail: d } =>
+      (u as String) == "actions-runner@fixture-west-02.service"
+        && std.algebra.string_contains(s: d, pattern: "pass 1 of 3")
+        && std.algebra.string_contains(s: d, pattern: "DIFFERENT slot")
     _ => false
   }
 }
 
 test fn the_last_deferral_before_the_bound_still_defers_and_says_so() -> Bool {
-  match slot_cap_holder_deferral_outcome(ledger: LedgerCount { prior: slot_cap_holder_deferral_bound - 1 }, unit: unit(n: "02"), live: owed_live(), desired: desired()) {
-    SlotCapsSelfDeferred { unit: _, detail: d } => string_contains(s: d, pattern: concat("pass ", to_string(slot_cap_holder_deferral_bound), " of ", to_string(slot_cap_holder_deferral_bound)))
+  match gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_outcome(ledger: (gunbc.runner.runner_slot_cap_converge.LedgerCount { prior: gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_bound - 1 }), unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: owed_live(), desired: desired()) {
+    gunbc.runner.runner_slot_cap_converge.SlotCapsSelfDeferred { unit: _, detail: d } => std.algebra.string_contains(s: d, pattern: concat("pass ", to_string(gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_bound), " of ", to_string(gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_bound)))
     _ => false
   }
 }
 
 test fn a_holder_deferred_past_the_bound_is_refused_not_deferred() -> Bool {
-  let r = slot_cap_holder_deferral_outcome(ledger: LedgerCount { prior: slot_cap_holder_deferral_bound }, unit: unit(n: "02"), live: owed_live(), desired: desired())
+  let r = gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_outcome(ledger: gunbc.runner.runner_slot_cap_converge.LedgerCount { prior: gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_bound }, unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: owed_live(), desired: desired())
   match r {
-    SlotCapsRefused { unit: u, step: s, reason: why } =>
-      (u as String) == "actions-runner@srv3-02.service"
+    gunbc.runner.runner_slot_cap_converge.SlotCapsRefused { unit: u, step: s, reason: why } =>
+      (u as String) == "actions-runner@fixture-west-02.service"
         && s == "holder-live-read"
-        && !slot_cap_outcome_settled(o: r)
-        && !slot_cap_outcome_host_settled(o: r)
-        && string_contains(s: why, pattern: "3 consecutive passes")
-        && string_contains(s: why, pattern: "break-glass")
+        && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: r)
+        && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_host_settled(o: r)
+        && std.algebra.string_contains(s: why, pattern: "3 consecutive passes")
+        && std.algebra.string_contains(s: why, pattern: "break-glass")
     _ => false
   }
 }
 
 test fn an_unreadable_ledger_refuses_instead_of_deferring_forever() -> Bool {
-  let r = slot_cap_holder_deferral_outcome(ledger: LedgerUnwritable { cause: "not a JSON document" }, unit: unit(n: "02"), live: owed_live(), desired: desired())
+  let r = gunbc.runner.runner_slot_cap_converge.slot_cap_holder_deferral_outcome(ledger: gunbc.runner.runner_slot_cap_converge.LedgerUnwritable { cause: "not a JSON document" }, unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), live: owed_live(), desired: desired())
   match r {
-    SlotCapsHolderLedgerRefused { unit: u, cause: why } =>
-      (u as String) == "actions-runner@srv3-02.service"
-        && !slot_cap_outcome_settled(o: r)
-        && !slot_cap_outcome_host_settled(o: r)
-        && string_contains(s: why, pattern: "not a JSON document")
-        && string_contains(s: why, pattern: "resets the ledger")
+    gunbc.runner.runner_slot_cap_converge.SlotCapsHolderLedgerRefused { unit: u, cause: why } =>
+      (u as String) == "actions-runner@fixture-west-02.service"
+        && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_settled(o: r)
+        && !gunbc.runner.runner_slot_cap_converge.slot_cap_outcome_host_settled(o: r)
+        && std.algebra.string_contains(s: why, pattern: "not a JSON document")
+        && std.algebra.string_contains(s: why, pattern: "resets the ledger")
     _ => false
   }
 }
 
-fn deploy_slot_plan_files(standings: List<SlotCapUnitStanding>, files: CapFilesState, inert_show: String, running_reload: String, retirement_cause: String?) -> HostCapPlan {
-  let x = "actions-runner@srv3-06.service" as NonEmptyStr
-  host_cap_plan(standings: standings, files: files, pending_reloads: runner_host_cap_pending_reloads(population: deploy_slot_population(inert_show: inert_show, running_reload: running_reload), bracket_units: [unit(n: "01"), x]), retirement_cause: retirement_cause, extras: [])
+fn deploy_slot_plan_files(standings: std.types.List<gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding>, files: gunbc.runner.runner_slot_cap_converge.CapFilesState, inert_show: String, running_reload: String, retirement_cause: String?) -> gunbc.runner.runner_slot_cap_converge.HostCapPlan {
+  let x = test.fixture.synthetic_runner_slots.synthetic_unit(index: 6)
+  gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: standings, files: files, pending_reloads: gunbc.runner.runner_host_file_converge.runner_host_cap_pending_reloads(population: deploy_slot_population(inert_show: inert_show, running_reload: running_reload), bracket_units: [test.fixture.synthetic_runner_slots.synthetic_unit(index: 1), x]), retirement_cause: retirement_cause, extras: [])
 }
 fn inert_masked() -> String { masked_show(load: "masked", active: "inactive", cgroup: "") }
 fn tasks_dropin() -> String { "/etc/systemd/system/actions-runner@.service.d/50-fleet-tasks.conf" }
 
 test fn a_differing_cap_file_over_live_caps_at_desired_is_written_in_place() -> Bool {
-  plan_writes_in_place_naming(p: deploy_slot_plan_files(standings: one_at(), files: CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "no", retirement_cause: none), path: tasks_dropin())
+  plan_writes_in_place_naming(p: deploy_slot_plan_files(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "no", retirement_cause: none), path: tasks_dropin())
 }
 
 test fn a_differing_live_cap_value_is_never_written_in_place() -> Bool {
-  let p = deploy_slot_plan_files(standings: one_old(), files: CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "no", retirement_cause: none)
+  let p = deploy_slot_plan_files(standings: one_old(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "no", retirement_cause: none)
   plan_withheld_naming(p: p, needle: "reload=owed-inert")
     && plan_withheld_naming(p: p, needle: concat("file ", tasks_dropin()))
-    && plan_withheld_naming(p: p, needle: "actions-runner@srv3-01.service: cgroup memory.max=")
-    && plan_drains(p: host_cap_plan(standings: one_old(), files: CapFilesDiffer { paths: differ_20() }, pending_reloads: HostNoReloadPending, retirement_cause: none, extras: []))
+    && plan_withheld_naming(p: p, needle: "actions-runner@fixture-west-01.service: cgroup memory.max=")
+    && plan_drains(p: gunbc.runner.runner_slot_cap_converge.host_cap_plan(standings: one_old(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, pending_reloads: gunbc.runner.runner_slot_cap_converge.HostNoReloadPending, retirement_cause: none, extras: []))
 }
 
 test fn a_running_slot_pending_withholds_the_in_place_write() -> Bool {
-  plan_withheld_naming(p: deploy_slot_plan_files(standings: one_at(), files: CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "yes", retirement_cause: none), needle: "actions-runner@srv3-01.service reload=owed (")
+  plan_withheld_naming(p: deploy_slot_plan_files(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "yes", retirement_cause: none), needle: "actions-runner@fixture-west-01.service reload=owed (")
 }
 
 test fn an_incomplete_retiree_withholds_the_in_place_write() -> Bool {
-  let p = deploy_slot_plan_files(standings: one_at(), files: CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "no", retirement_cause: Present { value: "surplus slots have not retired: 05" })
+  let p = deploy_slot_plan_files(standings: one_at(), files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: differ_20() }, inert_show: inert_masked(), running_reload: "no", retirement_cause: std.optional.Present { value: "surplus slots have not retired: 05" })
   plan_withheld_naming(p: p, needle: "surplus slots have not retired: 05") && plan_withheld_naming(p: p, needle: concat("file ", tasks_dropin()))
 }
 
-fn srv1_loaded() -> List<String> {
+fn srv1_loaded() -> std.types.List<String> {
   ["/etc/systemd/system/actions-runner@.service.d/10-resource-caps.conf", "/etc/systemd/system/actions-runner@.service.d/20-fleet-width.conf", "/etc/systemd/system/actions-runner@.service.d/30-fleet-swap.conf", "/etc/systemd/system/actions-runner@.service.d/40-fleet-high.conf", "/etc/systemd/system/actions-runner@.service.d/60-fleet-cpu.conf", "/etc/systemd/system/actions-runner@.service.d/70-fleet-teardown.conf", "/etc/systemd/system/actions-runner@.service.d/depriv.conf", "/etc/systemd/system/actions-runner@srv1-02.service.d/20-slot-role.conf", "/etc/systemd/system/actions-runner@.service.d/60-fleet-cpu.conf"]
 }
 
 test fn the_later_sorting_dropins_are_the_override_candidates() -> Bool {
-  let got = map(dropins_that_could_override(written: [tasks_dropin() as NonEmptyStr], loaded: srv1_loaded(), exempt: []), c => c as String)
-  let shadow = map(dropins_that_could_override(written: [tasks_dropin() as NonEmptyStr], loaded: ["/etc/systemd/system/actions-runner@srv1-01.service.d/50-fleet-tasks.conf", "/etc/systemd/system/actions-runner@.service.d/10-resource-caps.conf"], exempt: []), c => c as String)
+  let got = map(gunbc.runner.runner_host_file_converge.dropins_that_could_override(written: [tasks_dropin() as std.types.NonEmptyStr], loaded: srv1_loaded(), exempt: []), c => c as String)
+  let shadow = map(gunbc.runner.runner_host_file_converge.dropins_that_could_override(written: [tasks_dropin() as std.types.NonEmptyStr], loaded: ["/etc/systemd/system/actions-runner@fixture-west-01.service.d/50-fleet-tasks.conf", "/etc/systemd/system/actions-runner@.service.d/10-resource-caps.conf"], exempt: []), c => c as String)
   got == ["/etc/systemd/system/actions-runner@.service.d/60-fleet-cpu.conf", "/etc/systemd/system/actions-runner@.service.d/70-fleet-teardown.conf", "/etc/systemd/system/actions-runner@.service.d/depriv.conf"]
-    && shadow == ["/etc/systemd/system/actions-runner@srv1-01.service.d/50-fleet-tasks.conf"]
+    && shadow == ["/etc/systemd/system/actions-runner@fixture-west-01.service.d/50-fleet-tasks.conf"]
 }
 
 test fn the_override_keys_are_the_written_files_own_settings() -> Bool {
-  map(dropin_setting_keys(content: "[Service]\nTasksMax=16384\n"), k => k as String) == ["TasksMax="]
-    && map(dropin_setting_keys(content: "# MemoryMax=1\n[Service]\nMemoryHigh=2\n"), k => k as String) == ["MemoryHigh="]
-    && grep_files_with_fixed_strings_argv(patterns: ["TasksMax=" as NonEmptyStr], paths: ["/x/60.conf" as NonEmptyStr]) == ["grep", "-l", "-F", "-e", "TasksMax=", "--", "/x/60.conf"]
+  map(gunbc.runner.runner_host_file_converge.dropin_setting_keys(content: "[Service]\nTasksMax=16384\n"), k => k as String) == ["TasksMax="]
+    && map(gunbc.runner.runner_host_file_converge.dropin_setting_keys(content: "# MemoryMax=1\n[Service]\nMemoryHigh=2\n"), k => k as String) == ["MemoryHigh="]
+    && extdeps.tools.grep.grep_files_with_fixed_strings_argv(patterns: ["TasksMax=" as std.types.NonEmptyStr], paths: ["/x/60.conf" as std.types.NonEmptyStr]) == ["grep", "-l", "-F", "-e", "TasksMax=", "--", "/x/60.conf"]
 }
 
-fn override_is_none(r: DropinOverrideReading) -> Bool { match r { DropinsNoLaterSetter => true DropinsLaterSetter { files: _ } => false DropinsUnread { cause: _ } => false } }
-fn override_names(r: DropinOverrideReading, path: String) -> Bool { match r { DropinsLaterSetter { files: fs } => any(non_empty_to_list(xs: fs), f => (f as String) == path) DropinsNoLaterSetter => false DropinsUnread { cause: _ } => false } }
-fn override_unread(r: DropinOverrideReading) -> Bool { match r { DropinsUnread { cause: _ } => true DropinsNoLaterSetter => false DropinsLaterSetter { files: _ } => false } }
+fn override_is_none(r: gunbc.runner.runner_host_file_converge.DropinOverrideReading) -> Bool { match r { gunbc.runner.runner_host_file_converge.DropinsNoLaterSetter => true gunbc.runner.runner_host_file_converge.DropinsLaterSetter { files: _ } => false gunbc.runner.runner_host_file_converge.DropinsUnread { cause: _ } => false } }
+fn override_names(r: gunbc.runner.runner_host_file_converge.DropinOverrideReading, path: String) -> Bool { match r { gunbc.runner.runner_host_file_converge.DropinsLaterSetter { files: fs } => any(std.algebra.non_empty_to_list(xs: fs), f => (f as String) == path) gunbc.runner.runner_host_file_converge.DropinsNoLaterSetter => false gunbc.runner.runner_host_file_converge.DropinsUnread { cause: _ } => false } }
+fn override_unread(r: gunbc.runner.runner_host_file_converge.DropinOverrideReading) -> Bool { match r { gunbc.runner.runner_host_file_converge.DropinsUnread { cause: _ } => true gunbc.runner.runner_host_file_converge.DropinsNoLaterSetter => false gunbc.runner.runner_host_file_converge.DropinsLaterSetter { files: _ } => false } }
 
 test fn the_override_grep_reads_three_ways() -> Bool {
-  let c = ["/x/60.conf" as NonEmptyStr]
-  override_is_none(r: classify_dropin_override(candidates: c, exit_code: 1, stdout: ""))
-    && override_names(r: classify_dropin_override(candidates: c, exit_code: 0, stdout: "/x/60.conf\n"), path: "/x/60.conf")
-    && override_unread(r: classify_dropin_override(candidates: c, exit_code: 2, stdout: ""))
-    && override_unread(r: classify_dropin_override(candidates: c, exit_code: 0, stdout: ""))
-    && override_is_none(r: classify_dropin_override(candidates: [], exit_code: 2, stdout: ""))
+  let c = ["/x/60.conf" as std.types.NonEmptyStr]
+  override_is_none(r: gunbc.runner.runner_host_file_converge.classify_dropin_override(candidates: c, exit_code: 1, stdout: ""))
+    && override_names(r: gunbc.runner.runner_host_file_converge.classify_dropin_override(candidates: c, exit_code: 0, stdout: "/x/60.conf\n"), path: "/x/60.conf")
+    && override_unread(r: gunbc.runner.runner_host_file_converge.classify_dropin_override(candidates: c, exit_code: 2, stdout: ""))
+    && override_unread(r: gunbc.runner.runner_host_file_converge.classify_dropin_override(candidates: c, exit_code: 0, stdout: ""))
+    && override_is_none(r: gunbc.runner.runner_host_file_converge.classify_dropin_override(candidates: [], exit_code: 2, stdout: ""))
 }
 
 test fn the_loaded_dropins_are_read_per_unit_or_not_at_all() -> Bool {
   let two = "DropInPaths=/a/10.conf /a/60.conf\nDropInPaths=/a/10.conf /b/20-slot-role.conf\n"
-  (match parse_loaded_dropin_paths(show_stdout: two, unit_count: 2) { Present { value: ps } => ps == ["/a/10.conf", "/a/60.conf", "/a/10.conf", "/b/20-slot-role.conf"] Absent => false })
-    && (match parse_loaded_dropin_paths(show_stdout: "DropInPaths=/a/10.conf\n", unit_count: 2) { Present { value: _ } => false Absent => true })
-    && (match parse_loaded_dropin_paths(show_stdout: "DropInPaths=\n", unit_count: 1) { Present { value: ps } => length(ps) == 0 Absent => false })
+  (match gunbc.runner.runner_host_file_converge.parse_loaded_dropin_paths(show_stdout: two, unit_count: 2) { std.optional.Present { value: ps } => ps == ["/a/10.conf", "/a/60.conf", "/a/10.conf", "/b/20-slot-role.conf"] std.optional.Absent => false })
+    && (match gunbc.runner.runner_host_file_converge.parse_loaded_dropin_paths(show_stdout: "DropInPaths=/a/10.conf\n", unit_count: 2) { std.optional.Present { value: _ } => false std.optional.Absent => true })
+    && (match gunbc.runner.runner_host_file_converge.parse_loaded_dropin_paths(show_stdout: "DropInPaths=\n", unit_count: 1) { std.optional.Present { value: ps } => length(ps) == 0 std.optional.Absent => false })
 }
 
 test fn the_in_place_readback_leaves_only_a_slot_read_at_desired() -> Bool {
-  let u = unit(n: "01")
-  (match cap_in_place_readback_outcome(x: SlotCapUnitStanding { unit: u, standing: SlotCapsAtDesired }) { SlotCapsLeftInPlace { unit: _ } => true _ => false })
-    && (match cap_in_place_readback_outcome(x: SlotCapUnitStanding { unit: u, standing: SlotCapsStopped }) { SlotCapsLeftInPlace { unit: _ } => true _ => false })
-    && (match cap_in_place_readback_outcome(x: SlotCapUnitStanding { unit: u, standing: SlotCapsNeedRestart { detail: "x" } }) { SlotCapsRefused { unit: _, step: st, reason: _ } => st == "in-place-readback" _ => false })
+  let u = test.fixture.synthetic_runner_slots.synthetic_unit(index: 1)
+  (match gunbc.runner.runner_host_file_converge.cap_in_place_readback_outcome(x: (gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding { unit: u, standing: gunbc.runner.runner_slot_cap_converge.SlotCapsAtDesired })) { gunbc.runner.runner_slot_cap_converge.SlotCapsLeftInPlace { unit: _ } => true _ => false })
+    && (match gunbc.runner.runner_host_file_converge.cap_in_place_readback_outcome(x: (gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding { unit: u, standing: gunbc.runner.runner_slot_cap_converge.SlotCapsStopped })) { gunbc.runner.runner_slot_cap_converge.SlotCapsLeftInPlace { unit: _ } => true _ => false })
+    && (match gunbc.runner.runner_host_file_converge.cap_in_place_readback_outcome(x: (gunbc.runner.runner_slot_cap_converge.SlotCapUnitStanding { unit: u, standing: (gunbc.runner.runner_slot_cap_converge.SlotCapsNeedRestart { detail: "x" }) })) { gunbc.runner.runner_slot_cap_converge.SlotCapsRefused { unit: _, step: st, reason: _ } => st == "in-place-readback" _ => false })
 }

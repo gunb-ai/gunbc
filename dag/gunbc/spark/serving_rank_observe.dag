@@ -1,55 +1,12 @@
 module gunbc.spark.serving_rank_observe
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import extdeps.numeric.base16 { base16_is_lower_digit_code_point }
-import std.algebra { trim }
-import std.measure { TokenCount, ConcurrentRequestHundredths }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.python { PythonProgramText, python_run_program_argv }
-import extdeps.nvidia.cuda_driver {
-  CudaDeviceAttribute, GpuDirectRdmaSupportedAttribute, DmaBufSupportedAttribute,
-  CudaQueryOutcome, CudaQueryUnparsed, cuda_device_attribute_argv, cuda_attribute_outcome, cuda_probe_device_ordinal,
-}
-import extdeps.nvidia.gpu_direct_rdma { GpuDirectRdmaCapability, gpu_direct_rdma_capability }
-import extdeps.docker.cli { docker_container_inspect_command, docker_logs_command, docker_container_inspect_names_no_such_container, docker_exec_command }
-import extdeps.docker.create_spec { DockerEnvAssignment }
-import extdeps.docker.container_inspect {
-  ContainerInspect, ContainerInspectRead, ContainerInspectDecoded, ContainerInspectUnreadable,
-  container_inspect_from_stdout,
-  VerbsShapeReading, VerbsShapePresent, VerbsShapeAbsent, VerbsShapeUnreported,
-  container_maps_device, container_adds_capability, container_unlocks_memlock, verbs_shape_wire,
-}
-import extdeps.nvidia.nccl {
-  NcclGpuMemoryPathReading, nccl_gpu_memory_path_of_text, nccl_gpu_direct_line_devices,
-  NcclTransportVerdict, NcclTransportRead, NcclTransportRefused, NcclTransportReading,
-  NcclRealizedTransport, nccl_realized_transport_wire, nccl_transport_verdict,
-  nccl_transport_refusal_text,
-  NcclTransportRefusal, NcclNoAnnouncement, NcclAnnouncementsDisagree, NcclUnknownNetworkName,
-  NcclChannelDisagreesWithAnnouncement, NcclChannelUnreadableLines, NcclAnnouncedWithoutChannels,
-}
-import extdeps.vllm.log_lines {
-  VllmStartupReading, VllmStartupLine, GpuKvCacheSize, MaximumConcurrency,
-  vllm_startup_readings, vllm_readings_of_class, vllm_kv_pool_tokens_in, vllm_max_concurrency_in,
-  VllmNumberReading, VllmNumberRead, VllmNumberNotThisLineClass, VllmNumberUnreadable,
-}
-import extdeps.vllm.engine_args {
-  VllmArgvNatRead, VllmArgvNat, VllmArgvNatUnread, vllm_argv_node_rank,
-  vllm_argv_utilization_basis_points,
-}
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision }
-import gunbc.spark.model_snapshot_materialize {
-  SparkMaterializeContext, SparkRemoteRun, RemoteRan, RemoteUnreachable, spark_remote_run,
-}
-import std.host_text { chars }
 
 type ObservedRankSubject sole_constructor {
-  host: HostIdentity
-  container: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  container: std.types.NonEmptyStr
 }
 
-fn observed_rank_subject(host: HostIdentity, container: NonEmptyStr) -> ObservedRankSubject {
+fn observed_rank_subject(host: product.host_identity.HostIdentity, container: std.types.NonEmptyStr) -> ObservedRankSubject {
   ObservedRankSubject { host: host, container: container }
 }
 
@@ -59,24 +16,24 @@ fn observed_rank_subject_text(s: ObservedRankSubject) -> String {
 
 type RankObservationRefusal sole_constructor {
   subject: ObservedRankSubject
-  step: NonEmptyStr
-  cause: NonEmptyStr
-  transport_cause: NcclTransportRefusal?
+  step: std.types.NonEmptyStr
+  cause: std.types.NonEmptyStr
+  transport_cause: extdeps.nvidia.nccl.NcclTransportRefusal?
 }
 
-fn rank_observation_refusal(subject: ObservedRankSubject, step: NonEmptyStr, cause: NonEmptyStr) -> RankObservationRefusal {
+fn rank_observation_refusal(subject: ObservedRankSubject, step: std.types.NonEmptyStr, cause: std.types.NonEmptyStr) -> RankObservationRefusal {
   RankObservationRefusal { subject: subject, step: step, cause: cause, transport_cause: none }
 }
 
 fn rank_transport_observation_refusal(
   subject: ObservedRankSubject,
-  step: NonEmptyStr,
-  cause: NcclTransportRefusal,
+  step: std.types.NonEmptyStr,
+  cause: extdeps.nvidia.nccl.NcclTransportRefusal,
 ) -> RankObservationRefusal {
   RankObservationRefusal {
     subject: subject,
     step: step,
-    cause: nccl_transport_refusal_text(c: cause),
+    cause: extdeps.nvidia.nccl.nccl_transport_refusal_text(c: cause),
     transport_cause: Present { value: cause },
   }
 }
@@ -93,12 +50,12 @@ fn refusal_is_absent_announcement(r: RankObservationRefusal) -> Bool {
     Absent => false
     Present { value: c } =>
       match c {
-        NcclNoAnnouncement => true
-        NcclAnnouncementsDisagree { names: _ } => false
-        NcclUnknownNetworkName { names: _ } => false
-        NcclChannelDisagreesWithAnnouncement { announced: _, channel_lines: _ } => false
-        NcclChannelUnreadableLines { lines: _, causes: _ } => false
-        NcclAnnouncedWithoutChannels { announced: _, read_from: _ } => true
+        extdeps.nvidia.nccl.NcclNoAnnouncement => true
+        extdeps.nvidia.nccl.NcclAnnouncementsDisagree { names: _ } => false
+        extdeps.nvidia.nccl.NcclUnknownNetworkName { names: _ } => false
+        extdeps.nvidia.nccl.NcclChannelDisagreesWithAnnouncement { announced: _, channel_lines: _ } => false
+        extdeps.nvidia.nccl.NcclChannelUnreadableLines { lines: _, causes: _ } => false
+        extdeps.nvidia.nccl.NcclAnnouncedWithoutChannels { announced: _, read_from: _ } => true
       }
   }
 }
@@ -112,22 +69,22 @@ type RankLegOutcome
   | RankLegFailed { refusal: RankObservationRefusal, stderr: String }
 
 fn rank_leg(
-  ctx: SparkMaterializeContext,
+  ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext,
   subject: ObservedRankSubject,
-  step: NonEmptyStr,
-  command: ArgvCommand,
+  step: std.types.NonEmptyStr,
+  command: extdeps.exec.command.ArgvCommand,
 ) -> RankLegOutcome
 {
-  match spark_remote_run(ctx: ctx, argv: argv_words(command: command)) {
-    RemoteUnreachable { cause: why, reach: _ } =>
-      RankLegFailed { refusal: rank_observation_refusal(subject: subject, step: step, cause: why as NonEmptyStr), stderr: "" }
-    RemoteRan { exit_code: code, stdout: out, stderr: err } =>
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: extdeps.exec.command.argv_words(command: command)) {
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: why, reach: _ } =>
+      RankLegFailed { refusal: rank_observation_refusal(subject: subject, step: step, cause: why as std.types.NonEmptyStr), stderr: "" }
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: code, stdout: out, stderr: err } =>
       if code != 0 {
         RankLegFailed {
           refusal: rank_observation_refusal(
             subject: subject,
             step: step,
-            cause: join(["exit=", to_string(code), " stderr=", trim(s: err)], "") as NonEmptyStr,
+            cause: join(["exit=", to_string(code), " stderr=", std.algebra.trim(s: err)], "") as std.types.NonEmptyStr,
           ),
           stderr: err,
         }
@@ -138,69 +95,69 @@ fn rank_leg(
 }
 
 type RankInspectReading
-  = RankInspected { subject: ObservedRankSubject, container: ContainerInspect }
+  = RankInspected { subject: ObservedRankSubject, container: extdeps.docker.container_inspect.ContainerInspect }
   | RankInspectRefused { refusal: RankObservationRefusal }
 
-data rank_inspect_step: NonEmptyStr = "container-inspect" as NonEmptyStr
+data rank_inspect_step: std.types.NonEmptyStr = "container-inspect" as std.types.NonEmptyStr
 
 type ContainerPresence
-  = ContainerPresent { container: ContainerInspect }
+  = ContainerPresent { container: extdeps.docker.container_inspect.ContainerInspect }
   | ContainerAbsent
   | ContainerPresenceUnread { refusal: RankObservationRefusal }
 
-fn observe_container_presence(ctx: SparkMaterializeContext, subject: ObservedRankSubject) -> ContainerPresence
+fn observe_container_presence(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, subject: ObservedRankSubject) -> ContainerPresence
 {
-  match rank_leg(ctx: ctx, subject: subject, step: rank_inspect_step, command: docker_container_inspect_command(name: subject.container)) {
+  match rank_leg(ctx: ctx, subject: subject, step: rank_inspect_step, command: extdeps.docker.cli.docker_container_inspect_command(name: subject.container)) {
     RankLegFailed { refusal: r, stderr: err } =>
-      if docker_container_inspect_names_no_such_container(stderr: err) {
+      if extdeps.docker.cli.docker_container_inspect_names_no_such_container(stderr: err) {
         ContainerAbsent
       } else {
         ContainerPresenceUnread { refusal: r }
       }
     RankLegRan { stdout: out } =>
-      match container_inspect_from_stdout(stdout: out) {
-        ContainerInspectUnreadable { cause: why } =>
-          ContainerPresenceUnread { refusal: rank_observation_refusal(subject: subject, step: rank_inspect_step, cause: why as NonEmptyStr) }
-        ContainerInspectDecoded { container: c } => ContainerPresent { container: c }
+      match extdeps.docker.container_inspect.container_inspect_from_stdout(stdout: out) {
+        extdeps.docker.container_inspect.ContainerInspectUnreadable { cause: why } =>
+          ContainerPresenceUnread { refusal: rank_observation_refusal(subject: subject, step: rank_inspect_step, cause: why as std.types.NonEmptyStr) }
+        extdeps.docker.container_inspect.ContainerInspectDecoded { container: c } => ContainerPresent { container: c }
       }
   }
 }
 
-fn observe_rank_container(ctx: SparkMaterializeContext, subject: ObservedRankSubject) -> RankInspectReading
+fn observe_rank_container(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, subject: ObservedRankSubject) -> RankInspectReading
 {
   match observe_container_presence(ctx: ctx, subject: subject) {
     ContainerPresenceUnread { refusal: r } => RankInspectRefused { refusal: r }
     ContainerAbsent => RankInspectRefused { refusal: rank_observation_refusal(
       subject: subject,
       step: rank_inspect_step,
-      cause: "the daemon names no container by this name on this host" as NonEmptyStr,
+      cause: "the daemon names no container by this name on this host" as std.types.NonEmptyStr,
     ) }
     ContainerPresent { container: c } => RankInspected { subject: subject, container: c }
   }
 }
 
 type RankIdentityReading
-  = RankIdentityRead { incarnation: NonEmptyStr, node_rank: Nat }
-  | RankIdentityUnread { cause: NonEmptyStr }
+  = RankIdentityRead { incarnation: std.types.NonEmptyStr, node_rank: std.nat.Nat }
+  | RankIdentityUnread { cause: std.types.NonEmptyStr }
 
-fn observed_container_argv(c: ContainerInspect) -> List<String>? {
+fn observed_container_argv(c: extdeps.docker.container_inspect.ContainerInspect) -> std.types.List<String>? {
   match c.config {
     Absent => none
     Present { value: cfg } => cfg.cmd
   }
 }
 
-fn observed_rank_identity(c: ContainerInspect) -> RankIdentityReading {
+fn observed_rank_identity(c: extdeps.docker.container_inspect.ContainerInspect) -> RankIdentityReading {
   match observed_container_argv(c: c) {
-    Absent => RankIdentityUnread { cause: "the inspect document carries no Config.Cmd, so the rank this container was created as is unread" as NonEmptyStr }
+    Absent => RankIdentityUnread { cause: "the inspect document carries no Config.Cmd, so the rank this container was created as is unread" as std.types.NonEmptyStr }
     Present { value: argv } =>
-      match vllm_argv_node_rank(argv: argv) {
-        VllmArgvNatUnread { cause: why } => RankIdentityUnread { cause: why }
-        VllmArgvNat { value: rank } =>
+      match extdeps.vllm.engine_args.vllm_argv_node_rank(argv: argv) {
+        extdeps.vllm.engine_args.VllmArgvNatUnread { cause: why } => RankIdentityUnread { cause: why }
+        extdeps.vllm.engine_args.VllmArgvNat { value: rank } =>
           if c.id == "" {
-            RankIdentityUnread { cause: "the inspect document carries an empty Id, so this reading has no incarnation to bind to" as NonEmptyStr }
+            RankIdentityUnread { cause: "the inspect document carries an empty Id, so this reading has no incarnation to bind to" as std.types.NonEmptyStr }
           } else {
-            RankIdentityRead { incarnation: c.id as NonEmptyStr, node_rank: rank }
+            RankIdentityRead { incarnation: c.id as std.types.NonEmptyStr, node_rank: rank }
           }
       }
   }
@@ -208,24 +165,24 @@ fn observed_rank_identity(c: ContainerInspect) -> RankIdentityReading {
 
 type RankTransportVerdict sole_constructor {
   subject: ObservedRankSubject
-  incarnation: NonEmptyStr
-  node_rank: Nat
-  reading: NcclTransportReading
+  incarnation: std.types.NonEmptyStr
+  node_rank: std.nat.Nat
+  reading: extdeps.nvidia.nccl.NcclTransportReading
 }
 
 type RankTransportObservation
   = RankTransportObserved { verdict: RankTransportVerdict }
   | RankTransportRefused { refusal: RankObservationRefusal }
 
-data rank_transport_step: NonEmptyStr = "nccl-transport-readback" as NonEmptyStr
+data rank_transport_step: std.types.NonEmptyStr = "nccl-transport-readback" as std.types.NonEmptyStr
 
 type RankLogCapture
   = RankLogCaptured { from: ObservedRankSubject, text: String }
   | RankLogRefused { refusal: RankObservationRefusal }
 
-fn capture_rank_log(ctx: SparkMaterializeContext, subject: ObservedRankSubject, step: NonEmptyStr) -> RankLogCapture
+fn capture_rank_log(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, subject: ObservedRankSubject, step: std.types.NonEmptyStr) -> RankLogCapture
 {
-  match rank_leg(ctx: ctx, subject: subject, step: step, command: docker_logs_command(name: subject.container)) {
+  match rank_leg(ctx: ctx, subject: subject, step: step, command: extdeps.docker.cli.docker_logs_command(name: subject.container)) {
     RankLegFailed { refusal: r, stderr: _ } => RankLogRefused { refusal: r }
     RankLegRan { stdout: out } => RankLogCaptured { from: subject, text: out }
   }
@@ -233,21 +190,21 @@ fn capture_rank_log(ctx: SparkMaterializeContext, subject: ObservedRankSubject, 
 
 fn rank_transport_from_log(
   subject: ObservedRankSubject,
-  container: ContainerInspect,
+  container: extdeps.docker.container_inspect.ContainerInspect,
   captured: String,
 ) -> RankTransportObservation {
   match observed_rank_identity(c: container) {
     RankIdentityUnread { cause: why } =>
       RankTransportRefused { refusal: rank_observation_refusal(subject: subject, step: rank_transport_step, cause: why) }
     RankIdentityRead { incarnation: id, node_rank: rank } =>
-      match nccl_transport_verdict(captured_text: captured) {
-        NcclTransportRefused { cause: c } =>
+      match extdeps.nvidia.nccl.nccl_transport_verdict(captured_text: captured) {
+        extdeps.nvidia.nccl.NcclTransportRefused { cause: c } =>
           RankTransportRefused { refusal: rank_transport_observation_refusal(
             subject: subject,
             step: rank_transport_step,
             cause: c,
           ) }
-        NcclTransportRead { reading: reading } =>
+        extdeps.nvidia.nccl.NcclTransportRead { reading: reading } =>
           RankTransportObserved { verdict: RankTransportVerdict {
             subject: subject,
             incarnation: id,
@@ -259,9 +216,9 @@ fn rank_transport_from_log(
 }
 
 fn observe_rank_transport(
-  ctx: SparkMaterializeContext,
+  ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext,
   subject: ObservedRankSubject,
-  container: ContainerInspect,
+  container: extdeps.docker.container_inspect.ContainerInspect,
 ) -> RankTransportObservation
 {
   match capture_rank_log(ctx: ctx, subject: subject, step: rank_transport_step) {
@@ -273,43 +230,43 @@ fn observe_rank_transport(
 fn rank_transport_verdict_text(v: RankTransportVerdict) -> String {
   join([
     "rank ", to_string(v.node_rank), " of incarnation ", v.incarnation as String,
-    " on ", v.subject.host as String, " built ", nccl_realized_transport_wire(t: v.reading.transport) as String,
+    " on ", v.subject.host as String, " built ", extdeps.nvidia.nccl.nccl_realized_transport_wire(t: v.reading.transport) as String,
     " (", to_string(count(v.reading.announcements)), " announcement(s), ",
     to_string(count(v.reading.channels)), " channel(s)), read from: ",
     nccl_transport_read_from(t: v.reading.transport) as String,
   ], "")
 }
 
-fn nccl_transport_read_from(t: NcclRealizedTransport) -> NonEmptyStr {
+fn nccl_transport_read_from(t: extdeps.nvidia.nccl.NcclRealizedTransport) -> std.types.NonEmptyStr {
   match t {
     NcclTransportIbVerbs { read_from: l } => l
     NcclTransportSocket { read_from: l } => l
   }
 }
 
-data rank_gpu_direct_step: NonEmptyStr = "cuda-device-attribute" as NonEmptyStr
+data rank_gpu_direct_step: std.types.NonEmptyStr = "cuda-device-attribute" as std.types.NonEmptyStr
 
 type ContainerIncarnationId sole_constructor {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
 }
 
 fn container_incarnation_id(id: String) -> ContainerIncarnationId? {
-  let cps = chars(text: id)
+  let cps = std.host_text.chars(text: id)
   let n = count(cps)
-  if (n == 12 || n == 64) && all(cps, cp => base16_is_lower_digit_code_point(cp: cp)) {
-    Present { value: ContainerIncarnationId { id: id as NonEmptyStr } }
+  if (n == 12 || n == 64) && all(cps, cp => extdeps.numeric.base16.base16_is_lower_digit_code_point(cp: cp)) {
+    Present { value: ContainerIncarnationId { id: id as std.types.NonEmptyStr } }
   } else {
     none
   }
 }
 
 type ObservedRankIncarnation {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   container: ContainerIncarnationId
-  node_rank: Nat
+  node_rank: std.nat.Nat
 }
 
-fn observed_rank_incarnation(subject: ObservedRankSubject, c: ContainerInspect) -> ObservedRankIncarnation? {
+fn observed_rank_incarnation(subject: ObservedRankSubject, c: extdeps.docker.container_inspect.ContainerInspect) -> ObservedRankIncarnation? {
   match observed_rank_identity(c: c) {
     RankIdentityUnread { cause: _ } => none
     RankIdentityRead { incarnation: id, node_rank: rank } =>
@@ -325,7 +282,7 @@ fn incarnation_leg_subject(i: ObservedRankIncarnation) -> ObservedRankSubject {
 }
 
 fn observed_rank_incarnations_agree(a: ObservedRankIncarnation, b: ObservedRankIncarnation) -> Bool {
-  host_identity_eq(a: a.host, b: b.host)
+  product.host_identity.host_identity_eq(a: a.host, b: b.host)
     && (a.container.id as String) == (b.container.id as String)
     && a.node_rank == b.node_rank
 }
@@ -336,28 +293,28 @@ fn observed_rank_incarnation_text(i: ObservedRankIncarnation) -> String {
 
 type RankProbeReply
   = ProbeReplied { stdout: String }
-  | ProbeLegRefused { cause: NonEmptyStr }
+  | ProbeLegRefused { cause: std.types.NonEmptyStr }
 
-fn rank_probe_outcome(a: CudaDeviceAttribute, r: RankProbeReply) -> CudaQueryOutcome {
+fn rank_probe_outcome(a: extdeps.nvidia.cuda_driver.CudaDeviceAttribute, r: RankProbeReply) -> extdeps.nvidia.cuda_driver.CudaQueryOutcome {
   match r {
-    ProbeLegRefused { cause: c } => CudaQueryUnparsed { cause: c }
-    ProbeReplied { stdout: out } => cuda_attribute_outcome(a: a, stdout: out)
+    ProbeLegRefused { cause: c } => extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: c }
+    ProbeReplied { stdout: out } => extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: a, stdout: out)
   }
 }
 
 fn observe_rank_cuda_attribute(
-  ctx: SparkMaterializeContext,
+  ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext,
   subject: ObservedRankSubject,
-  a: CudaDeviceAttribute,
+  a: extdeps.nvidia.cuda_driver.CudaDeviceAttribute,
 ) -> RankProbeReply
 {
   match rank_leg(
     ctx: ctx,
     subject: subject,
     step: rank_gpu_direct_step,
-    command: docker_exec_command(name: subject.container, env: [], argv: cuda_device_attribute_argv(a: a)),
+    command: extdeps.docker.cli.docker_exec_command(name: subject.container, env: [], argv: extdeps.nvidia.cuda_driver.cuda_device_attribute_argv(a: a)),
   ) {
-    RankLegFailed { refusal: r, stderr: _ } => ProbeLegRefused { cause: rank_observation_refusal_text(r: r) as NonEmptyStr }
+    RankLegFailed { refusal: r, stderr: _ } => ProbeLegRefused { cause: rank_observation_refusal_text(r: r) as std.types.NonEmptyStr }
     RankLegRan { stdout: out } => ProbeReplied { stdout: out }
   }
 }
@@ -369,22 +326,22 @@ type RankGpuDirectCapabilityReceipt {
   dma_buf: RankProbeReply
 }
 
-fn rank_gpu_direct_capability(platform: NonEmptyStr, r: RankGpuDirectCapabilityReceipt) -> GpuDirectRdmaCapability {
-  gpu_direct_rdma_capability(
+fn rank_gpu_direct_capability(platform: std.types.NonEmptyStr, r: RankGpuDirectCapabilityReceipt) -> extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapability {
+  extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(
     platform: platform,
-    device_api: rank_probe_outcome(a: GpuDirectRdmaSupportedAttribute, r: r.device_api),
-    dma_buf: rank_probe_outcome(a: DmaBufSupportedAttribute, r: r.dma_buf),
+    device_api: rank_probe_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, r: r.device_api),
+    dma_buf: rank_probe_outcome(a: extdeps.nvidia.cuda_driver.DmaBufSupportedAttribute, r: r.dma_buf),
   )
 }
 
-fn observe_rank_gpu_direct_capability(ctx: SparkMaterializeContext, incarnation: ObservedRankIncarnation) -> RankGpuDirectCapabilityReceipt
+fn observe_rank_gpu_direct_capability(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, incarnation: ObservedRankIncarnation) -> RankGpuDirectCapabilityReceipt
 {
   let subject = incarnation_leg_subject(i: incarnation)
-  let device_api = observe_rank_cuda_attribute(ctx: ctx, subject: subject, a: GpuDirectRdmaSupportedAttribute)
-  let dma_buf = observe_rank_cuda_attribute(ctx: ctx, subject: subject, a: DmaBufSupportedAttribute)
+  let device_api = observe_rank_cuda_attribute(ctx: ctx, subject: subject, a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute)
+  let dma_buf = observe_rank_cuda_attribute(ctx: ctx, subject: subject, a: extdeps.nvidia.cuda_driver.DmaBufSupportedAttribute)
   RankGpuDirectCapabilityReceipt {
     from: incarnation,
-    device_ordinal: cuda_probe_device_ordinal,
+    device_ordinal: extdeps.nvidia.cuda_driver.cuda_probe_device_ordinal,
     device_api: device_api,
     dma_buf: dma_buf,
   }
@@ -404,7 +361,7 @@ fn rank_nccl_memory_path_receipt(incarnation: ObservedRankIncarnation, log: Rank
   match log {
     RankLogRefused { refusal: _ } => RankNcclReceiptLogUnread
     RankLogCaptured { from: f, text: t } =>
-      if host_identity_eq(a: f.host, b: incarnation.host) && (f.container as String) == (incarnation.container.id as String) {
+      if product.host_identity.host_identity_eq(a: f.host, b: incarnation.host) && (f.container as String) == (incarnation.container.id as String) {
         RankNcclReceiptBuilt { receipt: RankNcclMemoryPathReceipt { from: incarnation, captured: t } }
       } else {
         RankNcclReceiptLogFromAnotherSubject { log_from: f }
@@ -412,43 +369,43 @@ fn rank_nccl_memory_path_receipt(incarnation: ObservedRankIncarnation, log: Rank
   }
 }
 
-fn rank_nccl_memory_path_reading(r: RankNcclMemoryPathReceipt) -> NcclGpuMemoryPathReading {
-  nccl_gpu_memory_path_of_text(captured_text: r.captured)
+fn rank_nccl_memory_path_reading(r: RankNcclMemoryPathReceipt) -> extdeps.nvidia.nccl.NcclGpuMemoryPathReading {
+  extdeps.nvidia.nccl.nccl_gpu_memory_path_of_text(captured_text: r.captured)
 }
 
-fn rank_nccl_gpu_direct_devices(r: RankNcclMemoryPathReceipt) -> List<Nat> {
-  nccl_gpu_direct_line_devices(captured_text: r.captured)
+fn rank_nccl_gpu_direct_devices(r: RankNcclMemoryPathReceipt) -> std.types.List<std.nat.Nat> {
+  extdeps.nvidia.nccl.nccl_gpu_direct_line_devices(captured_text: r.captured)
 }
 
-data rank_revision_step: NonEmptyStr = "vllm-revision-readback" as NonEmptyStr
-data rank_startup_step: NonEmptyStr = "vllm-startup-lines" as NonEmptyStr
+data rank_revision_step: std.types.NonEmptyStr = "vllm-revision-readback" as std.types.NonEmptyStr
+data rank_startup_step: std.types.NonEmptyStr = "vllm-startup-lines" as std.types.NonEmptyStr
 
-data vllm_version_program: NonEmptyStr = "import vllm;print(vllm.__version__)" as NonEmptyStr
-data vllm_repository: NonEmptyStr = "github.com/vllm-project/vllm" as NonEmptyStr
+data vllm_version_program: std.types.NonEmptyStr = "import vllm;print(vllm.__version__)" as std.types.NonEmptyStr
+data vllm_repository: std.types.NonEmptyStr = "github.com/vllm-project/vllm" as std.types.NonEmptyStr
 
 type RankRevisionReading
-  = RankRevisionRead { revision: VllmSourceRevision }
+  = RankRevisionRead { revision: extdeps.vllm.server.VllmSourceRevision }
   | RankRevisionRefused { refusal: RankObservationRefusal }
 
-fn observe_rank_vllm_revision(ctx: SparkMaterializeContext, subject: ObservedRankSubject) -> RankRevisionReading
+fn observe_rank_vllm_revision(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, subject: ObservedRankSubject) -> RankRevisionReading
 {
   match rank_leg(
     ctx: ctx,
     subject: subject,
     step: rank_revision_step,
-    command: docker_exec_command(name: subject.container, env: [], argv: python_run_program_argv(program: vllm_version_program)),
+    command: extdeps.docker.cli.docker_exec_command(name: subject.container, env: [], argv: extdeps.python.python_run_program_argv(program: vllm_version_program)),
   ) {
     RankLegFailed { refusal: r, stderr: _ } => RankRevisionRefused { refusal: r }
     RankLegRan { stdout: out } => {
-      let text = trim(s: out)
+      let text = std.algebra.trim(s: out)
       if text == "" {
         RankRevisionRefused { refusal: rank_observation_refusal(
           subject: subject,
           step: rank_revision_step,
-          cause: "the engine's own vllm.__version__ answered with nothing, so the revision these readings were taken at is unobserved" as NonEmptyStr,
+          cause: "the engine's own vllm.__version__ answered with nothing, so the revision these readings were taken at is unobserved" as std.types.NonEmptyStr,
         ) }
       } else {
-        RankRevisionRead { revision: vllm_source_revision(repository: vllm_repository, full_revision: text as NonEmptyStr) }
+        RankRevisionRead { revision: extdeps.vllm.server.vllm_source_revision(repository: vllm_repository, full_revision: text as std.types.NonEmptyStr) }
       }
     }
   }
@@ -456,12 +413,12 @@ fn observe_rank_vllm_revision(ctx: SparkMaterializeContext, subject: ObservedRan
 
 type RankStartupReading sole_constructor {
   subject: ObservedRankSubject
-  incarnation: NonEmptyStr
-  node_rank: Nat
-  revision: VllmSourceRevision
-  readings: List<VllmStartupReading>
-  pool_tokens: VllmNumberReading<TokenCount>
-  max_concurrency: VllmNumberReading<ConcurrentRequestHundredths>
+  incarnation: std.types.NonEmptyStr
+  node_rank: std.nat.Nat
+  revision: extdeps.vllm.server.VllmSourceRevision
+  readings: std.types.List<extdeps.vllm.log_lines.VllmStartupReading>
+  pool_tokens: extdeps.vllm.log_lines.VllmNumberReading<std.measure.TokenCount>
+  max_concurrency: extdeps.vllm.log_lines.VllmNumberReading<std.measure.ConcurrentRequestHundredths>
 }
 
 type RankStartupObservation
@@ -470,8 +427,8 @@ type RankStartupObservation
 
 fn rank_startup_from_log(
   subject: ObservedRankSubject,
-  container: ContainerInspect,
-  revision: VllmSourceRevision,
+  container: extdeps.docker.container_inspect.ContainerInspect,
+  revision: extdeps.vllm.server.VllmSourceRevision,
   captured: String,
 ) -> RankStartupObservation {
   match observed_rank_identity(c: container) {
@@ -485,51 +442,51 @@ fn rank_startup_from_log(
 
 fn rank_startup_reading(
   subject: ObservedRankSubject,
-  incarnation: NonEmptyStr,
-  node_rank: Nat,
-  revision: VllmSourceRevision,
+  incarnation: std.types.NonEmptyStr,
+  node_rank: std.nat.Nat,
+  revision: extdeps.vllm.server.VllmSourceRevision,
   captured: String,
 ) -> RankStartupReading {
-  let readings = vllm_startup_readings(captured_stdout: captured, observed_at_revision: revision)
+  let readings = extdeps.vllm.log_lines.vllm_startup_readings(captured_stdout: captured, observed_at_revision: revision)
   RankStartupReading {
     subject: subject,
     incarnation: incarnation,
     node_rank: node_rank,
     revision: revision,
     readings: readings,
-    pool_tokens: match vllm_readings_of_class(readings: readings, class: GpuKvCacheSize) |> first {
-      Absent => VllmNumberNotThisLineClass { line: GpuKvCacheSize }
-      Present { value: r } => vllm_kv_pool_tokens_in(reading: r)
+    pool_tokens: match extdeps.vllm.log_lines.vllm_readings_of_class(readings: readings, class: extdeps.vllm.log_lines.GpuKvCacheSize) |> first {
+      Absent => extdeps.vllm.log_lines.VllmNumberNotThisLineClass { line: extdeps.vllm.log_lines.GpuKvCacheSize }
+      Present { value: r } => extdeps.vllm.log_lines.vllm_kv_pool_tokens_in(reading: r)
     },
-    max_concurrency: match vllm_readings_of_class(readings: readings, class: MaximumConcurrency) |> first {
-      Absent => VllmNumberNotThisLineClass { line: MaximumConcurrency }
-      Present { value: r } => vllm_max_concurrency_in(reading: r)
+    max_concurrency: match extdeps.vllm.log_lines.vllm_readings_of_class(readings: readings, class: extdeps.vllm.log_lines.MaximumConcurrency) |> first {
+      Absent => extdeps.vllm.log_lines.VllmNumberNotThisLineClass { line: extdeps.vllm.log_lines.MaximumConcurrency }
+      Present { value: r } => extdeps.vllm.log_lines.vllm_max_concurrency_in(reading: r)
     },
   }
 }
 
 type RankVerbsShape sole_constructor {
   subject: ObservedRankSubject
-  incarnation: NonEmptyStr
-  node_rank: Nat
-  device: VerbsShapeReading
-  capability: VerbsShapeReading
-  memlock: VerbsShapeReading
+  incarnation: std.types.NonEmptyStr
+  node_rank: std.nat.Nat
+  device: extdeps.docker.container_inspect.VerbsShapeReading
+  capability: extdeps.docker.container_inspect.VerbsShapeReading
+  memlock: extdeps.docker.container_inspect.VerbsShapeReading
 }
 
 data verbs_device_host_path: String = "/dev/infiniband"
 data verbs_capability_name: String = "IPC_LOCK"
 
-fn observed_verbs_shape(subject: ObservedRankSubject, container: ContainerInspect) -> RankVerbsShape? {
+fn observed_verbs_shape(subject: ObservedRankSubject, container: extdeps.docker.container_inspect.ContainerInspect) -> RankVerbsShape? {
   match observed_rank_identity(c: container) {
     RankIdentityUnread { cause: _ } => none
     RankIdentityRead { incarnation: id, node_rank: rank } => Present { value: RankVerbsShape {
       subject: subject,
       incarnation: id,
       node_rank: rank,
-      device: container_maps_device(inspect: container, host_path: verbs_device_host_path),
-      capability: container_adds_capability(inspect: container, capability: verbs_capability_name),
-      memlock: container_unlocks_memlock(inspect: container),
+      device: extdeps.docker.container_inspect.container_maps_device(inspect: container, host_path: verbs_device_host_path),
+      capability: extdeps.docker.container_inspect.container_adds_capability(inspect: container, capability: verbs_capability_name),
+      memlock: extdeps.docker.container_inspect.container_unlocks_memlock(inspect: container),
     } }
   }
 }
@@ -538,19 +495,19 @@ fn verbs_shape_is_complete(s: RankVerbsShape) -> Bool {
   verbs_shape_present(r: s.device) && verbs_shape_present(r: s.capability) && verbs_shape_present(r: s.memlock)
 }
 
-fn verbs_shape_present(r: VerbsShapeReading) -> Bool {
+fn verbs_shape_present(r: extdeps.docker.container_inspect.VerbsShapeReading) -> Bool {
   match r {
-    VerbsShapePresent => true
-    VerbsShapeAbsent => false
-    VerbsShapeUnreported { cause: _ } => false
+    extdeps.docker.container_inspect.VerbsShapePresent => true
+    extdeps.docker.container_inspect.VerbsShapeAbsent => false
+    extdeps.docker.container_inspect.VerbsShapeUnreported { cause: _ } => false
   }
 }
 
 fn verbs_shape_text(s: RankVerbsShape) -> String {
   join([
     "rank ", to_string(s.node_rank), " incarnation ", s.incarnation as String,
-    " device=", verbs_shape_wire(r: s.device),
-    " cap_ipc_lock=", verbs_shape_wire(r: s.capability),
-    " memlock_unlimited=", verbs_shape_wire(r: s.memlock),
+    " device=", extdeps.docker.container_inspect.verbs_shape_wire(r: s.device),
+    " cap_ipc_lock=", extdeps.docker.container_inspect.verbs_shape_wire(r: s.capability),
+    " memlock_unlimited=", extdeps.docker.container_inspect.verbs_shape_wire(r: s.memlock),
   ], "")
 }

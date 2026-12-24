@@ -1,24 +1,19 @@
 module extdeps.browser
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { Bool, FilePath, Int, String, brand }
-import std.resources { Network }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "playwright.dev/docs/api/class-browsercontext"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.browser",
       decl_name: "browser.Context",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,7 +22,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type BrowserConfig {
   headless: Bool = false
-  profile_path: FilePath
+  profile_path: std.types.FilePath
   viewport_width: Int = 1280
   viewport_height: Int = 900
 }
@@ -38,8 +33,8 @@ type Element        = String where brand("Element")
 
 service browser.Context {
   operation Launch {
-    requires Network
-    input { headless: String = "false", profile_path: FilePath }
+    requires std.resources.Network
+    input { headless: String = "false", profile_path: std.types.FilePath }
     output { context: BrowserContext from "stdout" }
     transport shell { argv: ["playwright-runner", "launch", "--headless", "{headless}", "--profile", "{profile_path}"] }
   }
@@ -55,7 +50,7 @@ service browser.Context {
 service browser.Page {
 
   operation Goto {
-    requires Network
+    requires std.resources.Network
 
     input { url: String, wait_until: String = "domcontentloaded" }
     output { final_url: String from "stdout" }
@@ -63,7 +58,7 @@ service browser.Page {
   }
 
   operation CurrentUrl {
-    requires Network
+    requires std.resources.Network
 
     input {}
     output { url: String from "stdout" }
@@ -71,7 +66,7 @@ service browser.Page {
   }
 
   operation Title {
-    requires Network
+    requires std.resources.Network
     input {}
     output { title: String from "stdout" }
     transport shell { argv: ["playwright-runner", "title"] }
@@ -114,14 +109,14 @@ service browser.Page {
 
   operation UploadFile {
     requires opaque
-    input { selector: String, path: FilePath }
+    input { selector: String, path: std.types.FilePath }
     output {}
     transport shell { argv: ["playwright-runner", "upload", "{selector}", "{path}"] }
   }
 
   operation Screenshot {
     requires opaque
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output {}
     transport shell { argv: ["playwright-runner", "screenshot", "{path}"] }
   }

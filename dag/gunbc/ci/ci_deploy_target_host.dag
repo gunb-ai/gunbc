@@ -1,28 +1,10 @@
 module gunbc.ci.ci_deploy_target_host
 
-import std.algebra { trim }
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.access { AccessDecision, Permit, Deny, access_policy_refusal, access_refusal_reason }
-import extdeps.shell
-import gunbc.hostname_read {
-  hostname_short_read,
-  HostnameShortCaptured,
-  HostnameShortCaptureRefused,
-}
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { observed_host_selector_join, ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.ci.ci_fleet { srv1_offer, ComputeOffer }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, EmitArtifactThenThinRun }
-import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
-import gunbc.runner.runner_slot_allocation { runner_host_label }
-import extdeps.github.actions { RunnerSpec, SelfHosted }
-import extdeps.ssh.known_hosts { known_hosts_host_field }
 
 type DeployTargetHostProof
-  = RunnerIdentityOnHost { host: HostIdentity }
-  | SshExplicitHost { host: HostIdentity, ssh_host: NonEmptyStr }
+  = RunnerIdentityOnHost { host: product.host_identity.HostIdentity }
+  | SshExplicitHost { host: product.host_identity.HostIdentity, ssh_host: std.types.NonEmptyStr }
 
 data deploy_target_host_refusal_local: String = "deploy-target-host: FAIL LocalShell apply refused — runner identity does not prove target host"
 
@@ -36,16 +18,16 @@ type DeployTargetHostObservation {
 }
 
 fn deploy_target_host_observed_hostname() -> String {
-  match hostname_short_read(transport: LocalShell) {
-    HostnameShortCaptured { value: name } => name
-    HostnameShortCaptureRefused { reason: _ } => ""
+  match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.hostname_read.HostnameShortCaptured { value: name } => name
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: _ } => ""
   }
 }
 
 fn deploy_target_host_observed_runner_name() -> String {
-  let env = shell.Env.Get(name: "RUNNER_NAME" as NonEmptyStr)
+  let env = extdeps.shell.shell.Env.Get(name: "RUNNER_NAME" as std.types.NonEmptyStr)
   match env.value {
-    Present { value: raw } => trim(raw)
+    Present { value: raw } => std.algebra.trim(raw)
     Absent => ""
   }
 }
@@ -57,30 +39,30 @@ fn deploy_target_host_observed() -> DeployTargetHostObservation {
   }
 }
 
-fn deploy_target_host_decision_reason(d: AccessDecision) -> String {
+fn deploy_target_host_decision_reason(d: std.access.AccessDecision) -> String {
   match d {
-    Permit => ""
-    Deny { refusal: refusal } => access_refusal_reason(refusal: refusal)
+    std.access.Permit => ""
+    std.access.Deny { refusal: refusal } => std.access.access_refusal_reason(refusal: refusal)
   }
 }
 
 fn deploy_target_host_check(
   proof: DeployTargetHostProof,
   observed: DeployTargetHostObservation
-) -> AccessDecision {
+) -> std.access.AccessDecision {
   if !deploy_target_ssh_proof_structurally_valid(proof: proof) {
-    access_policy_refusal(profile: "deploy-target-host", subject: "runner", action: "deploy", object: "target-host", reason: deploy_target_host_refusal_ssh)
+    std.access.access_policy_refusal(profile: "deploy-target-host", subject: "runner", action: "deploy", object: "target-host", reason: deploy_target_host_refusal_ssh)
   } else {
     if deploy_target_host_apply_permitted(
       proof: proof,
       observed_hostname: observed.hostname,
       observed_runner_name: observed.runner_name
     ) {
-      Permit
+      std.access.Permit
     } else {
       match proof {
         RunnerIdentityOnHost { host: id } =>
-          access_policy_refusal(
+          std.access.access_policy_refusal(
             profile: "deploy-target-host", subject: observed.runner_name, action: "deploy", object: id,
             reason: concat(
                 concat(
@@ -97,7 +79,7 @@ fn deploy_target_host_check(
               ),
           )
         SshExplicitHost { host: id, ssh_host: h } =>
-          access_policy_refusal(
+          std.access.access_policy_refusal(
             profile: "deploy-target-host", subject: observed.runner_name, action: "deploy", object: id,
             reason: concat(
                 concat(deploy_target_host_refusal_prefix, " — "),
@@ -112,7 +94,7 @@ fn deploy_target_host_check(
   }
 }
 
-fn deploy_target_host_check_observed(proof: DeployTargetHostProof) -> AccessDecision {
+fn deploy_target_host_check_observed(proof: DeployTargetHostProof) -> std.access.AccessDecision {
   deploy_target_host_check(proof: proof, observed: deploy_target_host_observed())
 }
 
@@ -123,15 +105,15 @@ fn deploy_target_host_fixture_observation(
   DeployTargetHostObservation { hostname: hostname, runner_name: runner_name }
 }
 
-fn deploy_target_proof(host: HostIdentity, transport: HostEffectTransport) -> DeployTargetHostProof {
+fn deploy_target_proof(host: product.host_identity.HostIdentity, transport: gunbc.host.host_effect.HostEffectTransport) -> DeployTargetHostProof {
   match transport {
-    LocalShell =>
+    gunbc.host.host_effect.LocalShell =>
       RunnerIdentityOnHost { host: host }
-    SshShell { ssh_host: h } =>
+    gunbc.host.host_effect.SshShell { ssh_host: h } =>
       SshExplicitHost { host: host, ssh_host: h }
     FleetSsh { target: t, context: _, kind: _ } =>
-      SshExplicitHost { host: host, ssh_host: known_hosts_host_field(address: t.address) }
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+      SshExplicitHost { host: host, ssh_host: extdeps.ssh.known_hosts.known_hosts_host_field(address: t.address) }
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       RunnerIdentityOnHost { host: host }
   }
 }
@@ -139,19 +121,32 @@ fn deploy_target_proof(host: HostIdentity, transport: HostEffectTransport) -> De
 fn deploy_target_ssh_proof_structurally_valid(proof: DeployTargetHostProof) -> Bool {
   match proof {
     SshExplicitHost { host: id, ssh_host: h } =>
-      match observed_host_selector_join(expected: id as String, observed: h as String) {
-        ObservedHostSelectorAgreed { host: _ } => true
-        ObservedHostSelectorJoinRefused { cause: _ } => false
+      match gunbc.hostname_allocation.observed_host_selector_join(expected: id as String, observed: h as String) {
+        gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => true
+        gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: _ } => false
       }
     RunnerIdentityOnHost { host: _ } => true
   }
 }
 
-fn runner_name_proves_host_identity(runner_name: String, host: HostIdentity) -> Bool {
-  (runner_name == host)
-    || string_contains(s: runner_name, pattern: concat("@", host, "-"))
-    || string_contains(s: runner_name, pattern: concat("@", host, "."))
-    || runner_name.ends_with(suffix: concat("@", host))
+fn runner_name_proves_host_identity(runner_name: String, host: product.host_identity.HostIdentity) -> Bool {
+  if runner_name == "" {
+    false
+  } else {
+    match gunbc.runner.runner_unit.read_runner_unit_name(observed: runner_name as std.types.NonEmptyStr) {
+      gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: registration } =>
+        match gunbc.runner.runner_registration_host.host_from_runner_in(runner: registration, machines: gunbc.hostname_allocation.fleet_machine_registry) {
+          Present { value: resolved } => (resolved as String) == (host as String)
+          Absent => false
+        }
+      gunbc.runner.runner_unit.RunnerUnitInstanceMalformed { observed: _, cause: _ } => false
+      gunbc.runner.runner_unit.NotARunnerUnit { observed: _ } =>
+        match gunbc.hostname_allocation.observed_host_selector_join(expected: host, observed: runner_name) {
+          gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => true
+          gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: _ } => false
+        }
+    }
+  }
 }
 
 fn deploy_target_runner_identity_proves_host(
@@ -161,9 +156,9 @@ fn deploy_target_runner_identity_proves_host(
 ) -> Bool {
   match proof {
     RunnerIdentityOnHost { host: id } =>
-      (match observed_host_selector_join(expected: id, observed: observed_hostname) {
-        ObservedHostSelectorAgreed { host: _ } => true
-        ObservedHostSelectorJoinRefused { cause: _ } => false
+      (match gunbc.hostname_allocation.observed_host_selector_join(expected: id, observed: observed_hostname) {
+        gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: _ } => true
+        gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: _ } => false
       })
         || runner_name_proves_host_identity(runner_name: observed_runner_name, host: id)
     SshExplicitHost { host: _, ssh_host: _ } => true
@@ -184,35 +179,35 @@ fn deploy_target_host_apply_permitted(
 }
 
 fn deploy_local_apply_refused_for_observed_host(
-  host: HostIdentity,
-  transport: HostEffectTransport,
+  host: product.host_identity.HostIdentity,
+  transport: gunbc.host.host_effect.HostEffectTransport,
   observed_hostname: String,
   observed_runner_name: String
 ) -> Bool {
   let proof = deploy_target_proof(host: host, transport: transport)
   match transport {
-    LocalShell =>
+    gunbc.host.host_effect.LocalShell =>
       !deploy_target_host_apply_permitted(
         proof: proof,
         observed_hostname: observed_hostname,
         observed_runner_name: observed_runner_name
       )
-    SshShell { ssh_host: _ } =>
+    gunbc.host.host_effect.SshShell { ssh_host: _ } =>
       !deploy_target_ssh_proof_structurally_valid(proof: proof)
     FleetSsh { target: _, context: _, kind: _} =>
       !deploy_target_ssh_proof_structurally_valid(proof: proof)
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => true
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => true
   }
 }
 
-fn host_pinned_runner_spec(offer: ComputeOffer, host: HostIdentity) -> RunnerSpec {
-  match runner_spec_from_offer(offer: offer) {
-    SelfHosted { labels: labels } =>
-      SelfHosted { labels: concat(labels, [runner_host_label(host: host)]) }
+fn host_pinned_runner_spec(offer: gunbc.ci.ci_fleet.ComputeOffer, machine: gunbc.hostname_allocation.HostnameAllocation) -> extdeps.github.actions.RunnerSpec {
+  match gunbc.runner.runner_spec_from_offer.runner_spec_from_offer(offer: offer) {
+    extdeps.github.actions.SelfHosted { labels: labels } =>
+      extdeps.github.actions.SelfHosted { labels: concat(labels, [gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine) as String]) }
     other => other
   }
 }
 
-fn gunbc_ci_deploy_srv1_runner_spec() -> RunnerSpec {
-  host_pinned_runner_spec(offer: srv1_offer, host: operator_host_srv1)
+fn gunbc_ci_deploy_srv1_runner_spec() -> extdeps.github.actions.RunnerSpec {
+  host_pinned_runner_spec(offer: gunbc.ci.ci_fleet.srv1_offer, machine: gunbc.hostname_allocation.fleet_machine_srv1)
 }

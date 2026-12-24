@@ -1,0 +1,26 @@
+module test.claim.compute.installed_compute_identity_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn the_installed_door_and_live_capacity_chain_survive_the_butch_rekey() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_3598aa as std.types.NonEmptyStr
+  gunbc.compute.installed_compute_identity.machine_for_installed_door(argument: "srv14") == (host as String)
+    && (gunbc.compute.installed_compute_identity.installed_compute_key(host: host) as String) == "srv14"
+    && (gunbc.compute.host_capacity.host_capacity_pool_partition(pool: gunbc.compute.host_capacity.ComputeBuildPool, host: host) as String) == "compute-memory-srv14"
+    && (gunbc.compute.remote_build_serving_identity.remote_build_serving_instance_id(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) as String) == "remote-build-srv14"
+}
+
+test fn installed_keys_are_unique_and_cannot_redirect_a_registered_machine() -> Bool {
+  all(gunbc.hostname_allocation.fleet_machine_registry, row => {
+    let id = row.fleet_slot as std.types.NonEmptyStr
+    gunbc.compute.installed_compute_identity.machine_for_installed_door(argument: id as String) == (id as String)
+      && gunbc.compute.installed_compute_identity.machine_for_installed_door(argument: gunbc.compute.installed_compute_identity.installed_compute_key(host: id) as String) == (id as String)
+  })
+    && all(gunbc.compute.installed_compute_identity.installed_compute_identities, row =>
+      count(filter(gunbc.compute.installed_compute_identity.installed_compute_identities, other => other.machine == row.machine || other.key == row.key)) == 1
+        && count(filter(gunbc.hostname_allocation.fleet_machine_registry, m => m.fleet_slot == row.machine)) == 1
+        && all([gunbc.compute.host_capacity.ComputeBuildPool, gunbc.compute.host_capacity.AgentSessionPool { slots: 1 }], pool =>
+          gunbc.compute.host_capacity.host_capacity_pool_partition(pool: pool, host: row.machine as std.types.NonEmptyStr)
+            == gunbc.compute.host_capacity.host_capacity_pool_partition(pool: pool, host: row.key)))
+}

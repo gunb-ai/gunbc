@@ -1,22 +1,18 @@
 module gunbc.auth.netrc_binding
 
-import std.types { NonEmptyStr, String, Bool, Secret, FilePath, PathSegment }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.auth.private_secret_file { PrivateSecretFileBracket, with_private_secret_file }
 
 type NetrcBinding sole_constructor {
-  path: FilePath
+  path: std.types.FilePath
 }
 
-fn netrc_binding_path(binding: NetrcBinding) -> FilePath { binding.path }
+fn netrc_binding_path(binding: NetrcBinding) -> std.types.FilePath { binding.path }
 
 type NetrcPlacement
   = NetrcBindingPlaced { binding: NetrcBinding }
-  | NetrcBindingRefused { cause: NonEmptyStr }
-  | NetrcBindingRefusedResidueRemains { cause: NonEmptyStr }
+  | NetrcBindingRefused { cause: std.types.NonEmptyStr }
+  | NetrcBindingRefusedResidueRemains { cause: std.types.NonEmptyStr }
 
-fn netrc_content(machine: NonEmptyStr, login: NonEmptyStr, password: Secret) -> String {
+fn netrc_content(machine: std.types.NonEmptyStr, login: std.types.NonEmptyStr, password: Secret) -> String {
   concat(
     concat("machine ", concat(machine as String, " login ")),
     concat(login as String, concat(" password ", concat(password as String, "\n"))),
@@ -24,7 +20,7 @@ fn netrc_content(machine: NonEmptyStr, login: NonEmptyStr, password: Secret) -> 
 }
 
 fn netrc_write_refusal(
-  path: FilePath,
+  path: std.types.FilePath,
   cleared_before_write: Bool,
   removed_after_failure: Bool,
 ) -> NetrcPlacement {
@@ -44,14 +40,14 @@ fn netrc_write_refusal(
 }
 
 fn place_netrc_binding(
-  path: FilePath,
-  machine: NonEmptyStr,
-  login: NonEmptyStr,
+  path: std.types.FilePath,
+  machine: std.types.NonEmptyStr,
+  login: std.types.NonEmptyStr,
   password: Secret,
 ) -> NetrcPlacement
 {
-  let cleared = shell.Remove.FileForce(path: path).success
-  if Filesystem.WriteOwnerOnly(
+  let cleared = extdeps.shell.shell.Remove.FileForce(path: path).success
+  if extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(
     path: path as String,
     content: netrc_content(machine: machine, login: login, password: password)
   ).success {
@@ -60,24 +56,24 @@ fn place_netrc_binding(
     netrc_write_refusal(
       path: path,
       cleared_before_write: cleared,
-      removed_after_failure: shell.Remove.FileForce(path: path).success)
+      removed_after_failure: extdeps.shell.shell.Remove.FileForce(path: path).success)
   }
 }
 
 fn with_private_netrc_binding<R>(
-  machine: NonEmptyStr,
-  login: NonEmptyStr,
+  machine: std.types.NonEmptyStr,
+  login: std.types.NonEmptyStr,
   password: Secret,
   use: fn(NetrcBinding) -> R,
-) -> PrivateSecretFileBracket<R>
+) -> gunbc.auth.private_secret_file.PrivateSecretFileBracket<R>
 {
-  with_private_secret_file(
-    file_name: "netrc" as PathSegment,
+  gunbc.auth.private_secret_file.with_private_secret_file(
+    file_name: "netrc" as std.types.PathSegment,
     content: netrc_content(machine: machine, login: login, password: password) as Secret,
-    use: fn(path) { use(NetrcBinding { path: path as FilePath }) },
+    use: fn(path) { use(NetrcBinding { path: path as std.types.FilePath }) },
   )
 }
 
 fn shred_netrc_binding(binding: NetrcBinding) -> Bool {
-  shell.Remove.FileForce(path: binding.path).success
+  extdeps.shell.shell.Remove.FileForce(path: binding.path).success
 }

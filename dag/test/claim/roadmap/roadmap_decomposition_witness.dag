@@ -1,157 +1,144 @@
 module test.claim.roadmap.roadmap_decomposition_witness
 
-import std.types { Bool, Int, List, String }
-import gunbc.roadmap.roadmap_authority { nid }
-import gunbc.roadmap.roadmap_decomposition {
-  roadmap_decompositions, decompositions_all_have_nodes, decomposition_has_node, decomposition, decomposition_nodes_unique,
-  decompositions_leaf_days_bounded, piece_leaf_days_within, leaf, probe, reading_family, findings_family, join, decision, piece, waits,
-  decompositions_stages_nonempty, piece_stages_nonempty, decomposition_for, stages_leaf_count, stages_findings_families,
-  stages_leaf_days, stages_leaf_days_within, stages_leaf_labels, WorkStage, WorkPiece,
-  piece_leaf_count, piece_leaf_days, piece_findings_families, decompositions_findings_probes_exist, decomposition_findings_probes_exist,
-  decompositions_owners_declared, decompositions_dependencies_well_formed, dependency_is_well_formed,
-  decompositions_wait_on_every_decomposed_parent, decomposition_waits_on_every_decomposed_parent,
-  node_id_counts, count_for_node, stages_per_node, dependency_fits, waits_cover_parents,
-  LeafCount, LeafPricing, UnprobedFamily, Counted, Uncounted, Priced, DayEstimateAbsent, Unpriced,
-}
 
-fn counted_members(v: LeafCount, want: Int) -> Bool {
+fn counted_members(v: gunbc.roadmap.roadmap_decomposition.LeafCount, want: Int) -> Bool {
   match v {
-    Counted { members: m } => m == want
-    Uncounted { families: _ } => false
+    gunbc.roadmap.roadmap_decomposition.Counted { members: m } => m == want
+    gunbc.roadmap.roadmap_decomposition.Uncounted { families: _ } => false
   }
 }
-fn priced_days(v: LeafPricing, want: Int) -> Bool {
+fn priced_days(v: gunbc.roadmap.roadmap_decomposition.LeafPricing, want: Int) -> Bool {
   match v {
-    Priced { days: d } => d == want
-    DayEstimateAbsent => false
-    Unpriced { families: _ } => false
+    gunbc.roadmap.roadmap_decomposition.Priced { days: d } => d == want
+    gunbc.roadmap.roadmap_decomposition.DayEstimateAbsent => false
+    gunbc.roadmap.roadmap_decomposition.Unpriced { families: _ } => false
   }
 }
-fn uncounted_naming(v: LeafCount, family: String, probe: String) -> Bool {
+fn uncounted_naming(v: gunbc.roadmap.roadmap_decomposition.LeafCount, family: String, probe: String) -> Bool {
   match v {
-    Uncounted { families: fams } => fams.head.family == family && fams.head.probe == probe
-    Counted { members: _ } => false
+    gunbc.roadmap.roadmap_decomposition.Uncounted { families: fams } => fams.head.family == family && fams.head.probe == probe
+    gunbc.roadmap.roadmap_decomposition.Counted { members: _ } => false
   }
 }
 
 test fn every_decomposition_names_a_declared_node() -> Bool {
-  decompositions_all_have_nodes()
+  gunbc.roadmap.roadmap_decomposition.decompositions_all_have_nodes()
 }
 
 test fn a_decomposition_for_an_undeclared_node_is_refused() -> Bool {
-  !decomposition_has_node(d: decomposition(node: "no-such-node-2026-11-17", waits_on: [], stages: [[leaf(label: "planted", days: 1)]]))
+  !gunbc.roadmap.roadmap_decomposition.decomposition_has_node(d: gunbc.roadmap.roadmap_decomposition.decomposition(node: "no-such-node-2026-11-17", identity: "rn_FIXTURE_NO_SUCH_NODE_2026_11_17" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "planted", days: 1)]]))
 }
 
 test fn index_distinguishes_missing_unique_and_repeated_nodes() -> Bool {
-  let one = nid(s: "one")
-  let two = nid(s: "two")
-  let counts = node_id_counts(ids: [one, two, two])
-  count_for_node(counts: counts, node: nid(s: "missing")) == 0
-    && count_for_node(counts: counts, node: one) == 1
-    && count_for_node(counts: counts, node: two) == 2
+  let one = gunbc.roadmap.roadmap_authority.nid(s: "one")
+  let two = gunbc.roadmap.roadmap_authority.nid(s: "two")
+  let counts = gunbc.roadmap.roadmap_decomposition.node_id_counts(ids: [one, two, two])
+  gunbc.roadmap.roadmap_decomposition.count_for_node(counts: counts, node: gunbc.roadmap.roadmap_authority.nid(s: "missing")) == 0
+    && gunbc.roadmap.roadmap_decomposition.count_for_node(counts: counts, node: one) == 1
+    && gunbc.roadmap.roadmap_decomposition.count_for_node(counts: counts, node: two) == 2
 }
 
 test fn coverage_distinguishes_an_empty_decomposition_from_no_row() -> Bool {
-  let child = decomposition(node: "child", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
-  let parent = decomposition(node: "parent", waits_on: [], stages: [])
-  let stages = stages_per_node(pieces: [parent])
-  waits_cover_parents(d: child, parents: [nid(s: "missing")], stages: stages)
-    && !waits_cover_parents(d: child, parents: [parent.node], stages: stages)
+  let child = gunbc.roadmap.roadmap_decomposition.decomposition(node: "child", identity: "rn_FIXTURE_CHILD" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "x", days: 1)]])
+  let parent = gunbc.roadmap.roadmap_decomposition.decomposition(node: "parent", identity: "rn_FIXTURE_PARENT" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [])
+  let stages = gunbc.roadmap.roadmap_decomposition.stages_per_node(pieces: [parent])
+  gunbc.roadmap.roadmap_decomposition.waits_cover_parents(d: child, parents: [gunbc.roadmap.roadmap_authority.nid(s: "missing")], stages: stages)
+    && !gunbc.roadmap.roadmap_decomposition.waits_cover_parents(d: child, parents: [parent.node], stages: stages)
 }
 
 test fn duplicate_parent_edges_still_refuse_a_wait() -> Bool {
-  let d = decomposition(node: "child", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
-  let w = waits(item: "parent", from_stage: 0, into_stage: 0)
-  dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item]), parent_stages: 1)
-    && !dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item, w.item]), parent_stages: 1)
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: "child", identity: "rn_FIXTURE_CHILD" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "x", days: 1)]])
+  let w = gunbc.roadmap.roadmap_decomposition.waits(item: "parent", from_stage: 0, into_stage: 0)
+  gunbc.roadmap.roadmap_decomposition.dependency_fits(d: d, w: w, parents: gunbc.roadmap.roadmap_decomposition.node_id_counts(ids: [w.item]), parent_stages: 1)
+    && !gunbc.roadmap.roadmap_decomposition.dependency_fits(d: d, w: w, parents: gunbc.roadmap.roadmap_decomposition.node_id_counts(ids: [w.item, w.item]), parent_stages: 1)
 }
 
 test fn no_node_is_decomposed_twice() -> Bool {
-  decomposition_nodes_unique()
+  gunbc.roadmap.roadmap_decomposition.decomposition_nodes_unique()
 }
 
 test fn every_leaf_is_within_the_leaf_rule() -> Bool {
-  decompositions_leaf_days_bounded()
+  gunbc.roadmap.roadmap_decomposition.decompositions_leaf_days_bounded()
 }
 
 test fn a_six_day_leaf_is_refused() -> Bool {
-  !piece_leaf_days_within(p: leaf(label: "planted", days: 6))
+  !gunbc.roadmap.roadmap_decomposition.piece_leaf_days_within(p: gunbc.roadmap.roadmap_decomposition.leaf(label: "planted", days: 6))
 }
 
 test fn a_six_day_leaf_inside_a_composite_is_refused_at_depth() -> Bool {
-  !piece_leaf_days_within(p: piece(label: "outer", stages: [[piece(label: "inner", stages: [[leaf(label: "fine", days: 5)], [reading_family(label: "planted", days: 6, members: 2, on: "2026-11-17", basis: "planted", owner: "native-seven")]])]]))
+  !gunbc.roadmap.roadmap_decomposition.piece_leaf_days_within(p: gunbc.roadmap.roadmap_decomposition.piece(label: "outer", stages: [[gunbc.roadmap.roadmap_decomposition.piece(label: "inner", stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "fine", days: 5)], [gunbc.roadmap.roadmap_decomposition.reading_family(label: "planted", days: 6, members: 2, on: "2026-11-17", basis: "planted", owner: "native-seven")]])]]))
 }
 
 test fn a_decision_needs_two_alternatives() -> Bool {
-  !piece_leaf_days_within(p: decision(label: "planted", alternatives: ["only one"])) && piece_leaf_days_within(p: decision(label: "fine", alternatives: ["a", "b"]))
+  !gunbc.roadmap.roadmap_decomposition.piece_leaf_days_within(p: gunbc.roadmap.roadmap_decomposition.decision(label: "planted", alternatives: ["only one"])) && gunbc.roadmap.roadmap_decomposition.piece_leaf_days_within(p: gunbc.roadmap.roadmap_decomposition.decision(label: "fine", alternatives: ["a", "b"]))
 }
 
 test fn no_stage_is_empty() -> Bool {
-  decompositions_stages_nonempty()
+  gunbc.roadmap.roadmap_decomposition.decompositions_stages_nonempty()
 }
 
 test fn an_empty_stage_is_refused() -> Bool {
-  !piece_stages_nonempty(p: piece(label: "outer", stages: [[leaf(label: "fine", days: 1)], []]))
+  !gunbc.roadmap.roadmap_decomposition.piece_stages_nonempty(p: gunbc.roadmap.roadmap_decomposition.piece(label: "outer", stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "fine", days: 1)], []]))
 }
 
 test fn a_family_counts_one_leaf_per_member() -> Bool {
-  let f = reading_family(label: "members", days: 2, members: 7, on: "2026-11-17", basis: "planted", owner: "native-seven")
-  counted_members(v: piece_leaf_count(p: f), want: 7)
-    && priced_days(v: piece_leaf_days(p: f), want: 14)
-    && counted_members(v: piece_leaf_count(p: join(label: "j")), want: 0)
-    && priced_days(v: piece_leaf_days(p: join(label: "j")), want: 0)
+  let f = gunbc.roadmap.roadmap_decomposition.reading_family(label: "members", days: 2, members: 7, on: "2026-11-17", basis: "planted", owner: "native-seven")
+  counted_members(v: gunbc.roadmap.roadmap_decomposition.piece_leaf_count(p: f), want: 7)
+    && priced_days(v: gunbc.roadmap.roadmap_decomposition.piece_leaf_days(p: f), want: 14)
+    && counted_members(v: gunbc.roadmap.roadmap_decomposition.piece_leaf_count(p: gunbc.roadmap.roadmap_decomposition.join(label: "j")), want: 0)
+    && priced_days(v: gunbc.roadmap.roadmap_decomposition.piece_leaf_days(p: gunbc.roadmap.roadmap_decomposition.join(label: "j")), want: 0)
 }
 
 test fn a_findings_family_is_counted_as_unknown_and_reported() -> Bool {
-  let p = piece(label: "outer", stages: [[leaf(label: "enumerate (probe)", days: 2)], [findings_family(label: "one member", days: 3, probe: "enumerate (probe)", owner: "native-seven")]])
-  uncounted_naming(v: piece_leaf_count(p: p), family: "one member", probe: "enumerate (probe)")
-    && piece_findings_families(p: p) == 1 && piece_findings_families(p: leaf(label: "sure", days: 1)) == 0
+  let p = gunbc.roadmap.roadmap_decomposition.piece(label: "outer", stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "enumerate (probe)", days: 2)], [gunbc.roadmap.roadmap_decomposition.findings_family(label: "one member", days: 3, probe: "enumerate (probe)", owner: "native-seven")]])
+  uncounted_naming(v: gunbc.roadmap.roadmap_decomposition.piece_leaf_count(p: p), family: "one member", probe: "enumerate (probe)")
+    && gunbc.roadmap.roadmap_decomposition.piece_findings_families(p: p) == 1 && gunbc.roadmap.roadmap_decomposition.piece_findings_families(p: gunbc.roadmap.roadmap_decomposition.leaf(label: "sure", days: 1)) == 0
 }
 
 test fn every_findings_family_names_a_probe_leaf_of_its_item() -> Bool {
-  decompositions_findings_probes_exist()
+  gunbc.roadmap.roadmap_decomposition.decompositions_findings_probes_exist()
 }
 
 test fn a_findings_family_naming_no_probe_is_refused() -> Bool {
-  !decomposition_findings_probes_exist(d: decomposition(node: "native-seven", waits_on: [], stages: [[leaf(label: "something else", days: 1)], [findings_family(label: "one finding", days: 1, probe: "no such probe", owner: "native-seven")]]))
+  !gunbc.roadmap.roadmap_decomposition.decomposition_findings_probes_exist(d: gunbc.roadmap.roadmap_decomposition.decomposition(node: "native-seven", identity: "rn_FIXTURE_NATIVE_SEVEN" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "something else", days: 1)], [gunbc.roadmap.roadmap_decomposition.findings_family(label: "one finding", days: 1, probe: "no such probe", owner: "native-seven")]]))
 }
 
 test fn every_family_owner_is_declared() -> Bool {
-  decompositions_owners_declared()
+  gunbc.roadmap.roadmap_decomposition.decompositions_owners_declared()
 }
 
 test fn every_stage_dependency_is_well_formed() -> Bool {
-  decompositions_dependencies_well_formed()
+  gunbc.roadmap.roadmap_decomposition.decompositions_dependencies_well_formed()
 }
 
 test fn a_dependency_on_a_non_parent_is_refused() -> Bool {
-  let d = decomposition(node: "ci-parse-publication-guard", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
-  !dependency_is_well_formed(d: d, w: waits(item: "factory", from_stage: 0, into_stage: 0))
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "x", days: 1)]])
+  !gunbc.roadmap.roadmap_decomposition.dependency_is_well_formed(d: d, w: gunbc.roadmap.roadmap_decomposition.waits(item: "factory", from_stage: 0, into_stage: 0))
 }
 
 test fn a_dependency_on_a_stage_the_parent_lacks_is_refused() -> Bool {
-  let d = decomposition(node: "ci-parse-publication-guard", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
-  dependency_is_well_formed(d: d, w: waits(item: "ci-parse-publication-proof", from_stage: 0, into_stage: 0)) && !dependency_is_well_formed(d: d, w: waits(item: "ci-parse-publication-proof", from_stage: 9, into_stage: 0))
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "x", days: 1)]])
+  gunbc.roadmap.roadmap_decomposition.dependency_is_well_formed(d: d, w: gunbc.roadmap.roadmap_decomposition.waits(item: "ci-parse-publication-proof", from_stage: 0, into_stage: 0)) && !gunbc.roadmap.roadmap_decomposition.dependency_is_well_formed(d: d, w: gunbc.roadmap.roadmap_decomposition.waits(item: "ci-parse-publication-proof", from_stage: 9, into_stage: 0))
 }
 
 test fn every_decomposed_parent_is_waited_on() -> Bool {
-  decompositions_wait_on_every_decomposed_parent()
+  gunbc.roadmap.roadmap_decomposition.decompositions_wait_on_every_decomposed_parent()
 }
 
 test fn a_child_that_drops_a_decomposed_parent_is_refused() -> Bool {
-  !decomposition_waits_on_every_decomposed_parent(d: decomposition(node: "ci-parse-publication-guard", waits_on: [], stages: [[leaf(label: "x", days: 1)]]))
+  !gunbc.roadmap.roadmap_decomposition.decomposition_waits_on_every_decomposed_parent(d: gunbc.roadmap.roadmap_decomposition.decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "x", days: 1)]]))
 }
 
 test fn a_closed_piece_has_no_work_scheduled() -> Bool {
-  count(decomposition_for(node: nid(s: "v2-emitter-direct-rust-door"))) == 0
+  count(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: "v2-emitter-direct-rust-door"))) == 0
 }
 
 test fn an_item_with_no_decomposition_reads_as_none() -> Bool {
-  count(decomposition_for(node: nid(s: "shell-typed-invocation"))) == 0
+  count(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: "shell-typed-invocation"))) == 0
 }
 
 test fn each_active_piece_has_one_schedulable_leaf() -> Bool {
-  let rows = decomposition_for(node: nid(s: "attempt-workspace-keyed-and-fenced"))
+  let rows = gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: "attempt-workspace-keyed-and-fenced"))
   count(rows) == 1 && all(rows, d => count(d.stages) == 1 &&
-    counted_members(v: stages_leaf_count(stages: d.stages), want: 1) && stages_findings_families(stages: d.stages) == 0)
+    counted_members(v: gunbc.roadmap.roadmap_decomposition.stages_leaf_count(stages: d.stages), want: 1) && gunbc.roadmap.roadmap_decomposition.stages_findings_families(stages: d.stages) == 0)
 }

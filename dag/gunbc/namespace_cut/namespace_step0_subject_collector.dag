@@ -1,14 +1,5 @@
 module gunbc.namespace_cut.namespace_step0_subject_collector
 
-import std.types { Bool, GitRef, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_combine_structural }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_sha1_object_id }
-import std.decl_ref { decl_ref }
-import gunbc.instruments.multi_module_compile_fixture { FixtureSource }
-
 type Step0SubjectPinRefusal
   = Step0HeadCommitUnreadable { detail: String }
   | Step0HeadTreeUnreadable { detail: String }
@@ -23,9 +14,14 @@ type Step0SubjectPinRefusal
   | Step0TreeIdentityUnreadable { hex: String }
   | Step0SubjectVectorEmpty { tree_hex: String }
 
+type Step0FixtureSource {
+  path: std.types.NonEmptyStr
+  content: String
+}
+
 type Step0SubjectMember {
-  path: NonEmptyStr
-  blob: GitObjectId
+  path: std.types.NonEmptyStr
+  blob: extdeps.git.object_store.GitObjectId
   content: String
 }
 
@@ -37,11 +33,11 @@ type Step0TreeEntry {
 }
 
 type Step0SubjectVector sole_constructor {
-  contract_identity: NonEmptyStr
-  source_commit: GitObjectId
-  source_tree: GitObjectId
-  input_subject_manifest: NonEmptyStr
-  members: List<Step0SubjectMember>
+  contract_identity: std.types.NonEmptyStr
+  source_commit: extdeps.git.object_store.GitObjectId
+  source_tree: extdeps.git.object_store.GitObjectId
+  input_subject_manifest: std.types.NonEmptyStr
+  members: std.types.List<Step0SubjectMember>
 }
 
 type Step0SubjectCollection
@@ -55,26 +51,26 @@ type Step0SubjectObservation
 fn classify_step0_subject_observation(
   head_commit_hex: String,
   head_tree_hex: String,
-  members: List<Step0SubjectMember>
+  members: std.types.List<Step0SubjectMember>
 ) -> Step0SubjectObservation {
   let absent_roots = step0_absent_declared_roots(paths: members |> map(m => m.path as String))
-  match git_sha1_object_id(hex: trim(s: head_commit_hex)) {
+  match extdeps.git.object_store.git_sha1_object_id(hex: std.algebra.trim(s: head_commit_hex)) {
     Absent => Step0SubjectObservationRefused {
       cause: Step0CommitIdentityUnreadable { hex: head_commit_hex }
     }
-    Present { value: _ } => match git_sha1_object_id(hex: trim(s: head_tree_hex)) {
+    Present { value: _ } => match extdeps.git.object_store.git_sha1_object_id(hex: std.algebra.trim(s: head_tree_hex)) {
       Absent => Step0SubjectObservationRefused {
         cause: Step0TreeIdentityUnreadable { hex: head_tree_hex }
       }
       Present { value: _ } =>
         if count(members) == 0 {
           Step0SubjectObservationRefused {
-            cause: Step0SubjectVectorEmpty { tree_hex: trim(s: head_tree_hex) }
+            cause: Step0SubjectVectorEmpty { tree_hex: std.algebra.trim(s: head_tree_hex) }
           }
         } else if count(absent_roots) > 0 {
           match first(absent_roots) {
             Absent => Step0SubjectObservationRefused {
-              cause: Step0SubjectVectorEmpty { tree_hex: trim(s: head_tree_hex) }
+              cause: Step0SubjectVectorEmpty { tree_hex: std.algebra.trim(s: head_tree_hex) }
             }
             Present { value: root } => Step0SubjectObservationRefused {
               cause: Step0DeclaredRootAbsent { root: root }
@@ -88,27 +84,27 @@ fn classify_step0_subject_observation(
 }
 
 fn step0_mint_subject_vector(
-  source_commit: GitObjectId,
-  source_tree: GitObjectId,
-  members: List<Step0SubjectMember>
+  source_commit: extdeps.git.object_store.GitObjectId,
+  source_tree: extdeps.git.object_store.GitObjectId,
+  members: std.types.List<Step0SubjectMember>
 ) -> Step0SubjectVector
   admit_callers: [
-    decl_ref(module_path: "gunbc.namespace_cut.namespace_step0_subject_collector", decl_name: "collect_step0_subject_vector_at")
+    std.decl_ref.decl_ref(module_path: "gunbc.namespace_cut.namespace_step0_subject_collector", decl_name: "collect_step0_subject_vector_at")
   ]
   = Step0SubjectVector {
-    contract_identity: "step0-subject-vector-v1" as NonEmptyStr,
+    contract_identity: "step0-subject-vector-v1" as std.types.NonEmptyStr,
     source_commit: source_commit,
     source_tree: source_tree,
     input_subject_manifest: step0_subject_manifest_identity(),
     members: members
   }
 
-fn step0_subject_source_roots() -> List<String> {
+fn step0_subject_source_roots() -> std.types.List<String> {
   ["dag", "src/v2", "src/v1"]
 }
 
-fn step0_subject_manifest_identity() -> NonEmptyStr {
-  "roots=dag,src/v2,src/v1; members=.dag blobs at the pinned revision" as NonEmptyStr
+fn step0_subject_manifest_identity() -> std.types.NonEmptyStr {
+  "roots=dag,src/v2,src/v1; members=.dag blobs at the pinned revision" as std.types.NonEmptyStr
 }
 
 fn step0_path_has_root(path: String) -> Bool {
@@ -135,7 +131,7 @@ type Step0TreeEntryDecode
 type Step0RecordFields {
   seen: Int
   meta: String
-  path_parts: List<String>
+  path_parts: std.types.List<String>
 }
 
 fn step0_record_field_step(acc: Step0RecordFields, part: String) -> Step0RecordFields {
@@ -189,13 +185,13 @@ fn step0_content_is_text(content: String) -> Bool {
   !contains(s: content, substring: "\u{0}")
 }
 
-fn step0_subject_entries_at(entries_nul: String) -> List<String> {
+fn step0_subject_entries_at(entries_nul: String) -> std.types.List<String> {
   fold(split(s: entries_nul, delimiter: "\u{0}"), init: [], f: fn(acc, record) {
     if record == "" { acc } else { acc |> list_push(record) }
   })
 }
 
-fn step0_root_is_populated(root: String, paths: List<String>) -> Bool {
+fn step0_root_is_populated(root: String, paths: std.types.List<String>) -> Bool {
   let prefix = concat(root, "/")
   let n = string_length(s: prefix)
   fold(paths, init: false, f: fn(acc, path) {
@@ -203,20 +199,20 @@ fn step0_root_is_populated(root: String, paths: List<String>) -> Bool {
   })
 }
 
-fn step0_absent_declared_roots(paths: List<String>) -> List<String> {
+fn step0_absent_declared_roots(paths: std.types.List<String>) -> std.types.List<String> {
   fold(step0_subject_source_roots(), init: [], f: fn(acc, root) {
     if step0_root_is_populated(root: root, paths: paths) { acc } else { acc |> list_push(root) }
   })
 }
 
-fn step0_subject_paths_at(paths_nul: String) -> List<String> {
+fn step0_subject_paths_at(paths_nul: String) -> std.types.List<String> {
   fold(split(s: paths_nul, delimiter: "\u{0}"), init: [], f: fn(acc, path) {
     if step0_path_in_subject(path: path) { acc |> list_push(path) } else { acc }
   })
 }
 
 type Step0SourceRead
-  = Step0SourcesRead { members: List<Step0SubjectMember> }
+  = Step0SourcesRead { members: std.types.List<Step0SubjectMember> }
   | Step0SourceReadHalted { cause: Step0SubjectPinRefusal }
 
 fn step0_read_member_at(revision: String, entry: Step0TreeEntry, read: Step0SourceRead) -> Step0SourceRead {
@@ -228,22 +224,22 @@ fn step0_read_member_at(revision: String, entry: Step0TreeEntry, read: Step0Sour
           cause: Step0UnsupportedTreeEntryKind { path: entry.path, mode: entry.mode, kind: entry.kind }
         }
       } else {
-        match git_sha1_object_id(hex: entry.object_hex) {
+        match extdeps.git.object_store.git_sha1_object_id(hex: entry.object_hex) {
           Absent => Step0SourceReadHalted {
             cause: Step0BlobIdentityUnreadable { path: entry.path, hex: entry.object_hex }
           }
           Present { value: blob } => {
-            let shown = git.Core.Show(ref: revision as GitRef, path: entry.path)
+            let shown = extdeps.git.git.Core.Show(ref: revision as std.types.GitRef, path: entry.path)
             if !shown.success {
               Step0SourceReadHalted {
-                cause: Step0SourceUnreadableAtTree { path: entry.path, detail: trim(s: shown.stderr) }
+                cause: Step0SourceUnreadableAtTree { path: entry.path, detail: std.algebra.trim(s: shown.stderr) }
               }
             } else if !step0_content_is_text(content: shown.content) {
               Step0SourceReadHalted { cause: Step0BlobNotText { path: entry.path } }
             } else {
               Step0SourcesRead {
                 members: members |> list_push(Step0SubjectMember {
-                  path: entry.path as NonEmptyStr,
+                  path: entry.path as std.types.NonEmptyStr,
                   blob: blob,
                   content: shown.content
                 })
@@ -272,41 +268,41 @@ fn step0_read_step(revision: String, record: String, read: Step0SourceRead) -> S
   }
 }
 
-fn step0_read_sources_at(revision: String, records: List<String>) -> Step0SourceRead {
+fn step0_read_sources_at(revision: String, records: std.types.List<String>) -> Step0SourceRead {
   fold(records, init: Step0SourcesRead { members: [] }, f: fn(acc, record) {
     step0_read_step(revision: revision, record: record, read: acc)
   })
 }
 
 fn collect_step0_subject_vector_at(ref: String) -> Step0SubjectCollection {
-  let commit = git.Inspect.ResolveRefCommit(ref: ref as GitRef)
+  let commit = extdeps.git.inspect.git.Inspect.ResolveRefCommit(ref: ref as std.types.GitRef)
   if !commit.success {
     Step0SubjectCollectionRefused {
-      cause: Step0HeadCommitUnreadable { detail: trim(s: commit.stderr) }
+      cause: Step0HeadCommitUnreadable { detail: std.algebra.trim(s: commit.stderr) }
     }
   } else {
-    let revision = trim(s: commit.sha as String)
-    let tree = git.Inspect.ShowTree(ref: revision as GitRef)
+    let revision = std.algebra.trim(s: commit.sha as String)
+    let tree = extdeps.git.inspect.git.Inspect.ShowTree(ref: revision as std.types.GitRef)
     if !tree.success {
-      Step0SubjectCollectionRefused { cause: Step0HeadTreeUnreadable { detail: trim(s: tree.stderr) } }
+      Step0SubjectCollectionRefused { cause: Step0HeadTreeUnreadable { detail: std.algebra.trim(s: tree.stderr) } }
     } else {
-      let listed = git.Inspect.ListTreeEntriesAtRevision(ref: revision as GitRef)
+      let listed = extdeps.git.inspect.git.Inspect.ListTreeEntriesAtRevision(ref: revision as std.types.GitRef)
       if !listed.success {
-        Step0SubjectCollectionRefused { cause: Step0TreePathsUnreadable { detail: trim(s: listed.stderr) } }
+        Step0SubjectCollectionRefused { cause: Step0TreePathsUnreadable { detail: std.algebra.trim(s: listed.stderr) } }
       } else {
         match step0_read_sources_at(revision: revision, records: step0_subject_entries_at(entries_nul: listed.entries_nul)) {
           Step0SourceReadHalted { cause: cause } => Step0SubjectCollectionRefused { cause: cause }
           Step0SourcesRead { members: members } => {
-            let tree_hex = trim(s: tree.tree)
+            let tree_hex = std.algebra.trim(s: tree.tree)
             match classify_step0_subject_observation(
               head_commit_hex: revision,
               head_tree_hex: tree_hex,
               members: members
             ) {
               Step0SubjectObservationRefused { cause: cause } => Step0SubjectCollectionRefused { cause: cause }
-              Step0SubjectObservationAdmissible => match git_sha1_object_id(hex: revision) {
+              Step0SubjectObservationAdmissible => match extdeps.git.object_store.git_sha1_object_id(hex: revision) {
                 Absent => Step0SubjectCollectionRefused { cause: Step0CommitIdentityUnreadable { hex: revision } }
-                Present { value: commit } => match git_sha1_object_id(hex: tree_hex) {
+                Present { value: commit } => match extdeps.git.object_store.git_sha1_object_id(hex: tree_hex) {
                   Absent => Step0SubjectCollectionRefused { cause: Step0TreeIdentityUnreadable { hex: tree_hex } }
                   Present { value: tree_id } => Step0SubjectCollected {
                     vector: step0_mint_subject_vector(
@@ -331,14 +327,14 @@ fn collect_current_step0_subject_vector() -> Step0SubjectCollection {
 
 type Step0PopulationIdentity {
   member_count: Int
-  digest: Fnv1a64Structural
+  digest: std.content_hash.Fnv1a64Structural
 }
 
-fn step0_population_identity_of_rows(rows: List<NonEmptyStr>) -> Step0PopulationIdentity {
+fn step0_population_identity_of_rows(rows: std.types.List<std.types.NonEmptyStr>) -> Step0PopulationIdentity {
   Step0PopulationIdentity {
     member_count: count(rows),
-    digest: fold(rows, init: content_hash_atom(value: "step0-population" as NonEmptyStr), f: fn(acc, row) {
-      content_hash_combine_structural(left: acc, right: content_hash_atom(value: row))
+    digest: fold(rows, init: std.content_hash.content_hash_atom(value: "step0-population" as std.types.NonEmptyStr), f: fn(acc, row) {
+      std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: row))
     })
   }
 }
@@ -346,15 +342,15 @@ fn step0_population_identity_of_rows(rows: List<NonEmptyStr>) -> Step0Population
 fn step0_collected_population_identity(vector: Step0SubjectVector) -> Step0PopulationIdentity {
   step0_population_identity_of_rows(
     rows: vector.members |> map(member =>
-      concat(member.path as String, concat(" ", git_object_id_wire_hex(oid: member.blob) as String)) as NonEmptyStr
+      concat(member.path as String, concat(" ", extdeps.git.object_store.git_object_id_wire_hex(oid: member.blob) as String)) as std.types.NonEmptyStr
     )
   )
 }
 
-fn step0_source_population_identity(sources: List<FixtureSource>) -> Step0PopulationIdentity {
+fn step0_source_population_identity(sources: std.types.List<Step0FixtureSource>) -> Step0PopulationIdentity {
   step0_population_identity_of_rows(
     rows: sources |> map(source =>
-      concat(source.path as String, concat(" ", source.content)) as NonEmptyStr
+      concat(source.path as String, concat(" ", source.content)) as std.types.NonEmptyStr
     )
   )
 }
@@ -367,10 +363,10 @@ fn step0_subject_vector_size(vector: Step0SubjectVector) -> Int {
   count(vector.members)
 }
 
-fn step0_subject_vector_paths(vector: Step0SubjectVector) -> List<String> {
+fn step0_subject_vector_paths(vector: Step0SubjectVector) -> std.types.List<String> {
   vector.members |> map(member => member.path as String)
 }
 
-fn step0_subject_fixture_sources(vector: Step0SubjectVector) -> List<FixtureSource> {
-  vector.members |> map(member => FixtureSource { path: member.path, content: member.content })
+fn step0_subject_fixture_sources(vector: Step0SubjectVector) -> std.types.List<Step0FixtureSource> {
+  vector.members |> map(member => Step0FixtureSource { path: member.path, content: member.content })
 }

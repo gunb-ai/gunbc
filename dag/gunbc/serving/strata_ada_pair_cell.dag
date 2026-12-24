@@ -1,64 +1,51 @@
 module gunbc.serving.strata_ada_pair_cell
 
-import std.types { List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.content_hash { Sha256Digest }
-import std.measure { token_count, mebibyte, positive_slot_count, positive_measure_count, minute, second }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import extdeps.docker { BindMount }
-import extdeps.strata.serve_flags {
-  StrataServeFlags, StrataLaunchParameters, strata_launch_with_parallel,
-  StrataKvQ4_0, StrataKvResidentWindow, StrataBatchGroupsAuto, StrataSplitStages, StrataLayerSplitAt, StrataExpertsPrivate,
-}
-import gunbc.serving.serving_benchmark_run_receipt { ServingArtifact, ServingArtifactFile, ServingTopology }
-import gunbc.serving.serving_benchmark_cell_plan { ServingBenchmarkCellPlan, EngineImagePending, KitImagePending }
 
-data srv3_strata_launch_parameters: StrataLaunchParameters = StrataLaunchParameters {
-  kv_format: StrataKvQ4_0,
-  kv_residency: StrataKvResidentWindow { tokens: token_count(count: 65536) },
-  max_context: serving_fleet_context_cap,
-  batch_groups: Present { value: StrataBatchGroupsAuto },
-  pool_workers: Present { value: 6 },
-  stages: StrataSplitStages { split: StrataLayerSplitAt { boundaries: [24] }, trim_stage_weights: true },
-  experts: StrataExpertsPrivate,
+data srv3_strata_launch_parameters: extdeps.strata.serve_flags.StrataLaunchParameters = extdeps.strata.serve_flags.StrataLaunchParameters {
+  kv_format: extdeps.strata.serve_flags.StrataKvQ4_0,
+  kv_residency: extdeps.strata.serve_flags.StrataKvResidentWindow { tokens: std.measure.token_count(count: 65536) },
+  max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+  batch_groups: std.optional.Present { value: extdeps.strata.serve_flags.StrataBatchGroupsAuto },
+  pool_workers: std.optional.Present { value: 6 },
+  stages: extdeps.strata.serve_flags.StrataSplitStages { split: extdeps.strata.serve_flags.StrataLayerSplitAt { boundaries: [24] }, trim_stage_weights: true },
+  experts: extdeps.strata.serve_flags.StrataExpertsPrivate,
   vram_reserve: none,
-  conversation_cache: Absent,
+  conversation_cache: std.optional.Absent,
 }
 
-data srv3_strata_flags: StrataServeFlags = strata_launch_with_parallel(
+data srv3_strata_flags: extdeps.strata.serve_flags.StrataServeFlags = extdeps.strata.serve_flags.strata_launch_with_parallel(
   parameters: srv3_strata_launch_parameters,
-  parallel: positive_slot_count(count: positive_measure_count(predecessor: 7)),
+  parallel: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 7)),
 )
 
-data srv3_iq3_s_artifact: ServingArtifact = ServingArtifact {
-  name: "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S" as NonEmptyStr,
-  quantization: "IQ3_S" as NonEmptyStr,
+data srv3_iq3_s_artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact = gunbc.serving.serving_benchmark_run_receipt.ServingArtifact {
+  name: "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S" as std.types.NonEmptyStr,
+  quantization: "IQ3_S" as std.types.NonEmptyStr,
   files: [
-    ServingArtifactFile { name: "models/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf" as NonEmptyStr, digest: Sha256Digest { hex: "4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3" } },
-    ServingArtifactFile { name: "models/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf" as NonEmptyStr, digest: Sha256Digest { hex: "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113" } },
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "models/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3" } },
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "models/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113" } },
   ],
 }
 
-data srv3_strata_ada_pair_plan: ServingBenchmarkCellPlan = ServingBenchmarkCellPlan {
-  host: operator_host_srv3,
-  engine: EngineImagePending {
-    awaiting: "the Strata arm64 sm_89 image built from https://github.com/Niko1221/Strata 8183c6b6 plus the ARM port patch (gunbc-private#239 docs/strategy/2026-10-25-serving-benchmarks/engine/strata-arm-on-main-8c5fafc1.patch, sha256 9b8ed7056352a60c004bf40702b9914ec1648d0ed90b865e28509963ebca3f99), pinned by digest with its in-image argv once rootless Docker reaches srv3" as NonEmptyStr,
+data srv3_strata_ada_pair_plan: gunbc.serving.serving_benchmark_cell_plan.ServingBenchmarkCellPlan = gunbc.serving.serving_benchmark_cell_plan.ServingBenchmarkCellPlan {
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  engine: gunbc.serving.serving_benchmark_cell_plan.EngineImagePending {
+    awaiting: "the Strata arm64 sm_89 image built from https://github.com/Niko1221/Strata 8183c6b6 plus the ARM port patch (gunbc-private#239 docs/strategy/2026-10-25-serving-benchmarks/engine/strata-arm-on-main-8c5fafc1.patch, sha256 9b8ed7056352a60c004bf40702b9914ec1648d0ed90b865e28509963ebca3f99), pinned by digest with its in-image argv once rootless Docker reaches srv3" as std.types.NonEmptyStr,
   },
   engine_flags: srv3_strata_flags,
-  engine_mounts: [BindMount { host_path: "/home/ubuntu/strata-test/Strata-data", container_path: "/data", readonly: true }],
+  engine_mounts: [extdeps.docker.BindMount { host_path: "/home/ubuntu/strata-test/Strata-data", container_path: "/data", readonly: true }],
   engine_port: 8080,
   artifact: srv3_iq3_s_artifact,
-  topology: ServingTopology { engines: 1, gpus_per_engine: 2 },
-  kit: KitImagePending {
-    awaiting: "the gpu-bench v4 kit image (a python image plus gunbc-private tools/gpu-bench/longctx.py at bc50f631d0cdf65b953ccf69cd3b69802277107d), pinned by digest with the script's in-image path" as NonEmptyStr,
+  topology: gunbc.serving.serving_benchmark_run_receipt.ServingTopology { engines: 1, gpus_per_engine: 2 },
+  kit: gunbc.serving.serving_benchmark_cell_plan.KitImagePending {
+    awaiting: "the gpu-bench v4 kit image (a python image plus gunbc-private tools/gpu-bench/longctx.py at bc50f631d0cdf65b953ccf69cd3b69802277107d), pinned by digest with the script's in-image path" as std.types.NonEmptyStr,
   },
-  kit_model_name: "qwen3.8-flash-next-iq3_s" as NonEmptyStr,
+  kit_model_name: "qwen3.8-flash-next-iq3_s" as std.types.NonEmptyStr,
   kit_ctx: 250900,
-  kit_duration: minute(count: 120),
-  sampler_image: "ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac" as NonEmptyStr,
-  idle_gpu_memory_bound: mebibyte(count: 1024),
+  kit_duration: std.measure.minute(count: 120),
+  sampler_image: "ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac" as std.types.NonEmptyStr,
+  idle_gpu_memory_bound: std.measure.mebibyte(count: 1024),
   readiness_attempts: 900,
-  readiness_delay: second(count: 2),
-  readiness_max_time: second(count: 10),
+  readiness_delay: std.measure.second(count: 2),
+  readiness_max_time: std.measure.second(count: 10),
 }

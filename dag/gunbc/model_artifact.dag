@@ -1,65 +1,60 @@
 module gunbc.model_artifact
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.content_hash { ContentHash, Sha256Digest, as_content_hash_cryptographic, serialize_content_hash, compare_content_hash, ContentHashComparison, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable }
-import std.decl_ref { decl_ref }
-import extdeps.pin { TrackedReferenceResolution }
-import extdeps.ollama.api { OllamaModelRef, OllamaModelDigest, ollama_model_ref_wire, ollama_model_content_hash }
 
 type ModelArtifactProvenance
-  = PulledFromUpstream { publisher: NonEmptyStr, reference: OllamaModelRef }
+  = PulledFromUpstream { publisher: std.types.NonEmptyStr, reference: extdeps.ollama.api.OllamaModelRef }
   | DerivedByTuning {
-      base_identity: ContentHash
-      dataset_identity: ContentHash
-      run_identity: NonEmptyStr
+      base_identity: std.content_hash.ContentHash
+      dataset_identity: std.content_hash.ContentHash
+      run_identity: std.types.NonEmptyStr
     }
 
 type ModelArtifact sole_constructor {
-  identity: ContentHash
+  identity: std.content_hash.ContentHash
   provenance: ModelArtifactProvenance
-  serving_label: NonEmptyStr
+  serving_label: std.types.NonEmptyStr
 }
 
 fn model_artifact_seal(
-  identity: ContentHash,
+  identity: std.content_hash.ContentHash,
   provenance: ModelArtifactProvenance,
-  serving_label: NonEmptyStr,
+  serving_label: std.types.NonEmptyStr,
 ) -> ModelArtifact
   admit_callers: [
-    decl_ref(module_path: "gunbc.model_artifact", decl_name: "model_artifact_from_observed_digest"),
-    decl_ref(module_path: "gunbc.model_artifact", decl_name: "model_artifact_from_tuning_run"),
-    decl_ref(module_path: "gunbc.model_artifact", decl_name: "model_artifact_from_resolution"),
+    std.decl_ref.decl_ref(module_path: "gunbc.model_artifact", decl_name: "model_artifact_from_observed_digest"),
+    std.decl_ref.decl_ref(module_path: "gunbc.model_artifact", decl_name: "model_artifact_from_tuning_run"),
+    std.decl_ref.decl_ref(module_path: "gunbc.model_artifact", decl_name: "model_artifact_from_resolution"),
   ]
   = ModelArtifact { identity: identity, provenance: provenance, serving_label: serving_label }
 
-fn model_artifact_from_observed_digest(publisher: NonEmptyStr, observed: OllamaModelDigest) -> ModelArtifact {
+fn model_artifact_from_observed_digest(publisher: std.types.NonEmptyStr, observed: extdeps.ollama.api.OllamaModelDigest) -> ModelArtifact {
   model_artifact_seal(
-    identity: ollama_model_content_hash(digest: observed),
+    identity: extdeps.ollama.api.ollama_model_content_hash(digest: observed),
     provenance: PulledFromUpstream { publisher: publisher, reference: observed.ref },
-    serving_label: ollama_model_ref_wire(ref: observed.ref) as NonEmptyStr,
+    serving_label: extdeps.ollama.api.ollama_model_ref_wire(ref: observed.ref) as std.types.NonEmptyStr,
   )
 }
 
 fn model_artifact_from_resolution<Evidence>(
-  publisher: NonEmptyStr,
-  resolution: TrackedReferenceResolution<OllamaModelRef, Evidence>,
+  publisher: std.types.NonEmptyStr,
+  resolution: extdeps.pin.TrackedReferenceResolution<extdeps.ollama.api.OllamaModelRef, Evidence>,
 ) -> ModelArtifact {
   model_artifact_seal(
     identity: resolution.resolved_identity,
     provenance: PulledFromUpstream { publisher: publisher, reference: resolution.reference },
-    serving_label: ollama_model_ref_wire(ref: resolution.reference) as NonEmptyStr,
+    serving_label: extdeps.ollama.api.ollama_model_ref_wire(ref: resolution.reference) as std.types.NonEmptyStr,
   )
 }
 
 fn model_artifact_from_tuning_run(
-  produced_digest: Sha256Digest,
+  produced_digest: std.content_hash.Sha256Digest,
   base: ModelArtifact,
-  dataset_identity: ContentHash,
-  run_identity: NonEmptyStr,
-  serving_label: NonEmptyStr,
+  dataset_identity: std.content_hash.ContentHash,
+  run_identity: std.types.NonEmptyStr,
+  serving_label: std.types.NonEmptyStr,
 ) -> ModelArtifact {
   model_artifact_seal(
-    identity: as_content_hash_cryptographic(digest: produced_digest),
+    identity: std.content_hash.as_content_hash_cryptographic(digest: produced_digest),
     provenance: DerivedByTuning {
       base_identity: base.identity,
       dataset_identity: dataset_identity,
@@ -71,15 +66,15 @@ fn model_artifact_from_tuning_run(
 
 type ModelArtifactAgreement
   = ArtifactIdentical
-  | ArtifactDiffers { desired: ContentHash, loaded: ContentHash }
-  | ArtifactIncomparable { cause: NonEmptyStr }
+  | ArtifactDiffers { desired: std.content_hash.ContentHash, loaded: std.content_hash.ContentHash }
+  | ArtifactIncomparable { cause: std.types.NonEmptyStr }
 
 fn compare_model_artifact(desired: ModelArtifact, loaded: ModelArtifact) -> ModelArtifactAgreement {
-  match compare_content_hash(left: desired.identity, right: loaded.identity) {
-    ContentHashEqual => ArtifactIdentical
-    ContentHashDifferent => ArtifactDiffers { desired: desired.identity, loaded: loaded.identity }
-    ContentHashCrossFamilyIncomparable => ArtifactIncomparable {
-      cause: "desired and loaded model identities are in different hash families, so agreement was not established" as NonEmptyStr,
+  match std.content_hash.compare_content_hash(left: desired.identity, right: loaded.identity) {
+    std.content_hash.ContentHashEqual => ArtifactIdentical
+    std.content_hash.ContentHashDifferent => ArtifactDiffers { desired: desired.identity, loaded: loaded.identity }
+    std.content_hash.ContentHashCrossFamilyIncomparable => ArtifactIncomparable {
+      cause: "desired and loaded model identities are in different hash families, so agreement was not established" as std.types.NonEmptyStr,
     }
   }
 }
@@ -89,14 +84,14 @@ fn model_label_collision(left: ModelArtifact, right: ModelArtifact) -> Bool {
 }
 
 fn model_artifact_same(left: ModelArtifact, right: ModelArtifact) -> Bool {
-  match compare_content_hash(left: left.identity, right: right.identity) {
-    ContentHashEqual => true
-    ContentHashDifferent => false
-    ContentHashCrossFamilyIncomparable => false
+  match std.content_hash.compare_content_hash(left: left.identity, right: right.identity) {
+    std.content_hash.ContentHashEqual => true
+    std.content_hash.ContentHashDifferent => false
+    std.content_hash.ContentHashCrossFamilyIncomparable => false
   }
 }
 
-fn model_artifact_base_identity(artifact: ModelArtifact) -> ContentHash? {
+fn model_artifact_base_identity(artifact: ModelArtifact) -> std.content_hash.ContentHash? {
   match artifact.provenance {
     PulledFromUpstream { publisher: _, reference: _ } => none
     DerivedByTuning { base_identity: b, dataset_identity: _, run_identity: _ } => Present { value: b }
@@ -106,11 +101,11 @@ fn model_artifact_base_identity(artifact: ModelArtifact) -> ContentHash? {
 fn model_artifact_provenance_label(artifact: ModelArtifact) -> String {
   match artifact.provenance {
     PulledFromUpstream { publisher: p, reference: r } =>
-      join(["pulled publisher=", p as String, " reference=", ollama_model_ref_wire(ref: r)], "")
+      join(["pulled publisher=", p as String, " reference=", extdeps.ollama.api.ollama_model_ref_wire(ref: r)], "")
     DerivedByTuning { base_identity: b, dataset_identity: d, run_identity: run } =>
       join([
-        "tuned base=", serialize_content_hash(hash: b) as String,
-        " dataset=", serialize_content_hash(hash: d) as String,
+        "tuned base=", std.content_hash.serialize_content_hash(hash: b) as String,
+        " dataset=", std.content_hash.serialize_content_hash(hash: d) as String,
         " run=", run as String,
       ], "")
   }

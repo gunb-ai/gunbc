@@ -1,67 +1,53 @@
 module extdeps.realization.emit_on_demand_host
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.types { String, NonEmptyStr, List }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  as_content_hash_structural,
-  serialize_content_hash,
-}
-import std.integer { NonNegativeInt }
-import std.artifact_store { ArtifactRealizationInput, artifact_realization_digest }
-import std.optional { Present, Absent }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/"
   }
 }
 
 type ObservedToolIdentity {
-  tool_name: NonEmptyStr
-  observed_identity: ContentHash
+  tool_name: std.types.NonEmptyStr
+  observed_identity: std.content_hash.ContentHash
 }
 
 type ObservedToolIdentityLookup
   = ObservedToolIdentityFound { row: ObservedToolIdentity }
-  | ObservedToolIdentityMissing { tool_name: NonEmptyStr }
-  | ObservedToolIdentityDuplicate { tool_name: NonEmptyStr, count: NonNegativeInt }
+  | ObservedToolIdentityMissing { tool_name: std.types.NonEmptyStr }
+  | ObservedToolIdentityDuplicate { tool_name: std.types.NonEmptyStr, count: std.integer.NonNegativeInt }
 
 type ResolvedBuildContext {
-  observed_tool_identities: List<ObservedToolIdentity>
-  environment_identity: ContentHash
-  cargo_configuration_identity: ContentHash
+  observed_tool_identities: std.types.List<ObservedToolIdentity>
+  environment_identity: std.content_hash.ContentHash
+  cargo_configuration_identity: std.content_hash.ContentHash
 }
 
 type EmitHostStructuralIdentityOutcome
-  = EmitHostStructuralIdentityPresent { structural: Fnv1a64Structural }
+  = EmitHostStructuralIdentityPresent { structural: std.content_hash.Fnv1a64Structural }
   | EmitHostStructuralIdentityRefusedCrypto {
-      component: NonEmptyStr
-      identity: ContentHash
+      component: std.types.NonEmptyStr
+      identity: std.content_hash.ContentHash
     }
 
 type ResolvedBuildContextIdentityOutcome
-  = ResolvedBuildContextIdentityPresent { identity: ContentHash }
+  = ResolvedBuildContextIdentityPresent { identity: std.content_hash.ContentHash }
   | ResolvedBuildContextIdentityRefusedCrypto {
-      component: NonEmptyStr
-      identity: ContentHash
+      component: std.types.NonEmptyStr
+      identity: std.content_hash.ContentHash
     }
 
 type ToolchainIdentityOutcome
-  = ToolchainIdentityPresent { identity: ContentHash }
+  = ToolchainIdentityPresent { identity: std.content_hash.ContentHash }
   | ToolchainIdentityRefusedCrypto {
-      component: NonEmptyStr
-      identity: ContentHash
+      component: std.types.NonEmptyStr
+      identity: std.content_hash.ContentHash
     }
 
 fn emit_host_structural_identity_outcome(
-  component: NonEmptyStr,
-  identity: ContentHash,
+  component: std.types.NonEmptyStr,
+  identity: std.content_hash.ContentHash,
 ) -> EmitHostStructuralIdentityOutcome {
   match identity {
     Fnv1a64(s) => EmitHostStructuralIdentityPresent { structural: s }
@@ -89,7 +75,7 @@ fn toolchain_identity_structural_outcome(
   fold(
     context.observed_tool_identities,
     init: EmitHostStructuralIdentityPresent {
-      structural: content_hash_atom(value: "emit-host-resolved-build-toolchain-v1")
+      structural: std.content_hash.content_hash_atom(value: "emit-host-resolved-build-toolchain-v1")
     },
     f: (acc, observed_tool_identity) => match acc {
       EmitHostStructuralIdentityPresent { structural: acc_structural } =>
@@ -99,7 +85,7 @@ fn toolchain_identity_structural_outcome(
         ) {
           EmitHostStructuralIdentityPresent { structural: right } =>
             EmitHostStructuralIdentityPresent {
-              structural: content_hash_combine_structural(
+              structural: std.content_hash.content_hash_combine_structural(
                 left: acc_structural,
                 right: right
               )
@@ -123,7 +109,7 @@ fn toolchain_identity_outcome(context: ResolvedBuildContext) -> ToolchainIdentit
   match toolchain_identity_structural_outcome(context: context) {
     EmitHostStructuralIdentityPresent { structural: s } =>
       ToolchainIdentityPresent {
-        identity: as_content_hash_structural(structural: s)
+        identity: std.content_hash.as_content_hash_structural(structural: s)
       }
     EmitHostStructuralIdentityRefusedCrypto { component: c, identity: i } =>
       ToolchainIdentityRefusedCrypto {
@@ -135,15 +121,15 @@ fn toolchain_identity_outcome(context: ResolvedBuildContext) -> ToolchainIdentit
 
 fn observed_tool_identity(
   context: ResolvedBuildContext,
-  tool_name: NonEmptyStr,
+  tool_name: std.types.NonEmptyStr,
 ) -> ObservedToolIdentityLookup {
   let matching = context.observed_tool_identities |> filter(row => row.tool_name == tool_name)
   if count(matching) == 0 {
     ObservedToolIdentityMissing { tool_name: tool_name }
   } else if count(matching) == 1 {
     match matching |> first {
-      Present { value: row } => ObservedToolIdentityFound { row: row }
-      Absent => ObservedToolIdentityMissing { tool_name: tool_name }
+      std.optional.Present { value: row } => ObservedToolIdentityFound { row: row }
+      std.optional.Absent => ObservedToolIdentityMissing { tool_name: tool_name }
     }
   } else {
     ObservedToolIdentityDuplicate { tool_name: tool_name, count: count(matching) }
@@ -166,16 +152,16 @@ fn resolved_build_context_identity_outcome(
           ) {
             EmitHostStructuralIdentityPresent { structural: cargo_configuration } =>
               ResolvedBuildContextIdentityPresent {
-                identity: artifact_realization_digest(inputs: [
-                  ArtifactRealizationInput {
+                identity: std.artifact_store.artifact_realization_digest(inputs: [
+                  std.artifact_store.ArtifactRealizationInput {
                     identity: "resolved-build-toolchain",
                     content_digest: toolchain
                   },
-                  ArtifactRealizationInput {
+                  std.artifact_store.ArtifactRealizationInput {
                     identity: "constructed-build-environment",
                     content_digest: environment
                   },
-                  ArtifactRealizationInput {
+                  std.artifact_store.ArtifactRealizationInput {
                     identity: "cargo-configuration",
                     content_digest: cargo_configuration
                   },
@@ -201,24 +187,24 @@ fn resolved_build_context_identity_outcome(
   }
 }
 
-fn native_cache_workspace_root(cache_root: String, key: ContentHash) -> String {
-  concat(cache_root, "/", serialize_content_hash(hash: key) as String)
+fn native_cache_workspace_root(cache_root: String, key: std.content_hash.ContentHash) -> String {
+  concat(cache_root, "/", std.content_hash.serialize_content_hash(hash: key) as String)
 }
 
 fn native_cache_realization_workspace_root(
   workspace_root: String,
-  realization_digest: ContentHash
+  realization_digest: std.content_hash.ContentHash
 ) -> String {
-  concat(workspace_root, "/", serialize_content_hash(hash: realization_digest) as String)
+  concat(workspace_root, "/", std.content_hash.serialize_content_hash(hash: realization_digest) as String)
 }
 
 fn native_cache_resolved_build_context_workspace_root(
   realization_workspace_root: String,
-  resolved_build_context_identity: ContentHash
+  resolved_build_context_identity: std.content_hash.ContentHash
 ) -> String {
   concat(
     realization_workspace_root,
     "/",
-    serialize_content_hash(hash: resolved_build_context_identity) as String
+    std.content_hash.serialize_content_hash(hash: resolved_build_context_identity) as String
   )
 }

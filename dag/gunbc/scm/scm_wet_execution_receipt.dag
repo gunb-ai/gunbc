@@ -1,9 +1,6 @@
 module gunbc.scm.scm_wet_execution_receipt
 
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.types { CommitSha, Int, NonEmptyStr, Timestamp }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
-import gunbc.open_node_partial_evidence { OpenNodePartialEvidenceReceipt }
+
 
 type WorktreeState
   = WorktreeClean
@@ -13,10 +10,10 @@ type SubjectMainRelation
   = SubjectIsMainTip
   | SubjectPrecedesMainTip
   | SubjectOutsideMainHistory
-  | SubjectMainRelationUnobserved { cause: NonEmptyStr }
+  | SubjectMainRelationUnobserved { cause: std.types.NonEmptyStr }
 
 type MainRefObservation {
-  observed_tip: CommitSha
+  observed_tip: std.types.CommitSha
   relation: SubjectMainRelation
 }
 
@@ -25,25 +22,25 @@ type ScmWetExecutionOutcome
   | ScmWetExecutionRefused { exit_code: Int }
 
 type ScmWetExecutionProvenance {
-  host: NonEmptyStr
-  kernel: NonEmptyStr
-  architecture: NonEmptyStr
-  resolved_cargo: NonEmptyStr
-  cargo_version: NonEmptyStr
-  rustc_version: NonEmptyStr
-  canonical_command: NonEmptyStr
-  resolved_launcher: NonEmptyStr
-  launcher_digest_before: NonEmptyStr
-  launcher_digest_after: NonEmptyStr
+  host: std.types.NonEmptyStr
+  kernel: std.types.NonEmptyStr
+  architecture: std.types.NonEmptyStr
+  resolved_cargo: std.types.NonEmptyStr
+  cargo_version: std.types.NonEmptyStr
+  rustc_version: std.types.NonEmptyStr
+  canonical_command: std.types.NonEmptyStr
+  resolved_launcher: std.types.NonEmptyStr
+  launcher_digest_before: std.types.NonEmptyStr
+  launcher_digest_after: std.types.NonEmptyStr
   worktree_before: WorktreeState
   worktree_after: WorktreeState
-  started_at: Timestamp
-  ended_at: Timestamp
+  started_at: std.types.Timestamp
+  ended_at: std.types.Timestamp
   outcome: ScmWetExecutionOutcome
 }
 
 type ScmWetExecutionReceipt {
-  partial_evidence: OpenNodePartialEvidenceReceipt
+  partial_evidence: gunbc.open_node_partial_evidence.OpenNodePartialEvidenceReceipt
   provenance: ScmWetExecutionProvenance
   main_before: MainRefObservation
   main_after: MainRefObservation
@@ -51,31 +48,31 @@ type ScmWetExecutionReceipt {
 
 fn scm_acceptance_wet_execution_receipt() -> ScmWetExecutionReceipt {
   ScmWetExecutionReceipt {
-    partial_evidence: OpenNodePartialEvidenceReceipt {
-      node: "rn_ZYH1W8YWXYMSGA8SMYYWHWHMP2" as RoadmapNodeIdentity,
+    partial_evidence: gunbc.open_node_partial_evidence.OpenNodePartialEvidenceReceipt {
+      node: "rn_ZYH1W8YWXYMSGA8SMYYWHWHMP2" as gunbc.planning.piece.MintedIdentity,
       landed_pull_request: 10729,
       landed_merge_commit: "c48dc494dbc16dbf05a0766cb34a3a45040247fe",
       evaluated_head: "e4209456be8b470335b6438683617e526aa88a71",
-      executed_evidence: decl_ref(
+      executed_evidence: std.decl_ref.decl_ref(
         module_path: "gunbc.instruments.scm_acceptance",
         decl_name: "scm_acceptance",
       ),
     },
     provenance: ScmWetExecutionProvenance {
-      host: "6dac1715275b" as NonEmptyStr,
-      kernel: "Linux 6.8.0-138-generic aarch64" as NonEmptyStr,
-      architecture: "aarch64" as NonEmptyStr,
-      resolved_cargo: "/opt/cargo/bin/cargo" as NonEmptyStr,
-      cargo_version: "cargo 1.93.0 (083ac5135 2025-12-15)" as NonEmptyStr,
-      rustc_version: "rustc 1.93.0 (254b59607 2026-01-19)" as NonEmptyStr,
-      canonical_command: "gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/scm_acceptance.dag --function scm_acceptance" as NonEmptyStr,
-      resolved_launcher: "/tmp/claude-1000/-home-briansrls--worktrees-gunbc-deep-carp-676/825827b7-c94b-4de8-8cc4-4616121fbc8b/scratchpad/acc-target/release/gunbc" as NonEmptyStr,
-      launcher_digest_before: "105d1dcaec427faa3c22daae001bf4385d2eaf1168c3c5a5a60a874158e8cc67" as NonEmptyStr,
-      launcher_digest_after: "105d1dcaec427faa3c22daae001bf4385d2eaf1168c3c5a5a60a874158e8cc67" as NonEmptyStr,
+      host: "6dac1715275b" as std.types.NonEmptyStr,
+      kernel: "Linux 6.8.0-138-generic aarch64" as std.types.NonEmptyStr,
+      architecture: "aarch64" as std.types.NonEmptyStr,
+      resolved_cargo: "/opt/cargo/bin/cargo" as std.types.NonEmptyStr,
+      cargo_version: "cargo 1.93.0 (083ac5135 2025-12-15)" as std.types.NonEmptyStr,
+      rustc_version: "rustc 1.93.0 (254b59607 2026-01-19)" as std.types.NonEmptyStr,
+      canonical_command: "gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/scm_acceptance.dag --function scm_acceptance" as std.types.NonEmptyStr,
+      resolved_launcher: "/tmp/claude-1000/-home-briansrls--worktrees-gunbc-deep-carp-676/825827b7-c94b-4de8-8cc4-4616121fbc8b/scratchpad/acc-target/release/gunbc" as std.types.NonEmptyStr,
+      launcher_digest_before: "105d1dcaec427faa3c22daae001bf4385d2eaf1168c3c5a5a60a874158e8cc67" as std.types.NonEmptyStr,
+      launcher_digest_after: "105d1dcaec427faa3c22daae001bf4385d2eaf1168c3c5a5a60a874158e8cc67" as std.types.NonEmptyStr,
       worktree_before: WorktreeClean,
       worktree_after: WorktreeClean,
-      started_at: "2026-09-15T23:25:14Z" as Timestamp,
-      ended_at: "2026-09-16T00:26:01Z" as Timestamp,
+      started_at: "2026-09-15T23:25:14Z" as std.types.Timestamp,
+      ended_at: "2026-09-16T00:26:01Z" as std.types.Timestamp,
       outcome: ScmWetExecutionAccepted,
     },
     main_before: MainRefObservation {

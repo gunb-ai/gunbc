@@ -1,60 +1,28 @@
 module gunbc.compute.compute_seat_term
 
-import std.types { String, List, EpochSecs, checked_int_to_epoch_secs }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import extdeps.systemd.systemd_run { SystemdRunProperty, SystemdSetenvBinding }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import gunbc.compute.unit_bounds {
-  ComputeUnitLeaseBound, compute_unit_lease_margin, compute_unit_lease_bound_at, compute_unit_lease_properties,
-  ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused,
+data compute_reservation_term_seconds: std.nat.Nat = 7200
+
+fn compute_seat_term(now: std.types.EpochSecs) -> std.types.EpochSecs {
+  now + compute_reservation_term_seconds + gunbc.compute.unit_timeouts.compute_unit_lease_margin()
 }
 
-data compute_reservation_term_seconds: Nat = 7200
-
-fn compute_seat_term(now: EpochSecs) -> EpochSecs {
-  now + compute_reservation_term_seconds + compute_unit_lease_margin()
-}
-
-fn compute_seat_term_open_at(expires_at: EpochSecs, now: EpochSecs) -> Bool {
+fn compute_seat_term_open_at(expires_at: std.types.EpochSecs, now: std.types.EpochSecs) -> Bool {
   match compute_seat_term_deadline(expires_at: expires_at) {
-    Absent => false
-    Present { value: work_deadline } => now < work_deadline
+    std.optional.Absent => false
+    std.optional.Present { value: work_deadline } => now < work_deadline
   }
 }
 
-fn compute_seat_term_deadline(expires_at: EpochSecs) -> EpochSecs? {
-  checked_int_to_epoch_secs(n: expires_at - compute_unit_lease_margin())
+fn compute_seat_term_deadline(expires_at: std.types.EpochSecs) -> std.types.EpochSecs? {
+  std.types.checked_int_to_epoch_secs(n: expires_at - gunbc.compute.unit_timeouts.compute_unit_lease_margin())
 }
 
-type ComputeUnitLeaseReading
-  = ComputeUnitNotLeased
-  | ComputeUnitLeaseLaunchable { bound: ComputeUnitLeaseBound, properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding> }
-  | ComputeUnitLeaseSpent { expires_at: EpochSecs, now: EpochSecs }
-  | ComputeUnitLeaseUnlaunchable { cause: String }
+data restricted_compile_slow_commands: Int = 3
 
-fn compute_unit_lease_reading_at(expires_at: EpochSecs, now: EpochSecs) -> ComputeUnitLeaseReading {
-  match compute_seat_term_deadline(expires_at: expires_at) {
-    Absent => ComputeUnitLeaseSpent { expires_at: expires_at, now: now }
-    Present { value: work_deadline } =>
-  match compute_unit_lease_bound_at(work_deadline: work_deadline, now: now) {
-    Absent => ComputeUnitLeaseSpent { expires_at: expires_at, now: now }
-    Present { value: bound } =>
-      match compute_unit_lease_properties(bound: bound) {
-        ComputeUnitLeasePropertiesRendered { properties, setenv } => ComputeUnitLeaseLaunchable { bound: bound, properties: properties, setenv: setenv }
-        ComputeUnitLeasePropertiesRefused { cause } => ComputeUnitLeaseUnlaunchable { cause: cause }
-      }
-  }
-  }
+fn restricted_compile_command_seconds_maximum() -> Int {
+  ((compute_reservation_term_seconds as Int) - (gunbc.compute.unit_timeouts.compute_unit_lease_margin() as Int)) / restricted_compile_slow_commands
 }
 
-fn compute_unit_lease_reading(lease_expires_at: EpochSecs?) -> ComputeUnitLeaseReading {
-  match lease_expires_at {
-    Absent => ComputeUnitNotLeased
-    Present { value: e } =>
-      match now_epoch_seconds() {
-        Absent => ComputeUnitLeaseUnlaunchable { cause: "the host clock could not be read as epoch seconds, so the unit's lease bound cannot be rendered" }
-        Present { value: now } => compute_unit_lease_reading_at(expires_at: e, now: now)
-      }
-  }
+fn restricted_compile_command_seconds_admitted(command_seconds: Int) -> Bool {
+  command_seconds > 0 && command_seconds <= restricted_compile_command_seconds_maximum()
 }

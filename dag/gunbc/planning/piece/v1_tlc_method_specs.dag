@@ -1,0 +1,24 @@
+module gunbc.planning.piece.v1_tlc_method_specs
+
+
+data v1_tlc_method_specs_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.v1_tlc_method_specs_witness")
+
+data v1_tlc_method_specs: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v1-tlc-method-specs"),
+  identity: gunbc.planning.piece.minted(s: "rn_6YWGP7DV2BQYXGYDM3F5Q6XGFI"),
+  owner: gunbc.planning.piece.SelfHostOwner,
+  name: "Rust method spelling and result wrapping come from one lookup",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "extdeps.languages.rust.emit", decl_name: "rust_simple_method_specs"),
+    gunbc.planning.piece.changes(module_path: "extdeps.languages.rust.emit", decl_name: "rust_method_templates"),
+    gunbc.planning.piece.changes(module_path: "extdeps.languages.rust.emit", decl_name: "rust_method_wraps_result"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
+    gunbc.planning.piece.creates(module_path: v1_tlc_method_specs_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.nested_fold_generic_param_emit", anchor: "witness_nested_fold_resolves_generic_scale"),
+    gunbc.planning.piece.owed_tests(module_path: v1_tlc_method_specs_witness_module),
+  ],
+}

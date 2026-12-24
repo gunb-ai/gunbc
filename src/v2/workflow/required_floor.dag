@@ -1,40 +1,5 @@
 module v2.workflow.required_floor
 
-import gunbc.explicit_witness_admission { explicit_witness_admissions, explicit_witness_admission_is_known_red }
-import std.optional { Optional, Present, Absent }
-import v2.std.integer { Int, int_gt, int_add, int_mul }
-import v2.workflow.floor_expected_red { floor_expected_red_roster }
-import v2.workflow.floor_non_verdict { floor_non_verdict_roster }
-import v2.workflow.floor_terminal_ledger {
-  ClaimSafetyOutcome, CompletedWithinSafetyLimits, SafetyInterrupted, CompletedPastSafetyLimit,
-  ClaimPreemptionReachability, CooperativelyPollable, OpaqueHostCallUnbounded, ReachabilityUnobserved
-}
-import v2.workflow.floor_route_gap { floor_route_gap_roster }
-import v2.workflow.floor_cost_debt { floor_cost_debt_roster, floor_cost_debt_holds }
-import v2.workflow.floor_eval_step_calibration {
-  EvalStepRateGrounding, floor_eval_step_calibration, eval_step_rate_grounding,
-  eval_step_budget_for
-}
-import v2.workflow.floor_grandfathered_roster { floor_grandfathered_holds }
-import v2.workflow.floor_eval_step_cost_drop { floor_eval_step_cost_drop_holds }
-import v2.workflow.local_repo_wet_terminal { local_repo_wet_schedule }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.nat { Nat }
-import std.measure {
-  Millisecond,
-  ByteSize,
-  EvalStepCount,
-  millisecond,
-  millisecond_count,
-  byte_size,
-  byte_size_count,
-  eval_step_count,
-  eval_step_count_value,
-}
-import std.types { NonEmptyStr, List, Milliseconds }
-import extdeps.languages.yaml.ingest { ingest_yaml_source, IngestedYaml, YamlIngestRejected }
-import extdeps.languages.yaml.types { yaml_entry_count }
-import std.algebra { Cons, Empty, contains, list_reverse }
 
 type RequiredFloorDisposition =
     Planned
@@ -148,21 +113,21 @@ type RequiredFloorLimiterStanding =
 type RequiredFloorGrowthBudgetStanding = RequiredFloorGrowthBudgetBound {
   limiter: RequiredFloorLimiterStanding,
   attribution: RequiredFloorGrowthAttribution,
-  candidate_payments: List<RequiredFloorGrowthPayment>,
+  candidate_payments: std.types.List<RequiredFloorGrowthPayment>,
   instrument: RequiredFloorGrowthInstrument,
-  dissolution: DissolutionCondition
+  dissolution: std.dissolution.DissolutionCondition
 }
 
 data required_floor_growth_budget_standing: RequiredFloorGrowthBudgetStanding = RequiredFloorGrowthBudgetBound {
     limiter: NoMeasuredMarginAtRunnerLimiter {},
     attribution: CountAndSelectedLiveTreePopulationConfounded {},
-    candidate_payments: Cons {
+    candidate_payments: std.algebra.Cons {
       head: MoreRunnerMemory {},
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: BoundedTerminalResultRetention {},
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: GrowthStagedAgainstMeasuredHeadroom {},
-          tail: Empty {}
+          tail: std.algebra.Empty {}
         }
       }
     },
@@ -170,7 +135,7 @@ data required_floor_growth_budget_standing: RequiredFloorGrowthBudgetStanding = 
       workflow_run: "gunb-ai/gunbc actions run 33026738418",
       invocation: "claim_executor --required-ci --source-root dag --source-root src/v2 --required-lane witnesses"
     },
-    dissolution: unbound_dissolution(description: "a dated required-lane receipt demonstrates margin for the admitted population, or admission structurally consumes a declared payment before roster growth")
+    dissolution: std.dissolution.unbound_dissolution(description: "a dated required-lane receipt demonstrates margin for the admitted population, or admission structurally consumes a declared payment before roster growth")
 }
 
 type LongHomeStorageAgreement =
@@ -192,7 +157,7 @@ fn long_home_storage_agreement(path_is_long: Bool, module_is_long: Bool) -> Long
   }
 }
 
-fn long_home_prefixes() -> List<String> {
+fn long_home_prefixes() -> std.types.List<String> {
   [
     "test.claim.long.",
     "v2.test.claim.long.",
@@ -203,14 +168,14 @@ fn long_home_prefixes() -> List<String> {
   ]
 }
 
-fn fixture_home_prefixes() -> List<String> {
-  Cons {
+fn fixture_home_prefixes() -> std.types.List<String> {
+  std.algebra.Cons {
     head: "v2.test.fixture.walk_plan_stage.",
-    tail: Empty {}
+    tail: std.algebra.Empty {}
   }
 }
 
-fn required_gate_prefixes() -> List<String> {
+fn required_gate_prefixes() -> std.types.List<String> {
   [
     "test.claim.printer_",
     "test.claim.approval_request_client_witness",
@@ -229,7 +194,7 @@ fn required_gate_prefixes() -> List<String> {
   ]
 }
 
-fn required_gate_authored_modules() -> List<String> {
+fn required_gate_authored_modules() -> std.types.List<String> {
   [
     "test.claim.runner.runner_capacity_plan_witness",
     "test.claim.runner.runner_capacity_realize_witness",
@@ -265,7 +230,7 @@ type RequiredGateSelector
   = GateModuleFamily { prefix: String }
   | GateAuthoredModule { module_path: String }
 
-fn required_gate_selectors() -> List<RequiredGateSelector> {
+fn required_gate_selectors() -> std.types.List<RequiredGateSelector> {
   concat(
     map(required_gate_prefixes(), p => GateModuleFamily { prefix: p }),
     map(required_gate_authored_modules(), m => GateAuthoredModule { module_path: m }),
@@ -287,10 +252,10 @@ type RequiredGateMatch =
     GateUnmatched
   | GateMatched { selector: RequiredGateSelector }
 
-fn first_required_gate_match(module_path: String, selectors: List<RequiredGateSelector>) -> RequiredGateMatch {
+fn first_required_gate_match(module_path: String, selectors: std.types.List<RequiredGateSelector>) -> RequiredGateMatch {
   match selectors {
-    Empty {} => GateUnmatched {}
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty {} => GateUnmatched {}
+    std.algebra.Cons { head: h, tail: t } =>
       if required_gate_selector_admits(module_path: module_path, selector: h) {
         GateMatched { selector: h }
       } else {
@@ -310,10 +275,10 @@ type ModulePrefixMatch =
     ModulePrefixUnmatched
   | ModulePrefixMatched { prefix: String }
 
-fn first_module_prefix_match(module_path: String, prefixes: List<String>) -> ModulePrefixMatch {
+fn first_module_prefix_match(module_path: String, prefixes: std.types.List<String>) -> ModulePrefixMatch {
   match prefixes {
-    Empty {} => ModulePrefixUnmatched {}
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty {} => ModulePrefixUnmatched {}
+    std.algebra.Cons { head: h, tail: t } =>
       if starts_with(s: module_path, prefix: h) {
         ModulePrefixMatched { prefix: h }
       } else {
@@ -332,7 +297,7 @@ fn required_floor_site_disposition(
       match first_module_prefix_match(module_path: module_path, prefixes: fixture_home_prefixes()) {
         ModulePrefixMatched { prefix: p } => DeclinedFixtureMember { matched_prefix: p }
         ModulePrefixUnmatched =>
-          if floor_cost_debt_holds(name: identity) {
+          if v2.workflow.floor_cost_debt.floor_cost_debt_holds(name: identity) {
             DeclinedCostDebt {}
           } else {
             match first_required_gate_match(module_path: module_path, selectors: required_gate_selectors()) {
@@ -357,14 +322,14 @@ type ClaimCostBasis =
 
 type ClaimCostBasisStanding =
     BasisGates
-  | BasisObservedOnly { published_by: NonEmptyStr }
+  | BasisObservedOnly { published_by: std.types.NonEmptyStr }
 
 fn claim_cost_basis_standing(basis: ClaimCostBasis) -> ClaimCostBasisStanding {
   match basis {
     EvalStepBasis => BasisGates {}
     CpuTimeBasis =>
       BasisObservedOnly {
-        published_by: "the per-claim cost receipt the required floor emits for every claim -- one row per identity carrying both clocks and the eval-step count, folded into the required-floor-claim-cost artifact and, for a cost-debt identity executing under a changed-witness verdict, into v2.workflow.floor_changed_witness ChangedWitnessCostObservation beside it" as NonEmptyStr,
+        published_by: "the per-claim cost receipt the required floor emits for every claim -- one row per identity carrying both clocks and the eval-step count, folded into the required-floor-claim-cost artifact and, for a cost-debt identity executing under a changed-witness verdict, into v2.workflow.floor_changed_witness ChangedWitnessCostObservation beside it" as std.types.NonEmptyStr,
       }
     WallTimeBasis => BasisGates {}
   }
@@ -377,16 +342,16 @@ fn claim_cost_basis_gates(basis: ClaimCostBasis) -> Bool {
   }
 }
 
-fn required_floor_claim_work_envelope_ms() -> Millisecond {
-  millisecond(count: 500)
+fn required_floor_claim_work_envelope_ms() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 500)
 }
 
-fn required_floor_per_subject_cpu_line_ms() -> Millisecond {
-  millisecond(count: 500)
+fn required_floor_per_subject_cpu_line_ms() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 500)
 }
 
-fn required_floor_new_witness_envelope_ms() -> Millisecond {
-  millisecond(count: 100)
+fn required_floor_new_witness_envelope_ms() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 100)
 }
 
 type ClaimCeilingTier =
@@ -394,32 +359,32 @@ type ClaimCeilingTier =
   | NewWitnessTier
 
 fn claim_ceiling_tier(identity: String) -> ClaimCeilingTier {
-  if floor_grandfathered_holds(name: identity) {
+  if v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: identity) {
     GrandfatheredTier {}
   } else {
     NewWitnessTier {}
   }
 }
 
-fn claim_ceiling_envelope_ms(tier: ClaimCeilingTier) -> Millisecond {
+fn claim_ceiling_envelope_ms(tier: ClaimCeilingTier) -> std.measure.Millisecond {
   match tier {
     GrandfatheredTier => required_floor_claim_work_envelope_ms()
     NewWitnessTier => required_floor_new_witness_envelope_ms()
   }
 }
 
-fn claim_ceiling_eval_step_budget(tier: ClaimCeilingTier) -> EvalStepCount {
-  eval_step_budget_for(
-    calibration: floor_eval_step_calibration,
+fn claim_ceiling_eval_step_budget(tier: ClaimCeilingTier) -> std.measure.EvalStepCount {
+  v2.workflow.floor_eval_step_calibration.eval_step_budget_for(
+    calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration,
     envelope: claim_ceiling_envelope_ms(tier: tier),
   )
 }
 
-data claim_ceiling_tier_host_mirror_dissolve_on: DissolutionCondition = unbound_dissolution(
-  description: "dissolve-on: v1_compiler.cli_run.required_floor_runner selects a claim's budget by evaluating v2.workflow.required_floor claim_eval_step_budget_for_identity through the hermetic frame it already holds, instead of decoding floor_grandfathered_roster into a HashSet and reproducing claim_ceiling_tier's membership test in Rust. IT COVERS BOTH HOST MIRRORS OF A FLOOR POLICY ROSTER, NOT ONLY THE GRANDFATHERED ONE: the same runner also decodes v2.workflow.floor_eval_step_cost_drop floor_eval_step_cost_drop_members into a HashSet, replaced on the climb by evaluating claim_eval_step_standing_for_identity through the same frame. AND, SINCE THE 2026-09-23 CORPUS-CENSUS ARM, A THIRD: the runner decodes corpus_census_roster into a map keyed by identity and consults it before the tiers (v1_compiler.cli_run.required_floor_runner floor_corpus_census_allowances); the allowance itself is EVALUATED through the frame and never mirrored, but the question 'is this identity rostered' is answered by that map rather than by the frame, so it is a membership mirror of the same kind and is replaced on the climb by the runner asking corpus_census_eval_step_allowance per claim through the frame. All three are the one capability below, so one condition retires all three; naming fewer would delete one mirror and leave a sibling standing untracked, which is the state this sentence exists to prevent. BLOCKED ON COST, NOT ON PLUMBING: the frame call is available today and the mirror exists because evaluating it per claim re-folds the whole roster per claim, measured at roughly 38,000 eval steps per absent-name probe by this lane's own witnesses. The capability that retires it is the roster fold being SERVED once across claim frames rather than re-derived, the shape v2.workflow.floor_pure_producer_share already provides for nullary producers. Owner: the required-floor ceiling lane, currently smart-heron-867 and after it whoever holds the floor cost-ceiling work item. On the climb BOTH mirrored branches are deleted, not kept beside the calls." as NonEmptyStr,
+data claim_ceiling_tier_host_mirror_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolve-on: v1_compiler.cli_run.required_floor_runner selects a claim's budget by evaluating v2.workflow.required_floor claim_eval_step_budget_for_identity through the hermetic frame it already holds, instead of decoding floor_grandfathered_roster into a HashSet and reproducing claim_ceiling_tier's membership test in Rust. IT COVERS BOTH HOST MIRRORS OF A FLOOR POLICY ROSTER, NOT ONLY THE GRANDFATHERED ONE: the same runner also decodes v2.workflow.floor_eval_step_cost_drop floor_eval_step_cost_drop_members into a HashSet, replaced on the climb by evaluating claim_eval_step_standing_for_identity through the same frame. AND, SINCE THE 2026-09-23 CORPUS-CENSUS ARM, A THIRD: the runner decodes corpus_census_roster into a map keyed by identity and consults it before the tiers (v1_compiler.cli_run.required_floor_runner floor_corpus_census_allowances); the allowance itself is EVALUATED through the frame and never mirrored, but the question 'is this identity rostered' is answered by that map rather than by the frame, so it is a membership mirror of the same kind and is replaced on the climb by the runner asking corpus_census_eval_step_allowance per claim through the frame. All three are the one capability below, so one condition retires all three; naming fewer would delete one mirror and leave a sibling standing untracked, which is the state this sentence exists to prevent. BLOCKED ON COST, NOT ON PLUMBING: the frame call is available today and the mirror exists because evaluating it per claim re-folds the whole roster per claim, measured at roughly 38,000 eval steps per absent-name probe by this lane's own witnesses. The capability that retires it is the roster fold being SERVED once across claim frames rather than re-derived, the shape v2.workflow.floor_pure_producer_share already provides for nullary producers. Owner: the required-floor ceiling lane, currently smart-heron-867 and after it whoever holds the floor cost-ceiling work item. On the climb BOTH mirrored branches are deleted, not kept beside the calls." as std.types.NonEmptyStr,
 )
 
-fn claim_eval_step_budget_for_identity(identity: String) -> EvalStepCount {
+fn claim_eval_step_budget_for_identity(identity: String) -> std.measure.EvalStepCount {
   claim_ceiling_eval_step_budget(tier: claim_ceiling_tier(identity: identity))
 }
 
@@ -428,7 +393,7 @@ type CorpusCensusMember {
   subject_path: String
 }
 
-data corpus_census_roster: List<CorpusCensusMember> = [
+data corpus_census_roster: std.types.List<CorpusCensusMember> = [
   CorpusCensusMember {
     identity: "test.claim.action_use_admission_witness.census_fleet_converge_uses_are_modeled_and_executed_exactly",
     subject_path: ".github/workflows/fleet-converge.yml",
@@ -436,24 +401,24 @@ data corpus_census_roster: List<CorpusCensusMember> = [
 ]
 
 type CorpusCensusAllowancePolicy {
-  base_steps: EvalStepCount
-  per_entry_steps: EvalStepCount
-  reason: NonEmptyStr
-  ruling: NonEmptyStr
+  base_steps: std.measure.EvalStepCount
+  per_entry_steps: std.measure.EvalStepCount
+  reason: std.types.NonEmptyStr
+  ruling: std.types.NonEmptyStr
 }
 
 data corpus_census_allowance_policy: CorpusCensusAllowancePolicy = CorpusCensusAllowancePolicy {
-  base_steps: eval_step_count(count: 10000),
-  per_entry_steps: eval_step_count(count: 80),
-  reason: "per_entry: the realized-workflow census's MARGINAL cost per YAML entry is read as the slope between two of its own per-file claims over subjects of different size (claim_batch --source-root dag --source-root src/v2 --entry dag/test/claim/action_use_admission_witness.dag --functions census_witnesses_uses_are_modeled_and_executed_exactly,census_fleet_converge_uses_are_modeled_and_executed_exactly, eval_steps from each [witness] line, entry counts from yaml_entry_count over the same files). 80 was set on 2026-09-23, at gunbc#11730's head, at about 1.3x the slope that instrument read, as headroom for shape variance between workflow files -- enough that the largest file passes with real margin, and tight enough that a reader or traversal regression of about a third per entry turns the claim red on the largest subject. base: the census's fixed work that does not scale with entries (the population join, admission of each distinct use, the claim frame) -- set at 10,000, above the intercept the same two readings imply, and deliberately far below the flat new-witness budget so that the base cannot absorb a per-entry regression." as NonEmptyStr,
-  ruling: "stern-carp-604 msg_8be78362, 2026-09-23: operator DEFAULT-approval on a 15-minute timeout, not a deliberated human ruling; host shape per msg_4ba38011 (evaluate through the frame the runner already holds)." as NonEmptyStr,
+  base_steps: std.measure.eval_step_count(count: 10000),
+  per_entry_steps: std.measure.eval_step_count(count: 80),
+  reason: "per_entry: the realized-workflow census's MARGINAL cost per YAML entry is read as the slope between two of its own per-file claims over subjects of different size (claim_batch --source-root dag --source-root src/v2 --entry dag/test/claim/action_use_admission_witness.dag --functions census_witnesses_uses_are_modeled_and_executed_exactly,census_fleet_converge_uses_are_modeled_and_executed_exactly, eval_steps from each [witness] line, entry counts from yaml_entry_count over the same files). 80 was set on 2026-09-23, at gunbc#11730's head, at about 1.3x the slope that instrument read, as headroom for shape variance between workflow files -- enough that the largest file passes with real margin, and tight enough that a reader or traversal regression of about a third per entry turns the claim red on the largest subject. base: the census's fixed work that does not scale with entries (the population join, admission of each distinct use, the claim frame) -- set at 10,000, above the intercept the same two readings imply, and deliberately far below the flat new-witness budget so that the base cannot absorb a per-entry regression." as std.types.NonEmptyStr,
+  ruling: "stern-carp-604 msg_8be78362, 2026-09-23: operator DEFAULT-approval on a 15-minute timeout, not a deliberated human ruling; host shape per msg_4ba38011 (evaluate through the frame the runner already holds)." as std.types.NonEmptyStr,
 }
 
-fn corpus_census_allowance_steps(policy: CorpusCensusAllowancePolicy, entry_count: Int) -> EvalStepCount {
-  eval_step_count(
-    count: int_add(
-      a: eval_step_count_value(s: policy.base_steps),
-      b: int_mul(a: eval_step_count_value(s: policy.per_entry_steps), b: entry_count),
+fn corpus_census_allowance_steps(policy: CorpusCensusAllowancePolicy, entry_count: std.nat.Nat) -> std.measure.EvalStepCount {
+  std.measure.eval_step_count(
+    count: std.nat.nat_add(
+      a: std.measure.eval_step_count_value(s: policy.base_steps),
+      b: std.nat.nat_mul(a: std.measure.eval_step_count_value(s: policy.per_entry_steps), b: entry_count),
     ),
   )
 }
@@ -463,39 +428,39 @@ type CorpusCensusAllowance =
       identity: String
       subject_path: String
       entry_count: Int
-      budget_steps: EvalStepCount
+      budget_steps: std.measure.EvalStepCount
     }
   | CensusAllowanceRefused { identity: String, reason: String }
 
-fn corpus_census_member_for(identity: String, roster: List<CorpusCensusMember>) -> List<CorpusCensusMember> {
+fn corpus_census_member_for(identity: String, roster: std.types.List<CorpusCensusMember>) -> std.types.List<CorpusCensusMember> {
   filter(roster, m => m.identity == identity)
 }
 
 fn corpus_census_eval_step_allowance_in(
-  roster: List<CorpusCensusMember>,
+  roster: std.types.List<CorpusCensusMember>,
   policy: CorpusCensusAllowancePolicy,
   identity: String,
   subject_content: String,
 ) -> CorpusCensusAllowance {
   match corpus_census_member_for(identity: identity, roster: roster) {
-    Empty => CensusAllowanceRefused {
+    std.algebra.Empty => CensusAllowanceRefused {
       identity: identity,
       reason: "not a corpus-census identity: v2.workflow.required_floor corpus_census_roster has no row naming it, so no subject defines its allowance",
     }
-    Cons { head: m, tail: rest } =>
+    std.algebra.Cons { head: m, tail: rest } =>
       match rest {
-        Cons { head: _, tail: _ } => CensusAllowanceRefused {
+        std.algebra.Cons { head: _, tail: _ } => CensusAllowanceRefused {
           identity: identity,
           reason: "corpus_census_roster names this identity more than once; which subject scales its budget is ambiguous",
         }
-        Empty =>
-          match ingest_yaml_source(src: subject_content) {
-            YamlIngestRejected { reason: r } => CensusAllowanceRefused {
+        std.algebra.Empty =>
+          match extdeps.languages.yaml.ingest.ingest_yaml_source(src: subject_content) {
+            extdeps.languages.yaml.ingest.YamlIngestRejected { reason: r } => CensusAllowanceRefused {
               identity: identity,
               reason: concat(concat(m.subject_path, ": extdeps.languages.yaml.ingest refused the subject, so its entry count cannot be derived: "), r),
             }
-            IngestedYaml { value: v } => {
-              let n = yaml_entry_count(v: v)
+            extdeps.languages.yaml.ingest.IngestedYaml { value: v } => {
+              let n = extdeps.languages.yaml.types.yaml_entry_count(v: v)
               if n == 0 {
                 CensusAllowanceRefused {
                   identity: identity,
@@ -524,26 +489,26 @@ fn corpus_census_eval_step_allowance(identity: String, subject_content: String) 
   )
 }
 
-fn required_floor_eval_step_rate_grounding() -> EvalStepRateGrounding {
-  eval_step_rate_grounding(calibration: floor_eval_step_calibration)
+fn required_floor_eval_step_rate_grounding() -> v2.workflow.floor_eval_step_calibration.EvalStepRateGrounding {
+  v2.workflow.floor_eval_step_calibration.eval_step_rate_grounding(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
 }
 
-fn new_witness_over_budget_first_remedy() -> NonEmptyStr {
-  "A nested membership scan is the usual cause: `all` over one population containing `any` over another is quadratic. Use the map-backed join -- `v2.std.collection` `empty_map` / `map_insert` / `map_lookup` -- which turns the join into two linear folds plus 2n lookups, with both directions and the count intact. READ THE COST CAVEAT BEFORE YOU DO, BECAUSE IT IS CURRENTLY THE LARGER RISK: `map_insert` has no bulk constructor, so building the map is an insert fold whose REALIZED cost is quadratic in the host, and this lane measured a map-backed specimen at far MORE CPU than the nested scan it replaced while performing FEWER eval steps. That means the swap can pass this eval-step ceiling and breach the WALL deadline, which is the one limit still armed. The defect is the primitive's, filed at `gunbc.recurring_failure_mode` `nested_membership_scan_where_a_map_primitive_exists` and owned by its lane -- but until it is repaired the swap is not unconditionally safe, and measuring the wall clock after it is part of the remedy rather than an afterthought. BEFORE REDUCING ANYTHING, CHECK WHETHER THE COST IS THIS IDENTITY'S AT ALL: if the same eval_steps has been observed cheap on a quiet run and expensive here, and neighbouring claims in the module moved with it, the charge is contention billed as CPU rather than this claim's work -- see gunbc.rung_drop floor_cost_cpu_regression_at_constant_eval_steps, which carries that class and the series that established it. A step count that did not move is the discriminator." as NonEmptyStr
+fn new_witness_over_budget_first_remedy() -> std.types.NonEmptyStr {
+  "A nested membership scan is the usual cause: `all` over one population containing `any` over another is quadratic. Use the map-backed join -- `v2.std.collection` `empty_map` / `map_insert` / `map_lookup` -- which turns the join into two linear folds plus 2n lookups, with both directions and the count intact. READ THE COST CAVEAT BEFORE YOU DO, BECAUSE IT IS CURRENTLY THE LARGER RISK: `map_insert` has no bulk constructor, so building the map is an insert fold whose REALIZED cost is quadratic in the host, and this lane measured a map-backed specimen at far MORE CPU than the nested scan it replaced while performing FEWER eval steps. That means the swap can pass this eval-step ceiling and breach the WALL deadline, which is the one limit still armed. The defect is the primitive's, filed at `gunbc.recurring_failure_mode` `nested_membership_scan_where_a_map_primitive_exists` and owned by its lane -- but until it is repaired the swap is not unconditionally safe, and measuring the wall clock after it is part of the remedy rather than an afterthought. BEFORE REDUCING ANYTHING, CHECK WHETHER THE COST IS THIS IDENTITY'S AT ALL: if the same eval_steps has been observed cheap on a quiet run and expensive here, and neighbouring claims in the module moved with it, the charge is contention billed as CPU rather than this claim's work -- see gunbc.rung_drop floor_cost_cpu_regression_at_constant_eval_steps, which carries that class and the series that established it. A step count that did not move is the discriminator." as std.types.NonEmptyStr
 }
 
 type ClaimEvalStepStanding =
-    EvalStepsWithinBudget { observed_steps: EvalStepCount, budget_steps: EvalStepCount }
-  | EvalStepsOverBudget { observed_steps: EvalStepCount, budget_steps: EvalStepCount }
-  | EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: EvalStepCount, budget_steps: EvalStepCount }
+    EvalStepsWithinBudget { observed_steps: std.measure.EvalStepCount, budget_steps: std.measure.EvalStepCount }
+  | EvalStepsOverBudget { observed_steps: std.measure.EvalStepCount, budget_steps: std.measure.EvalStepCount }
+  | EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: std.measure.EvalStepCount, budget_steps: std.measure.EvalStepCount }
 
 fn claim_eval_step_standing(
-  observed_eval_steps: EvalStepCount,
-  budget_steps: EvalStepCount,
+  observed_eval_steps: std.measure.EvalStepCount,
+  budget_steps: std.measure.EvalStepCount,
 ) -> ClaimEvalStepStanding {
-  if int_gt(
-    a: eval_step_count_value(s: observed_eval_steps),
-    b: eval_step_count_value(s: budget_steps),
+  if v2.std.integer.int_gt(
+    a: std.measure.eval_step_count_value(s: observed_eval_steps),
+    b: std.measure.eval_step_count_value(s: budget_steps),
   ) {
     EvalStepsOverBudget { observed_steps: observed_eval_steps, budget_steps: budget_steps }
   } else {
@@ -561,8 +526,8 @@ fn claim_eval_step_standing_blocks(standing: ClaimEvalStepStanding) -> Bool {
 
 fn claim_eval_step_standing_for_identity(
   identity: String,
-  observed_eval_steps: EvalStepCount,
-  budget_steps: EvalStepCount,
+  observed_eval_steps: std.measure.EvalStepCount,
+  budget_steps: std.measure.EvalStepCount,
 ) -> ClaimEvalStepStanding {
   match claim_eval_step_standing(observed_eval_steps: observed_eval_steps, budget_steps: budget_steps) {
     EvalStepsWithinBudget { observed_steps: o, budget_steps: b } =>
@@ -570,7 +535,7 @@ fn claim_eval_step_standing_for_identity(
     EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b } =>
       EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b }
     EvalStepsOverBudget { observed_steps: o, budget_steps: b } =>
-      if floor_eval_step_cost_drop_holds(name: identity) {
+      if v2.workflow.floor_eval_step_cost_drop.floor_eval_step_cost_drop_holds(name: identity) {
         EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b }
       } else {
         EvalStepsOverBudget { observed_steps: o, budget_steps: b }
@@ -582,35 +547,26 @@ fn required_floor_claim_wall_safety_limit_ms() -> Int {
   8000
 }
 
-data opaque_host_call_population_authority_dissolves_on: DissolutionCondition = unbound_dissolution(
-  description: "dissolve-on: opaque_host_call_grandfather_population is deleted and this module imports gunbc.v1.v1_interpreter_opaque_host_call opaque_host_call_surface directly, once a verified List<String> bridge exists between the std.types tower that module is authored in and v2.std.collection's List -- the same tower gap flat_scalar_millisecond_fields_dissolve_on records for this module's millisecond fields. Until then the two spellings are joined at identity by test.claim.preemption_reachability w_grandfather_population_matches_the_grounded_surface, which is executed evidence rather than a promise." as NonEmptyStr,
+data opaque_host_call_population_authority_dissolves_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolve-on: opaque_host_call_grandfather_population is deleted and this module imports gunbc.v1.v1_interpreter_opaque_host_call opaque_host_call_surface directly, once a verified List<String> bridge exists between the std.types tower that module is authored in and v2.std.collection's List -- the same tower gap flat_scalar_millisecond_fields_dissolve_on records for this module's millisecond fields. Until then the two spellings are joined at identity by test.claim.preemption_reachability w_grandfather_population_matches_the_grounded_surface, which is executed evidence rather than a promise." as std.types.NonEmptyStr,
 )
 
-fn opaque_host_call_grandfather_population() -> List<String> {
-  Cons {
-    head: "claim_scope_dag_multi_module_fixture",
-    tail: Cons {
-      head: "compile_dag_diagnostic_census",
-      tail: Cons {
-        head: "compile_dag_multi_module_fixture",
-        tail: Empty {}
-      }
-    }
+fn opaque_host_call_grandfather_population() -> std.types.List<String> {
+  std.algebra.Empty {}
+}
+
+fn grandfather_population_size(population: std.types.List<String>) -> Int {
+  match population {
+    std.algebra.Empty {} => 0
+    std.algebra.Cons { head: _, tail: t } => 1 + grandfather_population_size(population: t)
   }
 }
 
-fn grandfather_population_size(population: List<String>) -> Int {
+fn grandfather_population_has_duplicate(population: std.types.List<String>) -> Bool {
   match population {
-    Empty {} => 0
-    Cons { head: _, tail: t } => 1 + grandfather_population_size(population: t)
-  }
-}
-
-fn grandfather_population_has_duplicate(population: List<String>) -> Bool {
-  match population {
-    Empty {} => false
-    Cons { head: h, tail: t } =>
-      if contains(xs: t, item: h, eq: fn(a, b) { a == b }) {
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: h, tail: t } =>
+      if std.algebra.contains(xs: t, item: h, eq: fn(a, b) { a == b }) {
         true
       } else {
         grandfather_population_has_duplicate(population: t)
@@ -618,12 +574,12 @@ fn grandfather_population_has_duplicate(population: List<String>) -> Bool {
   }
 }
 
-fn claim_preemption_admission(preemption: ClaimPreemptionReachability) -> Bool {
+fn claim_preemption_admission(preemption: v2.workflow.floor_terminal_ledger.ClaimPreemptionReachability) -> Bool {
   match preemption {
-    CooperativelyPollable => true
-    ReachabilityUnobserved => false
-    OpaqueHostCallUnbounded { operation: op } =>
-      contains(
+    v2.workflow.floor_terminal_ledger.CooperativelyPollable => true
+    v2.workflow.floor_terminal_ledger.ReachabilityUnobserved => false
+    v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: op } =>
+      std.algebra.contains(
         xs: opaque_host_call_grandfather_population(),
         item: op,
         eq: fn(a, b) { a == b },
@@ -631,8 +587,8 @@ fn claim_preemption_admission(preemption: ClaimPreemptionReachability) -> Bool {
   }
 }
 
-data flat_scalar_millisecond_fields_dissolve_on: DissolutionCondition = unbound_dissolution(
-  description: "dissolve-on: ClaimSafetyOutcome's observed_cpu/observed_wall/elapsed_cpu_at_least/elapsed_wall_at_least and claim_safety_outcome's observed_cpu_ms/observed_wall_ms/wall_limit_ms parameters, and v2.workflow.floor_terminal_ledger_wire OutcomeRow's cpu_ms/wall_ms fields that carry them across the ledger wire, convert from bare Int to std.measure Millisecond once a verified Int/Nat conversion exists between v2's inductive Peano tower (v2.std.integer.Int = GroupCompletion<v2.std.nat.Nat>) and the host-backed Nat std.measure is built on (per review 53860 on gunbc#8584)." as NonEmptyStr,
+data flat_scalar_millisecond_fields_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolve-on: ClaimSafetyOutcome's observed_cpu/observed_wall/elapsed_cpu_at_least/elapsed_wall_at_least and claim_safety_outcome's observed_cpu_ms/observed_wall_ms/wall_limit_ms parameters, and v2.workflow.floor_terminal_ledger_wire OutcomeRow's cpu_ms/wall_ms fields that carry them across the ledger wire, convert from bare Int to std.measure Millisecond once a verified Int/Nat conversion exists between v2's inductive Peano tower (v2.std.integer.Int = GroupCompletion<v2.std.nat.Nat>) and the host-backed Nat std.measure is built on (per review 53860 on gunbc#8584)." as std.types.NonEmptyStr,
 )
 
 fn claim_safety_outcome(
@@ -640,15 +596,15 @@ fn claim_safety_outcome(
   reached_verdict: Bool,
   observed_cpu_ms: Int,
   observed_wall_ms: Int,
-  observed_eval_steps: EvalStepCount,
-  eval_step_budget: EvalStepCount,
+  observed_eval_steps: std.measure.EvalStepCount,
+  eval_step_budget: std.measure.EvalStepCount,
   wall_limit_ms: Int,
   raised_by: String,
-  preemption: ClaimPreemptionReachability,
-) -> ClaimSafetyOutcome {
+  preemption: v2.workflow.floor_terminal_ledger.ClaimPreemptionReachability,
+) -> v2.workflow.floor_terminal_ledger.ClaimSafetyOutcome {
   match reached_verdict {
     false =>
-      SafetyInterrupted {
+      v2.workflow.floor_terminal_ledger.SafetyInterrupted {
         raised_by: raised_by,
         elapsed_cpu_at_least: observed_cpu_ms,
         elapsed_wall_at_least: observed_wall_ms,
@@ -661,30 +617,30 @@ fn claim_safety_outcome(
           budget_steps: eval_step_budget,
         ),
       ) {
-        CompletedPastSafetyLimit {
+        v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
           observed_cpu: observed_cpu_ms,
           observed_wall: observed_wall_ms,
           preemption: preemption,
         }
       } else {
-        if int_gt(a: observed_wall_ms, b: wall_limit_ms) {
-          CompletedPastSafetyLimit {
+        if v2.std.integer.int_gt(a: observed_wall_ms, b: wall_limit_ms) {
+          v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
             observed_cpu: observed_cpu_ms,
             observed_wall: observed_wall_ms,
             preemption: preemption,
           }
         } else {
-          CompletedWithinSafetyLimits
+          v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits
         }
       }
   }
 }
 
-fn claim_safety_outcome_blocks(outcome: ClaimSafetyOutcome) -> Bool {
+fn claim_safety_outcome_blocks(outcome: v2.workflow.floor_terminal_ledger.ClaimSafetyOutcome) -> Bool {
   match outcome {
-    CompletedWithinSafetyLimits => false
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => true
-    CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => true
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
   }
 }
 
@@ -698,39 +654,39 @@ type FloorPreparationPhase =
 type FloorPreparationOutcome =
     PreparationWithinLimits {
       phase: FloorPreparationPhase
-      observed_cpu: Millisecond
-      observed_wall: Millisecond
-      observed_rss_growth: ByteSize
+      observed_cpu: std.measure.Millisecond
+      observed_wall: std.measure.Millisecond
+      observed_rss_growth: std.measure.ByteSize
     }
   | FloorPreparationRefused {
       phase: FloorPreparationPhase
-      observed_cpu: Millisecond
-      observed_wall: Millisecond
-      observed_rss_growth: ByteSize
+      observed_cpu: std.measure.Millisecond
+      observed_wall: std.measure.Millisecond
+      observed_rss_growth: std.measure.ByteSize
     }
 
-fn required_floor_preparation_cpu_safety_limit() -> Millisecond {
-  millisecond(count: 1080000)
+fn required_floor_preparation_cpu_safety_limit() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 1080000)
 }
 
-fn required_floor_preparation_wall_safety_limit() -> Millisecond {
-  millisecond(count: 2160000)
+fn required_floor_preparation_wall_safety_limit() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 2160000)
 }
 
-fn required_floor_preparation_rss_growth_limit() -> ByteSize {
-  byte_size(count: 3221225472)
+fn required_floor_preparation_rss_growth_limit() -> std.measure.ByteSize {
+  std.measure.byte_size(count: 3221225472)
 }
 
 fn floor_preparation_outcome(
   phase: FloorPreparationPhase,
-  observed_cpu: Millisecond,
-  observed_wall: Millisecond,
-  observed_rss_growth: ByteSize,
-  cpu_limit: Millisecond,
-  wall_limit: Millisecond,
-  rss_growth_limit: ByteSize,
+  observed_cpu: std.measure.Millisecond,
+  observed_wall: std.measure.Millisecond,
+  observed_rss_growth: std.measure.ByteSize,
+  cpu_limit: std.measure.Millisecond,
+  wall_limit: std.measure.Millisecond,
+  rss_growth_limit: std.measure.ByteSize,
 ) -> FloorPreparationOutcome {
-  if millisecond_count(m: observed_cpu) > millisecond_count(m: cpu_limit) {
+  if std.measure.millisecond_count(m: observed_cpu) > std.measure.millisecond_count(m: cpu_limit) {
     FloorPreparationRefused {
       phase: phase,
       observed_cpu: observed_cpu,
@@ -738,7 +694,7 @@ fn floor_preparation_outcome(
       observed_rss_growth: observed_rss_growth,
     }
   } else {
-    if millisecond_count(m: observed_wall) > millisecond_count(m: wall_limit) {
+    if std.measure.millisecond_count(m: observed_wall) > std.measure.millisecond_count(m: wall_limit) {
       FloorPreparationRefused {
         phase: phase,
         observed_cpu: observed_cpu,
@@ -746,7 +702,7 @@ fn floor_preparation_outcome(
         observed_rss_growth: observed_rss_growth,
       }
     } else {
-      if byte_size_count(b: observed_rss_growth) > byte_size_count(b: rss_growth_limit) {
+      if std.measure.byte_size_count(b: observed_rss_growth) > std.measure.byte_size_count(b: rss_growth_limit) {
         FloorPreparationRefused {
           phase: phase,
           observed_cpu: observed_cpu,
@@ -777,27 +733,27 @@ type SharedBuildProvenance =
   | AlreadyWarmOnEntry { triggered_by: String }
 
 type FloorRunCost {
-  preparation_or_shared_build: Millisecond
-  claim_marginal: Millisecond
+  preparation_or_shared_build: std.measure.Millisecond
+  claim_marginal: std.measure.Millisecond
 }
 
 fn floor_run_blocks(
   preparation: FloorPreparationOutcome,
-  claim: ClaimSafetyOutcome,
+  claim: v2.workflow.floor_terminal_ledger.ClaimSafetyOutcome,
 ) -> Bool {
   floor_preparation_outcome_blocks(outcome: preparation)
     || claim_safety_outcome_blocks(outcome: claim)
 }
 
-data floor_preparation_host_mirror_dissolve_on: DissolutionCondition = unbound_dissolution(
-  description: "dissolve-on: v1_compiler.cli_run run_required_floor evaluates floor_preparation_outcome / floor_preparation_outcome_blocks through the hermetic frame instead of mirroring the three-axis comparison in Rust; the mirrored branch is deleted in the same change." as NonEmptyStr,
+data floor_preparation_host_mirror_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolve-on: v1_compiler.cli_run run_required_floor evaluates floor_preparation_outcome / floor_preparation_outcome_blocks through the hermetic frame instead of mirroring the three-axis comparison in Rust; the mirrored branch is deleted in the same change." as std.types.NonEmptyStr,
 )
 
-fn required_floor_grandfathered_eval_step_budget() -> EvalStepCount {
+fn required_floor_grandfathered_eval_step_budget() -> std.measure.EvalStepCount {
   claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})
 }
 
-fn required_floor_new_witness_eval_step_budget() -> EvalStepCount {
+fn required_floor_new_witness_eval_step_budget() -> std.measure.EvalStepCount {
   claim_ceiling_eval_step_budget(tier: NewWitnessTier {})
 }
 
@@ -917,11 +873,11 @@ fn reach_verdict_of(d: ClaimDifferential) -> ReachClaimVerdict {
 }
 
 fn claim_on_declared_main_red_roster(identity: String, entry: String, function: String) -> Bool {
-  contains(xs: floor_expected_red_roster(), item: identity, eq: fn(a, b) { a == b })
-    || any(xs: explicit_witness_admissions, predicate: fn(r) {
+  std.algebra.contains(xs: v2.workflow.floor_expected_red.floor_expected_red_roster(), item: identity, eq: fn(a, b) { a == b })
+    || any(xs: gunbc.explicit_witness_admission.explicit_witness_admissions, predicate: fn(r) {
       (r.witness.entry as String) == entry
         && r.witness.function == function
-        && explicit_witness_admission_is_known_red(row: r)
+        && gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: r)
     })
 }
 
@@ -968,14 +924,14 @@ fn reach_head_cannot_block(head: String) -> Bool {
 }
 
 type ReachDifferentialStanding
-  = DifferentialBlocking { base_arm_wall_budget: Milliseconds }
+  = DifferentialBlocking { base_arm_wall_budget: std.types.Milliseconds }
   | DifferentialReportOnly { pending: String }
 
 data reach_differential_standing: ReachDifferentialStanding = DifferentialBlocking {
   base_arm_wall_budget: 625200
 }
 
-fn reach_differential_blocking_budget() -> Milliseconds {
+fn reach_differential_blocking_budget() -> std.types.Milliseconds {
   match reach_differential_standing {
     DifferentialBlocking { base_arm_wall_budget: b } => b
     DifferentialReportOnly { pending: _ } => 0

@@ -1,19 +1,5 @@
 module gunbc.native_serve_probe
 
-import std.types { Int, List, String, Bool, CommitSha }
-import std.algebra { Cons, Empty }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.native_serve { native_serve_deadline_exit_code }
-import gunbc.native_serve_probe_plan {
-  NativeServePhase, NativeServePeerInstance, NativeServeRefusedLaunch, NativeServeDeadlineExit, native_serve_phase_refusals, native_serve_probe_launch,
-  NativeServeWire, native_serve_wire_parse, no_observation, native_serve_probe_not_held_code, native_serve_probe_no_observation_code,
-}
-import gunbc.serve_liveness {
-  observe_serve_liveness, serve_liveness_read_reason, ServeLivenessRead,
-  ServeLivenessObserved, ServeLivenessUnreachable, ServeLivenessBodyUnparseable, ServeLivenessBodyNotAnObject,
-  ServeLivenessRevisionAbsent, ServeLivenessRevisionDuplicated, ServeLivenessRevisionNotAString,
-  ServeLivenessRevisionMalformed
-}
 
 fn native_serve_probe_release_revision() -> String {
   "0123456789abcdef0123456789abcdef01234567"
@@ -28,31 +14,31 @@ data native_serve_probe_twin_handler: String = "native_serve_fixture_twin_handle
 data native_serve_probe_deadline_ms: Int = 500
 data native_serve_probe_loose_ms: Int = 20000
 
-fn native_serve_probe_launch_argv() -> List<String> {
-  native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_deadline_ms)
+fn native_serve_probe_launch_argv() -> std.types.List<String> {
+  gunbc.http_ingress.native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_deadline_ms)
 }
 
-fn native_serve_probe_refused_launches() -> List<List<String>> {
+fn native_serve_probe_refused_launches() -> std.types.List<std.types.List<String>> {
   [
-    native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_refused_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_deadline_ms),
-    native_serve_probe_launch(handler: native_serve_probe_twin_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_deadline_ms),
+    gunbc.http_ingress.native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_refused_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_deadline_ms),
+    gunbc.http_ingress.native_serve_probe_launch(handler: native_serve_probe_twin_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_deadline_ms),
   ]
 }
 
-data native_serve_probe_refusal_markers: List<String> = [
+data native_serve_probe_refusal_markers: std.types.List<String> = [
   "release_revision must be exactly 40 lowercase hex digits",
   "but this binary realizes gunbc.instruments.native_serve_fixture.native_serve_fixture_handle",
 ]
 
-fn native_serve_probe_deadline_launches() -> List<List<String>> {
+fn native_serve_probe_deadline_launches() -> std.types.List<std.types.List<String>> {
   [
-    native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_loose_ms),
-    native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_loose_ms, wall_limit_ms: native_serve_probe_deadline_ms),
-    native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_loose_ms),
+    gunbc.http_ingress.native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_loose_ms),
+    gunbc.http_ingress.native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_loose_ms, wall_limit_ms: native_serve_probe_deadline_ms),
+    gunbc.http_ingress.native_serve_probe_launch(handler: native_serve_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: native_serve_probe_deadline_ms, wall_limit_ms: native_serve_probe_loose_ms),
   ]
 }
 
-fn native_serve_probe_deadline_requests(silent_port: Int) -> List<String> {
+fn native_serve_probe_deadline_requests(silent_port: Int) -> std.types.List<String> {
   let port = to_string(value: silent_port)
   [
     "GET /spin HTTP/1.1\r\n\r\n",
@@ -61,18 +47,18 @@ fn native_serve_probe_deadline_requests(silent_port: Int) -> List<String> {
   ]
 }
 
-data native_serve_probe_deadline_announcements: List<String> = [
+data native_serve_probe_deadline_announcements: std.types.List<String> = [
   "declared_cpu_limit_ms=500 declared_wall_limit_ms=20000 effective_native_deadline_ms=500",
   "declared_cpu_limit_ms=20000 declared_wall_limit_ms=500 effective_native_deadline_ms=500",
   "declared_cpu_limit_ms=500 declared_wall_limit_ms=20000 effective_native_deadline_ms=500",
 ]
 
-fn native_serve_probe_phases() -> List<NativeServePhase> {
-  [NativeServePeerInstance, NativeServeRefusedLaunch, NativeServeDeadlineExit]
+fn native_serve_probe_phases() -> std.types.List<gunbc.native_serve_probe_plan.NativeServePhase> {
+  [gunbc.native_serve_probe_plan.NativeServePeerInstance, gunbc.native_serve_probe_plan.NativeServeRefusedLaunch, gunbc.native_serve_probe_plan.NativeServeDeadlineExit]
 }
 
-fn native_serve_probe_phases_refused(declared: List<String>) -> List<String> {
-  native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
+fn native_serve_probe_phases_refused(declared: std.types.List<String>) -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
 }
 
 type NativeServeExpect
@@ -96,7 +82,7 @@ fn native_serve_probe_rest_request(port: Int) -> String {
   concat("POST /effects/rest HTTP/1.1\r\nContent-Length: ", concat(to_string(value: string_length(s: body)), concat("\r\n\r\n", body)))
 }
 
-fn native_serve_probe_effect_cases(peer_port: Int) -> List<NativeServeProbeCase> {
+fn native_serve_probe_effect_cases(peer_port: Int) -> std.types.List<NativeServeProbeCase> {
   [
     NativeServeProbeCase {
       identity: "effect_clock_now_is_plausible_and_monotone",
@@ -116,11 +102,11 @@ fn native_serve_probe_effect_cases(peer_port: Int) -> List<NativeServeProbeCase>
   ]
 }
 
-fn native_serve_probe_cases(peer_port: Int) -> List<NativeServeProbeCase> {
+fn native_serve_probe_cases(peer_port: Int) -> std.types.List<NativeServeProbeCase> {
   concat(native_serve_probe_door_cases(), concat(native_serve_probe_effect_cases(peer_port: peer_port), native_serve_probe_budget_cases()))
 }
 
-fn native_serve_probe_door_cases() -> List<NativeServeProbeCase> {
+fn native_serve_probe_door_cases() -> std.types.List<NativeServeProbeCase> {
   [
     NativeServeProbeCase {
       identity: "authorization_survives_native_boundary",
@@ -205,7 +191,7 @@ fn native_serve_probe_door_cases() -> List<NativeServeProbeCase> {
   ]
 }
 
-fn native_serve_probe_budget_cases() -> List<NativeServeProbeCase> {
+fn native_serve_probe_budget_cases() -> std.types.List<NativeServeProbeCase> {
   [
     NativeServeProbeCase {
       identity: "budget_worker_panic_one_is_a_handler_failure",
@@ -225,7 +211,7 @@ fn native_serve_probe_budget_cases() -> List<NativeServeProbeCase> {
   ]
 }
 
-fn native_serve_probe_requests(peer_port: Int) -> List<String> {
+fn native_serve_probe_requests(peer_port: Int) -> std.types.List<String> {
   native_serve_probe_cases(peer_port: peer_port) |> map(c => c.request)
 }
 
@@ -257,28 +243,28 @@ fn native_serve_clock_failure(identity: String, body: String) -> String {
   }
 }
 
-fn native_serve_liveness_unread(identity: String, read: ServeLivenessRead) -> String {
-  concat(identity, concat(": ", serve_liveness_read_reason(r: read) as String))
+fn native_serve_liveness_unread(identity: String, read: gunbc.serve_liveness.ServeLivenessRead) -> String {
+  concat(identity, concat(": ", gunbc.serve_liveness.serve_liveness_read_reason(r: read) as String))
 }
 
-fn native_serve_liveness_failure(identity: String, read: ServeLivenessRead) -> String {
+fn native_serve_liveness_failure(identity: String, read: gunbc.serve_liveness.ServeLivenessRead) -> String {
   match read {
-    ServeLivenessObserved { revision: r } =>
+    gunbc.serve_liveness.ServeLivenessObserved { revision: r } =>
       let observed = r as String
       if observed == native_serve_probe_release_revision() { "" }
       else { concat(identity, concat(": /livez names revision ", observed)) }
-    ServeLivenessUnreachable { detail: _ } => native_serve_liveness_unread(identity: identity, read: read)
-    ServeLivenessBodyUnparseable => native_serve_liveness_unread(identity: identity, read: read)
-    ServeLivenessBodyNotAnObject => native_serve_liveness_unread(identity: identity, read: read)
-    ServeLivenessRevisionAbsent => native_serve_liveness_unread(identity: identity, read: read)
-    ServeLivenessRevisionDuplicated { count: _ } => native_serve_liveness_unread(identity: identity, read: read)
-    ServeLivenessRevisionNotAString => native_serve_liveness_unread(identity: identity, read: read)
-    ServeLivenessRevisionMalformed { text: _ } => native_serve_liveness_unread(identity: identity, read: read)
+    gunbc.serve_liveness.ServeLivenessUnreachable { detail: _ } => native_serve_liveness_unread(identity: identity, read: read)
+    gunbc.serve_liveness.ServeLivenessBodyUnparseable => native_serve_liveness_unread(identity: identity, read: read)
+    gunbc.serve_liveness.ServeLivenessBodyNotAnObject => native_serve_liveness_unread(identity: identity, read: read)
+    gunbc.serve_liveness.ServeLivenessRevisionAbsent => native_serve_liveness_unread(identity: identity, read: read)
+    gunbc.serve_liveness.ServeLivenessRevisionDuplicated { count: _ } => native_serve_liveness_unread(identity: identity, read: read)
+    gunbc.serve_liveness.ServeLivenessRevisionNotAString => native_serve_liveness_unread(identity: identity, read: read)
+    gunbc.serve_liveness.ServeLivenessRevisionMalformed { text: _ } => native_serve_liveness_unread(identity: identity, read: read)
   }
 }
 
 fn native_serve_case_failure(c: NativeServeProbeCase, response: String) -> String {
-  match native_serve_wire_parse(response: response) {
+  match gunbc.native_serve_probe_plan.native_serve_wire_parse(response: response) {
     Absent => concat(c.identity, ": the response is not an HTTP/1.1 status line and body")
     Present { value: w } =>
       match c.expect {
@@ -298,7 +284,7 @@ fn native_serve_case_failure(c: NativeServeProbeCase, response: String) -> Strin
           if w.status != s { concat(c.identity, concat(": status ", to_string(value: w.status))) } else { "" }
         ExpectLiveness =>
           if w.status != 200 { concat(c.identity, concat(": status ", to_string(value: w.status))) } else {
-            native_serve_liveness_failure(identity: c.identity, read: observe_serve_liveness(body: w.body))
+            native_serve_liveness_failure(identity: c.identity, read: gunbc.serve_liveness.observe_serve_liveness(body: w.body))
           }
         ExpectClockReadings =>
           if w.status != 200 { concat(c.identity, concat(": status ", concat(to_string(value: w.status), concat(" [", concat(w.body, "]"))))) } else {
@@ -308,33 +294,33 @@ fn native_serve_case_failure(c: NativeServeProbeCase, response: String) -> Strin
   }
 }
 
-fn native_serve_case_failures(cases: List<NativeServeProbeCase>, responses: List<String>, acc: List<String>) -> List<String>? {
+fn native_serve_case_failures(cases: std.types.List<NativeServeProbeCase>, responses: std.types.List<String>, acc: std.types.List<String>) -> std.types.List<String>? {
   match cases {
-    Empty =>
+    std.algebra.Empty =>
       match responses {
-        Empty => Present { value: acc }
-        Cons { head: _, tail: _ } => none
+        std.algebra.Empty => Present { value: acc }
+        std.algebra.Cons { head: _, tail: _ } => none
       }
-    Cons { head: c, tail: more } =>
+    std.algebra.Cons { head: c, tail: more } =>
       match responses {
-        Empty => none
-        Cons { head: r, tail: rs } =>
+        std.algebra.Empty => none
+        std.algebra.Cons { head: r, tail: rs } =>
           let f = native_serve_case_failure(c: c, response: r)
           native_serve_case_failures(cases: more, responses: rs, acc: if f == "" { acc } else { acc |> list_push(f) })
       }
   }
 }
 
-fn native_serve_refused_launch_failures(statuses: List<Int>, stderrs: List<String>, markers: List<String>, acc: List<String>) -> List<String>? {
+fn native_serve_refused_launch_failures(statuses: std.types.List<Int>, stderrs: std.types.List<String>, markers: std.types.List<String>, acc: std.types.List<String>) -> std.types.List<String>? {
   match markers {
-    Empty => match statuses { Empty => Present { value: acc }  Cons { head: _, tail: _ } => none }
-    Cons { head: marker, tail: more } =>
+    std.algebra.Empty => match statuses { std.algebra.Empty => Present { value: acc }  std.algebra.Cons { head: _, tail: _ } => none }
+    std.algebra.Cons { head: marker, tail: more } =>
       match statuses {
-        Empty => none
-        Cons { head: status, tail: ss } =>
+        std.algebra.Empty => none
+        std.algebra.Cons { head: status, tail: ss } =>
           match stderrs {
-            Empty => none
-            Cons { head: err, tail: es } =>
+            std.algebra.Empty => none
+            std.algebra.Cons { head: err, tail: es } =>
               let held = status == 2 && starts_with(s: err, prefix: "REFUSED: ") && (split(s: err, delimiter: marker) |> count) >= 2
               native_serve_refused_launch_failures(statuses: ss, stderrs: es, markers: more,
                 acc: if held { acc } else { acc |> list_push(concat("a refused launch did not refuse before binding with [", concat(marker, concat("] (status ", concat(to_string(value: status), concat("): ", err)))))) })
@@ -347,31 +333,31 @@ fn native_serve_deadline_failure(announcement: String, expected: String, respons
   if !starts_with(s: announcement, prefix: "native-serve listening on ") || (split(s: announcement, delimiter: expected) |> count) != 2 {
     concat("a deadline launch did not announce [", concat(expected, concat("]: ", announcement)))
   } else {
-    match native_serve_wire_parse(response: response) {
+    match gunbc.native_serve_probe_plan.native_serve_wire_parse(response: response) {
       Absent => concat("a deadline launch answered no HTTP response: ", response)
       Present { value: w } =>
         if w.status != 500 || !starts_with(s: w.body, prefix: concat("the request exceeded its ", concat(to_string(value: native_serve_probe_deadline_ms), " ms deadline"))) {
           concat("a deadline launch did not answer the typed deadline refusal: status ", concat(to_string(value: w.status), concat(" [", concat(w.body, "]"))))
-        } else if exit_status != native_serve_deadline_exit_code {
-          concat("a deadline launch answered but its process did not exit with ", concat(to_string(value: native_serve_deadline_exit_code), concat(" (observed ", concat(to_string(value: exit_status), "), so the timed-out computation was not shown to be gone"))))
+        } else if exit_status != gunbc.native_serve.native_serve_deadline_exit_code {
+          concat("a deadline launch answered but its process did not exit with ", concat(to_string(value: gunbc.native_serve.native_serve_deadline_exit_code), concat(" (observed ", concat(to_string(value: exit_status), "), so the timed-out computation was not shown to be gone"))))
         } else { "" }
     }
   }
 }
 
-fn native_serve_deadline_failures(announcements: List<String>, expected: List<String>, responses: List<String>, exits: List<Int>, acc: List<String>) -> List<String>? {
+fn native_serve_deadline_failures(announcements: std.types.List<String>, expected: std.types.List<String>, responses: std.types.List<String>, exits: std.types.List<Int>, acc: std.types.List<String>) -> std.types.List<String>? {
   match expected {
-    Empty => match announcements { Empty => Present { value: acc }  Cons { head: _, tail: _ } => none }
-    Cons { head: e, tail: more } =>
+    std.algebra.Empty => match announcements { std.algebra.Empty => Present { value: acc }  std.algebra.Cons { head: _, tail: _ } => none }
+    std.algebra.Cons { head: e, tail: more } =>
       match announcements {
-        Empty => none
-        Cons { head: a, tail: as_rest } =>
+        std.algebra.Empty => none
+        std.algebra.Cons { head: a, tail: as_rest } =>
           match responses {
-            Empty => none
-            Cons { head: r, tail: rs } =>
+            std.algebra.Empty => none
+            std.algebra.Cons { head: r, tail: rs } =>
               match exits {
-                Empty => none
-                Cons { head: x, tail: xs } =>
+                std.algebra.Empty => none
+                std.algebra.Cons { head: x, tail: xs } =>
                   let f = native_serve_deadline_failure(announcement: a, expected: e, response: r, exit_status: x)
                   native_serve_deadline_failures(announcements: as_rest, expected: more, responses: rs, exits: xs, acc: if f == "" { acc } else { acc |> list_push(f) })
               }
@@ -380,27 +366,27 @@ fn native_serve_deadline_failures(announcements: List<String>, expected: List<St
   }
 }
 
-fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: List<String>, refused_statuses: List<Int>, refused_stderrs: List<String>, deadline_announcements: List<String>, deadline_responses: List<String>, deadline_exit_statuses: List<Int>, unix_peer_account: String, unix_contended_statuses: List<Int>, unix_contended_stderrs: List<String>, unix_contended_kept: List<Bool>) -> ProcessExit {
+fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: std.types.List<String>, refused_statuses: std.types.List<Int>, refused_stderrs: std.types.List<String>, deadline_announcements: std.types.List<String>, deadline_responses: std.types.List<String>, deadline_exit_statuses: std.types.List<Int>, unix_peer_account: String, unix_contended_statuses: std.types.List<Int>, unix_contended_stderrs: std.types.List<String>, unix_contended_kept: std.types.List<Bool>) -> std.process.ProcessExit {
   if !starts_with(s: announcement, prefix: "native-serve listening on ") {
-    no_observation(reason: concat("the service did not announce a bound address: ", announcement))
+    gunbc.native_serve_probe_plan.no_observation(reason: concat("the service did not announce a bound address: ", announcement))
   } else if !starts_with(s: peer_announcement, prefix: "native-serve listening on ") {
-    no_observation(reason: concat("the peer service did not announce a bound address: ", peer_announcement))
+    gunbc.native_serve_probe_plan.no_observation(reason: concat("the peer service did not announce a bound address: ", peer_announcement))
   } else if (split(s: peer_announcement, delimiter: concat(":", concat(to_string(value: peer_port), " "))) |> count) != 2 {
-    no_observation(reason: concat("the peer port the requests named is not the port the peer announced: ", peer_announcement))
+    gunbc.native_serve_probe_plan.no_observation(reason: concat("the peer port the requests named is not the port the peer announced: ", peer_announcement))
   } else {
     match native_serve_refused_launch_failures(statuses: refused_statuses, stderrs: refused_stderrs, markers: native_serve_probe_refusal_markers, acc: []) {
-      Absent => no_observation(reason: "the refused launches do not join the declared refusals one for one")
+      Absent => gunbc.native_serve_probe_plan.no_observation(reason: "the refused launches do not join the declared refusals one for one")
       Present { value: refused_failures } =>
         match native_serve_deadline_failures(announcements: deadline_announcements, expected: native_serve_probe_deadline_announcements, responses: deadline_responses, exits: deadline_exit_statuses, acc: []) {
-          Absent => no_observation(reason: "the deadline launches do not join the declared deadline cases one for one")
+          Absent => gunbc.native_serve_probe_plan.no_observation(reason: "the deadline launches do not join the declared deadline cases one for one")
           Present { value: deadline_failures } =>
             match native_serve_case_failures(cases: native_serve_probe_cases(peer_port: peer_port), responses: responses, acc: []) {
-              Absent => no_observation(reason: "the responses do not join the cases one for one")
+              Absent => gunbc.native_serve_probe_plan.no_observation(reason: "the responses do not join the cases one for one")
               Present { value: case_failures } => {
                 let failures = concat(refused_failures, concat(deadline_failures, case_failures))
                 if (failures |> count) > 0 {
-                  ExitFailure { code: native_serve_probe_not_held_code, reason: concat("not held: ", failures |> join(separator: "; ")) }
-                } else { ExitSuccess }
+                  std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: concat("not held: ", failures |> join(separator: "; ")) }
+                } else { std.process.ExitSuccess }
               }
             }
         }

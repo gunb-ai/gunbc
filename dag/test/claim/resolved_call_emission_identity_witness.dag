@@ -1,50 +1,43 @@
 module test.claim.resolved_call_emission_identity_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data w_two_string_substring_contains_stays_runtime_bound: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.runtime_substring_contains_probe\nimport std.types { Bool, String }\nfn probe(s: String, sub: String) -> Bool { contains(s, sub) }\n")), "src/test_claim_runtime_substring_contains_probe.rs", ["v1_rt::contains("], [])
+test data w_two_string_substring_contains_stays_runtime_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.runtime_substring_contains_probe\nimport std.types { Bool, String }\nfn probe(s: String, sub: String) -> Bool { contains(s, sub) }\n")), "src/test_claim_runtime_substring_contains_probe.rs", ["v1_rt::contains("], [])
 
-test data w_primitive_bound_empty_map_stays_runtime_bound: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.runtime_empty_map_probe\nimport std.types { Int, String, Map }\nimport std.occurrence_identity { OccurrenceId }\nimport std.algebra { empty_map }\nfn probe() -> Map<String, Int> { empty_map() }\n")), "src/test_claim_runtime_empty_map_probe.rs", ["v1_rt::rc_empty_map"], ["v2_std_collection::empty_map("])
+test data w_primitive_bound_empty_map_stays_runtime_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.runtime_empty_map_probe\nimport std.types { Int, String, Map }\nimport std.occurrence_identity { OccurrenceId }\nimport std.algebra { empty_map }\nfn probe() -> Map<String, Int> { empty_map() }\n")), "src/test_claim_runtime_empty_map_probe.rs", ["v1_rt::rc_empty_map"], ["v2_std_collection::empty_map("])
 
-test data w_imported_generic_contains_keeps_declared_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.declared_contains_probe\nimport std.types { Int, Bool }\nimport std.occurrence_identity { OccurrenceId }\nimport std.algebra { FreeMonoid, contains }\nfn int_eq(left: Int, right: Int) -> Bool { left == right }\nfn probe(xs: FreeMonoid<Int>) -> Bool { contains(xs: xs, item: 1, eq: int_eq) }\n")), "src/test_claim_declared_contains_probe.rs", ["crate::std_algebra::contains("], ["v1_rt::contains("])
+test data w_imported_generic_contains_keeps_declared_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.declared_contains_probe\nimport std.types { Int, Bool }\nimport std.occurrence_identity { OccurrenceId }\nimport std.algebra { FreeMonoid, contains }\nfn int_eq(left: Int, right: Int) -> Bool { left == right }\nfn probe(xs: FreeMonoid<Int>) -> Bool { contains(xs: xs, item: 1, eq: int_eq) }\n")), "src/test_claim_declared_contains_probe.rs", ["crate::std_algebra::contains("], ["v1_rt::contains("])
 
-test data w_divergent_map_get_checked_keeps_declared_outcome_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.declared_map_get_probe\nimport std.types { Int, String, Map }\nimport std.occurrence_identity { OccurrenceId }\nimport v2.std.witness { map_get_checked }\nimport v2.std.diagnostic { Outcome }\nimport std.optional { Optional }\nfn probe(m: Map<String, Int>) -> Outcome<Optional<Int>> { map_get_checked(m: m, key: \"key\") }\n")), "src/test_claim_declared_map_get_probe.rs", ["crate::v2_std_witness::map_get_checked("], ["v1_rt::map_get("])
+test data w_divergent_map_get_checked_keeps_declared_outcome_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.declared_map_get_probe\nimport std.types { Int, String, Map }\nimport std.occurrence_identity { OccurrenceId }\nimport v2.std.witness { map_get_checked }\nimport v2.std.diagnostic { Outcome }\nimport std.optional { Optional }\nfn probe(m: Map<String, Int>) -> Outcome<Optional<Int>> { map_get_checked(m: m, key: \"key\") }\n")), "src/test_claim_declared_map_get_probe.rs", ["crate::v2_std_witness::map_get_checked("], ["v1_rt::map_get("])
 
-test data w_unrelated_same_named_declaration_never_becomes_runtime_primitive: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.local_contains_probe\nimport std.types { Int }\nfn contains(left: Int, right: Int, third: Int) -> Int { left + right + third }\nfn probe() -> Int { contains(1, 2, 3) }\n")), "src/test_claim_local_contains_probe.rs", ["contains(1, 2, 3)"], ["v1_rt::contains("])
+test data w_unrelated_same_named_declaration_never_becomes_runtime_primitive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.local_contains_probe\nimport std.types { Int }\nfn contains(left: Int, right: Int, third: Int) -> Int { left + right + third }\nfn probe() -> Int { contains(1, 2, 3) }\n")), "src/test_claim_local_contains_probe.rs", ["contains(1, 2, 3)"], ["v1_rt::contains("])
 
-test data w_product_data_call_initializer_reaches_typed_call_emission: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.product_data_call_probe\nimport std.types { String }\ntype ProbeIdentity { slug: String }\nfn make_probe_identity() -> ProbeIdentity { ProbeIdentity { slug: \"probe\" } }\ndata probe_identity: ProbeIdentity = make_probe_identity()\n")), "src/test_claim_product_data_call_probe.rs", ["make_probe_identity()"], ["unsupported mock expression"])
+test data w_product_data_call_initializer_reaches_typed_call_emission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.product_data_call_probe\nimport std.types { String }\ntype ProbeIdentity { slug: String }\nfn make_probe_identity() -> ProbeIdentity { ProbeIdentity { slug: \"probe\" } }\ndata probe_identity: ProbeIdentity = make_probe_identity()\n")), "src/test_claim_product_data_call_probe.rs", ["make_probe_identity()"], ["unsupported mock expression"])
 
-test data w_resolved_signature_owner_selects_runtime_primitive: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.resolved_signature_owner_probe\nimport std.types { Int, String, Map }\nfn probe(m: Map<String, Int>) -> Map<String, Int> { map_insert(m, \"key\", 1) }\n")), "src/test_claim_resolved_signature_owner_probe.rs", ["v1_rt::rc_map_insert("], ["call target identity was not established"])
+test data w_resolved_signature_owner_selects_runtime_primitive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.resolved_signature_owner_probe\nimport std.types { Int, String, Map }\nfn probe(m: Map<String, Int>) -> Map<String, Int> { map_insert(m, \"key\", 1) }\n")), "src/test_claim_resolved_signature_owner_probe.rs", ["v1_rt::rc_map_insert("], ["call target identity was not established"])
 
-test data w_homonym_string_contains_keeps_authored_body: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.homonym_string_contains_probe\nimport std.types { Bool, String }\nfn string_contains(s: String, pattern: String) -> Bool { false }\nfn probe() -> Bool { string_contains(s: \"haystack\", pattern: \"stack\") }\n")), "src/test_claim_homonym_string_contains_probe.rs", ["false"], ["v1_rt::string_contains("])
+test data w_homonym_string_contains_keeps_authored_body: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.homonym_string_contains_probe\nimport std.types { Bool, String }\nfn string_contains(s: String, pattern: String) -> Bool { false }\nfn probe() -> Bool { string_contains(s: \"haystack\", pattern: \"stack\") }\n")), "src/test_claim_homonym_string_contains_probe.rs", ["false"], ["v1_rt::string_contains("])
 
-test data w_algebra_string_contains_delegate_reaches_the_bridge: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.algebra_string_contains_probe\nimport std.types { Bool, String }\nimport std.algebra { string_contains }\nfn probe() -> Bool { string_contains(s: \"haystack\", pattern: \"stack\") }\n")), "src/test_claim_algebra_string_contains_probe.rs", ["v1_rt::string_contains("], [])
+test data w_algebra_string_contains_delegate_reaches_the_bridge: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.algebra_string_contains_probe\nimport std.types { Bool, String }\nimport std.algebra { string_contains }\nfn probe() -> Bool { string_contains(s: \"haystack\", pattern: \"stack\") }\n")), "src/test_claim_algebra_string_contains_probe.rs", ["v1_rt::string_contains("], [])
 
-test data w_host_text_chars_reaches_the_bridge: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.host_text_chars_probe\nimport std.types { Char, List }\nimport std.host_text { chars }\nfn probe() -> List<Char> { chars(text: \"a\") }\n")), "src/test_claim_host_text_chars_probe.rs", ["v1_rt::chars("], [])
+test data w_host_text_chars_reaches_the_bridge: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.host_text_chars_probe\nimport std.types { Char, List }\nimport std.host_text { chars }\nfn probe() -> List<Char> { chars(text: \"a\") }\n")), "src/test_claim_host_text_chars_probe.rs", ["v1_rt::chars("], [])
 
-test data w_homonym_chars_keeps_authored_body: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.homonym_chars_probe\nimport std.integer { Int }\nfn chars(text: Int) -> Int { 424242 }\nfn probe() -> Int { chars(text: 1) }\n")), "src/test_claim_homonym_chars_probe.rs", ["424242"], ["v1_rt::chars("])
+test data w_homonym_chars_keeps_authored_body: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.homonym_chars_probe\nimport std.integer { Int }\nfn chars(text: Int) -> Int { 424242 }\nfn probe() -> Int { chars(text: 1) }\n")), "src/test_claim_homonym_chars_probe.rs", ["424242"], ["v1_rt::chars("])
 
-test data w_algebra_list_push_reaches_the_bridge: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.algebra_list_push_probe\nimport std.types { Int, List }\nimport std.algebra { list_push }\nfn probe() -> List<Int> { list_push(xs: [1], item: 2) }\n")), "src/test_claim_algebra_list_push_probe.rs", ["v1_rt::rc_list_push("], [])
+test data w_algebra_list_push_reaches_the_bridge: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.algebra_list_push_probe\nimport std.types { Int, List }\nimport std.algebra { list_push }\nfn probe() -> List<Int> { list_push(xs: [1], item: 2) }\n")), "src/test_claim_algebra_list_push_probe.rs", ["v1_rt::rc_list_push("], [])
 
-test data w_homonym_list_push_keeps_authored_body: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.homonym_list_push_probe\nimport std.integer { Int }\nfn list_push(xs: Int, item: Int) -> Int { 424243 }\nfn probe() -> Int { list_push(xs: 1, item: 2) }\n")), "src/test_claim_homonym_list_push_probe.rs", ["424243"], ["v1_rt::rc_list_push("])
+test data w_homonym_list_push_keeps_authored_body: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.homonym_list_push_probe\nimport std.integer { Int }\nfn list_push(xs: Int, item: Int) -> Int { 424243 }\nfn probe() -> Int { list_push(xs: 1, item: 2) }\n")), "src/test_claim_homonym_list_push_probe.rs", ["424243"], ["v1_rt::rc_list_push("])

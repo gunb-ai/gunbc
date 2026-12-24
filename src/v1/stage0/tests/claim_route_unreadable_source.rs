@@ -11,6 +11,16 @@
 // own authority module from them.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
+use v1_compiler::cli_run::target_invocation_host::{
+    test_verb, InvocationOutcome, TestInvocationOptions,
+};
+use v1_compiler::gunbc_invocation_termination::InvocationTermination;
+
+// THE READ-SET RECEIPT IS AN ENVIRONMENT VARIABLE, so the three tests that read one take the same
+// process-global serialiser `claim_route_reads_only_its_closure.rs` uses: the variable is set, the
+// route is driven in-process, and the variable is cleared again -- no child process is involved.
+static READ_SET_LOCK: Mutex<()> = Mutex::new(());
 
 fn scratch_claim_root(name: &str, file: &str, body: &str) -> String {
     // Under the workspace root: the resolve normalizes every source path to a workspace-relative
@@ -243,7 +253,7 @@ fn two_claim_sources_declaring_one_module_refuse_naming_both_paths() {
 /// even when it happens to leave the claim green, so compare the complete recorded sets as well.
 #[test]
 fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
-    use std::{collections::BTreeSet, fs, process::Command};
+    use std::{collections::BTreeSet, fs};
 
     struct Fixture(PathBuf);
     impl Drop for Fixture {
@@ -276,20 +286,32 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
 
     let observe = |receipt_name: &str| -> BTreeSet<String> {
         let receipt = fixture.0.join(receipt_name);
-        let output = Command::new(env!("CARGO_BIN_EXE_gunbc"))
-            .current_dir(&workspace)
-            .args(["test", &label])
-            .env("GUNBC_READ_SET_OUT", &receipt)
-            .output()
-            .expect("run exact claim");
-        let stdout = String::from_utf8_lossy(&output.stdout);
+        let _ = fs::remove_file(&receipt);
+        let _serial = READ_SET_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::env::set_var("GUNBC_READ_SET_OUT", &receipt);
+        let outcome = test_verb(&TestInvocationOptions::single_operand(&label));
+        std::env::remove_var("GUNBC_READ_SET_OUT");
+        // THE ROUTE'S OWN TWO OBSERVABLES. The per-claim lines a child printed are folded from the
+        // judged members inside the host (`claim_route_fold`) and written to stdout; they are not part
+        // of what the route returns. The operand the route renders back IS this exact label, so "this
+        // label selected one claim, it held, and nothing came back unobserved" is the same claim as the
+        // child's single `<label> HELD ` line, and states one more thing the child's lines left to the
+        // exit code.
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationObservationHeld,
+            "{}",
+            outcome.message
+        );
         assert!(
-            output.status.success()
-                && stdout
-                    .lines()
-                    .any(|l| l.starts_with(&format!("{label} HELD "))),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&output.stderr)
+            outcome.message.contains(&label)
+                && outcome
+                    .message
+                    .contains("1 claim(s): 1 held, 0 did not hold, 0 unobserved"),
+            "{}",
+            outcome.message
         );
         fs::read_to_string(receipt)
             .expect("recorded claim reads")
@@ -335,7 +357,7 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
 #[cfg(unix)]
 #[test]
 fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
-    use std::{fs, os::unix::fs::symlink, process::Command};
+    use std::{fs, os::unix::fs::symlink};
     struct Fixture(PathBuf);
     impl Drop for Fixture {
         fn drop(&mut self) {
@@ -349,22 +371,30 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
     let fixture = Fixture(workspace.join(&dir));
     symlink("alias", fixture.0.join("chosen.dag")).expect("module link");
     symlink("bytes", fixture.0.join("alias")).expect("dangling link");
-    let invoke = |receipt: &str| {
-        Command::new(env!("CARGO_BIN_EXE_gunbc"))
-            .current_dir(&workspace)
-            .args(["test", &format!("//test/manual/{name}/chosen:chosen")])
-            .env("GUNBC_READ_SET_OUT", fixture.0.join(receipt))
-            .output()
-            .expect("run exact label")
+    let invoke = |receipt: &str| -> InvocationOutcome {
+        let receipt_path = fixture.0.join(receipt);
+        let _ = fs::remove_file(&receipt_path);
+        let _serial = READ_SET_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::env::set_var("GUNBC_READ_SET_OUT", &receipt_path);
+        let outcome = test_verb(&TestInvocationOptions::single_operand(&format!(
+            "//test/manual/{name}/chosen:chosen"
+        )));
+        std::env::remove_var("GUNBC_READ_SET_OUT");
+        outcome
     };
 
     let missing = invoke("missing.reads");
-    let rendered = format!(
-        "{}{}",
-        String::from_utf8_lossy(&missing.stdout),
-        String::from_utf8_lossy(&missing.stderr)
+    let rendered = missing.message.clone();
+    // THE SAME REFUSAL THE WIRE RENDERS AS EXIT 2, asserted at the route: `SubjectUnreached` is the
+    // termination `cli_wire_invocation_contract` maps to 2, and the map itself is
+    // `gunbc.invocation_termination`'s since #18507. The sentence under test is byte-identical.
+    assert_eq!(
+        missing.termination,
+        InvocationTermination::InvocationSubjectUnreached,
+        "{rendered}"
     );
-    assert_eq!(missing.status.code(), Some(2), "{rendered}");
     assert!(
         rendered.contains("failed to read layout module")
             && rendered.contains(&format!("{dir}/chosen.dag")),
@@ -377,10 +407,11 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
     )
     .expect("source bytes");
     let held = invoke("held.reads");
-    assert!(
-        held.status.success(),
+    assert_eq!(
+        held.termination,
+        InvocationTermination::InvocationObservationHeld,
         "{}",
-        String::from_utf8_lossy(&held.stderr)
+        held.message
     );
     let reads = fs::read_to_string(fixture.0.join("held.reads")).expect("recorded reads");
     for member in ["chosen.dag", "alias", "bytes"] {
@@ -396,7 +427,7 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
 #[cfg(unix)]
 #[test]
 fn recursive_selection_records_the_target_of_a_linked_directory() {
-    use std::{fs, os::unix::fs::symlink, process::Command};
+    use std::{fs, os::unix::fs::symlink};
     struct Fixture(PathBuf, PathBuf);
     impl Drop for Fixture {
         fn drop(&mut self) {
@@ -419,26 +450,63 @@ fn recursive_selection_records_the_target_of_a_linked_directory() {
         format!("module test.claim.{name}.first\n\ntest fn first() -> Bool {{ true }}\n"),
     )
     .unwrap();
-    let run = |receipt_name: &str| {
+    // THE ROUTE'S JUDGING CALL, the one `test_verb` wraps and the one this file's other in-process
+    // tests use: it returns the members the printed lines are folded from, so the identity of what was
+    // selected is asserted on the member's own fields (module path + test function) instead of on the
+    // text of a line. An `Ok` is the no-refusal half the child's exit 0 carried: a refusal comes back
+    // `Err`, and its exit code is asserted by the two refusal tests above and by
+    // `cli_wire_invocation_contract`. The selection scope and predicate are the `/...` operand spelled
+    // the way `route_selecting` spells it.
+    let run = |receipt_name: &str| -> (Vec<(String, String, bool)>, String) {
         let receipt = fixture.1.join(receipt_name);
-        let output = Command::new(env!("CARGO_BIN_EXE_gunbc"))
-            .current_dir(&workspace)
-            .args(["test", &format!("//test/claim/{name}/...")])
-            .env("GUNBC_READ_SET_OUT", &receipt)
-            .output()
-            .expect("run subtree selection");
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(
-            output.status.success(),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&output.stderr)
+        let _ = fs::remove_file(&receipt);
+        let _serial = READ_SET_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::env::set_current_dir(&workspace).expect("enter workspace");
+        std::env::set_var("GUNBC_READ_SET_OUT", &receipt);
+        let judged = v1_compiler::cli_run::run_claim_route(
+            &v1_compiler::cli_run::witness_layer_roots(),
+            &[v1_compiler::cli_run::ClaimSelectionScope {
+                module_segments: vec!["test".into(), "claim".into(), name.clone()],
+                beneath: true,
+            }],
+            &|module| module.starts_with(&format!("test.claim.{name}")),
+            &|_, _| true,
+            v1_compiler::v1_interpreter::ExecutionMode::Hermetic,
+            None,
+            None,
         );
-        (stdout, fs::read_to_string(receipt).unwrap())
+        std::env::remove_var("GUNBC_READ_SET_OUT");
+        let members = judged.unwrap_or_else(|refused| {
+            panic!("the recursive selection must be judged, not refused: {refused}")
+        });
+        (
+            members
+                .iter()
+                .map(|m| {
+                    (
+                        m.module_path.clone(),
+                        m.function.clone(),
+                        matches!(
+                            m.outcome,
+                            v1_compiler::cli_run::ClaimMemberOutcome::Evaluated(
+                                v1_compiler::cli_run::ClaimOutcome::Pass
+                            )
+                        ),
+                    )
+                })
+                .collect(),
+            fs::read_to_string(receipt).unwrap(),
+        )
     };
+    let first = (
+        format!("test.claim.{name}.first"),
+        "first".to_string(),
+        true,
+    );
     let (initial, reads) = run("initial.reads");
-    let first = format!("//test/claim/{name}/first:first HELD outcome=Pass ");
-    assert_eq!(initial.lines().count(), 1, "{initial}");
-    assert!(initial.contains(&first), "{initial}");
+    assert_eq!(initial, vec![first.clone()], "{initial:?}");
     assert!(reads.lines().any(|row| row == format!("dir {target}")));
 
     fs::write(
@@ -447,10 +515,10 @@ fn recursive_selection_records_the_target_of_a_linked_directory() {
     )
     .unwrap();
     let (extended, _) = run("extended.reads");
-    let second = format!("//test/claim/{name}/members/second:second HELD outcome=Pass ");
-    assert_eq!(extended.lines().count(), 2, "{extended}");
-    assert!(
-        extended.contains(&first) && extended.contains(&second),
-        "{extended}"
+    let second = (
+        format!("test.claim.{name}.members.second"),
+        "second".to_string(),
+        true,
     );
+    assert_eq!(extended, vec![first, second], "{extended:?}");
 }

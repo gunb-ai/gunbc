@@ -1,24 +1,19 @@
 module extdeps.git.plumbing
 
-import std.types { Bool, FilePath, Int, List, NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.git.object_store { GitObjectId, GitRefName, git_object_id_eq, git_object_id_wire_hex }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.git.plumbing",
       decl_name: "GitRepositoryAddress",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -26,10 +21,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GitRepositoryAddress
-  = GitWorktreeAt { path: FilePath }
-  | GitDirectoryAt { path: FilePath, run_in: FilePath }
+  = GitWorktreeAt { path: std.types.FilePath }
+  | GitDirectoryAt { path: std.types.FilePath, run_in: std.types.FilePath }
 
-fn git_repository_address_argv(address: GitRepositoryAddress) -> List<String> {
+fn git_repository_address_argv(address: GitRepositoryAddress) -> std.types.List<String> {
   match address {
     GitWorktreeAt { path } => ["-C", path as String]
     GitDirectoryAt { path, run_in } =>
@@ -37,19 +32,19 @@ fn git_repository_address_argv(address: GitRepositoryAddress) -> List<String> {
   }
 }
 
-fn git_index_file_env_argv(index: FilePath) -> List<String> {
+fn git_index_file_env_argv(index: std.types.FilePath) -> std.types.List<String> {
   ["env", concat("GIT_INDEX_FILE=", index as String)]
 }
 
 type GitCommitParents
   = GitNoParents
-  | GitParents { first: NonEmptyStr, remaining: List<NonEmptyStr> }
+  | GitParents { first: std.types.NonEmptyStr, remaining: std.types.List<std.types.NonEmptyStr> }
 
-fn git_commit_parent_flag_argv(parent: NonEmptyStr) -> List<String> {
+fn git_commit_parent_flag_argv(parent: std.types.NonEmptyStr) -> std.types.List<String> {
   ["-p", parent as String]
 }
 
-fn git_commit_parents_argv(parents: GitCommitParents) -> List<String> {
+fn git_commit_parents_argv(parents: GitCommitParents) -> std.types.List<String> {
   match parents {
     GitNoParents => []
     GitParents { first, remaining } =>
@@ -63,7 +58,7 @@ fn git_commit_parents_argv(parents: GitCommitParents) -> List<String> {
 service git.Plumbing {
   operation HashObjectWrite {
     requires opaque
-    input { address: GitRepositoryAddress, path: FilePath }
+    input { address: GitRepositoryAddress, path: std.types.FilePath }
     output {
       oid: String from "stdout"
       exit_code: Int from "exit_code"
@@ -149,7 +144,7 @@ service git.Plumbing {
 
   operation ReadTreeIntoIndex {
     requires opaque
-    input { address: GitRepositoryAddress, index: FilePath, treeish: String }
+    input { address: GitRepositoryAddress, index: std.types.FilePath, treeish: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -159,7 +154,7 @@ service git.Plumbing {
 
   operation ReadTreeIntoIndexPrefixed {
     requires opaque
-    input { address: GitRepositoryAddress, index: FilePath, prefix: String, treeish: String }
+    input { address: GitRepositoryAddress, index: std.types.FilePath, prefix: String, treeish: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -169,7 +164,7 @@ service git.Plumbing {
 
   operation AddAllIntoIndex {
     requires opaque
-    input { address: GitRepositoryAddress, index: FilePath }
+    input { address: GitRepositoryAddress, index: std.types.FilePath }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -179,7 +174,7 @@ service git.Plumbing {
 
   operation UpdateIndexCacheInfo {
     requires opaque
-    input { address: GitRepositoryAddress, index: FilePath, mode: String, oid: String, path: String }
+    input { address: GitRepositoryAddress, index: std.types.FilePath, mode: String, oid: String, path: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -189,7 +184,7 @@ service git.Plumbing {
 
   operation WriteTreeFromIndex {
     requires opaque
-    input { address: GitRepositoryAddress, index: FilePath }
+    input { address: GitRepositoryAddress, index: std.types.FilePath }
     output {
       tree: String from "stdout"
       exit_code: Int from "exit_code"
@@ -200,7 +195,7 @@ service git.Plumbing {
 
   operation CheckoutIndexToPrefix {
     requires opaque
-    input { address: GitRepositoryAddress, index: FilePath, prefix: String }
+    input { address: GitRepositoryAddress, index: std.types.FilePath, prefix: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -241,7 +236,7 @@ service git.Plumbing {
 
   operation InitAt {
     requires none
-    input { address: GitRepositoryAddress, path: FilePath }
+    input { address: GitRepositoryAddress, path: std.types.FilePath }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -251,7 +246,7 @@ service git.Plumbing {
 
   operation InitBareAt {
     requires none
-    input { address: GitRepositoryAddress, path: FilePath }
+    input { address: GitRepositoryAddress, path: std.types.FilePath }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -303,12 +298,12 @@ service git.Plumbing {
 }
 
 type GitExactRefMutation
-  = GitCreateRefIfAbsent { name: GitRefName, new: GitObjectId }
-  | GitAdvanceRefIfExpected { name: GitRefName, expected_old: GitObjectId, new: GitObjectId }
-  | GitDeleteRefIfExpected { name: GitRefName, expected_old: GitObjectId }
+  = GitCreateRefIfAbsent { name: extdeps.git.object_store.GitRefName, new: extdeps.git.object_store.GitObjectId }
+  | GitAdvanceRefIfExpected { name: extdeps.git.object_store.GitRefName, expected_old: extdeps.git.object_store.GitObjectId, new: extdeps.git.object_store.GitObjectId }
+  | GitDeleteRefIfExpected { name: extdeps.git.object_store.GitRefName, expected_old: extdeps.git.object_store.GitObjectId }
 
 type GitRefObservation
-  = GitRefObserved { oid: GitObjectId }
+  = GitRefObserved { oid: extdeps.git.object_store.GitObjectId }
   | GitRefAbsent
   | GitRefObservationRefused { exit_code: Int, stderr: String }
 
@@ -319,7 +314,7 @@ type GitRefMutationOutcome
   | GitRefMutationObservationRefused { mutation: GitExactRefMutation, exit_code: Int, stderr: String }
   | GitRefMutationReadBackMismatch { mutation: GitExactRefMutation, observed: GitRefObservation }
 
-fn git_exact_ref_mutation_name(mutation: GitExactRefMutation) -> GitRefName {
+fn git_exact_ref_mutation_name(mutation: GitExactRefMutation) -> extdeps.git.object_store.GitRefName {
   match mutation {
     GitCreateRefIfAbsent { name, new } => name
     GitAdvanceRefIfExpected { name, expected_old, new } => name
@@ -347,7 +342,7 @@ fn git_ref_observation_eq(left: GitRefObservation, right: GitRefObservation) -> 
   match left {
     GitRefObserved { oid } =>
       match right {
-        GitRefObserved { oid: other } => git_object_id_eq(left: oid, right: other)
+        GitRefObserved { oid: other } => extdeps.git.object_store.git_object_id_eq(left: oid, right: other)
         GitRefAbsent => false
         GitRefObservationRefused { exit_code, stderr } => false
       }

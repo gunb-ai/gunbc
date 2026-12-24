@@ -32,10 +32,10 @@
 //! environment variable carries it (gunbc.design_ruling
 //! resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
 //! directory is created by the instance's own provisioning (today the restricted-compile setup plan's
-//! directory rows; the srv1 lab and live stores are declared by roadmap node
-//! host-accounts-are-trust-boundaries and converged by roadmap node
-//! instances-deploy-only-through-the-release-pair-route), never by this module: a binary with no such directory beside it has no
-//! store, and runs exactly as before this module existed.
+//! directory rows and the dashboard instance directory plan), never by this module.
+//! An explicitly provisioned private service directory selects only its owner.
+//! Other accounts running that same executable have no store. An ordinary
+//! single-account store still refuses denied reads, as does the service owner.
 //!
 //! THE KEY. Three axes in declared order, as a seed-local SHA-256 fold under a fixed tag (the
 //! `native_product_cache` construction, for the same reason: a collision serves a WRONG PROGRAM, and
@@ -89,6 +89,8 @@ use std::rc::Rc;
 
 /// Mirrors `gunbc.resolved_program_materialization::resolved_program_store_leaf`.
 const STORE_LEAF: &str = "resolved-programs";
+/// Mirrors gunbc.resolved_program_store_root::resolved_program_service_leaf.
+const SERVICE_LEAF: &str = "service";
 const LAYOUT_DIR: &str = "v2";
 const SCOPES_DIR: &str = "scopes";
 const PROGRAMS_DIR: &str = "programs";
@@ -154,8 +156,37 @@ pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, super::Lo
             exe.display()
         ))
     })?;
-    match std::fs::metadata(&root) {
-        Ok(m) if m.is_dir() => Ok(Some(root)),
+    // SAFETY: geteuid has no preconditions.
+    provisioned_store(root, unsafe { libc::geteuid() })
+}
+
+fn provisioned_store(root: PathBuf, uid: u32) -> Result<Option<PathBuf>, super::LoadEntryRefusal> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(&root) {
+        Ok(parent) if parent.is_dir() => {
+            let service = root.join(SERVICE_LEAF);
+            match std::fs::symlink_metadata(&service) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some(root)),
+                Err(e) => Err(match fault(&root, "inspecting", &service, e) {
+                    Fault::Denied(m) => super::LoadEntryRefusal::WrongAccount(m),
+                    Fault::Cause(cause) => super::LoadEntryRefusal::Store(cause),
+                }),
+                Ok(m) if !m.is_dir() || m.uid() != parent.uid() || parent.mode() & 0o022 != 0
+                    || m.mode() & 0o777 != 0o700 =>
+                    Err(super::LoadEntryRefusal::Store(format!(
+                        "{} must be a private directory (0700) owned by the owner of its protected parent",
+                        service.display()
+                    ))),
+                Ok(m) if m.uid() == uid => Ok(Some(service)),
+                Ok(m) => {
+                    eprintln!(
+                        "[resolved-program] no store: {} is provisioned for service uid {}, running uid {uid}",
+                        service.display(), m.uid()
+                    );
+                    Ok(None)
+                }
+            }
+        }
         Ok(_) => Err(super::LoadEntryRefusal::Store(format!(
             "{} is beside the running binary but is not a directory",
             root.display()
@@ -287,8 +318,8 @@ fn field(h: &mut Sha256, bytes: &[u8]) {
 /// the store would then be enumerated by a resolve that reads that root, so the run that publishes an
 /// entry would change the facts that key it, and every later lookup would miss.
 ///
-/// A root enters this key through the ONE canonical-path relation (`canonical_under_workspace`), never
-/// through the spelling argv handed over. Keying the spelling was a second identity: a governed read
+/// A root enters this key through the ONE canonical-path relation (`canonical_under_workspace`) as well
+/// as through the invocation fields. Keying the spelling ALONE was a second identity: a governed read
 /// records layout paths and never observes the root alias it was reached through, so an alias retargeted
 /// from one corpus to another -- `alias -> dag` becoming `alias -> src/v2` -- left the scope identical
 /// and a stored program whose provider is no longer admitted was handed back as if it were current. The
@@ -332,6 +363,29 @@ pub(super) fn program_scope(
                 .as_bytes(),
         );
     }
+    Ok(finish_scope(
+        h,
+        compiler,
+        source_roots,
+        admission,
+        entry_file,
+        functions,
+    ))
+}
+
+/// Both scope tags use the same ordered invocation fields and compiler slot.
+fn finish_scope(
+    mut h: Sha256,
+    compiler: &str,
+    source_roots: &[String],
+    admission: &str,
+    entry_file: &str,
+    functions: &[String],
+) -> ProgramScope {
+    h.update((source_roots.len() as u64).to_le_bytes());
+    for root in source_roots {
+        field(&mut h, root.as_bytes());
+    }
     field(&mut h, admission.as_bytes());
     field(&mut h, entry_file.as_bytes());
     h.update((functions.len() as u64).to_le_bytes());
@@ -344,11 +398,11 @@ pub(super) fn program_scope(
     field(&mut s, b"slot");
     field(&mut s, compiler.as_bytes());
     field(&mut s, scope.as_bytes());
-    Ok(ProgramScope {
+    ProgramScope {
         compiler: compiler.to_string(),
         scope,
         slot: format!("{:x}", s.finalize()),
-    })
+    }
 }
 
 /// THE FOLD: tag | compiler | closure | scope -> the program's address.
@@ -404,20 +458,12 @@ pub(super) struct ObservedFact {
     pub path: String,
 }
 
-fn anchored(workspace_root: &Path, path: &str) -> PathBuf {
-    if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        workspace_root.join(path)
-    }
-}
-
 /// What a recorded path holds now. A FILE fact is its content digest, or the link text when the path
 /// itself is a link (a followed link is recorded as a file fact on the link); a PROBE fact is the
 /// path's kind; a DIRECTORY fact is the digest of the `.dag` listing beneath it as the resolve's own
 /// walker (`collect_dag_files_result`) enumerates it. `Err` when the observation could not be made.
 fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, String> {
-    let at = anchored(workspace_root, path);
+    let at = workspace_root.join(path);
     match kind {
         "file" => match std::fs::symlink_metadata(&at) {
             Ok(m) if m.file_type().is_symlink() => {
@@ -434,6 +480,7 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
             Err(e) if is_absent(&e) => Ok("absent".to_string()),
             Err(e) => Err(format!("inspecting {}: {e}", at.display())),
         },
+        "contain" => Ok(containment_observation(workspace_root, path)),
         "probe" => Ok(path_kind(&at)?),
         "dir" => match std::fs::metadata(&at) {
             Ok(m) if m.is_dir() => {
@@ -460,6 +507,13 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
 }
 
 /// What a directory fact observes now, for an acquisition to keep beside the fact it records.
+pub(super) fn containment_observation(workspace_root: &Path, path: &str) -> String {
+    let at = workspace_root.join(path);
+    super::demand_acquire::located_directory_identity(&at)
+        .to_string_lossy()
+        .into_owned()
+}
+
 pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
     observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
 }
@@ -473,7 +527,7 @@ pub(super) fn file_observation(
 ) -> String {
     match consumed {
         Some(content)
-            if !std::fs::symlink_metadata(anchored(workspace_root, path))
+            if !std::fs::symlink_metadata(workspace_root.join(path))
                 .is_ok_and(|m| m.file_type().is_symlink()) =>
         {
             format!("sha256:{}", hex(content.as_bytes()))
@@ -501,15 +555,47 @@ fn path_kind(at: &Path) -> Result<String, String> {
 }
 
 /// The manifest's text: the header, the compiler and scope it belongs to, then one line per fact in order.
-fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
+pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
     let mut out = format!(
         "{MANIFEST_HEADER}\ncompiler {}\nscope {}\n",
         scope.compiler, scope.scope
     );
     for f in facts {
-        out.push_str(&format!("{} {} {}\n", f.kind, f.observation, f.path));
+        out.push_str(&format!(
+            "{} {} {}\n",
+            f.kind,
+            encode_field(&f.observation),
+            encode_field(&f.path)
+        ));
     }
     out
+}
+
+fn encode_field(value: &str) -> String {
+    value.replace('%', "%25").replace(' ', "%20")
+}
+
+fn decode_field(value: &str) -> Option<String> {
+    if !value.contains('%') {
+        return Some(value.to_string());
+    }
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        if let Some(tail) = tail.strip_prefix("%25") {
+            out.push('%');
+            rest = tail;
+        } else if let Some(tail) = tail.strip_prefix("%20") {
+            out.push(' ');
+            rest = tail;
+        } else {
+            return None;
+        }
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// The closure axis: the digest of the facts, in order.
@@ -526,7 +612,10 @@ pub(super) fn closure_digest(facts: &[ObservedFact]) -> String {
     format!("{:x}", h.finalize())
 }
 
-fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>, String> {
+pub(super) fn parse_manifest(
+    text: &str,
+    scope: &ProgramScope,
+) -> Result<Vec<ObservedFact>, String> {
     let mut lines = text.lines();
     if lines.next() != Some(MANIFEST_HEADER) {
         return Err("the manifest header is not this format's".to_string());
@@ -542,13 +631,18 @@ fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>,
         let mut parts = line.splitn(3, ' ');
         match (parts.next(), parts.next(), parts.next()) {
             (Some(kind), Some(observation), Some(path))
-                if matches!(kind, "file" | "probe" | "dir") && !path.is_empty() =>
+                if matches!(kind, "file" | "probe" | "dir" | "contain") =>
             {
-                facts.push(ObservedFact {
-                    kind: kind.to_string(),
-                    observation: observation.to_string(),
-                    path: path.to_string(),
-                })
+                match (decode_field(observation), decode_field(path)) {
+                    (Some(observation), Some(path)) if !path.is_empty() => {
+                        facts.push(ObservedFact {
+                            kind: kind.to_string(),
+                            observation,
+                            path,
+                        })
+                    }
+                    _ => return Err(format!("the manifest line `{line}` is not a fact")),
+                }
             }
             _ => return Err(format!("the manifest line `{line}` is not a fact")),
         }
@@ -582,16 +676,40 @@ pub(super) fn observe_read_set(
                     .iter()
                     .filter_map(|c| char::from_u32(*c as u32))
                     .collect();
-                if observation != format!("sha256:{}", hex(read.as_bytes())) {
-                    return Err(format!(
-                        "{path} changed while it was being resolved; this resolve's program is not \
-                         keyed by what is on disk now"
-                    ));
+                let read_observation = format!("sha256:{}", hex(read.as_bytes()));
+                if observation != read_observation {
+                    // A path the resolve read through a link is observed as its link, never as
+                    // bytes: `observe` reports `link:` for a symlink and the bytes live at the
+                    // referent. The record chain writes the referent's own content fact under the
+                    // referent's path, so the bytes this resolve read are accounted for there.
+                    // Accept only when that fact is recorded and observes exactly those bytes;
+                    // anything else is the tree moving under the resolve.
+                    let accounted: Option<String> =
+                        std::fs::canonicalize(workspace_root.join(path))
+                            .ok()
+                            .and_then(|referent| {
+                                let at = super::module_index_path_key(&referent);
+                                recorded
+                                    .facts
+                                    .iter()
+                                    .any(|(fact_kind, fact_path)| {
+                                        fact_kind == "file" && fact_path == &at
+                                    })
+                                    .then(|| observe(workspace_root, "file", &at).ok())
+                                    .flatten()
+                            });
+                    if accounted.as_deref() != Some(read_observation.as_str()) {
+                        return Err(format!(
+                            "{path} changed while it was being resolved; this resolve's program is \
+                             not keyed by what is on disk now"
+                        ));
+                    }
                 }
             }
         }
         let held = recorded.observed(kind, path);
         if (kind == "dir" && held != Some(observation.as_str()))
+            || (kind == "contain" && held != Some(observation.as_str()))
             || (kind == "file" && held.is_some_and(|held| held != observation))
         {
             return Err(format!(
@@ -615,9 +733,24 @@ pub(super) fn observe_read_set(
     Ok(facts)
 }
 
+pub(super) fn acquired_reads(facts: Vec<ObservedFact>) -> super::demand_acquire::AcquiredReads {
+    let mut held = super::demand_acquire::AcquiredReads::default();
+    for fact in facts {
+        if matches!(fact.kind.as_str(), "dir" | "file" | "contain") {
+            held.observed
+                .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
+        }
+        held.facts.insert((fact.kind, fact.path));
+    }
+    held
+}
+
 /// Whether every fact of a manifest still holds. `Ok(false)` when one does not -- the tree moved, a
 /// miss for this manifest. `Err` when an observation cannot be made at all.
-fn manifest_holds(workspace_root: &Path, facts: &[ObservedFact]) -> Result<bool, String> {
+pub(super) fn manifest_holds(
+    workspace_root: &Path,
+    facts: &[ObservedFact],
+) -> Result<bool, String> {
     for f in facts {
         if observe(workspace_root, &f.kind, &f.path)? != f.observation {
             return Ok(false);
@@ -810,12 +943,13 @@ fn publish(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     linked
 }
 
-/// Encode, seal and publish the resolve's product under the key its observed read set completes, then
-/// its manifest, then bound the programs held to the family budget.
+/// Verify the reads before sealing either product. Worktree reads determine the closure and
+/// require a manifest. An exported slice supplies its own closure and must cover every read.
 pub(super) fn commit(
     root: &Path,
     workspace_root: &Path,
     scope: &ProgramScope,
+    slice: Option<&BinarySourceSlice>,
     recorded: Option<super::demand_acquire::AcquiredReads>,
     record: &ResolvedProgramRecord,
 ) -> Commit {
@@ -829,26 +963,48 @@ pub(super) fn commit(
             cause: "the resolve recorded no read set".to_string(),
         };
     }
+    if let Some(slice) = slice {
+        if let Some((kind, path)) = recorded
+            .facts
+            .iter()
+            .find(|(_, path)| !inside_a_source_root(path, slice))
+        {
+            return Commit::Refused {
+                cause: format!(
+                    "the resolve consulted {kind} {path}, outside the binary's source slice, so the \
+                     slice does not address this program"
+                ),
+            };
+        }
+    }
     let facts = match observe_read_set(workspace_root, &recorded, &record.source_indices) {
         Ok(f) => f,
         Err(cause) => return Commit::Refused { cause },
     };
-    let closure = closure_digest(&facts);
+    let closure = match slice {
+        Some(slice) => slice.closure.clone(),
+        None => {
+            let dir = scope_dir(root, scope);
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                return fault(root, "creating", &dir, e).into();
+            }
+            closure_digest(&facts)
+        }
+    };
     let key = program_key(scope, &closure);
-    if let Err(e) = std::fs::create_dir_all(scope_dir(root, scope)) {
-        return fault(root, "creating", &scope_dir(root, scope), e).into();
-    }
     let (size, occupied) = match seal_program(root, &key, record) {
         Ok(sealed) => sealed,
         Err(refused) => return refused,
     };
-    // The manifest is published AFTER the program, so a manifest names a program that was complete
-    // when it appeared. An existing manifest for these facts is the same text.
-    let manifest = manifest_path(root, scope, &closure);
-    match publish(manifest.as_path(), manifest_text(scope, &facts).as_bytes()) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return fault(root, "publishing", &manifest, e).into(),
+    if slice.is_none() {
+        // The manifest is published AFTER the program, so a manifest names a program that was complete
+        // when it appeared. An existing manifest for these facts is the same text.
+        let manifest = manifest_path(root, scope, &closure);
+        match publish(manifest.as_path(), manifest_text(scope, &facts).as_bytes()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return fault(root, "publishing", &manifest, e).into(),
+        }
     }
     if occupied {
         return Commit::Occupied { key };
@@ -1181,27 +1337,7 @@ pub(super) fn binary_slice_scope(
     let mut h = Sha256::new();
     field(&mut h, KEY_TAG);
     field(&mut h, b"binary-slice-scope");
-    h.update((source_roots.len() as u64).to_le_bytes());
-    for root in source_roots {
-        field(&mut h, root.as_bytes());
-    }
-    field(&mut h, admission.as_bytes());
-    field(&mut h, entry_file.as_bytes());
-    h.update((functions.len() as u64).to_le_bytes());
-    for f in functions {
-        field(&mut h, f.as_bytes());
-    }
-    let scope = format!("{:x}", h.finalize());
-    let mut s = Sha256::new();
-    field(&mut s, KEY_TAG);
-    field(&mut s, b"slot");
-    field(&mut s, compiler.as_bytes());
-    field(&mut s, scope.as_bytes());
-    ProgramScope {
-        compiler: compiler.to_string(),
-        scope,
-        slot: format!("{:x}", s.finalize()),
-    }
+    finish_scope(h, compiler, source_roots, admission, entry_file, functions)
 }
 
 /// The addressed lookup: the slice completes the key before any resolve, so the program is read
@@ -1213,65 +1349,16 @@ pub(super) fn lookup_addressed(root: &Path, scope: &ProgramScope, closure: &str)
 }
 
 /// Whether a workspace-relative read-set path lies inside one of the slice's source roots.
-fn inside_a_source_root(path: &str, source_roots: &[String]) -> bool {
+fn inside_a_source_root(path: &str, slice: &BinarySourceSlice) -> bool {
     let spelled = Path::new(path);
     !spelled.is_absolute()
         && spelled
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)))
-        && source_roots
+        && slice
+            .roots
             .iter()
-            .any(|root| spelled == Path::new(root) || spelled.starts_with(root))
-}
-
-/// Commit a program keyed by a slice. The resolve's read set is observed against the exported slice
-/// as for any commit -- a file that moved under the resolve keys nothing -- and every fact must lie
-/// inside a source root: a fact outside the slice is an input the slice does not address, so such a
-/// resolve commits nothing.
-pub(super) fn commit_addressed(
-    root: &Path,
-    slice_root: &Path,
-    scope: &ProgramScope,
-    slice: &BinarySourceSlice,
-    recorded: Option<super::demand_acquire::AcquiredReads>,
-    record: &ResolvedProgramRecord,
-) -> Commit {
-    let Some(recorded) = recorded else {
-        return Commit::Refused {
-            cause: "the resolve's read set was not collected".to_string(),
-        };
-    };
-    if recorded.facts.is_empty() {
-        return Commit::Refused {
-            cause: "the resolve recorded no read set".to_string(),
-        };
-    }
-    let source_roots: Vec<String> = slice.roots.iter().map(|(r, _)| r.clone()).collect();
-    if let Some((kind, path)) = recorded
-        .facts
-        .iter()
-        .find(|(_, path)| !inside_a_source_root(path, &source_roots))
-    {
-        return Commit::Refused {
-            cause: format!(
-                "the resolve consulted {kind} {path}, outside the binary's source slice, so the \
-                 slice does not address this program"
-            ),
-        };
-    }
-    let facts = match observe_read_set(slice_root, &recorded, &record.source_indices) {
-        Ok(f) => f,
-        Err(cause) => return Commit::Refused { cause },
-    };
-    let key = program_key(scope, &slice.closure);
-    let (size, occupied) = match seal_program(root, &key, record) {
-        Ok(sealed) => sealed,
-        Err(refused) => return refused,
-    };
-    if occupied {
-        return Commit::Occupied { key };
-    }
-    stored_within_budget(root, key, size, facts.len())
+            .any(|(root, _)| spelled.starts_with(root))
 }
 
 /// The directory prefix of a slice exported for one resolve.
@@ -1737,6 +1824,29 @@ mod key_algebra_tests {
         assert!(err.contains("outside"), "{err}");
     }
 
+    #[test]
+    fn a_private_service_store_is_selected_only_for_its_owner() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let scratch = Scratch::new("private-service");
+        let root = scratch.0.join(STORE_LEAF);
+        let service = root.join(SERVICE_LEAF);
+        std::fs::create_dir_all(&service).unwrap();
+        let owner = service.metadata().unwrap().uid();
+        let other = owner.wrapping_add(1);
+        let select = |uid| provisioned_store(root.clone(), uid);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
+        std::fs::set_permissions(&service, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(select(owner).unwrap(), Some(service.clone()));
+        assert_eq!(select(other).unwrap(), None);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o731)).unwrap();
+        assert!(select(owner).is_err());
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
+        std::fs::remove_dir(&service).unwrap();
+        assert_eq!(select(owner).unwrap(), Some(root.clone()));
+        std::os::unix::fs::symlink(&scratch.0, &service).unwrap();
+        assert!(select(owner).is_err());
+    }
+
     /// THE STORE IS BESIDE THE BINARY: the leaf next to the executable's own path.
     #[test]
     fn the_store_root_is_the_leaf_beside_the_executable() {
@@ -1774,6 +1884,88 @@ mod key_algebra_tests {
             !manifest_path(&root, &sc, "old").exists(),
             "the orphan manifest is removed"
         );
+    }
+
+    #[test]
+    fn a_containment_observation_holding_a_space_round_trips_through_the_manifest() {
+        let ws = Scratch::new("containment-holding-a-space");
+        let spaced = "with space";
+        let rel = format!("{spaced}/pkg/x.dag");
+        std::fs::create_dir_all(ws.0.join(spaced).join("pkg"))
+            .expect("a corpus directory to enumerate");
+        std::fs::write(ws.0.join(spaced).join("pkg").join("x.dag"), "module tc.x\n")
+            .expect("a module file");
+        let scope = scope(&ws.0, "gunbc", &["run_entry"]);
+        let recorded = vec![ObservedFact {
+            kind: "contain".to_string(),
+            observation: containment_observation(&ws.0, &rel),
+            path: rel.clone(),
+        }];
+        assert!(
+            recorded[0].observation.contains(' '),
+            "the fixture is only worth having if the observation is a directory path holding a space, \
+                 got {:?}",
+            recorded[0].observation
+        );
+        let parsed = parse_manifest(&manifest_text(&scope, &recorded), &scope)
+            .expect("a manifest the store writes is one the store can read back");
+        assert_eq!(
+            parsed, recorded,
+            "the fact that comes back is the fact that went in"
+        );
+        assert!(
+            manifest_holds(&ws.0, &parsed).expect("the observation can be made"),
+            "the warm load re-observes the same directory the cold acquisition recorded"
+        );
+    }
+
+    #[test]
+    fn warm_replay_preserves_containment_observations() {
+        let ws = Scratch::new("containment-survives-the-replay");
+        ws.write("dag/probe/serve.dag", "module probe.serve\n");
+        let containment = containment_observation(&ws.0, "dag/probe");
+        let recorded = super::super::demand_acquire::AcquiredReads {
+            disk_observed: Default::default(),
+            acquisitions: Default::default(),
+            facts: read_set(&[
+                ("file", "dag/probe/serve.dag"),
+                ("dir", "dag/probe"),
+                ("contain", "dag/probe"),
+            ]),
+            observed: [
+                (
+                    ("file".to_string(), "dag/probe/serve.dag".to_string()),
+                    file_observation(&ws.0, "dag/probe/serve.dag", None),
+                ),
+                (
+                    ("dir".to_string(), "dag/probe".to_string()),
+                    observe_directory(&ws.0, "dag/probe"),
+                ),
+                (
+                    ("contain".to_string(), "dag/probe".to_string()),
+                    containment.clone(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let observed = observe_read_set(&ws.0, &recorded, &HashMap::new())
+            .expect("the cold resolve observes every fact it read");
+        let replayed = acquired_reads(observed);
+        assert!(
+            replayed
+                .facts
+                .contains(&("contain".to_string(), "dag/probe".to_string())),
+            "the replay carries the containment fact the cold answer recorded; it holds {:?}",
+            replayed.facts
+        );
+        assert_eq!(
+            replayed.observed("contain", "dag/probe"),
+            Some(containment.as_str()),
+            "the replay carries the containment observation the cold answer decided from"
+        );
+        observe_read_set(&ws.0, &replayed, &HashMap::new())
+            .expect("the replayed read set still validates, containment included");
     }
 }
 
@@ -2066,11 +2258,11 @@ mod binary_slice_tests {
             Lookup::Miss
         ));
         let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
-        let committed = commit_addressed(
+        let committed = commit(
             &store,
             &exported,
             &scope,
-            &slice,
+            Some(&slice),
             read_set(
                 &exported,
                 &[("file", "dag/probe/entry.dag"), ("dir", "src/v2")],
@@ -2122,11 +2314,11 @@ mod binary_slice_tests {
         let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
         let other = scope_of("sha256:another-binary");
         assert!(matches!(
-            commit_addressed(
+            commit(
                 &store,
                 &exported,
                 &other,
-                &slice,
+                Some(&slice),
                 read_set(&exported, &[("file", "dag/probe/entry.dag")]),
                 &empty_record(),
             ),
@@ -2167,11 +2359,11 @@ mod binary_slice_tests {
         );
         let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
         for outside in ["README", "/etc/hostname", "dag/../README", "dagger/x.dag"] {
-            let refused = commit_addressed(
+            let refused = commit(
                 &store,
                 &exported,
                 &scope,
-                &slice,
+                Some(&slice),
                 read_set(
                     &exported,
                     &[("file", "dag/probe/entry.dag"), ("probe", outside)],

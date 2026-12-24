@@ -1,20 +1,5 @@
 module gunbc.bmc.bmc_onboarding
 
-import extdeps.bmc.endpoint { BmcEndpoint, Redfish }
-import std.credentials { FactoryLogin }
-import std.os.types { OperatingSystemProduct, UbuntuOs, NobleNumbat2404Lts }
-import std.types { NonEmptyStr, Int, List }
-import extdeps.bmc.types { RedfishBootSourceOverrideTarget, RedfishAccountRole, AccountRoleAdministrator }
-import gunbc.auth.access_token_source { AccessEnsurePlan }
-import extdeps.bmc.openbmc { openbmc_factory_login }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_redfish_system_id }
-import gunbc.fleet.fleet_intent { srv1_baseboard, srv2_baseboard, srv3_baseboard, srv4_baseboard }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import product.host_identity { HostIdentity }
-import std.algebra { collection_concat_shape, list_push }
-import std.optional { Absent, Present }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot, HostnameAllocation, allocated_canonical_hostname }
-import extdeps.dns.domain_name { DnsLabel }
 
 type BmcOnboardingPhase =
     FactoryDefault
@@ -24,25 +9,25 @@ type BmcOnboardingPhase =
 
 fn bmc_onboarding_next_phase(phase: BmcOnboardingPhase) -> BmcOnboardingPhase? {
   match phase {
-    FactoryDefault => Present { value: CredentialsRotated }
-    CredentialsRotated => Present { value: OsInstalled }
-    OsInstalled => Present { value: FabricJoined }
-    FabricJoined => Absent
+    FactoryDefault => std.optional.Present { value: CredentialsRotated }
+    CredentialsRotated => std.optional.Present { value: OsInstalled }
+    OsInstalled => std.optional.Present { value: FabricJoined }
+    FabricJoined => std.optional.Absent
   }
 }
 
 fn bmc_phase_chain_from(
   phase: BmcOnboardingPhase,
-  acc: List<BmcOnboardingPhase>
-) -> List<BmcOnboardingPhase> {
+  acc: std.types.List<BmcOnboardingPhase>
+) -> std.types.List<BmcOnboardingPhase> {
   let acc2 = acc |> list_push(phase)
   match bmc_onboarding_next_phase(phase: phase) {
-    Present { value: nxt } => bmc_phase_chain_from(phase: nxt, acc: acc2)
-    Absent => acc2
+    std.optional.Present { value: nxt } => bmc_phase_chain_from(phase: nxt, acc: acc2)
+    std.optional.Absent => acc2
   }
 }
 
-data bmc_onboarding_phase_order: List<BmcOnboardingPhase> = bmc_phase_chain_from(phase: FactoryDefault, acc: [])
+data bmc_onboarding_phase_order: std.types.List<BmcOnboardingPhase> = bmc_phase_chain_from(phase: FactoryDefault, acc: [])
 
 type BmcCredentialPosture =
     FactoryPublished
@@ -58,13 +43,13 @@ fn bmc_phase_credential_posture(phase: BmcOnboardingPhase) -> BmcCredentialPostu
   }
 }
 
-data bmc_posture_hardening_order: List<BmcCredentialPosture> = [
+data bmc_posture_hardening_order: std.types.List<BmcCredentialPosture> = [
   FactoryPublished,
   RotatedSecretManaged,
   KeylessFederated
 ]
 
-fn bmc_credential_lifecycle() -> List<BmcCredentialPosture> {
+fn bmc_credential_lifecycle() -> std.types.List<BmcCredentialPosture> {
   fold(
     bmc_onboarding_phase_order,
     init: [],
@@ -73,18 +58,18 @@ fn bmc_credential_lifecycle() -> List<BmcCredentialPosture> {
 }
 
 type BmcPostureDedup {
-  out: List<BmcCredentialPosture>
+  out: std.types.List<BmcCredentialPosture>
   last: BmcCredentialPosture?
 }
 
-fn bmc_distinct_postures(postures: List<BmcCredentialPosture>) -> List<BmcCredentialPosture> {
+fn bmc_distinct_postures(postures: std.types.List<BmcCredentialPosture>) -> std.types.List<BmcCredentialPosture> {
   fold(
     postures,
-    init: BmcPostureDedup { out: [], last: Absent },
+    init: BmcPostureDedup { out: [], last: std.optional.Absent },
     f: (acc, p) => match acc.last {
-      Absent => BmcPostureDedup { out: acc.out |> list_push(p), last: Present { value: p } }
-      Present { value: lp } =>
-        if (lp == p) { acc } else { BmcPostureDedup { out: acc.out |> list_push(p), last: Present { value: p } } }
+      std.optional.Absent => BmcPostureDedup { out: acc.out |> list_push(p), last: std.optional.Present { value: p } }
+      std.optional.Present { value: lp } =>
+        if (lp == p) { acc } else { BmcPostureDedup { out: acc.out |> list_push(p), last: std.optional.Present { value: p } } }
     }
   ).out
 }
@@ -99,24 +84,24 @@ fn bmc_lifecycle_length() -> Int {
 
 fn bmc_onboarding_prev_phase(phase: BmcOnboardingPhase) -> BmcOnboardingPhase? {
   match phase {
-    FactoryDefault => Absent
-    CredentialsRotated => Present { value: FactoryDefault }
-    OsInstalled => Present { value: CredentialsRotated }
-    FabricJoined => Present { value: OsInstalled }
+    FactoryDefault => std.optional.Absent
+    CredentialsRotated => std.optional.Present { value: FactoryDefault }
+    OsInstalled => std.optional.Present { value: CredentialsRotated }
+    FabricJoined => std.optional.Present { value: OsInstalled }
   }
 }
 
 fn bmc_onboard_to_steady(phase: BmcOnboardingPhase) -> BmcOnboardingPhase {
   match bmc_onboarding_next_phase(phase: phase) {
-    Present { value: nxt } => bmc_onboard_to_steady(phase: nxt)
-    Absent => phase
+    std.optional.Present { value: nxt } => bmc_onboard_to_steady(phase: nxt)
+    std.optional.Absent => phase
   }
 }
 
 fn bmc_decom_to_factory(phase: BmcOnboardingPhase) -> BmcOnboardingPhase {
   match bmc_onboarding_prev_phase(phase: phase) {
-    Present { value: prv } => bmc_decom_to_factory(phase: prv)
-    Absent => phase
+    std.optional.Present { value: prv } => bmc_decom_to_factory(phase: prv)
+    std.optional.Absent => phase
   }
 }
 
@@ -138,25 +123,25 @@ fn bmc_factory_state() -> BmcLifecycleState {
 
 fn bmc_install_step(s: BmcLifecycleState) -> BmcLifecycleState {
   match bmc_onboarding_next_phase(phase: s.phase) {
-    Present { value: nxt } => BmcLifecycleState {
+    std.optional.Present { value: nxt } => BmcLifecycleState {
       phase: nxt,
       credential: bmc_phase_credential_posture(phase: nxt),
       secret_epoch: if (nxt == CredentialsRotated) { s.secret_epoch + 1 } else { s.secret_epoch },
       boot_cleared: if (nxt == OsInstalled) { false } else { s.boot_cleared }
     }
-    Absent => s
+    std.optional.Absent => s
   }
 }
 
 fn bmc_decom_step(s: BmcLifecycleState) -> BmcLifecycleState {
   match bmc_onboarding_prev_phase(phase: s.phase) {
-    Present { value: prv } => BmcLifecycleState {
+    std.optional.Present { value: prv } => BmcLifecycleState {
       phase: prv,
       credential: bmc_phase_credential_posture(phase: prv),
       secret_epoch: if (s.phase == CredentialsRotated) { s.secret_epoch + 1 } else { s.secret_epoch },
       boot_cleared: if (s.phase == OsInstalled) { true } else { s.boot_cleared }
     }
-    Absent => s
+    std.optional.Absent => s
   }
 }
 
@@ -185,25 +170,25 @@ fn bmc_full_state_is_lossy_after_roundtrip(s: BmcLifecycleState) -> Bool {
 
 fn bmc_onboard_to_steady_state(s: BmcLifecycleState) -> BmcLifecycleState {
   match bmc_onboarding_next_phase(phase: s.phase) {
-    Present { value: _ } => bmc_onboard_to_steady_state(s: bmc_install_step(s: s))
-    Absent => s
+    std.optional.Present { value: _ } => bmc_onboard_to_steady_state(s: bmc_install_step(s: s))
+    std.optional.Absent => s
   }
 }
 
 fn bmc_decom_to_factory_state(s: BmcLifecycleState) -> BmcLifecycleState {
   match bmc_onboarding_prev_phase(phase: s.phase) {
-    Present { value: _ } => bmc_decom_to_factory_state(s: bmc_decom_step(s: s))
-    Absent => s
+    std.optional.Present { value: _ } => bmc_decom_to_factory_state(s: bmc_decom_step(s: s))
+    std.optional.Absent => s
   }
 }
 
 type BmcOnboardingPlan {
-  host: HostIdentity
-  bmc: BmcEndpoint
-  redfish_system_id: NonEmptyStr
-  factory_login: FactoryLogin
-  secret_name: NonEmptyStr?
-  rotated_account_role: RedfishAccountRole
+  host: product.host_identity.HostIdentity
+  bmc: extdeps.bmc.endpoint.BmcEndpoint
+  redfish_system_id: std.types.NonEmptyStr
+  factory_login: std.credentials.FactoryLogin
+  secret_name: std.types.NonEmptyStr?
+  rotated_account_role: extdeps.bmc.types.RedfishAccountRole
   start_phase: BmcOnboardingPhase
 }
 
@@ -215,54 +200,54 @@ fn bmc_plan_steady_state_posture(plan: BmcOnboardingPlan) -> BmcCredentialPostur
   bmc_phase_credential_posture(phase: bmc_plan_steady_state_phase(plan: plan))
 }
 
-fn bmc_admin_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
-  concat("bmc-", name as String, "-admin") as NonEmptyStr
+fn bmc_admin_secret_id_of_name(name: extdeps.dns.domain_name.DnsLabel) -> std.types.NonEmptyStr {
+  concat("bmc-", name as String, "-admin") as std.types.NonEmptyStr
 }
 
-fn bmc_admin_secret_id(machine: HostIdentity) -> NonEmptyStr? {
-  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
-    Absent => Absent
-    Present { value: name } => Present { value: bmc_admin_secret_id_of_name(name: name) }
+fn bmc_admin_secret_id(machine: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: name } => std.optional.Present { value: bmc_admin_secret_id_of_name(name: name) }
   }
 }
 
-fn bmc_admin_secret_id_of(machine: HostnameAllocation) -> NonEmptyStr {
-  bmc_admin_secret_id_of_name(name: allocated_canonical_hostname(allocation: machine))
+fn bmc_admin_secret_id_of(machine: gunbc.hostname_allocation.HostnameAllocation) -> std.types.NonEmptyStr {
+  bmc_admin_secret_id_of_name(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine))
 }
 
-fn altra_onboarding_plan(host: HostIdentity, bmc_host: NonEmptyStr) -> BmcOnboardingPlan {
+fn altra_onboarding_plan(host: product.host_identity.HostIdentity, bmc_host: std.types.NonEmptyStr) -> BmcOnboardingPlan {
   BmcOnboardingPlan {
     host: host,
-    bmc: BmcEndpoint { host: bmc_host, protocol: Redfish },
-    redfish_system_id: asrock_altrad8ud_redfish_system_id,
-    factory_login: openbmc_factory_login,
+    bmc: extdeps.bmc.endpoint.BmcEndpoint { host: bmc_host, protocol: extdeps.bmc.endpoint.Redfish },
+    redfish_system_id: extdeps.boards.asrock_rack.asrock_altrad8ud_redfish_system_id,
+    factory_login: extdeps.bmc.openbmc.openbmc_factory_login,
     secret_name: bmc_admin_secret_id(machine: host),
-    rotated_account_role: AccountRoleAdministrator,
+    rotated_account_role: extdeps.bmc.types.AccountRoleAdministrator,
     start_phase: FactoryDefault,
   }
 }
 
-data srv3_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: operator_host_srv3, bmc_host: srv3_baseboard.bmc.host)
+data srv3_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, bmc_host: gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host)
 
-data srv4_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: operator_host_srv4, bmc_host: srv4_baseboard.bmc.host)
+data srv4_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, bmc_host: gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host)
 
-data srv1_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: operator_host_srv1, bmc_host: srv1_baseboard.bmc.host)
+data srv1_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, bmc_host: gunbc.fleet.fleet_intent.srv1_baseboard.bmc.host)
 
-data srv2_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: operator_host_srv2, bmc_host: srv2_baseboard.bmc.host)
+data srv2_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, bmc_host: gunbc.fleet.fleet_intent.srv2_baseboard.bmc.host)
 
 type BmcCredentialProbeResult
   = FactoryCredentialActive
   | RotatedCredentialActive
-  | CredentialAccessUpsertRequired { plan: AccessEnsurePlan }
-  | CredentialEnsureRefused { reason: NonEmptyStr }
+  | CredentialAccessUpsertRequired { plan: gunbc.auth.access_token_source.AccessEnsurePlan }
+  | CredentialEnsureRefused { reason: std.types.NonEmptyStr }
   | CredentialStateUnknown { reason: String }
 
 fn bmc_credential_probe_to_phase(probe: BmcCredentialProbeResult) -> BmcOnboardingPhase? {
   match probe {
-    FactoryCredentialActive => Present { value: FactoryDefault }
-    RotatedCredentialActive => Present { value: CredentialsRotated }
-    CredentialAccessUpsertRequired { plan: _ } => Absent
-    CredentialEnsureRefused { reason: _ } => Absent
-    CredentialStateUnknown { reason: _ } => Absent
+    FactoryCredentialActive => std.optional.Present { value: FactoryDefault }
+    RotatedCredentialActive => std.optional.Present { value: CredentialsRotated }
+    CredentialAccessUpsertRequired { plan: _ } => std.optional.Absent
+    CredentialEnsureRefused { reason: _ } => std.optional.Absent
+    CredentialStateUnknown { reason: _ } => std.optional.Absent
   }
 }

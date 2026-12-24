@@ -1,46 +1,35 @@
 module gunbc.fleet.fleet_ssh_access
 
-import std.types { List, NonEmptyStr }
-import extdeps.ssh.keys { SshPublicKey, Ed25519 }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending, secret_ref_access_url }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.fleet.fleet_posix_accounts {
-  FleetPosixAccountKey,
-  FleetAccountOperator,
-  FleetAccountHostAdministrator,
-  fleet_account_key_matches,
-}
 
-data fleet_automation_sa_email: ServiceAccountEmail = "fleet-automation@gunbai-secrets.iam.gserviceaccount.com"
+data fleet_automation_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "fleet-automation@gunbai-secrets.iam.gserviceaccount.com"
 
 
-data operator_macbook_ssh_key: SshPublicKey = SshPublicKey {
-  algorithm: Ed25519,
+data operator_macbook_ssh_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAIKgumC/OBjsSgM266FLtgKJpF179Aj/MzEZHQH79QRQF",
   comment: "macbook-m4",
 }
 
-data fleet_automation_ssh_key: SshPublicKey = SshPublicKey {
-  algorithm: Ed25519,
+data fleet_automation_ssh_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAIB5ObOQw+v/Rd5xdurhZpwI9awQNqCWNgFWbZCQsXJfN",
   comment: "fleet-automation@gunbc",
 }
 
 data fleet_automation_ssh_key_fingerprint: String = "SHA256:mGT7qJsh36VsVb8OPh3m8br3oHedQHxRukRkW5P0CoQ"
 
-data fleet_automation_ssh_privkey_secret: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "fleet-automation-ssh-key" as NonEmptyStr,
+data fleet_automation_ssh_privkey_secret: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+  secret: "fleet-automation-ssh-key" as std.types.NonEmptyStr,
   version: "1",
-  hash_state: HashPending,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
-data mtcollins1_ssh_host_key_secret: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "mtcollins1-ssh-host-key" as NonEmptyStr,
+data mtcollins1_ssh_host_key_secret: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+  secret: gunbc.hostname_allocation.ssh_host_key_secret_id_of_name(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_mtcollins1)),
   version: "pending",
-  hash_state: HashPending,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
 fn fleet_automation_privkey_version_segment() -> String {
@@ -48,13 +37,13 @@ fn fleet_automation_privkey_version_segment() -> String {
 }
 
 fn fleet_automation_privkey_sm_access_url() -> String {
-  secret_ref_access_url(ref: fleet_automation_ssh_privkey_secret)
+  extdeps.cloud.gcp.secret_ref.secret_ref_access_url(ref: fleet_automation_ssh_privkey_secret)
 }
 
 type SecretOwner {
-  secret: SecretRef
-  accessor_sa: ServiceAccountEmail
-  binding_provenance: NonEmptyStr
+  secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  accessor_sa: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+  binding_provenance: std.types.NonEmptyStr
 }
 
 data fleet_automation_privkey_owner: SecretOwner = SecretOwner {
@@ -64,24 +53,24 @@ data fleet_automation_privkey_owner: SecretOwner = SecretOwner {
 }
 
 type SshAccessPrincipal {
-  posix_account: FleetPosixAccountKey
-  public_key: SshPublicKey
+  posix_account: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey
+  public_key: extdeps.ssh.keys.SshPublicKey
 }
 
 data operator_ssh_principal: SshAccessPrincipal = SshAccessPrincipal {
-  posix_account: FleetAccountOperator,
+  posix_account: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator,
   public_key: operator_macbook_ssh_key,
 }
 
-data node_orch_ssh_key: SshPublicKey = SshPublicKey {
-  algorithm: Ed25519,
+data node_orch_ssh_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAIIQp4ylHo8mQNGwvSg7ftW1LSXNFEPuwVjsDKvdqJnkj",
   comment: "node-orch@srv2",
 }
 
 type FleetAccessPrincipal {
-  principal: NonEmptyStr
-  public_key: SshPublicKey
+  principal: std.types.NonEmptyStr
+  public_key: extdeps.ssh.keys.SshPublicKey
 }
 
 data fleet_principal_operator: FleetAccessPrincipal = FleetAccessPrincipal {
@@ -99,7 +88,7 @@ data fleet_principal_fleet_automation: FleetAccessPrincipal = FleetAccessPrincip
   public_key: fleet_automation_ssh_key,
 }
 
-data fleet_access_principals: List<FleetAccessPrincipal> = [
+data fleet_access_principals: std.types.List<FleetAccessPrincipal> = [
   fleet_principal_operator,
   fleet_principal_node_orch,
   fleet_principal_fleet_automation,
@@ -107,25 +96,25 @@ data fleet_access_principals: List<FleetAccessPrincipal> = [
 
 type FleetPrincipalAccountGrant {
   principal: FleetAccessPrincipal
-  account: FleetPosixAccountKey
+  account: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey
 }
 
-data fleet_principal_account_grants: List<FleetPrincipalAccountGrant> = [
-  FleetPrincipalAccountGrant { principal: fleet_principal_operator, account: FleetAccountOperator },
-  FleetPrincipalAccountGrant { principal: fleet_principal_operator, account: FleetAccountHostAdministrator },
-  FleetPrincipalAccountGrant { principal: fleet_principal_node_orch, account: FleetAccountHostAdministrator },
-  FleetPrincipalAccountGrant { principal: fleet_principal_fleet_automation, account: FleetAccountHostAdministrator },
+data fleet_principal_account_grants: std.types.List<FleetPrincipalAccountGrant> = [
+  FleetPrincipalAccountGrant { principal: fleet_principal_operator, account: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator },
+  FleetPrincipalAccountGrant { principal: fleet_principal_operator, account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator },
+  FleetPrincipalAccountGrant { principal: fleet_principal_node_orch, account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator },
+  FleetPrincipalAccountGrant { principal: fleet_principal_fleet_automation, account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator },
 ]
 
-fn authorized_keys_for_account(account: FleetPosixAccountKey) -> List<SshPublicKey> {
+fn authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey) -> std.types.List<extdeps.ssh.keys.SshPublicKey> {
   map(
-    filter(fleet_principal_account_grants, g => fleet_account_key_matches(a: g.account, b: account)),
+    filter(fleet_principal_account_grants, g => gunbc.fleet.fleet_posix_accounts.fleet_account_key_matches(a: g.account, b: account)),
     g => g.principal.public_key,
   )
 }
 
-data fleet_authorized_keys: List<SshPublicKey> = map(fleet_access_principals, p => p.public_key)
+data fleet_authorized_keys: std.types.List<extdeps.ssh.keys.SshPublicKey> = map(fleet_access_principals, p => p.public_key)
 
-fn fleet_host_authorized_keys() -> List<SshPublicKey> {
+fn fleet_host_authorized_keys() -> std.types.List<extdeps.ssh.keys.SshPublicKey> {
   fleet_authorized_keys
 }

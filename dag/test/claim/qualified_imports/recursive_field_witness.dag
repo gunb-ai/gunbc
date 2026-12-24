@@ -1,0 +1,40 @@
+module test.claim.qualified_imports.recursive_field_witness
+
+fn recursive_field_fixture(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "tree.dag",
+        content: "module tree\ntype Node { key: Int, children: List<Node>, body: Node? }\n"
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "decoy.dag",
+        content: "module decoy\ntype Node { other: Int }\n"
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "reader.dag",
+        content: consumer
+      )
+    ],
+    entry: "reader.dag"
+  )
+}
+
+test fn recursive_fields_retain_the_owner_of_the_qualified_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: recursive_field_fixture(consumer: "module reader\nfn child(n: tree.Node) -> Int { match n.children |> first { Present { value: c } => c.key  Absent => 0 } }\nfn body(n: tree.Node) -> Int { match n.body { Present { value: c } => c.key  Absent => 0 } }\n"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    k: 0
+  )
+}
+
+test fn a_local_record_cannot_supply_a_field_on_a_recursive_child() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: recursive_field_fixture(consumer: "module reader\ntype Node { other: Int }\nfn child(n: tree.Node) -> Int { match n.children |> first { Present { value: c } => c.other  Absent => 0 } }\n"),
+    diagnostic_class: "InternalError",
+    subject_name: "no field 'other' on type 'Node'",
+    k: 1
+  )
+}

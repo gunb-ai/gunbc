@@ -1,149 +1,78 @@
 module v1.compiler.compile
 
-import extdeps.languages.dag.syntax { dag_parse_environment }
 
-import std.syntax { LiteralValue, BinOp, ParseEnvironment }
-import std.compiler_entry { CompilerEntryDriver, RetainedHostCliKernel }
-import std.generated_provider { GeneratedProviderDemand }
 
-import v1.std.core {
-  CompileResult, TextFile, SourceSpan, authored_name_at, ErrorNode, CompilerDiagnostic,
-  render_span_location,
-  is_error_diagnostic, is_interpreter_blocking_diagnostic, diagnostic_to_message,
-  diagnostic_to_span, make_error_node, InternalError, no_span, Connective,
-  NoConnective, Arrow, Cardinality, resource_use_name_at, resource_use_resource,
-  param_node_name_at, param_node_type_expr, param_node_default_value, param_node_span,
-  field_node_name_at, field_node_type_expr, field_node_cardinality, field_node_default_value,
-  field_node_from_key, field_node_span, module_imports, module_items, import_is_all,
-  import_specific_names_at, FieldAccessStyle, FieldValueShape, FieldSummary, InferredNode,
-  Resolved, CompilerError, TypeVariable, VarBindingKind,
-  CallTargetIdentity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
-  CallSemantics, PlainCallSemantics, ResolvedDirectCallSemantics, ResolvedCallFormal, LookupCallSemantics, FunctionValueCallSemantics, MethodSemantics,
-  PlainMethodSemantics, AlgebraMethodSemantics, ServiceMethodSemantics, ExprErrorKind,
-  OccurrenceTransportViolation,
-  ExprData, MatchPattern, field_binding_name_at, field_binding_pattern, arg_name_at, arg_value,
-  arm_pattern, arm_guard, arm_body, field_init_node_name_at, field_init_node_value,
-  UnaryOpKind, StringPart, Node, ModuleTokens, NewlineIndex, newline_index_from_chars,
-  field_access_field_at, expr_call_func_at, lambda_param_names_at, record_lit_type_name_at,
-  foreach_variable_at, expr_method_name_at, InternTable, empty_intern_table, pre_intern_tokens,
-  DeclarationMarker, Unmarked, TestMarked, TestCodeReferenced, FunctionValueBinding, LocalValueBinding, VariantValueBinding,
-  MatchBoundBinding, ServiceValueBinding
-}
 
-import v1.compiler.tokenize { tokenize_artifact, module_tokens }
 
-import v1.compiler.parse {
-  parse_with_table_in_occurrence_scope,
-  ParseResult,
-  census_heads_body_stand_in,
-}
-import std.occurrence_identity {
-  OccurrenceSynthetic,
-  OccurrenceIdAllocator,
-  OccurrenceIndex,
-  OccurrenceTransport,
-  occurrence_id_allocator_initial,
-  occurrence_transport_refusal,
-}
 
-import v1.compiler.resolve {
-  resolve_modules_with_occurrence_transport,
-  ModuleGraph,
-  ModuleOccurrenceInput,
-  module_occurrence_input,
-  module_occurrence_input_node,
-  module_occurrence_input_transport,
-}
 
-import v1.compiler.normalize { normalize_graph, NormalizeResult }
 
-import v1.compiler.infer_items { ResolvedGraph, TypedModule }
 
-import v1.compiler.infer_emit_info { EmitDeclarations }
-import v1.compiler.infer { build_emit_declarations, reconcile_scoped, DeclarationScope, EveryDeclaration, ReachableFrom }
 
-import v1.compiler.infer_types { algebra_field_kind_name }
 
-import v1.compiler.emit_core_support { EmitResult, escape_json_string }
-import gunbc.rust_emitted_crate { EmittedRustCrate }
-import gunbc.rust_emitted_edge { EmittedEdge }
-import gunbc.stage0.stage0_crate_partition_generated { generated_partition_crate_rows, GeneratedPartitionCrateRow }
-import v1.compiler.emit { unmodeled_file_transport_diagnostics, unmodeled_shell_transport_diagnostics, unmodeled_rest_transport_diagnostics, cast_realization_diagnostics }
 
-import v1.compiler.emit_rust { emit_rust_selected, ambiguous_leaf_value_ref_diagnostics }
 
-import v1.compiler.emit_python { emit_python }
 
-import v1.compiler.emit_go { emit_go }
 
-import v1.compiler.complexity { ComplexityReport, ComplexityViolation, FuncEntry, RecursionContext, build_complexity_report, empty_complexity_report }
 
-import std.induction { SubValueRelation, StrictSubValue, IteratedSubValue, ArithmeticDescent, PreservedValue, NonIncreasingValue, StrictAxisErased, MixedTop, SubValueUnknown, InductiveField, RecursionShape, DirectRecursion, ListRecursion, OptionalRecursion, SetRecursion, MapValueRecursion }
 
-import std.computation { ShrinkFactor, UnitShrink, ConstantShrink, ProportionalShrink }
 
-import std.termination {
-  PositiveDescentAmount, OneStep, AdditionalStep,
-  ProportionalDivisor, DivideByTwo, StrictlyLarger
-}
 
-import v1.compiler.ownership { OwnershipProof, OwnershipDecision, analyze_ownership }
 
-import v1.compiler.artifact { ArtifactPlan, Artifact, RenderTarget, Dag, default_artifact_plan, selected_artifact_plan, RustModuleRenderSelection, RenderEveryModule, RustEmitOutputForm, StandaloneAssembly, WorkspaceFinalFiles }
 
-import v1.compiler.dag_collect_support { DagCollectAcc, json_quote, connective_name }
 
-import v1.compiler.dag_collect { is_module_shell_node, dag_node_key, collect_dag_nodes }
 type SourceFile {
   path: String
   content: String
 }
 
-data compiler_pipeline_entry: CompilerEntryDriver = RetainedHostCliKernel
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.RetainedHostCliKernel
 
 
 type PipelineResult {
-  files: List<TextFile>
-  diagnostics: List<ErrorNode>
-  complexity: ComplexityReport
-  ownership: List<OwnershipProof>
-  artifact_plan: ArtifactPlan
-  newline_indices: List<NewlineIndex>
-  emitted_edges: List<EmittedEdge>
-  rust_crates: List<EmittedRustCrate>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+  files: List<v1.std.core.TextFile>
+  diagnostics: List<v1.std.core.ErrorNode>
+  complexity: v1.compiler.complexity.ComplexityReport
+  ownership: List<v1.compiler.ownership.OwnershipProof>
+  artifact_plan: v1.compiler.artifact.ArtifactPlan
+  newline_indices: List<v1.std.core.NewlineIndex>
+  emitted_edges: List<gunbc.rust_emitted_edge.EmittedEdge>
+  rust_crates: List<gunbc.rust_emitted_crate.EmittedRustCrate>
 }
 
 type FrontendResult {
-  graph: ModuleGraph?
-  diagnostics: List<ErrorNode>
-  newline_indices: List<NewlineIndex>
-  intern_table: InternTable
-  occurrence_transport: OccurrenceTransport
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+  graph: v1.compiler.resolve.ModuleGraph?
+  diagnostics: List<v1.std.core.ErrorNode>
+  newline_indices: List<v1.std.core.NewlineIndex>
+  intern_table: v1.std.core.InternTable
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 }
 
 type FrontendOccurrenceResolution {
-  graph: ModuleGraph?
-  diagnostics: List<ErrorNode>
+  graph: v1.compiler.resolve.ModuleGraph?
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
 type FrontendAccum {
-  parse_results: List<ParseResult>
-  module_inputs: List<ModuleOccurrenceInput>
-  newline_indices: List<NewlineIndex>
-  intern_table: InternTable
-  occurrence_allocator: OccurrenceIdAllocator
+  parse_results: List<v1.compiler.parse.ParseResult>
+  module_inputs: List<v1.compiler.resolve.ModuleOccurrenceInput>
+  newline_indices: List<v1.std.core.NewlineIndex>
+  intern_table: v1.std.core.InternTable
+  occurrence_allocator: std.occurrence_identity.OccurrenceIdAllocator
 }
 
 type FrontendPrepared {
-  input: ModuleTokens
-  newline_index: NewlineIndex
+  input: v1.std.core.ModuleTokens
+  newline_index: v1.std.core.NewlineIndex
 }
 
 fn merge_occurrence_transports(
-  transports: List<OccurrenceTransport>
-) -> OccurrenceTransport {
-  OccurrenceTransport {
-    index: OccurrenceIndex {
+  transports: List<std.occurrence_identity.OccurrenceTransport>
+) -> std.occurrence_identity.OccurrenceTransport {
+  std.occurrence_identity.OccurrenceTransport {
+    index: std.occurrence_identity.OccurrenceIndex {
       entries: transports |> flat_map(transport => transport.index.entries),
     },
     declarations: transports |> flat_map(transport => transport.declarations),
@@ -151,13 +80,13 @@ fn merge_occurrence_transports(
   }
 }
 
-fn extract_func_entries(typed: ResolvedGraph) -> List<FuncEntry> {
+fn extract_func_entries(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.compiler.complexity.FuncEntry> {
   typed.modules
     |> filter(m => m.items |> any(item => item.body != Absent))
     |> flat_map(m =>
       m.items |> filter(item => item.body != Absent) |> map(item =>
-        FuncEntry {
-          name: authored_name_at(source_indices: m.type_env.source_indices, node: item),
+        v1.compiler.complexity.FuncEntry {
+          name: v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: item),
           body: item.body.value,
           params: item.params,
           span: item.span,
@@ -167,17 +96,17 @@ fn extract_func_entries(typed: ResolvedGraph) -> List<FuncEntry> {
     )
 }
 
-fn build_recursion_context(typed: ResolvedGraph) -> RecursionContext {
-  RecursionContext {}
+fn build_recursion_context(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.complexity.RecursionContext {
+  v1.compiler.complexity.RecursionContext {}
 }
 
-fn module_ownership_proofs(m: TypedModule) -> List<OwnershipProof> {
+fn module_ownership_proofs(m: v1.compiler.infer_items.TypedModule) -> List<v1.compiler.ownership.OwnershipProof> {
   m.items |> filter(item => item.body != Absent) |> map(item =>
-    analyze_ownership(func_name: authored_name_at(source_indices: m.type_env.source_indices, node: item), params: item.params, body: item.body.value, si: m.type_env.source_indices)
+    v1.compiler.ownership.analyze_ownership(func_name: v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: item), params: item.params, body: item.body.value, si: m.type_env.source_indices)
   )
 }
 
-fn extract_ownership_proofs(typed: ResolvedGraph) -> List<OwnershipProof> {
+fn extract_ownership_proofs(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.compiler.ownership.OwnershipProof> {
   typed.modules
     |> filter(m => m.items |> any(item => item.body != Absent))
     |> flat_map(m => module_ownership_proofs(m: m))
@@ -188,93 +117,93 @@ type CompilePipelineOptions {
   analyze_ownership: Bool
   analyze_test_references: Bool
   analyze_equality_key_census: Bool
-  declaration_scope: DeclarationScope
+  declaration_scope: v1.compiler.infer.DeclarationScope
   program_source_closure: List<String>
-  program_import_facts: List<ImportFact>
+  program_import_facts: List<v1.compiler.infer.ImportFact>
 }
 
 type TestReferenceOccurrence {
   module_name: String
   referrer: String
   target: String
-  span: SourceSpan
+  span: std.types.SourceSpan
 }
 
 fn test_reference_import_referrer() -> String {
   "<import>"
 }
 
-fn test_marked_declaration_keys(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
+fn test_marked_declaration_keys(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
   typed.modules |> fold(init: empty_map(), f: (acc, m) =>
     m.items
-      |> filter(item => item.declaration_marker == TestMarked)
+      |> filter(item => item.declaration_marker == v1.std.core.TestMarked)
       |> fold(init: acc, f: (inner, item) =>
-        map_insert(inner, concat(authored_name_at(source_indices: source_indices, node: m.module), ".", authored_name_at(source_indices: source_indices, node: item)), true)
+        map_insert(inner, concat(v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)), true)
       )
   )
 }
 
 
-fn call_semantics_source_target(semantics: CallSemantics?) -> String? {
+fn call_semantics_source_target(semantics: v1.std.core.CallSemantics?) -> String? {
   match semantics {
     Present { value: s } =>
       match s {
-        PlainCallSemantics { target: t } => call_target_declaration_key(target: t)
-        ResolvedDirectCallSemantics { target: t, application_plan: _ } => call_target_declaration_key(target: t)
-        LookupCallSemantics { target: t } => call_target_declaration_key(target: t)
-        FunctionValueCallSemantics => none
+        v1.std.core.PlainCallSemantics { target: t } => call_target_declaration_key(target: t)
+        v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _ } => call_target_declaration_key(target: t)
+        v1.std.core.LookupCallSemantics { target: t } => call_target_declaration_key(target: t)
+        v1.std.core.FunctionValueCallSemantics => none
       }
     Absent => none
   }
 }
 
-fn call_target_declaration_key(target: CallTargetIdentity) -> String? {
+fn call_target_declaration_key(target: v1.std.core.CallTargetIdentity) -> String? {
   match target {
-    SourceDeclarationCall { owner_module_path: owner, decl_name: decl } => Present { value: concat(owner, ".", decl) }
-    RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => none
-    LocallyBoundCall { name: _ } => none
-    CallableTargetUndetermined => none
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } => Present { value: concat(owner, ".", decl) }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => none
+    v1.std.core.LocallyBoundCall { name: _ } => none
+    v1.std.core.CallableTargetUndetermined => none
   }
 }
 
-fn module_declaration_keys(m: TypedModule, module_name: String, source_indices: Map<String, NewlineIndex>) -> Map<String, String> {
+fn module_declaration_keys(m: v1.compiler.infer_items.TypedModule, module_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
   m.items |> fold(init: empty_map(), f: (acc, item) =>
-    map_insert(acc, authored_name_at(source_indices: source_indices, node: item), concat(module_name, ".", authored_name_at(source_indices: source_indices, node: item)))
+    map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: item), concat(module_name, ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)))
   )
 }
 
-fn visible_declaration_keys(m: TypedModule, module_name: String, modules_by_name: Map<String, TypedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, String> {
-  let wildcard = module_imports(n: m.module)
-    |> filter(imp => import_is_all(n: imp))
+fn visible_declaration_keys(m: v1.compiler.infer_items.TypedModule, module_name: String, modules_by_name: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
+  let wildcard = v1.std.core.module_imports(n: m.module)
+    |> filter(imp => v1.std.core.import_is_all(n: imp))
     |> fold(init: empty_map(), f: (acc, imp) =>
-      match map_get(modules_by_name, authored_name_at(source_indices: source_indices, node: imp)) {
-        Present { value: tm } => map_merge(acc, module_declaration_keys(m: tm, module_name: authored_name_at(source_indices: source_indices, node: imp), source_indices: source_indices))
+      match map_get(modules_by_name, v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) {
+        Present { value: tm } => map_merge(acc, module_declaration_keys(m: tm, module_name: v1.std.core.authored_name_at(source_indices: source_indices, node: imp), source_indices: source_indices))
         Absent => acc
       }
     )
-  let named = module_imports(n: m.module)
-    |> filter(imp => !import_is_all(n: imp))
+  let named = v1.std.core.module_imports(n: m.module)
+    |> filter(imp => !v1.std.core.import_is_all(n: imp))
     |> fold(init: wildcard, f: (acc, imp) =>
-      import_specific_names_at(n: imp, source_indices: source_indices) |> fold(init: acc, f: (inner, name) =>
-        map_insert(inner, name, concat(authored_name_at(source_indices: source_indices, node: imp), ".", name))
+      v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) |> fold(init: acc, f: (inner, name) =>
+        map_insert(inner, name, concat(v1.std.core.authored_name_at(source_indices: source_indices, node: imp), ".", name))
       )
     )
   map_merge(named, module_declaration_keys(m: m, module_name: module_name, source_indices: source_indices))
 }
 
-fn function_value_target(texpr: Node, visible: Map<String, String>, source_indices: Map<String, NewlineIndex>) -> String? {
+fn function_value_target(texpr: v1.std.core.Node, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
   match texpr.expr_data {
     ExprVar { binding_kind: bk } =>
       match bk {
         Present { value: kind } =>
           match kind {
-            FunctionValueBinding => visible_or_qualified_key(visible: visible, name: authored_name_at(source_indices: source_indices, node: texpr))
-            LocalValueBinding => none
-            VariantValueBinding { parent_enum: _, parent_identity: _ } => none
-            MatchBoundBinding => none
-            ServiceValueBinding => none
+            v1.std.core.FunctionValueBinding => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
+            v1.std.core.LocalValueBinding => none
+            v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } => none
+            v1.std.core.MatchBoundBinding => none
+            v1.std.core.ServiceValueBinding => none
           }
-        Absent => visible_or_qualified_key(visible: visible, name: authored_name_at(source_indices: source_indices, node: texpr))
+        Absent => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
       }
     ExprFieldAccess { summary: s } =>
       match s {
@@ -284,14 +213,14 @@ fn function_value_target(texpr: Node, visible: Map<String, String>, source_indic
     ExprCall { call_semantics: cs, descent_evidence: _ } =>
       match cs {
         Present { value: _ } => call_semantics_source_target(semantics: cs)
-        Absent => visible_or_qualified_key(visible: visible, name: expr_call_func_at(texpr: texpr, source_indices: source_indices))
+        Absent => visible_or_qualified_key(visible: visible, name: v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices))
       }
     ExprMethodCall { method_semantics: ms } =>
       match ms {
         Present { value: _ } => none
         Absent =>
           match texpr.children |> first {
-            Present { value: receiver } => visible_or_qualified_key(visible: visible, name: concat(dotted_reference_text(texpr: receiver, source_indices: source_indices), ".", expr_method_name_at(texpr: texpr, source_indices: source_indices)))
+            Present { value: receiver } => visible_or_qualified_key(visible: visible, name: concat(dotted_reference_text(texpr: receiver, source_indices: source_indices), ".", v1.std.core.expr_method_name_at(texpr: texpr, source_indices: source_indices)))
             Absent => none
           }
       }
@@ -306,19 +235,19 @@ fn visible_or_qualified_key(visible: Map<String, String>, name: String) -> Strin
   }
 }
 
-fn dotted_reference_text(texpr: Node, source_indices: Map<String, NewlineIndex>) -> String {
+fn dotted_reference_text(texpr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   match texpr.expr_data {
-    ExprVar { binding_kind: _ } => authored_name_at(source_indices: source_indices, node: texpr)
+    ExprVar { binding_kind: _ } => v1.std.core.authored_name_at(source_indices: source_indices, node: texpr)
     ExprFieldAccess { summary: _ } =>
       match texpr.children |> first {
-        Present { value: base } => concat(dotted_reference_text(texpr: base, source_indices: source_indices), ".", field_access_field_at(texpr: texpr, source_indices: source_indices))
-        Absent => field_access_field_at(texpr: texpr, source_indices: source_indices)
+        Present { value: base } => concat(dotted_reference_text(texpr: base, source_indices: source_indices), ".", v1.std.core.field_access_field_at(texpr: texpr, source_indices: source_indices))
+        Absent => v1.std.core.field_access_field_at(texpr: texpr, source_indices: source_indices)
       }
     _ => ""
   }
 }
 
-fn test_references_in_expr(module_name: String, referrer: String, texpr: Node, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, NewlineIndex>) -> List<TestReferenceOccurrence> {
+fn test_references_in_expr(module_name: String, referrer: String, texpr: v1.std.core.Node, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<TestReferenceOccurrence> {
   let here = match function_value_target(texpr: texpr, visible: visible, source_indices: source_indices) {
     Present { value: key } =>
       if map_contains_key(test_keys, key) { [TestReferenceOccurrence { module_name: module_name, referrer: referrer, target: key, span: texpr.span }] } else { [] }
@@ -327,8 +256,8 @@ fn test_references_in_expr(module_name: String, referrer: String, texpr: Node, t
   concat(here, texpr.children |> flat_map(child => test_references_in_expr(module_name: module_name, referrer: referrer, texpr: child, test_keys: test_keys, visible: visible, source_indices: source_indices)))
 }
 
-fn declaration_test_references(item: Node, module_name: String, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, NewlineIndex>) -> List<TestReferenceOccurrence> {
-  let referrer = authored_name_at(source_indices: source_indices, node: item)
+fn declaration_test_references(item: v1.std.core.Node, module_name: String, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<TestReferenceOccurrence> {
+  let referrer = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
   let in_body = match item.body {
     Present { value: body } => test_references_in_expr(module_name: module_name, referrer: referrer, texpr: body, test_keys: test_keys, visible: visible, source_indices: source_indices)
     Absent => []
@@ -338,74 +267,72 @@ fn declaration_test_references(item: Node, module_name: String, test_keys: Map<S
   concat(in_body, in_params, in_children)
 }
 
-fn module_test_references(m: TypedModule, modules_by_name: Map<String, TypedModule>, test_keys: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> List<TestReferenceOccurrence> {
-  let module_name = authored_name_at(source_indices: source_indices, node: m.module)
+fn module_test_references(m: v1.compiler.infer_items.TypedModule, modules_by_name: Map<String, v1.compiler.infer_items.TypedModule>, test_keys: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<TestReferenceOccurrence> {
+  let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
   let visible = visible_declaration_keys(m: m, module_name: module_name, modules_by_name: modules_by_name, source_indices: source_indices)
   let decl_refs = m.items |> flat_map(item => declaration_test_references(item: item, module_name: module_name, test_keys: test_keys, visible: visible, source_indices: source_indices))
-  let member_refs = module_imports(n: m.module) |> flat_map(imp =>
-    import_specific_names_at(n: imp, source_indices: source_indices)
-      |> map(name => concat(authored_name_at(source_indices: source_indices, node: imp), ".", name))
+  let member_refs = v1.std.core.module_imports(n: m.module) |> flat_map(imp =>
+    v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices)
+      |> map(name => concat(v1.std.core.authored_name_at(source_indices: source_indices, node: imp), ".", name))
       |> filter(key => map_contains_key(test_keys, key))
       |> map(key => TestReferenceOccurrence { module_name: module_name, referrer: test_reference_import_referrer(), target: key, span: imp.span })
   )
   concat(decl_refs, member_refs)
 }
 
-fn test_reference_occurrence_diag(o: TestReferenceOccurrence) -> ErrorNode {
-  make_error_node(diagnostic: TestCodeReferenced { referrer: concat(o.module_name, ".", o.referrer), target: o.target, span: o.span }, module_name: o.module_name)
+fn test_reference_occurrence_diag(o: TestReferenceOccurrence) -> v1.std.core.ErrorNode {
+  v1.std.core.make_error_node(diagnostic: v1.std.core.TestCodeReferenced { referrer: concat(o.module_name, ".", o.referrer), target: o.target, span: o.span }, module_name: o.module_name)
 }
 
-fn test_reference_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn test_reference_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
   let test_keys = test_marked_declaration_keys(typed: typed, source_indices: source_indices)
-  let modules_by_name = typed.modules |> fold(init: empty_map(), f: (acc, m) => map_insert(acc, authored_name_at(source_indices: source_indices, node: m.module), m))
+  let modules_by_name = typed.modules |> fold(init: empty_map(), f: (acc, m) => map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), m))
   typed.modules
     |> flat_map(m => module_test_references(m: m, modules_by_name: modules_by_name, test_keys: test_keys, source_indices: source_indices))
     |> map(o => test_reference_occurrence_diag(o: o))
 }
 
 fn default_compile_pipeline_options() -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: EveryDeclaration, program_source_closure: [], program_import_facts: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: v1.compiler.infer.EveryDeclaration, program_source_closure: [], program_import_facts: [] }
 }
 
-fn run_settle_compile_options(scope: DeclarationScope) -> CompilePipelineOptions {
+fn run_settle_compile_options(scope: v1.compiler.infer.DeclarationScope) -> CompilePipelineOptions {
   CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [], program_import_facts: [] }
 }
 
-fn run_complexity_analysis(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> ComplexityReport {
+fn run_complexity_analysis(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.complexity.ComplexityReport {
   let func_entries = extract_func_entries(typed: typed)
   let recursion_ctx = build_recursion_context(typed: typed)
-  build_complexity_report(func_entries: func_entries, recursion_ctx: recursion_ctx, source_indices: source_indices)
+  v1.compiler.complexity.build_complexity_report(func_entries: func_entries, recursion_ctx: recursion_ctx, source_indices: source_indices)
 }
 
-fn complexity_diagnostics(complexity: ComplexityReport) -> List<ErrorNode> {
+fn complexity_diagnostics(complexity: v1.compiler.complexity.ComplexityReport) -> List<v1.std.core.ErrorNode> {
   complexity.violations |> map(v =>
-    make_error_node(diagnostic: ComplexityUnknown { func_name: v.func_name, reason: v.reason, span: v.span }, module_name: v.func_name)
+    v1.std.core.make_error_node(diagnostic: v1.std.core.ComplexityUnknown { func_name: v.func_name, reason: v.reason, span: v.span }, module_name: v.func_name)
   )
 }
 
-fn empty_artifact_plan() -> ArtifactPlan {
-  ArtifactPlan { artifacts: [], boundaries: [] }
+fn empty_artifact_plan() -> v1.compiler.artifact.ArtifactPlan {
+  v1.compiler.artifact.ArtifactPlan { artifacts: [], boundaries: [] }
 }
 
-fn compile_bundle_error(message: String) -> ErrorNode {
-  make_error_node(diagnostic: InternalError { message: message, span: no_span() }, module_name: "")
+fn compile_bundle_error(message: String) -> v1.std.core.ErrorNode {
+  v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: message, span: v1.std.core.no_span() }, module_name: "")
 }
 
-fn emit_artifact(emittable: EmittableGraph, artifact: Artifact, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+fn emit_artifact(emittable: EmittableGraph, artifact: v1.compiler.artifact.Artifact, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.compiler.emit_core_support.EmitResult {
   let typed = emittable.graph
   let emission_refusals = concat(
-    unmodeled_file_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_shell_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_rest_transport_diagnostics(typed: typed, target: artifact.target),
-    cast_realization_diagnostics(typed: typed, target: artifact.target))
+    v1.compiler.emit.unmodeled_transport_diagnostics(typed: typed, target: artifact.target),
+    v1.compiler.emit.cast_realization_diagnostics(typed: typed, target: artifact.target))
   if emission_refusals |> count > 0 {
-    return EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
   }
   match artifact.target {
-    Rust => emit_rust_selected(typed: typed, declarations: emittable.declarations, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
-    Python => emit_python(typed: typed)
-    Go => emit_go(typed: typed)
-    Dag => emit_dag_artifact(typed: typed)
+    Rust => v1.compiler.emit_rust.emit_rust_selected(typed: typed, declarations: emittable.declarations, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
+    Python => v1.compiler.emit_python.emit_python(typed: typed)
+    Go => v1.compiler.emit_go.emit_go(typed: typed)
+    v1.compiler.artifact.Dag => emit_dag_artifact(typed: typed)
   }
 }
 
@@ -415,50 +342,50 @@ fn json_list(items: List<String>) -> String {
 
 fn json_optional_string(value: String?) -> String {
   match value {
-    Present { value: inner } => json_quote(s: inner)
+    Present { value: inner } => v1.compiler.dag_collect_support.json_quote(s: inner)
     Absent => "null"
   }
 }
 
-fn dag_node_missing_ref_error(node: Node) -> ErrorNode {
-  make_error_node(
-    diagnostic: InternalError {
-      message: concat("dag artifact: node missing from nodes table (key=", dag_node_key(node: node), ")"),
+fn dag_node_missing_ref_error(node: v1.std.core.Node) -> v1.std.core.ErrorNode {
+  v1.std.core.make_error_node(
+    diagnostic: v1.std.core.InternalError {
+      message: concat("dag artifact: node missing from nodes table (key=", v1.compiler.dag_collect.dag_node_key(node: node), ")"),
       span: node.span
     },
     module_name: ""
   )
 }
 
-fn dag_emit_check_ref_target(node: Node, key_to_id: Map<String, String>) -> List<ErrorNode> {
-  match map_get(key_to_id, dag_node_key(node: node)) {
+fn dag_emit_check_ref_target(node: v1.std.core.Node, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
+  match map_get(key_to_id, v1.compiler.dag_collect.dag_node_key(node: node)) {
     Present { value: _ } => []
     Absent => [dag_node_missing_ref_error(node: node)]
   }
 }
 
-fn dag_emit_check_optional_ref_target(value: Node?, key_to_id: Map<String, String>) -> List<ErrorNode> {
+fn dag_emit_check_optional_ref_target(value: v1.std.core.Node?, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
   match value {
     Present { value: inner } => dag_emit_check_ref_target(node: inner, key_to_id: key_to_id)
     Absent => []
   }
 }
 
-fn dag_emit_check_inferred_ref_target(value: InferredNode?, key_to_id: Map<String, String>) -> List<ErrorNode> {
+fn dag_emit_check_inferred_ref_target(value: v1.std.core.InferredNode?, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
   match value {
-    Present { value: Resolved { node: n } } => dag_emit_check_ref_target(node: n, key_to_id: key_to_id)
+    Present { value: v1.std.core.Resolved { node: n } } => dag_emit_check_ref_target(node: n, key_to_id: key_to_id)
     _ => []
   }
 }
 
-fn dag_emit_check_node_refs(node: Node, key_to_id: Map<String, String>) -> List<ErrorNode> {
+fn dag_emit_check_node_refs(node: v1.std.core.Node, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
   concat(
     if is_import_statement_node(n: node) {
       []
     } else {
       node.children |> flat_map(c => dag_emit_check_ref_target(node: c, key_to_id: key_to_id))
     },
-    if is_module_shell_node(n: node) {
+    if v1.compiler.dag_collect.is_module_shell_node(n: node) {
       []
     } else {
       node.params |> flat_map(p => dag_emit_check_ref_target(node: p, key_to_id: key_to_id))
@@ -473,7 +400,7 @@ fn dag_emit_check_node_refs(node: Node, key_to_id: Map<String, String>) -> List<
       match node.expr_data {
         ExprCall { call_semantics: call_semantics, descent_evidence: _ } => match call_semantics {
           Present { value: semantics } => match semantics {
-            ResolvedDirectCallSemantics { target: _, application_plan: plan } =>
+            v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } =>
               plan |> flat_map(application => concat(
                 dag_emit_check_ref_target(node: application.formal.declared_type, key_to_id: key_to_id),
                 concat(
@@ -491,42 +418,42 @@ fn dag_emit_check_node_refs(node: Node, key_to_id: Map<String, String>) -> List<
   )
 }
 
-fn dag_emit_ref_errors(order: List<Node>, key_to_id: Map<String, String>) -> List<ErrorNode> {
+fn dag_emit_ref_errors(order: List<v1.std.core.Node>, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
   order |> flat_map(n => dag_emit_check_node_refs(node: n, key_to_id: key_to_id))
 }
 
-fn build_dag_key_to_id(order: List<Node>) -> Map<String, String> {
+fn build_dag_key_to_id(order: List<v1.std.core.Node>) -> Map<String, String> {
   order |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
-    map_insert(acc, dag_node_key(node: pair.second), concat("n", to_string(value: pair.first)))
+    map_insert(acc, v1.compiler.dag_collect.dag_node_key(node: pair.second), concat("n", to_string(value: pair.first)))
   )
 }
 
-fn dag_graph_source_indices(typed: ResolvedGraph) -> Map<String, NewlineIndex> {
+fn dag_graph_source_indices(typed: v1.compiler.infer_items.ResolvedGraph) -> Map<String, v1.std.core.NewlineIndex> {
   typed.modules |> fold(init: empty_map(), f: (acc, m) => map_merge(acc, m.type_env.source_indices))
 }
 
-fn serialize_node_ref(node: Node, key_to_id: Map<String, String>) -> String {
-  match map_get(key_to_id, dag_node_key(node: node)) {
-    Present { value: id } => concat("{\"$ref\": ", json_quote(s: id), "}")
+fn serialize_node_ref(node: v1.std.core.Node, key_to_id: Map<String, String>) -> String {
+  match map_get(key_to_id, v1.compiler.dag_collect.dag_node_key(node: node)) {
+    Present { value: id } => concat("{\"$ref\": ", v1.compiler.dag_collect_support.json_quote(s: id), "}")
     Absent => "{\"$ref\": null}"
   }
 }
 
-fn json_optional_node_ref(value: Node?, key_to_id: Map<String, String>) -> String {
+fn json_optional_node_ref(value: v1.std.core.Node?, key_to_id: Map<String, String>) -> String {
   match value {
     Present { value: inner } => serialize_node_ref(node: inner, key_to_id: key_to_id)
     Absent => "null"
   }
 }
 
-fn json_optional_inferred_node_ref(value: InferredNode?, key_to_id: Map<String, String>) -> String {
+fn json_optional_inferred_node_ref(value: v1.std.core.InferredNode?, key_to_id: Map<String, String>) -> String {
   match value {
     Present { value: inner } => serialize_inferred_node_ref(inferred: inner, key_to_id: key_to_id)
     Absent => "null"
   }
 }
 
-fn json_optional_span(value: SourceSpan?) -> String {
+fn json_optional_span(value: std.types.SourceSpan?) -> String {
   match value {
     Present { value: inner } => serialize_span(span: inner)
     Absent => "null"
@@ -537,14 +464,14 @@ fn json_bool(value: Bool) -> String {
   if value { "true" } else { "false" }
 }
 
-fn cardinality_name(value: Cardinality) -> String {
+fn cardinality_name(value: v1.std.core.Cardinality) -> String {
   match value {
     Required => "Required"
     CardOptional => "CardOptional"
   }
 }
 
-fn field_access_style_name(value: FieldAccessStyle) -> String {
+fn field_access_style_name(value: v1.std.core.FieldAccessStyle) -> String {
   match value {
     StoredField => "StoredField"
     EnumAccessor => "EnumAccessor"
@@ -554,35 +481,35 @@ fn field_access_style_name(value: FieldAccessStyle) -> String {
   }
 }
 
-fn field_value_shape_name(value: FieldValueShape) -> String {
+fn field_value_shape_name(value: v1.std.core.FieldValueShape) -> String {
   match value {
     PlainValue => "PlainValue"
     OptionalValue => "OptionalValue"
   }
 }
 
-fn var_binding_kind_name(value: VarBindingKind) -> String {
+fn var_binding_kind_name(value: v1.std.core.VarBindingKind) -> String {
   match value {
-    LocalValueBinding => "LocalValueBinding"
-    FunctionValueBinding => "FunctionValueBinding"
-    VariantValueBinding { parent_enum: _, parent_identity: _ } => "VariantValueBinding"
-    MatchBoundBinding => "MatchBoundBinding"
-    ServiceValueBinding => "ServiceValueBinding"
+    v1.std.core.LocalValueBinding => "LocalValueBinding"
+    v1.std.core.FunctionValueBinding => "FunctionValueBinding"
+    v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } => "VariantValueBinding"
+    v1.std.core.MatchBoundBinding => "MatchBoundBinding"
+    v1.std.core.ServiceValueBinding => "ServiceValueBinding"
   }
 }
 
-fn serialize_call_target_identity(value: CallTargetIdentity) -> String {
+fn serialize_call_target_identity(value: v1.std.core.CallTargetIdentity) -> String {
   match value {
-    RuntimePrimitiveCall { primitive_name: primitive_name, projected_from: _ } =>
-      concat("{\"kind\": \"RuntimePrimitiveCall\", \"primitive_name\": ", json_quote(s: primitive_name), "}")
-    SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-      concat("{\"kind\": \"SourceDeclarationCall\", \"owner_module_path\": ", json_quote(s: owner), ", \"decl_name\": ", json_quote(s: decl), "}")
-    LocallyBoundCall { name: _ } => "{\"kind\": \"LocallyBoundCall\"}"
-    CallableTargetUndetermined => "{\"kind\": \"CallableTargetUndetermined\"}"
+    v1.std.core.RuntimePrimitiveCall { primitive_name: primitive_name, projected_from: _ } =>
+      concat("{\"kind\": \"RuntimePrimitiveCall\", \"primitive_name\": ", v1.compiler.dag_collect_support.json_quote(s: primitive_name), "}")
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+      concat("{\"kind\": \"SourceDeclarationCall\", \"owner_module_path\": ", v1.compiler.dag_collect_support.json_quote(s: owner), ", \"decl_name\": ", v1.compiler.dag_collect_support.json_quote(s: decl), "}")
+    v1.std.core.LocallyBoundCall { name: _ } => "{\"kind\": \"LocallyBoundCall\"}"
+    v1.std.core.CallableTargetUndetermined => "{\"kind\": \"CallableTargetUndetermined\"}"
   }
 }
 
-fn expr_error_kind_name(value: ExprErrorKind) -> String {
+fn expr_error_kind_name(value: v1.std.core.ExprErrorKind) -> String {
   match value {
     ParseRecoveryError => "ParseRecoveryError"
     SemanticExprError => "SemanticExprError"
@@ -591,7 +518,7 @@ fn expr_error_kind_name(value: ExprErrorKind) -> String {
   }
 }
 
-fn bin_op_name(value: BinOp) -> String {
+fn bin_op_name(value: std.syntax.BinOp) -> String {
   match value {
     Add => "Add"
     Sub => "Sub"
@@ -610,72 +537,72 @@ fn bin_op_name(value: BinOp) -> String {
   }
 }
 
-fn unary_op_name(value: UnaryOpKind) -> String {
+fn unary_op_name(value: v1.std.core.UnaryOpKind) -> String {
   match value {
     Not => "Not"
     Neg => "Neg"
   }
 }
 
-fn serialize_span(span: SourceSpan) -> String {
+fn serialize_span(span: std.types.SourceSpan) -> String {
   concat("{\"start\": ", to_string(value: span.start), ", \"end\": ", to_string(value: span.end), "}")
 }
 
-fn serialize_import_node(imp: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  let names_json = if import_is_all(n: imp) {
+fn serialize_import_node(imp: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  let names_json = if v1.std.core.import_is_all(n: imp) {
     "{\"kind\": \"ImportAll\"}"
   } else {
     concat(
       "{\"kind\": \"ImportSpecific\", \"names\": ",
-      json_list(items: import_specific_names_at(n: imp, source_indices: source_indices) |> map(v => json_quote(s: v))),
+      json_list(items: v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) |> map(v => v1.compiler.dag_collect_support.json_quote(s: v))),
       "}")
   }
   concat(
-    "{\"module_path\": ", json_quote(s: authored_name_at(source_indices: source_indices, node: imp)),
+    "{\"module_path\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.authored_name_at(source_indices: source_indices, node: imp)),
     ", \"names\": ", names_json,
     ", \"span\": ", serialize_span(span: imp.span),
     "}")
 }
 
-fn serialize_field_summary(summary: FieldSummary) -> String {
+fn serialize_field_summary(summary: v1.std.core.FieldSummary) -> String {
   concat(
-    "{\"access_style\": ", json_quote(s: field_access_style_name(value: summary.access_style)),
-    ", \"value_shape\": ", json_quote(s: field_value_shape_name(value: summary.value_shape)),
+    "{\"access_style\": ", v1.compiler.dag_collect_support.json_quote(s: field_access_style_name(value: summary.access_style)),
+    ", \"value_shape\": ", v1.compiler.dag_collect_support.json_quote(s: field_value_shape_name(value: summary.value_shape)),
     "}")
 }
 
-fn serialize_literal(value: LiteralValue) -> String {
+fn serialize_literal(value: std.syntax.LiteralValue) -> String {
   match value {
     LitStr { value: inner } =>
-      concat("{\"kind\": \"LitStr\", \"value\": ", json_quote(s: inner), "}")
+      concat("{\"kind\": \"LitStr\", \"value\": ", v1.compiler.dag_collect_support.json_quote(s: inner), "}")
     LitInt { value: inner } =>
       concat("{\"kind\": \"LitInt\", \"value\": ", to_string(value: inner), "}")
     LitFloat { value: inner } =>
-      concat("{\"kind\": \"LitFloat\", \"value\": ", json_quote(s: inner), "}")
+      concat("{\"kind\": \"LitFloat\", \"value\": ", v1.compiler.dag_collect_support.json_quote(s: inner), "}")
     LitBool { value: inner } =>
       concat("{\"kind\": \"LitBool\", \"value\": ", json_bool(value: inner), "}")
     LitNull => "{\"kind\": \"LitNull\"}"
     LitSymbol { value: inner } =>
-      concat("{\"kind\": \"LitSymbol\", \"value\": ", json_quote(s: inner), "}")
+      concat("{\"kind\": \"LitSymbol\", \"value\": ", v1.compiler.dag_collect_support.json_quote(s: inner), "}")
   }
 }
 
-fn serialize_field_binding(binding: Node, source_indices: Map<String, NewlineIndex>) -> String {
+fn serialize_field_binding(binding: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   concat(
-    "{\"field_name\": ", json_quote(s: field_binding_name_at(n: binding, source_indices: source_indices)),
-    ", \"binding\": ", serialize_match_pattern(pattern: field_binding_pattern(n: binding), source_indices: source_indices),
+    "{\"field_name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.field_binding_name_at(n: binding, source_indices: source_indices)),
+    ", \"binding\": ", serialize_match_pattern(pattern: v1.std.core.field_binding_pattern(n: binding), source_indices: source_indices),
     "}")
 }
 
-fn serialize_match_pattern(pattern: MatchPattern, source_indices: Map<String, NewlineIndex>) -> String {
+fn serialize_match_pattern(pattern: v1.std.core.MatchPattern, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   match pattern {
     Bind { declaration: declaration } =>
-      concat("{\"kind\": \"Bind\", \"name\": ", json_quote(s: declaration.name), "}")
+      concat("{\"kind\": \"Bind\", \"name\": ", v1.compiler.dag_collect_support.json_quote(s: declaration.name), "}")
     LitPattern { value: inner } =>
       concat("{\"kind\": \"LitPattern\", \"value\": ", serialize_literal(value: inner), "}")
     VariantPattern { name: inner, parent_enum: parent_enum, field_bindings: field_bindings, parent_identity: _ } =>
       concat(
-        "{\"kind\": \"VariantPattern\", \"name\": ", json_quote(s: inner),
+        "{\"kind\": \"VariantPattern\", \"name\": ", v1.compiler.dag_collect_support.json_quote(s: inner),
         ", \"parent_enum\": ", json_optional_string(value: parent_enum),
         ", \"field_bindings\": ", json_list(items: field_bindings |> map(fb => serialize_field_binding(binding: fb, source_indices: source_indices))),
         "}")
@@ -683,17 +610,17 @@ fn serialize_match_pattern(pattern: MatchPattern, source_indices: Map<String, Ne
   }
 }
 
-fn serialize_field_init(field_init: Node, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_field_init(field_init: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
   concat(
-    "{\"name\": ", json_quote(s: field_init_node_name_at(n: field_init, source_indices: source_indices)),
-    ", \"value\": ", serialize_node_ref(node: field_init_node_value(n: field_init), key_to_id: key_to_id),
+    "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.field_init_node_name_at(n: field_init, source_indices: source_indices)),
+    ", \"value\": ", serialize_node_ref(node: v1.std.core.field_init_node_value(n: field_init), key_to_id: key_to_id),
     "}")
 }
 
-fn serialize_resolved_call_formal(value: ResolvedCallFormal, key_to_id: Map<String, String>) -> String {
+fn serialize_resolved_call_formal(value: v1.std.core.ResolvedCallFormal, key_to_id: Map<String, String>) -> String {
   concat(
     "{\"formal_index\": ", to_string(value: value.formal_index),
-    ", \"parameter_identity\": ", json_quote(s: value.formal.parameter_identity),
+    ", \"parameter_identity\": ", v1.compiler.dag_collect_support.json_quote(s: value.formal.parameter_identity),
     ", \"declared_type\": ", serialize_node_ref(node: value.formal.declared_type, key_to_id: key_to_id),
     ", \"declaration_bound_conformance\": ", serialize_node_ref(node: value.formal.declaration_bound_conformance, key_to_id: key_to_id),
     ", \"substitution_basis\": ", serialize_node_ref(node: value.formal.substitution_basis, key_to_id: key_to_id),
@@ -705,36 +632,36 @@ fn serialize_resolved_call_formal(value: ResolvedCallFormal, key_to_id: Map<Stri
   )
 }
 
-fn serialize_call_semantics(value: CallSemantics?, key_to_id: Map<String, String>) -> String {
+fn serialize_call_semantics(value: v1.std.core.CallSemantics?, key_to_id: Map<String, String>) -> String {
   match value {
-    Present { value: PlainCallSemantics { target: target } } =>
+    Present { value: v1.std.core.PlainCallSemantics { target: target } } =>
       concat("{\"kind\": \"PlainCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")
-    Present { value: ResolvedDirectCallSemantics { target: target, application_plan: plan } } =>
+    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: target, application_plan: plan } } =>
       concat("{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), ", \"application_plan\": ", json_list(items: plan |> map(formal => serialize_resolved_call_formal(value: formal, key_to_id: key_to_id))), "}")
-    Present { value: LookupCallSemantics { target: target } } =>
+    Present { value: v1.std.core.LookupCallSemantics { target: target } } =>
       concat("{\"kind\": \"LookupCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")
-    Present { value: FunctionValueCallSemantics } =>
+    Present { value: v1.std.core.FunctionValueCallSemantics } =>
       "{\"kind\": \"FunctionValueCallSemantics\"}"
     Absent => "null"
   }
 }
 
-fn serialize_method_semantics(value: MethodSemantics?, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_method_semantics(value: v1.std.core.MethodSemantics?, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
   match value {
-    Present { value: PlainMethodSemantics } =>
+    Present { value: v1.std.core.PlainMethodSemantics } =>
       "{\"kind\": \"PlainMethodSemantics\"}"
-    Present { value: AlgebraMethodSemantics { method_def: method_def, fold_accumulator_type: fold_accumulator_type, size_effect: _, cost_shape: _, algebra_template: _ } } =>
-      let mn = authored_name_at(source_indices: source_indices, node: method_def)
+    Present { value: v1.std.core.AlgebraMethodSemantics { method_def: method_def, fold_accumulator_type: fold_accumulator_type, size_effect: _, cost_shape: _, algebra_template: _ } } =>
+      let mn = v1.std.core.authored_name_at(source_indices: source_indices, node: method_def)
       concat(
         "{\"kind\": \"AlgebraMethodSemantics\", \"method_name\": ",
-        json_quote(s: mn),
+        v1.compiler.dag_collect_support.json_quote(s: mn),
         ", \"fold_accumulator_type\": ",
         json_optional_node_ref(value: fold_accumulator_type, key_to_id: key_to_id),
         "}")
-    Present { value: ServiceMethodSemantics { service_name: service_name, op_params: op_params } } =>
+    Present { value: v1.std.core.ServiceMethodSemantics { service_name: service_name, op_params: op_params } } =>
       concat(
         "{\"kind\": \"ServiceMethodSemantics\", \"service_name\": ",
-        json_quote(s: service_name),
+        v1.compiler.dag_collect_support.json_quote(s: service_name),
         ", \"op_params\": ",
         json_list(items: op_params |> map(p => serialize_param(param: p, source_indices: source_indices, key_to_id: key_to_id))),
         "}")
@@ -742,100 +669,100 @@ fn serialize_method_semantics(value: MethodSemantics?, source_indices: Map<Strin
   }
 }
 
-fn serialize_recursion_shape(shape: RecursionShape) -> String {
+fn serialize_recursion_shape(shape: std.induction.RecursionShape) -> String {
   match shape {
-    DirectRecursion => "{\"_variant\": \"DirectRecursion\"}"
-    ListRecursion => "{\"_variant\": \"ListRecursion\"}"
-    OptionalRecursion => "{\"_variant\": \"OptionalRecursion\"}"
-    SetRecursion => "{\"_variant\": \"SetRecursion\"}"
-    MapValueRecursion => "{\"_variant\": \"MapValueRecursion\"}"
+    std.induction.DirectRecursion => "{\"_variant\": \"DirectRecursion\"}"
+    std.induction.ListRecursion => "{\"_variant\": \"ListRecursion\"}"
+    std.induction.OptionalRecursion => "{\"_variant\": \"OptionalRecursion\"}"
+    std.induction.SetRecursion => "{\"_variant\": \"SetRecursion\"}"
+    std.induction.MapValueRecursion => "{\"_variant\": \"MapValueRecursion\"}"
   }
 }
 
-fn serialize_inductive_field(field: InductiveField) -> String {
+fn serialize_inductive_field(field: std.induction.InductiveField) -> String {
   concat(
-    "{\"type_name\": ", json_quote(s: field.type_name),
-    ", \"variant_name\": ", json_quote(s: field.variant_name),
-    ", \"field_name\": ", json_quote(s: field.field_name),
+    "{\"type_name\": ", v1.compiler.dag_collect_support.json_quote(s: field.type_name),
+    ", \"variant_name\": ", v1.compiler.dag_collect_support.json_quote(s: field.variant_name),
+    ", \"field_name\": ", v1.compiler.dag_collect_support.json_quote(s: field.field_name),
     ", \"shape\": ", serialize_recursion_shape(shape: field.shape),
     "}")
 }
 
-fn serialize_positive_descent_amount(steps: PositiveDescentAmount) -> String {
+fn serialize_positive_descent_amount(steps: std.termination.PositiveDescentAmount) -> String {
   match steps {
-    OneStep => "{\"_variant\": \"OneStep\"}"
-    AdditionalStep { previous: p } =>
+    std.termination.OneStep => "{\"_variant\": \"OneStep\"}"
+    std.termination.AdditionalStep { previous: p } =>
       concat("{\"_variant\": \"AdditionalStep\", \"previous\": ", serialize_positive_descent_amount(steps: p), "}")
   }
 }
 
-fn serialize_proportional_divisor(d: ProportionalDivisor) -> String {
+fn serialize_proportional_divisor(d: std.termination.ProportionalDivisor) -> String {
   match d {
-    DivideByTwo => "{\"_variant\": \"DivideByTwo\"}"
-    StrictlyLarger { inner: i } =>
+    std.termination.DivideByTwo => "{\"_variant\": \"DivideByTwo\"}"
+    std.termination.StrictlyLarger { inner: i } =>
       concat("{\"_variant\": \"StrictlyLarger\", \"inner\": ", serialize_proportional_divisor(d: i), "}")
   }
 }
 
-fn serialize_shrink_factor(factor: ShrinkFactor) -> String {
+fn serialize_shrink_factor(factor: std.computation.ShrinkFactor) -> String {
   match factor {
-    UnitShrink => "{\"_variant\": \"UnitShrink\"}"
-    ConstantShrink { steps: s } =>
+    std.computation.UnitShrink => "{\"_variant\": \"UnitShrink\"}"
+    std.computation.ConstantShrink { steps: s } =>
       concat("{\"_variant\": \"ConstantShrink\", \"steps\": ", serialize_positive_descent_amount(steps: s), "}")
-    ProportionalShrink { divisor: d } =>
+    std.computation.ProportionalShrink { divisor: d } =>
       concat("{\"_variant\": \"ProportionalShrink\", \"divisor\": ", serialize_proportional_divisor(d: d), "}")
   }
 }
 
-fn serialize_sub_value_relation(rel: SubValueRelation) -> String {
+fn serialize_sub_value_relation(rel: std.induction.SubValueRelation) -> String {
   match rel {
-    StrictSubValue { field: f, factor: fac } =>
+    std.induction.StrictSubValue { field: f, factor: fac } =>
       concat(
         "{\"_variant\": \"StrictSubValue\", \"field\": ", serialize_inductive_field(field: f),
         ", \"factor\": ", serialize_shrink_factor(factor: fac), "}")
-    IteratedSubValue { field: f } =>
+    std.induction.IteratedSubValue { field: f } =>
       concat("{\"_variant\": \"IteratedSubValue\", \"field\": ", serialize_inductive_field(field: f), "}")
-    ArithmeticDescent { param: p, factor: fac } =>
-      concat("{\"_variant\": \"ArithmeticDescent\", \"param\": ", json_quote(s: p), ", \"factor\": ", serialize_shrink_factor(factor: fac), "}")
-    PreservedValue => "{\"_variant\": \"PreservedValue\"}"
-    NonIncreasingValue => "{\"_variant\": \"NonIncreasingValue\"}"
-    StrictAxisErased => "{\"_variant\": \"StrictAxisErased\"}"
-    MixedTop => "{\"_variant\": \"MixedTop\"}"
-    SubValueUnknown => "{\"_variant\": \"SubValueUnknown\"}"
+    std.induction.ArithmeticDescent { param: p, factor: fac } =>
+      concat("{\"_variant\": \"ArithmeticDescent\", \"param\": ", v1.compiler.dag_collect_support.json_quote(s: p), ", \"factor\": ", serialize_shrink_factor(factor: fac), "}")
+    std.induction.PreservedValue => "{\"_variant\": \"PreservedValue\"}"
+    std.induction.NonIncreasingValue => "{\"_variant\": \"NonIncreasingValue\"}"
+    std.induction.StrictAxisErased => "{\"_variant\": \"StrictAxisErased\"}"
+    std.induction.MixedTop => "{\"_variant\": \"MixedTop\"}"
+    std.induction.SubValueUnknown => "{\"_variant\": \"SubValueUnknown\"}"
   }
 }
 
-fn serialize_descent_evidence(de: List<SubValueRelation>?) -> String {
+fn serialize_descent_evidence(de: List<std.induction.SubValueRelation>?) -> String {
   match de {
     Present { value: evidence } => json_list(items: evidence |> map(rel => serialize_sub_value_relation(rel: rel)))
     Absent => "null"
   }
 }
 
-fn serialize_expr_data(expr_node: Node, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_expr_data(expr_node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
   let ch = expr_node.children
-  let name = authored_name_at(source_indices: source_indices, node: expr_node)
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: expr_node)
   match expr_node.expr_data {
-    NoExprData => "{\"kind\": \"NoExprData\"}"
+    v1.std.core.NoExprData => "{\"kind\": \"NoExprData\"}"
     ExprLiteral { value: value } =>
       concat("{\"kind\": \"ExprLiteral\", \"value\": ", serialize_literal(value: value), "}")
     ExprElaboratedLiteral { value: value, elaboration: _ } =>
       concat("{\"kind\": \"ExprElaboratedLiteral\", \"value\": ", serialize_literal(value: value), "}")
     ExprError { kind: kind, message: message } =>
       concat(
-        "{\"kind\": \"ExprError\", \"error_kind\": ", json_quote(s: expr_error_kind_name(value: kind)),
-        ", \"message\": ", json_quote(s: message),
+        "{\"kind\": \"ExprError\", \"error_kind\": ", v1.compiler.dag_collect_support.json_quote(s: expr_error_kind_name(value: kind)),
+        ", \"message\": ", v1.compiler.dag_collect_support.json_quote(s: message),
         "}")
     ExprVar { binding_kind: binding_kind } =>
       concat(
-        "{\"kind\": \"ExprVar\", \"name\": ", json_quote(s: name),
+        "{\"kind\": \"ExprVar\", \"name\": ", v1.compiler.dag_collect_support.json_quote(s: name),
         ", \"binding_kind\": ",
         match binding_kind {
           Present { value: inner } =>
-            concat("{\"kind\": ", json_quote(s: var_binding_kind_name(value: inner)),
+            concat("{\"kind\": ", v1.compiler.dag_collect_support.json_quote(s: var_binding_kind_name(value: inner)),
               match inner {
-                VariantValueBinding { parent_enum: parent_enum, parent_identity: _ } =>
-                  concat(", \"parent_enum\": ", json_quote(s: parent_enum))
+                v1.std.core.VariantValueBinding { parent_enum: parent_enum, parent_identity: _ } =>
+                  concat(", \"parent_enum\": ", v1.compiler.dag_collect_support.json_quote(s: parent_enum))
                 _ => ""
               },
             "}")
@@ -843,9 +770,9 @@ fn serialize_expr_data(expr_node: Node, source_indices: Map<String, NewlineIndex
         },
         "}")
     ExprFieldAccess { summary: summary } =>
-      let field = field_access_field_at(texpr: expr_node, source_indices: source_indices)
+      let field = v1.std.core.field_access_field_at(texpr: expr_node, source_indices: source_indices)
       concat(
-        "{\"kind\": \"ExprFieldAccess\", \"field\": ", json_quote(s: field),
+        "{\"kind\": \"ExprFieldAccess\", \"field\": ", v1.compiler.dag_collect_support.json_quote(s: field),
         ", \"summary\": ",
         match summary {
           Present { value: inner } => serialize_field_summary(summary: inner)
@@ -854,53 +781,53 @@ fn serialize_expr_data(expr_node: Node, source_indices: Map<String, NewlineIndex
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprCall { call_semantics: call_semantics, descent_evidence: de } =>
-      let func = expr_call_func_at(texpr: expr_node, source_indices: source_indices)
+      let func = v1.std.core.expr_call_func_at(texpr: expr_node, source_indices: source_indices)
       concat(
-        "{\"kind\": \"ExprCall\", \"func\": ", json_quote(s: func),
+        "{\"kind\": \"ExprCall\", \"func\": ", v1.compiler.dag_collect_support.json_quote(s: func),
         ", \"call_semantics\": ", serialize_call_semantics(value: call_semantics, key_to_id: key_to_id),
         ", \"descent_evidence\": ", serialize_descent_evidence(de: de),
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprMethodCall { method_semantics: method_semantics } =>
-      let method = expr_method_name_at(texpr: expr_node, source_indices: source_indices)
+      let method = v1.std.core.expr_method_name_at(texpr: expr_node, source_indices: source_indices)
       concat(
-        "{\"kind\": \"ExprMethodCall\", \"method\": ", json_quote(s: method),
+        "{\"kind\": \"ExprMethodCall\", \"method\": ", v1.compiler.dag_collect_support.json_quote(s: method),
         ", \"method_semantics\": ", serialize_method_semantics(value: method_semantics, source_indices: source_indices, key_to_id: key_to_id),
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprBinOp { op: op, algebra_field: af } =>
       concat(
-        "{\"kind\": \"ExprBinOp\", \"op\": ", json_quote(s: bin_op_name(value: op)),
-        ", \"algebra_field\": ", match af { Present { value: f } => json_quote(s: algebra_field_kind_name(kind: f))  Absent => "null" },
+        "{\"kind\": \"ExprBinOp\", \"op\": ", v1.compiler.dag_collect_support.json_quote(s: bin_op_name(value: op)),
+        ", \"algebra_field\": ", match af { Present { value: f } => v1.compiler.dag_collect_support.json_quote(s: v1.compiler.infer_types.algebra_field_kind_name(kind: f))  Absent => "null" },
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprUnaryOp { op: op } =>
       concat(
-        "{\"kind\": \"ExprUnaryOp\", \"op\": ", json_quote(s: unary_op_name(value: op)),
+        "{\"kind\": \"ExprUnaryOp\", \"op\": ", v1.compiler.dag_collect_support.json_quote(s: unary_op_name(value: op)),
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprLambda =>
-      let params = lambda_param_names_at(texpr: expr_node, source_indices: source_indices)
+      let params = v1.std.core.lambda_param_names_at(texpr: expr_node, source_indices: source_indices)
       concat(
-        "{\"kind\": \"ExprLambda\", \"params\": ", json_list(items: params |> map(p => json_quote(s: p))),
+        "{\"kind\": \"ExprLambda\", \"params\": ", json_list(items: params |> map(p => v1.compiler.dag_collect_support.json_quote(s: p))),
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprLet =>
       concat(
-        "{\"kind\": \"ExprLet\", \"name\": ", json_quote(s: name),
+        "{\"kind\": \"ExprLet\", \"name\": ", v1.compiler.dag_collect_support.json_quote(s: name),
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprRecordLit { parent_enum: parent_enum } =>
-      let type_name = record_lit_type_name_at(texpr: expr_node, source_indices: source_indices)
+      let type_name = v1.std.core.record_lit_type_name_at(texpr: expr_node, source_indices: source_indices)
       concat(
         "{\"kind\": \"ExprRecordLit\", \"type_name\": ", json_optional_string(value: type_name),
         ", \"parent_enum\": ", json_optional_string(value: parent_enum),
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprForEach =>
-      let variable = foreach_variable_at(texpr: expr_node, source_indices: source_indices)
+      let variable = v1.std.core.foreach_variable_at(texpr: expr_node, source_indices: source_indices)
       concat(
-        "{\"kind\": \"ExprForEach\", \"variable\": ", json_quote(s: variable),
+        "{\"kind\": \"ExprForEach\", \"variable\": ", v1.compiler.dag_collect_support.json_quote(s: variable),
         ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
         "}")
     ExprMatch =>
@@ -951,55 +878,55 @@ fn serialize_expr_data(expr_node: Node, source_indices: Map<String, NewlineIndex
   }
 }
 
-fn serialize_inferred_node_ref(inferred: InferredNode, key_to_id: Map<String, String>) -> String {
+fn serialize_inferred_node_ref(inferred: v1.std.core.InferredNode, key_to_id: Map<String, String>) -> String {
   match inferred {
-    Resolved { node: node } =>
+    v1.std.core.Resolved { node: node } =>
       concat("{\"kind\": \"Resolved\", \"node\": ", serialize_node_ref(node: node, key_to_id: key_to_id), "}")
-    CompilerError { message: message, span: span } =>
+    v1.std.core.CompilerError { message: message, span: span } =>
       concat(
-        "{\"kind\": \"CompilerError\", \"message\": ", json_quote(s: message),
+        "{\"kind\": \"CompilerError\", \"message\": ", v1.compiler.dag_collect_support.json_quote(s: message),
         ", \"span\": ", serialize_span(span: span),
         "}")
     Divergent =>
       "{\"kind\": \"Divergent\"}"
-    TypeVariable { id: id } =>
-      concat("{\"kind\": \"TypeVariable\", \"id\": ", json_quote(s: id), "}")
+    v1.std.core.TypeVariable { id: id } =>
+      concat("{\"kind\": \"TypeVariable\", \"id\": ", v1.compiler.dag_collect_support.json_quote(s: id), "}")
   }
 }
 
-fn serialize_resource_use(resource_use: Node, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_resource_use(resource_use: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
   concat(
-    "{\"name\": ", json_quote(s: resource_use_name_at(n: resource_use, source_indices: source_indices)),
-    ", \"resource\": ", serialize_node_ref(node: resource_use_resource(n: resource_use), key_to_id: key_to_id),
+    "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.resource_use_name_at(n: resource_use, source_indices: source_indices)),
+    ", \"resource\": ", serialize_node_ref(node: v1.std.core.resource_use_resource(n: resource_use), key_to_id: key_to_id),
     ", \"span\": ", serialize_span(span: resource_use.span),
     "}")
 }
 
-fn serialize_param(param: Node, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_param(param: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
   concat(
-    "{\"name\": ", json_quote(s: param_node_name_at(n: param, source_indices: source_indices)),
-    ", \"type_expr\": ", serialize_node_ref(node: param_node_type_expr(n: param), key_to_id: key_to_id),
-    ", \"default_value\": ", json_optional_node_ref(value: param_node_default_value(n: param), key_to_id: key_to_id),
-    ", \"span\": ", serialize_span(span: param_node_span(n: param)),
+    "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.param_node_name_at(n: param, source_indices: source_indices)),
+    ", \"type_expr\": ", serialize_node_ref(node: v1.std.core.param_node_type_expr(n: param), key_to_id: key_to_id),
+    ", \"default_value\": ", json_optional_node_ref(value: v1.std.core.param_node_default_value(n: param), key_to_id: key_to_id),
+    ", \"span\": ", serialize_span(span: v1.std.core.param_node_span(n: param)),
     "}")
 }
 
-fn is_import_statement_node(n: Node) -> Bool {
-  import_is_all(n: n) || (
-    (n.children |> count) > 0 && n.body == none && n.expr_data == NoExprData
+fn is_import_statement_node(n: v1.std.core.Node) -> Bool {
+  v1.std.core.import_is_all(n: n) || (
+    (n.children |> count) > 0 && n.body == none && n.expr_data == v1.std.core.NoExprData
       && (n.params |> count) == 0)
 }
 
-fn serialize_node_params_json(node: Node, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
-  if is_module_shell_node(n: node) {
+fn serialize_node_params_json(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+  if v1.compiler.dag_collect.is_module_shell_node(n: node) {
     "[]"
   } else {
     json_list(items: node.params |> map(param => serialize_param(param: param, source_indices: source_indices, key_to_id: key_to_id)))
   }
 }
 
-fn serialize_module_imports_json(node: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  let imports = module_imports(n: node)
+fn serialize_module_imports_json(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  let imports = v1.std.core.module_imports(n: node)
   if imports |> count == 0 {
     "[]"
   } else if imports |> all(imp => imp.params |> count == 0) {
@@ -1009,23 +936,23 @@ fn serialize_module_imports_json(node: Node, source_indices: Map<String, Newline
   }
 }
 
-fn serialize_node_record(node: Node, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_node_record(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
   concat(
-    "{\"name\": ", json_quote(s: authored_name_at(source_indices: source_indices, node: node)),
+    "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.authored_name_at(source_indices: source_indices, node: node)),
     ", \"imports\": ", serialize_module_imports_json(node: node, source_indices: source_indices),
     ", \"span\": ", serialize_span(span: node.span),
     ", \"ident_span\": ", json_optional_span(value: node.ident_span),
     ", \"children\": ", json_list(items: node.children |> map(child => serialize_node_ref(node: child, key_to_id: key_to_id))),
     ", \"connective\": ",
     match node.connective {
-      Conj => json_quote(s: connective_name(value: Conj))
-      Disj => json_quote(s: connective_name(value: Disj))
-      NoConnective => "null"
-      Arrow => json_quote(s: connective_name(value: Arrow))
+      Conj => v1.compiler.dag_collect_support.json_quote(s: v1.compiler.dag_collect_support.connective_name(value: Conj))
+      Disj => v1.compiler.dag_collect_support.json_quote(s: v1.compiler.dag_collect_support.connective_name(value: Disj))
+      v1.std.core.NoConnective => "null"
+      v1.std.core.Arrow => v1.compiler.dag_collect_support.json_quote(s: v1.compiler.dag_collect_support.connective_name(value: v1.std.core.Arrow))
     },
     ", \"params\": ", serialize_node_params_json(node: node, source_indices: source_indices, key_to_id: key_to_id),
     ", \"inferred\": ", json_optional_inferred_node_ref(value: node.inferred, key_to_id: key_to_id),
-    ", \"return_cardinality\": ", json_quote(s: cardinality_name(value: node.return_cardinality)),
+    ", \"return_cardinality\": ", v1.compiler.dag_collect_support.json_quote(s: cardinality_name(value: node.return_cardinality)),
     ", \"uses\": ", json_list(items: node.uses |> map(item => serialize_resource_use(resource_use: item, source_indices: source_indices, key_to_id: key_to_id))),
     ", \"body\": ", json_optional_node_ref(value: node.body, key_to_id: key_to_id),
     ", \"transport\": ", json_optional_node_ref(value: node.transport, key_to_id: key_to_id),
@@ -1037,51 +964,51 @@ fn serialize_node_record(node: Node, source_indices: Map<String, NewlineIndex>, 
     "}")
 }
 
-fn serialize_typed_module(module: TypedModule, key_to_id: Map<String, String>) -> String {
+fn serialize_typed_module(module: v1.compiler.infer_items.TypedModule, key_to_id: Map<String, String>) -> String {
   concat(
     "{\"module\": ", serialize_node_ref(node: module.module, key_to_id: key_to_id),
     ", \"items\": ", json_list(items: module.items |> map(item => serialize_node_ref(node: item, key_to_id: key_to_id))),
-    ", \"item_registry_keys\": ", json_list(items: sorted_map_keys(module.item_registry) |> map(k => json_quote(s: k))),
+    ", \"item_registry_keys\": ", json_list(items: sorted_map_keys(module.item_registry) |> map(k => v1.compiler.dag_collect_support.json_quote(s: k))),
     "}")
 }
 
-fn serialize_dag_nodes_table(order: List<Node>, source_indices: Map<String, NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_dag_nodes_table(order: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
   order |> enumerate |> map(pair =>
     concat(
-      json_quote(s: concat("n", to_string(value: pair.first))),
+      v1.compiler.dag_collect_support.json_quote(s: concat("n", to_string(value: pair.first))),
       ": ",
       serialize_node_record(node: pair.second, source_indices: source_indices, key_to_id: key_to_id))
   ) |> join(separator: ", ")
 }
 
-fn serialize_diagnostic(diagnostic: ErrorNode) -> String {
+fn serialize_diagnostic(diagnostic: v1.std.core.ErrorNode) -> String {
   let severity = "error"
   concat(
-    "{\"severity\": ", json_quote(s: severity),
-    ", \"message\": ", json_quote(s: diagnostic_to_message(d: diagnostic.diagnostic)),
-    ", \"span\": ", serialize_span(span: diagnostic_to_span(d: diagnostic.diagnostic)),
+    "{\"severity\": ", v1.compiler.dag_collect_support.json_quote(s: severity),
+    ", \"message\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.diagnostic_to_message(d: diagnostic.diagnostic)),
+    ", \"span\": ", serialize_span(span: v1.std.core.diagnostic_to_span(d: diagnostic.diagnostic)),
     ", \"module_name\": ", json_optional_string(value: Present { value: diagnostic.module_name }),
     ", \"category\": ", "null",
     "}")
 }
 
-fn emit_dag_artifact(typed: ResolvedGraph) -> EmitResult {
-  let collected = collect_dag_nodes(typed: typed)
+fn emit_dag_artifact(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_core_support.EmitResult {
+  let collected = v1.compiler.dag_collect.collect_dag_nodes(typed: typed)
   let _ = trace_mark("compile.emit.dag.collect.done")
   if collected.collision_errors |> count > 0 {
-    return EmitResult { files: [], diagnostics: collected.collision_errors, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: collected.collision_errors, emitted_edges: [], rust_crates: [] }
   }
   let order = collected.order
   let key_to_id = build_dag_key_to_id(order: order)
   let ref_errors = dag_emit_ref_errors(order: order, key_to_id: key_to_id)
   if ref_errors |> count > 0 {
-    return EmitResult { files: [], diagnostics: ref_errors, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: ref_errors, emitted_edges: [], rust_crates: [] }
   }
   let source_indices = dag_graph_source_indices(typed: typed)
   let nodes_json = serialize_dag_nodes_table(order: order, source_indices: source_indices, key_to_id: key_to_id)
   let modules_json = typed.modules |> map(m => serialize_typed_module(module: m, key_to_id: key_to_id)) |> join(separator: ", ")
   let diagnostics_json = typed.diagnostics |> map(d => serialize_diagnostic(diagnostic: d)) |> join(separator: ", ")
-  let item_registry_json = sorted_map_keys(typed.item_registry) |> map(k => json_quote(s: k)) |> join(separator: ", ")
+  let item_registry_json = sorted_map_keys(typed.item_registry) |> map(k => v1.compiler.dag_collect_support.json_quote(s: k)) |> join(separator: ", ")
   let json = concat(
     "{\n  \"version\": \"0.2.0\",\n  \"nodes\": {", nodes_json,
     "},\n  \"modules\": [", modules_json,
@@ -1090,20 +1017,20 @@ fn emit_dag_artifact(typed: ResolvedGraph) -> EmitResult {
     "],\n  \"files\": []\n}"
   )
   let _ = trace_mark("compile.emit.dag.serialize.done")
-  EmitResult {
-    files: [TextFile { path: "dag-artifact.json", content: json }],
+  v1.compiler.emit_core_support.EmitResult {
+    files: [v1.std.core.TextFile { path: "dag-artifact.json", content: json }],
     diagnostics: [],
     emitted_edges: [],
     rust_crates: []
   }
 }
 
-fn boundary_ref_error(names: List<String>, ref_name: String) -> List<ErrorNode> {
+fn boundary_ref_error(names: List<String>, ref_name: String) -> List<v1.std.core.ErrorNode> {
   if names |> any(n => n == ref_name) { [] }
   else { [compile_bundle_error(message: concat("boundary references unknown artifact '", ref_name, "'"))] }
 }
 
-fn validate_boundaries(plan: ArtifactPlan) -> List<ErrorNode> {
+fn validate_boundaries(plan: v1.compiler.artifact.ArtifactPlan) -> List<v1.std.core.ErrorNode> {
   let names = plan.artifacts |> map(a => a.name)
   plan.boundaries |> flat_map(b =>
     concat(
@@ -1114,12 +1041,12 @@ fn validate_boundaries(plan: ArtifactPlan) -> List<ErrorNode> {
 }
 
 type EmittableGraph sole_constructor {
-  declarations: EmitDeclarations?
-  graph: ResolvedGraph
+  declarations: v1.compiler.infer_emit_info.EmitDeclarations?
+  graph: v1.compiler.infer_items.ResolvedGraph
 }
 
 fn emittable_graph(resolved: ResolvedPipelineResult) -> EmittableGraph? {
-  let blocking = resolved.diagnostics |> filter(d => is_interpreter_blocking_diagnostic(d: d.diagnostic))
+  let blocking = resolved.diagnostics |> filter(d => v1.std.core.is_interpreter_blocking_diagnostic(d: d.diagnostic))
   if blocking |> count > 0 {
     none
   } else {
@@ -1130,17 +1057,17 @@ fn emittable_graph(resolved: ResolvedPipelineResult) -> EmittableGraph? {
   }
 }
 
-fn emittable_graph_from_graph(typed: ResolvedGraph) -> EmittableGraph {
+fn emittable_graph_from_graph(typed: v1.compiler.infer_items.ResolvedGraph) -> EmittableGraph {
   EmittableGraph { graph: typed, declarations: none }
 }
 
-fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: ArtifactPlan) -> EmitResult {
-  emit_from_artifact_plan_with_partition_rows(emittable: emittable, artifact_plan: artifact_plan, partition_rows: generated_partition_crate_rows())
+fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan) -> v1.compiler.emit_core_support.EmitResult {
+  emit_from_artifact_plan_with_partition_rows(emittable: emittable, artifact_plan: artifact_plan, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
 }
 
-fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: ArtifactPlan, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.compiler.emit_core_support.EmitResult {
   if artifact_plan.artifacts |> count == 0 {
-    return EmitResult {
+    return v1.compiler.emit_core_support.EmitResult {
       files: [],
       diagnostics: [compile_bundle_error(message: "compile_sources planned no artifacts")],
       emitted_edges: [],
@@ -1149,15 +1076,15 @@ fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifa
   }
   let boundary_diags = validate_boundaries(plan: artifact_plan)
   if boundary_diags |> count > 0 {
-    return EmitResult { files: [], diagnostics: boundary_diags, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: boundary_diags, emitted_edges: [], rust_crates: [] }
   }
   let results = artifact_plan.artifacts |> map(artifact => emit_artifact(emittable: emittable, artifact: artifact, partition_rows: partition_rows))
   let all_files = results |> flat_map(r => r.files)
   let all_diags = results |> flat_map(r => r.diagnostics)
-  EmitResult { files: all_files, diagnostics: all_diags, emitted_edges: results |> flat_map(r => r.emitted_edges), rust_crates: results |> flat_map(r => r.rust_crates) }
+  v1.compiler.emit_core_support.EmitResult { files: all_files, diagnostics: all_diags, emitted_edges: results |> flat_map(r => r.emitted_edges), rust_crates: results |> flat_map(r => r.rust_crates) }
 }
 
-fn collect_diagnostics(parse_results: List<ParseResult>) -> List<ErrorNode> {
+fn collect_diagnostics(parse_results: List<v1.compiler.parse.ParseResult>) -> List<v1.std.core.ErrorNode> {
   fold(parse_results, init: [], f: (acc, pr) =>
     match pr.error {
       Present { value: diag } => list_push(acc, diag)
@@ -1167,23 +1094,23 @@ fn collect_diagnostics(parse_results: List<ParseResult>) -> List<ErrorNode> {
 }
 
 fn resolve_frontend_occurrence_transport(
-  module_inputs: List<ModuleOccurrenceInput>,
-  source_indices: Map<String, NewlineIndex>,
-  occurrence_transport: OccurrenceTransport
+  module_inputs: List<v1.compiler.resolve.ModuleOccurrenceInput>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 ) -> FrontendOccurrenceResolution {
-  match occurrence_transport_refusal(transport: occurrence_transport) {
+  match std.occurrence_identity.occurrence_transport_refusal(transport: occurrence_transport) {
     Present { value: refusal } =>
       FrontendOccurrenceResolution {
         graph: none,
         diagnostics: [
-          make_error_node(
-            diagnostic: OccurrenceTransportViolation { refusal: refusal },
+          v1.std.core.make_error_node(
+            diagnostic: v1.std.core.OccurrenceTransportViolation { refusal: refusal },
             module_name: ""
           )
         ],
       }
     Absent =>
-      let graph = resolve_modules_with_occurrence_transport(
+      let graph = v1.compiler.resolve.resolve_modules_with_occurrence_transport(
         module_inputs: module_inputs,
         source_indices: source_indices,
         occurrence_transport: occurrence_transport
@@ -1197,19 +1124,19 @@ fn resolve_frontend_occurrence_transport(
 
 fn front_end_sources(sources: List<SourceFile>) -> FrontendResult {
   front_end_from_parsed(parsed: parse_frontend_files(
-    sources: sources, table: empty_intern_table(), allocator: occurrence_id_allocator_initial()
+    sources: sources, table: v1.std.core.empty_intern_table(), allocator: std.occurrence_identity.occurrence_id_allocator_initial()
   ))
 }
 
-fn prepare_frontend_file(source: SourceFile, environment: ParseEnvironment) -> FrontendPrepared {
-  let artifact = tokenize_artifact(source: source.content, file: source.path, env: environment)
+fn prepare_frontend_file(source: SourceFile, environment: std.syntax.ParseEnvironment) -> FrontendPrepared {
+  let artifact = v1.compiler.tokenize.tokenize_artifact(source: source.content, file: source.path, env: environment)
   FrontendPrepared {
-    input: module_tokens(artifact: artifact),
-    newline_index: newline_index_from_chars(file: source.path, char_codes: artifact.source_chars),
+    input: v1.compiler.tokenize.module_tokens(artifact: artifact),
+    newline_index: v1.std.core.newline_index_from_chars(file: source.path, char_codes: artifact.source_chars),
   }
 }
 
-fn initial_frontend_accum(table: InternTable, allocator: OccurrenceIdAllocator) -> FrontendAccum {
+fn initial_frontend_accum(table: v1.std.core.InternTable, allocator: std.occurrence_identity.OccurrenceIdAllocator) -> FrontendAccum {
   FrontendAccum {
     parse_results: [],
     module_inputs: [],
@@ -1219,8 +1146,8 @@ fn initial_frontend_accum(table: InternTable, allocator: OccurrenceIdAllocator) 
   }
 }
 
-fn parse_prepared_file(acc: FrontendAccum, file: FrontendPrepared, table: InternTable, environment: ParseEnvironment) -> FrontendAccum {
-  let parsed = parse_with_table_in_occurrence_scope(
+fn parse_prepared_file(acc: FrontendAccum, file: FrontendPrepared, table: v1.std.core.InternTable, environment: std.syntax.ParseEnvironment) -> FrontendAccum {
+  let parsed = v1.compiler.parse.parse_with_table_in_occurrence_scope(
     input: file.input,
     source_indices: map_insert(empty_map(), file.newline_index.file, file.newline_index),
     intern_table: table,
@@ -1231,7 +1158,7 @@ fn parse_prepared_file(acc: FrontendAccum, file: FrontendPrepared, table: Intern
     parse_results: list_push(acc.parse_results, parsed.result),
     module_inputs: match parsed.result.module {
       Present { value: parsed_module } =>
-        list_push(acc.module_inputs, module_occurrence_input(
+        list_push(acc.module_inputs, v1.compiler.resolve.module_occurrence_input(
           module: parsed_module,
           occurrence_transport: parsed.occurrence_transport
         ))
@@ -1243,18 +1170,18 @@ fn parse_prepared_file(acc: FrontendAccum, file: FrontendPrepared, table: Intern
   }
 }
 
-fn parse_frontend_files(sources: List<SourceFile>, table: InternTable, allocator: OccurrenceIdAllocator) -> FrontendAccum {
-  let prepared = sources |> map(s => prepare_frontend_file(source: s, environment: dag_parse_environment))
-  let intern_table = prepared |> fold(init: table, f: (t, p) => pre_intern_tokens(tokens: p.input.tokens, table: t))
+fn parse_frontend_files(sources: List<SourceFile>, table: v1.std.core.InternTable, allocator: std.occurrence_identity.OccurrenceIdAllocator) -> FrontendAccum {
+  let prepared = sources |> map(s => prepare_frontend_file(source: s, environment: extdeps.languages.dag.syntax.dag_parse_environment))
+  let intern_table = prepared |> fold(init: table, f: (t, p) => v1.std.core.pre_intern_tokens(tokens: p.input.tokens, table: t))
   let initial = initial_frontend_accum(table: intern_table, allocator: allocator)
   prepared |> fold(init: initial, f: (acc, p) =>
-    parse_prepared_file(acc: acc, file: p, table: acc.intern_table, environment: dag_parse_environment)
+    parse_prepared_file(acc: acc, file: p, table: acc.intern_table, environment: extdeps.languages.dag.syntax.dag_parse_environment)
   )
 }
 
-fn module_inputs_transport(inputs: List<ModuleOccurrenceInput>) -> OccurrenceTransport {
+fn module_inputs_transport(inputs: List<v1.compiler.resolve.ModuleOccurrenceInput>) -> std.occurrence_identity.OccurrenceTransport {
   merge_occurrence_transports(
-    transports: inputs |> map(input => module_occurrence_input_transport(input: input))
+    transports: inputs |> map(input => v1.compiler.resolve.module_occurrence_input_transport(input: input))
   )
 }
 
@@ -1271,6 +1198,7 @@ fn front_end_from_parsed(parsed: FrontendAccum) -> FrontendResult {
     occurrence_transport: occurrence_transport
   )
   FrontendResult {
+    source_indices: source_indices,
     graph: resolution.graph,
     diagnostics: concat(parse_diagnostics, resolution.diagnostics),
     newline_indices: newline_indices,
@@ -1279,12 +1207,12 @@ fn front_end_from_parsed(parsed: FrontendAccum) -> FrontendResult {
   }
 }
 
-fn census_heads_item_is_fn_decl(item: Node) -> Bool {
-  item.connective == NoConnective && item.body != none && item.transport == none
+fn census_heads_item_is_fn_decl(item: v1.std.core.Node) -> Bool {
+  item.connective == v1.std.core.NoConnective && item.body != none && item.transport == none
 }
 
-fn census_heads_node(node: Node, children: List<Node>, body: Node?) -> Node {
-  Node {
+fn census_heads_node(node: v1.std.core.Node, children: List<v1.std.core.Node>, body: v1.std.core.Node?) -> v1.std.core.Node {
+  v1.std.core.Node {
     occurrence_identity: node.occurrence_identity,
     name: node.name,
     ident: node.ident,
@@ -1304,59 +1232,59 @@ fn census_heads_node(node: Node, children: List<Node>, body: Node?) -> Node {
     has_non_tail_self_call: node.has_non_tail_self_call,
     match_pattern: none,
     module_item_kind: node.module_item_kind, declaration_marker: node.declaration_marker, declaration: node.declaration,
-    expr_data: NoExprData,
+    expr_data: v1.std.core.NoExprData,
   }
 }
 
-fn census_heads_module_item(item: Node) -> Node {
+fn census_heads_module_item(item: v1.std.core.Node) -> v1.std.core.Node {
   census_heads_node(
     node: item,
     children: item.children |> map(child => census_heads_module_item(item: child)),
     body: if census_heads_item_is_fn_decl(item: item) {
-      Present { value: census_heads_body_stand_in() }
+      Present { value: v1.compiler.parse.census_heads_body_stand_in() }
     } else { none }
   )
 }
 
-fn census_heads_module_node(module: Node) -> Node {
+fn census_heads_module_node(module: v1.std.core.Node) -> v1.std.core.Node {
   census_heads_node(
     node: module,
-    children: module_items(n: module) |> map(item => census_heads_module_item(item: item)),
+    children: v1.std.core.module_items(n: module) |> map(item => census_heads_module_item(item: item)),
     body: none
   )
 }
 
 type ParsedRevisionDeclarations {
-  modules: List<Node>,
-  newline_indices: List<NewlineIndex>,
-  diagnostics: List<ErrorNode>
-  occurrence_transport: OccurrenceTransport
+  modules: List<v1.std.core.Node>,
+  newline_indices: List<v1.std.core.NewlineIndex>,
+  diagnostics: List<v1.std.core.ErrorNode>
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
 }
 
 fn parse_revision_declarations_with_environment(
   sources: List<SourceFile>,
-  environment: ParseEnvironment
+  environment: std.syntax.ParseEnvironment
 ) -> ParsedRevisionDeclarations {
-  let initial = initial_frontend_accum(table: empty_intern_table(), allocator: occurrence_id_allocator_initial())
+  let initial = initial_frontend_accum(table: v1.std.core.empty_intern_table(), allocator: std.occurrence_identity.occurrence_id_allocator_initial())
   let parsed = sources |> fold(init: initial, f: (acc, s) =>
     let file = prepare_frontend_file(source: s, environment: environment)
-    let table = pre_intern_tokens(tokens: file.input.tokens, table: acc.intern_table)
+    let table = v1.std.core.pre_intern_tokens(tokens: file.input.tokens, table: acc.intern_table)
     parse_prepared_file(acc: acc, file: file, table: table, environment: environment)
   )
   ParsedRevisionDeclarations {
-    modules: parsed.module_inputs |> map(input => module_occurrence_input_node(input: input)),
+    modules: parsed.module_inputs |> map(input => v1.compiler.resolve.module_occurrence_input_node(input: input)),
     newline_indices: parsed.newline_indices,
     diagnostics: collect_diagnostics(parse_results: parsed.parse_results),
     occurrence_transport: module_inputs_transport(inputs: parsed.module_inputs),
   }
 }
 
-fn resolve_sources(sources: List<SourceFile>) -> CompileResult {
+fn resolve_sources(sources: List<SourceFile>) -> v1.std.core.CompileResult {
   let frontend = front_end_sources(sources: sources)
-  CompileResult { files: [], diagnostics: frontend.diagnostics }
+  v1.std.core.CompileResult { files: [], diagnostics: frontend.diagnostics }
 }
 
-fn compile_sources(sources: List<SourceFile>, target: RenderTarget) -> PipelineResult {
+fn compile_sources(sources: List<SourceFile>, target: v1.compiler.artifact.RenderTarget) -> PipelineResult {
   compile_sources_with_options(
     sources: sources,
     target: target,
@@ -1364,17 +1292,17 @@ fn compile_sources(sources: List<SourceFile>, target: RenderTarget) -> PipelineR
   )
 }
 
-fn compile_sources_selected(sources: List<SourceFile>, target: RenderTarget, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>) -> PipelineResult {
+fn compile_sources_selected(sources: List<SourceFile>, target: v1.compiler.artifact.RenderTarget, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> PipelineResult {
   emit_resolved_for_target_selected(
     resolved: compile_to_resolved_with_options(sources: sources, options: default_compile_pipeline_options()),
     target: target,
     selection: selection,
     partition_rows: partition_rows,
-    output_form: StandaloneAssembly
+    output_form: v1.compiler.artifact.StandaloneAssembly
   )
 }
 
-fn compile_sources_with_options(sources: List<SourceFile>, target: RenderTarget, options: CompilePipelineOptions) -> PipelineResult {
+fn compile_sources_with_options(sources: List<SourceFile>, target: v1.compiler.artifact.RenderTarget, options: CompilePipelineOptions) -> PipelineResult {
   emit_resolved_for_target(
     resolved: compile_to_resolved_with_options(sources: sources, options: options),
     target: target
@@ -1382,17 +1310,17 @@ fn compile_sources_with_options(sources: List<SourceFile>, target: RenderTarget,
 }
 
 fn interpreter_blocking_diagnostic_messages_with_source_indices(
-  diagnostics: List<ErrorNode>,
-  source_indices: Map<String, NewlineIndex>
+  diagnostics: List<v1.std.core.ErrorNode>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> List<String> {
   diagnostics
-    |> filter(d => is_interpreter_blocking_diagnostic(d: d.diagnostic))
+    |> filter(d => v1.std.core.is_interpreter_blocking_diagnostic(d: d.diagnostic))
     |> map(d => {
-      let span = diagnostic_to_span(d: d.diagnostic)
+      let span = v1.std.core.diagnostic_to_span(d: d.diagnostic)
       concat(
-        diagnostic_to_message(d: d.diagnostic),
+        v1.std.core.diagnostic_to_message(d: d.diagnostic),
         " (",
-        render_span_location(span: span, source_indices: source_indices),
+        v1.std.core.render_span_location(span: span, source_indices: source_indices),
         ")"
       )
     })
@@ -1401,7 +1329,7 @@ fn interpreter_blocking_diagnostic_messages_with_source_indices(
 fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) -> String? {
   let hard_messages = interpreter_blocking_diagnostic_messages_with_source_indices(
     diagnostics: result.diagnostics,
-    source_indices: fold(result.newline_indices, init: empty_map(), f: (acc, si) => map_insert(acc, si.file, si))
+    source_indices: result.source_indices
   )
   if hard_messages |> count > 0 {
     Present {
@@ -1421,14 +1349,14 @@ fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) 
 }
 
 type ResolvedPipelineResult {
-  declarations: EmitDeclarations?
-  graph: ResolvedGraph?
-  diagnostics: List<ErrorNode>
-  provider_demands: List<GeneratedProviderDemand>
-  source_indices: Map<String, NewlineIndex>
-  complexity: ComplexityReport
-  ownership: List<OwnershipProof>
-  newline_indices: List<NewlineIndex>
+  declarations: v1.compiler.infer_emit_info.EmitDeclarations?
+  graph: v1.compiler.infer_items.ResolvedGraph?
+  diagnostics: List<v1.std.core.ErrorNode>
+  provider_demands: List<std.generated_provider.GeneratedProviderDemand>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+  complexity: v1.compiler.complexity.ComplexityReport
+  ownership: List<v1.compiler.ownership.OwnershipProof>
+  newline_indices: List<v1.std.core.NewlineIndex>
 }
 
 fn compile_to_resolved(sources: List<SourceFile>) -> ResolvedPipelineResult {
@@ -1454,24 +1382,24 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         graph: none,
         diagnostics: frontend.diagnostics,
         provider_demands: [],
-        source_indices: empty_map(),
-        complexity: empty_complexity_report(),
+        source_indices: frontend.source_indices,
+        complexity: v1.compiler.complexity.empty_complexity_report(),
         ownership: [],
         newline_indices: newline_indices
       }
     Present { value: graph } => {
-      let source_indices = fold(newline_indices, init: empty_map(), f: (acc, index) => map_insert(acc, index.file, index))
-      let norm = normalize_graph(graph: graph, source_indices: source_indices)
+      let source_indices = frontend.source_indices
+      let norm = v1.compiler.normalize.normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
-      let pass = reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure, program_import_facts: options.program_import_facts)
+      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure, program_import_facts: options.program_import_facts)
       let typed = pass.graph
       let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics
       let complexity = if options.analyze_complexity {
         run_complexity_analysis(typed: typed, source_indices: source_indices)
       } else {
-        empty_complexity_report()
+        v1.compiler.complexity.empty_complexity_report()
       }
       let complexity_diags = if options.analyze_complexity {
         complexity_diagnostics(complexity: complexity)
@@ -1486,8 +1414,8 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         } else {
           []
         }
-      let declarations = build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
-      let ambiguous_leaf_diags = ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
+      let declarations = v1.compiler.infer.build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
+      let ambiguous_leaf_diags = v1.compiler.emit_rust.ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
         declarations: declarations,
@@ -1503,27 +1431,27 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
   }
 }
 
-fn emit_resolved_for_target(resolved: ResolvedPipelineResult, target: RenderTarget) -> PipelineResult {
+fn emit_resolved_for_target(resolved: ResolvedPipelineResult, target: v1.compiler.artifact.RenderTarget) -> PipelineResult {
   emit_resolved_for_target_selected(
     resolved: resolved,
     target: target,
-    selection: RenderEveryModule,
-    partition_rows: generated_partition_crate_rows(),
-    output_form: StandaloneAssembly
+    selection: v1.compiler.artifact.RenderEveryModule,
+    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
+    output_form: v1.compiler.artifact.StandaloneAssembly
   )
 }
 
-fn emit_resolved_for_target_in_output_form(resolved: ResolvedPipelineResult, target: RenderTarget, output_form: RustEmitOutputForm) -> PipelineResult {
+fn emit_resolved_for_target_in_output_form(resolved: ResolvedPipelineResult, target: v1.compiler.artifact.RenderTarget, output_form: v1.compiler.artifact.RustEmitOutputForm) -> PipelineResult {
   emit_resolved_for_target_selected(
     resolved: resolved,
     target: target,
-    selection: RenderEveryModule,
-    partition_rows: generated_partition_crate_rows(),
+    selection: v1.compiler.artifact.RenderEveryModule,
+    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
     output_form: output_form
   )
 }
 
-fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: RenderTarget, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>, output_form: RustEmitOutputForm) -> PipelineResult {
+fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: v1.compiler.artifact.RenderTarget, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, output_form: v1.compiler.artifact.RustEmitOutputForm) -> PipelineResult {
   match emittable_graph(resolved: resolved) {
     Absent =>
       PipelineResult {
@@ -1532,14 +1460,15 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
         complexity: resolved.complexity,
         ownership: resolved.ownership,
         artifact_plan: empty_artifact_plan(),
+        source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,
         emitted_edges: [],
         rust_crates: []
       }
     Present { value: emittable } => {
       let typed = emittable.graph
-      let artifact_plan = selected_artifact_plan(
-        root_modules: typed.modules |> map(m => authored_name_at(source_indices: resolved.source_indices, node: m.module)),
+      let artifact_plan = v1.compiler.artifact.selected_artifact_plan(
+        root_modules: typed.modules |> map(m => v1.std.core.authored_name_at(source_indices: resolved.source_indices, node: m.module)),
         target: target,
         selection: selection,
         output_form: output_form
@@ -1553,7 +1482,7 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
       let _ = trace_mark("compile.emit.done")
       let emit_files = emit_result.files
       let emit_diags = emit_result.diagnostics
-      let emit_errors = emit_diags |> filter(d => is_error_diagnostic(d: d.diagnostic))
+      let emit_errors = emit_diags |> filter(d => v1.std.core.is_error_diagnostic(d: d.diagnostic))
       let final_files = if emit_errors |> count > 0 { [] } else { emit_files }
       PipelineResult {
         files: final_files,
@@ -1561,6 +1490,7 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
         complexity: resolved.complexity,
         ownership: resolved.ownership,
         artifact_plan: artifact_plan,
+        source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,
         emitted_edges: if emit_errors |> count > 0 { [] } else { emit_result.emitted_edges },
         rust_crates: if emit_errors |> count > 0 { [] } else { emit_result.rust_crates }

@@ -201,7 +201,7 @@ impl Default for BatchFrontend {
         Self {
             files: Default::default(),
             symbols: crate::v1_std_core::empty_intern_table(),
-            occurrences: compile::occurrence_id_allocator_initial(),
+            occurrences: crate::std_occurrence_identity::occurrence_id_allocator_initial(),
         }
     }
 }
@@ -746,7 +746,6 @@ pub(super) mod tests {
         let (graph, si, _) = super::super::entry_resolve::resolved_graph_from_sources_with_index(
             &index,
             sources.clone(),
-            entry,
             super::super::ResolvedGraphMemoShare::Ephemeral,
         )
         .expect("entry resolves");

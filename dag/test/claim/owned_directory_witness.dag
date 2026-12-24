@@ -1,47 +1,34 @@
 module test.claim.owned_directory_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly, DirectoryOwnerGroupWritableSetgid, DirectoryOwnerAllGroupTraverse }
-import gunbc.ensure { EnsureMayApply, EnsureObserveOnly, EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible }
-import std.upsert_decision { Noop, Apply, Refuse }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryReading,
-  owned_directory_decide, owned_directory_reading_of_stat_line, owned_directory_observe,
-  ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverFailure, ObserverNotSpawned, ObserverExited, ObserverTransportRefused,
-  owned_directory_ensure, owned_directory_ensure_observed, OwnedDirectoryEnsured, OwnedDirectoryEnsureRefused,
-  owned_directory_act_time_handover, HandoverOwnerChanged, HandoverAppeared,
-  SameUserRegroupToDeclaredGroup, owned_directory_inheriting_from_parent,
-}
 
-fn target() -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "auth-sessions" as NonEmptyStr,
-    path: "/srv/instance/auth-sessions" as FilePath,
-    owner: PosixOwnerNames { user: "svc" as NonEmptyStr, group: "svc" as NonEmptyStr },
-    mode: DirectoryOwnerOnly,
+fn target() -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "auth-sessions" as std.types.NonEmptyStr,
+    path: "/srv/instance/auth-sessions" as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames { user: "svc" as std.types.NonEmptyStr, group: "svc" as std.types.NonEmptyStr },
+    mode: gunbc.managed_directory.DirectoryOwnerOnly,
     group_adoption: ForeignOwnershipRefuses,
   }
 }
 
-fn observed(line: String) -> EnsureObservation<OwnedDirectoryReading> {
-  owned_directory_observe(path: "/srv/instance/auth-sessions" as FilePath, list: p => ObserverReadOut { stdout: "auth-sessions\n" }, stat: p => ObserverReadOut { stdout: line })
+fn observed(line: String) -> gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> {
+  gunbc.owned_directory.owned_directory_observe(path: "/srv/instance/auth-sessions" as std.types.FilePath, list: p => gunbc.owned_directory.ObserverReadOut { stdout: "auth-sessions\n" }, stat: p => gunbc.owned_directory.ObserverReadOut { stdout: line })
 }
 
-fn decision_label(o: EnsureObservation<OwnedDirectoryReading>, may_apply: Bool) -> String {
-  match owned_directory_decide(policy: if may_apply { EnsureMayApply } else { EnsureObserveOnly }, target: target(), observation: o) {
-    Noop => "noop"
-    Apply { plan: _ } => "apply"
-    Refuse { reason } => join(["refuse:", reason as String], "")
+fn decision_label(o: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>, may_apply: Bool) -> String {
+  match gunbc.owned_directory.owned_directory_decide(policy: if may_apply { gunbc.ensure.EnsureMayApply } else { gunbc.ensure.EnsureObserveOnly }, target: target(), observation: o) {
+    std.upsert_decision.Noop => "noop"
+    std.upsert_decision.Apply { plan: _ } => "apply"
+    std.upsert_decision.Refuse { reason } => join(["refuse:", reason as String], "")
   }
 }
 
 test fn the_stat_identity_line_parses_and_a_malformed_line_does_not() -> Bool {
-  let parsed = match owned_directory_reading_of_stat_line(line: "directory|svc|svc|700\n") {
+  let parsed = match gunbc.owned_directory.owned_directory_reading_of_stat_line(line: "directory|svc|svc|700\n") {
     Present { value: r } => r.is_directory && (r.owner.user as String) == "svc"
     Absent => false
   }
-  let malformed = match owned_directory_reading_of_stat_line(line: "directory|svc|700") {
+  let malformed = match gunbc.owned_directory.owned_directory_reading_of_stat_line(line: "directory|svc|700") {
     Present { value: _ } => false
     Absent => true
   }
@@ -61,18 +48,18 @@ test fn a_non_directory_refuses() -> Bool {
   starts_with(s: decision_label(o: observed(line: "regular file|svc|svc|700"), may_apply: true), prefix: "refuse:")
 }
 
-fn listing(stdout: String) -> ObserverRead { ObserverReadOut { stdout: stdout } }
+fn listing(stdout: String) -> gunbc.owned_directory.ObserverRead { gunbc.owned_directory.ObserverReadOut { stdout: stdout } }
 
-fn observe_with(list: fn(FilePath) -> ObserverRead, stat: fn(FilePath) -> ObserverRead) -> EnsureObservation<OwnedDirectoryReading> {
-  owned_directory_observe(path: "/srv/instance/auth-sessions" as FilePath, list: list, stat: stat)
+fn observe_with(list: fn(std.types.FilePath) -> gunbc.owned_directory.ObserverRead, stat: fn(std.types.FilePath) -> gunbc.owned_directory.ObserverRead) -> gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> {
+  gunbc.owned_directory.owned_directory_observe(path: "/srv/instance/auth-sessions" as std.types.FilePath, list: list, stat: stat)
 }
 
-data missing_observer: ObserverFailure = ObserverNotSpawned { cause: "No such file or directory" }
+data missing_observer: gunbc.owned_directory.ObserverFailure = gunbc.owned_directory.ObserverNotSpawned { cause: "No such file or directory" }
 
 test fn a_parent_listing_that_omits_the_directory_establishes_absence() -> Bool {
   decision_label(o: observe_with(list: p => listing(stdout: "other\nauth-jwks\n"), stat: p => listing(stdout: "")), may_apply: true) == "apply"
     && decision_label(o: observe_with(
-      list: p => if (p as String) == "/srv/instance" { ObserverReadFailed { origin: ObserverExited { exit_code: 2, stderr: "" } } } else { listing(stdout: "bin\n") },
+      list: p => if (p as String) == "/srv/instance" { gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: 2, stderr: "" } } } else { listing(stdout: "bin\n") },
       stat: p => listing(stdout: ""),
     ), may_apply: true) == "apply"
 }
@@ -82,27 +69,27 @@ test fn a_listed_directory_reads_its_identity_from_stat() -> Bool {
 }
 
 test fn a_missing_observer_executable_is_inaccessible_and_installs_nothing() -> Bool {
-  let unread = p => ObserverReadFailed { origin: missing_observer }
-  let exited = p => ObserverReadFailed { origin: ObserverExited { exit_code: 127, stderr: "env: '/usr/bin/ls': No such file or directory" } }
+  let unread = p => gunbc.owned_directory.ObserverReadFailed { origin: missing_observer }
+  let exited = p => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: 127, stderr: "env: '/usr/bin/ls': No such file or directory" } }
   starts_with(s: decision_label(o: observe_with(list: unread, stat: unread), may_apply: true), prefix: "refuse:")
     && starts_with(s: decision_label(o: observe_with(list: exited, stat: exited), may_apply: true), prefix: "refuse:")
-    && match owned_directory_ensure_observed(policy: EnsureMayApply, target: target(), observe: p => observe_with(list: unread, stat: unread), run: plan => false) {
-      OwnedDirectoryEnsured { target: _, converged: _ } => false
-      OwnedDirectoryEnsureRefused { target: _, reason } => !string_contains(s: reason, pattern: "Apply was paired with NotApplied")
+    && match gunbc.owned_directory.owned_directory_ensure_observed(policy: gunbc.ensure.EnsureMayApply, target: target(), observe: p => observe_with(list: unread, stat: unread), run: plan => false) {
+      gunbc.owned_directory.OwnedDirectoryEnsured { target: _, converged: _ } => false
+      gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: _, reason } => !string_contains(s: reason, pattern: "Apply was paired with NotApplied")
     }
-    && match owned_directory_ensure_observed(policy: EnsureMayApply, target: target(), observe: p => observe_with(list: q => listing(stdout: ""), stat: q => listing(stdout: "")), run: plan => false) {
-      OwnedDirectoryEnsured { target: _, converged: _ } => false
-      OwnedDirectoryEnsureRefused { target: _, reason } => string_contains(s: reason, pattern: "Apply was paired with NotApplied")
+    && match gunbc.owned_directory.owned_directory_ensure_observed(policy: gunbc.ensure.EnsureMayApply, target: target(), observe: p => observe_with(list: q => listing(stdout: ""), stat: q => listing(stdout: "")), run: plan => false) {
+      gunbc.owned_directory.OwnedDirectoryEnsured { target: _, converged: _ } => false
+      gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: _, reason } => string_contains(s: reason, pattern: "Apply was paired with NotApplied")
     }
 }
 
 test fn a_transport_or_grant_failure_is_inaccessible() -> Bool {
-  starts_with(s: decision_label(o: observe_with(list: p => ObserverReadFailed { origin: ObserverTransportRefused { cause: "ssh: /srv/x: No such file or directory" } }, stat: p => listing(stdout: "")), may_apply: true), prefix: "refuse:")
-    && starts_with(s: decision_label(o: observe_with(list: p => ObserverReadFailed { origin: ObserverExited { exit_code: 1, stderr: "sudo: a password is required" } }, stat: p => listing(stdout: "")), may_apply: true), prefix: "refuse:")
-    && starts_with(s: decision_label(o: observe_with(list: p => listing(stdout: "auth-sessions\n"), stat: p => ObserverReadFailed { origin: ObserverExited { exit_code: 1, stderr: "Permission denied" } }), may_apply: true), prefix: "refuse:")
+  starts_with(s: decision_label(o: observe_with(list: p => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverTransportRefused { cause: "ssh: /srv/x: No such file or directory" } }, stat: p => listing(stdout: "")), may_apply: true), prefix: "refuse:")
+    && starts_with(s: decision_label(o: observe_with(list: p => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: 1, stderr: "sudo: a password is required" } }, stat: p => listing(stdout: "")), may_apply: true), prefix: "refuse:")
+    && starts_with(s: decision_label(o: observe_with(list: p => listing(stdout: "auth-sessions\n"), stat: p => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: 1, stderr: "Permission denied" } }), may_apply: true), prefix: "refuse:")
 }
 test fn observe_only_absent_refuses() -> Bool {
-  let absent = EnsureAbsent { reason: "absent" }
+  let absent = gunbc.ensure.EnsureAbsent { reason: "absent" }
   starts_with(s: decision_label(o: absent, may_apply: false), prefix: "refuse:")
     && decision_label(o: absent, may_apply: true) == "apply"
 }
@@ -112,18 +99,18 @@ test fn a_mode_drift_on_the_owners_directory_applies() -> Bool {
 }
 
 test fn a_changed_owner_between_plan_and_act_is_a_handover() -> Bool {
-  match owned_directory_act_time_handover(
+  match gunbc.owned_directory.owned_directory_act_time_handover(
     before: observed(line: "directory|svc|svc|700"),
     at_act: observed(line: "directory|root|root|700"),
   ) {
-    Present { value: HandoverOwnerChanged { plan_time: _, act_time } } =>
+    Present { value: gunbc.owned_directory.HandoverOwnerChanged { plan_time: _, act_time } } =>
       (act_time.user as String) == "root" && (act_time.group as String) == "root"
     _ => false
   }
 }
 
 test fn an_unchanged_foreign_owner_is_no_handover_the_regroup_may_act() -> Bool {
-  match owned_directory_act_time_handover(
+  match gunbc.owned_directory.owned_directory_act_time_handover(
     before: observed(line: "directory|root|webdev|700"),
     at_act: observed(line: "directory|root|webdev|700"),
   ) {
@@ -133,7 +120,7 @@ test fn an_unchanged_foreign_owner_is_no_handover_the_regroup_may_act() -> Bool 
 }
 
 test fn a_path_replaced_by_a_file_between_the_readings_is_a_handover() -> Bool {
-  match owned_directory_act_time_handover(
+  match gunbc.owned_directory.owned_directory_act_time_handover(
     before: observed(line: "directory|svc|svc|700"),
     at_act: observed(line: "regular file|svc|svc|700"),
   ) {
@@ -143,26 +130,26 @@ test fn a_path_replaced_by_a_file_between_the_readings_is_a_handover() -> Bool {
 }
 
 test fn a_path_that_appeared_between_the_readings_is_a_handover() -> Bool {
-  match owned_directory_act_time_handover(
-    before: EnsureAbsent { reason: "no such directory" },
+  match gunbc.owned_directory.owned_directory_act_time_handover(
+    before: (gunbc.ensure.EnsureAbsent { reason: "no such directory" }),
     at_act: observed(line: "directory|root|root|700"),
   ) {
-    Present { value: HandoverAppeared { act_time } } => (act_time.user as String) == "root"
+    Present { value: gunbc.owned_directory.HandoverAppeared { act_time } } => (act_time.user as String) == "root"
     _ => false
   }
 }
 
 test fn an_unreadable_act_time_reading_never_fabricates_a_handover() -> Bool {
-  match owned_directory_act_time_handover(
+  match gunbc.owned_directory.owned_directory_act_time_handover(
     before: observed(line: "directory|svc|svc|700"),
-    at_act: EnsureAbsent { reason: "gone" },
+    at_act: (gunbc.ensure.EnsureAbsent { reason: "gone" }),
   ) {
     Present { value: _ } => false
     Absent => true
   }
-    && match owned_directory_act_time_handover(
+    && match gunbc.owned_directory.owned_directory_act_time_handover(
       before: observed(line: "directory|svc|svc|700"),
-      at_act: EnsureInaccessible { reason: "stat failed" },
+      at_act: (gunbc.ensure.EnsureInaccessible { reason: "stat failed" }),
     ) {
       Present { value: _ } => false
       Absent => true
@@ -170,8 +157,8 @@ test fn an_unreadable_act_time_reading_never_fabricates_a_handover() -> Bool {
 }
 
 test fn an_unreadable_plan_time_reading_never_fabricates_a_handover() -> Bool {
-  match owned_directory_act_time_handover(
-    before: EnsureInaccessible { reason: "stat failed" },
+  match gunbc.owned_directory.owned_directory_act_time_handover(
+    before: (gunbc.ensure.EnsureInaccessible { reason: "stat failed" }),
     at_act: observed(line: "directory|root|root|700"),
   ) {
     Present { value: _ } => false
@@ -180,47 +167,47 @@ test fn an_unreadable_plan_time_reading_never_fabricates_a_handover() -> Bool {
 }
 
 test fn a_stable_regroup_target_is_acted_on_not_refused_as_a_handover() -> Bool {
-  match owned_directory_ensure_observed(
-    policy: EnsureMayApply,
-    target: OwnedDirectoryDeclared {
-      member: "auth-sessions" as NonEmptyStr,
-      path: "/srv/instance/auth-sessions" as FilePath,
-      owner: PosixOwnerNames { user: "svc" as NonEmptyStr, group: "svc" as NonEmptyStr },
-      mode: DirectoryOwnerOnly,
-      group_adoption: SameUserRegroupToDeclaredGroup,
-    },
+  match gunbc.owned_directory.owned_directory_ensure_observed(
+    policy: gunbc.ensure.EnsureMayApply,
+    target: (gunbc.owned_directory.OwnedDirectoryDeclared {
+      member: "auth-sessions" as std.types.NonEmptyStr,
+      path: "/srv/instance/auth-sessions" as std.types.FilePath,
+      owner: (extdeps.posix.identity.PosixOwnerNames { user: "svc" as std.types.NonEmptyStr, group: "svc" as std.types.NonEmptyStr }),
+      mode: gunbc.managed_directory.DirectoryOwnerOnly,
+      group_adoption: gunbc.owned_directory.SameUserRegroupToDeclaredGroup,
+    }),
     observe: p => observed(line: "directory|svc|webdev|700"),
     run: plan => true,
   ) {
-    OwnedDirectoryEnsured { target: _, converged: _ } => true
-    OwnedDirectoryEnsureRefused { target: _, reason } =>
+    gunbc.owned_directory.OwnedDirectoryEnsured { target: _, converged: _ } => true
+    gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: _, reason } =>
       !string_contains(s: reason, pattern: "changed hands") && !string_contains(s: reason, pattern: "never adopted")
   }
 }
 
 test fn the_provider_installs_nothing_over_a_foreign_owner_at_act_time() -> Bool {
-  match owned_directory_ensure_observed(
-    policy: EnsureMayApply,
+  match gunbc.owned_directory.owned_directory_ensure_observed(
+    policy: gunbc.ensure.EnsureMayApply,
     target: target(),
     observe: p => observed(line: "directory|root|root|700"),
     run: plan => true,
   ) {
-    OwnedDirectoryEnsured { target: _, converged: _ } => false
-    OwnedDirectoryEnsureRefused { target: _, reason } =>
+    gunbc.owned_directory.OwnedDirectoryEnsured { target: _, converged: _ } => false
+    gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: _, reason } =>
       string_contains(s: reason, pattern: "never adopted") && !string_contains(s: reason, pattern: "changed hands")
   }
 }
 
 test fn the_provider_refuses_a_handover_before_the_install_runs() -> Bool {
-  match owned_directory_ensure(
-    policy: EnsureMayApply,
+  match gunbc.owned_directory.owned_directory_ensure(
+    policy: gunbc.ensure.EnsureMayApply,
     target: target(),
     plan_reading: Present { value: observed(line: "directory|svc|svc|755") },
     observe: p => observed(line: "directory|root|root|700"),
     run: plan => false,
   ) {
-    OwnedDirectoryEnsured { target: _, converged: _ } => false
-    OwnedDirectoryEnsureRefused { target: _, reason } =>
+    gunbc.owned_directory.OwnedDirectoryEnsured { target: _, converged: _ } => false
+    gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: _, reason } =>
       string_contains(s: reason, pattern: "changed hands")
         && !string_contains(s: reason, pattern: "Apply was paired with NotApplied")
         && !string_contains(s: reason, pattern: "never adopted")
@@ -228,51 +215,51 @@ test fn the_provider_refuses_a_handover_before_the_install_runs() -> Bool {
 }
 
 test fn the_provider_refuses_a_foreign_baseline_as_foreign_never_as_a_handover() -> Bool {
-  match owned_directory_ensure(
-    policy: EnsureMayApply,
+  match gunbc.owned_directory.owned_directory_ensure(
+    policy: gunbc.ensure.EnsureMayApply,
     target: target(),
     plan_reading: Present { value: observed(line: "directory|root|root|700") },
     observe: p => observed(line: "directory|root|root|700"),
     run: plan => false,
   ) {
-    OwnedDirectoryEnsured { target: _, converged: _ } => false
-    OwnedDirectoryEnsureRefused { target: _, reason } =>
+    gunbc.owned_directory.OwnedDirectoryEnsured { target: _, converged: _ } => false
+    gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: _, reason } =>
       string_contains(s: reason, pattern: "never adopted") && !string_contains(s: reason, pattern: "changed hands")
   }
 }
 
-fn inheriting_parent(mode: DeclaredDirectoryMode) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "attempt-state" as NonEmptyStr,
-    path: "/srv/instance/attempt-state" as FilePath,
-    owner: PosixOwnerNames { user: "svc" as NonEmptyStr, group: "gunbc-attempt" as NonEmptyStr },
+fn inheriting_parent(mode: gunbc.managed_directory.DeclaredDirectoryMode) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "attempt-state" as std.types.NonEmptyStr,
+    path: "/srv/instance/attempt-state" as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames { user: "svc" as std.types.NonEmptyStr, group: "gunbc-attempt" as std.types.NonEmptyStr },
     mode: mode,
     group_adoption: ForeignOwnershipRefuses,
   }
 }
 
-fn inheriting_child_decision(parent_mode: DeclaredDirectoryMode, line: String) -> String {
-  match owned_directory_decide(
-    policy: EnsureMayApply,
-    target: owned_directory_inheriting_from_parent(parent: inheriting_parent(mode: parent_mode), child: target()),
+fn inheriting_child_decision(parent_mode: gunbc.managed_directory.DeclaredDirectoryMode, line: String) -> String {
+  match gunbc.owned_directory.owned_directory_decide(
+    policy: gunbc.ensure.EnsureMayApply,
+    target: gunbc.owned_directory.owned_directory_inheriting_from_parent(parent: inheriting_parent(mode: parent_mode), child: target()),
     observation: observed(line: line),
   ) {
-    Noop => "noop"
-    Apply { plan: _ } => "apply"
-    Refuse { reason } => join(["refuse:", reason as String], "")
+    std.upsert_decision.Noop => "noop"
+    std.upsert_decision.Apply { plan: _ } => "apply"
+    std.upsert_decision.Refuse { reason } => join(["refuse:", reason as String], "")
   }
 }
 
 test fn a_setgid_parents_child_expects_the_inherited_group_and_bit() -> Bool {
-  inheriting_child_decision(parent_mode: DirectoryOwnerGroupWritableSetgid, line: "directory|svc|gunbc-attempt|2700") == "noop"
+  inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid, line: "directory|svc|gunbc-attempt|2700") == "noop"
 }
 
 test fn a_non_setgid_parents_child_still_expects_the_owners_group() -> Bool {
-  inheriting_child_decision(parent_mode: DirectoryOwnerAllGroupTraverse, line: "directory|svc|svc|700") == "noop"
-    && starts_with(s: inheriting_child_decision(parent_mode: DirectoryOwnerAllGroupTraverse, line: "directory|svc|gunbc-attempt|2700"), prefix: "refuse:")
+  inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerAllGroupTraverse, line: "directory|svc|svc|700") == "noop"
+    && starts_with(s: inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerAllGroupTraverse, line: "directory|svc|gunbc-attempt|2700"), prefix: "refuse:")
 }
 
 test fn a_child_whose_live_group_or_bit_differs_from_the_derived_still_refuses() -> Bool {
-  starts_with(s: inheriting_child_decision(parent_mode: DirectoryOwnerGroupWritableSetgid, line: "directory|svc|svc|2700"), prefix: "refuse:")
-    && inheriting_child_decision(parent_mode: DirectoryOwnerGroupWritableSetgid, line: "directory|svc|gunbc-attempt|700") == "apply"
+  starts_with(s: inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid, line: "directory|svc|svc|2700"), prefix: "refuse:")
+    && inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid, line: "directory|svc|gunbc-attempt|700") == "apply"
 }

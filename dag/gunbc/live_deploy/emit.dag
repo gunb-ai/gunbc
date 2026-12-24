@@ -1,380 +1,36 @@
 module gunbc.live_deploy.emit
-import std.optional { Absent, Optional, Present }
 
-import gunbc.fabric.fabric_storage_placement { fabric_storage_door_directory_path }
-import std.filesystem { path_parent_directory }
-import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
-import gunbc.workspace_image_delivery { workspace_image_staging_root }
-import gunbc.runner.workspace_guest_image { workspace_image_path, workspace_installed_image_root }
-import gunbc.compute.vm_guest_artifacts { runner_guest_kernel_artifact, runner_guest_base_artifact_path, ArtifactDigestPinned, ArtifactDigestUnpinned, ArtifactDigestNotPinnable }
 
-import gunbc.workspace_commissioning_dispatch_operations { workspace_dispatch_grant_path, workspace_dispatch_grant_content }
 
-import gunbc.live_deploy.release_environment { installed_release_environment, installed_release_unit }
-import gunbc.runner.runner_microvm_slot_unit { microvm_controller_requires_ci_reservation_unit }
-import gunbc.workspace_commissioning_executor { workspace_commissioning_executor_script }
-import gunbc.workspace_commissioning_executor_artifact { workspace_executor_helper_script }
-import gunbc.workspace_commissioning_executor_unit {
-  workspace_executor_template_name, workspace_executor_script_name, workspace_executor_helper_name,
-  workspace_executor_unit_text, workspace_executor_unit_path, workspace_executor_wait_bound,
-}
-import gunbc.fleet.fleet_generation_execution { fleet_generation_lock }
 
-import gunbc.runner.runner_microvm_cell_readiness_location { cell_readiness_store_location }
-import gunbc.workspace_commissioning_location { workspace_commissioning_store_location }
-import gunbc.runner.runner_microvm_network { runner_microvm_converged_receipt_root }
-import gunbc.live_deploy.release_pair_activation { release_pair_launch_private_plan_template }
-import gunbc.live_deploy.release_pair_launcher_cli {
-  LauncherExecStartReady,
-  LauncherExecStartRefused,
-  release_pair_launcher_execstart,
-}
-import gunbc.live_deploy.belt_cadence { belt_exit_trigger_limit_interval, belt_exit_trigger_limit_burst, belt_tick_run_bound, belt_tick_cadence, instance_obligation_run_bound, belt_credential_recovery_backstop, belt_standings_refresh_backstop, belt_pair_delivery_backstop }
-import gunbc.roadmap.roadmap_belt_obligation { LaunchObligation }
 
-import gunbc.live_deploy.serve_binary { serve_binary_path, fixed_serve_binary_path, AdmittedFixedServeBinary, AdmittedServeBinarySource, SeedBuiltAtRevision, SourceUndeclared }
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding,
-  RevisionBoundAtEmission,
-  RevisionNotInstalled,
-  release_revision_execstart_text,
-  release_locus_dir,
-  release_locus_releases_dir,
-  release_locus_binary_path,
-  release_locus_member_path,
-  release_locus_tree_receipt_path,
-  release_locus_tree_subdirs,
-  approval_broker_helper_root_principal,
-  HelperLocus,
-  helper_locus_dir,
-}
-import gunbc.fleet.fleet_converge_timer {
-  fleet_converge_timer_on_calendar,
-  fleet_converge_timer_randomized_delay,
-}
-import std.measure { ByteSize, byte_size, second_count, positive_millisecond_count, Second, millisecond_count }
-import std.evaluation_budget { EvaluationLimit, LimitSet, LimitUnset }
 
-import std.types { String, List, Bool, NonEmptyStr, Int, FilePath, CommitSha, Port }
-import gunbc.managed_directory {
-  ManagedDirectory,
-  managed_directory_admit,
-  ManagedDirectoryAdmission, ManagedDirectoryAdmitted, ManagedDirectoryRefused,
-  managed_directory_permissions, declared_directory_mode, DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerOnly,
-  EntriesUnmanaged, EntriesReadableByDependents,
-  managed_directory_entry_mode, ManagedEntryModeDerived, ManagedEntryModeRefused, entry_mode_add_read_symbolic,
-}
-import extdeps.tools.chmod { chmod_binary_path }
-import extdeps.access.posix { PosixUser, file_mode_octal, FileMode, PermissionBits }
-import extdeps.tailscale.serve {
-  TailscaleServeEndpoint,
-  tailscale_serve_enable_argv,
-  tailscale_serve_off_argv,
-  TailscaleServeCapability,
-  ScopedRemovalSupported,
-  ScopedRemovalUnsupported,
-  ScopedRemovalUnobserved,
-}
-import extdeps.systemd.systemctl {
-  systemctl_disable_now_argv,
-  systemctl_restart_argv,
-  systemctl_show_load_state_argv,
-  systemctl_user_daemon_reload_argv,
-}
-import extdeps.systemd { systemd_unit_load_state_not_found_wire, systemd_time_span_of_seconds }
-import gunbc.live_deploy.repository_convergence_placement {
-  ConvergenceOneshot,
-  convergence_oneshot_unit_text,
-  convergence_oneshot_service_unit_file_if_admitted,
-  convergence_receipt_path,
-  convergence_unit_doc,
-  convergence_placement_entry_path,
-  tree_sync_convergence_oneshot,
-}
-import extdeps.git.inspect {
-  git_config_get_exit_unset,
-}
-import extdeps.git.partial_clone {
-  ObjectSourceServeAdmission,
-  ObjectSourceCanServe,
-  ObjectSourceCannotServe,
-  ObjectSourceServeDecideAtApplyPwd,
-  PartialCloneStanding,
-  PartialCloneUnreadable,
-  ObjectSourceServeProbe,
-  ProbeConfigGet,
-  ProbeConfigGetRegexp,
-  ProbeShallow,
-  object_source_serve_probes,
-  object_source_serve_probe_git_tail,
-  object_source_serve_probe_set_standing,
-  object_source_serve_probe_unreadable_detail,
-  object_source_serve_refusal_text,
-  object_source_serve_refusal_printf_format,
-  object_source_serve_admission,
-}
-import extdeps.version.semver { semver_version_label }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.dissolution { DissolutionCondition, retires_dissolution, unbound_dissolution }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.layout {
-  Doc,
-  LayoutProtocol,
-  doc_text,
-  render
-}
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation,
-  EnsureSystemAccount,
-  executor_privileged_operation_shell_command,
-  executor_privileged_operation_converge_command,
-  executor_privileged_operation_elevated_argv,
-  executor_privileged_operation_sudoers_line,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_nologin_shell_path, fleet_posix_operator_user, fleet_rm_binary_path, GroundedPosixPrincipal, grounded_posix_principal_name }
-import gunbc.cli_invoke { NamedArgumentAdmission, admit_named_argument }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, TimerUnitFile, SliceUnitFile, PathUnitFile,
-  SystemdPathDirective, PathUnit, DirectoryNotEmpty, PathChanged,
-  TriggerLimitIntervalSec, TriggerLimitBurst,
-  ServiceSlice, slice_memory_max, slice_memory_high, slice_memory_swap_max,
-  SystemdInstallSection, NotInstallable, Installable,
-  SystemdUnitDirective, Condition, ConditionDirectoryNotEmpty, Description, After, Wants, StartLimitIntervalSec, StartLimitBurst, OnSuccess, OnFailure,
-  SystemdServiceDirective, ServiceType, OneshotMode, SimpleMode, ExecStart, Restart,
-  Environment, WorkingDirectory, ServiceUser, ServiceGroup,
-  TimeoutStartSec,
-  TemporaryFileSystem, BindPaths, BindReadOnlyPaths, PrivateTmp,
-  SystemdTimerDirective, TimerUnit, OnCalendar, OnBootSec, OnUnitInactiveSec,
-  AccuracySec, RandomizedDelaySec, Persistent,
-  SystemdInstallDirective, WantedBy,
-  serialize_systemd_unit_file,
-}
-import gunbc.live_deploy.member_identity {
-  ReleaseEffectPlan, ConvergedMember, TreePublication, Executable, UnitFile, UnitManager, ServiceProcess,
-  DirectoryRoot, OidcConfigFile, plan_mutation_of, mutation_is_keep, PlanMutationLookup, MutationInPlan, MemberNotInPlan,
-  plan_installs_executable, plan_publishes_tree, plan_writes_unit, plan_writes_oidc_config, plan_reloads_manager, plan_restarts_process,
-}
-import extdeps.crypto.hash { digest_shell_verify_line, sha256sum_program, sha256_digest }
-import extdeps.virtualization.firecracker {
-  firecracker_release_tarball_filename, firecracker_release_download_url,
-  firecracker_release_binary_path_in_tarball, firecracker_release_jailer_path_in_tarball,
-  firecracker_release_aarch64_tarball_sha256,
-}
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.tar { tar_extract_command }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name, release_locus_tree_receipt_name }
-import gunbc.runner.runner_microvm_slot_unit {
-  microvm_controller_root, microvm_controller_owner, microvm_controller_firecracker_release,
-  microvm_controller_vmm_binary, microvm_controller_jailer_binary,
-  microvm_slot_unit_template_name, microvm_slot_unit_path, microvm_slot_unit_file,
-  microvm_slot_unit_timeout_stop_sec,
-  microvm_controller_slice_unit_name, microvm_controller_slice_unit_path, microvm_controller_slice_unit_file,
-  microvm_slot_reserve_unit_name, microvm_slot_reserve_unit_path, microvm_slot_reserve_unit_file,
-}
-import extdeps.tools.findutils { find_program, xargs_program, find_owned_regular_files_exec_argv }
-import extdeps.tools.gnu_coreutils { sort_program, cut_program, printf_program, install_program, coreutils_install_directory_owned_argv }
-import gunbc.live_deploy.slice_bounds {
-  live_deploy_slice_memory_max, live_deploy_slice_memory_high, live_deploy_slice_memory_swap_max,
-  approval_broker_slice_memory_max, approval_broker_slice_memory_high,
-  repository_convergence_slice_memory_max, repository_convergence_slice_memory_high,
-  repository_convergence_slice_memory_swap_max,
-  user_work_slice_unit_name, user_work_slice_memory_swap_max,
-  user_work_slice_memory_max_of, user_work_slice_memory_high_of,
-  UserWorkSliceHighDerived, UserWorkSliceHighGapExceedsMax,
-  attempt_worker_slice_unit_name, attempt_worker_slice_memory_max,
-  attempt_worker_slice_memory_high,
-}
-import gunbc.live_deploy.user_work_pool_slots {
-  user_work_pool_slots, UserWorkPoolSlotsDerived,
-}
-import gunbc.live_deploy.srv1_worker_slice_receipt {
-  PeakBoundCheck, PeakBoundHolds, PeakBoundExceeded,
-  attempt_worker_concurrent_peak_check, user_work_cgroup_peak_check,
-}
-import gunbc.auth.approval_broker_placement { approval_broker_base_url_of_holder }
-import gunbc.auth.approval_broker_endpoint { approval_broker_base_url_env_name, ApprovalBrokerAddressResolved, ApprovalBrokerAddressRefused }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget, OwnedDirectoryManaged, OwnedDirectoryDeclared,
-  owned_directory_path, owned_directory_member, owned_directory_install_plan_of, owned_directory_install_argv,
-}
-import gunbc.ensure { EnsurePlanAvailable, EnsurePlanUnavailable }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_dispatch_worktree_member, dashboard_attempt_state_member,
-  dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
-  HostDashboardInstance,
-}
-import gunbc.roadmap.attempt_system_unit_launch {
-  attempt_system_unit_launch_gunbc_argv_at,
-  AttemptSystemUnitLaunchArgvReady, AttemptSystemUnitLaunchArgvRefused,
-  attempt_system_unit_launch_argv_refused_detail,
-  attempt_system_unit_launcher_locus,
-}
-import gunbc.live_deploy.lab_host_plan {
-  LabPlanReady,
-  LabPlanRefused,
-  lab_plan_worker_sandbox_choice,
-  SystemManagerLauncherSelected,
-}
-import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp, HttpIngressUnixSocket, http_ingress_listener_text, http_ingress_unix_socket_mode, http_ingress_binding_arguments, http_ingress_binding_identity_arguments, http_ingress_binding_limit_arguments }
-import gunbc.live_deploy.spec {
-  deployment_serve_source_roots,
-  roadmap_ingress_function, approval_broker_ingress_function,
-  fabric_storage_ingress_entry_file, fabric_storage_ingress_function, fabric_storage_handler_function,
-  HoldsProdRoleSingletons, HoldsNoRoleSingleton, deployment_fabric_storage_door_socket,
-  deployment_slice_unit_name, deployment_slice_unit_path,
-  deployment_fabric_storage_serve_endpoint, deployment_approval_broker_front_door_endpoints,
-  gunbc_approval_broker_unit_name, gunbc_approval_broker_unit_path,
-  gunbc_device_crypto_sidecar_unit_name, gunbc_device_crypto_sidecar_unit_path,
-  deployment_owns_the_host_approval_broker,
-  gunbc_approval_broker_slice_unit_name, gunbc_approval_broker_slice_unit_path,
-  gunbc_repository_convergence_slice_unit_name, gunbc_repository_convergence_slice_unit_path,
-  gunbc_user_work_slice_unit_path,
-  gunbc_attempt_worker_slice_unit_path,
-  gunbc_service_uid,
-  DeploymentSpec,
-  DeploymentStep, ArtifactStep, Dependency,
-  DeploymentDependencyStep,
-  EnsuredSubject, EnsuredPackage, EnsuredOwnershipMarker, ensured_subject_identity,
-  deployment_directory_demands,
-  DeploymentArtifactStep,
-  OwnedArtifactKind,
-  ComposeOwnedArtifactKind,
-  UpsertArtifactKind,
-  ComposeOwned, UpsertOwned,
-  ServeBinary, GunbcSourceTree, SystemdUnit, BeltEventPathUnit, FleetConvergeTimerUnit, TailscaleServeMapping, DeployedTreeRemoteUnit, PublicationHelperPathUnit, AttemptUnitDrainPathUnit, FabricStorageServeUnit, FabricStorageServeMapping, ApprovalBrokerFrontDoor, TailnetDoorServeUnit, AgentDoorServeUnit, OidcConfigArtifact,
-  deployment_agent_door_socket_of, deployment_agent_door_function_suffix,
-  deployment_tailnet_door_socket, deployment_tailnet_door_unit_name, deployment_tailnet_door_unit_path, deployment_tailnet_door_function_suffix,
-  deployment_belt_service_unit_name,
-  deployment_tree_remote_unit_name,
-  deployment_belt_exit_path_unit_name, deployment_belt_exit_drain_service_unit_name, deployment_belt_answer_path_unit_name, deployment_belt_discovery_service_unit_name,
-  deployment_belt_credential_recovery_unit_name, deployment_belt_credential_recovery_unit_path,
-  deployment_belt_credential_recovery_timer_unit_name, deployment_belt_credential_recovery_timer_unit_path,
-  deployment_belt_standings_refresh_unit_name,
-  deployment_pair_delivery_unit_name,
-  PairDelivery,
-  release_pair_launch_base_root_env,
-  release_pair_launch_admit_invocation_words,
-  release_pair_deliver_base_root_env,
-  release_pair_deliver_serve_unit_env, release_pair_deliver_repo_root_env,
-  release_pair_deliver_serve_binary_env,
-  release_pair_deliver_invocation_words,
-  deployment_belt_exit_drain_service_unit_path, deployment_belt_answer_path_unit_path, deployment_belt_discovery_service_unit_path,
-  deployment_belt_service_unit_path, deployment_belt_unit_install_target,
-  deployment_publication_service_unit_name,
-  deployment_publication_path_unit_name,
-  deployment_publication_timer_unit_name,
-  deployment_retired_belt_timer_unit_name,
-  deployment_publication_service_unit_path,
-  deployment_publication_path_unit_path,
-  deployment_attempt_unit_drain_service_unit_name, deployment_attempt_unit_drain_path_unit_name,
-  deployment_attempt_unit_drain_service_unit_path, deployment_attempt_unit_drain_path_unit_path,
-  deployment_publication_timer_unit_path,
-  deployment_retired_belt_timer_unit_path,
-  deployment_fleet_converge_service_unit_name,
-  deployment_fleet_converge_timer_unit_name,
-  deployment_fleet_converge_service_unit_path,
-  deployment_plan_listen_port,
-  deployment_owned_steps_retract_order,
-  deployment_step_ownership,
-  deployment_step_teardown_disposition,
-  TeardownDisposition, TeardownActs, TeardownRefuses,
-  tree_sync_unit_path,
-}
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name }
-import gunbc.auth.approval_device_crypto_client { approval_device_crypto_sidecar_port, approval_device_crypto_sidecar_host, approval_device_crypto_sidecar_cpu_limit, approval_device_crypto_sidecar_wall_limit }
-import gunbc.auth.approval_device_crypto_realization { approval_device_crypto_deployed_digest_env_name, device_crypto_native_ingress }
-import gunbc.auth.tracker_web_oauth_client {
-  tracker_web_oidc_serve_standing, tracker_web_oidc_serve_placement, tracker_web_oidc_config_document,
-  tracker_web_oidc_env_assignment, tracker_web_oidc_deploy_now_epoch,
-  TrackerWebOidcServeStanding,
-  TrackerWebOidcServeConfigured, TrackerWebOidcInstanceUnassigned, TrackerWebOidcEnvironmentUnbound,
-  TrackerWebOidcRealizationMissing, TrackerWebOidcConsoleReadbackUnsatisfied,
-  TrackerWebOidcServeReady, TrackerWebOidcPlacementUnassigned, TrackerWebOidcPlacementUnbound,
-  TrackerWebOidcPlacementMissingRealization,
-}
-import gunbc.host.host_layout {
-  belt_spawn_workdir_env_var,
-  instance_receipts_dir,
-  publication_spool_root,
-  publication_answer_dir,
-  publication_bare_mirror_path,
-  attempt_exit_spool_root, attempt_exit_stalled_dir,
-  attempt_unit_spool_root, attempt_unit_spool_staging_dir,
-  attempt_unit_spool_answer_dir, attempt_unit_spool_stalled_dir,
-}
-import gunbc.spool_queue { SpoolAttemptExit, SpoolAttemptUnit, SpoolPublication, RoleDone, RoleRefused, spool_role_dirs, spool_watched_roles }
-import product.host_identity { HostIdentity }
-import gunbc.ownership { Ownership }
-import std.algebra { FreeSemigroup, list_tail }
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  MemberEffect, EffectAdd, EffectReplace, EffectRemove,
-  MemberRefusal,
-  EffectsOrRefusal, EffectsReady, ApplyRefused,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-  membership_effects,
-}
-import gunbc.shell_command_text { shell_command_text_of_argv, shell_privileged_command_text_of_argv, shell_command_text_of_stmts }
-import gunbc.live_deploy.intent { live_deploy_unit_status_tail_command }
-import v2.std.orchestration {
-  Pipeline, PipelineStep,
-  Do, If, Run, Comment, Let, Exit, ExprCmdSubst,
-  FailFast, ExitZero, Not, DiscardAll
-}
-import std.optional { Absent, Present }
-import v2.std.diagnostic { Accepted, Rejected, None }
-import v2.extdeps.languages.bash_build {
-  bash_build_assign,
-  bash_build_command_from_lits,
-  bash_build_if_from_stmts,
-  bash_build_if_else,
-  bash_build_stmt_list_from_nodes,
-  bash_build_test_bracket,
-  bash_build_word_cmdsubst,
-  bash_build_word_lit,
-  bash_build_word_var,
-  bash_build_command_with_words,
-  bash_build_word_concat_from_nodes,
-  bash_build_with_redir,
-}
-import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_node }
-import v2.std.node { Node }
-import gunbc.ci.ci_deploy_access { DeployAccess }
-import extdeps.sudo.elevation { sudo_elevate_argv, sudo_elevate_command }
-import v2.workflow.effect_plan_bash_materialize { BashPlanEffect }
-import gunbc.live_deploy.effect_leaf {
-  deploy_effect_command, systemctl_restart_effect,
-}
-import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
-data live_deploy_protocol: LayoutProtocol = LayoutProtocol { indent_unit: "" }
+data live_deploy_protocol: std.layout.LayoutProtocol = std.layout.LayoutProtocol { indent_unit: "" }
 
-fn deploy_raw(command: String) -> PipelineStep {
-  Do {
-    run: Run {
+fn deploy_raw(command: String) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Do {
+    run: v2.std.orchestration.Run {
       command: command,
       env: Empty,
-      redirect: Absent,
-      capture: Absent
+      redirect: std.optional.Absent,
+      capture: std.optional.Absent
     }
   }
 }
 
-fn ingress_limit_ms(limit: EvaluationLimit) -> Int? {
+fn ingress_limit_ms(limit: std.evaluation_budget.EvaluationLimit) -> Int? {
   match limit {
-    LimitUnset => none
-    LimitSet { limit: l } => Present { value: positive_millisecond_count(m: l) }
+    std.evaluation_budget.LimitUnset => none
+    std.evaluation_budget.LimitSet { limit: l } => std.optional.Present { value: std.measure.positive_millisecond_count(m: l) }
   }
 }
 
-fn ingress_binding_argument_text(arguments: List<String>) -> String {
+fn ingress_binding_argument_text(arguments: std.types.List<String>) -> String {
   arguments |> map(a => concat(" ", a)) |> join(separator: "")
 }
 
-fn live_deploy_ingress_selector_segments(entry: NonEmptyStr, binding_function: NonEmptyStr) -> List<String> {
+fn live_deploy_ingress_selector_segments(entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     " run",
     deployment_serve_source_root_flags_text(),
@@ -382,135 +38,135 @@ fn live_deploy_ingress_selector_segments(entry: NonEmptyStr, binding_function: N
   ]
 }
 
-fn live_deploy_ingress_argv_segments(entry: NonEmptyStr, binding_function: NonEmptyStr, handler: NonEmptyStr, listener: HttpIngressListener) -> List<String> {
+fn live_deploy_ingress_argv_segments(entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr, handler: std.types.NonEmptyStr, listener: gunbc.http_ingress.HttpIngressListener) -> std.types.List<String> {
   concat(live_deploy_ingress_selector_segments(entry: entry, binding_function: binding_function),
-    [ingress_binding_argument_text(arguments: http_ingress_binding_identity_arguments(handler: handler as String, listener: listener))])
+    [ingress_binding_argument_text(arguments: gunbc.http_ingress.http_ingress_binding_identity_arguments(handler: handler as String, listener: listener))])
 }
 
-fn live_deploy_ingress_limit_argv_segments(cpu_limit: EvaluationLimit, wall_limit: EvaluationLimit) -> List<String> {
-  [ingress_binding_argument_text(arguments: http_ingress_binding_limit_arguments(cpu_limit_ms: ingress_limit_ms(limit: cpu_limit), wall_limit_ms: ingress_limit_ms(limit: wall_limit)))]
+fn live_deploy_ingress_limit_argv_segments(cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit) -> std.types.List<String> {
+  [ingress_binding_argument_text(arguments: gunbc.http_ingress.http_ingress_binding_limit_arguments(cpu_limit_ms: ingress_limit_ms(limit: cpu_limit), wall_limit_ms: ingress_limit_ms(limit: wall_limit)))]
 }
 
 fn live_deploy_ingress_execstart(
-  binary: String, entry: NonEmptyStr, binding_function: NonEmptyStr, handler: NonEmptyStr,
-  listener: HttpIngressListener, revision: ReleaseRevisionBinding,
-  cpu_limit: EvaluationLimit, wall_limit: EvaluationLimit,
-) -> NonEmptyStr {
+  binary: String, entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr, handler: std.types.NonEmptyStr,
+  listener: gunbc.http_ingress.HttpIngressListener, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
+  cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
+) -> std.types.NonEmptyStr {
   join(concat([binary], concat(
     live_deploy_ingress_selector_segments(entry: entry, binding_function: binding_function),
-    [ingress_binding_argument_text(arguments: http_ingress_binding_arguments(
-      handler: handler as String, listener: listener, release_revision: release_revision_execstart_text(binding: revision),
+    [ingress_binding_argument_text(arguments: gunbc.http_ingress.http_ingress_binding_arguments(
+      handler: handler as String, listener: listener, release_revision: gunbc.live_deploy.release_locus.release_revision_execstart_text(binding: revision),
       cpu_limit_ms: ingress_limit_ms(limit: cpu_limit), wall_limit_ms: ingress_limit_ms(limit: wall_limit),
     ))],
-  )), "") as NonEmptyStr
+  )), "") as std.types.NonEmptyStr
 }
 
 type ServeUnitStartPath
   = StartPathIngress
-  | StartPathLauncher { base_root: NonEmptyStr }
+  | StartPathLauncher { base_root: std.types.NonEmptyStr }
 
-fn pair_delivery_serve_start_path(mode: PairDelivery) -> ServeUnitStartPath {
-  match mode {
-    NotPairDelivered => StartPathIngress
-    PairDelivered { base_root: base_root } => StartPathLauncher { base_root: base_root }
+fn pair_delivery_serve_start_path(mode: gunbc.live_deploy.spec.PairDelivery) -> ServeUnitStartPath {
+  match gunbc.live_deploy.spec.deployment_pair_root(mode: mode) {
+    std.optional.Absent => StartPathIngress
+    std.optional.Present { value: base_root } => StartPathLauncher { base_root: base_root }
   }
 }
 
-data live_deploy_launcher_execstart_refusal_poison: NonEmptyStr = "__GUNBC_DEPLOY_UNREACHABLE__ the pair-delivery launcher trampoline refused its embedded words — a serve unit's identity word is not a safe single shell token. This marker is not a valid ExecStart, so the golden drift gate reds rather than emitting a unit whose launcher could be steered (gunbc.design_argument::fail_closed)."
+data live_deploy_launcher_execstart_refusal_poison: std.types.NonEmptyStr = "__GUNBC_DEPLOY_UNREACHABLE__ the pair-delivery launcher trampoline refused its embedded words — a serve unit's identity word is not a safe single shell token. This marker is not a valid ExecStart, so the golden drift gate reds rather than emitting a unit whose launcher could be steered (gunbc.design_argument::fail_closed)."
 
-fn live_deploy_slice_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  SliceUnitFile {
+fn live_deploy_slice_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.SliceUnitFile {
     unit: [
-      Description { text: join(["gunbc deployment cgroup bound for ", spec.names.unit_name as String], "") as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: join(["gunbc deployment cgroup bound for ", spec.names.unit_name as String], "") as std.types.NonEmptyStr },
     ],
     slice: [
-      slice_memory_max(bytes: live_deploy_slice_memory_max),
-      slice_memory_high(bytes: live_deploy_slice_memory_high),
-      slice_memory_swap_max(bytes: live_deploy_slice_memory_swap_max),
+      extdeps.systemd.unit_file.slice_memory_max(bytes: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_max),
+      extdeps.systemd.unit_file.slice_memory_high(bytes: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_high),
+      extdeps.systemd.unit_file.slice_memory_swap_max(bytes: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_swap_max),
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn emit_slice_unit_doc(spec: DeploymentSpec) -> Doc {
-  doc_text(text: serialize_systemd_unit_file(file: live_deploy_slice_unit_file(spec: spec)))
+fn emit_slice_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.layout.Doc {
+  std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: live_deploy_slice_unit_file(spec: spec)))
 }
 
-fn user_manager_environment_directives(uid: Int) -> List<SystemdServiceDirective> {
+fn user_manager_environment_directives(uid: Int) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
   [
-    Environment { assignment: join(["XDG_RUNTIME_DIR=/run/user/", to_string(uid)], "") as NonEmptyStr },
-    Environment { assignment: join(["DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/", to_string(uid), "/bus"], "") as NonEmptyStr },
+    extdeps.systemd.unit_file.Environment { assignment: join(["XDG_RUNTIME_DIR=/run/user/", to_string(uid)], "") as std.types.NonEmptyStr },
+    extdeps.systemd.unit_file.Environment { assignment: join(["DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/", to_string(uid), "/bus"], "") as std.types.NonEmptyStr },
   ]
 }
 
 type LiveDeployServeUnitEmission
-  = LiveDeployServeUnitEmitted { file: SystemdUnitFile }
-  | LiveDeployServeUnitOidcReadbackRefused { cause: NonEmptyStr }
-  | LiveDeployServeUnitGrammarRefused { binary_path: NonEmptyStr, reason: NonEmptyStr }
+  = LiveDeployServeUnitEmitted { file: extdeps.systemd.unit_file.SystemdUnitFile }
+  | LiveDeployServeUnitOidcReadbackRefused { cause: std.types.NonEmptyStr }
+  | LiveDeployServeUnitGrammarRefused { binary_path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
-fn live_deploy_serve_grammar_refusal(binary: AdmittedFixedServeBinary) -> Optional<LiveDeployServeUnitGrammarRefused> {
+fn live_deploy_serve_grammar_refusal(binary: gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary) -> std.optional.Optional<LiveDeployServeUnitGrammarRefused> {
   match binary.source {
-    SeedBuiltAtRevision => Absent
-    SourceUndeclared { reason } =>
-      Present { value: LiveDeployServeUnitGrammarRefused { binary_path: binary.path, reason: reason } }
+    gunbc.live_deploy.serve_binary.SeedBuiltAtRevision => std.optional.Absent
+    gunbc.live_deploy.serve_binary.SourceUndeclared { reason } =>
+      std.optional.Present { value: LiveDeployServeUnitGrammarRefused { binary_path: binary.path, reason: reason } }
   }
 }
 
 type LiveDeployOidcUnitEnv
-  = LiveDeployOidcEnvAdmitted { directives: List<SystemdServiceDirective> }
-  | LiveDeployOidcEnvRefused { cause: NonEmptyStr }
+  = LiveDeployOidcEnvAdmitted { directives: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> }
+  | LiveDeployOidcEnvRefused { cause: std.types.NonEmptyStr }
 
-fn live_deploy_oidc_unit_env(standing: TrackerWebOidcServeStanding) -> LiveDeployOidcUnitEnv {
+fn live_deploy_oidc_unit_env(standing: gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeStanding) -> LiveDeployOidcUnitEnv {
   match standing {
-    TrackerWebOidcServeConfigured { config: cfg } =>
-      LiveDeployOidcEnvAdmitted { directives: [Environment { assignment: tracker_web_oidc_env_assignment(cfg: cfg) }] }
-    TrackerWebOidcInstanceUnassigned { instance_id: _ } =>
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeConfigured { config: cfg } =>
+      LiveDeployOidcEnvAdmitted { directives: [extdeps.systemd.unit_file.Environment { assignment: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_env_assignment(cfg: cfg) }] }
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcInstanceUnassigned { instance_id: _ } =>
       LiveDeployOidcEnvAdmitted { directives: [] }
-    TrackerWebOidcEnvironmentUnbound { instance_id: _, reason: _ } =>
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcEnvironmentUnbound { instance_id: _, reason: _ } =>
       LiveDeployOidcEnvAdmitted { directives: [] }
-    TrackerWebOidcRealizationMissing { instance_id: _, environment: _ } =>
-      LiveDeployOidcEnvRefused { cause: "tracker-web OIDC realization missing" as NonEmptyStr }
-    TrackerWebOidcConsoleReadbackUnsatisfied { instance_id: _, cause } =>
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcRealizationMissing { instance_id: _, environment: _ } =>
+      LiveDeployOidcEnvRefused { cause: "tracker-web OIDC realization missing" as std.types.NonEmptyStr }
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcConsoleReadbackUnsatisfied { instance_id: _, cause } =>
       LiveDeployOidcEnvRefused { cause: cause }
   }
 }
 
-fn live_deploy_oidc_unit_env_for(spec: DeploymentSpec, now_epoch: Second?) -> LiveDeployOidcUnitEnv {
-  match tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
-    TrackerWebOidcPlacementUnassigned { instance_id: _ } =>
+fn live_deploy_oidc_unit_env_for(spec: gunbc.live_deploy.spec.DeploymentSpec, now_epoch: std.measure.Second?) -> LiveDeployOidcUnitEnv {
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnassigned { instance_id: _ } =>
       LiveDeployOidcEnvAdmitted { directives: [] }
-    TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } =>
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } =>
       LiveDeployOidcEnvAdmitted { directives: [] }
-    TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } =>
-      LiveDeployOidcEnvRefused { cause: "tracker-web OIDC realization missing" as NonEmptyStr }
-    TrackerWebOidcServeReady { config: _ } =>
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } =>
+      LiveDeployOidcEnvRefused { cause: "tracker-web OIDC realization missing" as std.types.NonEmptyStr }
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: _ } =>
       match now_epoch {
-        Absent => LiveDeployOidcEnvRefused { cause: "observer clock unreadable" as NonEmptyStr }
-        Present { value: now } =>
-          live_deploy_oidc_unit_env(standing: tracker_web_oidc_serve_standing(instance_id: spec.instance_id, now_epoch: now))
+        std.optional.Absent => LiveDeployOidcEnvRefused { cause: "observer clock unreadable" as std.types.NonEmptyStr }
+        std.optional.Present { value: now } =>
+          live_deploy_oidc_unit_env(standing: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_standing(instance_id: spec.instance_id, now_epoch: now))
       }
   }
 }
 
-fn live_deploy_oidc_unit_env_at(spec: DeploymentSpec, now_epoch: Second) -> LiveDeployOidcUnitEnv {
-  live_deploy_oidc_unit_env_for(spec: spec, now_epoch: Present { value: now_epoch })
+fn live_deploy_oidc_unit_env_at(spec: gunbc.live_deploy.spec.DeploymentSpec, now_epoch: std.measure.Second) -> LiveDeployOidcUnitEnv {
+  live_deploy_oidc_unit_env_for(spec: spec, now_epoch: std.optional.Present { value: now_epoch })
 }
 
-fn live_deploy_oidc_unit_env_from_placement(spec: DeploymentSpec) -> List<SystemdServiceDirective> {
-  match tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
-    TrackerWebOidcServeReady { config: cfg } => [Environment { assignment: tracker_web_oidc_env_assignment(cfg: cfg) }]
-    TrackerWebOidcPlacementUnassigned { instance_id: _ } => []
-    TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => []
-    TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => []
+fn live_deploy_oidc_unit_env_from_placement(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: spec.instance_id) {
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: cfg } => [extdeps.systemd.unit_file.Environment { assignment: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_env_assignment(cfg: cfg) }]
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnassigned { instance_id: _ } => []
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => []
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => []
   }
 }
 
 fn live_deploy_serve_unit_emission(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, now_epoch: Second?,
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, now_epoch: std.measure.Second?,
 ) -> LiveDeployServeUnitEmission {
   match live_deploy_serve_grammar_refusal(binary: spec.service.serve_binary) {
-    Present { value: refused } => refused
-    Absent =>
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent =>
       match live_deploy_oidc_unit_env_for(spec: spec, now_epoch: now_epoch) {
     LiveDeployOidcEnvAdmitted { directives } =>
       LiveDeployServeUnitEmitted { file: live_deploy_serve_unit_file_over(spec: spec, revision: revision, oidc_env: directives) }
@@ -521,93 +177,97 @@ fn live_deploy_serve_unit_emission(
 }
 
 fn live_deploy_serve_unit_emission_at(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, now_epoch: Second,
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, now_epoch: std.measure.Second,
 ) -> LiveDeployServeUnitEmission {
-  live_deploy_serve_unit_emission(spec: spec, revision: revision, now_epoch: Present { value: now_epoch })
+  live_deploy_serve_unit_emission(spec: spec, revision: revision, now_epoch: std.optional.Present { value: now_epoch })
 }
 
 type ServeUnitIngressArgs {
-  binding_function: NonEmptyStr,
-  handler: NonEmptyStr,
-  listener: HttpIngressListener,
+  binding_function: std.types.NonEmptyStr,
+  handler: std.types.NonEmptyStr,
+  listener: gunbc.http_ingress.HttpIngressListener,
 }
 
-fn live_deploy_serve_unit_ingress_args(service: DeploymentServiceConfig<AdmittedFixedServeBinary>) -> ServeUnitIngressArgs {
+fn live_deploy_serve_unit_ingress_args(service: DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>) -> ServeUnitIngressArgs {
   ServeUnitIngressArgs {
-    binding_function: roadmap_ingress_function,
+    binding_function: gunbc.live_deploy.spec.roadmap_ingress_function,
     handler: service.serve_function,
-    listener: HttpIngressTcp { host: service.listen.host, port: service.listen.port as Int },
+    listener: gunbc.http_ingress.HttpIngressTcp { host: service.listen.host, port: service.listen.port as Int },
   }
 }
 
 fn live_deploy_serve_unit_file_over(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, oidc_env: List<SystemdServiceDirective>,
-) -> SystemdUnitFile {
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, oidc_env: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>,
+) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let args = live_deploy_serve_unit_ingress_args(service: spec.service)
   live_deploy_serve_unit_file_over_listener(
     spec: spec, revision: revision, oidc_env: oidc_env,
-    description: "gunbc roadmap HTTP server (gunbc run, ingress binding)" as NonEmptyStr,
+    description: "gunbc roadmap HTTP server (gunbc run, ingress binding)" as std.types.NonEmptyStr,
     function: args.handler,
     listener: args.listener,
+    cpu_limit: spec.service.serve_cpu_limit, wall_limit: spec.service.serve_wall_limit,
     start_path: pair_delivery_serve_start_path(mode: spec.service.pair_delivery),
   )
 }
 
 fn live_deploy_serve_unit_file_over_listener(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, oidc_env: List<SystemdServiceDirective>,
-  description: NonEmptyStr, function: NonEmptyStr, listener: HttpIngressListener,
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, oidc_env: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>,
+  description: std.types.NonEmptyStr, function: std.types.NonEmptyStr, listener: gunbc.http_ingress.HttpIngressListener,
+  cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
   start_path: ServeUnitStartPath,
-) -> SystemdUnitFile {
+) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.service
-  ServiceUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: description },
-      After { target: "network-online.target tailscaled.service" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: description },
+      extdeps.systemd.unit_file.After { target: "network-online.target tailscaled.service" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
     ],
     service: concat([
-      ServiceType { mode: SimpleMode },
-      ServiceUser { name: svc.service_user },
-      ServiceGroup { name: svc.service_user },
-      ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
-      WorkingDirectory { path: svc.repo_root },
-    ], concat(pair_launch_environment_directives(start_path: start_path), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
-      ExecStart { command: live_deploy_serve_unit_execstart(
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.SimpleMode },
+      extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
+    ], concat(pair_launch_environment_directives(start_path: start_path, binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
+      extdeps.systemd.unit_file.ExecStart { command: live_deploy_serve_unit_execstart(
         svc: svc, function: function, listener: listener, revision: revision, start_path: start_path,
+        cpu_limit: cpu_limit, wall_limit: wall_limit,
       ) },
-      Restart { policy: "on-failure" as NonEmptyStr },
+      extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
     ])))),
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
 fn live_deploy_serve_unit_execstart(
-  svc: DeploymentServiceConfig<AdmittedFixedServeBinary>,
-  function: NonEmptyStr, listener: HttpIngressListener,
-  revision: ReleaseRevisionBinding, start_path: ServeUnitStartPath,
-) -> NonEmptyStr {
+  svc: DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>,
+  function: std.types.NonEmptyStr, listener: gunbc.http_ingress.HttpIngressListener,
+  cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
+  revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, start_path: ServeUnitStartPath,
+) -> std.types.NonEmptyStr {
   match start_path {
     StartPathIngress => live_deploy_ingress_execstart(
-      binary: fixed_serve_binary_path(binary: svc.serve_binary),
-      entry: svc.serve_entry, binding_function: roadmap_ingress_function, handler: function,
+      binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
+      entry: svc.serve_entry, binding_function: gunbc.live_deploy.spec.roadmap_ingress_function, handler: function,
       listener: listener, revision: revision,
-      cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit,
+      cpu_limit: cpu_limit, wall_limit: wall_limit,
     )
     StartPathLauncher { base_root: base_root } =>
-      match release_pair_launcher_execstart(
-        binary: fixed_serve_binary_path(binary: svc.serve_binary),
-        admit_words: release_pair_launch_admit_invocation_words(binary: fixed_serve_binary_path(binary: svc.serve_binary)),
-        private_template: release_pair_launch_private_plan_template(base_root: base_root as String) as NonEmptyStr,
+      match gunbc.live_deploy.release_pair_launcher_cli.release_pair_launcher_execstart(
+        binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
+        admit_words: gunbc.live_deploy.spec.release_pair_launch_admit_invocation_words(binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)),
+        private_template: gunbc.live_deploy.release_pair_activation.release_pair_launch_private_plan_template(base_root: base_root as String) as std.types.NonEmptyStr,
         entry: svc.serve_entry,
-        binding_function: roadmap_ingress_function,
+        binding_function: gunbc.live_deploy.spec.roadmap_ingress_function,
         handler: function,
         listener: listener,
-        cpu_limit_ms: ingress_limit_ms(limit: svc.serve_cpu_limit),
-        wall_limit_ms: ingress_limit_ms(limit: svc.serve_wall_limit),
+        cpu_limit_ms: ingress_limit_ms(limit: cpu_limit),
+        wall_limit_ms: ingress_limit_ms(limit: wall_limit),
       ) {
-        LauncherExecStartReady { command: command } =>
-          launcher_unit_expansion_escape(text: command) as NonEmptyStr
-        LauncherExecStartRefused { cause: _ } => live_deploy_launcher_execstart_refusal_poison
+        gunbc.live_deploy.release_pair_launcher_cli.LauncherExecStartReady { command: command } =>
+          launcher_unit_expansion_escape(text: command) as std.types.NonEmptyStr
+        gunbc.live_deploy.release_pair_launcher_cli.LauncherExecStartRefused { cause: _ } => live_deploy_launcher_execstart_refusal_poison
       }
   }
 }
@@ -616,82 +276,84 @@ fn launcher_unit_expansion_escape(text: String) -> String {
   replace(s: replace(s: text, from: "%", to: "%%"), from: "$", to: "$$")
 }
 
-fn pair_launch_environment_directives(start_path: ServeUnitStartPath) -> List<SystemdServiceDirective> {
+fn pair_launch_environment_directives(start_path: ServeUnitStartPath, binary: String) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
   match start_path {
     StartPathIngress => []
     StartPathLauncher { base_root: base_root } => [
-      Environment { assignment: join([
-        release_pair_launch_base_root_env as String, "=", base_root as String,
-      ], "") as NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join([
+        gunbc.live_deploy.spec.release_pair_launch_base_root_env as String, "=", base_root as String,
+      ], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join([gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env as String, "=", binary], "") as std.types.NonEmptyStr },
     ]
   }
 }
 
 fn live_deploy_fabric_storage_unit_file(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, door_socket: NonEmptyStr,
-) -> SystemdUnitFile {
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, door_socket: std.types.NonEmptyStr,
+) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.service
-  ServiceUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc fabric DB endpoint (gunbc run, ingress binding)" as NonEmptyStr },
-      After { target: "network-online.target tailscaled.service" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc fabric DB endpoint (gunbc run, ingress binding)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target tailscaled.service" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
     ],
     service: concat([
-      ServiceType { mode: SimpleMode },
-      ServiceUser { name: svc.service_user },
-      ServiceGroup { name: svc.service_user },
-      ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
-      WorkingDirectory { path: svc.repo_root },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.SimpleMode },
+      extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
     ], concat(user_manager_environment_directives(uid: svc.service_uid), [
-      ExecStart { command: live_deploy_ingress_execstart(
-        binary: fixed_serve_binary_path(binary: svc.serve_binary),
-        entry: fabric_storage_ingress_entry_file, binding_function: fabric_storage_ingress_function,
-        handler: fabric_storage_handler_function,
-        listener: HttpIngressUnixSocket { path: door_socket, mode: http_ingress_unix_socket_mode },
+      extdeps.systemd.unit_file.ExecStart { command: live_deploy_ingress_execstart(
+        binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
+        entry: gunbc.live_deploy.spec.fabric_storage_ingress_entry_file, binding_function: gunbc.live_deploy.spec.fabric_storage_ingress_function,
+        handler: gunbc.live_deploy.spec.fabric_storage_handler_function,
+        listener: gunbc.http_ingress.HttpIngressUnixSocket { path: door_socket, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
         revision: revision,
         cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit,
       ) },
-      Restart { policy: "on-failure" as NonEmptyStr },
+      extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
     ])),
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
 type LiveDeployTailnetDoorUnitEmission
-  = LiveDeployTailnetDoorUnitEmitted { file: SystemdUnitFile }
+  = LiveDeployTailnetDoorUnitEmitted { file: extdeps.systemd.unit_file.SystemdUnitFile }
   | LiveDeployTailnetDoorUnitNotDeployed
-  | LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: NonEmptyStr }
+  | LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: std.types.NonEmptyStr }
 
 fn live_deploy_tailnet_door_serve_unit_file(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, oidc_env: List<SystemdServiceDirective>, socket: String,
-) -> SystemdUnitFile {
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, oidc_env: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>, socket: String,
+) -> extdeps.systemd.unit_file.SystemdUnitFile {
   live_deploy_serve_unit_file_over_listener(
     spec: spec, revision: revision, oidc_env: oidc_env,
-    description: "gunbc roadmap tailnet door (gunbc run, ingress binding)" as NonEmptyStr,
-    function: concat(spec.service.serve_function as String, deployment_tailnet_door_function_suffix) as NonEmptyStr,
-    listener: HttpIngressUnixSocket { path: socket, mode: http_ingress_unix_socket_mode },
+    description: "gunbc roadmap tailnet door (gunbc run, ingress binding)" as std.types.NonEmptyStr,
+    function: concat(spec.service.serve_function as String, gunbc.live_deploy.spec.deployment_tailnet_door_function_suffix) as std.types.NonEmptyStr,
+    listener: gunbc.http_ingress.HttpIngressUnixSocket { path: socket, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
+    cpu_limit: spec.service.serve_cpu_limit, wall_limit: spec.service.serve_wall_limit,
     start_path: StartPathIngress,
   )
 }
 
-fn live_deploy_tailnet_door_unit_file_for_closure(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> SystemdUnitFile? {
-  match deployment_tailnet_door_socket(names: spec.names) {
-    Absent => none
-    Present { value: socket } => Present { value: live_deploy_tailnet_door_serve_unit_file(spec: spec, revision: revision, oidc_env: live_deploy_oidc_unit_env_from_placement(spec: spec), socket: socket) }
+fn live_deploy_tailnet_door_unit_file_for_closure(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> extdeps.systemd.unit_file.SystemdUnitFile? {
+  match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
+    std.optional.Absent => none
+    std.optional.Present { value: socket } => std.optional.Present { value: live_deploy_tailnet_door_serve_unit_file(spec: spec, revision: revision, oidc_env: live_deploy_oidc_unit_env_from_placement(spec: spec), socket: socket) }
   }
 }
 
 fn live_deploy_tailnet_door_unit_file(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, now_epoch: Second?,
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, now_epoch: std.measure.Second?,
 ) -> LiveDeployTailnetDoorUnitEmission {
   match live_deploy_oidc_unit_env_for(spec: spec, now_epoch: now_epoch) {
     LiveDeployOidcEnvRefused { cause } =>
       LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: cause }
     LiveDeployOidcEnvAdmitted { directives } =>
-      match deployment_tailnet_door_socket(names: spec.names) {
-        Absent => LiveDeployTailnetDoorUnitNotDeployed
-        Present { value: socket } => LiveDeployTailnetDoorUnitEmitted {
+      match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
+        std.optional.Absent => LiveDeployTailnetDoorUnitNotDeployed
+        std.optional.Present { value: socket } => LiveDeployTailnetDoorUnitEmitted {
           file: live_deploy_tailnet_door_serve_unit_file(spec: spec, revision: revision, oidc_env: directives, socket: socket)
         }
       }
@@ -699,34 +361,35 @@ fn live_deploy_tailnet_door_unit_file(
 }
 
 fn live_deploy_agent_door_serve_unit_file(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, oidc_env: List<SystemdServiceDirective>, socket: String,
-) -> SystemdUnitFile {
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, oidc_env: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>, socket: String,
+) -> extdeps.systemd.unit_file.SystemdUnitFile {
   live_deploy_serve_unit_file_over_listener(
     spec: spec, revision: revision, oidc_env: oidc_env,
-    description: "gunbc roadmap lab agent door (gunbc run, ingress binding)" as NonEmptyStr,
-    function: concat(spec.service.serve_function as String, deployment_agent_door_function_suffix) as NonEmptyStr,
-    listener: HttpIngressUnixSocket { path: socket, mode: http_ingress_unix_socket_mode },
-    start_path: StartPathIngress,
+    description: "gunbc roadmap lab agent door (gunbc run, ingress binding)" as std.types.NonEmptyStr,
+    function: concat(spec.service.serve_function as String, gunbc.live_deploy.spec.deployment_agent_door_function_suffix) as std.types.NonEmptyStr,
+    listener: gunbc.http_ingress.HttpIngressUnixSocket { path: socket, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
+    cpu_limit: gunbc.live_deploy.spec.lab_agent_door_cpu_limit(), wall_limit: gunbc.live_deploy.spec.lab_agent_door_wall_limit(),
+    start_path: pair_delivery_serve_start_path(mode: spec.service.pair_delivery),
   )
 }
 
-fn live_deploy_agent_door_unit_file_for_closure(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> SystemdUnitFile? {
-  match deployment_agent_door_socket_of(spec: spec) {
-    Absent => none
-    Present { value: socket } => Present { value: live_deploy_agent_door_serve_unit_file(spec: spec, revision: revision, oidc_env: live_deploy_oidc_unit_env_from_placement(spec: spec), socket: socket) }
+fn live_deploy_agent_door_unit_file_for_closure(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> extdeps.systemd.unit_file.SystemdUnitFile? {
+  match gunbc.live_deploy.spec.deployment_agent_door_socket_of(spec: spec) {
+    std.optional.Absent => none
+    std.optional.Present { value: socket } => std.optional.Present { value: live_deploy_agent_door_serve_unit_file(spec: spec, revision: revision, oidc_env: live_deploy_oidc_unit_env_from_placement(spec: spec), socket: socket) }
   }
 }
 
 fn live_deploy_agent_door_unit_file(
-  spec: DeploymentSpec, revision: ReleaseRevisionBinding, now_epoch: Second?,
+  spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, now_epoch: std.measure.Second?,
 ) -> LiveDeployTailnetDoorUnitEmission {
   match live_deploy_oidc_unit_env_for(spec: spec, now_epoch: now_epoch) {
     LiveDeployOidcEnvRefused { cause } =>
       LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: cause }
     LiveDeployOidcEnvAdmitted { directives } =>
-      match deployment_agent_door_socket_of(spec: spec) {
-        Absent => LiveDeployTailnetDoorUnitNotDeployed
-        Present { value: socket } => LiveDeployTailnetDoorUnitEmitted {
+      match gunbc.live_deploy.spec.deployment_agent_door_socket_of(spec: spec) {
+        std.optional.Absent => LiveDeployTailnetDoorUnitNotDeployed
+        std.optional.Present { value: socket } => LiveDeployTailnetDoorUnitEmitted {
           file: live_deploy_agent_door_serve_unit_file(spec: spec, revision: revision, oidc_env: directives, socket: socket)
         }
       }
@@ -741,45 +404,45 @@ fn oidc_readback_refused_command(cause: String) -> String {
 
 data serve_grammar_refused_poison: String = "__GUNBC_SERVE_BINARY_GRAMMAR_REFUSED__ "
 
-fn emit_systemd_unit_doc(spec: DeploymentSpec, revision: ReleaseRevisionBinding, now_epoch: Second?) -> Doc {
+fn emit_systemd_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, now_epoch: std.measure.Second?) -> std.layout.Doc {
   match live_deploy_serve_unit_emission(spec: spec, revision: revision, now_epoch: now_epoch) {
     LiveDeployServeUnitEmitted { file } =>
-      doc_text(text: serialize_systemd_unit_file(file: file))
+      std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file))
     LiveDeployServeUnitOidcReadbackRefused { cause } =>
-      doc_text(text: concat(oidc_readback_refused_command(cause: cause as String), "\n"))
+      std.layout.doc_text(text: concat(oidc_readback_refused_command(cause: cause as String), "\n"))
     LiveDeployServeUnitGrammarRefused { binary_path: bp, reason: r } =>
-      doc_text(text: join([serve_grammar_refused_poison, bp as String, ": ", r as String, "\n"], ""))
+      std.layout.doc_text(text: join([serve_grammar_refused_poison, bp as String, ": ", r as String, "\n"], ""))
   }
 }
 
-fn approval_broker_slice_unit_file() -> SystemdUnitFile {
-  SliceUnitFile {
+fn approval_broker_slice_unit_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.SliceUnitFile {
     unit: [
-      Description { text: "gunbc approval broker cgroup bound (separate from the roadmap deployment slice)" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc approval broker cgroup bound (separate from the roadmap deployment slice)" as std.types.NonEmptyStr },
     ],
     slice: [
-      slice_memory_max(bytes: approval_broker_slice_memory_max),
-      slice_memory_high(bytes: approval_broker_slice_memory_high),
-      slice_memory_swap_max(bytes: live_deploy_slice_memory_swap_max),
+      extdeps.systemd.unit_file.slice_memory_max(bytes: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_max),
+      extdeps.systemd.unit_file.slice_memory_high(bytes: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_high),
+      extdeps.systemd.unit_file.slice_memory_swap_max(bytes: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_swap_max),
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn live_deploy_approval_broker_unit_file(spec: DeploymentSpec, revision: ReleaseRevisionBinding, broker_base_url: NonEmptyStr) -> SystemdUnitFile {
+fn live_deploy_approval_broker_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, broker_base_url: std.types.NonEmptyStr) -> extdeps.systemd.unit_file.SystemdUnitFile {
   live_deploy_approval_broker_unit_file_on(spec: spec, revision: revision, port: spec.approval_broker.listen.port, broker_base_url: broker_base_url)
 }
 
-fn live_deploy_approval_broker_unit_file_for_closure(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> SystemdUnitFile {
-  live_deploy_approval_broker_serve_unit_file(spec: spec, revision: revision, port: spec.approval_broker.listen.port, environment: [] as List<SystemdServiceDirective>)
+fn live_deploy_approval_broker_unit_file_for_closure(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  live_deploy_approval_broker_serve_unit_file(spec: spec, revision: revision, port: spec.approval_broker.listen.port, environment: [] as std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>)
 }
 
 fn live_deploy_approval_broker_unit_file_on(
-  spec: DeploymentSpec,
-  revision: ReleaseRevisionBinding,
-  port: Port,
-  broker_base_url: NonEmptyStr,
-) -> SystemdUnitFile {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
+  port: std.types.Port,
+  broker_base_url: std.types.NonEmptyStr,
+) -> extdeps.systemd.unit_file.SystemdUnitFile {
   live_deploy_approval_broker_serve_unit_file(
     spec: spec, revision: revision, port: port,
     environment: approval_broker_base_url_environment(broker_base_url: broker_base_url),
@@ -787,556 +450,556 @@ fn live_deploy_approval_broker_unit_file_on(
 }
 
 fn live_deploy_approval_broker_serve_unit_file(
-  spec: DeploymentSpec,
-  revision: ReleaseRevisionBinding,
-  port: Port,
-  environment: List<SystemdServiceDirective>,
-) -> SystemdUnitFile {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
+  port: std.types.Port,
+  environment: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>,
+) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.approval_broker
-  let release_dir = release_locus_dir(root: svc.repo_root as String, revision: revision)
-  ServiceUnitFile {
+  let release_dir = gunbc.live_deploy.release_locus.release_locus_dir(root: svc.repo_root as String, revision: revision)
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc approval broker HTTP server (gunbc run, ingress binding)" as NonEmptyStr },
-      After { target: join(["network-online.target tailscaled.service ", gunbc_device_crypto_sidecar_unit_name as String], "") as NonEmptyStr },
-      Wants { target: join(["network-online.target ", gunbc_device_crypto_sidecar_unit_name as String], "") as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc approval broker HTTP server (gunbc run, ingress binding)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: join(["network-online.target tailscaled.service ", gunbc.live_deploy.spec.gunbc_device_crypto_sidecar_unit_name as String], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: join(["network-online.target ", gunbc.live_deploy.spec.gunbc_device_crypto_sidecar_unit_name as String], "") as std.types.NonEmptyStr },
     ],
     service: concat(
       [
-        ServiceType { mode: SimpleMode },
-        ServiceUser { name: svc.service_user },
-        ServiceGroup { name: svc.service_user },
-        ServiceSlice { name: gunbc_approval_broker_slice_unit_name },
-        WorkingDirectory { path: release_dir as NonEmptyStr },
-        EnvironmentFile { path: device_crypto_deployed_digest_env_file_path(root: svc.repo_root as String, revision: revision) as NonEmptyStr },
+        extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.SimpleMode },
+        extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+        extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+        extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name },
+        extdeps.systemd.unit_file.WorkingDirectory { path: release_dir as std.types.NonEmptyStr },
+        EnvironmentFile { path: device_crypto_deployed_digest_env_file_path(root: svc.repo_root as String, revision: revision) as std.types.NonEmptyStr },
         release_locus_workspace_root_environment(release_dir: release_dir),
       ],
       concat(
         environment,
         [
-          ExecStart { command: live_deploy_ingress_execstart(
-            binary: serve_binary_path(binary: svc.serve_binary, release_root: svc.repo_root as String, revision: revision),
-            entry: svc.serve_entry, binding_function: approval_broker_ingress_function, handler: svc.serve_function,
-            listener: HttpIngressTcp { host: svc.listen.host, port: port as Int },
+          extdeps.systemd.unit_file.ExecStart { command: live_deploy_ingress_execstart(
+            binary: gunbc.live_deploy.serve_binary.serve_binary_path(binary: svc.serve_binary, release_root: svc.repo_root as String, revision: revision),
+            entry: svc.serve_entry, binding_function: gunbc.live_deploy.spec.approval_broker_ingress_function, handler: svc.serve_function,
+            listener: gunbc.http_ingress.HttpIngressTcp { host: svc.listen.host, port: port as Int },
             revision: revision,
             cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit,
           ) },
-          Restart { policy: "on-failure" as NonEmptyStr },
+          extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
         ]
       )
     ),
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn live_deploy_device_crypto_sidecar_unit_file(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> SystemdUnitFile {
+fn live_deploy_device_crypto_sidecar_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.approval_broker
-  let release_dir = release_locus_dir(root: svc.repo_root as String, revision: revision)
-  ServiceUnitFile {
+  let release_dir = gunbc.live_deploy.release_locus.release_locus_dir(root: svc.repo_root as String, revision: revision)
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc device-crypto verifier sidecar (native ingress binding)" as NonEmptyStr },
-      After { target: "network-online.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc device-crypto verifier sidecar (native ingress binding)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
     ],
     service: [
-      ServiceType { mode: SimpleMode },
-      ServiceUser { name: svc.service_user },
-      ServiceGroup { name: svc.service_user },
-      ServiceSlice { name: gunbc_approval_broker_slice_unit_name },
-      WorkingDirectory { path: release_dir as NonEmptyStr },
-      ExecStart { command: join([
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.SimpleMode },
+      extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name },
+      extdeps.systemd.unit_file.WorkingDirectory { path: release_dir as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.ExecStart { command: join([
         device_crypto_sidecar_binary_path(spec: spec, revision: revision),
-        ingress_binding_argument_text(arguments: http_ingress_binding_arguments(
-          handler: device_crypto_native_ingress.handler.decl_name as String,
-          listener: HttpIngressTcp { host: approval_device_crypto_sidecar_host as String, port: approval_device_crypto_sidecar_port as Int },
-          release_revision: release_revision_execstart_text(binding: revision),
-          cpu_limit_ms: Present { value: millisecond_count(m: approval_device_crypto_sidecar_cpu_limit) },
-          wall_limit_ms: Present { value: millisecond_count(m: approval_device_crypto_sidecar_wall_limit) },
+        ingress_binding_argument_text(arguments: gunbc.http_ingress.http_ingress_binding_arguments(
+          handler: gunbc.auth.approval_device_crypto_realization.device_crypto_native_ingress.handler.decl_name as String,
+          listener: gunbc.http_ingress.HttpIngressTcp { host: gunbc.auth.approval_device_crypto_client.approval_device_crypto_sidecar_host as String, port: gunbc.auth.approval_device_crypto_client.approval_device_crypto_sidecar_port as Int },
+          release_revision: gunbc.live_deploy.release_locus.release_revision_execstart_text(binding: revision),
+          cpu_limit_ms: std.optional.Present { value: std.measure.millisecond_count(m: gunbc.auth.approval_device_crypto_client.approval_device_crypto_sidecar_cpu_limit) },
+          wall_limit_ms: std.optional.Present { value: std.measure.millisecond_count(m: gunbc.auth.approval_device_crypto_client.approval_device_crypto_sidecar_wall_limit) },
         )),
-      ], "") as NonEmptyStr },
-      Restart { policy: "on-failure" as NonEmptyStr },
+      ], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
     ],
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn device_crypto_sidecar_binary_path(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> String {
-  release_locus_member_path(root: spec.approval_broker.repo_root as String, revision: revision, name: approval_device_crypto_serve_release_bin_name)
+fn device_crypto_sidecar_binary_path(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String {
+  gunbc.live_deploy.release_locus.release_locus_member_path(root: spec.approval_broker.repo_root as String, revision: revision, name: gunbc.ci.ci_release_bins.approval_device_crypto_serve_release_bin_name)
 }
 
 data device_crypto_deployed_digest_env_file_name: String = "device-crypto-deployed-digest.env"
 
-fn device_crypto_deployed_digest_env_file_path(root: String, revision: ReleaseRevisionBinding) -> String {
-  release_locus_member_path(root: root, revision: revision, name: device_crypto_deployed_digest_env_file_name)
+fn device_crypto_deployed_digest_env_file_path(root: String, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String {
+  gunbc.live_deploy.release_locus.release_locus_member_path(root: root, revision: revision, name: device_crypto_deployed_digest_env_file_name)
 }
 
-fn emit_device_crypto_sidecar_unit_doc(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> Doc {
-  doc_text(text: serialize_systemd_unit_file(file: live_deploy_device_crypto_sidecar_unit_file(spec: spec, revision: revision)))
+fn emit_device_crypto_sidecar_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.layout.Doc {
+  std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: live_deploy_device_crypto_sidecar_unit_file(spec: spec, revision: revision)))
 }
 
-fn emit_approval_broker_unit_doc(spec: DeploymentSpec, revision: ReleaseRevisionBinding, broker_base_url: NonEmptyStr) -> Doc {
-  doc_text(text: serialize_systemd_unit_file(file: live_deploy_approval_broker_unit_file(spec: spec, revision: revision, broker_base_url: broker_base_url)))
+fn emit_approval_broker_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, broker_base_url: std.types.NonEmptyStr) -> std.layout.Doc {
+  std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: live_deploy_approval_broker_unit_file(spec: spec, revision: revision, broker_base_url: broker_base_url)))
 }
 
-fn live_deploy_belt_service_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
+fn live_deploy_belt_service_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.service
-  ServiceUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc roadmap belt launch (queues the one launch obligation: admission, spawn, teardown, discovery)" as NonEmptyStr },
-      After { target: "network-online.target" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
-      OnSuccess { unit: deployment_belt_credential_recovery_unit_name(names: spec.names) },
-      OnFailure { unit: deployment_belt_credential_recovery_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.Description { text: "gunbc roadmap belt launch (queues the one launch obligation: admission, spawn, teardown, discovery)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.OnSuccess { unit: gunbc.live_deploy.spec.deployment_belt_credential_recovery_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.OnFailure { unit: gunbc.live_deploy.spec.deployment_belt_credential_recovery_unit_name(names: spec.names) },
     ],
     service: concat([
-      ServiceType { mode: OneshotMode },
-      TimeoutStartSec { duration: systemd_time_span_of_seconds(d: instance_obligation_run_bound(kind: LaunchObligation)) },
-      ServiceUser { name: svc.service_user },
-      ServiceGroup { name: svc.service_user },
-      ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
-      WorkingDirectory { path: svc.repo_root },
-      Environment { assignment: join([
-        belt_spawn_workdir_env_var as String, "=", svc.repo_root as String,
-      ], "") as NonEmptyStr },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.TimeoutStartSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.instance_obligation_run_bound(kind: gunbc.roadmap.roadmap_belt_obligation.LaunchObligation)) },
+      extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
+      extdeps.systemd.unit_file.Environment { assignment: join([
+        gunbc.host.host_layout.belt_spawn_workdir_env_var as String, "=", svc.repo_root as String,
+      ], "") as std.types.NonEmptyStr },
     ], concat(user_manager_environment_directives(uid: svc.service_uid), [
-      ExecStart { command: join([
-        fixed_serve_binary_path(binary: svc.serve_binary),
+      extdeps.systemd.unit_file.ExecStart { command: join([
+        gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
         " run --source-root dag --source-root src/v2",
         " --entry dag/gunbc/roadmap/roadmap_belt_tick_cli.dag --function belt_launch_enqueue_cli",
-      ], "") as NonEmptyStr },
+      ], "") as std.types.NonEmptyStr },
     ])),
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn emit_belt_service_unit_doc(spec: DeploymentSpec) -> Doc {
-  doc_text(text: serialize_systemd_unit_file(file: live_deploy_belt_service_unit_file(spec: spec)))
+fn emit_belt_service_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.layout.Doc {
+  std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: live_deploy_belt_service_unit_file(spec: spec)))
 }
 
-fn live_deploy_publication_service_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
+fn live_deploy_publication_service_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.service
-  ServiceUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc roadmap publication helper (answers publication requests under its own principal)" as NonEmptyStr },
-      After { target: "network-online.target" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc roadmap publication helper (answers publication requests under its own principal)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
     ],
     service: concat([
-      ServiceType { mode: OneshotMode },
-      ServiceUser { name: spec.names.publication_principal },
-      ServiceGroup { name: spec.names.publication_principal },
-      ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
-      WorkingDirectory { path: svc.repo_root },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.ServiceUser { name: spec.names.publication_principal },
+      extdeps.systemd.unit_file.ServiceGroup { name: spec.names.publication_principal },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
     ], concat(live_deploy_publication_confinement_directives(spec: spec), [
-      ExecStart { command: join([
-        fixed_serve_binary_path(binary: svc.serve_binary),
+      extdeps.systemd.unit_file.ExecStart { command: join([
+        gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
         " run --source-root dag --source-root src/v2",
         " --entry dag/gunbc/roadmap/roadmap_publication_helper.dag",
         " --function publication_helper_run_once_cli",
         " --arg instance_root=", svc.instance_root as String,
-      ], "") as NonEmptyStr },
+      ], "") as std.types.NonEmptyStr },
     ])),
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn live_deploy_publication_confinement_directives(spec: DeploymentSpec) -> List<SystemdServiceDirective> {
+fn live_deploy_publication_confinement_directives(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
   let svc = spec.service
   concat(
     [
-      TemporaryFileSystem { mount_point: svc.instance_root, read_only: true },
-      BindReadOnlyPaths { source: svc.repo_root },
-      BindReadOnlyPaths { source: path_parent_directory(path: fixed_serve_binary_path(binary: svc.serve_binary)) as NonEmptyStr },
-      BindPaths { source: publication_spool_root(instance_root: svc.instance_root as String) },
-      PrivateTmp { private: true },
+      extdeps.systemd.unit_file.TemporaryFileSystem { mount_point: svc.instance_root, read_only: true },
+      extdeps.systemd.unit_file.BindReadOnlyPaths { source: svc.repo_root },
+      extdeps.systemd.unit_file.BindReadOnlyPaths { source: std.filesystem.path_parent_directory(path: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)) as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.BindPaths { source: gunbc.host.host_layout.publication_spool_root(instance_root: svc.instance_root as String) },
+      extdeps.systemd.unit_file.PrivateTmp { private: true },
     ],
     match spec.role_singletons {
-      HoldsProdRoleSingletons { holder } => [BindReadOnlyPaths { source: fabric_storage_door_directory_path(instance: holder.instance) }]
-      HoldsNoRoleSingleton => []
+      gunbc.live_deploy.spec.HoldsProdRoleSingletons { holder } => [extdeps.systemd.unit_file.BindReadOnlyPaths { source: gunbc.fabric.fabric_storage_placement.fabric_storage_door_directory_path(instance: holder.instance) }]
+      gunbc.live_deploy.spec.HoldsNoRoleSingleton => []
     },
   )
 }
 
-fn emit_publication_service_unit_doc(spec: DeploymentSpec) -> Doc {
-  doc_text(text: serialize_systemd_unit_file(file: live_deploy_publication_service_unit_file(spec: spec)))
+fn emit_publication_service_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.layout.Doc {
+  std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: live_deploy_publication_service_unit_file(spec: spec)))
 }
 
-fn live_deploy_publication_path_read_paths(spec: DeploymentSpec) -> List<String> {
-  spool_role_dirs(kind: SpoolPublication, instance_root: spec.service.instance_root as String, roles: spool_watched_roles(kind: SpoolPublication))
+fn live_deploy_publication_path_read_paths(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<String> {
+  gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolPublication, instance_root: spec.service.instance_root as String, roles: gunbc.spool_queue.spool_watched_roles(kind: gunbc.spool_queue.SpoolPublication))
 }
 
-fn live_deploy_publication_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  PathUnitFile {
+fn live_deploy_publication_path_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.PathUnitFile {
     unit: [
-      Description { text: "gunbc roadmap publication helper: a request was written" as NonEmptyStr },
-      StartLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
-      StartLimitBurst { count: "2" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc roadmap publication helper: a request was written" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.StartLimitIntervalSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_cadence) },
+      extdeps.systemd.unit_file.StartLimitBurst { count: "2" as std.types.NonEmptyStr },
     ],
     path: concat(
       concat(
-        [PathUnit { target: deployment_publication_service_unit_name(names: spec.names) }],
-        map(live_deploy_publication_path_read_paths(spec: spec), d => DirectoryNotEmpty { path: d as NonEmptyStr }),
+        [extdeps.systemd.unit_file.PathUnit { target: gunbc.live_deploy.spec.deployment_publication_service_unit_name(names: spec.names) }],
+        map(live_deploy_publication_path_read_paths(spec: spec), d => extdeps.systemd.unit_file.DirectoryNotEmpty { path: d as std.types.NonEmptyStr }),
       ),
       [
-        TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
-        TriggerLimitBurst { count: "2" as NonEmptyStr },
+        extdeps.systemd.unit_file.TriggerLimitIntervalSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_cadence) },
+        extdeps.systemd.unit_file.TriggerLimitBurst { count: "2" as std.types.NonEmptyStr },
       ],
     ),
-    install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "paths.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn emit_publication_path_unit_doc(spec: DeploymentSpec) -> Doc {
-  doc_text(text: serialize_systemd_unit_file(file: live_deploy_publication_path_unit_file(spec: spec)))
+fn emit_publication_path_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.layout.Doc {
+  std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: live_deploy_publication_path_unit_file(spec: spec)))
 }
 
-data publication_spool_request_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: true },
-  group: PermissionBits { read: false, write: true, execute: true },
-  other: PermissionBits { read: false, write: false, execute: false },
+data publication_spool_request_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+  group: extdeps.access.posix.PermissionBits { read: false, write: true, execute: true },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
   setuid: false,
   setgid: false,
   sticky: false,
 }
 
-data publication_spool_answer_mode: FileMode = declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse)
+data publication_spool_answer_mode: extdeps.access.posix.FileMode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse)
 
-data attempt_unit_spool_answer_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: true },
-  group: PermissionBits { read: true, write: false, execute: true },
-  other: PermissionBits { read: false, write: false, execute: false },
+data attempt_unit_spool_answer_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+  group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
   setuid: false,
   setgid: false,
   sticky: false,
 }
 
 type AttemptUnitDrainServiceFile
-  = AttemptUnitDrainServiceReady { file: SystemdUnitFile }
-  | AttemptUnitDrainServiceRefused { cause: NamedArgumentAdmission }
+  = AttemptUnitDrainServiceReady { file: extdeps.systemd.unit_file.SystemdUnitFile }
+  | AttemptUnitDrainServiceRefused { cause: gunbc.cli_invoke.NamedArgumentAdmission }
 
 fn live_deploy_attempt_unit_drain_service_unit_file(
-  spec: DeploymentSpec,
-  instance: HostDashboardInstance,
-  revision: ReleaseRevisionBinding,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
 ) -> AttemptUnitDrainServiceFile {
-  match attempt_system_unit_launch_gunbc_argv_at(instance: instance, revision: revision) {
-    AttemptSystemUnitLaunchArgvRefused { cause } => AttemptUnitDrainServiceRefused { cause: cause }
-    AttemptSystemUnitLaunchArgvReady { argv } =>
-      AttemptUnitDrainServiceReady { file: ServiceUnitFile {
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launch_gunbc_argv_at(instance: instance, revision: revision) {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitLaunchArgvRefused { cause } => AttemptUnitDrainServiceRefused { cause: cause }
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitLaunchArgvReady { argv } =>
+      AttemptUnitDrainServiceReady { file: extdeps.systemd.unit_file.ServiceUnitFile {
         unit: [
-          Description { text: "gunbc attempt-unit spool drain (starts the dashboard's attempt worker units as the system manager)" as NonEmptyStr },
-          Condition { kind: ConditionDirectoryNotEmpty, negated: true, argument: attempt_unit_spool_stalled_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
+          extdeps.systemd.unit_file.Description { text: "gunbc attempt-unit spool drain (starts the dashboard's attempt worker units as the system manager)" as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.Condition { kind: extdeps.systemd.unit_file.ConditionDirectoryNotEmpty, negated: true, argument: gunbc.host.host_layout.attempt_unit_spool_stalled_dir(instance_root: spec.service.instance_root as String) as std.types.NonEmptyStr },
         ],
         service: [
-          ServiceType { mode: OneshotMode },
-          TimeoutStartSec { duration: systemd_time_span_of_seconds(d: belt_tick_run_bound) },
-          ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
-          ExecStart { command: join(argv, " ") as NonEmptyStr },
+          extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+          extdeps.systemd.unit_file.TimeoutStartSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_run_bound) },
+          extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+          extdeps.systemd.unit_file.ExecStart { command: join(argv, " ") as std.types.NonEmptyStr },
         ],
-        install: NotInstallable,
+        install: extdeps.systemd.unit_file.NotInstallable,
       } }
   }
 }
 
-fn live_deploy_attempt_unit_drain_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  PathUnitFile {
+fn live_deploy_attempt_unit_drain_path_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.PathUnitFile {
     unit: [
-      Description { text: "gunbc attempt-unit spool drain: a start request was written" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc attempt-unit spool drain: a start request was written" as std.types.NonEmptyStr },
     ],
     path: concat(
       concat(
         concat(
-          [PathUnit { target: deployment_attempt_unit_drain_service_unit_name(names: spec.names) }],
-          map(spool_role_dirs(kind: SpoolAttemptUnit, instance_root: spec.service.instance_root as String, roles: spool_watched_roles(kind: SpoolAttemptUnit)), d => DirectoryNotEmpty { path: d as NonEmptyStr }),
+          [extdeps.systemd.unit_file.PathUnit { target: gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_name(names: spec.names) }],
+          map(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: spec.service.instance_root as String, roles: gunbc.spool_queue.spool_watched_roles(kind: gunbc.spool_queue.SpoolAttemptUnit)), d => extdeps.systemd.unit_file.DirectoryNotEmpty { path: d as std.types.NonEmptyStr }),
         ),
-        map(spool_role_dirs(kind: SpoolAttemptExit, instance_root: spec.service.instance_root as String, roles: [RoleDone]), d => PathChanged { path: d as NonEmptyStr }),
+        map(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: spec.service.instance_root as String, roles: [gunbc.spool_queue.RoleDone]), d => extdeps.systemd.unit_file.PathChanged { path: d as std.types.NonEmptyStr }),
       ),
       [
-        TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_exit_trigger_limit_interval) },
-        TriggerLimitBurst { count: to_string(value: belt_exit_trigger_limit_burst) as NonEmptyStr },
+        extdeps.systemd.unit_file.TriggerLimitIntervalSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_exit_trigger_limit_interval) },
+        extdeps.systemd.unit_file.TriggerLimitBurst { count: to_string(value: gunbc.live_deploy.belt_cadence.belt_exit_trigger_limit_burst) as std.types.NonEmptyStr },
       ],
     ),
-    install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "paths.target" as std.types.NonEmptyStr }] },
   }
 }
 
-data attempt_unit_sudo_route_retire_dissolution: DissolutionCondition = unbound_dissolution(description: "delete retired_attempt_unit_sudo_route_paths and its apply step once every deployed instance's apply has run the removal and passed the sudoers check" as NonEmptyStr)
+data attempt_unit_sudo_route_retire_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "delete retired_attempt_unit_sudo_route_paths and its apply step once every deployed instance's apply has run the removal and passed the sudoers check" as std.types.NonEmptyStr)
 
-fn retired_attempt_unit_sudo_route_paths(instance: HostDashboardInstance) -> List<String> {
+fn retired_attempt_unit_sudo_route_paths(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
   [
     join(["/etc/sudoers.d/gunbc-attempt-system-unit-", instance.instance_id as String], ""),
-    join([attempt_system_unit_launcher_locus(instance: instance).base, "/installed-revision"], ""),
-    join([attempt_unit_spool_root(instance_root: instance.instance_root as String), "/drain.lock"], ""),
+    join([gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance).base, "/installed-revision"], ""),
+    join([gunbc.host.host_layout.attempt_unit_spool_root(instance_root: instance.instance_root as String), "/drain.lock"], ""),
   ]
 }
 
-fn live_deploy_belt_event_service_unit_file(spec: DeploymentSpec, description: String, function: String, gates: List<SystemdUnitDirective>, install: SystemdInstallSection) -> SystemdUnitFile {
+fn live_deploy_belt_event_service_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec, description: String, function: String, gates: std.types.List<extdeps.systemd.unit_file.SystemdUnitDirective>, install: extdeps.systemd.unit_file.SystemdInstallSection) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.service
-  ServiceUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: concat([
-      Description { text: description as NonEmptyStr },
-      After { target: "network-online.target" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: description as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
     ], gates),
     service: concat([
-      ServiceType { mode: OneshotMode },
-      TimeoutStartSec { duration: systemd_time_span_of_seconds(d: belt_tick_run_bound) },
-      ServiceUser { name: svc.service_user },
-      ServiceGroup { name: svc.service_user },
-      ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
-      WorkingDirectory { path: svc.repo_root },
-      Environment { assignment: join([
-        belt_spawn_workdir_env_var as String, "=", svc.repo_root as String,
-      ], "") as NonEmptyStr },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.TimeoutStartSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_run_bound) },
+      extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
+      extdeps.systemd.unit_file.Environment { assignment: join([
+        gunbc.host.host_layout.belt_spawn_workdir_env_var as String, "=", svc.repo_root as String,
+      ], "") as std.types.NonEmptyStr },
     ], concat(user_manager_environment_directives(uid: svc.service_uid), [
-      ExecStart { command: join([
-        fixed_serve_binary_path(binary: svc.serve_binary),
+      extdeps.systemd.unit_file.ExecStart { command: join([
+        gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
         " run --source-root dag --source-root src/v2",
-        " --entry dag/gunbc/roadmap/roadmap_belt_tick_cli.dag --function ", function,
-      ], "") as NonEmptyStr },
+        " --entry ", gunbc.live_deploy.spec.roadmap_belt_entry_file, " --function ", function,
+      ], "") as std.types.NonEmptyStr },
     ])),
     install: install,
   }
 }
 
-fn live_deploy_belt_exit_drain_service_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  live_deploy_belt_event_service_unit_file(spec: spec, description: "gunbc roadmap belt exit drain (hands recorded unit exits to their attempt obligations)", function: "belt_exit_drain_cli", gates: [Condition { kind: ConditionDirectoryNotEmpty, negated: true, argument: attempt_exit_stalled_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr }], install: Installable { directives: [WantedBy { target: deployment_belt_unit_install_target(names: spec.names) }] })
+fn live_deploy_belt_exit_drain_service_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  live_deploy_belt_event_service_unit_file(spec: spec, description: "gunbc roadmap belt exit drain (hands recorded unit exits to their attempt obligations)", function: "belt_exit_drain_cli", gates: [extdeps.systemd.unit_file.Condition { kind: extdeps.systemd.unit_file.ConditionDirectoryNotEmpty, negated: true, argument: gunbc.host.host_layout.attempt_exit_stalled_dir(instance_root: spec.service.instance_root as String) as std.types.NonEmptyStr }], install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: gunbc.live_deploy.spec.deployment_belt_unit_install_target(names: spec.names) }] })
 }
 
-fn live_deploy_belt_discovery_service_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  live_deploy_belt_event_service_unit_file(spec: spec, description: "gunbc roadmap belt publication-answer drain (enqueues the attempt's publish obligation)", function: "belt_publication_answer_drain_cli", gates: [], install: NotInstallable)
+fn live_deploy_belt_discovery_service_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  live_deploy_belt_event_service_unit_file(spec: spec, description: "gunbc roadmap belt publication-answer drain (enqueues the attempt's publish obligation)", function: "belt_publication_answer_drain_cli", gates: [], install: extdeps.systemd.unit_file.NotInstallable)
 }
 
-fn live_deploy_belt_credential_recovery_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
+fn live_deploy_belt_credential_recovery_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
   live_deploy_belt_event_service_unit_file(
     spec: spec,
     description: "gunbc roadmap belt credential recovery (observes the recorded belt cgroup from its own unit)",
     function: "belt_credential_recovery_cli",
     gates: [],
-    install: NotInstallable)
+    install: extdeps.systemd.unit_file.NotInstallable)
 }
 
-fn live_deploy_belt_credential_recovery_timer_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  TimerUnitFile {
-    unit: [Description { text: "gunbc roadmap belt credential recovery backstop (does not depend on the belt continuing to tick)" as NonEmptyStr }],
+fn live_deploy_belt_credential_recovery_timer_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.TimerUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: "gunbc roadmap belt credential recovery backstop (does not depend on the belt continuing to tick)" as std.types.NonEmptyStr }],
     timer: [
-      TimerUnit { target: deployment_belt_credential_recovery_unit_name(names: spec.names) },
-      OnBootSec { duration: systemd_time_span_of_seconds(d: belt_credential_recovery_backstop) },
-      OnUnitInactiveSec { duration: systemd_time_span_of_seconds(d: belt_credential_recovery_backstop) },
-      AccuracySec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
+      extdeps.systemd.unit_file.TimerUnit { target: gunbc.live_deploy.spec.deployment_belt_credential_recovery_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.OnBootSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_credential_recovery_backstop) },
+      extdeps.systemd.unit_file.OnUnitInactiveSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_credential_recovery_backstop) },
+      extdeps.systemd.unit_file.AccuracySec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_cadence) },
     ],
-    install: Installable { directives: [WantedBy { target: "timers.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "timers.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn live_deploy_belt_standings_refresh_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
+fn live_deploy_belt_standings_refresh_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
   live_deploy_belt_event_service_unit_file(
     spec: spec,
     description: "gunbc roadmap belt standings refresh (runs the served-observation fold from its own unit; does not depend on the belt continuing to tick)",
-    function: "belt_observe_once_cli",
+    function: gunbc.live_deploy.spec.belt_standings_refresh_function,
     gates: [],
-    install: NotInstallable)
+    install: extdeps.systemd.unit_file.NotInstallable)
 }
 
-fn live_deploy_belt_standings_refresh_timer_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  TimerUnitFile {
-    unit: [Description { text: "gunbc roadmap standings refresh backstop (republishes the served observation every ~10 minutes; does not depend on the belt continuing to tick)" as NonEmptyStr }],
+fn live_deploy_belt_standings_refresh_timer_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.TimerUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: "gunbc roadmap standings refresh backstop (republishes the served observation every ~10 minutes; does not depend on the belt continuing to tick)" as std.types.NonEmptyStr }],
     timer: [
-      TimerUnit { target: deployment_belt_standings_refresh_unit_name(names: spec.names) },
-      OnBootSec { duration: systemd_time_span_of_seconds(d: belt_standings_refresh_backstop) },
-      OnUnitInactiveSec { duration: systemd_time_span_of_seconds(d: belt_standings_refresh_backstop) },
-      AccuracySec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
+      extdeps.systemd.unit_file.TimerUnit { target: gunbc.live_deploy.spec.deployment_belt_standings_refresh_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.OnBootSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_standings_refresh_backstop) },
+      extdeps.systemd.unit_file.OnUnitInactiveSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_standings_refresh_backstop) },
+      extdeps.systemd.unit_file.AccuracySec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_cadence) },
     ],
-    install: Installable { directives: [WantedBy { target: "timers.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "timers.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn live_deploy_belt_pair_delivery_unit_file(spec: DeploymentSpec, base_root: NonEmptyStr) -> SystemdUnitFile {
+fn live_deploy_belt_pair_delivery_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec, base_root: std.types.NonEmptyStr) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let svc = spec.service
-  ServiceUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc paired release delivery (runs the staged wet delivery from its own unit: fetch, observed build-key verify, fold, place at the per-revision locus, restart)" as NonEmptyStr },
-      After { target: "network-online.target" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc paired release delivery (runs the staged wet delivery from its own unit: fetch, observed build-key verify, fold, place at the per-revision locus, restart)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
     ],
     service: concat([
-      ServiceType { mode: OneshotMode },
-      TimeoutStartSec { duration: systemd_time_span_of_seconds(d: belt_tick_run_bound) },
-      ServiceUser { name: svc.service_user },
-      ServiceGroup { name: svc.service_user },
-      ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
-      WorkingDirectory { path: svc.repo_root },
-      Environment { assignment: join([
-        release_pair_deliver_base_root_env as String, "=", base_root as String,
-      ], "") as NonEmptyStr },
-      Environment { assignment: join([
-        release_pair_deliver_serve_unit_env as String, "=", spec.names.unit_name as String,
-      ], "") as NonEmptyStr },
-      Environment { assignment: join([
-        release_pair_deliver_repo_root_env as String, "=", svc.repo_root as String,
-      ], "") as NonEmptyStr },
-      Environment { assignment: join([
-        release_pair_deliver_serve_binary_env as String, "=", fixed_serve_binary_path(binary: svc.serve_binary),
-      ], "") as NonEmptyStr },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.TimeoutStartSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_run_bound) },
+      extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: svc.repo_root },
+      extdeps.systemd.unit_file.Environment { assignment: join([
+        gunbc.live_deploy.spec.release_pair_deliver_base_root_env as String, "=", base_root as String,
+      ], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join([
+        gunbc.live_deploy.spec.release_pair_deliver_serve_unit_env as String, "=", spec.names.unit_name as String,
+      ], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join([
+        gunbc.live_deploy.spec.release_pair_deliver_repo_root_env as String, "=", svc.repo_root as String,
+      ], "") as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: join([
+        gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env as String, "=", gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
+      ], "") as std.types.NonEmptyStr },
     ], concat(user_manager_environment_directives(uid: svc.service_uid), [
-      ExecStart { command: join(release_pair_deliver_invocation_words(binary: fixed_serve_binary_path(binary: svc.serve_binary)), " ") as NonEmptyStr },
+      extdeps.systemd.unit_file.ExecStart { command: join(gunbc.live_deploy.spec.release_pair_deliver_invocation_words(binary: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary)), " ") as std.types.NonEmptyStr },
     ])),
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn live_deploy_belt_pair_delivery_timer_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  TimerUnitFile {
-    unit: [Description { text: "gunbc paired release delivery timer (re-arms the wet pair-delivery on its own cadence; keeps the served pair at origin/main)" as NonEmptyStr }],
+fn live_deploy_belt_pair_delivery_timer_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.TimerUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: "gunbc paired release delivery timer (re-arms the wet pair-delivery on its own cadence; keeps the served pair at origin/main)" as std.types.NonEmptyStr }],
     timer: [
-      TimerUnit { target: deployment_pair_delivery_unit_name(names: spec.names) },
-      OnBootSec { duration: systemd_time_span_of_seconds(d: belt_pair_delivery_backstop) },
-      OnUnitInactiveSec { duration: systemd_time_span_of_seconds(d: belt_pair_delivery_backstop) },
-      AccuracySec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
+      extdeps.systemd.unit_file.TimerUnit { target: gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.OnBootSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_pair_delivery_backstop) },
+      extdeps.systemd.unit_file.OnUnitInactiveSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_pair_delivery_backstop) },
+      extdeps.systemd.unit_file.AccuracySec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_cadence) },
     ],
-    install: Installable { directives: [WantedBy { target: "timers.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "timers.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn live_deploy_belt_event_path_read_paths(spec: DeploymentSpec) -> List<String> {
-  spool_role_dirs(kind: SpoolAttemptExit, instance_root: spec.service.instance_root as String, roles: spool_watched_roles(kind: SpoolAttemptExit))
+fn live_deploy_belt_event_path_read_paths(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<String> {
+  gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: spec.service.instance_root as String, roles: gunbc.spool_queue.spool_watched_roles(kind: gunbc.spool_queue.SpoolAttemptExit))
 }
 
-fn live_deploy_belt_exit_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  PathUnitFile {
-    unit: [Description { text: "gunbc roadmap belt: a unit exit was recorded" as NonEmptyStr }],
+fn live_deploy_belt_exit_path_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.PathUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: "gunbc roadmap belt: a unit exit was recorded" as std.types.NonEmptyStr }],
     path: concat(
       concat(
-        [PathUnit { target: deployment_belt_exit_drain_service_unit_name(names: spec.names) }],
-        map(live_deploy_belt_event_path_read_paths(spec: spec), d => DirectoryNotEmpty { path: d as NonEmptyStr }),
+        [extdeps.systemd.unit_file.PathUnit { target: gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: spec.names) }],
+        map(live_deploy_belt_event_path_read_paths(spec: spec), d => extdeps.systemd.unit_file.DirectoryNotEmpty { path: d as std.types.NonEmptyStr }),
       ),
       [
-        TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_exit_trigger_limit_interval) },
-        TriggerLimitBurst { count: to_string(value: belt_exit_trigger_limit_burst) as NonEmptyStr },
+        extdeps.systemd.unit_file.TriggerLimitIntervalSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_exit_trigger_limit_interval) },
+        extdeps.systemd.unit_file.TriggerLimitBurst { count: to_string(value: gunbc.live_deploy.belt_cadence.belt_exit_trigger_limit_burst) as std.types.NonEmptyStr },
       ],
     ),
-    install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "paths.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn live_deploy_belt_answer_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
-  PathUnitFile {
-    unit: [Description { text: "gunbc roadmap belt: a publication answer arrived" as NonEmptyStr }],
+fn live_deploy_belt_answer_path_unit_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.PathUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: "gunbc roadmap belt: a publication answer arrived" as std.types.NonEmptyStr }],
     path: concat(
       [
-        PathUnit { target: deployment_belt_discovery_service_unit_name(names: spec.names) },
-        PathChanged { path: publication_answer_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
+        extdeps.systemd.unit_file.PathUnit { target: gunbc.live_deploy.spec.deployment_belt_discovery_service_unit_name(names: spec.names) },
+        extdeps.systemd.unit_file.PathChanged { path: gunbc.host.host_layout.publication_answer_dir(instance_root: spec.service.instance_root as String) as std.types.NonEmptyStr },
       ],
-      map(spool_role_dirs(kind: SpoolPublication, instance_root: spec.service.instance_root as String, roles: [RoleRefused]), d => PathChanged { path: d as NonEmptyStr }),
+      map(gunbc.spool_queue.spool_role_dirs(kind: gunbc.spool_queue.SpoolPublication, instance_root: spec.service.instance_root as String, roles: [gunbc.spool_queue.RoleRefused]), d => extdeps.systemd.unit_file.PathChanged { path: d as std.types.NonEmptyStr }),
     ),
-    install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "paths.target" as std.types.NonEmptyStr }] },
   }
 }
 
 fn deployment_serve_source_root_flags_text() -> String {
-  join(map(deployment_serve_source_roots, r => concat(" --source-root ", r)), "")
+  join(map(gunbc.live_deploy.spec.deployment_serve_source_roots, r => concat(" --source-root ", r)), "")
 }
 
-fn tree_remote_convergence_oneshot(spec: DeploymentSpec) -> ConvergenceOneshot {
+fn tree_remote_convergence_oneshot(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.repository_convergence_placement.ConvergenceOneshot {
   let svc = spec.service
-  ConvergenceOneshot {
-    description: "gunbc deployed tree remote convergence (origin URL for fleet desired observation)" as NonEmptyStr,
+  gunbc.live_deploy.repository_convergence_placement.ConvergenceOneshot {
+    description: "gunbc deployed tree remote convergence (origin URL for fleet desired observation)" as std.types.NonEmptyStr,
     principal: svc.service_user,
     working_directory: svc.repo_root,
-    environment_files: [] as List<NonEmptyStr>,
+    environment_files: [] as std.types.List<std.types.NonEmptyStr>,
     exec_start: join([
-      fixed_serve_binary_path(binary: svc.serve_binary),
+      gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
       " run --source-root dag --source-root src/v2",
       " --entry dag/gunbc/deployed_tree_remote.dag --function ensure_deployed_tree_remote_wet",
       " --arg repository_path=", svc.repo_root as String,
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
-fn emit_tree_remote_unit_doc(spec: DeploymentSpec) -> Doc {
-  doc_text(text: convergence_oneshot_unit_text(spec: spec, oneshot: tree_remote_convergence_oneshot(spec: spec)))
+fn emit_tree_remote_unit_doc(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.layout.Doc {
+  std.layout.doc_text(text: gunbc.live_deploy.repository_convergence_placement.convergence_oneshot_unit_text(spec: spec, oneshot: tree_remote_convergence_oneshot(spec: spec)))
 }
 
-fn live_deploy_tree_remote_unit_file_for_closure(spec: DeploymentSpec) -> SystemdUnitFile? {
-  convergence_oneshot_service_unit_file_if_admitted(spec: spec, oneshot: tree_remote_convergence_oneshot(spec: spec))
+fn live_deploy_tree_remote_unit_file_for_closure(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile? {
+  gunbc.live_deploy.repository_convergence_placement.convergence_oneshot_service_unit_file_if_admitted(spec: spec, oneshot: tree_remote_convergence_oneshot(spec: spec))
 }
 
-fn live_deploy_tree_sync_unit_file_for_closure(spec: DeploymentSpec) -> SystemdUnitFile? {
-  convergence_oneshot_service_unit_file_if_admitted(
+fn live_deploy_tree_sync_unit_file_for_closure(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile? {
+  gunbc.live_deploy.repository_convergence_placement.convergence_oneshot_service_unit_file_if_admitted(
     spec: spec,
-    oneshot: tree_sync_convergence_oneshot(
+    oneshot: gunbc.live_deploy.repository_convergence_placement.tree_sync_convergence_oneshot(
       spec: spec,
       candidate: "gate-converger-kind-probe",
-      receipt_path: convergence_receipt_path(instance_root: spec.service.instance_root as String),
+      receipt_path: gunbc.live_deploy.repository_convergence_placement.convergence_receipt_path(instance_root: spec.service.instance_root as String),
       working_directory: spec.service.repo_root as String,
     )
   )
 }
 
-type DeploymentStepMemberAt = NonEmptyStr
+type DeploymentStepMemberAt = std.types.NonEmptyStr
 
-fn deployment_step_key(step: DeploymentStep) -> NonEmptyStr {
+fn deployment_step_key(step: gunbc.live_deploy.spec.DeploymentStep) -> std.types.NonEmptyStr {
   match step {
-    ArtifactStep { step: art } => art.path
-    Dependency { step: dep } => ensured_subject_identity(subject: dep.subject)
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => art.path
+    gunbc.live_deploy.spec.Dependency { step: dep } => gunbc.live_deploy.spec.ensured_subject_identity(subject: dep.subject)
   }
 }
 
-fn deployment_step_key_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool { a == b }
+fn deployment_step_key_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool { a == b }
 
-fn deployment_step_value_eq(a: DeploymentStep, b: DeploymentStep) -> Bool { a == b }
+fn deployment_step_value_eq(a: gunbc.live_deploy.spec.DeploymentStep, b: gunbc.live_deploy.spec.DeploymentStep) -> Bool { a == b }
 
-fn deployment_step_ownership_opt(step: DeploymentStep) -> Ownership? {
-  Present { value: deployment_step_ownership(step: step) }
+fn deployment_step_ownership_opt(step: gunbc.live_deploy.spec.DeploymentStep) -> gunbc.ownership.Ownership? {
+  std.optional.Present { value: gunbc.live_deploy.spec.deployment_step_ownership(step: step) }
 }
 
-fn identity_member_of_step(step: DeploymentStep) -> ConvergedMember? {
+fn identity_member_of_step(step: gunbc.live_deploy.spec.DeploymentStep) -> gunbc.live_deploy.member_identity.ConvergedMember? {
   match step {
-    ArtifactStep { step: art } => match art.kind {
-      UpsertOwned { kind: uk } => match uk {
-        GunbcSourceTree => Present { value: TreePublication }
-        ServeBinary => Present { value: Executable }
-        BeltEventPathUnit => none
-        TailscaleServeMapping => none
-        DeployedTreeRemoteUnit => none
-        PublicationHelperPathUnit => none
-        AttemptUnitDrainPathUnit => Present { value: DrainPathUnit { path: art.path } }
-        ApprovalBrokerFrontDoor => Present { value: ServeRoute { route: art.path } }
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => match art.kind {
+      gunbc.live_deploy.spec.UpsertOwned { kind: uk } => match uk {
+        gunbc.live_deploy.spec.GunbcSourceTree => std.optional.Present { value: gunbc.live_deploy.member_identity.TreePublication }
+        gunbc.live_deploy.spec.ServeBinary => std.optional.Present { value: gunbc.live_deploy.member_identity.Executable }
+        gunbc.live_deploy.spec.BeltEventPathUnit => none
+        gunbc.live_deploy.spec.TailscaleServeMapping => none
+        gunbc.live_deploy.spec.DeployedTreeRemoteUnit => none
+        gunbc.live_deploy.spec.PublicationHelperPathUnit => none
+        gunbc.live_deploy.spec.AttemptUnitDrainPathUnit => std.optional.Present { value: DrainPathUnit { path: art.path } }
+        gunbc.live_deploy.spec.ApprovalBrokerFrontDoor => std.optional.Present { value: ServeRoute { route: art.path } }
       }
-      ComposeOwned { kind: ck } => match ck {
-        SystemdUnit => Present { value: UnitFile }
-        OidcConfigArtifact => Present { value: OidcConfigFile }
-        FleetConvergeTimerUnit => none
-        FabricStorageServeUnit => none
-        FabricStorageServeMapping => none
-        TailnetDoorServeUnit => none
-        AgentDoorServeUnit => none
+      gunbc.live_deploy.spec.ComposeOwned { kind: ck } => match ck {
+        gunbc.live_deploy.spec.SystemdUnit => std.optional.Present { value: gunbc.live_deploy.member_identity.UnitFile }
+        gunbc.live_deploy.spec.OidcConfigArtifact => std.optional.Present { value: gunbc.live_deploy.member_identity.OidcConfigFile }
+        gunbc.live_deploy.spec.FleetConvergeTimerUnit => none
+        gunbc.live_deploy.spec.FabricStorageServeUnit => none
+        gunbc.live_deploy.spec.FabricStorageServeMapping => none
+        gunbc.live_deploy.spec.TailnetDoorServeUnit => none
+        gunbc.live_deploy.spec.AgentDoorServeUnit => none
       }
     }
-    Dependency { step: _ } => none
+    gunbc.live_deploy.spec.Dependency { step: _ } => none
   }
 }
 
-fn step_renders_its_own_member_commands(step: DeploymentStep) -> Bool {
+fn step_renders_its_own_member_commands(step: gunbc.live_deploy.spec.DeploymentStep) -> Bool {
   match identity_member_of_step(step: step) {
-    Absent => false
-    Present { value: member } => match member {
-      DirectoryRoot { path: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: member } => match member {
+      gunbc.live_deploy.member_identity.DirectoryRoot { path: _ } => false
       GitWorkerSubtree { path: _, child: _ } => false
       RepositorySharedPosture { path: _ } => false
       DrainPathUnit { path: _ } => false
       ServeRoute { route: _ } => false
-      TreePublication => true
-      Executable => true
-      UnitFile => true
-      UnitManager => true
-      ServiceProcess => true
-      OidcConfigFile => true
+      gunbc.live_deploy.member_identity.TreePublication => true
+      gunbc.live_deploy.member_identity.Executable => true
+      gunbc.live_deploy.member_identity.UnitFile => true
+      gunbc.live_deploy.member_identity.UnitManager => true
+      gunbc.live_deploy.member_identity.ServiceProcess => true
+      gunbc.live_deploy.member_identity.OidcConfigFile => true
     }
   }
 }
 
-fn deployment_apply_plan(spec: DeploymentSpec) -> MembershipPlan<DeploymentStep, DeploymentStepMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+fn deployment_apply_plan(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.membership_reconcile.MembershipPlan<gunbc.live_deploy.spec.DeploymentStep, DeploymentStepMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: filter(spec.steps, s => !step_renders_its_own_member_commands(step: s)),
       observed: [],
       key_of: deployment_step_key,
@@ -1347,11 +1010,11 @@ fn deployment_apply_plan(spec: DeploymentSpec) -> MembershipPlan<DeploymentStep,
   )
 }
 
-fn deployment_retract_plan(spec: DeploymentSpec) -> MembershipPlan<DeploymentStep, DeploymentStepMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+fn deployment_retract_plan(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.membership_reconcile.MembershipPlan<gunbc.live_deploy.spec.DeploymentStep, DeploymentStepMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: [],
-      observed: map(deployment_owned_steps_retract_order(spec: spec), s => ArtifactStep { step: s }),
+      observed: map(gunbc.live_deploy.spec.deployment_owned_steps_retract_order(spec: spec), s => gunbc.live_deploy.spec.ArtifactStep { step: s }),
       key_of: deployment_step_key,
       key_eq: deployment_step_key_eq,
       value_eq: deployment_step_value_eq,
@@ -1360,219 +1023,219 @@ fn deployment_retract_plan(spec: DeploymentSpec) -> MembershipPlan<DeploymentSte
   )
 }
 
-fn repository_convergence_slice_unit_file() -> SystemdUnitFile {
-  SliceUnitFile {
+fn repository_convergence_slice_unit_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.SliceUnitFile {
     unit: [
-      Description { text: "gunbc repository convergence cgroup bound (separate from every serving slice)" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc repository convergence cgroup bound (separate from every serving slice)" as std.types.NonEmptyStr },
     ],
     slice: [
-      slice_memory_max(bytes: repository_convergence_slice_memory_max),
-      slice_memory_high(bytes: repository_convergence_slice_memory_high),
-      slice_memory_swap_max(bytes: repository_convergence_slice_memory_swap_max),
+      extdeps.systemd.unit_file.slice_memory_max(bytes: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_max),
+      extdeps.systemd.unit_file.slice_memory_high(bytes: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_high),
+      extdeps.systemd.unit_file.slice_memory_swap_max(bytes: gunbc.live_deploy.slice_bounds.repository_convergence_slice_memory_swap_max),
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn emit_repository_convergence_slice_unit_doc() -> Doc {
-  doc_text(text: serialize_systemd_unit_file(file: repository_convergence_slice_unit_file()))
+fn emit_repository_convergence_slice_unit_doc() -> std.layout.Doc {
+  std.layout.doc_text(text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: repository_convergence_slice_unit_file()))
 }
 
 type UserWorkSliceUnitFile
-  = UserWorkSliceUnitFileReady { file: SystemdUnitFile }
+  = UserWorkSliceUnitFileReady { file: extdeps.systemd.unit_file.SystemdUnitFile }
   | UserWorkSliceUnitFileRefused { cause: String }
 
-fn render_user_work_slice_from_max(max: ByteSize) -> UserWorkSliceUnitFile {
-  match user_work_slice_memory_high_of(memory_max: max) {
-    UserWorkSliceHighGapExceedsMax =>
+fn render_user_work_slice_from_max(max: std.measure.ByteSize) -> UserWorkSliceUnitFile {
+  match gunbc.live_deploy.slice_bounds.user_work_slice_memory_high_of(memory_max: max) {
+    gunbc.live_deploy.slice_bounds.UserWorkSliceHighGapExceedsMax =>
       UserWorkSliceUnitFileRefused {
         cause: "user-work MemoryMax is below the declared High gap, so MemoryHigh cannot be derived",
       }
-    UserWorkSliceHighDerived { bytes: high } =>
+    gunbc.live_deploy.slice_bounds.UserWorkSliceHighDerived { bytes: high } =>
       UserWorkSliceUnitFileReady {
-        file: SliceUnitFile {
+        file: extdeps.systemd.unit_file.SliceUnitFile {
           unit: [
-            Description { text: "gunbc user-manager cgroup bound for --user transients (attempts, reviews, audit, supervisor, compute, gunbc test/run scopes)" as NonEmptyStr },
+            extdeps.systemd.unit_file.Description { text: "gunbc user-manager cgroup bound for --user transients (attempts, reviews, audit, supervisor, compute, gunbc test/run scopes)" as std.types.NonEmptyStr },
           ],
           slice: [
-            slice_memory_max(bytes: max),
-            slice_memory_high(bytes: high),
-            slice_memory_swap_max(bytes: user_work_slice_memory_swap_max),
+            extdeps.systemd.unit_file.slice_memory_max(bytes: max),
+            extdeps.systemd.unit_file.slice_memory_high(bytes: high),
+            extdeps.systemd.unit_file.slice_memory_swap_max(bytes: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max),
           ],
-          install: NotInstallable,
+          install: extdeps.systemd.unit_file.NotInstallable,
         },
       }
   }
 }
 
-fn user_work_slice_unit_file_for_host_ceiling(memory_max: ByteSize) -> UserWorkSliceUnitFile {
+fn user_work_slice_unit_file_for_host_ceiling(memory_max: std.measure.ByteSize) -> UserWorkSliceUnitFile {
   render_user_work_slice_from_max(max: memory_max)
 }
 
 type AttemptWorkerSliceUnitFile
-  = AttemptWorkerSliceUnitFileReady { file: SystemdUnitFile }
+  = AttemptWorkerSliceUnitFileReady { file: extdeps.systemd.unit_file.SystemdUnitFile }
   | AttemptWorkerSliceUnitFileRefused { cause: String }
 
 fn attempt_worker_slice_unit_file() -> AttemptWorkerSliceUnitFile {
-  match attempt_worker_concurrent_peak_check(bound: attempt_worker_slice_memory_max) {
-    PeakBoundExceeded { excess: _ } =>
+  match gunbc.live_deploy.srv1_worker_slice_receipt.attempt_worker_concurrent_peak_check(bound: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max) {
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundExceeded { excess: _ } =>
       AttemptWorkerSliceUnitFileRefused {
         cause: "attempt-worker MemoryMax is below the measured concurrent attempt peak-sum (gunbc.live_deploy.srv1_worker_slice_receipt); refused, never widened (DESIGN 5)",
       }
-    PeakBoundHolds { margin: _ } =>
-  match attempt_worker_slice_memory_high() {
-    UserWorkSliceHighGapExceedsMax =>
+    gunbc.live_deploy.srv1_worker_slice_receipt.PeakBoundHolds { margin: _ } =>
+  match gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_high() {
+    gunbc.live_deploy.slice_bounds.UserWorkSliceHighGapExceedsMax =>
       AttemptWorkerSliceUnitFileRefused {
         cause: "attempt-worker MemoryMax is below the declared High gap, so MemoryHigh cannot be derived",
       }
-    UserWorkSliceHighDerived { bytes: high } =>
+    gunbc.live_deploy.slice_bounds.UserWorkSliceHighDerived { bytes: high } =>
       AttemptWorkerSliceUnitFileReady {
-        file: SliceUnitFile {
+        file: extdeps.systemd.unit_file.SliceUnitFile {
           unit: [
-            Description { text: "gunbc system-manager cgroup bound for attempt worker transients" as NonEmptyStr },
+            extdeps.systemd.unit_file.Description { text: "gunbc system-manager cgroup bound for attempt worker transients" as std.types.NonEmptyStr },
           ],
           slice: [
-            slice_memory_max(bytes: attempt_worker_slice_memory_max),
-            slice_memory_high(bytes: high),
-            slice_memory_swap_max(bytes: live_deploy_slice_memory_swap_max),
+            extdeps.systemd.unit_file.slice_memory_max(bytes: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max),
+            extdeps.systemd.unit_file.slice_memory_high(bytes: high),
+            extdeps.systemd.unit_file.slice_memory_swap_max(bytes: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_swap_max),
           ],
-          install: NotInstallable,
+          install: extdeps.systemd.unit_file.NotInstallable,
         },
       }
   }
   }
 }
 
-fn tree_sync_restart_step_with_diagnosis(spec: DeploymentSpec) -> PipelineStep {
-  Do {
-    run: Run {
-      command: shell_command_text_of_argv(argv: sudo_elevate_argv(command: systemctl_restart_argv(unit: spec.names.tree_sync_unit_name))),
+fn tree_sync_restart_step_with_diagnosis(spec: gunbc.live_deploy.spec.DeploymentSpec) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Do {
+    run: v2.std.orchestration.Run {
+      command: gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.sudo.elevation.sudo_elevate_argv(command: extdeps.systemd.systemctl.systemctl_restart_argv(unit: spec.names.tree_sync_unit_name))),
       env: Empty,
-      redirect: Absent,
-      capture: Absent,
+      redirect: std.optional.Absent,
+      capture: std.optional.Absent,
     }
   }
 }
 
-fn tailscale_serve_apply_step(spec: DeploymentSpec) -> PipelineStep {
-  Do {
-    run: Run {
-      command: shell_command_text_of_argv(argv: sudo_elevate_argv(command: concat(["tailscale"], tailscale_serve_enable_argv(endpoint: spec.names.tailscale_serve_endpoint)))),
+fn tailscale_serve_apply_step(spec: gunbc.live_deploy.spec.DeploymentSpec) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Do {
+    run: v2.std.orchestration.Run {
+      command: gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.sudo.elevation.sudo_elevate_argv(command: concat(["tailscale"], extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: spec.names.tailscale_serve_endpoint)))),
       env: Empty,
-      redirect: Absent,
-      capture: Absent,
+      redirect: std.optional.Absent,
+      capture: std.optional.Absent,
     }
   }
 }
 
 fn path_parent_dir(path: String) -> String {
-  match list_tail(xs: reverse(split(s: path, delimiter: "/"))) {
-    Absent => "/"
-    Present { value: rest } => join(reverse(rest), "/")
+  match std.algebra.list_tail(xs: reverse(split(s: path, delimiter: "/"))) {
+    std.optional.Absent => "/"
+    std.optional.Present { value: rest } => join(reverse(rest), "/")
   }
 }
 
-data install_d_shared_mode: FileMode = declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse)
+data install_d_shared_mode: extdeps.access.posix.FileMode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse)
 
-data install_file_shared_mode: NonEmptyStr = "0644"
+data install_file_shared_mode: std.types.NonEmptyStr = "0644"
 
-data install_file_owner_only_mode: NonEmptyStr = "0600"
+data install_file_owner_only_mode: std.types.NonEmptyStr = "0600"
 
-data install_executable_shared_mode: NonEmptyStr = "0755"
+data install_executable_shared_mode: std.types.NonEmptyStr = "0755"
 
-data install_d_mode_derivation_dissolution: DissolutionCondition = retires_dissolution(
-  ref: DeclarationRef {
+data install_d_mode_derivation_dissolution: std.dissolution.DissolutionCondition = std.dissolution.retires_dissolution(
+  ref: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.emit",
     decl_name: "install_d_shared_mode",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 )
 
-fn owned_directory_will_install(spec: DeploymentSpec, plan: ReleaseEffectPlan, t: OwnedDirectoryTarget) -> Bool {
-  match plan_mutation_of(plan: plan, member: DirectoryRoot { path: owned_directory_path(t: t) as String as NonEmptyStr }) {
-    MemberNotInPlan => false
-    MutationInPlan { mutation } => !mutation_is_keep(e: mutation)
+fn owned_directory_will_install(spec: gunbc.live_deploy.spec.DeploymentSpec, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, t: gunbc.owned_directory.OwnedDirectoryTarget) -> Bool {
+  match gunbc.live_deploy.member_identity.plan_mutation_of(plan: plan, member: (gunbc.live_deploy.member_identity.DirectoryRoot { path: gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr })) {
+    gunbc.live_deploy.member_identity.MemberNotInPlan => false
+    gunbc.live_deploy.member_identity.MutationInPlan { mutation } => !gunbc.live_deploy.member_identity.mutation_is_keep(e: mutation)
   }
 }
 
 type BrokerUnitEmission
-  = BrokerUnitBound { url: NonEmptyStr }
+  = BrokerUnitBound { url: std.types.NonEmptyStr }
   | BrokerUnitRefused { detail: String }
   | BrokerUnitNoUnit
 
-fn approval_broker_unit_emission(spec: DeploymentSpec) -> BrokerUnitEmission {
+fn approval_broker_unit_emission(spec: gunbc.live_deploy.spec.DeploymentSpec) -> BrokerUnitEmission {
   match spec.role_singletons {
-    HoldsProdRoleSingletons { holder } =>
-      match approval_broker_base_url_of_holder(holder: holder) {
-        ApprovalBrokerAddressResolved { value: url } => BrokerUnitBound { url: url }
-        ApprovalBrokerAddressRefused { detail: d } => BrokerUnitRefused { detail: d as String }
+    gunbc.live_deploy.spec.HoldsProdRoleSingletons { holder } =>
+      match gunbc.auth.approval_broker_placement.approval_broker_base_url_of_holder(holder: holder) {
+        gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressResolved { value: url } => BrokerUnitBound { url: url }
+        gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressRefused { detail: d } => BrokerUnitRefused { detail: d as String }
       }
-    HoldsNoRoleSingleton => BrokerUnitNoUnit
+    gunbc.live_deploy.spec.HoldsNoRoleSingleton => BrokerUnitNoUnit
   }
 }
 
-fn approval_broker_base_url_environment(broker_base_url: NonEmptyStr) -> List<SystemdServiceDirective> {
-  [ Environment { assignment: join([approval_broker_base_url_env_name as String, "=", broker_base_url as String], "") as NonEmptyStr } ]
+fn approval_broker_base_url_environment(broker_base_url: std.types.NonEmptyStr) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
+  [ extdeps.systemd.unit_file.Environment { assignment: join([gunbc.auth.approval_broker_endpoint.approval_broker_base_url_env_name as String, "=", broker_base_url as String], "") as std.types.NonEmptyStr } ]
 }
 
-fn release_locus_workspace_root_environment(release_dir: String) -> SystemdServiceDirective {
-  installed_release_environment(release_dir: release_dir)
+fn release_locus_workspace_root_environment(release_dir: String) -> extdeps.systemd.unit_file.SystemdServiceDirective {
+  gunbc.live_deploy.release_environment.installed_release_environment(release_dir: release_dir)
 }
 
-fn microvm_controller_release_dir(revision: ReleaseRevisionBinding) -> String {
-  release_locus_dir(root: microvm_controller_root, revision: revision)
+fn microvm_controller_release_dir(revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String {
+  gunbc.live_deploy.release_locus.release_locus_dir(root: gunbc.runner.runner_microvm_slot_unit.microvm_controller_root, revision: revision)
 }
 
 data microvm_controller_stage_dir: String = "target/microvm-controller-stage"
 
 fn microvm_controller_stage_tarball_path(stage: String) -> String {
-  join([stage, "/", firecracker_release_tarball_filename(rel: microvm_controller_firecracker_release)], "")
+  join([stage, "/", extdeps.virtualization.firecracker.firecracker_release_tarball_filename(rel: gunbc.runner.runner_microvm_slot_unit.microvm_controller_firecracker_release)], "")
 }
 
 data microvm_controller_vmm_receipt_name: String = ".gunbc-vmm-receipt"
 
-fn microvm_controller_vmm_receipt_path(revision: ReleaseRevisionBinding) -> String {
+fn microvm_controller_vmm_receipt_path(revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String {
   join([microvm_controller_release_dir(revision: revision), "/", microvm_controller_vmm_receipt_name], "")
 }
 
-fn microvm_locus_unit_with_workspace_root(file: SystemdUnitFile, release_dir: String) -> SystemdUnitFile {
-  installed_release_unit(file: file, release_dir: release_dir)
+fn microvm_locus_unit_with_workspace_root(file: extdeps.systemd.unit_file.SystemdUnitFile, release_dir: String) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  gunbc.live_deploy.release_environment.installed_release_unit(file: file, release_dir: release_dir)
 }
 
-fn microvm_slot_unit_file_with_workspace_root(release_dir: String) -> SystemdUnitFile {
+fn microvm_slot_unit_file_with_workspace_root(release_dir: String) -> extdeps.systemd.unit_file.SystemdUnitFile {
   microvm_locus_unit_with_workspace_root(
-    file: microvm_slot_unit_file(release_dir: release_dir, timeout_stop_sec: microvm_slot_unit_timeout_stop_sec()),
+    file: gunbc.runner.runner_microvm_slot_unit.microvm_slot_unit_file(release_dir: release_dir, timeout_stop_sec: gunbc.runner.runner_microvm_slot_unit.microvm_slot_unit_timeout_stop_sec()),
     release_dir: release_dir,
   )
 }
 
-data helper_sudoers_grant_mode: NonEmptyStr = "0440"
+data helper_sudoers_grant_mode: std.types.NonEmptyStr = "0440"
 
-fn path_ancestors_inclusive(path: String) -> List<String> {
+fn path_ancestors_inclusive(path: String) -> std.types.List<String> {
   fold(split(s: path, delimiter: "/"), init: ["/"], f: (acc, seg) =>
     if seg == "" {
       acc
     } else {
       match acc |> last {
-        Present { value: prev } => concat(acc, [if prev == "/" { concat("/", seg) } else { join([prev, "/", seg], "") }])
-        Absent => acc
+        std.optional.Present { value: prev } => concat(acc, [if prev == "/" { concat("/", seg) } else { join([prev, "/", seg], "") }])
+        std.optional.Absent => acc
       }
     })
 }
 
-fn helper_snapshot_find_intent(roots: List<String>, top_only: Bool, owner: Node) -> Node {
-  bash_build_command_with_words(words: concat(
+fn helper_snapshot_find_intent(roots: std.types.List<String>, top_only: Bool, owner: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(words: concat(
     concat(
-      [bash_build_word_lit(text: find_program().invocation as String)],
-      map(roots, r => bash_build_word_lit(text: r)),
+      [v2.extdeps.languages.bash_build.bash_build_word_lit(text: extdeps.tools.findutils.find_program().invocation as String)],
+      map(roots, r => v2.extdeps.languages.bash_build.bash_build_word_lit(text: r)),
     ),
     concat(
-      if top_only { [bash_build_word_lit(text: "-maxdepth"), bash_build_word_lit(text: "0")] } else { [] },
+      if top_only { [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-maxdepth"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "0")] } else { [] },
       [
-        bash_build_word_lit(text: "("), bash_build_word_lit(text: "!"), bash_build_word_lit(text: "-user"), owner,
-        bash_build_word_lit(text: "-o"), bash_build_word_lit(text: "-perm"), bash_build_word_lit(text: "/022"),
-        bash_build_word_lit(text: "-o"), bash_build_word_lit(text: "-type"), bash_build_word_lit(text: "l"),
-        bash_build_word_lit(text: ")"), bash_build_word_lit(text: "-print"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "("), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-user"), owner,
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-o"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-perm"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/022"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-o"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-type"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "l"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: ")"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-print"),
       ],
     ),
   ))
@@ -1581,22 +1244,22 @@ fn helper_snapshot_find_intent(roots: List<String>, top_only: Bool, owner: Node)
 data helper_snapshot_ancestors_var: String = "_gunbc_helper_ancestors"
 data helper_snapshot_entries_var: String = "_gunbc_helper_snapshot"
 
-fn helper_snapshot_readback_intents(ancestors: List<String>, dir: String, owner: Node) -> List<Node> {
+fn helper_snapshot_readback_intents(ancestors: std.types.List<String>, dir: String, owner: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: helper_snapshot_ancestors_var,
-      value: bash_build_word_cmdsubst(body: helper_snapshot_find_intent(roots: ancestors, top_only: true, owner: owner)),
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: helper_snapshot_find_intent(roots: ancestors, top_only: true, owner: owner)),
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: helper_snapshot_entries_var,
-      value: bash_build_word_cmdsubst(body: helper_snapshot_find_intent(roots: [dir], top_only: false, owner: owner)),
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: helper_snapshot_find_intent(roots: [dir], top_only: false, owner: owner)),
     ),
-    bash_build_command_with_words(words: [
-      bash_build_word_lit(text: "test"),
-      bash_build_word_lit(text: "-z"),
-      bash_build_word_concat_from_nodes(parts: [
-        bash_build_word_var(name: helper_snapshot_ancestors_var),
-        bash_build_word_var(name: helper_snapshot_entries_var),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "test"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"),
+      v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: helper_snapshot_ancestors_var),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: helper_snapshot_entries_var),
       ]),
     ]),
   ]
@@ -1604,62 +1267,62 @@ fn helper_snapshot_readback_intents(ancestors: List<String>, dir: String, owner:
 
 data helper_snapshot_readback_emit_refused_poison: String = "__GUNBC_ORCH_EMIT_REFUSED__ approval-broker helper snapshot readback: the bash grammar refused a statement; this marker is not valid shell, so the stage fails before any grant is written (gunbc.design_argument::fail_closed: refuse, never widen)"
 
-fn helper_snapshot_intent_text(intent: Node) -> String {
-  match bash_fold_serialize_node(stmt: intent) {
-    Accepted { value: source, diagnostics: d } =>
+fn helper_snapshot_intent_text(intent: v2.std.node.Node) -> String {
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: intent) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       match d {
-        None => source
+        v2.std.diagnostic.None => source
         Some { diagnostics: _ } => helper_snapshot_readback_emit_refused_poison
       }
-    Rejected { diagnostics: _ } => helper_snapshot_readback_emit_refused_poison
+    v2.std.diagnostic.Rejected { diagnostics: _ } => helper_snapshot_readback_emit_refused_poison
   }
 }
 
-fn helper_snapshot_readback_command_at(ancestors: List<String>, dir: String, owner: Node) -> String {
+fn helper_snapshot_readback_command_at(ancestors: std.types.List<String>, dir: String, owner: v2.std.node.Node) -> String {
   join(map(helper_snapshot_readback_intents(ancestors: ancestors, dir: dir, owner: owner), n => helper_snapshot_intent_text(intent: n)), "\n")
 }
 
-data release_executable_install_source: String = concat(cargo_default_release_dir_rel, "/gunbc")
+data release_executable_install_source: String = concat(extdeps.rust.cargo.cargo_default_release_dir_rel, "/gunbc")
 
-fn member_effect_step(e: MemberEffect<DeploymentStep>) -> DeploymentStep {
+fn member_effect_step(e: gunbc.membership_reconcile.MemberEffect<gunbc.live_deploy.spec.DeploymentStep>) -> gunbc.live_deploy.spec.DeploymentStep {
   match e {
-    EffectAdd { to } => to
-    EffectReplace { from: _, to } => to
-    EffectRemove { from } => from
+    gunbc.membership_reconcile.EffectAdd { to } => to
+    gunbc.membership_reconcile.EffectReplace { from: _, to } => to
+    gunbc.membership_reconcile.EffectRemove { from } => from
   }
 }
 
-fn spec_has_artifact_kind(spec: DeploymentSpec, kind: OwnedArtifactKind) -> Bool {
+fn spec_has_artifact_kind(spec: gunbc.live_deploy.spec.DeploymentSpec, kind: gunbc.live_deploy.spec.OwnedArtifactKind) -> Bool {
   any(spec.steps, st => match st {
-    ArtifactStep { step: art } => art.kind == kind
-    Dependency { step: _ } => false
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => art.kind == kind
+    gunbc.live_deploy.spec.Dependency { step: _ } => false
   })
 }
 
-fn live_deploy_systemd_unit_for(spec: DeploymentSpec, revision: ReleaseRevisionBinding, now_epoch: Second?) -> String {
-  render(doc: emit_systemd_unit_doc(spec: spec, revision: revision, now_epoch: now_epoch), proto: live_deploy_protocol)
+fn live_deploy_systemd_unit_for(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, now_epoch: std.measure.Second?) -> String {
+  std.layout.render(doc: emit_systemd_unit_doc(spec: spec, revision: revision, now_epoch: now_epoch), proto: live_deploy_protocol)
 }
 
-fn deployment_serve_route_command(endpoint: TailscaleServeEndpoint, enabled: Bool) -> ArgvCommand {
-  sudo_elevate_command(
-    command: concat(["tailscale"], if enabled { tailscale_serve_enable_argv(endpoint: endpoint) } else { tailscale_serve_off_argv(endpoint: endpoint) }),
+fn deployment_serve_route_command(endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint, enabled: Bool) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(
+    command: concat(["tailscale"], if enabled { extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: endpoint) } else { extdeps.tailscale.serve.tailscale_serve_off_argv(endpoint: endpoint) }),
   )
 }
 
-data live_deploy_remote_mutation_service_op_realization_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data live_deploy_remote_mutation_service_op_realization_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.emit",
     decl_name: "tree_sync_restart_step_with_diagnosis",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data live_deploy_intent_dependency_graph_emit_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data live_deploy_intent_dependency_graph_emit_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.compiler.emit_orchestration",
     decl_name: "orch_emit_pipeline",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }

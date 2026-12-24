@@ -1,46 +1,28 @@
 module gunbc.runner.runner_activation
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.host_identity { HostIdentity }
-import extdeps.exec.command { ArgvCommand }
-import gunbc.runner.runner_host_deploy {
-  RunnerHostDeploy, RunnerHostAdmission, RunnerHostEnrolled, RunnerHostUnenrolled,
-  RunnerCommandOrRefusal, RunnerCommandReady, RunnerCommandRefused,
-  runner_enable_command_argv, runner_instance_names,
-}
-import gunbc.host.host_layout {
-  CompilePoolSliceDeclared, CompilePoolInRunnerSlots,
-}
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheInstance, BuildCacheServerPlacement,
-  ServerManagedUnitOwned, ServerRunnerOwned, ServerUnsupervised,
-  ServerPlacementAbsent, ServerPlacementUnknown,
-  ProcessIdentity, BuildCacheEndpointObservation, placement_of_endpoint_observation,
-}
 
-data runner_activation_scope_disposition: ConstructionMechanism = SingleAuthority
+data runner_activation_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type BuildCacheInstanceReady {
-  instance: BuildCacheInstance
-  owner: ProcessIdentity
-  managed_unit: NonEmptyStr
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance
+  owner: gunbc.build_cache.build_cache_instance.ProcessIdentity
+  managed_unit: std.types.NonEmptyStr
 }
 
 type HostCompilePoolReady {
-  host: HostIdentity
-  slice_unit: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  slice_unit: std.types.NonEmptyStr
   pool_declared: Bool
   pool_observed: Bool
 }
 
 type RunnerActivationAdmission
   = RunnerActivationAdmitted {
-      deploy: RunnerHostDeploy
+      deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy
       cache_ready: BuildCacheInstanceReady
       pool_ready: HostCompilePoolReady
     }
-  | RunnerActivationRefused { host_label: NonEmptyStr, reason: NonEmptyStr }
+  | RunnerActivationRefused { host_label: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn ready_receipt_names_intended_unit(r: BuildCacheInstanceReady) -> Bool {
   (r.managed_unit as String) == (r.instance.intended_unit as String)
@@ -50,62 +32,62 @@ fn compile_pool_is_ready(p: HostCompilePoolReady) -> Bool {
   p.pool_declared && p.pool_observed
 }
 
-fn pool_receipt_is_for_host(p: HostCompilePoolReady, host: HostIdentity) -> Bool {
+fn pool_receipt_is_for_host(p: HostCompilePoolReady, host: product.host_identity.HostIdentity) -> Bool {
   (p.host as String) == (host as String)
 }
 
 fn pool_receipt_names_intended_pool(p: HostCompilePoolReady, r: BuildCacheInstanceReady) -> Bool {
   match r.instance.intended_compile_pool {
-    CompilePoolSliceDeclared { slice_unit: u } => (p.slice_unit as String) == u
-    CompilePoolInRunnerSlots => false
+    gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: u } => (p.slice_unit as String) == u
+    gunbc.host.host_layout.CompilePoolInRunnerSlots => false
   }
 }
 
 fn admit_runner_activation(
-  host_admission: RunnerHostAdmission,
+  host_admission: gunbc.runner.runner_host_deploy.RunnerHostAdmission,
   cache_ready: BuildCacheInstanceReady,
   pool_ready: HostCompilePoolReady,
 ) -> RunnerActivationAdmission {
   match host_admission {
-    RunnerHostUnenrolled { host_label: l, reason: r } =>
+    gunbc.runner.runner_host_deploy.RunnerHostUnenrolled { host_label: l, reason: r } =>
       RunnerActivationRefused { host_label: l, reason: r }
-    RunnerHostEnrolled { deploy: d } =>
-      match (cache_ready.instance.identity.host as String) == (d.host_label as String) {
+    gunbc.runner.runner_host_deploy.RunnerHostEnrolled { deploy: d } =>
+      match (cache_ready.instance.identity.host as String) == (d.host as String) {
         false =>
           RunnerActivationRefused {
-            host_label: d.host_label,
+            host_label: d.host as std.types.NonEmptyStr,
             reason: concat(
               concat("runner_activation: the build-cache readiness receipt names host '", cache_ready.instance.identity.host as String),
               concat(
-                concat("' but activation was requested for '", d.host_label as String),
+                concat("' but activation was requested for '", d.host as String),
                 "'. A receipt proven on another machine says nothing about this one; refusing rather than accepting a same-shaped token from the wrong subject.",
               ),
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
           }
         true =>
           match ready_receipt_names_intended_unit(r: cache_ready) {
             false =>
               RunnerActivationRefused {
-                host_label: d.host_label,
-                reason: "runner_activation: the endpoint is owned by a managed unit, but not the unit this instance intends. ServerManagedUnitOwned means SOME unit holds it, which is satisfied by the wrong one — an out-of-band supervisor, a legacy ctrl unit, a hand-started service — and each of those charges cache-miss compilers to a parent the fleet does not manage. Refusing rather than accepting unit ownership as a synonym for correct ownership." as NonEmptyStr,
+                host_label: d.host as std.types.NonEmptyStr,
+                reason: "runner_activation: the endpoint is owned by a managed unit, but not the unit this instance intends. ServerManagedUnitOwned means SOME unit holds it, which is satisfied by the wrong one — an out-of-band supervisor, a legacy ctrl unit, a hand-started service — and each of those charges cache-miss compilers to a parent the fleet does not manage. Refusing rather than accepting unit ownership as a synonym for correct ownership." as std.types.NonEmptyStr,
               }
             true =>
-              match pool_receipt_is_for_host(p: pool_ready, host: d.host_label as HostIdentity)
+              match pool_receipt_is_for_host(p: pool_ready, host: d.host)
                 && pool_receipt_names_intended_pool(p: pool_ready, r: cache_ready) {
                 false =>
                   RunnerActivationRefused {
-                    host_label: d.host_label,
-                    reason: "runner_activation: the compile-pool receipt is not bound to this activation. Either it was observed on a different host, or it names a slice other than the instance's intended_compile_pool. An unbound receipt makes the pool check answer a question about somewhere else, which is indistinguishable from not checking (review 46581)." as NonEmptyStr,
+                    host_label: d.host as std.types.NonEmptyStr,
+                    reason: "runner_activation: the compile-pool receipt is not bound to this activation. Either it was observed on a different host, or it names a slice other than the instance's intended_compile_pool. An unbound receipt makes the pool check answer a question about somewhere else, which is indistinguishable from not checking (review 46581)." as std.types.NonEmptyStr,
                   }
                 true =>
               match compile_pool_is_ready(p: pool_ready) {
                 false =>
                   RunnerActivationRefused {
-                    host_label: d.host_label,
+                    host_label: d.host as std.types.NonEmptyStr,
                     reason: concat(
                       concat("runner_activation: compile pool '", pool_ready.slice_unit as String),
                       "' is not both declared and observed. A managed server outside a declared compile pool charges every cache-miss compiler to an unbounded parent, which is the same defect as runner ownership wearing a different unit name. Fail-closed.",
-                    ) as NonEmptyStr,
+                    ) as std.types.NonEmptyStr,
                   }
                 true =>
                   RunnerActivationAdmitted {
@@ -120,54 +102,54 @@ fn admit_runner_activation(
   }
 }
 
-fn runner_activate_command(admission: RunnerActivationAdmission) -> RunnerCommandOrRefusal {
+fn runner_activate_command(admission: RunnerActivationAdmission) -> gunbc.runner.runner_host_deploy.RunnerCommandOrRefusal {
   match admission {
     RunnerActivationAdmitted { deploy: d, cache_ready: _, pool_ready: _ } =>
-      RunnerCommandReady { command: runner_enable_command_argv(deploy: d) }
+      gunbc.runner.runner_host_deploy.RunnerCommandReady { command: gunbc.runner.runner_host_deploy.runner_enable_command_argv(deploy: d) }
     RunnerActivationRefused { host_label: l, reason: r } =>
-      RunnerCommandRefused { host_label: l, reason: r }
+      gunbc.runner.runner_host_deploy.RunnerCommandRefused { host_label: l, reason: r }
   }
 }
 
 fn runner_activation_readiness_blind_widen_sketch(
-  host_admission: RunnerHostAdmission,
-) -> RunnerCommandOrRefusal {
+  host_admission: gunbc.runner.runner_host_deploy.RunnerHostAdmission,
+) -> gunbc.runner.runner_host_deploy.RunnerCommandOrRefusal {
   match host_admission {
-    RunnerHostEnrolled { deploy: d } =>
-      RunnerCommandReady { command: runner_enable_command_argv(deploy: d) }
-    RunnerHostUnenrolled { host_label: l, reason: r } =>
-      RunnerCommandRefused { host_label: l, reason: r }
+    gunbc.runner.runner_host_deploy.RunnerHostEnrolled { deploy: d } =>
+      gunbc.runner.runner_host_deploy.RunnerCommandReady { command: gunbc.runner.runner_host_deploy.runner_enable_command_argv(deploy: d) }
+    gunbc.runner.runner_host_deploy.RunnerHostUnenrolled { host_label: l, reason: r } =>
+      gunbc.runner.runner_host_deploy.RunnerCommandRefused { host_label: l, reason: r }
   }
 }
 
 fn runner_activation_gate_accepts(
-  outcome: RunnerCommandOrRefusal,
+  outcome: gunbc.runner.runner_host_deploy.RunnerCommandOrRefusal,
   admission: RunnerActivationAdmission,
 ) -> Bool {
   match admission {
     RunnerActivationAdmitted { deploy: _, cache_ready: _, pool_ready: _ } =>
       match outcome {
-        RunnerCommandReady { command: _ } => true
-        RunnerCommandRefused { host_label: _, reason: _ } => false
+        gunbc.runner.runner_host_deploy.RunnerCommandReady { command: _ } => true
+        gunbc.runner.runner_host_deploy.RunnerCommandRefused { host_label: _, reason: _ } => false
       }
     RunnerActivationRefused { host_label: _, reason: _ } =>
       match outcome {
-        RunnerCommandReady { command: _ } => false
-        RunnerCommandRefused { host_label: _, reason: _ } => true
+        gunbc.runner.runner_host_deploy.RunnerCommandReady { command: _ } => false
+        gunbc.runner.runner_host_deploy.RunnerCommandRefused { host_label: _, reason: _ } => true
       }
   }
 }
 
-fn placement_admits_activation(placement: BuildCacheServerPlacement) -> Bool {
+fn placement_admits_activation(placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement) -> Bool {
   match placement {
-    ServerManagedUnitOwned { unit: _ } => true
-    ServerRunnerOwned { slot: _, lifecycle: _ } => false
-    ServerUnsupervised { cgroup: _ } => false
-    ServerPlacementAbsent => false
-    ServerPlacementUnknown { detail: _ } => false
+    gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: _ } => true
+    gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: _, lifecycle: _ } => false
+    gunbc.build_cache.build_cache_instance.ServerUnsupervised { cgroup: _ } => false
+    gunbc.build_cache.build_cache_instance.ServerPlacementAbsent => false
+    gunbc.build_cache.build_cache_instance.ServerPlacementUnknown { detail: _ } => false
   }
 }
 
-fn observation_admits_activation(observed: BuildCacheEndpointObservation) -> Bool {
-  placement_admits_activation(placement: placement_of_endpoint_observation(observed: observed))
+fn observation_admits_activation(observed: gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation) -> Bool {
+  placement_admits_activation(placement: gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed))
 }

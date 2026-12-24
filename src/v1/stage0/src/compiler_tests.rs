@@ -1682,8 +1682,8 @@ mod compiler_tests {
                 let typed = graph.modules.iter().find(|m| m.module.name == "probe.if_join_identity").expect("probe module");
                 let ty = |n: &str| crate::v1_std_core::param_node_type_expr(typed.items.iter().find(|i| i.name == n).expect(n).params[0].clone());
                 let si = resolved.source_indices.clone();
-                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
-                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
+                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
+                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
                 let with_inferred = |n: &std::rc::Rc<crate::v1_std_core::Node>, inferred: crate::v1_std_core::InferredNode| {
                     let mut m = (**n).clone();
                     m.inferred = Some(std::rc::Rc::new(inferred));
@@ -2441,48 +2441,235 @@ mod compiler_tests {
 
     #[test]
     fn call_shape_wall_witness() {
-        // DISCRIMINATING RED for direct_call_shape_wall_note (04_infer). Before the
-        // wall, `sub(a: 10, bb: 3)` against `fn sub(a: Int, b: Int)` compiled with
-        // ZERO diagnostics: the per-param type walk absorbed the mislabeled arg into
-        // its position, the interpreter refused the same call at runtime
-        // (CallContractMismatch in call_function_inner), and the Rust emitter
-        // silently REORDERED it positionally — two realizations of one program
-        // disagreeing silently. The wall makes the compile seam agree with the
-        // runtime authority, on both of the classes the runtime refuses.
+        fn refuses_unknown_label(
+            d: &std::rc::Rc<crate::v1_std_core::ErrorNode>,
+            module: &str,
+            file: &str,
+            callee: &str,
+            argument: &str,
+            declared_formals: usize,
+        ) -> bool {
+            match &*d.diagnostic {
+                crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown {
+                    callee: c,
+                    argument: a,
+                    declared: ds,
+                    span,
+                } => {
+                    c == callee
+                        && a == argument
+                        && ds.len() == declared_formals
+                        && d.module_name == module
+                        && span.file == file
+                        && crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
+                        && crate::v1_std_core::is_interpreter_blocking_diagnostic(
+                            d.diagnostic.clone(),
+                        )
+                }
+                _ => false,
+            }
+        }
+        fn refuses_positional_surplus(
+            d: &std::rc::Rc<crate::v1_std_core::ErrorNode>,
+            module: &str,
+            file: &str,
+            callee: &str,
+            supplied: i64,
+            capacity: i64,
+        ) -> bool {
+            match &*d.diagnostic {
+                crate::v1_std_core::CompilerDiagnostic::CallPositionalSurplus {
+                    callee: c,
+                    supplied: s,
+                    capacity: cap,
+                    span,
+                } => {
+                    c == callee
+                        && *s == supplied
+                        && *cap == capacity
+                        && d.module_name == module
+                        && span.file == file
+                        && crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
+                        && crate::v1_std_core::is_interpreter_blocking_diagnostic(
+                            d.diagnostic.clone(),
+                        )
+                }
+                _ => false,
+            }
+        }
+        fn located_within(
+            d: &std::rc::Rc<crate::v1_std_core::ErrorNode>,
+            from: i64,
+            to: i64,
+        ) -> bool {
+            let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+            span.start >= from && span.start < to
+        }
         let result = compiler_test_thread()
             .spawn(|| {
-                let mislabeled = compile_one(
-                    "mislabel.dag",
-                    "module mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n",
-                );
-                let unknown: Vec<_> = mislabeled.diagnostics.iter()
-                    .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { .. }))
+                let mislabel_src = "module mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn direct() -> Int { sub(a: 10, b: 3) }\nfn f() -> Int { sub(a: 10, bb: 3) }\n";
+                let mislabeled = compile_one("mislabel.dag", mislabel_src);
+                let mislabeled_at = mislabel_src
+                    .find("bb: 3")
+                    .expect("the fixture spells the mislabeled caller label")
+                    as i64;
+                let mislabeled_call = mislabel_src
+                    .find("sub(a: 10, bb: 3)")
+                    .expect("the fixture spells the mislabeled call")
+                    as i64;
+                let unknown: Vec<_> = mislabeled
+                    .diagnostics
+                    .iter()
+                    .filter(|d| refuses_unknown_label(d, "mislabel", "mislabel.dag", "sub", "bb", 2))
                     .collect();
-                assert!(
-                    !unknown.is_empty(),
-                    "an argument labeling a parameter that does not exist must refuse at the compile seam — the interpreter already refuses this call at runtime, and the emitter silently reorders it, got: {:?}",
+                assert_eq!(
+                    unknown.len(),
+                    1,
+                    "an argument labeling a parameter that does not exist must refuse at the compile seam, naming the callee and the label — the interpreter already refuses this call at runtime, and the emitter silently reorders it, got: {:?}",
                     mislabeled.diagnostics
                 );
-                assert!(
-                    unknown.iter().all(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
-                        && crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())),
-                    "CallArgumentNameUnknown must BLOCK — a counted advisory would still emit the silently-reordered realization"
-                );
-                let surplus = compile_one(
-                    "surplus.dag",
-                    "module surplus\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(1, 2, 3) }\n",
+                assert_eq!(
+                    crate::v1_std_core::diagnostic_to_span(unknown[0].diagnostic.clone()).start,
+                    mislabeled_at,
+                    "the refusal must be located at the mislabeled argument itself, not at the callee or the whole call, got: {:?}",
+                    unknown[0]
                 );
                 assert!(
-                    surplus.diagnostics.iter().any(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::CallPositionalSurplus { .. })),
-                    "a positional argument beyond the declared positional parameters must refuse — the interpreter refuses the same call (too many positional arguments), got: {:?}",
+                    mislabeled.diagnostics.iter().all(|d| located_within(d, mislabeled_call, mislabeled_call + "sub(a: 10, bb: 3)".len() as i64)),
+                    "every refusal must belong to the mislabeled call: the correctly spelled sibling beside it earns nothing of any severity, got: {:?}",
+                    mislabeled.diagnostics
+                );
+                let wrong_named_src = "module wrong_named\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn pair(x: Int, y: Int) -> Int { x + y }\nfn direct() -> Int { sub(a: 10, b: 3) }\nfn unrelated() -> Int { pair(nope: 1, y: 2) }\n";
+                let wrong_named = compile_one("wrong_named.dag", wrong_named_src);
+                let wrong_named_at = wrong_named_src
+                    .find("nope: 1")
+                    .expect("the control spells the unrelated mislabeled argument")
+                    as i64;
+                let wrong_named_call = wrong_named_src
+                    .find("pair(nope: 1, y: 2)")
+                    .expect("the control spells the unrelated mislabeled call")
+                    as i64;
+                let correct_named_call = wrong_named_src
+                    .find("sub(a: 10, b: 3)")
+                    .expect("the control spells the shape under test correctly")
+                    as i64;
+                let wrong_unknown: Vec<_> = wrong_named
+                    .diagnostics
+                    .iter()
+                    .filter(|d| refuses_unknown_label(d, "wrong_named", "wrong_named.dag", "pair", "nope", 2))
+                    .collect();
+                assert_eq!(
+                    wrong_unknown.len(),
+                    1,
+                    "the control must really refuse the unrelated call, or it separates nothing, got: {:?}",
+                    wrong_named.diagnostics
+                );
+                assert_eq!(
+                    crate::v1_std_core::diagnostic_to_span(wrong_unknown[0].diagnostic.clone()).start,
+                    wrong_named_at,
+                    "the control's refusal must sit on its own mislabeled argument, got: {:?}",
+                    wrong_unknown[0]
+                );
+                assert_eq!(
+                    wrong_named
+                        .diagnostics
+                        .iter()
+                        .filter(|d| refuses_unknown_label(d, "wrong_named", "wrong_named.dag", "sub", "bb", 2))
+                        .count(),
+                    0,
+                    "the wall may not be reported as refusing `sub(a: 10, bb: 3)` while the only refusal in the module belongs to another callee, got: {:?}",
+                    wrong_named.diagnostics
+                );
+                assert!(
+                    wrong_named.diagnostics.iter().all(|d| located_within(d, wrong_named_call, wrong_named_call + "pair(nope: 1, y: 2)".len() as i64)
+                        && !located_within(d, correct_named_call, correct_named_call + "sub(a: 10, b: 3)".len() as i64)),
+                    "every refusal must belong to the unrelated call and none to the correctly spelled shape under test, got: {:?}",
+                    wrong_named.diagnostics
+                );
+                let surplus_src = "module surplus\nfn two(a: Int, b: Int) -> Int { a + b }\nfn within() -> Int { two(1, 2) }\nfn f() -> Int { two(1, 2, 3) }\n";
+                let surplus = compile_one("surplus.dag", surplus_src);
+                let surplus_at = surplus_src
+                    .rfind("3)")
+                    .expect("the fixture spells the surplus positional argument")
+                    as i64;
+                let surplus_call = surplus_src
+                    .find("two(1, 2, 3)")
+                    .expect("the fixture spells the over-supplied call")
+                    as i64;
+                let within_call = surplus_src
+                    .find("two(1, 2)")
+                    .expect("the fixture spells the same call within capacity, beside the bad one")
+                    as i64;
+                let surplus_refusals: Vec<_> = surplus
+                    .diagnostics
+                    .iter()
+                    .filter(|d| refuses_positional_surplus(d, "surplus", "surplus.dag", "two", 3, 2))
+                    .collect();
+                assert_eq!(
+                    surplus_refusals.len(),
+                    1,
+                    "a positional argument beyond the declared positional parameters must refuse — the interpreter refuses the same call (too many positional arguments) — naming the callee and both counts, got: {:?}",
                     surplus.diagnostics
                 );
-                // POSITIVE CONTROLS at ZERO diagnostics of any severity (the filtering
-                // lesson of codex review 45357: asserting only the absence of the
-                // blocking variant lets an advisory pass unnoticed). Correct labels,
-                // correct positional binding, and the deliberately-unused-parameter
-                // idiom (label `ctx` against declared `_ctx` — the interpreter accepts
-                // it, so the compile seam must too) all stay silent.
+                assert_eq!(
+                    crate::v1_std_core::diagnostic_to_span(surplus_refusals[0].diagnostic.clone()).start,
+                    surplus_at,
+                    "the refusal must be located at the surplus argument itself, not at the callee or the whole call, got: {:?}",
+                    surplus_refusals[0]
+                );
+                assert!(
+                    surplus.diagnostics.iter().all(|d| located_within(d, surplus_call, surplus_call + "two(1, 2, 3)".len() as i64)
+                        && !located_within(d, within_call, within_call + "two(1, 2)".len() as i64)),
+                    "the refusal must belong to the over-supplied call: the within-capacity sibling beside it earns nothing of any severity, got: {:?}",
+                    surplus.diagnostics
+                );
+                let wrong_surplus_src = "module wrong_surplus\nfn two(a: Int, b: Int) -> Int { a + b }\nfn one(x: Int) -> Int { x }\nfn within() -> Int { two(1, 2) }\nfn unrelated() -> Int { one(1, 2) }\n";
+                let wrong_surplus = compile_one("wrong_surplus.dag", wrong_surplus_src);
+                let wrong_surplus_at = wrong_surplus_src
+                    .rfind("2)")
+                    .expect("the control spells its own surplus positional argument")
+                    as i64;
+                let wrong_surplus_call = wrong_surplus_src
+                    .find("one(1, 2)")
+                    .expect("the control spells its own over-supplied call")
+                    as i64;
+                let correct_surplus_call = wrong_surplus_src
+                    .find("two(1, 2)")
+                    .expect("the control spells the shape under test within capacity")
+                    as i64;
+                let wrong_surplus_refusals: Vec<_> = wrong_surplus
+                    .diagnostics
+                    .iter()
+                    .filter(|d| refuses_positional_surplus(d, "wrong_surplus", "wrong_surplus.dag", "one", 2, 1))
+                    .collect();
+                assert_eq!(
+                    wrong_surplus_refusals.len(),
+                    1,
+                    "the control must really refuse the unrelated call's surplus positional, or it separates nothing, got: {:?}",
+                    wrong_surplus.diagnostics
+                );
+                assert_eq!(
+                    crate::v1_std_core::diagnostic_to_span(wrong_surplus_refusals[0].diagnostic.clone()).start,
+                    wrong_surplus_at,
+                    "the control's refusal must sit on its own surplus argument, got: {:?}",
+                    wrong_surplus_refusals[0]
+                );
+                assert_eq!(
+                    wrong_surplus
+                        .diagnostics
+                        .iter()
+                        .filter(|d| refuses_positional_surplus(d, "wrong_surplus", "wrong_surplus.dag", "two", 3, 2))
+                        .count(),
+                    0,
+                    "the wall may not be reported as refusing `two(1, 2, 3)` while the only refusal in the module belongs to another callee, got: {:?}",
+                    wrong_surplus.diagnostics
+                );
+                assert!(
+                    wrong_surplus.diagnostics.iter().all(|d| located_within(d, wrong_surplus_call, wrong_surplus_call + "one(1, 2)".len() as i64)
+                        && !located_within(d, correct_surplus_call, correct_surplus_call + "two(1, 2)".len() as i64)),
+                    "every refusal must belong to the unrelated call and none to the shape under test, got: {:?}",
+                    wrong_surplus.diagnostics
+                );
                 let green = compile_one(
                     "green.dag",
                     "module green\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn ignore_ctx(_ctx: Int, b: Int) -> Int { b }\nfn direct_order(a: Int, b: Int) -> Int { b }\nfn underscore_order(_a: Int, b: Int) -> Int { b }\nfn underscore_exact_order(_a: Int, b: Int) -> Int { b }\nfn named() -> Int { sub(a: 10, b: 3) }\nfn positional() -> Int { sub(10, 3) }\nfn underscore_idiom() -> Int { ignore_ctx(ctx: 1, b: 2) }\nfn direct_order_control() -> Int { direct_order(b: 23, a: 11) }\nfn underscore_order_witness() -> Int { underscore_order(b: 23, a: 11) }\nfn underscore_exact_order_control() -> Int { underscore_exact_order(b: 23, _a: 11) }\n",
@@ -2586,7 +2773,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph = resolved.graph.clone().expect("duplicate-label fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
-                let run = crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "f");
+                let run_ctx = crate::cli_run::make_eval_context(&graph, resolved.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run = crate::v1_interpreter::evaluate_entry(&run_ctx, "f", &[]);
                 // Assert the typed outcome, never the polarity: match the specific
                 // CallContractMismatch variant AND its duplicate-specific detail text,
                 // since the same variant also covers unknown-label and
@@ -2620,7 +2808,8 @@ mod compiler_tests {
                     )]),
                 );
                 let graph_np = resolved_np.graph.clone().expect("named-then-positional duplicate fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
-                let run_np = crate::v1_interpreter::run(&graph_np, resolved_np.source_indices.clone(), "f");
+                let run_np_ctx = crate::cli_run::make_eval_context(&graph_np, resolved_np.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                let run_np = crate::v1_interpreter::evaluate_entry(&run_np_ctx, "f", &[]);
                 match &run_np {
                     Err(crate::v1_interpreter::InterpError::CallContractMismatch { detail, .. })
                         if detail.contains("supplied more than once") => {}
@@ -2652,75 +2841,228 @@ mod compiler_tests {
 
     #[test]
     fn call_shape_formal_identity_wall_witness() {
-        // DISCRIMINATING RED for formal_identity_duplicate_diags in v1/04_infer.dag —
-        // the INJECTIVITY side of the call bijection: two caller labels selecting the
-        // SAME declared formal. Its sibling wall duplicate_label_diags owns the
-        // runtime-binding-key side and the two stay separate by operator ruling (see
-        // the wall's own comment in the seed). Fixture: a formal DECLARED `_p00` called
-        // with both admissible caller spellings, `p00:` and `_p00:` —
-        // call_param_caller_labels admits both for a formal declared `_p00`, so the two
-        // arguments select one formal. This is the one shape where the walls do NOT
-        // coincide: the runtime keys bindings by caller label, so `p00` and `_p00` stay
-        // distinct and the interpreter computes SILENTLY (measured in the runtime-
-        // authority arm below) while the formal receives two arguments — the silent
-        // drop the wall exists to refuse. Measured base-vs-head on the seed refactor:
-        // byte-identical messages, spans, and order (the wall was rewired from a
-        // re-run rule to the claimants_by_formal table without changing behaviour).
+        fn located_in(d: &std::rc::Rc<crate::v1_std_core::ErrorNode>, from: i64, to: i64) -> bool {
+            let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+            span.start >= from && span.end <= to
+        }
+        fn refuses_duplicate(
+            d: &std::rc::Rc<crate::v1_std_core::ErrorNode>,
+            module: &str,
+            file: &str,
+            callee: &str,
+            argument: &str,
+        ) -> bool {
+            match &*d.diagnostic {
+                crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate {
+                    callee: c,
+                    argument: a,
+                    span,
+                } => {
+                    c == callee
+                        && a == argument
+                        && d.module_name == module
+                        && span.file == file
+                        && crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
+                        && crate::v1_std_core::is_interpreter_blocking_diagnostic(
+                            d.diagnostic.clone(),
+                        )
+                }
+                _ => false,
+            }
+        }
         let result = compiler_test_thread()
             .spawn(|| {
-                let fid = compile_one(
-                    "fid_dup.dag",
-                    "module fid_dup\nfn decl_p00(_p00: Int, p01: Int) -> Int { _p00 }\nfn wide2(p00: Int, p01: Int) -> Int { p00 }\nfn formal_identity_duplicate() -> Int { decl_p00(p00: 1, _p00: 2, p01: 3) }\nfn literal_duplicate_control() -> Int { wide2(p00: 1, p00: 2, p01: 3) }\n",
-                );
-                assert_eq!(
-                    fid.diagnostics.len(),
-                    2,
-                    "each duplicate cause must refuse exactly once — the guarded wall must not double-report the key wall's case, got: {:?}",
+                let fid_src = "module fid_dup\nfn decl_p00(_p00: Int, p01: Int) -> Int { _p00 }\nfn wide2(p00: Int, p01: Int) -> Int { p00 }\nfn formal_identity_duplicate() -> Int { decl_p00(p00: 1, _p00: 2, p01: 3) }\nfn literal_duplicate_control() -> Int { wide2(p00: 1, p00: 2, p01: 3) }\nfn one_spelling_each() -> Int { decl_p00(_p00: 1, p01: 2) }\n";
+                let fid = compile_one("fid_dup.dag", fid_src);
+                let later_spelling = fid_src.find("_p00: 2").expect("the fixture supplies one declared formal twice, by each admissible caller spelling") as i64;
+                let repeated_label = fid_src
+                    .find("wide2(p00: 1, p00: 2")
+                    .expect("the sibling call repeats one caller label")
+                    as i64
+                    + "wide2(p00: 1, ".len() as i64;
+                let duplicate_call = fid_src
+                    .find("decl_p00(p00: 1, _p00: 2, p01: 3)")
+                    .expect("the fixture supplies one declared formal twice")
+                    as i64;
+                let repeated_call = fid_src
+                    .find("wide2(p00: 1, p00: 2, p01: 3)")
+                    .expect("the sibling call repeats one caller label")
+                    as i64;
+                let formal: Vec<_> = fid
+                    .diagnostics
+                    .iter()
+                    .filter(|d| refuses_duplicate(d, "fid_dup", "fid_dup.dag", "decl_p00", "_p00"))
+                    .collect();
+                let key: Vec<_> = fid
+                    .diagnostics
+                    .iter()
+                    .filter(|d| refuses_duplicate(d, "fid_dup", "fid_dup.dag", "wide2", "p00"))
+                    .collect();
+                let dup_call_end =
+                    duplicate_call + "decl_p00(p00: 1, _p00: 2, p01: 3)".len() as i64;
+                let repeated_call_end =
+                    repeated_call + "wide2(p00: 1, p00: 2, p01: 3)".len() as i64;
+                let fid_verdict =
+                    |ds: &im::Vector<std::rc::Rc<crate::v1_std_core::ErrorNode>>| -> bool {
+                    ds.len() == 2
+                        && ds.iter()
+                            .filter(|d| {
+                                refuses_duplicate(d, "fid_dup", "fid_dup.dag", "decl_p00", "_p00")
+                                    && crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone())
+                                        .start
+                                        == later_spelling
+                            })
+                            .count()
+                            == 1
+                        && ds.iter()
+                            .filter(|d| {
+                                refuses_duplicate(d, "fid_dup", "fid_dup.dag", "wide2", "p00")
+                                    && crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone())
+                                        .start
+                                        == repeated_label
+                            })
+                            .count()
+                            == 1
+                        && ds.iter().all(|d| {
+                            located_in(d, duplicate_call, dup_call_end)
+                                || located_in(d, repeated_call, repeated_call_end)
+                        })
+                };
+                assert!(
+                    fid_verdict(&fid.diagnostics),
+                    "the fixture's own two refusals must satisfy the conjunction the borrowed-diagnostic probe below is run against, got: {:?}",
                     fid.diagnostics
                 );
-                let dup: Vec<_> = fid.diagnostics.iter()
-                    .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate { .. }))
-                    .collect();
-                assert_eq!(dup.len(), 2, "both refusals must be CallArgumentDuplicate, got: {:?}", fid.diagnostics);
-                assert!(
-                    dup.iter().all(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
-                        && crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())),
-                    "CallArgumentDuplicate must BLOCK — an advisory would still emit the dropped argument"
-                );
-                // The two causes are told apart by NAME: the formal-identity wall
-                // reports the declared formal (authored_name_at of the selected
-                // formal), the key wall reports the repeated caller label.
-                let fid_message = crate::v1_std_core::diagnostic_to_message(dup[0].diagnostic.clone());
+
+                let formal_identity_message = crate::v1_std_core::diagnostic_to_message(formal[0].diagnostic.clone());
                 assert_eq!(
-                    fid_message,
+                    formal_identity_message,
                     "call shape mismatch calling 'decl_p00': argument '_p00' supplied more than once",
                     "the formal-identity wall must refuse by the declared formal name, got: {}",
-                    fid_message
+                    formal_identity_message
                 );
-                let fid_span = crate::v1_std_core::diagnostic_to_span(dup[0].diagnostic.clone());
-                assert_eq!(
-                    fid_span.start, 165,
-                    "the formal-identity refusal must be located at the later argument's `_p00: 2`"
-                );
-                let key_message = crate::v1_std_core::diagnostic_to_message(dup[1].diagnostic.clone());
+                let key_message = crate::v1_std_core::diagnostic_to_message(key[0].diagnostic.clone());
                 assert_eq!(
                     key_message,
                     "call shape mismatch calling 'wide2': argument 'p00' supplied more than once",
                     "the repeated-same-label control must still refuse through duplicate_label_diags, got: {}",
                     key_message
                 );
-                let key_span = crate::v1_std_core::diagnostic_to_span(dup[1].diagnostic.clone());
-                assert_eq!(
-                    key_span.start, 238,
-                    "the literal-key refusal must be located at the repeated `p00: 2` argument"
+                let borrowed = std::rc::Rc::new(crate::v1_std_core::ErrorNode {
+                    diagnostic: std::rc::Rc::new(
+                        crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown {
+                            callee: "decl_p00".to_string(),
+                            argument: "_p00".to_string(),
+                            declared: std::rc::Rc::new(im::vector![
+                                "_p00".to_string(),
+                                "p01".to_string(),
+                            ]),
+                            span: std::rc::Rc::new(crate::std_types::SourceSpan {
+                                file: "fid_dup.dag".to_string(),
+                                start: later_spelling,
+                                end: later_spelling + "_p00: 2".len() as i64,
+                            }),
+                        },
+                    ),
+                    module_name: "fid_dup".to_string(),
+                });
+                let borrowed_counterexample = formal
+                    .iter()
+                    .map(|d| (*d).clone())
+                    .chain(key.iter().map(|d| (*d).clone()))
+                    .chain(std::iter::once(borrowed))
+                    .collect::<im::Vector<_>>();
+                assert!(
+                    !fid_verdict(&borrowed_counterexample),
+                    "a third refusal sitting inside the offending call, with no obligation of its own, must not pass this witness — the fixture carries exactly two obligations, got: {:?}",
+                    borrowed_counterexample
                 );
-                // RUNTIME AUTHORITY, measured: the caller labels are runtime binding
-                // keys, so `p00` and `_p00` are distinct inserts and the interpreter
-                // does NOT refuse this shape — it computes with the `_p00`-spelled
-                // value and drops `p00: 1` without a word. That silence is precisely
-                // what the compile seam exists to refuse (gunbc.design_argument::fail_closed). If the runtime
-                // ever starts refusing it, re-audit the wall partition with it — this
-                // arm goes red to say so.
+                let key_only_src = "module key_only\nfn wide2(p00: Int, p01: Int) -> Int { p00 }\nfn decl_p00(_p00: Int, p01: Int) -> Int { _p00 }\nfn first_call() -> Int { wide2(p00: 1, p00: 2, p01: 3) }\nfn second_call() -> Int { wide2(p00: 1, p00: 2, p01: 4) }\n";
+                let key_only = compile_one("key_only.dag", key_only_src);
+                let first_duplicate_call = key_only_src
+                    .find("wide2(p00: 1, p00: 2, p01: 3)")
+                    .expect("the control's first call repeats one caller label")
+                    as i64;
+                let second_duplicate_call = key_only_src
+                    .find("wide2(p00: 1, p00: 2, p01: 4)")
+                    .expect("the control's second call repeats one caller label")
+                    as i64;
+                let first_repeat_label =
+                    first_duplicate_call + "wide2(p00: 1, ".len() as i64;
+                let second_repeat_label =
+                    second_duplicate_call + "wide2(p00: 1, ".len() as i64;
+                let first_call_end =
+                    first_duplicate_call + "wide2(p00: 1, p00: 2, p01: 3)".len() as i64;
+                let second_call_end =
+                    second_duplicate_call + "wide2(p00: 1, p00: 2, p01: 4)".len() as i64;
+                let key_only_verdict =
+                    |ds: &im::Vector<std::rc::Rc<crate::v1_std_core::ErrorNode>>| -> bool {
+                    ds.len() == 2
+                        && ds.iter()
+                            .filter(|d| {
+                                refuses_duplicate(d, "key_only", "key_only.dag", "wide2", "p00")
+                                    && crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone())
+                                        .start
+                                        == first_repeat_label
+                            })
+                            .count()
+                            == 1
+                        && ds.iter()
+                            .filter(|d| {
+                                refuses_duplicate(d, "key_only", "key_only.dag", "wide2", "p00")
+                                    && crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone())
+                                        .start
+                                        == second_repeat_label
+                            })
+                            .count()
+                            == 1
+                        && ds.iter()
+                            .filter(|d| {
+                                refuses_duplicate(
+                                    d,
+                                    "key_only",
+                                    "key_only.dag",
+                                    "decl_p00",
+                                    "_p00",
+                                )
+                            })
+                            .count()
+                            == 0
+                        && ds.iter().all(|d| {
+                            located_in(d, first_duplicate_call, first_call_end)
+                                || located_in(d, second_duplicate_call, second_call_end)
+                        })
+                };
+                assert!(
+                    key_only_verdict(&key_only.diagnostics),
+                    "the control's own refusals must satisfy the conjunction the stacked-refusal probe below is run against, got: {:?}",
+                    key_only.diagnostics
+                );
+                let stacked = |start: i64| {
+                    std::rc::Rc::new(crate::v1_std_core::ErrorNode {
+                        diagnostic: std::rc::Rc::new(
+                            crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate {
+                                callee: "wide2".to_string(),
+                                argument: "p00".to_string(),
+                                span: std::rc::Rc::new(crate::std_types::SourceSpan {
+                                    file: "key_only.dag".to_string(),
+                                    start,
+                                    end: start + "p00: 2".len() as i64,
+                                }),
+                            },
+                        ),
+                        module_name: "key_only".to_string(),
+                    })
+                };
+                let stacked_counterexample = im::vector![
+                    stacked(first_repeat_label),
+                    stacked(first_repeat_label),
+                ];
+                assert!(
+                    !key_only_verdict(&stacked_counterexample),
+                    "two refusals stacked on the first duplicated call while its sibling earns nothing must not pass — each obligation must be refused AT its own argument, got: {:?}",
+                    stacked_counterexample
+                );
                 let resolved_rt = crate::v1_compiler_compile::compile_to_resolved(
                     std::rc::Rc::new(im::vector![std::rc::Rc::new(
                         crate::v1_compiler_compile::SourceFile {
@@ -2730,7 +3072,12 @@ mod compiler_tests {
                     )]),
                 );
                 let graph_rt = resolved_rt.graph.clone().expect("the formal-identity runtime probe must resolve — its refusal lives at the inference seam, not in resolution");
-                let run_rt = crate::v1_interpreter::run(&graph_rt, resolved_rt.source_indices.clone(), "call_it");
+                let run_rt_ctx = crate::cli_run::make_eval_context(
+                    &graph_rt,
+                    resolved_rt.source_indices.clone(),
+                    crate::v1_interpreter::ExecutionMode::Wet,
+                );
+                let run_rt = crate::v1_interpreter::evaluate_entry(&run_rt_ctx, "call_it", &[]);
                 match &run_rt {
                     Ok(crate::v1_interpreter::Value::Int(value)) => assert!(
                         *value == 2,
@@ -2742,10 +3089,6 @@ mod compiler_tests {
                         other
                     ),
                 }
-                // GREEN CONTROLS at ZERO diagnostics: each admissible SINGLE spelling
-                // of the declared `_p00` formal — its own `_p00` and its alias `p00` —
-                // is a well-formed call; the wall fires only when both spellings
-                // appear in one call.
                 let green = compile_one(
                     "fid_green.dag",
                     "module fid_green\nfn decl_p00(_p00: Int, p01: Int) -> Int { _p00 }\nfn green_underscore_spelling() -> Int { decl_p00(_p00: 1, p01: 2) }\nfn green_alias_spelling() -> Int { decl_p00(p00: 1, p01: 2) }\n",
@@ -2754,6 +3097,17 @@ mod compiler_tests {
                     green.diagnostics.is_empty(),
                     "a single caller spelling per formal (declared or alias) must compile with no diagnostic of any severity, got: {:?}",
                     green.diagnostics
+                );
+                let green_emitted = green
+                    .files
+                    .iter()
+                    .find(|f| f.path.ends_with("fid_green.rs"))
+                    .expect("the green fixture must emit its Rust module: an empty diagnostic list over a module that was never emitted is a missing observation, not a pass");
+                assert!(
+                    green_emitted.content.contains("fn green_underscore_spelling")
+                        && green_emitted.content.contains("fn green_alias_spelling"),
+                    "both admissible spellings must reach the emitter, or the silence above proves nothing; emitted: {}",
+                    green_emitted.content
                 );
             })
             .expect("failed to spawn thread")
@@ -2852,9 +3206,9 @@ mod compiler_tests {
                     resolved.source_indices.clone(),
                     crate::v1_interpreter::ExecutionMode::Wet,
                 );
-                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order")
+                let correct = crate::v1_interpreter::evaluate_entry(&ctx, "correct_order", &[])
                     .expect("correct_order should run");
-                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order")
+                let swapped = crate::v1_interpreter::evaluate_entry(&ctx, "swapped_order", &[])
                     .expect("swapped_order should run");
                 assert!(
                     matches!(correct, crate::v1_interpreter::Value::Bool(true)),
@@ -3770,80 +4124,206 @@ mod compiler_tests {
 
     #[test]
     fn declared_type_conformance_witness() {
-        // DISCRIMINATING RED for declared_type_conformance_note. infer_item kept the
-        // declaration's inferred return regardless of what the body produced, so
-        // `fn f() -> Int { \"wrong\" }` typechecked with ZERO diagnostics.
+        fn scalar_refusal(
+            d: &std::rc::Rc<crate::v1_std_core::ErrorNode>,
+            module: &str,
+            file: &str,
+            expected: &str,
+            got: &str,
+            at: i64,
+        ) -> bool {
+            match &*d.diagnostic {
+                crate::v1_std_core::CompilerDiagnostic::TypeMismatch {
+                    expected: e,
+                    got: g,
+                    span,
+                } => {
+                    e.as_str() == expected
+                        && g.as_str() == got
+                        && d.module_name == module
+                        && span.file == file
+                        && span.start == at
+                        && crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
+                        && crate::v1_std_core::is_interpreter_blocking_diagnostic(
+                            d.diagnostic.clone(),
+                        )
+                }
+                _ => false,
+            }
+        }
+        fn container_refusal(
+            d: &std::rc::Rc<crate::v1_std_core::ErrorNode>,
+            module: &str,
+            file: &str,
+            position: &str,
+            expected: &str,
+            got: &str,
+            at: i64,
+        ) -> bool {
+            match &*d.diagnostic {
+                crate::v1_std_core::CompilerDiagnostic::DeclaredTypeNotInhabited {
+                    position: p,
+                    expected: e,
+                    got: g,
+                    span,
+                } => {
+                    p.as_str() == position
+                        && e.as_str() == expected
+                        && g.as_str() == got
+                        && d.module_name == module
+                        && span.file == file
+                        && span.start == at
+                        && crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())
+                        && crate::v1_std_core::is_interpreter_blocking_diagnostic(
+                            d.diagnostic.clone(),
+                        )
+                }
+                _ => false,
+            }
+        }
+        fn located_within(
+            d: &std::rc::Rc<crate::v1_std_core::ErrorNode>,
+            from: i64,
+            to: i64,
+        ) -> bool {
+            let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+            span.start >= from && span.start < to
+        }
         let result = compiler_test_thread()
             .spawn(|| {
-                let red = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "red.dag".to_string(),
-                    content: "module red\nfn f() -> Int { \"a string\" }\ndata d: Int = \"a string\"\n".to_string(),
-                });
-                let red_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![red]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
+                let red_src = "module red\nfn f() -> Int { \"a string\" }\ndata d: Int = \"a string\"\nfn conforming() -> Int { 42 }\n";
+                let red_fn_body = red_src
+                    .find("\"a string\"")
+                    .expect("the fn cause of the fixture carries its own body literal")
+                    as i64;
+                let red_data_initializer = red_src
+                    .rfind("\"a string\"")
+                    .expect("the data cause of the fixture carries its own initializer literal")
+                    as i64;
+                assert_ne!(
+                    red_fn_body, red_data_initializer,
+                    "the two causes must sit at two different declarations, or the pair below separates nothing"
                 );
-                let mismatches: Vec<_> = red_result.diagnostics.iter()
-                    .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::TypeMismatch { .. }))
-                    .collect();
-                assert!(
-                    mismatches.len() >= 2,
-                    "expected a TypeMismatch for BOTH the fn return and the data annotation, got: {:?}",
+                let red_result = compile_one("red.dag", red_src);
+                assert_eq!(
+                    red_result.diagnostics.iter().filter(|d| scalar_refusal(d, "red", "red.dag", "Primitive(Int)", "Primitive(String)", red_fn_body)).count(),
+                    1,
+                    "a body that contradicts its declared return must refuse AT that body, naming both shapes, got: {:?}",
                     red_result.diagnostics
                 );
-                // POSITIVE CONTROLS: conforming declarations, and the optional-cardinality
-                // case (`first` yields Int? for a declared Int?) which must not red.
-                let green = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "green.dag".to_string(),
-                    content: "module green\nfn a() -> Int { 42 }\nfn b() -> String { \"fine\" }\ndata c: Int = 7\nfn e(xs: List<Int>) -> Int? { xs |> first }\n".to_string(),
-                });
-                let green_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![green]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
+                assert_eq!(
+                    red_result.diagnostics.iter().filter(|d| scalar_refusal(d, "red", "red.dag", "Primitive(Int)", "Primitive(String)", red_data_initializer)).count(),
+                    1,
+                    "a data initializer that contradicts its declared type must refuse AT that initializer, naming both shapes, got: {:?}",
+                    red_result.diagnostics
                 );
                 assert!(
-                    green_result.diagnostics.is_empty(),
+                    red_result.diagnostics.iter().all(|d| located_within(d, red_fn_body, red_fn_body + "\"a string\"".len() as i64)
+                        || located_within(d, red_data_initializer, red_data_initializer + "\"a string\"".len() as i64)),
+                    "every diagnostic must belong to one of the two mismatched declarations: the conforming sibling beside them earns nothing of any severity, and a refusal located anywhere else is not this witness's refusal, got: {:?}",
+                    red_result.diagnostics
+                );
+                let fn_only_src = "module fn_only\nfn f() -> Int { \"a string\" }\ndata d: Int = 7\n";
+                let fn_only_body = fn_only_src
+                    .find("\"a string\"")
+                    .expect("the fn-only fixture carries its body literal")
+                    as i64;
+                let fn_only = compile_one("fn_only.dag", fn_only_src);
+                assert_eq!(
+                    fn_only.diagnostics.iter().filter(|d| scalar_refusal(d, "fn_only", "fn_only.dag", "Primitive(Int)", "Primitive(String)", fn_only_body)).count(),
+                    1,
+                    "the fn-return cause must refuse with no mismatched data declaration in the module, got: {:?}",
+                    fn_only.diagnostics
+                );
+                assert!(
+                    fn_only.diagnostics.iter().all(|d| located_within(d, fn_only_body, fn_only_body + "\"a string\"".len() as i64)),
+                    "the refusal belongs to the mismatched fn body alone: the conforming data declaration beside it earns no diagnostic of any kind, so the refusal above cannot be borrowed from it, got: {:?}",
+                    fn_only.diagnostics
+                );
+                let data_only_src = "module data_only\nfn ok() -> Int { 42 }\ndata d: Int = \"a string\"\n";
+                let data_only_initializer = data_only_src
+                    .find("\"a string\"")
+                    .expect("the data-only fixture carries its initializer literal")
+                    as i64;
+                let data_only = compile_one("data_only.dag", data_only_src);
+                assert_eq!(
+                    data_only.diagnostics.iter().filter(|d| scalar_refusal(d, "data_only", "data_only.dag", "Primitive(Int)", "Primitive(String)", data_only_initializer)).count(),
+                    1,
+                    "the data-annotation cause must refuse with no mismatched fn return in the module, got: {:?}",
+                    data_only.diagnostics
+                );
+                assert!(
+                    data_only.diagnostics.iter().all(|d| located_within(d, data_only_initializer, data_only_initializer + "\"a string\"".len() as i64)),
+                    "the refusal belongs to the mismatched initializer alone: the conforming fn return beside it earns no diagnostic of any kind, so the refusal above cannot be borrowed from it, got: {:?}",
+                    data_only.diagnostics
+                );
+                let green = compile_one(
+                    "green.dag",
+                    "module green\nfn a() -> Int { 42 }\nfn b() -> String { \"fine\" }\ndata c: Int = 7\nfn e(xs: List<Int>) -> Int? { xs |> first }\n",
+                );
+                assert!(
+                    green.diagnostics.is_empty(),
                     "conforming declarations must produce NO diagnostic of any severity — filtering to the blocking variant would let an advisory pass unnoticed (codex review 45357), got: {:?}",
-                    green_result.diagnostics
+                    green.diagnostics
                 );
-                // DISCRIMINATING RED for the container widening (codex review 45398:
-                // a provable mismatch in container ELEMENT types was indistinguishable
-                // from a valid declaration, because the ground-scalar gate required a
-                // plain shape and a List is not one). A List of a ground kernel scalar
-                // carries no alias, brand, coproduct or cardinality representation
-                // between the two sides either, so the same positive-establishment
-                // argument that admits Int-vs-String admits List<Int>-vs-List<String>.
-                let container_red = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "container_red.dag".to_string(),
-                    content: "module container_red\nfn f() -> List<Int> { [\"a\", \"b\"] }\ndata d: List<String> = [1, 2]\n".to_string(),
-                });
-                let container_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![container_red]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
-                let container_mismatches: Vec<_> = container_result.diagnostics.iter()
-                    .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::TypeMismatch { .. }))
-                    .collect();
+                let green_emitted = green
+                    .files
+                    .iter()
+                    .find(|f| f.path.ends_with("green.rs"))
+                    .expect("the green fixture must emit its Rust module: an empty diagnostic list over a module that was never emitted is a missing observation, not a pass");
                 assert!(
-                    container_mismatches.len() >= 2,
-                    "a declared container whose ELEMENT type the body contradicts must refuse, for BOTH the fn return and the data annotation, got: {:?}",
+                    green_emitted.content.contains("fn a")
+                        && green_emitted.content.contains("fn b")
+                        && green_emitted.content.contains("fn e"),
+                    "the accepted module must reach the emitter, or its silence above proves nothing; emitted: {}",
+                    green_emitted.content
+                );
+                let container_src = "module container_red\nfn f() -> List<Int> { [\"a\", \"b\"] }\ndata d: List<String> = [1, 2]\nfn conforming() -> List<Int> { [1] }\n";
+                let container_fn_body = container_src
+                    .find("[\"a\", \"b\"]")
+                    .expect("the fn cause of the container fixture carries its own element list")
+                    as i64;
+                let container_data_initializer = container_src
+                    .find("[1, 2]")
+                    .expect("the data cause of the container fixture carries its own element list")
+                    as i64;
+                let container_result = compile_one("container_red.dag", container_src);
+                assert_eq!(
+                    container_result.diagnostics.iter().filter(|d| container_refusal(d, "container_red", "container_red.dag", "declared return", "Container(List,Primitive(Int))", "Container(List,Primitive(String))", container_fn_body)).count(),
+                    1,
+                    "a declared container whose ELEMENT type the body contradicts must refuse the DECLARATION at its body, naming both container shapes, got: {:?}",
                     container_result.diagnostics
                 );
-                // POSITIVE CONTROL for the same widening: matching element types, and a
-                // container of a NON-ground element, which stays unjudged rather than
-                // guessed at.
-                let container_green = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "container_green.dag".to_string(),
-                    content: "module container_green\nfn g() -> List<Int> { [1, 2] }\ndata h: List<String> = [\"x\"]\n".to_string(),
-                });
-                let container_green_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![container_green]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
+                assert_eq!(
+                    container_result.diagnostics.iter().filter(|d| container_refusal(d, "container_red", "container_red.dag", "data initializer", "Container(List,Primitive(String))", "Container(List,Primitive(Int))", container_data_initializer)).count(),
+                    1,
+                    "a data container whose ELEMENT type the initializer contradicts must refuse the DECLARATION at its initializer, naming both container shapes, got: {:?}",
+                    container_result.diagnostics
                 );
                 assert!(
-                    container_green_result.diagnostics.is_empty(),
+                    container_result.diagnostics.iter().all(|d| located_within(d, container_fn_body, container_fn_body + "[\"a\", \"b\"]".len() as i64)
+                        || located_within(d, container_data_initializer, container_data_initializer + "[1, 2]".len() as i64)),
+                    "every diagnostic must belong to one of the two mismatched declarations: the conforming container sibling earns nothing, and a refusal located anywhere else is not this witness's refusal, got: {:?}",
+                    container_result.diagnostics
+                );
+                let container_green = compile_one(
+                    "container_green.dag",
+                    "module container_green\nfn g() -> List<Int> { [1, 2] }\ndata h: List<String> = [\"x\"]\n",
+                );
+                assert!(
+                    container_green.diagnostics.is_empty(),
                     "a conforming container declaration must produce NO diagnostic, got: {:?}",
-                    container_green_result.diagnostics
+                    container_green.diagnostics
+                );
+                let container_emitted = container_green
+                    .files
+                    .iter()
+                    .find(|f| f.path.ends_with("container_green.rs"))
+                    .expect("the conforming container fixture must emit its Rust module: an empty diagnostic list over a module that was never emitted is a missing observation, not a pass");
+                assert!(
+                    container_emitted.content.contains("fn g"),
+                    "the accepted container module must reach the emitter, or its silence above proves nothing; emitted: {}",
+                    container_emitted.content
                 );
             })
             .expect("failed to spawn thread")
@@ -6712,88 +7192,130 @@ mod compiler_tests {
         );
     }
 
-    // A REFERENCE NO ARM RESOLVES REFUSES, AND SAYS WHICH LEAF. hom.third names Slot through a
-    // qualifier no module answers to, so resolve binds nothing and stamps nothing; two modules
-    // declare Slot, so the spelling does not decide either. The leaf-keyed index took whichever Slot
-    // was folded last. THE CONTROL is the same reference in a closure with ONE Slot: the spelling
-    // then names a sole declarer and the holder emits with that declaration's bound.
     #[test]
-    fn unbound_reference_to_a_twice_declared_leaf_refuses() {
-        use crate::v1_compiler_compile::SourceFile;
-        let wide = || {
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf_refusal/wide.dag".to_string(), content: "module hom.wide\n\ntype Inner<C> {\n  value: C\n}\n\ntype Slot<A, B> {\n  first: Inner<A>\n  second: Inner<B>\n}\n".to_string() })
-        };
-        let narrow = || {
-            std::rc::Rc::new(SourceFile {
-                path: "fixtures/same_leaf_refusal/narrow.dag".to_string(),
-                content: "module hom.narrow\n\ntype Slot<T> {\n  held: T\n}\n".to_string(),
-            })
-        };
-        let third = || {
-            std::rc::Rc::new(SourceFile {
-                path: "fixtures/same_leaf_refusal/third.dag".to_string(),
-                content: "module hom.third\n\ntype Odd<K> {\n  slot: no.such.module.Slot<K>\n}\n"
-                    .to_string(),
-            })
-        };
-        let emitted = |sources: Vec<std::rc::Rc<SourceFile>>| -> String {
-            let result = crate::v1_compiler_compile::compile_sources(
-                std::rc::Rc::new(sources.into()),
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-            );
-            result
-                .files
-                .iter()
-                .find(|f| f.path.contains("hom_third"))
-                .map(|f| f.content.clone())
-                .unwrap_or_default()
-        };
-        let red = emitted(vec![wide(), narrow(), third()]);
-        assert!(red.contains("compile_error!") && red.contains("item 'Odd' references type 'Slot', which more than one module of this closure declares"), "two declarers and no identity must refuse, naming the leaf:\n{red}");
-        let control = emitted(vec![narrow(), third()]);
-        assert!(
-            control.contains("pub struct Odd<K: Clone>")
-                && !control.contains("more than one module of this closure declares"),
-            "a sole declarer resolves by spelling:\n{control}"
-        );
+    fn rust_callable_positions_share_the_signature() {
+        compiler_test_thread().spawn(|| {
+            let result = compile_one("callbacks.dag", "module callbacks\ntype Handler { callback: fn(Int) -> Int }\nfn invoke(f: fn(Int) -> Int, x: Int) -> Int { f(x) }\n");
+            let emitted = &result.files.iter().find(|f| f.path.ends_with("callbacks.rs")).expect("callback module").content;
+            assert!(emitted.contains("pub callback: Rc<dyn Fn(i64) -> i64>"), "{}", emitted);
+            assert!(emitted.contains("pub fn invoke(f: impl Fn(i64) -> i64 + Clone, x: i64) -> i64"), "{}", emitted);
+        }).unwrap().join().unwrap();
     }
 
-    // A QUALIFIED REFERENCE IS NOT DECIDED BY THE LOCAL DECLARER. hom.local declares its own Slot
-    // and ALSO names no.such.module.Slot, which resolve cannot bind, so the reference reaches the
-    // emitter unstamped while two modules declare Slot. The referencing-module arm
-    // (v1.compiler.infer_emit_info type_decl_occurrence_binding) would pick the LOCAL Slot:
-    // the wrong-declarer class itself. It is admitted only for a bare spelling, so this refuses.
-    // THE CONTROL is the same module without the second declarer: the spelling names a sole
-    // declarer, and nothing refuses.
     #[test]
-    fn qualified_reference_is_not_decided_by_the_local_declarer() {
-        use crate::v1_compiler_compile::SourceFile;
-        let wide = || {
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf_qualified/wide.dag".to_string(), content: "module hom.wide\n\ntype Inner<C> {\n  value: C\n}\n\ntype Slot<A, B> {\n  first: Inner<A>\n  second: Inner<B>\n}\n".to_string() })
+    fn call_binding_reserves_named_slots_and_preserves_claimant_order() {
+        use crate::v1_compiler_infer::{
+            build_call_argument_formal_correspondence, CallArgumentFormalSelection::*,
         };
-        let local = || {
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf_qualified/local.dag".to_string(), content: "module hom.local\n\ntype Slot<T> {\n  held: T\n}\n\ntype Odd<K> {\n  slot: no.such.module.Slot<K>\n}\n".to_string() })
+        use std::rc::Rc;
+        let nodes = |names: &[&str]| {
+            Rc::new(
+                names
+                    .iter()
+                    .map(|name| shaped_type_node(name, vec![]))
+                    .collect(),
+            )
         };
-        let emitted = |sources: Vec<std::rc::Rc<SourceFile>>| -> String {
-            let result = crate::v1_compiler_compile::compile_sources(
-                std::rc::Rc::new(sources.into()),
-                crate::v1_compiler_artifact::RenderTarget::Rust,
+        let result = build_call_argument_formal_correspondence(
+            nodes(&["unknown", "", "a", "_a", "", ""]),
+            nodes(&["_a", "a", "b"]),
+            Rc::new(im::HashMap::new()),
+        );
+        let indices = result
+            .selections
+            .iter()
+            .map(|s| match &**s {
+                CallArgumentFormalSelected { formal_index, .. } => Some(*formal_index),
+                CallArgumentFormalUnavailable => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(indices, [Some(1), Some(1), Some(0), Some(0), Some(2), None]);
+        for (index, expected) in [(0, [2, 3]), (1, [0, 1])] {
+            assert_eq!(
+                result.claimants_by_formal[&index]
+                    .iter()
+                    .map(|c| c.argument_index)
+                    .collect::<Vec<_>>(),
+                expected
             );
-            result
+        }
+    }
+
+    fn check_qualified_slot(local: bool) {
+        use crate::v1_compiler_artifact::RenderTarget::Rust;
+        use crate::v1_compiler_compile::{
+            compile_sources, stage0_self_compile_refusal_message, SourceFile,
+        };
+        use crate::v1_std_core::CompilerDiagnostic::UnresolvedType;
+        use std::rc::Rc;
+        let file = |path: &str, content: &str| {
+            Rc::new(SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        };
+        let slot = "type Slot<T> { held: T }";
+        for extra in [false, true] {
+            let mut sources = im::vector![];
+            if extra {
+                sources.push_back(file(
+                    "wide.dag",
+                    "module hom.wide\ntype Slot<A, B> { first: A, second: B }\n",
+                ));
+            }
+            if !local {
+                sources.push_back(file(
+                    "narrow.dag",
+                    &format!("module hom.narrow\n{}\n", slot),
+                ));
+            }
+            let binding = if local {
+                slot
+            } else {
+                "import hom.narrow { Slot }"
+            };
+            let compile = |reference: &str| {
+                let mut files = sources.clone();
+                files.push_back(file(
+                    "holder.dag",
+                    &format!(
+                        "module hom.holder\n{}\ntype Odd<K> {{ slot: {}<K> }}\n",
+                        binding, reference
+                    ),
+                ));
+                compile_sources(Rc::new(files), Rust)
+            };
+            let refused = compile("no.such.module.Slot");
+            assert!(refused.files.is_empty());
+            assert!(refused.diagnostics.iter().any(|d| matches!(&*d.diagnostic, UnresolvedType { name, span } if name == "no.such.module.Slot" && span.file == "holder.dag")), "{:?}", refused.diagnostics);
+            let message = stage0_self_compile_refusal_message("test".into(), refused).unwrap();
+            assert!(message.contains("holder.dag:3:"), "{}", message);
+            let valid = compile("Slot");
+            assert!(valid.diagnostics.is_empty(), "{:?}", valid.diagnostics);
+            assert!(valid
                 .files
                 .iter()
-                .find(|f| f.path.contains("hom_local"))
-                .map(|f| f.content.clone())
-                .unwrap_or_default()
-        };
-        let red = emitted(vec![wide(), local()]);
-        assert!(red.contains("compile_error!") && red.contains("item 'Odd' references type 'Slot', which more than one module of this closure declares"), "a qualified unstamped reference must refuse, not take the local Slot:\n{red}");
-        let control = emitted(vec![local()]);
-        assert!(
-            control.contains("pub struct Odd<K: Clone>")
-                && !control.contains("more than one module of this closure declares"),
-            "a sole declarer resolves by spelling:\n{control}"
-        );
+                .any(|f| f.path.contains("hom_holder")
+                    && f.content.contains("pub struct Odd<K: Clone>")));
+        }
+    }
+
+    #[test]
+    fn unbound_reference_to_a_twice_declared_leaf_refuses() {
+        compiler_test_thread()
+            .spawn(|| check_qualified_slot(false))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn qualified_reference_is_not_decided_by_the_local_declarer() {
+        compiler_test_thread()
+            .spawn(|| check_qualified_slot(true))
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     // A std.nat NAT BEYOND THE 64-BIT RANGE REFUSES ON BOTH ROUTES, EXECUTED (review 85900). std.nat Nat
@@ -6827,7 +7349,12 @@ mod compiler_tests {
             .clone()
             .expect("the std.nat fixture must resolve");
         for (entry, op) in [("past_by_addition", "+"), ("past_by_multiplication", "*")] {
-            match crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), entry) {
+            let probe_ctx = crate::cli_run::make_eval_context(
+                &graph,
+                resolved.source_indices.clone(),
+                crate::v1_interpreter::ExecutionMode::Wet,
+            );
+            match crate::v1_interpreter::evaluate_entry(&probe_ctx, entry, &[]) {
                 Err(crate::v1_interpreter::InterpError::IntegerOverflow { op: o, .. })
                     if o == op => {}
                 other => panic!(
@@ -6836,7 +7363,12 @@ mod compiler_tests {
                 ),
             }
         }
-        match crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "in_range") {
+        let in_range_ctx = crate::cli_run::make_eval_context(
+            &graph,
+            resolved.source_indices.clone(),
+            crate::v1_interpreter::ExecutionMode::Wet,
+        );
+        match crate::v1_interpreter::evaluate_entry(&in_range_ctx, "in_range", &[]) {
             Ok(crate::v1_interpreter::Value::Int(4)) => {}
             other => panic!(
                 "the interpreter must compute an in-range Nat, got {:?}",
@@ -6917,11 +7449,14 @@ mod compiler_tests {
             })]));
             assert!(resolved.diagnostics.is_empty(), "{:?}", resolved.diagnostics);
             let entries = extract_func_entries(resolved.graph.clone().unwrap());
+            let members = Rc::new(im::vector!["f".into(), "g".into()]);
+            let index = Rc::new(entries.iter().map(|e| (e.name.clone(), e.clone())).collect::<im::HashMap<_, _>>());
+            let measures = crate::v1_compiler_complexity::build_scc_measure_params(members.clone(), index.clone(), resolved.source_indices.clone());
             let edges = collect_scc_independent_dim_edges(
-                Rc::new(im::vector!["f".into(), "g".into()]),
-                Rc::new(entries.iter().map(|e| (e.name.clone(), e.clone())).collect()),
+                members, index,
                 Rc::new(im::hashmap!["f".into() => true, "g".into() => true]),
                 resolved.source_indices.clone(),
+                measures,
             );
             use crate::std_termination::DescentEvidence::{DescentUnknown, Strict};
             let edge = edges.iter().find(|e| e.caller == "f" && e.callee == "g").unwrap();
@@ -6963,6 +7498,47 @@ mod compiler_tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn child_lookup_returns_first_duplicate() {
+        use crate::v1_std_core::find_child_named;
+        use std::rc::Rc;
+        let first = shaped_type_node("x", vec![]);
+        let parent = shaped_type_node("root", vec![first.clone(), shaped_type_node("x", vec![])]);
+        let indices = Rc::new(im::HashMap::new());
+        assert!(Rc::ptr_eq(
+            &first,
+            &find_child_named(parent.clone(), "x".into(), indices.clone()).unwrap()
+        ));
+        assert!(find_child_named(parent, "missing".into(), indices).is_none());
+    }
+
+    #[test]
+    fn mixed_transport_errors_keep_pass_order() {
+        use crate::v1_compiler_artifact::RenderTarget::*;
+        use crate::v1_compiler_compile::*;
+        use crate::v1_compiler_emit::unmodeled_transport_diagnostics;
+        use crate::v1_std_core::CompilerDiagnostic::TransportEmissionNotModeled;
+        use std::rc::Rc;
+        compiler_test_thread().spawn(|| {
+            let frontend = front_end_sources(Rc::new(im::vector![Rc::new(SourceFile {
+                path: "mixed.dag".into(),
+                content: "module mixed\nservice Web {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItems {\n    output { items: List<String> }\n    transport rest { method: GET, path: \"/items\" }\n    response {\n      200 => List<String>\n    }\n    mock_response {\n      200 => [\"a\"] \"items\"\n    }\n  }\n}\nservice Probe {\n  operation Version {\n    input {}\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\nservice Fs {\n  operation Read {\n    input { path: String }\n    output { content: String from \"content\" }\n    readonly\n    transport file { path: \"{path}\" }\n  }\n}\n".into(),
+            })]));
+            let resolved = compile_frontend_with_options(frontend.clone(), default_compile_pipeline_options());
+            assert!(resolved.diagnostics.is_empty(), "{:?}", resolved.diagnostics);
+            assert!(Rc::ptr_eq(&frontend.source_indices, &resolved.source_indices));
+            let graph = resolved.graph.clone().unwrap();
+            let kinds = |target| unmodeled_transport_diagnostics(graph.clone(), target).iter().map(|e| match &*e.diagnostic {
+                TransportEmissionNotModeled { transport_kind, .. } => transport_kind.clone(),
+                other => panic!("unexpected diagnostic {:?}", other),
+            }).collect::<Vec<_>>();
+            assert_eq!(kinds(Python), ["file", "shell", "rest"]);
+            assert_eq!(kinds(Go), ["file", "shell", "rest"]);
+            assert_eq!(kinds(Rust), ["shell", "rest"]);
+            assert!(kinds(Dag).is_empty());
+        }).unwrap().join().unwrap();
     }
 
     #[test]
@@ -8095,7 +8671,7 @@ mod compiler_tests {
                 );
 
                 // 6. Emit
-                let artifact_plan = crate::v1_compiler_compile::default_artifact_plan(
+                let artifact_plan = crate::v1_compiler_artifact::default_artifact_plan(
                     std::rc::Rc::new(
                         typed
                             .modules
@@ -8508,7 +9084,8 @@ mod compiler_tests {
                         .graph
                         .clone()
                         .expect("the service-root fixture must resolve: it is a runtime probe");
-                    crate::v1_interpreter::run(&graph, resolved.source_indices.clone(), "shadow_entry")
+                    let shadow_ctx = crate::cli_run::make_eval_context(&graph, resolved.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
+                    crate::v1_interpreter::evaluate_entry(&shadow_ctx, "shadow_entry", &[])
                 };
                 match run(vec![service, arm.clone(), with_service]) {
                     Ok(crate::v1_interpreter::Value::Bool(true)) => {}

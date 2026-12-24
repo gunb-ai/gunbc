@@ -1,40 +1,32 @@
 module extdeps.ssh.session
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.ssh.password_session { PasswordSshExecResult }
-import std.types { Bool, FilePath, Int, List, NonEmptyStr, Unit, String }
-import std.measure { Second }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import std.resources { Network }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "datatracker.ietf.org/doc/html/rfc4254"
   }
 }
 
 fn shape_scp_copy_to_argv(
-  host: NonEmptyStr,
-  local_path: FilePath,
-  remote_path: FilePath,
-) -> List<String> {
+  host: std.types.NonEmptyStr,
+  local_path: std.types.FilePath,
+  remote_path: std.types.FilePath,
+) -> std.types.List<String> {
   [local_path as String, join([host as String, ":", remote_path as String], "")]
 }
 
 data ssh_client_error_exit_status: Int = 255
 
-data openssh_client_source_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data openssh_client_source_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openssh/openssh-portable/blob/master/ssh.c"
   }
 }
 
-data openssh_unresolved_hostname_phrase: NonEmptyStr = "Could not resolve hostname "
+data openssh_unresolved_hostname_phrase: std.types.NonEmptyStr = "Could not resolve hostname "
 
-data openssh_diagnostic_field_separator: NonEmptyStr = ": "
+data openssh_diagnostic_field_separator: std.types.NonEmptyStr = ": "
 
 fn openssh_unresolved_hostname(exit_code: Int, stderr: String) -> String? {
   if exit_code != ssh_client_error_exit_status {
@@ -42,12 +34,12 @@ fn openssh_unresolved_hostname(exit_code: Int, stderr: String) -> String? {
   } else {
     split(s: stderr, delimiter: "\n") |> flat_map(line =>
       match split(s: line, delimiter: openssh_unresolved_hostname_phrase as String) |> skip(n: 1) |> first {
-        Absent => []
-        Present { value: rest } => {
+        std.optional.Absent => []
+        std.optional.Present { value: rest } => {
           let fields = split(s: rest, delimiter: openssh_diagnostic_field_separator as String)
           match fields |> first {
-            Present { value: name } => if name.length() > 0 && count(fields) > 1 { [name] } else { [] }
-            Absent => []
+            std.optional.Present { value: name } => if name.length() > 0 && count(fields) > 1 { [name] } else { [] }
+            std.optional.Absent => []
           }
         }
       }
@@ -61,12 +53,12 @@ type SshSessionExecResult {
   stdout: String
   stderr: String
   overran: Bool = false
-  wall_deadline_seconds: Optional<Second>
+  wall_deadline_seconds: Optional<std.measure.Second>
 }
 
 type SshSessionExecOutcome
   = SessionCompleted { exit_code: Int, success: Bool, stdout: String, stderr: String }
-  | SessionOverran { deadline: Second }
+  | SessionOverran { deadline: std.measure.Second }
   | SessionWireInconsistent { fault: SshSessionWireFault }
 
 type SshSessionWireFault = OverrunWithoutDeadline | DeadlineWithoutOverrun
@@ -78,7 +70,7 @@ fn ssh_session_exec_wire_refusal_text(fault: SshSessionWireFault) -> String {
   }
 }
 
-fn ssh_session_exec_result_from_password_wire(wire: PasswordSshExecResult) -> SshSessionExecResult {
+fn ssh_session_exec_result_from_password_wire(wire: extdeps.ssh.password_session.PasswordSshExecResult) -> SshSessionExecResult {
   SshSessionExecResult {
     exit_code: wire.exit_code,
     success: wire.success,
@@ -92,26 +84,26 @@ fn ssh_session_exec_result_from_password_wire(wire: PasswordSshExecResult) -> Ss
 fn ssh_session_exec_outcome(result: SshSessionExecResult) -> SshSessionExecOutcome {
   match result.overran {
     true => match result.wall_deadline_seconds {
-      Present { value: d } => SessionOverran { deadline: d }
-      Absent => SessionWireInconsistent { fault: OverrunWithoutDeadline }
+      std.optional.Present { value: d } => SessionOverran { deadline: d }
+      std.optional.Absent => SessionWireInconsistent { fault: OverrunWithoutDeadline }
     }
     false => match result.wall_deadline_seconds {
-      Absent =>
+      std.optional.Absent =>
         SessionCompleted {
           exit_code: result.exit_code,
           success: result.success,
           stdout: result.stdout,
           stderr: result.stderr,
         }
-      Present { value: _ } => SessionWireInconsistent { fault: DeadlineWithoutOverrun }
+      std.optional.Present { value: _ } => SessionWireInconsistent { fault: DeadlineWithoutOverrun }
     }
   }
 }
 
 service ssh.Session {
   operation Exec {
-    requires Network
-    input { host: NonEmptyStr, command: NonEmptyStr }
+    requires std.resources.Network
+    input { host: std.types.NonEmptyStr, command: std.types.NonEmptyStr }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
@@ -128,15 +120,15 @@ service ssh.Session {
   }
 
   operation ExecPortableWords {
-    requires Network
-    input { client_args: List<String>, wall_deadline: Optional<Second> }
+    requires std.resources.Network
+    input { client_args: std.types.List<String>, wall_deadline: Optional<std.measure.Second> }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
       stdout: String from "stdout"
       stderr: String from "stderr"
       overran: Bool from "overran"
-      wall_deadline_seconds: Optional<Second> from "wall_deadline_seconds"
+      wall_deadline_seconds: Optional<std.measure.Second> from "wall_deadline_seconds"
     }
     transport shell {
       argv: ["ssh", client_args]
@@ -152,15 +144,15 @@ service ssh.Session {
   }
 
   operation ExecPortableWordsWithStdin {
-    requires Network
-    input { client_args: List<String>, stdin_payload: String, wall_deadline: Optional<Second> }
+    requires std.resources.Network
+    input { client_args: std.types.List<String>, stdin_payload: String, wall_deadline: Optional<std.measure.Second> }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
       stdout: String from "stdout"
       stderr: String from "stderr"
       overran: Bool from "overran"
-      wall_deadline_seconds: Optional<Second> from "wall_deadline_seconds"
+      wall_deadline_seconds: Optional<std.measure.Second> from "wall_deadline_seconds"
     }
     transport shell {
       argv: ["ssh", client_args]
@@ -177,15 +169,15 @@ service ssh.Session {
   }
 
   operation ExecPortableWordsFromFile {
-    requires Network
-    input { client_args: List<String>, input_file: FilePath, wall_deadline: Optional<Second> }
+    requires std.resources.Network
+    input { client_args: std.types.List<String>, input_file: std.types.FilePath, wall_deadline: Optional<std.measure.Second> }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
       stdout: String from "stdout"
       stderr: String from "stderr"
       overran: Bool from "overran"
-      wall_deadline_seconds: Optional<Second> from "wall_deadline_seconds"
+      wall_deadline_seconds: Optional<std.measure.Second> from "wall_deadline_seconds"
     }
     transport shell {
       argv: ["ssh", client_args]
@@ -202,8 +194,8 @@ service ssh.Session {
   }
 
   operation ExecScript {
-    requires Network
-    input { host: NonEmptyStr, script: String }
+    requires std.resources.Network
+    input { host: std.types.NonEmptyStr, script: String }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
@@ -224,8 +216,8 @@ service ssh.Session {
   }
 
   operation Reachability {
-    requires Network
-    input { host: NonEmptyStr }
+    requires std.resources.Network
+    input { host: std.types.NonEmptyStr }
     output { reachable: Bool from "exit_success" }
     readonly
     transport shell { argv: ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "{host}", "true"] }
@@ -242,7 +234,7 @@ fn ssh_session_exec_result_from_service(
   stdout: String,
   stderr: String,
   overran: Bool = false,
-  wall_deadline_seconds: Optional<Second> = Absent,
+  wall_deadline_seconds: Optional<std.measure.Second> = std.optional.Absent,
 ) -> SshSessionExecResult {
   SshSessionExecResult {
     exit_code: exit_code,
@@ -254,7 +246,7 @@ fn ssh_session_exec_result_from_service(
   }
 }
 
-fn ssh_session_exec(host: NonEmptyStr, command: NonEmptyStr) -> SshSessionExecResult {
+fn ssh_session_exec(host: std.types.NonEmptyStr, command: std.types.NonEmptyStr) -> SshSessionExecResult {
   let result = ssh.Session.Exec(host: host, command: command)
   ssh_session_exec_result_from_service(
     exit_code: result.exit_code,
@@ -264,7 +256,7 @@ fn ssh_session_exec(host: NonEmptyStr, command: NonEmptyStr) -> SshSessionExecRe
   )
 }
 
-fn ssh_session_exec_portable_words(client_args: List<String>, wall_deadline: Optional<Second>) -> SshSessionExecResult {
+fn ssh_session_exec_portable_words(client_args: std.types.List<String>, wall_deadline: Optional<std.measure.Second>) -> SshSessionExecResult {
   let result = ssh.Session.ExecPortableWords(client_args: client_args, wall_deadline: wall_deadline)
   ssh_session_exec_result_from_service(
     exit_code: result.exit_code,
@@ -276,7 +268,7 @@ fn ssh_session_exec_portable_words(client_args: List<String>, wall_deadline: Opt
   )
 }
 
-fn ssh_session_exec_portable_words_with_stdin(client_args: List<String>, stdin_payload: String, wall_deadline: Optional<Second>) -> SshSessionExecResult {
+fn ssh_session_exec_portable_words_with_stdin(client_args: std.types.List<String>, stdin_payload: String, wall_deadline: Optional<std.measure.Second>) -> SshSessionExecResult {
   let result = ssh.Session.ExecPortableWordsWithStdin(client_args: client_args, stdin_payload: stdin_payload, wall_deadline: wall_deadline)
   ssh_session_exec_result_from_service(
     exit_code: result.exit_code,
@@ -288,7 +280,7 @@ fn ssh_session_exec_portable_words_with_stdin(client_args: List<String>, stdin_p
   )
 }
 
-fn ssh_session_exec_portable_words_from_file(client_args: List<String>, input_file: FilePath, wall_deadline: Optional<Second>) -> SshSessionExecResult {
+fn ssh_session_exec_portable_words_from_file(client_args: std.types.List<String>, input_file: std.types.FilePath, wall_deadline: Optional<std.measure.Second>) -> SshSessionExecResult {
   let result = ssh.Session.ExecPortableWordsFromFile(client_args: client_args, input_file: input_file, wall_deadline: wall_deadline)
   ssh_session_exec_result_from_service(
     exit_code: result.exit_code, success: result.success, stdout: result.stdout, stderr: result.stderr,
@@ -296,7 +288,7 @@ fn ssh_session_exec_portable_words_from_file(client_args: List<String>, input_fi
   )
 }
 
-fn ssh_session_exec_script(host: NonEmptyStr, script: String) -> SshSessionExecResult {
+fn ssh_session_exec_script(host: std.types.NonEmptyStr, script: String) -> SshSessionExecResult {
   let result = ssh.Session.ExecScript(host: host, script: script)
   ssh_session_exec_result_from_service(
     exit_code: result.exit_code,

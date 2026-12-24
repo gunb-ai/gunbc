@@ -6,98 +6,27 @@ use self::BorrowedCensusDeclLookup::*;
 use self::ConstructorDeclarationLookup::*;
 use self::DeclarationLookupFailure::*;
 use self::DeclaredArgContract::*;
-use crate::std_algebra::AlgebraTypeTemplate::{ContainerOf, ReceiverSelf};
-use crate::std_algebra::CollectionSizeEffect::*;
-use crate::std_algebra::ContainerSource::{Named, SameAsReceiver};
-use crate::std_algebra::CostShape::*;
-pub use crate::std_algebra::{
-    algebra_method_template_name, algebra_templates_for_profile, kernel_algebra_profile,
-    AlgebraFieldTemplate, AlgebraTypeTemplate, CollectionSizeEffect, ContainerSource, CostShape,
-};
-pub use crate::std_decl_ref::{decl_ref, DeclarationRef};
-pub use crate::std_induction::SubValueRelation;
-use crate::std_induction::SubValueRelation::*;
-use crate::std_primitive_projection::ProjectionFidelity::{
-    DivergentProjection, HostRealizedSeam, ModeledProjection,
-};
-pub use crate::std_primitive_projection::{
-    primitive_identity_runtime_name, primitive_projection_row_for_declaration, PrimitiveIdentity,
-    PrimitiveProjection, ProjectionFidelity,
-};
-pub use crate::std_types::is_kernel_type;
-pub use crate::v1_compiler_infer_emit_info::{enum_field_summary, struct_field_summary};
-use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
-use crate::v1_compiler_infer_env::OwnerImportRead::{
-    OwnerImportAbsent, OwnerImportAmbiguous, OwnerImportFound,
-};
-pub use crate::v1_compiler_infer_env::{
-    authored_name, borrowed_generic_param_names, census_declaration_type_env,
-    census_owner_import_decl, declaration_ref_of_declaration_node, declaration_substitution_basis,
-    declared_module_owner, global_bare_declarer_in_scope, global_bare_policy_candidate,
-    import_visible_name, is_recursive_type, listed_import_required_bare_call_blocked,
-    lookup_binding_by_name, lookup_binding_by_name_local, lookup_type, lookup_type_for,
-    qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup, GlobalBareCandidate,
-    GlobalBareLookupState, OwnerImportRead, SymbolIndex, TypeBinding, TypeEnv,
-};
-use crate::v1_compiler_infer_items::ItemKind::{
-    DataItem, FnItem, OtherItem, ResourceItem, ServiceItem, TypeItem,
-};
-pub use crate::v1_compiler_infer_items::{item_kind, ItemKind};
-use crate::v1_compiler_infer_method::NonDeclarationBinding::{
-    BuiltinFunction, DeclarationOnly, EmptyCollectionConstructor, KernelMethodOnly,
-};
-pub use crate::v1_compiler_infer_method::{
-    bare_call_non_declaration_binding, infer_builtin_call_type, NonDeclarationBinding,
-};
-pub use crate::v1_compiler_infer_resolve::{
-    expand_nominal_alias_rhs, fn_type_param_names, node_with_declaration,
-    reference_with_declaration,
-};
-pub use crate::v1_compiler_infer_service::{
-    check_service_method_call_node, OpEntry, ServiceMethodResult,
-};
-pub use crate::v1_compiler_infer_sigs::CallTargetOutcome;
+pub use crate::v1_compiler_infer_env::{GlobalBareCandidate, SymbolIndex, TypeBinding, TypeEnv};
+pub use crate::v1_compiler_infer_service::OpEntry;
 use crate::v1_compiler_infer_sigs::CallTargetOutcome::*;
-use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
-use crate::v1_compiler_infer_sigs::FuncSigLookup::{
-    FuncSigAmbiguous, FuncSigResolved, FuncSigUnresolved,
-};
-use crate::v1_compiler_infer_sigs::ResolvedFormals::{
-    DeclarationBoundFormals, KernelGroundedFormals,
-};
+use crate::v1_compiler_infer_sigs::CallableIdentity::*;
+use crate::v1_compiler_infer_sigs::FuncSigLookup::*;
+use crate::v1_compiler_infer_sigs::ResolvedFormals::*;
 pub use crate::v1_compiler_infer_sigs::{
-    decide_callable_candidates, lookup_resolved_sig, parent_closure_callable_candidates,
-    CallableCandidate, CallableIdentity, FuncSigLookup, ResolvedFormals, ResolvedFuncEnv,
-    ResolvedFuncSig,
-};
-pub use crate::v1_compiler_infer_types::{
-    applied_field_type, child_type_node, emit_map_has, enrich_kernel_type,
-    instantiate_algebra_field, instantiate_algebra_type, is_declared_container_alias_spelling,
-    kernel_profile_lookup, method_receiver_element_node, node_is_keyed_collection,
-    node_is_set_collection, nominal_type_ref, normalize_access_type_node,
-    reground_alias_carrier_identity, type_node_is_callable,
+    CallTargetOutcome, CallableCandidate, CallableIdentity, FuncSigLookup, ResolvedFormals,
+    ResolvedFuncEnv,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CallTargetIdentity::{
-    CallableTargetUndetermined, LocallyBoundCall, RuntimePrimitiveCall, SourceDeclarationCall,
-};
-use crate::v1_std_core::Cardinality::{CardOptional, Required};
-use crate::v1_std_core::Connective::{Conj, Disj, NoConnective};
-use crate::v1_std_core::FieldAccessStyle::OptionalUnwrap;
-use crate::v1_std_core::FieldValueShape::{OptionalValue, PlainValue};
-use crate::v1_std_core::InferredNode::{Resolved, TypeVariable};
-use crate::v1_std_core::MethodSemantics::{
-    AlgebraMethodSemantics, PlainMethodSemantics, ServiceMethodSemantics,
-};
-pub use crate::v1_std_core::ResolvedFormal;
+use crate::v1_std_core::CallTargetIdentity::*;
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::FieldAccessStyle::*;
+use crate::v1_std_core::FieldValueShape::*;
+use crate::v1_std_core::InferredNode::*;
+use crate::v1_std_core::MethodSemantics::*;
 pub use crate::v1_std_core::{
-    authored_name_at, error_type, find_child_named, has_child_named,
-    is_interpreter_blocking_diagnostic, param_node_name_at, param_node_type_expr,
-    preserve_outer_optional_cardinality, qualified_last_segment, with_optional_cardinality,
-    with_required_cardinality, CallTargetIdentity, Cardinality, Connective,
-    DeclaredCallableIdentity, ErrorNode, FieldAccessStyle, FieldSummary, FieldValueShape,
-    InferredNode, MethodSemantics, NewlineIndex, Node,
+    CallTargetIdentity, Connective, DeclaredCallableIdentity, FieldAccessStyle, FieldSummary,
+    FieldValueShape, InferredNode, MethodSemantics, NewlineIndex, Node, ResolvedFormal,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -113,9 +42,9 @@ pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KnownMethodResolution {
-    pub semantics: Option<Rc<MethodSemantics>>,
-    pub result_type: Option<Rc<Node>>,
-    pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+    pub semantics: Option<Rc<crate::v1_std_core::MethodSemantics>>,
+    pub result_type: Option<Rc<crate::v1_std_core::Node>>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
     pub rest_operation: bool,
 }
 
@@ -131,24 +60,31 @@ pub fn lookup_in_scope(
 
 pub fn builtin_callable_candidates(name: String) -> Rc<Vec<Rc<CallableCandidate>>> {
     match crate::v1_compiler_infer_method::infer_builtin_call_type(name.clone()) {
-        Some(builtin_return) => Rc::new(vec![Rc::new(CallableCandidate {
-            identity: Rc::new(CallableIdentity::BuiltinCallable {
-                primitive_name: name.clone(),
-            }),
-            sig: Rc::new(ResolvedFuncSig {
-                name: name.clone(),
-                params: Rc::new(vec![]),
-                resolved_formals: Rc::new(ResolvedFormals::KernelGroundedFormals {
-                    formals: Rc::new(vec![]),
+        Some(builtin_return) => Rc::new(vec![Rc::new(
+            crate::v1_compiler_infer_sigs::CallableCandidate {
+                identity: Rc::new(CallableIdentity::BuiltinCallable {
+                    primitive_name: name.clone(),
                 }),
-                inferred: builtin_return.clone(),
-                output_provenance: Rc::new(vec![]),
-                variant_provenance: v1_rt::rc_empty_map::<
-                    String,
-                    Rc<HashMap<String, Rc<HashMap<String, Rc<SubValueRelation>>>>>,
-                >(),
-            }),
-        })]),
+                sig: Rc::new(crate::v1_compiler_infer_sigs::ResolvedFuncSig {
+                    name: name.clone(),
+                    params: Rc::new(vec![]),
+                    resolved_formals: Rc::new(ResolvedFormals::KernelGroundedFormals {
+                        formals: Rc::new(vec![]),
+                    }),
+                    inferred: builtin_return.clone(),
+                    output_provenance: Rc::new(vec![]),
+                    variant_provenance: v1_rt::rc_empty_map::<
+                        String,
+                        Rc<
+                            HashMap<
+                                String,
+                                Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>,
+                            >,
+                        >,
+                    >(),
+                }),
+            },
+        )]),
         std::option::Option::None => Rc::new(vec![]),
     }
 }
@@ -353,7 +289,7 @@ pub fn callable_lookup_over_candidates(
     match v1_rt::map_get(&func_env.local.clone(), name.clone()) {
         Some(sig) => Rc::new(FuncSigLookup::FuncSigResolved {
             sig: sig.clone(),
-            declared: Rc::new(DeclaredCallableIdentity {
+            declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                 owner_module_path: func_env.name.clone(),
                 decl_name: crate::v1_std_core::qualified_last_segment(name.clone()),
             }),
@@ -464,15 +400,17 @@ pub fn qualified_owner_callable_candidates(
 ) -> Rc<Vec<Rc<CallableCandidate>>> {
     if (env.name.clone() == owner.clone()) {
         match v1_rt::map_get(&env.local.clone(), leaf.clone()) {
-            Some(sig) => Rc::new(vec![Rc::new(CallableCandidate {
-                identity: Rc::new(CallableIdentity::DeclaredCallable {
-                    identity: Rc::new(DeclaredCallableIdentity {
-                        owner_module_path: owner.clone(),
-                        decl_name: leaf.clone(),
+            Some(sig) => Rc::new(vec![Rc::new(
+                crate::v1_compiler_infer_sigs::CallableCandidate {
+                    identity: Rc::new(CallableIdentity::DeclaredCallable {
+                        identity: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+                            owner_module_path: owner.clone(),
+                            decl_name: leaf.clone(),
+                        }),
                     }),
-                }),
-                sig: sig.clone(),
-            })]),
+                    sig: sig.clone(),
+                },
+            )]),
             std::option::Option::None => Rc::new(vec![]),
         }
     } else {
@@ -529,7 +467,7 @@ pub fn func_env_declared_func_sig(
                 match v1_rt::map_get(&func_env.local.clone(), name.clone()) {
                     Some(sig) => Rc::new(FuncSigLookup::FuncSigResolved {
                         sig: sig.clone(),
-                        declared: Rc::new(DeclaredCallableIdentity {
+                        declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                             owner_module_path: func_env.name.clone(),
                             decl_name: crate::v1_std_core::qualified_last_segment(name.clone()),
                         }),
@@ -596,7 +534,7 @@ pub fn func_env_declared_func_sig(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BorrowedCensusDecl {
     pub owner_module_path: String,
-    pub node: Rc<Node>,
+    pub node: Rc<crate::v1_std_core::Node>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -606,7 +544,7 @@ pub enum BorrowedCensusDeclLookup {
         declaration: Rc<BorrowedCensusDecl>,
     },
     BorrowedCensusDeclAmbiguous {
-        candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
+        candidates: Rc<Vec<Rc<crate::v1_compiler_infer_env::GlobalBareCandidate>>>,
     },
     BorrowedCensusDeclNotFound,
 }
@@ -695,7 +633,7 @@ impl DeclarationLookupFailure {
 pub enum ConstructorDeclarationLookup {
     ExactConstructorDeclaration {
         identity: Rc<ExactDeclarationIdentity>,
-        declaration: Rc<Node>,
+        declaration: Rc<crate::v1_std_core::Node>,
     },
     NotAdmissionBearingReference,
     AdmissionBearingDeclarationUnavailable {
@@ -779,7 +717,16 @@ pub fn census_qualified_return_type(
             env.clone(),
             owner_module_path.clone(),
         );
-        if ((r.diagnostics.clone().len() as i64) == 0) {
+        if !{
+            let mut __found = false;
+            for d in r.diagnostics.clone().iter().cloned() {
+                if crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        } {
             {
                 let preserved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(
                     raw_return.clone(),
@@ -811,7 +758,7 @@ pub fn census_qualified_return_type(
                 ),
             ) != "".to_string())
             {
-                error_type()
+                crate::v1_std_core::error_type()
             } else {
                 raw_return.clone()
             }
@@ -836,7 +783,7 @@ pub fn callable_candidate_from_declaration(
             }
             _ => match node.type_annotation.clone() {
                 Some(ann) => ann.clone(),
-                std::option::Option::None => error_type(),
+                std::option::Option::None => crate::v1_std_core::error_type(),
             },
         };
         let return_type = census_qualified_return_type(
@@ -845,14 +792,14 @@ pub fn callable_candidate_from_declaration(
             node.clone(),
             raw_return,
         );
-        Rc::new(CallableCandidate {
+        Rc::new(crate::v1_compiler_infer_sigs::CallableCandidate {
             identity: Rc::new(CallableIdentity::DeclaredCallable {
-                identity: Rc::new(DeclaredCallableIdentity {
+                identity: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                     owner_module_path: owner_module_path.clone(),
                     decl_name: crate::v1_std_core::qualified_last_segment(name.clone()),
                 }),
             }),
-            sig: Rc::new(ResolvedFuncSig {
+            sig: Rc::new(crate::v1_compiler_infer_sigs::ResolvedFuncSig {
                 name: name.clone(),
                 params: node.params.clone(),
                 resolved_formals: Rc::new(ResolvedFormals::DeclarationBoundFormals {
@@ -866,7 +813,12 @@ pub fn callable_candidate_from_declaration(
                 output_provenance: Rc::new(vec![]),
                 variant_provenance: v1_rt::rc_empty_map::<
                     String,
-                    Rc<HashMap<String, Rc<HashMap<String, Rc<SubValueRelation>>>>>,
+                    Rc<
+                        HashMap<
+                            String,
+                            Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>,
+                        >,
+                    >,
                 >(),
             }),
         })
@@ -987,7 +939,7 @@ pub fn census_declaration_bound_formals(
                         type_env.symbol_index.clone(),
                         type_env.source_indices.clone(),
                     );
-                    Rc::new(ResolvedFormal {
+                    Rc::new(crate::v1_std_core::ResolvedFormal {
                         parameter_identity: crate::v1_std_core::param_node_name_at(
                             p.clone(),
                             type_env.source_indices.clone(),
@@ -1064,12 +1016,12 @@ let raw_return = match node.inferred.clone().as_deref().cloned() {
     Some(crate::v1_std_core::InferredNode::Resolved { node: inferred, .. }) => inferred.clone(),
     _ => match node.type_annotation.clone() {
     Some(ann) => ann.clone(),
-    std::option::Option::None => error_type(),
+    std::option::Option::None => crate::v1_std_core::error_type(),
 },
 };
 if (bd.owner_module_path.clone() == type_env.module_path.clone()) {
                         Rc::new(FuncSigLookup::FuncSigResolved {
-    sig: Rc::new(ResolvedFuncSig {
+    sig: Rc::new(crate::v1_compiler_infer_sigs::ResolvedFuncSig {
     name: name.clone(),
     params: node.params.clone(),
     resolved_formals: Rc::new(ResolvedFormals::DeclarationBoundFormals {
@@ -1077,9 +1029,9 @@ if (bd.owner_module_path.clone() == type_env.module_path.clone()) {
 }),
     inferred: raw_return.clone(),
     output_provenance: Rc::new(vec![]),
-    variant_provenance: v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<HashMap<String, Rc<SubValueRelation>>>>>>(),
+    variant_provenance: v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>>>>(),
 }),
-    declared: Rc::new(DeclaredCallableIdentity {
+    declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
     owner_module_path: bd.owner_module_path.clone(),
     decl_name: crate::v1_std_core::qualified_last_segment(name.clone()),
 }),
@@ -1088,7 +1040,7 @@ if (bd.owner_module_path.clone() == type_env.module_path.clone()) {
                         {
                             let qualified_return = crate::v1_compiler_infer_env::qualify_borrowed_type_names(raw_return.clone(), bd.owner_module_path.clone(), type_env.clone(), excluded, false);
 Rc::new(FuncSigLookup::FuncSigResolved {
-    sig: Rc::new(ResolvedFuncSig {
+    sig: Rc::new(crate::v1_compiler_infer_sigs::ResolvedFuncSig {
     name: name.clone(),
     params: node.params.clone(),
     resolved_formals: Rc::new(ResolvedFormals::DeclarationBoundFormals {
@@ -1096,9 +1048,9 @@ Rc::new(FuncSigLookup::FuncSigResolved {
 }),
     inferred: qualified_return.clone(),
     output_provenance: Rc::new(vec![]),
-    variant_provenance: v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<HashMap<String, Rc<SubValueRelation>>>>>>(),
+    variant_provenance: v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>>>>(),
 }),
-    declared: Rc::new(DeclaredCallableIdentity {
+    declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
     owner_module_path: bd.owner_module_path.clone(),
     decl_name: crate::v1_std_core::qualified_last_segment(name.clone()),
 }),
@@ -1144,7 +1096,8 @@ pub fn lookup_field_type_node(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let is_optional = (n.return_cardinality.clone() == Cardinality::CardOptional);
+        let is_optional =
+            (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         if is_optional.clone() {
             {
                 let inner = crate::v1_std_core::with_required_cardinality(n.clone());
@@ -1509,9 +1462,10 @@ pub fn field_summary_for_type(
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let resolved = resolve_scrutinee_type_node(env.clone(), base_type);
         let normed = crate::v1_compiler_infer_types::normalize_access_type_node(resolved.clone());
-        let normed_opt = (normed.return_cardinality.clone() == Cardinality::CardOptional);
+        let normed_opt =
+            (normed.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         if ((field.clone() == "value".to_string()) && normed_opt.clone()) {
-            Some(Rc::new(FieldSummary {
+            Some(Rc::new(crate::v1_std_core::FieldSummary {
                 access_style: FieldAccessStyle::OptionalUnwrap,
                 value_shape: FieldValueShape::PlainValue,
             }))
@@ -1520,7 +1474,7 @@ pub fn field_summary_for_type(
                 {
                     let inner = crate::v1_std_core::with_required_cardinality(normed.clone());
                     match field_summary_for_type(inner, env.clone(), field.clone()) {
-                        Some(inner_summary) => Some(Rc::new(FieldSummary {
+                        Some(inner_summary) => Some(Rc::new(crate::v1_std_core::FieldSummary {
                             access_style: inner_summary.access_style.clone(),
                             value_shape: FieldValueShape::OptionalValue,
                         })),
@@ -1552,17 +1506,17 @@ pub fn field_summary_for_type(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MethodFieldResult {
-    pub field_node: Rc<Node>,
-    pub result_type: Rc<Node>,
-    pub size_effect: Option<CollectionSizeEffect>,
-    pub cost_shape: Option<CostShape>,
-    pub algebra_template: Option<Rc<AlgebraFieldTemplate>>,
+    pub field_node: Rc<crate::v1_std_core::Node>,
+    pub result_type: Rc<crate::v1_std_core::Node>,
+    pub size_effect: Option<crate::std_algebra::CollectionSizeEffect>,
+    pub cost_shape: Option<crate::std_algebra::CostShape>,
+    pub algebra_template: Option<Rc<crate::std_algebra::AlgebraFieldTemplate>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StructuralMethodLookup {
     pub resolution: Option<Rc<MethodFieldResult>>,
-    pub kernel_diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+    pub kernel_diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
 pub fn product_field_result_type(field: Rc<Node>) -> Option<Rc<Node>> {
@@ -1585,7 +1539,8 @@ pub fn map_lookup_result_type(
     if (crate::v1_std_core::authored_name_at(source_indices, product) == "Map".to_string()) {
         match product_field_result_type(field) {
             Some(raw) => {
-                if (raw.return_cardinality.clone() == Cardinality::CardOptional) {
+                if (raw.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
+                {
                     Some(raw.clone())
                 } else {
                     Some(crate::v1_std_core::with_optional_cardinality(raw.clone()))
@@ -1763,12 +1718,14 @@ pub fn lookup_structural_method(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum DeclaredArgContract {
-    ContractKnown { types: Rc<Vec<Rc<Node>>> },
+    ContractKnown {
+        types: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    },
     MethodUnresolved,
     ContractUnavailable,
 }
 impl DeclaredArgContract {
-    pub fn types(&self) -> Rc<Vec<Rc<Node>>> {
+    pub fn types(&self) -> Rc<Vec<Rc<crate::v1_std_core::Node>>> {
         match self {
             DeclaredArgContract::ContractKnown { types: __val, .. } => __val.clone(),
             DeclaredArgContract::MethodUnresolved => panic!("no types on unit variant"),

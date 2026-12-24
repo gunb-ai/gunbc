@@ -1,28 +1,10 @@
 module gunbc.host.managed_host_boot_once
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.measure { Second, second }
-import std.optional { Present, Absent }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.bmc.types {
-  RedfishBootSourceOverrideTarget, RedfishBootSourceOverrideEnabled, RedfishBootSourceOverrideMode,
-  BootTargetPxe, BootTargetCd, BootOverrideContinuous, BootOverrideOnce,
-  BootOverrideModeUefi, BootOverrideModeLegacy,
-}
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import gunbc.host.bmc_control_binding {
-  BmcControlStanding, BmcControlBound, BmcControlAccessUnobserved, BmcControlNotSecured, BmcControlEndpointMismatch,
-  bmc_control_route_endpoint, bmc_control_route_account,
-}
-import gunbc.host.managed_host {
-  ManagedHostLookup, ManagedHostFound, ManagedHostFoundUnderDeclaredDrop, ManagedHostNotManaged,
-  managed_host_binding_for,
-}
 
 type BootOnceSetting {
-  target: RedfishBootSourceOverrideTarget
-  enabled: RedfishBootSourceOverrideEnabled
-  mode: RedfishBootSourceOverrideMode
+  target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
+  enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled
+  mode: extdeps.bmc.types.RedfishBootSourceOverrideMode
 }
 
 type BootOnceReadback
@@ -30,43 +12,43 @@ type BootOnceReadback
   | BootOnceReadbackAbsent
 
 type BootOnceStep
-  = BootOnceSet { controller: BmcControllerEndpoint, setting: BootOnceSetting }
-  | BootOnceReadBack { controller: BmcControllerEndpoint, expected: BootOnceSetting }
-  | BootOnceReset { controller: BmcControllerEndpoint }
+  = BootOnceSet { controller: extdeps.bmc.endpoint.BmcControllerEndpoint, setting: BootOnceSetting }
+  | BootOnceReadBack { controller: extdeps.bmc.endpoint.BmcControllerEndpoint, expected: BootOnceSetting }
+  | BootOnceReset { controller: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
 type BootOnceRefusalCause
-  = BootOnceHostNotManaged { host: NonEmptyStr }
+  = BootOnceHostNotManaged { host: std.types.NonEmptyStr }
   | BootOnceHostUnbound
   | BootOnceFirmwareLegacy
-  | BootOnceTargetNotAllowed { target: RedfishBootSourceOverrideTarget }
+  | BootOnceTargetNotAllowed { target: extdeps.bmc.types.RedfishBootSourceOverrideTarget }
   | BootOnceReadbackMismatch { expected: BootOnceSetting, observed: BootOnceReadback }
 
 type BootOncePlan
   = BootOnceRefused { cause: BootOnceRefusalCause }
-  | BootOnceStaged { account: NonEmptyStr, controller: BmcControllerEndpoint, setting: BootOnceSetting }
-  | BootOnceResetAdmitted { account: NonEmptyStr, steps: List<BootOnceStep> }
-  | BootOnceResetRefused { account: NonEmptyStr, steps: List<BootOnceStep>, cause: BootOnceRefusalCause }
+  | BootOnceStaged { account: std.types.NonEmptyStr, controller: extdeps.bmc.endpoint.BmcControllerEndpoint, setting: BootOnceSetting }
+  | BootOnceResetAdmitted { account: std.types.NonEmptyStr, steps: std.types.List<BootOnceStep> }
+  | BootOnceResetRefused { account: std.types.NonEmptyStr, steps: std.types.List<BootOnceStep>, cause: BootOnceRefusalCause }
 
 type BootOnceReadBackSleepDuration sole_constructor {
-  duration: Second
-  source: NonEmptyStr
+  duration: std.measure.Second
+  source: std.types.NonEmptyStr
 }
 
 data boot_once_read_back_sleep: BootOnceReadBackSleepDuration = BootOnceReadBackSleepDuration {
-  duration: second(count: 45),
+  duration: std.measure.second(count: 45),
   source: "the BMC needs ~45s to apply the boot override before the read-back reflects it",
 }
 
-data managed_host_boot_once_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NOT DISSOLVED BY PXE 2c, AND ITS NAMED CONSUMER TURNED OUT TO BE SOMEWHERE ELSE. This row named gunbc.host.network_install as the executing consumer of plan_boot_once_on_standing + settle_boot_once_read_back, and 2c did land (gunbc.host.network_install, branch session/cool-owl-838) -- but it boots its subject through the live route that already exists: gunbc.machine_intake.oob_boot_handoff oob_boot_handoff, reached through gunbc.host.install_boot_subject install_boot_drive_handoff, which reads boot parameter 5 back and gates the power action on its OWN verdict over that reading. Consuming this module's planner plus a second settle over the same bytes would have been the fork gunbc.integration_concern records (settle_boot_once_read_back vs boot_readback_verdict: this module has a planner and a settle and no executing transport, that one has the transport and its own verdict). So this row stays UNBOUND, and the delete-or-fold decision -- which of the two is the authority for a boot-once -- belongs to smart-crane-730 under trigger 'boot-once consolidation, smart-crane-730'. What is NOT in question: the safety property this module states (set, read back, and admit the reset only on the OBSERVED reading) is honored by the route 2c used; it is stated twice, once per lane, which is the defect." as NonEmptyStr,
+data managed_host_boot_once_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NOT DISSOLVED BY PXE 2c, AND ITS NAMED CONSUMER TURNED OUT TO BE SOMEWHERE ELSE. This row named gunbc.host.network_install as the executing consumer of plan_boot_once_on_standing + settle_boot_once_read_back, and 2c did land (gunbc.host.network_install, branch session/cool-owl-838) -- but it boots its subject through the live route that already exists: gunbc.machine_intake.oob_boot_handoff oob_boot_handoff, reached through gunbc.host.install_boot_subject install_boot_drive_handoff, which reads boot parameter 5 back and gates the power action on its OWN verdict over that reading. Consuming this module's planner plus a second settle over the same bytes would have been the fork gunbc.integration_concern records (settle_boot_once_read_back vs boot_readback_verdict: this module has a planner and a settle and no executing transport, that one has the transport and its own verdict). So this row stays UNBOUND, and the delete-or-fold decision -- which of the two is the authority for a boot-once -- belongs to smart-crane-730 under trigger 'boot-once consolidation, smart-crane-730'. What is NOT in question: the safety property this module states (set, read back, and admit the reset only on the OBSERVED reading) is honored by the route 2c used; it is stated twice, once per lane, which is the defect." as std.types.NonEmptyStr,
 )
 
-fn boot_once_intended_setting(target: RedfishBootSourceOverrideTarget) -> BootOnceSetting {
-  BootOnceSetting { target: target, enabled: BootOverrideOnce, mode: BootOverrideModeUefi }
+fn boot_once_intended_setting(target: extdeps.bmc.types.RedfishBootSourceOverrideTarget) -> BootOnceSetting {
+  BootOnceSetting { target: target, enabled: extdeps.bmc.types.BootOverrideOnce, mode: extdeps.bmc.types.BootOverrideModeUefi }
 }
 
-fn boot_once_target_is_allowed(target: RedfishBootSourceOverrideTarget) -> Bool {
-  target == BootTargetPxe || target == BootTargetCd
+fn boot_once_target_is_allowed(target: extdeps.bmc.types.RedfishBootSourceOverrideTarget) -> Bool {
+  target == extdeps.bmc.types.BootTargetPxe || target == extdeps.bmc.types.BootTargetCd
 }
 
 fn boot_once_setting_matches(expected: BootOnceSetting, observed: BootOnceSetting) -> Bool {
@@ -76,29 +58,29 @@ fn boot_once_setting_matches(expected: BootOnceSetting, observed: BootOnceSettin
 }
 
 type BoundController
-  = BoundControllerFound { endpoint: BmcControllerEndpoint, account: NonEmptyStr }
+  = BoundControllerFound { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, account: std.types.NonEmptyStr }
   | BoundControllerAbsent
 
-fn bound_controller_of(standing: BmcControlStanding) -> BoundController {
+fn bound_controller_of(standing: gunbc.host.bmc_control_binding.BmcControlStanding) -> BoundController {
   match standing {
-    BmcControlBound { route: r } =>
-      match bmc_control_route_account(route: r) {
-        Present { value: a } =>
-          BoundControllerFound { endpoint: bmc_control_route_endpoint(route: r), account: a }
-        Absent => BoundControllerAbsent
+    gunbc.host.bmc_control_binding.BmcControlBound { route: r } =>
+      match gunbc.host.bmc_control_binding.bmc_control_route_account(route: r) {
+        std.optional.Present { value: a } =>
+          BoundControllerFound { endpoint: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r), account: a }
+        std.optional.Absent => BoundControllerAbsent
       }
-    BmcControlAccessUnobserved { endpoint: _ } => BoundControllerAbsent
-    BmcControlNotSecured { cause: _ } => BoundControllerAbsent
-    BmcControlEndpointMismatch { observed: _, secured: _ } => BoundControllerAbsent
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => BoundControllerAbsent
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => BoundControllerAbsent
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => BoundControllerAbsent
   }
 }
 
 fn plan_boot_once_on_standing(
-  control: BmcControlStanding,
-  target: RedfishBootSourceOverrideTarget,
-  mode: RedfishBootSourceOverrideMode,
+  control: gunbc.host.bmc_control_binding.BmcControlStanding,
+  target: extdeps.bmc.types.RedfishBootSourceOverrideTarget,
+  mode: extdeps.bmc.types.RedfishBootSourceOverrideMode,
 ) -> BootOncePlan {
-  if mode == BootOverrideModeLegacy {
+  if mode == extdeps.bmc.types.BootOverrideModeLegacy {
     BootOnceRefused { cause: BootOnceFirmwareLegacy }
   } else if !boot_once_target_is_allowed(target: target) {
     BootOnceRefused { cause: BootOnceTargetNotAllowed { target: target } }
@@ -153,15 +135,15 @@ fn settle_boot_once_read_back(plan: BootOncePlan, observed: BootOnceReadback) ->
 }
 
 fn boot_once_plan_for_managed_host(
-  host: NonEmptyStr,
-  target: RedfishBootSourceOverrideTarget,
-  mode: RedfishBootSourceOverrideMode,
+  host: std.types.NonEmptyStr,
+  target: extdeps.bmc.types.RedfishBootSourceOverrideTarget,
+  mode: extdeps.bmc.types.RedfishBootSourceOverrideMode,
 ) -> BootOncePlan {
-  match managed_host_binding_for(host: host) {
-    ManagedHostNotManaged { host: h } => BootOnceRefused { cause: BootOnceHostNotManaged { host: h } }
-    ManagedHostFound { host: _, control: c } =>
+  match gunbc.host.managed_host.managed_host_binding_for(host: host) {
+    gunbc.host.managed_host.ManagedHostNotManaged { host: h } => BootOnceRefused { cause: BootOnceHostNotManaged { host: h } }
+    gunbc.host.managed_host.ManagedHostFound { host: _, control: c } =>
       plan_boot_once_on_standing(control: c, target: target, mode: mode)
-    ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } =>
+    gunbc.host.managed_host.ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } =>
       plan_boot_once_on_standing(control: c, target: target, mode: mode)
   }
 }
@@ -181,7 +163,7 @@ fn boot_once_read_back_precedes_reset(plan: BootOncePlan) -> Bool {
   }
 }
 
-fn order_state_of(steps: List<BootOnceStep>) -> BootOnceOrderState {
+fn order_state_of(steps: std.types.List<BootOnceStep>) -> BootOnceOrderState {
   fold(
     steps,
     init: BootOnceOrderState { has_read_back: false, has_reset: false, reset_before_read_back: false },

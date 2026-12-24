@@ -1,48 +1,31 @@
 module test.claim.roadmap.roadmap_attempt_occurrence_witness
 
-import std.types { Bool, String, Int, List, NonEmptyStr }
-import gunbc.worker_lifecycle {
-  WorkerProcessEvidence, WorkerProcessRunning, WorkerProcessExited, WorkerProcessAbsent, WorkerProcessUnobserved,
-}
-import gunbc.roadmap.roadmap_attempt_occurrence {
-  AttemptContainer, AttemptContainerTmux, AttemptContainerSystemdUnit, attempt_container_name,
-  DispatchAttemptOccurrence,
-  AttemptOccurrenceObserved, AttemptOccurrenceUnclassified, AttemptOccurrenceForeign, AttemptOccurrenceMalformed,
-  ObservedContainerRow, DurableAttemptRecord,
-  occurrence_population, occurrence_population_conserved, occurrence_unit_identity,
-  OccurrenceIdentityParsed, OccurrenceIdentityUnparseable,
-}
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchSessionsObserved, LaunchGateVerdict, GatePassed, GateRefused,
-  LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict,
-  launch_gate_live, launch_occupying_count, occurrence_census_row, LaunchCensusRow,
-}
 
-fn running_unit(unit: String) -> ObservedContainerRow {
-  ObservedContainerRow {
-    container: AttemptContainerSystemdUnit { unit: unit },
-    process: WorkerProcessRunning { command: "gunbc-harness" as NonEmptyStr },
+fn running_unit(unit: String) -> gunbc.roadmap.roadmap_attempt_occurrence.ObservedContainerRow {
+  gunbc.roadmap.roadmap_attempt_occurrence.ObservedContainerRow {
+    container: gunbc.roadmap.roadmap_attempt_occurrence.AttemptContainerSystemdUnit { unit: unit },
+    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "gunbc-harness" as std.types.NonEmptyStr },
   }
 }
 
-fn running_tmux(session: String) -> ObservedContainerRow {
-  ObservedContainerRow {
-    container: AttemptContainerTmux { session: session },
-    process: WorkerProcessRunning { command: "codex" as NonEmptyStr },
+fn running_tmux(session: String) -> gunbc.roadmap.roadmap_attempt_occurrence.ObservedContainerRow {
+  gunbc.roadmap.roadmap_attempt_occurrence.ObservedContainerRow {
+    container: gunbc.roadmap.roadmap_attempt_occurrence.AttemptContainerTmux { session: session },
+    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr },
   }
 }
 
-fn record(node: String, attempt: String) -> DurableAttemptRecord {
-  DurableAttemptRecord {
+fn record(node: String, attempt: String) -> gunbc.roadmap.roadmap_attempt_occurrence.DurableAttemptRecord {
+  gunbc.roadmap.roadmap_attempt_occurrence.DurableAttemptRecord {
     node: node,
     attempt: attempt,
     spawn_identity: "cause=timer mode=manual instance=srv1 revision=abc",
   }
 }
 
-fn census_rows(population: List<DispatchAttemptOccurrence>) -> List<LaunchCensusRow> {
+fn census_rows(population: std.types.List<gunbc.roadmap.roadmap_attempt_occurrence.DispatchAttemptOccurrence>) -> std.types.List<gunbc.roadmap.roadmap_launch_admission.LaunchCensusRow> {
   fold(population, init: [], f: fn(acc, o) {
-    match occurrence_census_row(o: o) {
+    match gunbc.roadmap.roadmap_launch_admission.occurrence_census_row(o: o) {
       Absent => acc
       Present { value: row } => concat(acc, [row])
     }
@@ -50,53 +33,53 @@ fn census_rows(population: List<DispatchAttemptOccurrence>) -> List<LaunchCensus
 }
 
 test fn a_systemd_held_attempt_is_live_and_occupies() -> Bool {
-  let population = occurrence_population(
-    containers: [running_unit(unit: "gunbc-attempt-node-a-cd172fe81b806160.service")],
-    records: [record(node: "node-a", attempt: "cd172fe81b806160")],
+  let population = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
+    containers: [running_unit(unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service")],
+    records: [record(node: "rn_node-a", attempt: "cd172fe81b806160")],
   )
   let rows = census_rows(population: population)
   match population.first() {
-    Present { value: AttemptOccurrenceObserved { node, attempt, container, process, spawn_identity } } =>
-      node == "node-a"
+    Present { value: gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceObserved { node, attempt, container, process, spawn_identity } } =>
+      node == "rn_node-a"
         && attempt == "cd172fe81b806160"
         && spawn_identity == "cause=timer mode=manual instance=srv1 revision=abc"
         && (match container {
-          Present { value: c } => attempt_container_name(c: c) == "gunbc-attempt-node-a-cd172fe81b806160.service"
+          Present { value: c } => gunbc.roadmap.roadmap_attempt_occurrence.attempt_container_name(c: c) == "gunbc-attempt-rn_node-a-cd172fe81b806160.service"
           Absent => false
         })
         && (match process {
-          WorkerProcessRunning { command: _ } => true
+          gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => true
           _ => false
         })
-        && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "node-a") {
-          GateRefused { refusal } =>
+        && (match gunbc.roadmap.roadmap_launch_admission.launch_gate_live(sessions: (gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: rows }), node_id: "rn_node-a") {
+          gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal } =>
             match refusal {
-              LaunchAlreadyLive { session_name } => session_name == "gunbc-attempt-node-a-cd172fe81b806160.service"
+              gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name } => session_name == "gunbc-attempt-rn_node-a-cd172fe81b806160.service"
               _ => false
             }
           _ => false
         })
-        && launch_occupying_count(live: rows) == 1
+        && gunbc.roadmap.roadmap_launch_admission.launch_occupying_count(live: rows) == 1
     _ => false
   }
 }
 
 test fn a_mixed_population_classifies_each_and_conserves() -> Bool {
   let containers = [
-    running_tmux(session: "gunbc-dispatch-node-b"),
-    running_unit(unit: "gunbc-attempt-node-a-cd172fe81b806160.service"),
+    running_tmux(session: "gunbc-dispatch-rn_node-b"),
+    running_unit(unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service"),
   ]
-  let records = [record(node: "node-b", attempt: "bbbbbbbbbbbbbbbb"), record(node: "node-a", attempt: "cd172fe81b806160")]
-  let population = occurrence_population(containers: containers, records: records)
+  let records = [record(node: "rn_node-b", attempt: "bbbbbbbbbbbbbbbb"), record(node: "rn_node-a", attempt: "cd172fe81b806160")]
+  let population = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(containers: containers, records: records)
   let rows = census_rows(population: population)
   count(population) == 2
-    && occurrence_population_conserved(containers: containers, records: records, population: population)
+    && gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population_conserved(containers: containers, records: records, population: population)
     && count(rows) == 2
-    && launch_occupying_count(live: rows) == 2
-    && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "node-b") {
-      GateRefused { refusal } =>
+    && gunbc.roadmap.roadmap_launch_admission.launch_occupying_count(live: rows) == 2
+    && (match gunbc.roadmap.roadmap_launch_admission.launch_gate_live(sessions: (gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: rows }), node_id: "rn_node-b") {
+      gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal } =>
         match refusal {
-          LaunchAlreadyLive { session_name } => session_name == "gunbc-dispatch-node-b"
+          gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name } => session_name == "gunbc-dispatch-rn_node-b"
           _ => false
         }
       _ => false
@@ -104,19 +87,19 @@ test fn a_mixed_population_classifies_each_and_conserves() -> Bool {
 }
 
 test fn an_unread_occurrence_occupies_and_refuses_its_node() -> Bool {
-  let population = occurrence_population(
-    containers: [ObservedContainerRow {
-      container: AttemptContainerSystemdUnit { unit: "gunbc-attempt-node-a-cd172fe81b806160.service" },
-      process: WorkerProcessUnobserved { reason: "ExecMainStatus unreadable" as NonEmptyStr },
+  let population = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
+    containers: [gunbc.roadmap.roadmap_attempt_occurrence.ObservedContainerRow {
+      container: gunbc.roadmap.roadmap_attempt_occurrence.AttemptContainerSystemdUnit { unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service" },
+      process: gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "ExecMainStatus unreadable" as std.types.NonEmptyStr },
     }],
-    records: [record(node: "node-a", attempt: "cd172fe81b806160")],
+    records: [record(node: "rn_node-a", attempt: "cd172fe81b806160")],
   )
   let rows = census_rows(population: population)
-  launch_occupying_count(live: rows) == 1
-    && (match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "node-a") {
-      GateRefused { refusal } =>
+  gunbc.roadmap.roadmap_launch_admission.launch_occupying_count(live: rows) == 1
+    && (match gunbc.roadmap.roadmap_launch_admission.launch_gate_live(sessions: (gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: rows }), node_id: "rn_node-a") {
+      gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal } =>
         match refusal {
-          LaunchLivenessUnobserved { session_name: _, reason } => reason.contains("ExecMainStatus")
+          gunbc.roadmap.roadmap_launch_admission.LaunchLivenessUnobserved { session_name: _, reason } => reason.contains("ExecMainStatus")
           _ => false
         }
       _ => false
@@ -124,25 +107,25 @@ test fn an_unread_occurrence_occupies_and_refuses_its_node() -> Bool {
 }
 
 test fn an_orphan_unit_is_unclassified_visible_and_occupying() -> Bool {
-  let population = occurrence_population(
-    containers: [running_unit(unit: "gunbc-attempt-node-c-deadbeefdeadbeef.service")],
+  let population = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
+    containers: [running_unit(unit: "gunbc-attempt-rn_node-c-deadbeefdeadbeef.service")],
     records: [],
   )
   match population.first() {
-    Present { value: AttemptOccurrenceUnclassified { observed_container, process, node_hint, cause } } =>
-      attempt_container_name(c: observed_container) == "gunbc-attempt-node-c-deadbeefdeadbeef.service"
+    Present { value: gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceUnclassified { observed_container, process, node_hint, cause } } =>
+      gunbc.roadmap.roadmap_attempt_occurrence.attempt_container_name(c: observed_container) == "gunbc-attempt-rn_node-c-deadbeefdeadbeef.service"
         && (match node_hint {
-          Present { value: n } => n == "node-c"
+          Present { value: n } => n == "rn_node-c"
           Absent => false
         })
         && cause.contains("no durable attempt record")
-        && launch_occupying_count(live: census_rows(population: population)) == 1
+        && gunbc.roadmap.roadmap_launch_admission.launch_occupying_count(live: census_rows(population: population)) == 1
     _ => false
   }
 }
 
 test fn malformed_and_foreign_containers_are_arms_never_drops() -> Bool {
-  let population = occurrence_population(
+  let population = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
     containers: [
       running_unit(unit: "gunbc-attempt-node-d-not-hex.service"),
       running_tmux(session: "unrelated-user-session"),
@@ -150,53 +133,68 @@ test fn malformed_and_foreign_containers_are_arms_never_drops() -> Bool {
     records: [],
   )
   count(population) == 2
-    && (match (population |> filter(o => match o { AttemptOccurrenceMalformed { observed_container: _, process: _, cause: _ } => true  _ => false })).first() {
-      Present { value: AttemptOccurrenceMalformed { observed_container: _, process: _, cause } } => cause != ""
+    && (match (population |> filter(o => match o { gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceMalformed { observed_container: _, process: _, cause: _ } => true  _ => false })).first() {
+      Present { value: gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceMalformed { observed_container: _, process: _, cause } } => cause != ""
       _ => false
     })
-    && (match (population |> filter(o => match o { AttemptOccurrenceForeign { observed_container: _ } => true  _ => false })).first() {
-      Present { value: AttemptOccurrenceForeign { observed_container } } =>
-        attempt_container_name(c: observed_container) == "unrelated-user-session"
+    && (match (population |> filter(o => match o { gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceForeign { observed_container: _ } => true  _ => false })).first() {
+      Present { value: gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceForeign { observed_container } } =>
+        gunbc.roadmap.roadmap_attempt_occurrence.attempt_container_name(c: observed_container) == "unrelated-user-session"
       _ => false
     })
-    && launch_occupying_count(live: census_rows(population: population)) == 1
+    && gunbc.roadmap.roadmap_launch_admission.launch_occupying_count(live: census_rows(population: population)) == 1
 }
 
 test fn a_records_only_occurrence_is_visible_but_never_a_census_row() -> Bool {
-  let population = occurrence_population(
+  let population = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
     containers: [],
     records: [record(node: "node-old", attempt: "eeeeeeeeeeeeeeee")],
   )
   count(population) == 1
     && (match population.first() {
-      Present { value: AttemptOccurrenceObserved { node: _, attempt: _, container, process, spawn_identity: _ } } =>
+      Present { value: gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceObserved { node: _, attempt: _, container, process, spawn_identity: _ } } =>
         (match container { Absent => true  Present { value: _ } => false })
-          && (match process { WorkerProcessAbsent => true  _ => false })
+          && (match process { gunbc.worker_lifecycle.WorkerProcessAbsent => true  _ => false })
       _ => false
     })
     && count(census_rows(population: population)) == 0
 }
 
 test fn the_spawn_identity_is_the_persisted_record_never_a_current_selection() -> Bool {
-  let population = occurrence_population(
-    containers: [running_unit(unit: "gunbc-attempt-node-a-cd172fe81b806160.service")],
-    records: [record(node: "node-a", attempt: "cd172fe81b806160")],
+  let population = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
+    containers: [running_unit(unit: "gunbc-attempt-rn_node-a-cd172fe81b806160.service")],
+    records: [record(node: "rn_node-a", attempt: "cd172fe81b806160")],
   )
   match population.first() {
-    Present { value: AttemptOccurrenceObserved { node: _, attempt: _, container: _, process: _, spawn_identity } } =>
+    Present { value: gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceObserved { node: _, attempt: _, container: _, process: _, spawn_identity } } =>
       spawn_identity == "cause=timer mode=manual instance=srv1 revision=abc"
     _ => false
   }
 }
 
 test fn the_unit_identity_parse_reads_dashed_nodes() -> Bool {
-  match occurrence_unit_identity(unit: "gunbc-attempt-shell-dag-cron-entry-line-builder-21f8ff0a982557dc.service") {
-    OccurrenceIdentityParsed { node, attempt } =>
-      node == "shell-dag-cron-entry-line-builder" && attempt == "21f8ff0a982557dc"
+  match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_SHELLDAG-closing-contract-21f8ff0a982557dc.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node, attempt } =>
+      node == "rn_SHELLDAG-closing-contract" && attempt == "21f8ff0a982557dc"
     _ => false
   }
-  && (match occurrence_unit_identity(unit: "gunbc-attempt-node-a-short.service") {
-    OccurrenceIdentityUnparseable { cause: _ } => true
+  && (match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_node-a-short.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => true
     _ => false
+  })
+}
+
+test fn a_name_keyed_attempt_unit_refuses_and_an_identity_keyed_one_parses() -> Bool {
+  let name_keyed = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-node-old-eeeeeeeeeeeeeeee.service")
+  let identity_keyed = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_NODEOLD-eeeeeeeeeeeeeeee.service")
+  (match name_keyed {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause } =>
+      string_contains(s: cause, pattern: "node-old")
+        && string_contains(s: cause, pattern: "attempt unit gunbc-attempt-node-old-eeeeeeeeeeeeeeee.service")
+        && string_contains(s: cause, pattern: "not a minted item identity")
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }) && (match identity_keyed {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node, attempt } => (node as String) == "rn_NODEOLD" && attempt == "eeeeeeeeeeeeeeee"
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => false
   })
 }

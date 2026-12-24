@@ -1,124 +1,99 @@
 module test.claim.compiler_gate_emit_build_lane_witness
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent, Optional }
-import v2.std.diagnostic { outcome_accepted_value }
-import gunbc.shell_command_text { shell_command_text_refusal_marker }
-import extdeps.github.actions { Step, RunStep, UsesStep, WorkflowPermissions, Job }
-import extdeps.languages.yaml.types { YamlString }
-import gunbc.ci.repository_ci_profile { gunbc_required_context_name }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow, compiler_gate_required_job, compiler_gate_fleet_job_condition, compiler_gate_emit_build_bound_steps, compiler_gate_emit_build_capability_closure_holds, compiler_gate_emit_build_notice_step, compiler_gate_emit_build_notice_lines, compiler_gate_emit_build_step, compiler_gate_v1_unit_test_compile_step, compiler_gate_v1_unit_test_step_id, compiler_gate_v1_unit_test_step_name, compiler_gate_parse_verdict_audit_job, parse_verdict_audit_job_id, compiler_gate_parse_verdict_audit_bound_steps, compiler_gate_parse_verdict_audit_notice_step, compiler_gate_parse_verdict_audit_notice_lines, CompilerGateBoundStep }
-import gunbc.parse_verdict_publish { materialization_audit_publish_if, parse_verdict_publish_walk_step_guarded, parse_verdict_publish_save_step_guarded, parse_verdict_publish_step_name, parse_verdict_save_step_name, parse_verdict_publish_cache_key, parse_verdict_publish_command, parse_verdict_compiler_output, parse_verdict_generation_one_basename, parse_verdict_digest_step_name, parse_verdict_digest_step_id, parse_verdict_population_digest_output }
-import gunbc.parse_verdict_schema { parse_verdict_request_family }
-import gunbc.required_ci_contract_epoch { required_ci_context_name, required_ci_emitted_subject_obligations }
-import gunbc.emitted_subject_build_gate { NativeEmitBuildStanding, EmitBuildExpectedGreen, EmitBuildExpectedRed, EmittedBuildSignature, emit_build_standing_notice_for, emitted_subject_build_rows, emitted_subject_build_label_text, emitted_subject_build_command, emitted_subject_build_step_name, native_fault_experiment_env_name, native_fault_experiment_skip_value, native_product_reuse_env_name, native_product_reuse_env_value, native_product_reuse_fresh_value, native_step_memory_bind_env_name, native_step_memory_trip_text, native_step_memory_trip, native_step_memory_envelope_env_name, native_step_memory_envelope_slot_value, NativeStepMemoryInput, native_step_memory_inputs, emitted_subject_self_host_step_id, emitted_subject_v2_native_cli_step_id, emit_build_memory_envelope_lines }
-import std.measure { byte_size_count }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, JobOwnsNoBoundedCgroup, JobOwnsBoundedCgroup, gunbc_runner_slot_job_cgroup_ownership }
-import extdeps.exec.command { shell_command_render }
-import std.algebra { length, list_head, skip, string_contains }
-import gunbc.action_use_admission { cache_save_action }
-import extdeps.github.action_release { action_release_uses_text }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.output_policy { ExpectSuccess }
-import gunbc.instrument_targets { self_host_entry, v2_native_cli_entry }
-import gunbc.repo.repo_self_build { repo_self_seed_build_step_run, repo_self_test_typecheck_command }
-import gunbc.read_set_restore { fast_lane_full_run_if, fast_lane_reused_if, fast_lane_decision_step_name, fast_lane_layout_check_step_name, fast_lane_reference_check_step_name }
-import gunbc.witness.compiler_gate_contract_stamp { compiler_gate_contract_stamp_step_name, compiler_gate_contract_stamp_evidence_step_name }
-import gunbc.parse_verdict_restore { parse_verdict_locate_step_name }
 
-fn cg_workflow_jobs() -> List<Job> {
-  match outcome_accepted_value(compiler_gate_workflow) {
-    Present { value: wf } => wf.jobs
-    Absent => []
+fn cg_workflow_jobs() -> std.types.List<extdeps.github.actions.Job> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_workflow) {
+    std.optional.Present { value: wf } => wf.jobs
+    std.optional.Absent => []
   }
 }
 
-fn cg_required_job_steps() -> List<Step> {
-  match outcome_accepted_value(compiler_gate_required_job()) {
-    Present { value: j } => j.steps
-    Absent => []
+fn cg_required_job_steps() -> std.types.List<extdeps.github.actions.Step> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_required_job()) {
+    std.optional.Present { value: j } => j.steps
+    std.optional.Absent => []
   }
 }
 
-fn cg_required_job_if_condition() -> Optional<String> {
-  match outcome_accepted_value(compiler_gate_required_job()) {
-    Present { value: j } => j.if_condition
-    Absent => Absent
+fn cg_required_job_if_condition() -> std.optional.Optional<String> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_required_job()) {
+    std.optional.Present { value: j } => j.if_condition
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn cg_required_job_permissions() -> Optional<WorkflowPermissions> {
-  match outcome_accepted_value(compiler_gate_required_job()) {
-    Present { value: j } => j.permissions
-    Absent => Absent
+fn cg_required_job_permissions() -> std.optional.Optional<extdeps.github.actions.WorkflowPermissions> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_required_job()) {
+    std.optional.Present { value: j } => j.permissions
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn cg_audit_job_steps() -> List<Step> {
-  match outcome_accepted_value(compiler_gate_parse_verdict_audit_job()) {
-    Present { value: j } => j.steps
-    Absent => []
+fn cg_audit_job_steps() -> std.types.List<extdeps.github.actions.Step> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_job()) {
+    std.optional.Present { value: j } => j.steps
+    std.optional.Absent => []
   }
 }
 
-fn cg_audit_job_if_condition() -> Optional<String> {
-  match outcome_accepted_value(compiler_gate_parse_verdict_audit_job()) {
-    Present { value: j } => j.if_condition
-    Absent => Absent
+fn cg_audit_job_if_condition() -> std.optional.Optional<String> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_job()) {
+    std.optional.Present { value: j } => j.if_condition
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn cg_emit_build_bound_steps() -> List<CompilerGateBoundStep> {
-  match outcome_accepted_value(compiler_gate_emit_build_bound_steps()) {
-    Present { value: bs } => bs
-    Absent => []
+fn cg_emit_build_bound_steps() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_bound_steps()) {
+    std.optional.Present { value: bs } => bs
+    std.optional.Absent => []
   }
 }
 
-fn cg_parse_verdict_audit_bound_steps() -> List<CompilerGateBoundStep> {
-  match outcome_accepted_value(compiler_gate_parse_verdict_audit_bound_steps()) {
-    Present { value: bs } => bs
-    Absent => []
+fn cg_parse_verdict_audit_bound_steps() -> std.types.List<gunbc.witness.compiler_gate_workflow.CompilerGateBoundStep> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_bound_steps()) {
+    std.optional.Present { value: bs } => bs
+    std.optional.Absent => []
   }
 }
 
-fn step_run_text(step: Step) -> String {
+fn step_run_text(step: extdeps.github.actions.Step) -> String {
   match step {
-    RunStep { name: _, id: _, run: run, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => run
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+    extdeps.github.actions.RunStep { name: _, id: _, run: run, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => run
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
 
-fn step_name_text(step: Step) -> String {
+fn step_name_text(step: extdeps.github.actions.Step) -> String {
   match step {
-    RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match n { Present { value: v } => v  Absent => "" }
-    UsesStep { name: n, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match n { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match n { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: n, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match n { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn step_env_has(step: Step, key: String, value: String) -> Bool {
+fn step_env_has(step: extdeps.github.actions.Step, key: String, value: String) -> Bool {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match e {
-        Present { value: kvs } => any(kvs, k =>
-          k.key == key && (match k.value { YamlString { value: v } => v == value  _ => false }))
-        Absent => false
+        std.optional.Present { value: kvs } => any(kvs, k =>
+          k.key == key && (match k.value { extdeps.languages.yaml.types.YamlString { value: v } => v == value  _ => false }))
+        std.optional.Absent => false
       }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   }
 }
 
 test fn the_workflow_runs_exactly_the_required_job_and_the_audit() -> Bool {
   let ids = cg_workflow_jobs() |> map(j => j.id)
-  gunbc_required_context_name() == (required_ci_context_name as String)
-    && length(xs: filter(xs: ids, predicate: fn(i) { i == gunbc_required_context_name() })) == 1
-    && length(xs: filter(xs: ids, predicate: fn(i) { i == parse_verdict_audit_job_id })) == 1
-    && all(ids, id => id == gunbc_required_context_name() || id == parse_verdict_audit_job_id)
+  gunbc.ci.repository_ci_profile.gunbc_required_context_name() == (gunbc.required_ci_contract_epoch.required_ci_context_name as String)
+    && std.algebra.length(xs: filter(xs: ids, predicate: fn(i) { i == gunbc.ci.repository_ci_profile.gunbc_required_context_name() })) == 1
+    && std.algebra.length(xs: filter(xs: ids, predicate: fn(i) { i == gunbc.witness.compiler_gate_workflow.parse_verdict_audit_job_id })) == 1
+    && all(ids, id => id == gunbc.ci.repository_ci_profile.gunbc_required_context_name() || id == gunbc.witness.compiler_gate_workflow.parse_verdict_audit_job_id)
 }
 
-data withdrawn_lane_job_ids: List<String> = ["rust-unit-tests", "seed", "floor", "generated", "emit-build"]
+data withdrawn_lane_job_ids: std.types.List<String> = ["rust-unit-tests", "seed", "floor", "generated", "emit-build"]
 
 test fn w_RED_the_withdrawn_lanes_are_not_jobs() -> Bool {
   let ids = cg_workflow_jobs() |> map(j => j.id)
@@ -127,23 +102,23 @@ test fn w_RED_the_withdrawn_lanes_are_not_jobs() -> Bool {
 
 test fn the_required_job_is_fleet_guarded() -> Bool {
   match cg_required_job_if_condition() {
-    Present { value: c } =>
-      c == compiler_gate_fleet_job_condition() && string_contains(s: c, pattern: "github.repository")
-    Absent => false
+    std.optional.Present { value: c } =>
+      c == gunbc.witness.compiler_gate_workflow.compiler_gate_fleet_job_condition() && std.algebra.string_contains(s: c, pattern: "github.repository")
+    std.optional.Absent => false
   }
 }
 
 test fn the_job_runs_both_retained_emit_build_subjects() -> Bool {
-  (emitted_subject_build_rows() |> map(r => emitted_subject_build_label_text(row: r))) == [
+  (gunbc.emitted_subject_build_gate.emitted_subject_build_rows() |> map(r => gunbc.emitted_subject_build_gate.emitted_subject_build_label_text(row: r))) == [
     "//gunbc/instruments:self-host",
     "//gunbc/instruments:v2-native-cli"
   ]
 }
 
 test fn each_subject_is_invoked_through_gunbc_test() -> Bool {
-  all(emitted_subject_build_rows(), row =>
-    string_contains(
-      s: shell_command_render(command: emitted_subject_build_command(row: row)),
+  all(gunbc.emitted_subject_build_gate.emitted_subject_build_rows(), row =>
+    std.algebra.string_contains(
+      s: extdeps.exec.command.shell_command_render(command: gunbc.emitted_subject_build_gate.emitted_subject_build_command(row: row)),
       pattern: "target/release/gunbc"
     )
   )
@@ -151,92 +126,92 @@ test fn each_subject_is_invoked_through_gunbc_test() -> Bool {
 
 test fn the_job_binds_one_step_per_subject() -> Bool {
   let names = cg_emit_build_bound_steps() |> map(b => b.step_name)
-  let subject_names = emitted_subject_build_rows() |> map(r => emitted_subject_build_step_name(row: r))
-  all(subject_names, s => length(xs: filter(xs: names, predicate: fn(n) { n == s })) == 1)
-    && length(xs: filter(xs: names, predicate: fn(n) { string_contains(s: n, pattern: "emit and build ") }))
-      == length(xs: subject_names)
+  let subject_names = gunbc.emitted_subject_build_gate.emitted_subject_build_rows() |> map(r => gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: r))
+  all(subject_names, s => std.algebra.length(xs: filter(xs: names, predicate: fn(n) { n == s })) == 1)
+    && std.algebra.length(xs: filter(xs: names, predicate: fn(n) { std.algebra.string_contains(s: n, pattern: "emit and build ") }))
+      == std.algebra.length(xs: subject_names)
 }
 
 test fn the_required_job_binds_both_subjects_and_the_audit_binds_only_the_v2_native_cli() -> Bool {
   let all_names = cg_emit_build_bound_steps() |> map(b => b.step_name)
-  let required_names = filter(xs: all_names, predicate: fn(n) { string_contains(s: n, pattern: "emit and build ") })
+  let required_names = filter(xs: all_names, predicate: fn(n) { std.algebra.string_contains(s: n, pattern: "emit and build ") })
   let job_names = cg_audit_job_steps() |> map(step_name_text)
-  let audit_names = filter(xs: job_names, predicate: fn(n) { string_contains(s: n, pattern: "emit and build ") })
-  let rows = emitted_subject_build_rows()
-  let self_host_rows = filter(xs: rows, predicate: fn(r) { r.step_id == emitted_subject_self_host_step_id })
-  let v2_cli_rows = filter(xs: rows, predicate: fn(r) { r.step_id == emitted_subject_v2_native_cli_step_id })
-  let self_host_names = self_host_rows |> map(r => emitted_subject_build_step_name(row: r))
-  let v2_cli_names = v2_cli_rows |> map(r => emitted_subject_build_step_name(row: r))
-  length(xs: self_host_names) == 1
-    && length(xs: v2_cli_names) == 1
-    && all(self_host_names, n => length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
-    && all(v2_cli_names, n => length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
-    && length(xs: required_names) == 2
-    && all(v2_cli_names, n => length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 1)
-    && all(self_host_names, n => length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 0)
-    && length(xs: audit_names) == 1
+  let audit_names = filter(xs: job_names, predicate: fn(n) { std.algebra.string_contains(s: n, pattern: "emit and build ") })
+  let rows = gunbc.emitted_subject_build_gate.emitted_subject_build_rows()
+  let self_host_rows = filter(xs: rows, predicate: fn(r) { r.step_id == gunbc.emitted_subject_build_gate.emitted_subject_self_host_step_id })
+  let v2_cli_rows = filter(xs: rows, predicate: fn(r) { r.step_id == gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id })
+  let self_host_names = self_host_rows |> map(r => gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: r))
+  let v2_cli_names = v2_cli_rows |> map(r => gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: r))
+  std.algebra.length(xs: self_host_names) == 1
+    && std.algebra.length(xs: v2_cli_names) == 1
+    && all(self_host_names, n => std.algebra.length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
+    && all(v2_cli_names, n => std.algebra.length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
+    && std.algebra.length(xs: required_names) == 2
+    && all(v2_cli_names, n => std.algebra.length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 1)
+    && all(self_host_names, n => std.algebra.length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 0)
+    && std.algebra.length(xs: audit_names) == 1
 }
 
 test fn the_job_capability_closure_holds() -> Bool {
-  compiler_gate_emit_build_capability_closure_holds()
+  gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_capability_closure_holds()
 }
 
 test fn every_subject_step_requires_a_fresh_product() -> Bool {
-  all(required_ci_emitted_subject_obligations(), subject =>
-    step_env_has(step: compiler_gate_emit_build_step(subject: subject), key: native_product_reuse_env_name, value: native_product_reuse_env_value(contract: subject.execution)))
+  all(gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(), subject =>
+    step_env_has(step: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_step(subject: subject), key: gunbc.emitted_subject_build_gate.native_product_reuse_env_name, value: gunbc.emitted_subject_build_gate.native_product_reuse_env_value(contract: subject.execution)))
 }
 
 test fn every_subject_step_requires_the_slot_envelope() -> Bool {
-  all(required_ci_emitted_subject_obligations(), subject =>
-    step_env_has(step: compiler_gate_emit_build_step(subject: subject), key: native_step_memory_envelope_env_name, value: native_step_memory_envelope_slot_value))
+  all(gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(), subject =>
+    step_env_has(step: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_step(subject: subject), key: gunbc.emitted_subject_build_gate.native_step_memory_envelope_env_name, value: gunbc.emitted_subject_build_gate.native_step_memory_envelope_slot_value))
 }
 
-fn inputs_carry(inputs: List<NativeStepMemoryInput>, name: String, value: String) -> Bool {
+fn inputs_carry(inputs: std.types.List<gunbc.emitted_subject_build_gate.NativeStepMemoryInput>, name: String, value: String) -> Bool {
   all(inputs, i => i.env_name != name || i.env_value != value) == false
 }
 
 test fn the_bind_input_follows_the_fleet_fact() -> Bool {
-  let without = native_step_memory_inputs(ownership: JobOwnsNoBoundedCgroup { why: "a job runs deprivileged under a root unit" })
-  let with = native_step_memory_inputs(ownership: JobOwnsBoundedCgroup { staged_by: "the root JIT wrapper, before setpriv" })
-  length(without) == 1
-    && inputs_carry(inputs: without, name: native_step_memory_envelope_env_name, value: native_step_memory_envelope_slot_value)
-    && length(with) == 2
-    && inputs_carry(inputs: with, name: native_step_memory_envelope_env_name, value: native_step_memory_envelope_slot_value)
-    && inputs_carry(inputs: with, name: native_step_memory_bind_env_name, value: native_step_memory_trip_text())
+  let without = gunbc.emitted_subject_build_gate.native_step_memory_inputs(ownership: gunbc.runner.runner_slot_desired.JobOwnsNoBoundedCgroup { why: "a job runs deprivileged under a root unit" })
+  let with = gunbc.emitted_subject_build_gate.native_step_memory_inputs(ownership: gunbc.runner.runner_slot_desired.JobOwnsBoundedCgroup { staged_by: "the root JIT wrapper, before setpriv" })
+  std.algebra.length(without) == 1
+    && inputs_carry(inputs: without, name: gunbc.emitted_subject_build_gate.native_step_memory_envelope_env_name, value: gunbc.emitted_subject_build_gate.native_step_memory_envelope_slot_value)
+    && std.algebra.length(with) == 2
+    && inputs_carry(inputs: with, name: gunbc.emitted_subject_build_gate.native_step_memory_envelope_env_name, value: gunbc.emitted_subject_build_gate.native_step_memory_envelope_slot_value)
+    && inputs_carry(inputs: with, name: gunbc.emitted_subject_build_gate.native_step_memory_bind_env_name, value: gunbc.emitted_subject_build_gate.native_step_memory_trip_text())
 }
 
-fn step_env_has_key(step: Step, key: String) -> Bool {
+fn step_env_has_key(step: extdeps.github.actions.Step, key: String) -> Bool {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match e {
-        Present { value: kvs } => all(kvs, k => k.key != key) == false
-        Absent => false
+        std.optional.Present { value: kvs } => all(kvs, k => k.key != key) == false
+        std.optional.Absent => false
       }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   }
 }
 
 test fn the_live_steps_carry_the_bind_iff_a_job_owns_a_bounded_cgroup() -> Bool {
-  let carries = all(required_ci_emitted_subject_obligations(), subject =>
-    step_env_has(step: compiler_gate_emit_build_step(subject: subject), key: native_step_memory_bind_env_name, value: native_step_memory_trip_text()))
-  let withholds = all(required_ci_emitted_subject_obligations(), subject =>
-    step_env_has_key(step: compiler_gate_emit_build_step(subject: subject), key: native_step_memory_bind_env_name) == false)
-  match gunbc_runner_slot_job_cgroup_ownership {
-    JobOwnsNoBoundedCgroup { why: _ } => withholds
-    JobOwnsBoundedCgroup { staged_by: _ } => carries
+  let carries = all(gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(), subject =>
+    step_env_has(step: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_step(subject: subject), key: gunbc.emitted_subject_build_gate.native_step_memory_bind_env_name, value: gunbc.emitted_subject_build_gate.native_step_memory_trip_text()))
+  let withholds = all(gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(), subject =>
+    step_env_has_key(step: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_step(subject: subject), key: gunbc.emitted_subject_build_gate.native_step_memory_bind_env_name) == false)
+  match gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership {
+    gunbc.runner.runner_slot_desired.JobOwnsNoBoundedCgroup { why: _ } => withholds
+    gunbc.runner.runner_slot_desired.JobOwnsBoundedCgroup { staged_by: _ } => carries
   }
 }
 
-fn envelope_lines_say(lines: List<String>, pattern: String) -> Bool {
-  string_contains(s: join(lines, "\n"), pattern: pattern)
+fn envelope_lines_say(lines: std.types.List<String>, pattern: String) -> Bool {
+  std.algebra.string_contains(s: join(lines, "\n"), pattern: pattern)
 }
 
 test fn the_notice_names_the_envelope_and_refuses_a_bigger_retry() -> Bool {
-  let live = compiler_gate_emit_build_notice_lines()
-  let without = emit_build_memory_envelope_lines(ownership: JobOwnsNoBoundedCgroup { why: "a job runs deprivileged under a root unit" })
-  let with = emit_build_memory_envelope_lines(ownership: JobOwnsBoundedCgroup { staged_by: "the root JIT wrapper, before setpriv" })
-  envelope_lines_say(lines: live, pattern: join([native_step_memory_envelope_env_name, "=", native_step_memory_envelope_slot_value], ""))
-    && envelope_lines_say(lines: live, pattern: native_step_memory_trip_text())
+  let live = gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_notice_lines()
+  let without = gunbc.emitted_subject_build_gate.emit_build_memory_envelope_lines(ownership: gunbc.runner.runner_slot_desired.JobOwnsNoBoundedCgroup { why: "a job runs deprivileged under a root unit" })
+  let with = gunbc.emitted_subject_build_gate.emit_build_memory_envelope_lines(ownership: gunbc.runner.runner_slot_desired.JobOwnsBoundedCgroup { staged_by: "the root JIT wrapper, before setpriv" })
+  envelope_lines_say(lines: live, pattern: join([gunbc.emitted_subject_build_gate.native_step_memory_envelope_env_name, "=", gunbc.emitted_subject_build_gate.native_step_memory_envelope_slot_value], ""))
+    && envelope_lines_say(lines: live, pattern: gunbc.emitted_subject_build_gate.native_step_memory_trip_text())
     && envelope_lines_say(lines: live, pattern: "exit of 137")
     && envelope_lines_say(lines: live, pattern: "no larger runner and no retry")
     && envelope_lines_say(lines: live, pattern: "MEMORY RECEIPT")
@@ -246,118 +221,118 @@ test fn the_notice_names_the_envelope_and_refuses_a_bigger_retry() -> Bool {
     && envelope_lines_say(lines: with, pattern: "asked the kernel for its own bound at")
     && envelope_lines_say(lines: with, pattern: "the root JIT wrapper, before setpriv")
     && envelope_lines_say(lines: with, pattern: "is not asked for") == false
-    && match gunbc_runner_slot_job_cgroup_ownership {
-      JobOwnsNoBoundedCgroup { why: _ } => envelope_lines_say(lines: live, pattern: "is not asked for") && envelope_lines_say(lines: live, pattern: "asked the kernel for its own bound at") == false
-      JobOwnsBoundedCgroup { staged_by: _ } => envelope_lines_say(lines: live, pattern: "asked the kernel for its own bound at") && envelope_lines_say(lines: live, pattern: "is not asked for") == false
+    && match gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership {
+      gunbc.runner.runner_slot_desired.JobOwnsNoBoundedCgroup { why: _ } => envelope_lines_say(lines: live, pattern: "is not asked for") && envelope_lines_say(lines: live, pattern: "asked the kernel for its own bound at") == false
+      gunbc.runner.runner_slot_desired.JobOwnsBoundedCgroup { staged_by: _ } => envelope_lines_say(lines: live, pattern: "asked the kernel for its own bound at") && envelope_lines_say(lines: live, pattern: "is not asked for") == false
     }
 }
 
-data native_product_store_step_markers: List<String> = ["GUNBC_NATIVE_CACHE_ROOT", "native-product-read", "native-product-write", "native_product_save_wet"]
+data native_product_store_step_markers: std.types.List<String> = ["GUNBC_NATIVE_CACHE_ROOT", "native-product-read", "native-product-write", "native_product_save_wet"]
 
 test fn w_RED_the_job_binds_no_native_product_store() -> Bool {
   let steps = cg_required_job_steps()
   let no_store_text = all(steps, s =>
     all(native_product_store_step_markers, m =>
-      (string_contains(s: step_run_text(step: s), pattern: m) == false)
-        && (string_contains(s: step_name_text(step: s), pattern: m) == false)))
+      (std.algebra.string_contains(s: step_run_text(step: s), pattern: m) == false)
+        && (std.algebra.string_contains(s: step_name_text(step: s), pattern: m) == false)))
   let no_id_token = match cg_required_job_permissions() {
-    Present { value: p } => match p.id_token { Absent => true  Present { value: _ } => false }
-    Absent => true
+    std.optional.Present { value: p } => match p.id_token { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    std.optional.Absent => true
   }
   no_store_text && no_id_token
 }
 
 test fn every_subject_step_passes_the_fault_experiment_input() -> Bool {
-  all(required_ci_emitted_subject_obligations(), subject => match compiler_gate_emit_build_step(subject: subject) {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+  all(gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(), subject => match gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_step(subject: subject) {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match e {
-        Present { value: kvs } => any(kvs, k => k.key == native_fault_experiment_env_name)
-        Absent => false
+        std.optional.Present { value: kvs } => any(kvs, k => k.key == gunbc.emitted_subject_build_gate.native_fault_experiment_env_name)
+        std.optional.Absent => false
       }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   })
 }
 
 fn advisory_red_probe_notice() -> String {
-  join(emit_build_standing_notice_for(standing: EmitBuildExpectedRed {
-    known_signature: EmittedBuildSignature { error_code: "E9999", symbol: "Probe", emitted_path: "src/probe.rs" }
-  }, lane_blocks: false, required_context: required_ci_context_name as String), "\n")
+  join(gunbc.emitted_subject_build_gate.emit_build_standing_notice_for(standing: gunbc.emitted_subject_build_gate.EmitBuildExpectedRed {
+    known_signature: gunbc.emitted_subject_build_gate.EmittedBuildSignature { error_code: "E9999", symbol: "Probe", emitted_path: "src/probe.rs" }
+  }, lane_blocks: false, required_context: gunbc.required_ci_contract_epoch.required_ci_context_name as String), "\n")
 }
 
 test fn the_live_notice_is_green_and_blocking() -> Bool {
-  let text = join(compiler_gate_emit_build_notice_lines(), "\n")
-  string_contains(s: text, pattern: "BLOCKS your merge")
-    && string_contains(s: text, pattern: join(["`", required_ci_context_name as String, "`"], ""))
-    && (string_contains(s: text, pattern: "`witnesses`") == false)
-    && (string_contains(s: text, pattern: "does NOT block") == false)
-    && string_contains(s: text, pattern: "REAL FINDING")
-    && (string_contains(s: text, pattern: "E0573") == false)
-    && (string_contains(s: text, pattern: "CONTRADICTION") == false)
+  let text = join(gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_notice_lines(), "\n")
+  std.algebra.string_contains(s: text, pattern: "BLOCKS your merge")
+    && std.algebra.string_contains(s: text, pattern: join(["`", gunbc.required_ci_contract_epoch.required_ci_context_name as String, "`"], ""))
+    && (std.algebra.string_contains(s: text, pattern: "`witnesses`") == false)
+    && (std.algebra.string_contains(s: text, pattern: "does NOT block") == false)
+    && std.algebra.string_contains(s: text, pattern: "REAL FINDING")
+    && (std.algebra.string_contains(s: text, pattern: "E0573") == false)
+    && (std.algebra.string_contains(s: text, pattern: "CONTRADICTION") == false)
 }
 
 test fn the_notice_carries_the_discriminator_and_not_only_the_reassurance() -> Bool {
-  let text = join(compiler_gate_emit_build_notice_lines(), "\n")
+  let text = join(gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_notice_lines(), "\n")
   let probe = advisory_red_probe_notice()
-  string_contains(s: probe, pattern: "does NOT block your merge")
-    && string_contains(s: probe, pattern: "E9999 Probe at src/probe.rs")
-    && string_contains(s: probe, pattern: "DIFFERENT error code")
-    && string_contains(s: text, pattern: "REAL FINDING")
+  std.algebra.string_contains(s: probe, pattern: "does NOT block your merge")
+    && std.algebra.string_contains(s: probe, pattern: "E9999 Probe at src/probe.rs")
+    && std.algebra.string_contains(s: probe, pattern: "DIFFERENT error code")
+    && std.algebra.string_contains(s: text, pattern: "REAL FINDING")
 }
 
 test fn w_RED_the_notice_names_no_owning_pull_request() -> Bool {
-  let text = join(compiler_gate_emit_build_notice_lines(), "\n")
-  (string_contains(s: text, pattern: "#1") == false)
-    && (string_contains(s: text, pattern: "#2") == false)
-    && (string_contains(s: text, pattern: "PR #") == false)
-    && string_contains(s: advisory_red_probe_notice(), pattern: "names no owning pull request")
-    && (string_contains(s: advisory_red_probe_notice(), pattern: "#1") == false)
+  let text = join(gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_notice_lines(), "\n")
+  (std.algebra.string_contains(s: text, pattern: "#1") == false)
+    && (std.algebra.string_contains(s: text, pattern: "#2") == false)
+    && (std.algebra.string_contains(s: text, pattern: "PR #") == false)
+    && std.algebra.string_contains(s: advisory_red_probe_notice(), pattern: "names no owning pull request")
+    && (std.algebra.string_contains(s: advisory_red_probe_notice(), pattern: "#1") == false)
 }
 
 test fn the_notice_says_the_cause_line_does_not_discriminate() -> Bool {
-  string_contains(s: advisory_red_probe_notice(), pattern: "cause=EmittedCompilerBuildFailed")
+  std.algebra.string_contains(s: advisory_red_probe_notice(), pattern: "cause=EmittedCompilerBuildFailed")
 }
 
 test fn w_RED_the_green_standing_cannot_print_the_expected_red_reassurance() -> Bool {
-  let green = join(emit_build_standing_notice_for(standing: EmitBuildExpectedGreen, lane_blocks: false, required_context: required_ci_context_name as String), "\n")
+  let green = join(gunbc.emitted_subject_build_gate.emit_build_standing_notice_for(standing: gunbc.emitted_subject_build_gate.EmitBuildExpectedGreen, lane_blocks: false, required_context: gunbc.required_ci_contract_epoch.required_ci_context_name as String), "\n")
   let red = advisory_red_probe_notice()
-  (string_contains(s: green, pattern: "CURRENTLY EXPECTED") == false)
-    && (string_contains(s: green, pattern: "E9999") == false)
-    && string_contains(s: green, pattern: "REAL FINDING")
-    && string_contains(s: red, pattern: "CURRENTLY EXPECTED")
-    && string_contains(s: red, pattern: "E9999 Probe at src/probe.rs")
+  (std.algebra.string_contains(s: green, pattern: "CURRENTLY EXPECTED") == false)
+    && (std.algebra.string_contains(s: green, pattern: "E9999") == false)
+    && std.algebra.string_contains(s: green, pattern: "REAL FINDING")
+    && std.algebra.string_contains(s: red, pattern: "CURRENTLY EXPECTED")
+    && std.algebra.string_contains(s: red, pattern: "E9999 Probe at src/probe.rs")
 }
 
 test fn the_live_notice_prints_its_retirement_capability() -> Bool {
   let text = advisory_red_probe_notice()
-  string_contains(s: text, pattern: "THIS STANDING RETIRES WHEN: ")
-    && string_contains(s: text, pattern: "//gunbc/instruments:self-host")
-    && string_contains(s: text, pattern: "//gunbc/instruments:v2-native-cli")
-    && string_contains(s: text, pattern: "all exit zero")
+  std.algebra.string_contains(s: text, pattern: "THIS STANDING RETIRES WHEN: ")
+    && std.algebra.string_contains(s: text, pattern: "//gunbc/instruments:self-host")
+    && std.algebra.string_contains(s: text, pattern: "//gunbc/instruments:v2-native-cli")
+    && std.algebra.string_contains(s: text, pattern: "all exit zero")
 }
 
 test fn w_RED_a_blocking_rendering_never_prints_the_non_blocking_reassurance() -> Bool {
-  let probe = EmitBuildExpectedRed {
-    known_signature: EmittedBuildSignature { error_code: "E9999", symbol: "Probe", emitted_path: "src/probe.rs" }
+  let probe = gunbc.emitted_subject_build_gate.EmitBuildExpectedRed {
+    known_signature: gunbc.emitted_subject_build_gate.EmittedBuildSignature { error_code: "E9999", symbol: "Probe", emitted_path: "src/probe.rs" }
   }
-  let blocking_red = join(emit_build_standing_notice_for(standing: probe, lane_blocks: true, required_context: required_ci_context_name as String), "\n")
-  let blocking_green = join(emit_build_standing_notice_for(standing: EmitBuildExpectedGreen, lane_blocks: true, required_context: required_ci_context_name as String), "\n")
-  let advisory_red = join(emit_build_standing_notice_for(standing: probe, lane_blocks: false, required_context: required_ci_context_name as String), "\n")
-  (string_contains(s: blocking_red, pattern: "does NOT block") == false)
-    && (string_contains(s: blocking_green, pattern: "does NOT block") == false)
-    && string_contains(s: blocking_green, pattern: "BLOCKS your merge")
-    && string_contains(s: blocking_red, pattern: "CONTRADICTION")
-    && (string_contains(s: blocking_red, pattern: "nothing for you to fix") == false)
-    && string_contains(s: advisory_red, pattern: "does NOT block")
+  let blocking_red = join(gunbc.emitted_subject_build_gate.emit_build_standing_notice_for(standing: probe, lane_blocks: true, required_context: gunbc.required_ci_contract_epoch.required_ci_context_name as String), "\n")
+  let blocking_green = join(gunbc.emitted_subject_build_gate.emit_build_standing_notice_for(standing: gunbc.emitted_subject_build_gate.EmitBuildExpectedGreen, lane_blocks: true, required_context: gunbc.required_ci_contract_epoch.required_ci_context_name as String), "\n")
+  let advisory_red = join(gunbc.emitted_subject_build_gate.emit_build_standing_notice_for(standing: probe, lane_blocks: false, required_context: gunbc.required_ci_contract_epoch.required_ci_context_name as String), "\n")
+  (std.algebra.string_contains(s: blocking_red, pattern: "does NOT block") == false)
+    && (std.algebra.string_contains(s: blocking_green, pattern: "does NOT block") == false)
+    && std.algebra.string_contains(s: blocking_green, pattern: "BLOCKS your merge")
+    && std.algebra.string_contains(s: blocking_red, pattern: "CONTRADICTION")
+    && (std.algebra.string_contains(s: blocking_red, pattern: "nothing for you to fix") == false)
+    && std.algebra.string_contains(s: advisory_red, pattern: "does NOT block")
 }
 
 test fn the_notice_step_runs_only_on_failure() -> Bool {
-  match compiler_gate_emit_build_notice_step() {
-    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+  match gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_notice_step() {
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
       match c {
-        Present { value: cond } => cond == "failure()"
-        Absent => false
+        std.optional.Present { value: cond } => cond == "failure()"
+        std.optional.Absent => false
       }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   }
 }
 
@@ -376,85 +351,85 @@ fn rust_str_const_line(name: String, value: String) -> String {
 }
 
 test fn the_seed_lane_entries_are_the_instrument_rows() -> Bool {
-  let runner = Filesystem.Read(path: native_lane_runner_source_path, expect: ExpectSuccess).content
-  string_contains(s: runner, pattern: rust_str_const_line(name: "NATIVE_COMPILE_ENTRY", value: self_host_entry()))
-    && string_contains(s: runner, pattern: rust_str_const_line(name: "V2_NATIVE_CLI_ENTRY", value: v2_native_cli_entry()))
+  let runner = extdeps.filesystem.filesystem_io.Filesystem.Read(path: native_lane_runner_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: runner, pattern: rust_str_const_line(name: "NATIVE_COMPILE_ENTRY", value: gunbc.instrument_targets.self_host_entry()))
+    && std.algebra.string_contains(s: runner, pattern: rust_str_const_line(name: "V2_NATIVE_CLI_ENTRY", value: gunbc.instrument_targets.v2_native_cli_entry()))
 }
 
 test fn the_seed_fault_experiment_input_is_the_dag_rows() -> Bool {
-  let runner = Filesystem.Read(path: native_lane_runner_source_path, expect: ExpectSuccess).content
-  string_contains(s: runner, pattern: rust_str_const_line(name: "FAULT_EXPERIMENT_ENV", value: native_fault_experiment_env_name))
-    && string_contains(s: runner, pattern: rust_str_const_line(name: "FAULT_EXPERIMENT_SKIP_VALUE", value: native_fault_experiment_skip_value))
+  let runner = extdeps.filesystem.filesystem_io.Filesystem.Read(path: native_lane_runner_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: runner, pattern: rust_str_const_line(name: "FAULT_EXPERIMENT_ENV", value: gunbc.emitted_subject_build_gate.native_fault_experiment_env_name))
+    && std.algebra.string_contains(s: runner, pattern: rust_str_const_line(name: "FAULT_EXPERIMENT_SKIP_VALUE", value: gunbc.emitted_subject_build_gate.native_fault_experiment_skip_value))
 }
 
 data memory_governor_source_path: String = "src/v1/stage0/src/memory_governor.rs"
 
 test fn the_seed_memory_bind_input_is_the_dag_row() -> Bool {
-  let governor = Filesystem.Read(path: memory_governor_source_path, expect: ExpectSuccess).content
-  string_contains(s: governor, pattern: rust_str_const_line(name: "BIND_MEMORY_CGROUP_ENV", value: native_step_memory_bind_env_name))
+  let governor = extdeps.filesystem.filesystem_io.Filesystem.Read(path: memory_governor_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: governor, pattern: rust_str_const_line(name: "BIND_MEMORY_CGROUP_ENV", value: gunbc.emitted_subject_build_gate.native_step_memory_bind_env_name))
 }
 
 data target_invocation_host_source_path: String = "src/v1/stage0/src/target_invocation_host.rs"
 
 test fn the_seed_envelope_requirement_inputs_are_the_dag_rows() -> Bool {
-  let host = Filesystem.Read(path: target_invocation_host_source_path, expect: ExpectSuccess).content
-  string_contains(s: host, pattern: rust_str_const_line(name: "MEMORY_ENVELOPE_REQUIRED_ENV", value: native_step_memory_envelope_env_name))
-    && string_contains(s: host, pattern: rust_str_const_line(name: "MEMORY_ENVELOPE_SLOT_VALUE", value: native_step_memory_envelope_slot_value))
+  let host = extdeps.filesystem.filesystem_io.Filesystem.Read(path: target_invocation_host_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: host, pattern: rust_str_const_line(name: "MEMORY_ENVELOPE_REQUIRED_ENV", value: gunbc.emitted_subject_build_gate.native_step_memory_envelope_env_name))
+    && std.algebra.string_contains(s: host, pattern: rust_str_const_line(name: "MEMORY_ENVELOPE_SLOT_VALUE", value: gunbc.emitted_subject_build_gate.native_step_memory_envelope_slot_value))
 }
 
 test fn the_seed_product_reuse_input_is_the_dag_rows() -> Bool {
-  let runner = Filesystem.Read(path: native_lane_runner_source_path, expect: ExpectSuccess).content
-  string_contains(s: runner, pattern: rust_str_const_line(name: "PRODUCT_REUSE_ENV", value: native_product_reuse_env_name))
-    && string_contains(s: runner, pattern: rust_str_const_line(name: "PRODUCT_REUSE_FRESH_VALUE", value: native_product_reuse_fresh_value))
+  let runner = extdeps.filesystem.filesystem_io.Filesystem.Read(path: native_lane_runner_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: runner, pattern: rust_str_const_line(name: "PRODUCT_REUSE_ENV", value: gunbc.emitted_subject_build_gate.native_product_reuse_env_name))
+    && std.algebra.string_contains(s: runner, pattern: rust_str_const_line(name: "PRODUCT_REUSE_FRESH_VALUE", value: gunbc.emitted_subject_build_gate.native_product_reuse_fresh_value))
 }
 
-fn step_if_condition(step: Step) -> String {
+fn step_if_condition(step: extdeps.github.actions.Step) -> String {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
-      match c { Present { value: v } => v  Absent => "" }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
-      match c { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn publisher_save_is_cache_save_only(step: Step) -> Bool {
+fn publisher_save_is_cache_save_only(step: extdeps.github.actions.Step) -> Bool {
   match step {
-    UsesStep { name: n, id: _, uses: u, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      (match n { Present { value: v } => v == parse_verdict_save_step_name()  Absent => false })
-        && (action_release_uses_text(action_release: u) == action_release_uses_text(action_release: cache_save_action))
+    extdeps.github.actions.UsesStep { name: n, id: _, uses: u, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      (match n { std.optional.Present { value: v } => v == gunbc.parse_verdict_publish.parse_verdict_save_step_name()  std.optional.Absent => false })
+        && (extdeps.github.action_release.action_release_uses_text(action_release: u) == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_save_action))
         && match w {
-          Present { value: kvs } =>
+          std.optional.Present { value: kvs } =>
             any(kvs, kv => kv.key == "key")
               && any(kvs, kv => kv.key == "path")
               && (any(kvs, kv => kv.key == "restore-keys") == false)
-          Absent => false
+          std.optional.Absent => false
         }
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
   }
 }
 
-fn publisher_walk_then_digest_then_save(walk: Step, digest: Step, receipts: Step) -> Bool {
-  (step_name_text(step: walk) == parse_verdict_publish_step_name)
+fn publisher_walk_then_digest_then_save(walk: extdeps.github.actions.Step, digest: extdeps.github.actions.Step, receipts: extdeps.github.actions.Step) -> Bool {
+  (step_name_text(step: walk) == gunbc.parse_verdict_publish.parse_verdict_publish_step_name)
     && match walk {
-      RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => true
-      UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+      extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => true
+      extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
     }
-    && (step_name_text(step: digest) == parse_verdict_digest_step_name)
+    && (step_name_text(step: digest) == gunbc.parse_verdict_publish.parse_verdict_digest_step_name)
     && publisher_save_is_cache_save_only(step: receipts)
 }
 
-fn publisher_order_holds(steps: List<Step>) -> Bool {
-  match list_head(xs: steps) {
-    Absent => false
-    Present { value: walk } =>
-      match list_head(xs: skip(xs: steps, n: 1)) {
-        Absent => false
-        Present { value: digest } =>
-          match list_head(xs: skip(xs: steps, n: 2)) {
-            Absent => false
-            Present { value: receipts } =>
+fn publisher_order_holds(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  match std.algebra.list_head(xs: steps) {
+    std.optional.Absent => false
+    std.optional.Present { value: walk } =>
+      match std.algebra.list_head(xs: std.algebra.skip(xs: steps, n: 1)) {
+        std.optional.Absent => false
+        std.optional.Present { value: digest } =>
+          match std.algebra.list_head(xs: std.algebra.skip(xs: steps, n: 2)) {
+            std.optional.Absent => false
+            std.optional.Present { value: receipts } =>
               publisher_walk_then_digest_then_save(walk: walk, digest: digest, receipts: receipts)
-                || publisher_order_holds(steps: skip(xs: steps, n: 1))
+                || publisher_order_holds(steps: std.algebra.skip(xs: steps, n: 1))
           }
       }
   }
@@ -462,8 +437,8 @@ fn publisher_order_holds(steps: List<Step>) -> Bool {
 
 test fn w_RED_the_required_job_binds_no_parse_verdict_publisher() -> Bool {
   let names = cg_required_job_steps() |> map(step_name_text)
-  (length(xs: filter(xs: names, predicate: fn(n) { n == parse_verdict_publish_step_name })) == 0)
-    && (length(xs: filter(xs: names, predicate: fn(n) { n == parse_verdict_save_step_name() })) == 0)
+  (std.algebra.length(xs: filter(xs: names, predicate: fn(n) { n == gunbc.parse_verdict_publish.parse_verdict_publish_step_name })) == 0)
+    && (std.algebra.length(xs: filter(xs: names, predicate: fn(n) { n == gunbc.parse_verdict_publish.parse_verdict_save_step_name() })) == 0)
 }
 
 test fn the_audit_job_binds_the_parse_verdict_publisher() -> Bool {
@@ -471,148 +446,152 @@ test fn the_audit_job_binds_the_parse_verdict_publisher() -> Bool {
 }
 
 test fn the_audit_publish_pair_is_schedule_guarded() -> Bool {
-  let guard = materialization_audit_publish_if()
-  (step_if_condition(step: parse_verdict_publish_walk_step_guarded(if_value: guard)) == guard)
-    && (step_if_condition(step: parse_verdict_publish_save_step_guarded(if_value: guard)) == guard)
-    && string_contains(s: guard, pattern: "refs/heads/main")
-    && string_contains(s: guard, pattern: "schedule")
-    && (string_contains(s: guard, pattern: "pull_request") == false)
+  let guard = gunbc.parse_verdict_publish.materialization_audit_publish_if()
+  let gate = gunbc.parse_verdict_publish.parse_verdict_publish_save_guard_if(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())
+  (step_if_condition(step: gunbc.parse_verdict_publish.parse_verdict_publish_walk_step_guarded(if_value: guard)) == guard)
+    && (step_if_condition(step: gunbc.parse_verdict_publish.parse_verdict_publish_save_step_guarded(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())) == gate)
+    && std.algebra.string_contains(s: guard, pattern: "refs/heads/main")
+    && std.algebra.string_contains(s: guard, pattern: "schedule")
+    && (std.algebra.string_contains(s: guard, pattern: "pull_request") == false)
+    && std.algebra.string_contains(s: gate, pattern: "refs/heads/main")
+    && std.algebra.string_contains(s: gate, pattern: "schedule")
+    && (std.algebra.string_contains(s: gate, pattern: "pull_request") == false)
 }
 
 test fn only_the_clock_runs_the_audit_and_the_clock_never_runs_the_gate() -> Bool {
   (match cg_audit_job_if_condition() {
-    Present { value: c } => c == "github.event_name == 'schedule'"
-    Absent => false
+    std.optional.Present { value: c } => c == "github.event_name == 'schedule'"
+    std.optional.Absent => false
   })
     && (match cg_required_job_if_condition() {
-      Present { value: c } => string_contains(s: c, pattern: "github.event_name != 'schedule'")
-      Absent => false
+      std.optional.Present { value: c } => std.algebra.string_contains(s: c, pattern: "github.event_name != 'schedule'")
+      std.optional.Absent => false
     })
 }
 
 test fn the_audit_notice_is_true_of_the_audit() -> Bool {
-  let text = join(compiler_gate_parse_verdict_audit_notice_lines(), "\n")
-  string_contains(s: text, pattern: "blocks no merge")
-    && string_contains(s: text, pattern: "has no author")
-    && string_contains(s: text, pattern: "DAILY SCHEDULED MAIN AUDIT")
-    && (string_contains(s: text, pattern: "BLOCKS your merge") == false)
-    && (string_contains(s: text, pattern: "most likely yours") == false)
-    && (match compiler_gate_parse_verdict_audit_notice_step() {
-      RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+  let text = join(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_notice_lines(), "\n")
+  std.algebra.string_contains(s: text, pattern: "blocks no merge")
+    && std.algebra.string_contains(s: text, pattern: "has no author")
+    && std.algebra.string_contains(s: text, pattern: "DAILY SCHEDULED MAIN AUDIT")
+    && (std.algebra.string_contains(s: text, pattern: "BLOCKS your merge") == false)
+    && (std.algebra.string_contains(s: text, pattern: "most likely yours") == false)
+    && (match gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_notice_step() {
+      extdeps.github.actions.RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
         (match n {
-          Present { value: nm } => nm == "Why this scheduled audit is red, and what a red here means"
-          Absent => false
+          std.optional.Present { value: nm } => nm == "Why this scheduled audit is red, and what a red here means"
+          std.optional.Absent => false
         })
           && (match c {
-            Present { value: cond } => cond == "failure()"
-            Absent => false
+            std.optional.Present { value: cond } => cond == "failure()"
+            std.optional.Absent => false
           })
-      UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+      extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
     })
     && (fold(cg_parse_verdict_audit_bound_steps(), init: "", f: (acc, b) => b.step_name) == "Why this scheduled audit is red, and what a red here means")
     && (names_include(names: map(xs: cg_parse_verdict_audit_bound_steps(), f: b => b.step_name), needle: "Why this lane is red, and what would be a real finding") == false)
 }
 
 test fn the_walk_argv_has_no_lookup_shell() -> Bool {
-  let cmd = parse_verdict_publish_command()
-  string_contains(s: cmd, pattern: "--write-identity")
-    && string_contains(s: cmd, pattern: "--receipts")
-    && string_contains(s: cmd, pattern: parse_verdict_generation_one_basename)
-    && (string_contains(s: cmd, pattern: "for f in") == false)
-    && (string_contains(s: cmd, pattern: "GITHUB_OUTPUT") == false)
-    && (string_contains(s: cmd, pattern: "mkdir") == false)
+  let cmd = gunbc.parse_verdict_publish.parse_verdict_publish_command()
+  std.algebra.string_contains(s: cmd, pattern: "--write-identity")
+    && std.algebra.string_contains(s: cmd, pattern: "--receipts")
+    && std.algebra.string_contains(s: cmd, pattern: gunbc.parse_verdict_publish.parse_verdict_generation_one_basename)
+    && (std.algebra.string_contains(s: cmd, pattern: "for f in") == false)
+    && (std.algebra.string_contains(s: cmd, pattern: "GITHUB_OUTPUT") == false)
+    && (std.algebra.string_contains(s: cmd, pattern: "mkdir") == false)
 }
 
-fn step_with_keys(step: Step) -> List<String> {
+fn step_with_keys(step: extdeps.github.actions.Step) -> std.types.List<String> {
   match step {
-    UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match w {
-        Present { value: kvs } => map(kvs, kv => kv.key)
-        Absent => []
+        std.optional.Present { value: kvs } => map(kvs, kv => kv.key)
+        std.optional.Absent => []
       }
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => []
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => []
   }
 }
 
 test fn the_publish_save_does_not_restore() -> Bool {
-  let keys = step_with_keys(step: parse_verdict_publish_save_step_guarded(if_value: materialization_audit_publish_if()))
+  let keys = step_with_keys(step: gunbc.parse_verdict_publish.parse_verdict_publish_save_step_guarded(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard()))
   any(keys, k => k == "key")
     && any(keys, k => k == "path")
     && (any(keys, k => k == "restore-keys") == false)
 }
 
 test fn the_committed_witnesses_yml_binds_the_parse_verdict_publisher() -> Bool {
-  let y = Filesystem.Read(path: ".github/workflows/witnesses.yml", expect: ExpectSuccess).content
-  string_contains(s: y, pattern: parse_verdict_save_step_name())
-    && string_contains(s: y, pattern: emitted_subject_v2_native_cli_step_id)
-    && string_contains(s: y, pattern: parse_verdict_generation_one_basename)
-    && string_contains(s: y, pattern: "--write-identity")
-    && string_contains(s: y, pattern: "--receipts")
-    && (string_contains(s: y, pattern: "for f in") == false)
-    && (string_contains(s: y, pattern: ">> \"$GITHUB_OUTPUT\"") == false)
-    && (string_contains(s: y, pattern: "mkdir -p") == false)
+  let y = extdeps.filesystem.filesystem_io.Filesystem.Read(path: ".github/workflows/witnesses.yml", expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: y, pattern: gunbc.parse_verdict_publish.parse_verdict_save_step_name())
+    && std.algebra.string_contains(s: y, pattern: gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id)
+    && std.algebra.string_contains(s: y, pattern: gunbc.parse_verdict_publish.parse_verdict_generation_one_basename)
+    && std.algebra.string_contains(s: y, pattern: "--write-identity")
+    && std.algebra.string_contains(s: y, pattern: "--receipts")
+    && (std.algebra.string_contains(s: y, pattern: "for f in") == false)
+    && (std.algebra.string_contains(s: y, pattern: ">> \"$GITHUB_OUTPUT\"") == false)
+    && (std.algebra.string_contains(s: y, pattern: "mkdir -p") == false)
 }
 
 test fn the_seed_keep_uses_the_publisher_basename() -> Bool {
-  let runner = Filesystem.Read(path: native_lane_runner_source_path, expect: ExpectSuccess).content
-  string_contains(s: runner, pattern: parse_verdict_generation_one_basename)
+  let runner = extdeps.filesystem.filesystem_io.Filesystem.Read(path: native_lane_runner_source_path, expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: runner, pattern: gunbc.parse_verdict_publish.parse_verdict_generation_one_basename)
 }
 
 test fn the_gha_object_key_carries_compiler_identity_and_population_digest() -> Bool {
-  let k = parse_verdict_publish_cache_key()
-  string_contains(s: k, pattern: join(["gunbc-materialization-", parse_verdict_request_family, "-"], ""))
-    && string_contains(s: k, pattern: join(["steps.", emitted_subject_v2_native_cli_step_id, ".outputs.", parse_verdict_compiler_output], ""))
-    && string_contains(s: k, pattern: join(["steps.", parse_verdict_digest_step_id, "."], ""))
-    && string_contains(s: k, pattern: parse_verdict_population_digest_output)
-    && (string_contains(s: k, pattern: "github.sha") == false)
+  let k = gunbc.parse_verdict_publish.parse_verdict_publish_cache_key()
+  std.algebra.string_contains(s: k, pattern: join(["gunbc-materialization-", gunbc.parse_verdict_schema.parse_verdict_request_family, "-"], ""))
+    && std.algebra.string_contains(s: k, pattern: join(["steps.", gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id, ".outputs.", gunbc.parse_verdict_publish.parse_verdict_compiler_output], ""))
+    && std.algebra.string_contains(s: k, pattern: join(["steps.", gunbc.parse_verdict_publish.parse_verdict_digest_step_id, "."], ""))
+    && std.algebra.string_contains(s: k, pattern: gunbc.parse_verdict_publish.parse_verdict_population_digest_output)
+    && (std.algebra.string_contains(s: k, pattern: "github.sha") == false)
 }
 
 test fn the_seed_build_step_run_block_is_the_folded_preamble_not_a_refusal_marker() -> Bool {
-  let run = repo_self_seed_build_step_run(command: "cargo build --release -p v1-compiler --bin gunbc")
-  match shell_command_text_refusal_marker() {
-    Absent => false
-    Present { value: refused_marker } =>
-      string_contains(s: run, pattern: "GUNBC_SEED_CHECKOUT=")
-        && string_contains(s: run, pattern: "--remap-path-prefix=")
-        && string_contains(s: run, pattern: "GUNBC_MATERIALIZED_TREE_IDENTITY")
-        && (string_contains(s: run, pattern: refused_marker) == false)
+  let run = gunbc.repo.repo_self_build.repo_self_seed_build_step_run(command: "cargo build --release -p v1-compiler --bin gunbc")
+  match gunbc.shell_command_text.shell_command_text_refusal_marker() {
+    std.optional.Absent => false
+    std.optional.Present { value: refused_marker } =>
+      std.algebra.string_contains(s: run, pattern: "GUNBC_SEED_CHECKOUT=")
+        && std.algebra.string_contains(s: run, pattern: "--remap-path-prefix=")
+        && std.algebra.string_contains(s: run, pattern: "GUNBC_MATERIALIZED_TREE_IDENTITY")
+        && (std.algebra.string_contains(s: run, pattern: refused_marker) == false)
   }
 }
 
 test fn the_v1_unit_test_harness_is_compiled_on_the_required_job() -> Bool {
   let names = map(xs: cg_emit_build_bound_steps(), f: b => b.step_name)
-  let subject_names = map(xs: emitted_subject_build_rows(), f: r => emitted_subject_build_step_name(row: r))
-  let run_text = step_run_text(step: compiler_gate_v1_unit_test_compile_step())
+  let subject_names = map(xs: gunbc.emitted_subject_build_gate.emitted_subject_build_rows(), f: r => gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: r))
+  let run_text = step_run_text(step: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_compile_step())
   let order_code = names |> fold(init: 0, f: (s, n) => s + step_order_weight(s: s, n: n, subject: subject_names))
-  names_include(names: names, needle: compiler_gate_v1_unit_test_step_name)
+  names_include(names: names, needle: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_name)
     && (order_code == 1)
-    && v1_unit_test_step_operates_unconditionally(step: compiler_gate_v1_unit_test_compile_step())
-    && v1_unit_test_step_operates_unconditionally(step: job_step_named(name: compiler_gate_v1_unit_test_step_name))
-    && string_contains(s: run_text, pattern: repo_self_test_typecheck_command())
-    && string_contains(s: run_text, pattern: "cargo check")
-    && string_contains(s: run_text, pattern: "--lib")
-    && string_contains(s: run_text, pattern: "--profile test")
-    && !string_contains(s: run_text, pattern: "--no-run")
-    && string_contains(s: run_text, pattern: "GUNBC_SEED_CHECKOUT=")
+    && v1_unit_test_step_operates_unconditionally(step: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_compile_step())
+    && v1_unit_test_step_operates_unconditionally(step: job_step_named(name: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_name))
+    && std.algebra.string_contains(s: run_text, pattern: gunbc.repo.repo_self_build.repo_self_test_typecheck_command())
+    && std.algebra.string_contains(s: run_text, pattern: "cargo check")
+    && std.algebra.string_contains(s: run_text, pattern: "--lib")
+    && std.algebra.string_contains(s: run_text, pattern: "--profile test")
+    && !std.algebra.string_contains(s: run_text, pattern: "--no-run")
+    && std.algebra.string_contains(s: run_text, pattern: "GUNBC_SEED_CHECKOUT=")
 }
 
-fn step_order_weight(s: Int, n: String, subject: List<String>) -> Int {
+fn step_order_weight(s: Int, n: String, subject: std.types.List<String>) -> Int {
   let passed_unit_test = s == 1 || s == 2 || s == 3
   let already_found_subject_earlier = s == 2 || s == 3
-  let is_unit_test = n == compiler_gate_v1_unit_test_step_name
+  let is_unit_test = n == gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_name
   let is_subject_step = names_include(names: subject, needle: n)
   let marks_unit_test = if !passed_unit_test && is_unit_test { 1 } else { 0 }
   let marks_subject_before = if !passed_unit_test && is_subject_step && !is_unit_test { 2 } else { 0 }
   if already_found_subject_earlier { 0 } else { marks_unit_test + marks_subject_before }
 }
 
-fn names_include(names: List<String>, needle: String) -> Bool {
+fn names_include(names: std.types.List<String>, needle: String) -> Bool {
   names |> fold(init: false, f: (acc, n) => acc || (n == needle))
 }
 
-fn v1_unit_test_step_operates_unconditionally(step: Step) -> Bool {
+fn v1_unit_test_step_operates_unconditionally(step: extdeps.github.actions.Step) -> Bool {
   match step {
-    RunStep {
+    extdeps.github.actions.RunStep {
       name: _,
       id: ident,
       run: text,
@@ -623,11 +602,11 @@ fn v1_unit_test_step_operates_unconditionally(step: Step) -> Bool {
       continue_on_error: blocking,
       timeout_minutes: _,
     } =>
-      (match ident { Present { value: i } => i == compiler_gate_v1_unit_test_step_id Absent => false })
-        && (match guard { Absent => true Present { value: _ } => false })
-        && (match blocking { Absent => true Present { value: t } => t == false })
-        && string_contains(s: text, pattern: repo_self_test_typecheck_command())
-    UsesStep {
+      (match ident { std.optional.Present { value: i } => i == gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_id std.optional.Absent => false })
+        && (match guard { std.optional.Absent => true std.optional.Present { value: _ } => false })
+        && (match blocking { std.optional.Absent => true std.optional.Present { value: t } => t == false })
+        && std.algebra.string_contains(s: text, pattern: gunbc.repo.repo_self_build.repo_self_test_typecheck_command())
+    extdeps.github.actions.UsesStep {
       name: _,
       id: _,
       uses: _,
@@ -640,8 +619,8 @@ fn v1_unit_test_step_operates_unconditionally(step: Step) -> Bool {
   }
 }
 
-fn job_step_named(name: String) -> Step {
-  cg_emit_build_bound_steps() |> fold(init: compiler_gate_emit_build_notice_step(), f: (acc, b) => if b.step_name == name { b.step } else { acc })
+fn job_step_named(name: String) -> extdeps.github.actions.Step {
+  cg_emit_build_bound_steps() |> fold(init: gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_notice_step(), f: (acc, b) => if b.step_name == name { b.step } else { acc })
 }
 
 fn job_step_position(name: String) -> Int {
@@ -651,32 +630,32 @@ fn job_step_position(name: String) -> Int {
 test fn the_closure_dependent_steps_run_unless_the_fast_lane_reused() -> Bool {
   let guarded = concat(
     ["Build the compiler"],
-    map(xs: emitted_subject_build_rows(), f: r => emitted_subject_build_step_name(row: r))
+    map(xs: gunbc.emitted_subject_build_gate.emitted_subject_build_rows(), f: r => gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: r))
   )
   let always = [
-    compiler_gate_contract_stamp_step_name, compiler_gate_contract_stamp_evidence_step_name,
-    "Cache Cargo", "Require isolated toolchain homes", compiler_gate_v1_unit_test_step_name,
+    gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_step_name, gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step_name,
+    "Cache Cargo", "Require isolated toolchain homes", gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_name,
     "Why this lane is red, and what would be a real finding"
   ]
-  all(guarded, n => step_if_condition(step: job_step_named(name: n)) == fast_lane_full_run_if())
+  all(guarded, n => step_if_condition(step: job_step_named(name: n)) == gunbc.read_set_restore.fast_lane_full_run_if())
     && all(always, n => names_include(names: map(xs: cg_emit_build_bound_steps(), f: b => b.step_name), needle: n)
-      && (string_contains(s: step_if_condition(step: job_step_named(name: n)), pattern: "fast_lane") == false))
-    && step_if_condition(step: job_step_named(name: fast_lane_layout_check_step_name)) == fast_lane_reused_if()
-    && step_if_condition(step: job_step_named(name: fast_lane_reference_check_step_name)) == fast_lane_reused_if()
+      && (std.algebra.string_contains(s: step_if_condition(step: job_step_named(name: n)), pattern: "fast_lane") == false))
+    && step_if_condition(step: job_step_named(name: gunbc.read_set_restore.fast_lane_layout_check_step_name)) == gunbc.read_set_restore.fast_lane_reused_if()
+    && step_if_condition(step: job_step_named(name: gunbc.read_set_restore.fast_lane_reference_check_step_name)) == gunbc.read_set_restore.fast_lane_reused_if()
 }
 
 test fn the_fast_lane_decides_behind_the_stamp_guard_and_before_the_toolchain() -> Bool {
-  let evidence = job_step_position(name: compiler_gate_contract_stamp_evidence_step_name)
-  let locate = job_step_position(name: parse_verdict_locate_step_name)
-  let decide = job_step_position(name: fast_lane_decision_step_name)
+  let evidence = job_step_position(name: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step_name)
+  let locate = job_step_position(name: gunbc.parse_verdict_restore.parse_verdict_locate_step_name)
+  let decide = job_step_position(name: gunbc.read_set_restore.fast_lane_decision_step_name)
   let isolate = job_step_position(name: "Isolate toolchain homes")
   (evidence >= 0) && (evidence < locate) && (locate < decide) && (decide < isolate)
-    && (length(xs: filter(xs: cg_emit_build_bound_steps(), predicate: fn(b) { b.step_name == parse_verdict_locate_step_name })) == 1)
+    && (std.algebra.length(xs: filter(xs: cg_emit_build_bound_steps(), predicate: fn(b) { b.step_name == gunbc.parse_verdict_restore.parse_verdict_locate_step_name })) == 1)
 }
 
-fn v1_unit_test_step_declining_copy(step: Step) -> Step {
+fn v1_unit_test_step_declining_copy(step: extdeps.github.actions.Step) -> extdeps.github.actions.Step {
   match step {
-    RunStep {
+    extdeps.github.actions.RunStep {
       name: n,
       id: i,
       run: r,
@@ -687,18 +666,18 @@ fn v1_unit_test_step_declining_copy(step: Step) -> Step {
       continue_on_error: _,
       timeout_minutes: t,
     } =>
-      RunStep {
+      extdeps.github.actions.RunStep {
         name: n,
         id: i,
         run: r,
         shell: sh,
         env: e,
         working_directory: w,
-        if_condition: Present { value: compiler_gate_fleet_job_condition },
-        continue_on_error: Present { value: true },
+        if_condition: std.optional.Present { value: gunbc.witness.compiler_gate_workflow.compiler_gate_fleet_job_condition },
+        continue_on_error: std.optional.Present { value: true },
         timeout_minutes: t,
       }
-    UsesStep {
+    extdeps.github.actions.UsesStep {
       name: _,
       id: _,
       uses: _,
@@ -713,13 +692,13 @@ fn v1_unit_test_step_declining_copy(step: Step) -> Step {
 
 test fn w_RED_a_conditioned_or_non_blocking_unit_test_step_is_not_a_lane() -> Bool {
   (v1_unit_test_step_operates_unconditionally(
-    step: v1_unit_test_step_declining_copy(step: compiler_gate_v1_unit_test_compile_step())
+    step: v1_unit_test_step_declining_copy(step: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_compile_step())
   ) == false)
 }
 
 test fn the_committed_witnesses_yml_compiles_the_v1_unit_test_harness() -> Bool {
-  let y = Filesystem.Read(path: ".github/workflows/witnesses.yml", expect: ExpectSuccess).content
-  string_contains(s: y, pattern: compiler_gate_v1_unit_test_step_name)
-    && string_contains(s: y, pattern: repo_self_test_typecheck_command())
-    && string_contains(s: y, pattern: compiler_gate_v1_unit_test_step_id)
+  let y = extdeps.filesystem.filesystem_io.Filesystem.Read(path: ".github/workflows/witnesses.yml", expect: gunbc.output_policy.ExpectSuccess).content
+  std.algebra.string_contains(s: y, pattern: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_name)
+    && std.algebra.string_contains(s: y, pattern: gunbc.repo.repo_self_build.repo_self_test_typecheck_command())
+    && std.algebra.string_contains(s: y, pattern: gunbc.witness.compiler_gate_workflow.compiler_gate_v1_unit_test_step_id)
 }

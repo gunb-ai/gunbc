@@ -1,64 +1,21 @@
 module gunbc.compile_census_probe
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.process { ProcessExit, ExitFailure, ExitSuccess }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable, census_blocking_rows, census_rows_of_class, census_blocking_rows_of_class, census_blocking_rows_of_class_at_subject, census_total_count }
 
-type ProbeCensusRows {
-  rows: List<CompileDiagnosticCensusRow>
-}
 
-fn census_rows_for(source: String) -> ProbeCensusRows? {
-  match total_rows_census(source: source) {
-    CensusObserved { rows: rows } => Present { value: ProbeCensusRows { rows: rows } }
-    CensusNotRunnable { cause: _ } => none
-  }
-}
 
-fn total_rows_census(source: String) -> CompileDiagnosticCensus {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => CensusObserved { rows: rows }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
-  }
-}
-
-fn blocking_census_from(census: CompileDiagnosticCensus) -> CompileDiagnosticCensus {
+fn blocking_census_from(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   match census {
-    CensusObserved { rows: rows } => CensusObserved { rows: census_blocking_rows(rows: rows) }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.CensusObserved { rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows) }
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause }
   }
 }
 
-fn blocking_subject_census_from(census: CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> CompileDiagnosticCensus {
+fn blocking_subject_census_from(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   match census {
-    CensusObserved { rows: rows } =>
-      CensusObserved { rows: census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject) }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
+      gunbc.compile_diagnostic_census.CensusObserved { rows: gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject) }
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause }
   }
-}
-
-fn total_blocking_census(source: String) -> CompileDiagnosticCensus {
-  blocking_census_from(census: total_rows_census(source: source))
-}
-
-fn blocking_class_census(source: String, wanted_class: String) -> CompileDiagnosticCensus {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      CensusObserved { rows: census_blocking_rows_of_class(rows: rows, wanted: wanted_class) }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
-  }
-}
-
-fn any_class_census(source: String, wanted_class: String) -> CompileDiagnosticCensus {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => CensusObserved { rows: census_rows_of_class(rows: rows, wanted: wanted_class) }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
-  }
-}
-
-fn blocking_subject_census(source: String, wanted_class: String, wanted_subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census_from(census: total_rows_census(source: source), wanted_class: wanted_class, wanted_subject: wanted_subject)
 }
 
 type CensusVerdict
@@ -79,7 +36,7 @@ fn census_verdict_worse(a: CensusVerdict, b: CensusVerdict) -> CensusVerdict {
   }
 }
 
-fn worst_census_verdict(verdicts: List<CensusVerdict>) -> CensusVerdict {
+fn worst_census_verdict(verdicts: std.types.List<CensusVerdict>) -> CensusVerdict {
   fold(
     xs: verdicts,
     init: CensusHeld {},
@@ -88,19 +45,19 @@ fn worst_census_verdict(verdicts: List<CensusVerdict>) -> CensusVerdict {
 }
 
 
-fn census_exit(verdict: CensusVerdict) -> ProcessExit {
+fn census_exit(verdict: CensusVerdict) -> std.process.ProcessExit {
   match verdict {
-    CensusHeld {} => ExitSuccess
-    CensusDisagreed { reason: reason } => ExitFailure { code: 1, reason: reason }
+    CensusHeld {} => std.process.ExitSuccess
+    CensusDisagreed { reason: reason } => std.process.ExitFailure { code: 1, reason: reason }
     CensusUnobserved { cause: cause } =>
-      ExitFailure { code: 2, reason: concat("not evaluated: census not runnable: ", cause) }
+      std.process.ExitFailure { code: 2, reason: concat("not evaluated: census not runnable: ", cause) }
   }
 }
 
-fn census_verdict(census: CompileDiagnosticCensus, holds: fn(Int) -> Bool) -> CensusVerdict {
+fn census_verdict(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, holds: fn(Int) -> Bool) -> CensusVerdict {
   match census {
-    CensusObserved { rows: rows } => {
-      let observed = census_total_count(rows: rows)
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => {
+      let observed = gunbc.compile_diagnostic_census.census_total_count(rows: rows)
       let reason = concat("census observed ", concat(census_int_text(n: observed), " where the claim's comparison did not hold; the observation ran and disagreed, which is a finding, not a missing run"))
       if holds(observed) {
         CensusHeld {}
@@ -108,11 +65,11 @@ fn census_verdict(census: CompileDiagnosticCensus, holds: fn(Int) -> Bool) -> Ce
         CensusDisagreed { reason: reason }
       }
     }
-    CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
   }
 }
 
-fn census_verdict_all(verdicts: List<CensusVerdict>) -> ProcessExit {
+fn census_verdict_all(verdicts: std.types.List<CensusVerdict>) -> std.process.ProcessExit {
   census_exit(verdict: worst_census_verdict(verdicts: verdicts))
 }
 
@@ -129,14 +86,14 @@ fn census_int_text(n: Int) -> String {
 }
 
 
-fn census_sum_verdict(first: CompileDiagnosticCensus, second: CompileDiagnosticCensus, holds: fn(Int) -> Bool) -> CensusVerdict {
+fn census_sum_verdict(first: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, second: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, holds: fn(Int) -> Bool) -> CensusVerdict {
   match first {
-    CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
-    CensusObserved { rows: first_rows } =>
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
+    gunbc.compile_diagnostic_census.CensusObserved { rows: first_rows } =>
       match second {
-        CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
-        CensusObserved { rows: second_rows } => {
-          let observed = census_total_count(rows: first_rows) + census_total_count(rows: second_rows)
+        gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
+        gunbc.compile_diagnostic_census.CensusObserved { rows: second_rows } => {
+          let observed = gunbc.compile_diagnostic_census.census_total_count(rows: first_rows) + gunbc.compile_diagnostic_census.census_total_count(rows: second_rows)
           if holds(observed) {
             CensusHeld {}
           } else {
@@ -147,14 +104,14 @@ fn census_sum_verdict(first: CompileDiagnosticCensus, second: CompileDiagnosticC
   }
 }
 
-fn census_delta_verdict(red: CompileDiagnosticCensus, control: CompileDiagnosticCensus, holds: fn(Int) -> Bool) -> CensusVerdict {
+fn census_delta_verdict(red: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, control: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, holds: fn(Int) -> Bool) -> CensusVerdict {
   match red {
-    CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
-    CensusObserved { rows: red_rows } =>
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
+    gunbc.compile_diagnostic_census.CensusObserved { rows: red_rows } =>
       match control {
-        CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
-        CensusObserved { rows: control_rows } => {
-          let observed = census_total_count(rows: red_rows) - census_total_count(rows: control_rows)
+        gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
+        gunbc.compile_diagnostic_census.CensusObserved { rows: control_rows } => {
+          let observed = gunbc.compile_diagnostic_census.census_total_count(rows: red_rows) - gunbc.compile_diagnostic_census.census_total_count(rows: control_rows)
           if holds(observed) {
             CensusHeld {}
           } else {
@@ -165,34 +122,6 @@ fn census_delta_verdict(red: CompileDiagnosticCensus, control: CompileDiagnostic
   }
 }
 
-fn census_ran(census: CompileDiagnosticCensus) -> CensusVerdict {
+fn census_ran(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> CensusVerdict {
   census_verdict(census: census, holds: fn(n) { true })
-}
-
-fn deleted_callable_route_verdicts(census: CompileDiagnosticCensus, baseline: String, deleted_callable: String) -> ProcessExit {
-  census_verdict_all([
-    census_verdict(
-      census: blocking_subject_census_from(census: census, wanted_class: "MissingExport", wanted_subject: deleted_callable),
-      holds: fn(n) { n == 1 },
-    ),
-    census_delta_verdict(red: blocking_census_from(census: census), control: total_blocking_census(source: baseline), holds: fn(n) { n >= 1 }),
-  ])
-}
-
-fn deleted_callable_route_is_gone(source: String, baseline: String, deleted_callable: String) -> ProcessExit {
-  deleted_callable_route_verdicts(census: total_rows_census(source: source), baseline: baseline, deleted_callable: deleted_callable)
-}
-
-fn retained_callable_route_verdicts(census: CompileDiagnosticCensus, baseline: String, callable: String) -> ProcessExit {
-  census_verdict_all([
-    census_verdict(
-      census: blocking_subject_census_from(census: census, wanted_class: "MissingExport", wanted_subject: callable),
-      holds: fn(n) { n == 0 },
-    ),
-    census_delta_verdict(red: blocking_census_from(census: census), control: total_blocking_census(source: baseline), holds: fn(n) { n <= 0 }),
-  ])
-}
-
-fn retained_callable_route_resolves(source: String, baseline: String, callable: String) -> ProcessExit {
-  retained_callable_route_verdicts(census: total_rows_census(source: source), baseline: baseline, callable: callable)
 }

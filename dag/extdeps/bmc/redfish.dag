@@ -1,51 +1,36 @@
 module extdeps.bmc.redfish
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.firmware.types { FirmwareSemanticVersion }
-import extdeps.uri { Uri, Https }
-import std.measure { ByteSize, Gibibyte, HardwareThreadCount, Second, gibibyte_to_byte_size, second, watt, watt_count }
-import extdeps.bmc.types { BmcGroundedHostObservations, BmcTelemetrySnapshot, FanTachSensor, RedfishAccountRole, RedfishMemorySummary, RedfishPowerControl, RedfishPowerState, RedfishPowerSubsystem, RedfishProcessorSummary, RedfishSensorReading, RedfishSystemInventory, TemperatureSensor, redfish_account_role_from_wire, redfish_account_role_wire }
-import std.types { Bool, Int, List, NonEmptyStr, String, range }
-import std.algebra { list_head, skip, length }
-import std.optional { Present, Absent }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.languages.json.parse {
-  parse_json_document, json_document_gap_text, json_field, json_field_string, json_field_bool, json_field_int,
-  JsonDocumentParsed, JsonDocumentUnreadable, JsonFieldRead, FieldRead, FieldAbsent, FieldMalformed,
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, json_bool, json_int, json_array, serialize_json }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "dmtf.org/standards/redfish"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.redfish",
       decl_name: "RedfishAccountServiceLockoutServed",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn redfish_memory_summary_from_gib(total_gib: Gibibyte) -> RedfishMemorySummary {
-  RedfishMemorySummary { total_memory_bytes: gibibyte_to_byte_size(g: total_gib) }
+fn redfish_memory_summary_from_gib(total_gib: std.measure.Gibibyte) -> extdeps.bmc.types.RedfishMemorySummary {
+  extdeps.bmc.types.RedfishMemorySummary { total_memory_bytes: std.measure.gibibyte_to_byte_size(g: total_gib) }
 }
 
 fn redfish_processor_summary(
-  model: NonEmptyStr,
+  model: std.types.NonEmptyStr,
   processor_count: Int,
-  core_count: HardwareThreadCount,
-  logical_processor_count: HardwareThreadCount?
-) -> RedfishProcessorSummary {
-  RedfishProcessorSummary {
+  core_count: std.measure.HardwareThreadCount,
+  logical_processor_count: std.measure.HardwareThreadCount?
+) -> extdeps.bmc.types.RedfishProcessorSummary {
+  extdeps.bmc.types.RedfishProcessorSummary {
     model: model,
     processor_count: processor_count,
     core_count: core_count,
@@ -54,16 +39,16 @@ fn redfish_processor_summary(
 }
 
 fn redfish_system_inventory(
-  model: NonEmptyStr,
-  manufacturer: NonEmptyStr?,
-  processor_model: NonEmptyStr,
+  model: std.types.NonEmptyStr,
+  manufacturer: std.types.NonEmptyStr?,
+  processor_model: std.types.NonEmptyStr,
   processor_count: Int,
-  processor_core_count: HardwareThreadCount,
-  total_memory_gib: Gibibyte,
-  power_state: RedfishPowerState,
-  logical_processor_count: HardwareThreadCount?
-) -> RedfishSystemInventory {
-  RedfishSystemInventory {
+  processor_core_count: std.measure.HardwareThreadCount,
+  total_memory_gib: std.measure.Gibibyte,
+  power_state: extdeps.bmc.types.RedfishPowerState,
+  logical_processor_count: std.measure.HardwareThreadCount?
+) -> extdeps.bmc.types.RedfishSystemInventory {
+  extdeps.bmc.types.RedfishSystemInventory {
     model: model,
     manufacturer: manufacturer,
     serial_number: none,
@@ -78,76 +63,76 @@ fn redfish_system_inventory(
   }
 }
 
-fn redfish_power_consumed_total_watts(controls: List<RedfishPowerControl>) -> Watt? {
+fn redfish_power_consumed_total_watts(controls: std.types.List<extdeps.bmc.types.RedfishPowerControl>) -> std.measure.Watt? {
   fold(
     controls,
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, ctrl) =>
       match ctrl.power_consumed_watts {
-        Absent => acc
-        Present { value: w } =>
+        std.optional.Absent => acc
+        std.optional.Present { value: w } =>
           match acc {
-            Absent => Present { value: w }
-            Present { value: sum } => Present { value: watt(count: watt_count(sum) + watt_count(w)) }
+            std.optional.Absent => std.optional.Present { value: w }
+            std.optional.Present { value: sum } => std.optional.Present { value: std.measure.watt(count: std.measure.watt_count(sum) + std.measure.watt_count(w)) }
           }
       }
   )
 }
 
-fn redfish_sensors_power_total_watts(sensors: List<RedfishSensorReading>) -> Watt? {
+fn redfish_sensors_power_total_watts(sensors: std.types.List<extdeps.bmc.types.RedfishSensorReading>) -> std.measure.Watt? {
   fold(
     sensors,
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, sensor) =>
       match sensor {
         PowerSensor { name: _, watts: reading } =>
           match reading {
-            Absent => acc
-            Present { value: w } =>
+            std.optional.Absent => acc
+            std.optional.Present { value: w } =>
               match acc {
-                Absent => Present { value: w }
-                Present { value: sum } => Present { value: watt(count: watt_count(sum) + watt_count(w)) }
+                std.optional.Absent => std.optional.Present { value: w }
+                std.optional.Present { value: sum } => std.optional.Present { value: std.measure.watt(count: std.measure.watt_count(sum) + std.measure.watt_count(w)) }
               }
           }
-        TemperatureSensor { name: _, celsius: _ } => acc
-        FanTachSensor { name: _, rpm: _ } => acc
+        extdeps.bmc.types.TemperatureSensor { name: _, celsius: _ } => acc
+        extdeps.bmc.types.FanTachSensor { name: _, rpm: _ } => acc
       }
   )
 }
 
-fn bmc_telemetry_power_consumed_watts(snapshot: BmcTelemetrySnapshot) -> Watt? {
+fn bmc_telemetry_power_consumed_watts(snapshot: extdeps.bmc.types.BmcTelemetrySnapshot) -> std.measure.Watt? {
   match snapshot.power {
-    Present { value: p } =>
+    std.optional.Present { value: p } =>
       match redfish_power_consumed_total_watts(controls: p.controls) {
-        Present { value: w } => Present { value: w }
-        Absent =>
+        std.optional.Present { value: w } => std.optional.Present { value: w }
+        std.optional.Absent =>
           match snapshot.sensors {
-            Absent => none
-            Present { value: s } => redfish_sensors_power_total_watts(sensors: s.sensors)
+            std.optional.Absent => none
+            std.optional.Present { value: s } => redfish_sensors_power_total_watts(sensors: s.sensors)
           }
       }
-    Absent =>
+    std.optional.Absent =>
       match snapshot.sensors {
-        Absent => none
-        Present { value: s } => redfish_sensors_power_total_watts(sensors: s.sensors)
+        std.optional.Absent => none
+        std.optional.Present { value: s } => redfish_sensors_power_total_watts(sensors: s.sensors)
       }
   }
 }
 
-fn redfish_primary_power_control(power: RedfishPowerSubsystem) -> RedfishPowerControl? {
+fn redfish_primary_power_control(power: extdeps.bmc.types.RedfishPowerSubsystem) -> extdeps.bmc.types.RedfishPowerControl? {
   fold(
     power.controls,
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, ctrl) =>
       match acc {
-        Present { value: _ } => acc
-        Absent => Present { value: ctrl }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => std.optional.Present { value: ctrl }
       }
   )
 }
 
-fn bmc_ground_host_observations(snapshot: BmcTelemetrySnapshot) -> BmcGroundedHostObservations {
-  BmcGroundedHostObservations {
+fn bmc_ground_host_observations(snapshot: extdeps.bmc.types.BmcTelemetrySnapshot) -> extdeps.bmc.types.BmcGroundedHostObservations {
+  extdeps.bmc.types.BmcGroundedHostObservations {
     processor_model: snapshot.system.processor.model,
     processor_core_count: snapshot.system.processor.core_count,
     total_memory_bytes: snapshot.system.memory.total_memory_bytes,
@@ -155,68 +140,68 @@ fn bmc_ground_host_observations(snapshot: BmcTelemetrySnapshot) -> BmcGroundedHo
   }
 }
 
-fn redfish_system_total_memory_bytes(inv: RedfishSystemInventory) -> ByteSize {
+fn redfish_system_total_memory_bytes(inv: extdeps.bmc.types.RedfishSystemInventory) -> std.measure.ByteSize {
   inv.memory.total_memory_bytes
 }
 
 type RedfishFirstLoginPasswordChange {
-  message_id: NonEmptyStr
-  read_on: FirmwareSemanticVersion
-  authority: ExternalAuthority
+  message_id: std.types.NonEmptyStr
+  read_on: extdeps.firmware.types.FirmwareSemanticVersion
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 type RedfishPasswordChangeVerdict
   = RedfishPasswordChangeRequired { message_id: String }
   | RedfishPasswordChangeNotIndicated
-  | RedfishResponseBodyUnreadable { cause: NonEmptyStr }
+  | RedfishResponseBodyUnreadable { cause: std.types.NonEmptyStr }
 
 fn redfish_message_id_is_password_change_required(id: String) -> Bool {
   starts_with(s: id, prefix: "Base.") && ends_with(s: id, suffix: ".PasswordChangeRequired")
 }
 
-fn redfish_message_id_if_password_change_required(message: JsonValue) -> Optional<String> {
-  match json_field_string(obj: message, key: "MessageId") {
-    FieldRead { value: id } =>
+fn redfish_message_id_if_password_change_required(message: extdeps.languages.json.emit.JsonValue) -> Optional<String> {
+  match extdeps.languages.json.parse.json_field_string(obj: message, key: "MessageId") {
+    extdeps.languages.json.parse.FieldRead { value: id } =>
       if redfish_message_id_is_password_change_required(id: id) {
-        Present { value: id }
+        std.optional.Present { value: id }
       } else {
-        Absent
+        std.optional.Absent
       }
-    FieldAbsent => Absent
-    FieldMalformed { cause: _ } => Absent
+    extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
   }
 }
 
-fn redfish_extended_info_message_id(holder: JsonValue) -> RedfishExtendedInfoScan {
-  match json_field(obj: holder, key: "@Message.ExtendedInfo") {
-    FieldRead { value: v } =>
+fn redfish_extended_info_message_id(holder: extdeps.languages.json.emit.JsonValue) -> RedfishExtendedInfoScan {
+  match extdeps.languages.json.parse.json_field(obj: holder, key: "@Message.ExtendedInfo") {
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: elements } =>
-          match fold(elements, init: Absent, f: fn(acc, m) {
+        extdeps.languages.json.emit.JsonArray { elements: elements } =>
+          match fold(elements, init: std.optional.Absent, f: fn(acc, m) {
             match acc {
-              Present { value: found } => acc
-              Absent => redfish_message_id_if_password_change_required(message: m)
+              std.optional.Present { value: found } => acc
+              std.optional.Absent => redfish_message_id_if_password_change_required(message: m)
             }
           }) {
-            Present { value: found } => RedfishExtendedInfoNamesTheMessage { message_id: found }
-            Absent => RedfishExtendedInfoHoldsNothing { scanned: length(xs: elements) }
+            std.optional.Present { value: found } => RedfishExtendedInfoNamesTheMessage { message_id: found }
+            std.optional.Absent => RedfishExtendedInfoHoldsNothing { scanned: std.algebra.length(xs: elements) }
           }
-        JsonNull => RedfishExtendedInfoHoldsNothing { scanned: 0 }
-        JsonBool { value: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is a boolean, not the array the registry publishes" }
-        JsonNumber { lexeme: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is a number, not the array the registry publishes" }
-        JsonString { value: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is a string, not the array the registry publishes" }
-        JsonObject { members: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is an object, not the array the registry publishes" }
+        extdeps.languages.json.emit.JsonNull => RedfishExtendedInfoHoldsNothing { scanned: 0 }
+        extdeps.languages.json.emit.JsonBool { value: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is a boolean, not the array the registry publishes" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is a number, not the array the registry publishes" }
+        extdeps.languages.json.emit.JsonString { value: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is a string, not the array the registry publishes" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => RedfishExtendedInfoUnreadable { cause: "the annotation is an object, not the array the registry publishes" }
       }
-    FieldAbsent => RedfishExtendedInfoAbsent
-    FieldMalformed { cause: cause } => RedfishExtendedInfoUnreadable { cause: cause }
+    extdeps.languages.json.parse.FieldAbsent => RedfishExtendedInfoAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: cause } => RedfishExtendedInfoUnreadable { cause: cause }
   }
 }
 
 fn redfish_password_change_verdict(body: String) -> RedfishPasswordChangeVerdict {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: gap } =>
-      RedfishResponseBodyUnreadable { cause: join(["the response body did not parse as a JSON document: ", json_document_gap_text(gap: gap)], "") as NonEmptyStr }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      RedfishResponseBodyUnreadable { cause: join(["the response body did not parse as a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match redfish_extended_info_message_id(holder: doc) {
         RedfishExtendedInfoNamesTheMessage { message_id: message_id } =>
           RedfishPasswordChangeRequired { message_id: message_id }
@@ -239,9 +224,9 @@ fn redfish_password_change_verdict(body: String) -> RedfishPasswordChangeVerdict
   }
 }
 
-fn redfish_password_change_verdict_in_error_object(doc: JsonValue) -> RedfishPasswordChangeVerdict {
-  match json_field(obj: doc, key: "error") {
-    FieldRead { value: err } =>
+fn redfish_password_change_verdict_in_error_object(doc: extdeps.languages.json.emit.JsonValue) -> RedfishPasswordChangeVerdict {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: "error") {
+    extdeps.languages.json.parse.FieldRead { value: err } =>
       match redfish_extended_info_message_id(holder: err) {
         RedfishExtendedInfoNamesTheMessage { message_id: message_id } =>
           RedfishPasswordChangeRequired { message_id: message_id }
@@ -249,8 +234,8 @@ fn redfish_password_change_verdict_in_error_object(doc: JsonValue) -> RedfishPas
         RedfishExtendedInfoUnreadable { cause: cause } => RedfishResponseBodyUnreadable { cause: cause }
         RedfishExtendedInfoAbsent => RedfishPasswordChangeNotIndicated
       }
-    FieldAbsent => RedfishPasswordChangeNotIndicated
-    FieldMalformed { cause: cause } => RedfishResponseBodyUnreadable { cause: cause }
+    extdeps.languages.json.parse.FieldAbsent => RedfishPasswordChangeNotIndicated
+    extdeps.languages.json.parse.FieldMalformed { cause: cause } => RedfishResponseBodyUnreadable { cause: cause }
   }
 }
 
@@ -258,7 +243,7 @@ type RedfishExtendedInfoScan
   = RedfishExtendedInfoNamesTheMessage { message_id: String }
   | RedfishExtendedInfoHoldsNothing { scanned: Int }
   | RedfishExtendedInfoAbsent
-  | RedfishExtendedInfoUnreadable { cause: NonEmptyStr }
+  | RedfishExtendedInfoUnreadable { cause: std.types.NonEmptyStr }
 
 type RedfishResetToDefaultsType
   = ResetAll
@@ -266,26 +251,26 @@ type RedfishResetToDefaultsType
   | PreserveNetwork
 
 type RedfishManagerAccountRead {
-  odata_id: JsonFieldRead<String>,
-  user_name: JsonFieldRead<String>,
-  enabled: JsonFieldRead<Bool>,
-  locked: JsonFieldRead<Bool>,
+  odata_id: extdeps.languages.json.parse.JsonFieldRead<String>,
+  user_name: extdeps.languages.json.parse.JsonFieldRead<String>,
+  enabled: extdeps.languages.json.parse.JsonFieldRead<Bool>,
+  locked: extdeps.languages.json.parse.JsonFieldRead<Bool>,
   role_id: RedfishRoleIdRead,
 }
 
 type RedfishRoleIdRead
   = RedfishRoleIdAbsent
-  | RedfishRoleIdServed { role: RedfishAccountRole }
+  | RedfishRoleIdServed { role: extdeps.bmc.types.RedfishAccountRole }
   | RedfishRoleIdUnknown { word: String }
   | RedfishRoleIdMalformed { cause: String }
 
-fn redfish_read_role_id(doc: JsonValue) -> RedfishRoleIdRead {
-  match json_field_string(obj: doc, key: "RoleId") {
-    FieldAbsent => RedfishRoleIdAbsent
-    FieldMalformed { cause: c } => RedfishRoleIdMalformed { cause: c }
-    FieldRead { value: word } => match redfish_account_role_from_wire(word: word) {
-      Present { value: role } => RedfishRoleIdServed { role: role }
-      Absent => RedfishRoleIdUnknown { word: word }
+fn redfish_read_role_id(doc: extdeps.languages.json.emit.JsonValue) -> RedfishRoleIdRead {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: "RoleId") {
+    extdeps.languages.json.parse.FieldAbsent => RedfishRoleIdAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => RedfishRoleIdMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: word } => match extdeps.bmc.types.redfish_account_role_from_wire(word: word) {
+      std.optional.Present { value: role } => RedfishRoleIdServed { role: role }
+      std.optional.Absent => RedfishRoleIdUnknown { word: word }
     }
   }
 }
@@ -295,17 +280,17 @@ type RedfishAccountResourceRead
   | RedfishAccountResource { account: RedfishManagerAccountRead }
 
 fn redfish_manager_account_from_json(body: String) -> RedfishAccountResourceRead {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
       RedfishAccountResourceUnreadable {
-        cause: concat("the ManagerAccount resource is not a JSON document: ", json_document_gap_text(gap: g))
+        cause: concat("the ManagerAccount resource is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g))
       }
-    JsonDocumentParsed { value } => RedfishAccountResource {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => RedfishAccountResource {
       account: RedfishManagerAccountRead {
-        odata_id: json_field_string(obj: value, key: "@odata.id"),
-        user_name: json_field_string(obj: value, key: "UserName"),
-        enabled: json_field_bool(obj: value, key: "Enabled"),
-        locked: json_field_bool(obj: value, key: "Locked"),
+        odata_id: extdeps.languages.json.parse.json_field_string(obj: value, key: "@odata.id"),
+        user_name: extdeps.languages.json.parse.json_field_string(obj: value, key: "UserName"),
+        enabled: extdeps.languages.json.parse.json_field_bool(obj: value, key: "Enabled"),
+        locked: extdeps.languages.json.parse.json_field_bool(obj: value, key: "Locked"),
         role_id: redfish_read_role_id(doc: value),
       }
     }
@@ -315,111 +300,111 @@ fn redfish_manager_account_from_json(body: String) -> RedfishAccountResourceRead
 type RedfishAccountCollectionRead
   = RedfishAccountCollectionUnreadable { cause: String }
   | RedfishAccountCollection {
-      member_odata_ids: List<String>,
-      members_odata_count: JsonFieldRead<Int>,
+      member_odata_ids: std.types.List<String>,
+      members_odata_count: extdeps.languages.json.parse.JsonFieldRead<Int>,
     }
 
-fn redfish_member_odata_ids(members: List<JsonValue>) -> List<String>? {
-  let start: List<String>? = Present { value: [] }
+fn redfish_member_odata_ids(members: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<String>? {
+  let start: std.types.List<String>? = std.optional.Present { value: [] }
   fold(members, init: start, f: (acc, member) =>
     match acc {
-      Absent => Absent
-      Present { value: ids } => match json_field_string(obj: member, key: "@odata.id") {
-        FieldRead { value: s } => Present { value: concat(ids, [s]) }
-        FieldAbsent => Absent
-        FieldMalformed { cause: _ } => Absent
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: ids } => match extdeps.languages.json.parse.json_field_string(obj: member, key: "@odata.id") {
+        extdeps.languages.json.parse.FieldRead { value: s } => std.optional.Present { value: concat(ids, [s]) }
+        extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
       }
     }
   )
 }
 
 fn redfish_manager_account_collection_from_json(body: String) -> RedfishAccountCollectionRead {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
       RedfishAccountCollectionUnreadable {
-        cause: concat("the ManagerAccountCollection is not a JSON document: ", json_document_gap_text(gap: g))
+        cause: concat("the ManagerAccountCollection is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g))
       }
-    JsonDocumentParsed { value } => match json_field(obj: value, key: "Members") {
-      FieldAbsent => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection carries no Members member" }
-      FieldMalformed { cause: c } => RedfishAccountCollectionUnreadable { cause: c }
-      FieldRead { value: JsonArray { elements: elements } } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => match extdeps.languages.json.parse.json_field(obj: value, key: "Members") {
+      extdeps.languages.json.parse.FieldAbsent => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection carries no Members member" }
+      extdeps.languages.json.parse.FieldMalformed { cause: c } => RedfishAccountCollectionUnreadable { cause: c }
+      extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonArray { elements: elements } } =>
         match redfish_member_odata_ids(members: elements) {
-          Absent => RedfishAccountCollectionUnreadable { cause: "a ManagerAccountCollection member carries no single string @odata.id" }
-          Present { value: ids } => RedfishAccountCollection {
+          std.optional.Absent => RedfishAccountCollectionUnreadable { cause: "a ManagerAccountCollection member carries no single string @odata.id" }
+          std.optional.Present { value: ids } => RedfishAccountCollection {
             member_odata_ids: ids,
-            members_odata_count: json_field_int(obj: value, key: "Members@odata.count"),
+            members_odata_count: extdeps.languages.json.parse.json_field_int(obj: value, key: "Members@odata.count"),
           }
         }
-      FieldRead { value: JsonNull } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is null" }
-      FieldRead { value: JsonBool { value: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
-      FieldRead { value: JsonNumber { lexeme: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
-      FieldRead { value: JsonString { value: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
-      FieldRead { value: JsonObject { members: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
+      extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonNull } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is null" }
+      extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonBool { value: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
+      extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
+      extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonString { value: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
+      extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonObject { members: _ } } => RedfishAccountCollectionUnreadable { cause: "the ManagerAccountCollection Members member is not an array" }
     }
   }
 }
 
 fn redfish_manager_account_name_from_odata_id(id: String) -> String? {
   let segments = split(s: id, delimiter: "/")
-  let count = length(xs: segments)
+  let count = std.algebra.length(xs: segments)
   if count == 0 {
-    Absent
+    std.optional.Absent
   } else {
-    match list_head(xs: skip(xs: segments, n: count - 1)) {
-      Present { value: last } => if last == "" { Absent } else { Present { value: last } }
-      Absent => Absent
+    match std.algebra.list_head(xs: std.algebra.skip(xs: segments, n: count - 1)) {
+      std.optional.Present { value: last } => if last == "" { std.optional.Absent } else { std.optional.Present { value: last } }
+      std.optional.Absent => std.optional.Absent
     }
   }
 }
 
 fn redfish_account_password_patch_body(password: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "Password", value: json_string(s: password))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "Password", value: extdeps.languages.json.emit.json_string(s: password))
   ]))
 }
 
 fn redfish_password_change_required_body(account_odata_id: String, message_id: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "@Message.ExtendedInfo", value: json_array(elements: [
-      json_object(members: [
-        json_kv(key: "@odata.type", value: json_string(s: "#Message.v1_1_1.Message")),
-        json_kv(key: "Message", value: json_string(s: concat("The password provided for this account must be changed before access is granted.  PATCH the Password property for this account located at the target URI '", account_odata_id, "' to complete this process."))),
-        json_kv(key: "MessageArgs", value: json_array(elements: [
-          json_string(s: account_odata_id)
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "@Message.ExtendedInfo", value: extdeps.languages.json.emit.json_array(elements: [
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "@odata.type", value: extdeps.languages.json.emit.json_string(s: "#Message.v1_1_1.Message")),
+        extdeps.languages.json.emit.json_kv(key: "Message", value: extdeps.languages.json.emit.json_string(s: concat("The password provided for this account must be changed before access is granted.  PATCH the Password property for this account located at the target URI '", account_odata_id, "' to complete this process."))),
+        extdeps.languages.json.emit.json_kv(key: "MessageArgs", value: extdeps.languages.json.emit.json_array(elements: [
+          extdeps.languages.json.emit.json_string(s: account_odata_id)
         ])),
-        json_kv(key: "MessageId", value: json_string(s: message_id)),
-        json_kv(key: "MessageSeverity", value: json_string(s: "Critical")),
-        json_kv(key: "Resolution", value: json_string(s: "Change the password for this account using a PATCH to the Password property at the URI provided."))
+        extdeps.languages.json.emit.json_kv(key: "MessageId", value: extdeps.languages.json.emit.json_string(s: message_id)),
+        extdeps.languages.json.emit.json_kv(key: "MessageSeverity", value: extdeps.languages.json.emit.json_string(s: "Critical")),
+        extdeps.languages.json.emit.json_kv(key: "Resolution", value: extdeps.languages.json.emit.json_string(s: "Change the password for this account using a PATCH to the Password property at the URI provided."))
       ])
     ]))
   ]))
 }
 
-fn redfish_manager_account_collection_body(member_odata_ids: List<String>) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "@odata.id", value: json_string(s: "/redfish/v1/AccountService/Accounts")),
-    json_kv(key: "@odata.type", value: json_string(s: "#ManagerAccountCollection.ManagerAccountCollection")),
-    json_kv(key: "Name", value: json_string(s: "Accounts Collection")),
-    json_kv(key: "Members", value: json_array(elements: map(member_odata_ids, id =>
-      json_object(members: [json_kv(key: "@odata.id", value: json_string(s: id))])
+fn redfish_manager_account_collection_body(member_odata_ids: std.types.List<String>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "@odata.id", value: extdeps.languages.json.emit.json_string(s: "/redfish/v1/AccountService/Accounts")),
+    extdeps.languages.json.emit.json_kv(key: "@odata.type", value: extdeps.languages.json.emit.json_string(s: "#ManagerAccountCollection.ManagerAccountCollection")),
+    extdeps.languages.json.emit.json_kv(key: "Name", value: extdeps.languages.json.emit.json_string(s: "Accounts Collection")),
+    extdeps.languages.json.emit.json_kv(key: "Members", value: extdeps.languages.json.emit.json_array(elements: map(member_odata_ids, id =>
+      extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "@odata.id", value: extdeps.languages.json.emit.json_string(s: id))])
     ))),
-    json_kv(key: "Members@odata.count", value: json_int(n: length(xs: member_odata_ids))),
+    extdeps.languages.json.emit.json_kv(key: "Members@odata.count", value: extdeps.languages.json.emit.json_int(n: std.algebra.length(xs: member_odata_ids))),
   ]))
 }
 
-fn redfish_manager_account_member_body(odata_id: String, user_name: String, enabled: Bool, locked: Bool, role: RedfishAccountRole) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "@odata.id", value: json_string(s: odata_id)),
-    json_kv(key: "UserName", value: json_string(s: user_name)),
-    json_kv(key: "Enabled", value: json_bool(b: enabled)),
-    json_kv(key: "Locked", value: json_bool(b: locked)),
-    json_kv(key: "RoleId", value: json_string(s: redfish_account_role_wire(role: role) as String)),
+fn redfish_manager_account_member_body(odata_id: String, user_name: String, enabled: Bool, locked: Bool, role: extdeps.bmc.types.RedfishAccountRole) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "@odata.id", value: extdeps.languages.json.emit.json_string(s: odata_id)),
+    extdeps.languages.json.emit.json_kv(key: "UserName", value: extdeps.languages.json.emit.json_string(s: user_name)),
+    extdeps.languages.json.emit.json_kv(key: "Enabled", value: extdeps.languages.json.emit.json_bool(b: enabled)),
+    extdeps.languages.json.emit.json_kv(key: "Locked", value: extdeps.languages.json.emit.json_bool(b: locked)),
+    extdeps.languages.json.emit.json_kv(key: "RoleId", value: extdeps.languages.json.emit.json_string(s: extdeps.bmc.types.redfish_account_role_wire(role: role) as String)),
   ]))
 }
 
-data redfish_account_service_lockout_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data redfish_account_service_lockout_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/AccountService.v1_19_0.json"
   }
 }
@@ -439,10 +424,10 @@ type RedfishAccountLockoutThresholdReading
   = AccountIsNeverLockedByServedThreshold
   | AccountLocksAfter { failed_attempts: Int where range(min: 1, max: 4294967295) }
 
-fn redfish_account_lockout_counter_reset_window(served: RedfishAccountServiceLockoutServed) -> Optional<Second> {
+fn redfish_account_lockout_counter_reset_window(served: RedfishAccountServiceLockoutServed) -> Optional<std.measure.Second> {
   match served.account_lockout_counter_reset_after {
-    Present { value: secs } => Present { value: second(count: secs) }
-    Absent => Absent {  }
+    std.optional.Present { value: secs } => std.optional.Present { value: std.measure.second(count: secs) }
+    std.optional.Absent => std.optional.Absent {  }
   }
 }
 
@@ -470,16 +455,16 @@ fn redfish_account_lockout_threshold_locks_after(served: RedfishAccountServiceLo
 
 fn redfish_account_lockout_counter_reset_enabled_reads(served: RedfishAccountServiceLockoutServed) -> Bool {
   match served.account_lockout_counter_reset_enabled {
-    Present { value: v } => v
-    Absent => true
+    std.optional.Present { value: v } => v
+    std.optional.Absent => true
   }
 }
 
 type RedfishAccountServiceLockoutVerdict
   = RedfishAccountServiceLockoutPropertiesRead { served: RedfishAccountServiceLockoutServed }
-  | RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: RedfishHttpErrorStatus, detail: NonEmptyStr }
-  | RedfishAccountServiceLockoutPropertiesUnreadable { detail: NonEmptyStr }
+  | RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: RedfishHttpErrorStatus, detail: std.types.NonEmptyStr }
+  | RedfishAccountServiceLockoutPropertiesUnreadable { detail: std.types.NonEmptyStr }
 
-data redfish_account_service_lockout_live_read_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when a live read of GET /redfish/v1/AccountService mints RedfishAccountServiceLockoutVerdict over the four published lockout properties for a controller this fleet operates, with the response body committed as content-addressed evidence under artifacts/bmc/*/; NOT satisfied by the dry world supplying the record, by a transcription of another controller's document, or by a read taken with no authenticated session (which must be recorded as PropertiesNotAuthenticated, never as zeroes)" as NonEmptyStr,
+data redfish_account_service_lockout_live_read_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when a live read of GET /redfish/v1/AccountService mints RedfishAccountServiceLockoutVerdict over the four published lockout properties for a controller this fleet operates, with the response body committed as content-addressed evidence under artifacts/bmc/*/; NOT satisfied by the dry world supplying the record, by a transcription of another controller's document, or by a read taken with no authenticated session (which must be recorded as PropertiesNotAuthenticated, never as zeroes)" as std.types.NonEmptyStr,
 )

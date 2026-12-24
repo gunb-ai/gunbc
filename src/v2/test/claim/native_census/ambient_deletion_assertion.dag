@@ -1,128 +1,113 @@
 module v2.test.claim.native_census.ambient_deletion_assertion
 
-import std.types { Bool, Int }
-import std.algebra { Cons, Empty, FreeMonoid }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.diagnostic { Accepted, None, Rejected, diagnostics_fatal, node_locus }
-import v2.compiler.name_resolve { Admission, ResolutionSubject, resolve_with_admission_grounded }
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.compiler.normalized_tree {
-  admit_normalized_tree, no_import_bindings, no_imported_modules,
-  no_type_declaration_kinds, no_type_declaration_modifiers
-}
-import v2.std.declaration_marker { test_marker_channel_empty }
-import v2.extdeps.languages.dag { dag_grammar_atom, dag_language_model, dag_surface_edge }
-import v2.std.node {
-  Atom, Authored, Conj, Edge, Node, NotADeclaration, Positional, Symbol, TypeNode, fold_list_node
+
+fn assert_atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn assert_atom(sym: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: sym } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn assert_qn_node(segs: std.algebra.FreeMonoid<v2.std.node.Symbol>) -> v2.std.node.Node {
+  v2.std.node.fold_list_node(xs: segs, item_node: fn(sym) { assert_atom(sym: sym) })
 }
 
-fn assert_qn_node(segs: FreeMonoid<Symbol>) -> Node {
-  fold_list_node(xs: segs, item_node: fn(sym) { assert_atom(sym: sym) })
-}
-
-fn assert_string_literal(value: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^dag_token_string_literal } },
+fn assert_string_literal(value: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_token_string_literal } },
     children: [
-      Edge {
-        label: Authored { name: ^string_literal_value_field },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^string_literal_value_field },
         target: assert_atom(sym: value),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn assert_contract_row(value: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn assert_contract_row(value: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: assert_atom(sym: ^PrimitiveContract), declaration: NotADeclaration },
-      Edge {
-        label: Authored { name: ^arrow_body_edge },
-        target: Node {
-          kind: TypeNode { connective: Conj },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: assert_atom(sym: ^PrimitiveContract), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^arrow_body_edge },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge {
-              label: Authored { name: ^name },
+            v2.std.node.Edge {
+              label: v2.std.node.Authored { name: ^name },
               target: assert_string_literal(value: value),
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             }
           ],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn assert_root(segs: FreeMonoid<Symbol>, member_name: Symbol, member: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn assert_root(segs: std.algebra.FreeMonoid<v2.std.node.Symbol>, member_name: v2.std.node.Symbol, member: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header, target: dag_grammar_atom(id: ^dag_surface_module_header)),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: assert_qn_node(segs: segs)),
-      Edge { label: Authored { name: member_name }, target: member, declaration: NotADeclaration }
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header, target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)),
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: assert_qn_node(segs: segs)),
+      v2.std.node.Edge { label: v2.std.node.Authored { name: member_name }, target: member, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn assert_outcome(head: Symbol, contract_member: Symbol, contract_name: Symbol) -> Int {
+fn assert_outcome(head: v2.std.node.Symbol, contract_member: v2.std.node.Symbol, contract_name: v2.std.node.Symbol) -> Int {
   let head_node = assert_atom(sym: head)
   let subject_root = assert_root(
-    segs: Cons { head: ^amb_deletion_assertion_mod, tail: Empty },
+    segs: std.algebra.Cons { head: ^amb_deletion_assertion_mod, tail: std.algebra.Empty },
     member_name: ^amb_assert_export,
     member: head_node
   )
   let primitives_root = assert_root(
-    segs: Cons { head: ^std, tail: Cons { head: ^primitives, tail: Empty } },
+    segs: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^primitives, tail: std.algebra.Empty } },
     member_name: contract_member,
     member: assert_contract_row(value: contract_name)
   )
-  match admit_normalized_tree(
-    import_bindings: no_import_bindings(),
-    imported_modules: no_imported_modules(),
-    type_declaration_kinds: no_type_declaration_kinds(),
-    type_declaration_modifiers: no_type_declaration_modifiers(),
-    test_markers: test_marker_channel_empty(),
+  match v2.compiler.normalized_tree.admit_normalized_tree(
+    import_bindings: v2.compiler.normalized_tree.no_import_bindings(),
+    imported_modules: v2.compiler.normalized_tree.no_imported_modules(),
+    type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(),
+    test_markers: v2.std.declaration_marker.test_marker_channel_empty(),
     root: subject_root,
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   ) {
-    Rejected { diagnostics: _ } => 0
-    Accepted { value: subject_tree, diagnostics: _ } =>
-      match admit_normalized_tree(
-        import_bindings: no_import_bindings(),
-        imported_modules: no_imported_modules(),
-        type_declaration_kinds: no_type_declaration_kinds(),
-        type_declaration_modifiers: no_type_declaration_modifiers(),
-        test_markers: test_marker_channel_empty(),
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+    v2.std.diagnostic.Accepted { value: subject_tree, diagnostics: _ } =>
+      match v2.compiler.normalized_tree.admit_normalized_tree(
+        import_bindings: v2.compiler.normalized_tree.no_import_bindings(),
+        imported_modules: v2.compiler.normalized_tree.no_imported_modules(),
+        type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(),
+        type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(),
+        test_markers: v2.std.declaration_marker.test_marker_channel_empty(),
         root: primitives_root,
-        diagnostics: None
+        diagnostics: v2.std.diagnostic.None
       ) {
-        Rejected { diagnostics: _ } => 0
-        Accepted { value: primitives_tree, diagnostics: _ } =>
-          match resolve_with_admission_grounded(
-            lm: dag_language_model(),
-            roots: Cons { head: subject_tree, tail: Cons { head: primitives_tree, tail: Empty } },
-            admission: Admission {
-              subject: ResolutionSubject { name: Cons { head: ^amb_deletion_assertion_mod, tail: Empty } },
-              imports: Empty
-            },
-            index: source_root_index_empty(),
-            active_roots: Empty
+        v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+        v2.std.diagnostic.Accepted { value: primitives_tree, diagnostics: _ } =>
+          match v2.compiler.name_resolve.resolve_with_admission_grounded(
+            lm: v2.extdeps.languages.dag.dag_language_model(),
+            roots: (std.algebra.Cons { head: subject_tree, tail: (std.algebra.Cons { head: primitives_tree, tail: std.algebra.Empty }) }),
+            admission: (v2.compiler.name_resolve.Admission {
+              subject: (v2.compiler.name_resolve.ResolutionSubject { name: (std.algebra.Cons { head: ^amb_deletion_assertion_mod, tail: std.algebra.Empty }) }),
+              imports: std.algebra.Empty
+            }),
+            index: v2.std.cross_tree.resolution.source_root_index_empty(),
+            active_roots: std.algebra.Empty
           ) {
-            Accepted { value: _, diagnostics: _ } => 1
-            Rejected { diagnostics: d } =>
-              if (diagnostics_fatal(d: d).reason == ^resolve_reason_unbound_symbol) &&
-                 (diagnostics_fatal(d: d).at == node_locus(node: head_node)) { 2 } else { 3 }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => 1
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
+              if (v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^resolve_reason_unbound_symbol) &&
+                 v2.std.diagnostic.locus_eq(a: v2.std.diagnostic.diagnostics_fatal(d: d).at, b: v2.std.diagnostic.node_locus(node: head_node)) { 2 } else { 3 }
           }
       }
   }

@@ -1,226 +1,183 @@
 module test.claim.serving.serving_replica_profile_witness
 
-import std.types { Bool, List, String }
-import std.algebra { string_contains }
-import std.optional { Optional, Present, Absent }
-import std.measure { byte_size_count, gibibyte, gibibyte_to_byte_size, token_count_value, tokens_per_second_count, watt }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_identity }
-import extdeps.external_authority { TranscribedUncited }
-import product.fabric.serving_throughput { ThroughputOperatorReading, ThroughputUnread }
-import gunbc.serving.serving_replica_profile {
-  ServingReplicaProfile, FiguresAtCoordinate, FiguresOnRow, LilVllm, StrataEngine, ReplicaOnOneDevice,
-  ReplicaAcrossDevices, LilModel, StrataModel,
-  replica_assumed_admission, replica_gpu_board, replica_gpu_count, replica_survives_restart, replica_throughput,
-  replica_warm_mechanisms, serving_replica_roster, srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile,
-  srv3_strata_profile, srv4_strata_profile, h11_strata_profile,
-}
-import gunbc.serving.serving_capacity_anchor {
-  LostWithProcess, RungInclusiveOfHotter, SwapByEngineEviction, SwapByRouterSlotFile, SwapTierDisk,
-  SwapTierHostRam, SurvivesProcessRestart, WarmSwapRestores,
-}
-import gunbc.serving.serving_layout { serving_artifact_charged_host_ram, srv3_routed_expert_artifact, ArtifactHeldEvictable, ArtifactHeldPinned, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread }
-import gunbc.serving.serving_replica_configuration { configuration_host_charges, srv4_batch1_slotfile_configuration, srv4_batch8_ram_only_configuration }
-import gunbc.serving.serving_replica_profile {
-  ReplicaRunIdentityMatch, ReplicaExpertRung, ExpertInHostRam, ExpertOnDevice, ExpertOnDisk,
-  replica_expert_ram_charge, replica_expert_rungs, replica_expert_placement_obligation,
-  replica_host_charges, replica_run_identity, replica_run_identity_match, srv1_replica_profile_as,
-  warm_ram_charge, warm_disk_charge, expert_charge_component, anonymous_base_charge, configuration_charges,
-  replica_figures_resolved, replica_figures_refusal,
-}
-import gunbc.serving.srv1_topology_comparison { ServingTopology, srv1_layout, srv1_topology_reading, Srv1TopologyReading }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_6ce85c }
-import product.host_identity { host_identity_eq }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
 
-fn every<T>(xs: List<T>, predicate: fn(T) -> Bool) -> Bool {
+fn every<T>(xs: std.types.List<T>, predicate: fn(T) -> Bool) -> Bool {
   fold(xs, init: true, f: (acc, x) => acc && predicate(x))
 }
 
 test fn roster_is_the_live_fleet() -> Bool {
-  serving_replica_roster.length() == 8
+  gunbc.serving.serving_replica_profile.serving_replica_roster.length() == 10
 }
 
 test fn roster_hosts_are_the_four_operating_hosts() -> Bool {
-  let srv1_rows = filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_srv1))
-  let srv3_rows = filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_srv3))
-  let srv4_rows = filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_srv4))
-  let h11_rows = filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_6ce85c))
-  srv1_rows.length() == 2 && srv3_rows.length() == 1 && srv4_rows.length() == 1 && h11_rows.length() == 4
+  let srv1_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
+  let srv3_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
+  let srv4_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
+  let h11_rows = filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c))
+  srv1_rows.length() == 2 && srv3_rows.length() == 2 && srv4_rows.length() == 2 && h11_rows.length() == 4
 }
 
-test fn srv3_spans_two_cards_and_says_so() -> Bool {
-  replica_gpu_count(p: srv3_strata_profile) == 2
-    && match srv3_strata_profile.parallelism {
-      ReplicaAcrossDevices { devices: n } => n == 2
-      ReplicaOnOneDevice => false
-    }
+fn one_replica_per_card(rows: std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile>) -> Bool {
+  rows.length() == 2 && all(rows, r => gunbc.serving.serving_replica_profile.replica_gpu_count(p: r) == 1 && match r.parallelism {
+    gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => true
+    gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: _ } => false
+  })
 }
 
-test fn srv4_spans_two_cards_and_says_so() -> Bool {
-  replica_gpu_count(p: srv4_strata_profile) == 2
-    && match srv4_strata_profile.parallelism {
-      ReplicaAcrossDevices { devices: n } => n == 2
-      ReplicaOnOneDevice => false
-    }
+test fn srv3_and_srv4_run_one_replica_per_card() -> Bool {
+  one_replica_per_card(rows: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profiles) && one_replica_per_card(rows: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profiles)
 }
 
 test fn srv1_replicas_and_h11_run_one_device_each() -> Bool {
-  match srv1_vllm_replica_0_profile.parallelism {
-    ReplicaOnOneDevice => match srv1_vllm_replica_1_profile.parallelism {
-      ReplicaOnOneDevice => all(filter(serving_replica_roster, r => host_identity_eq(a: r.host, b: operator_host_6ce85c)),
-        r => match r.parallelism { ReplicaOnOneDevice => true ReplicaAcrossDevices { devices: _ } => false })
-      ReplicaAcrossDevices { devices: _ } => false
+  match gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.parallelism {
+    gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => match gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.parallelism {
+      gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => all(filter(gunbc.serving.serving_replica_profile.serving_replica_roster, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)),
+        r => match r.parallelism { gunbc.serving.serving_replica_profile.ReplicaOnOneDevice => true gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: _ } => false })
+      gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: _ } => false
     }
-    ReplicaAcrossDevices { devices: _ } => false
+    gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: _ } => false
   }
 }
 
 test fn srv1_pair_cards_differ_in_board() -> Bool {
-  match replica_gpu_board(p: srv1_vllm_replica_0_profile) {
-    Absent => false
-    Present { value: b0 } => match replica_gpu_board(p: srv1_vllm_replica_1_profile) {
-      Absent => false
-      Present { value: b1 } => !(declaration_ref_identity(reference: b0).digest == declaration_ref_identity(reference: b1).digest)
+  match gunbc.serving.serving_replica_profile.replica_gpu_board(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile) {
+    std.optional.Absent => false
+    std.optional.Present { value: b0 } => match gunbc.serving.serving_replica_profile.replica_gpu_board(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile) {
+      std.optional.Absent => false
+      std.optional.Present { value: b1 } => !(std.decl_ref.declaration_ref_identity(reference: b0).digest == std.decl_ref.declaration_ref_identity(reference: b1).digest)
     }
   }
 }
 
 test fn srv1_pair_cards_are_the_named_rtx_pro_6000_boards() -> Bool {
-  match replica_gpu_board(p: srv1_vllm_replica_0_profile) {
-    Absent => false
-    Present { value: b0 } => b0.decl_name == "nvidia_rtx_pro_6000_max_q_board_catalog"
-      && match replica_gpu_board(p: srv1_vllm_replica_1_profile) {
-        Absent => false
-        Present { value: b1 } => b1.decl_name == "nvidia_rtx_pro_6000_workstation_board_catalog"
+  match gunbc.serving.serving_replica_profile.replica_gpu_board(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile) {
+    std.optional.Absent => false
+    std.optional.Present { value: b0 } => b0.decl_name == "nvidia_rtx_pro_6000_max_q_board_catalog"
+      && match gunbc.serving.serving_replica_profile.replica_gpu_board(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile) {
+        std.optional.Absent => false
+        std.optional.Present { value: b1 } => b1.decl_name == "nvidia_rtx_pro_6000_workstation_board_catalog"
           && b0.module_path == "extdeps.gpu.nvidia" && b1.module_path == "extdeps.gpu.nvidia"
       }
   }
 }
 
 test fn srv1_replica_throughput_resolves_from_the_pair_reading() -> Bool {
-  match replica_throughput(p: srv1_vllm_replica_0_profile, width: 2) {
-    ThroughputUnread => false
-    ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: _ } => n == 4 && tokens_per_second_count(r: tps) > 0
+  match gunbc.serving.serving_replica_profile.replica_throughput(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, width: 2) {
+    product.fabric.serving_throughput.ThroughputUnread => false
+    product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: _ } => n == 4 && std.measure.tokens_per_second_count(r: tps) > 0
   }
 }
 
 test fn restart_durability_reads_the_ladder_per_host() -> Bool {
-  replica_survives_restart(p: srv1_vllm_replica_0_profile)
-    && replica_survives_restart(p: srv4_strata_profile)
-    && !replica_survives_restart(p: h11_strata_profile(bus: "85"))
+  gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile)
+    && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0))
+    && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: "85"))
 }
 
 test fn warm_mechanisms_come_off_the_rungs() -> Bool {
-  replica_warm_mechanisms(p: srv3_strata_profile) == [SwapByEngineEviction]
-    && replica_warm_mechanisms(p: srv4_strata_profile) == [SwapByEngineEviction, SwapByRouterSlotFile]
+  gunbc.serving.serving_replica_profile.replica_warm_mechanisms(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_profile) == [gunbc.serving.serving_capacity_anchor.SwapByEngineEviction]
+    && gunbc.serving.serving_replica_profile.replica_warm_mechanisms(p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0)).length() == 0
 }
 
 test fn no_row_measures_at_the_fleet_cap() -> Bool {
-  all(serving_replica_roster, r => match r.figures {
-    FiguresOnRow { context: c } => token_count_value(t: c) < token_count_value(t: serving_fleet_context_cap)
-    FiguresAtCoordinate { } => true,
+  all(gunbc.serving.serving_replica_profile.serving_replica_roster, r => match r.figures {
+    gunbc.serving.serving_replica_profile.FiguresOnRow { context: c } => std.measure.token_count_value(t: c) < std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap)
+    gunbc.serving.serving_replica_profile.FiguresAtCoordinate { } => true,
     FiguresUnmeasured { } => true
   })
 }
 
-test fn srv4_assumptions_are_written_out_not_baked_in() -> Bool {
-  replica_assumed_admission(p: srv4_strata_profile).length() == 1
-    && replica_assumed_admission(p: srv1_vllm_replica_0_profile).length() == 0
-    && replica_assumed_admission(p: srv3_strata_profile).length() == 0
-    && all(srv4_strata_profile.warm_ladder, r => match r {
-      WarmSwapRestores { standing: s } => match s {
-        TranscribedUncited { read_obligation: _ } => true
-        _ => false
-      }
-      _ => false
-    })
+test fn per_card_rows_carry_no_assumed_admission() -> Bool {
+  gunbc.serving.serving_replica_profile.replica_assumed_admission(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0)).length() == 0
+    && gunbc.serving.serving_replica_profile.replica_assumed_admission(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile).length() == 0
+    && gunbc.serving.serving_replica_profile.replica_assumed_admission(p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0)).length() == 0
 }
 
 test fn engine_kind_is_typed_per_row() -> Bool {
-  all(serving_replica_roster, r => match r.engine_kind {
-    LilVllm => match r.model { LilModel { } => true StrataModel { } => false }
-    StrataEngine => match r.model { StrataModel { } => true LilModel { } => false }
-  }) && match srv1_vllm_replica_0_profile.engine_kind { LilVllm => true StrataEngine => false }
+  all(gunbc.serving.serving_replica_profile.serving_replica_roster, r => match r.engine_kind {
+    gunbc.serving.serving_replica_profile.LilVllm => match r.model { gunbc.serving.serving_replica_profile.LilModel { } => true gunbc.serving.serving_replica_profile.StrataModel { } => false }
+    gunbc.serving.serving_replica_profile.StrataEngine => match r.model { gunbc.serving.serving_replica_profile.StrataModel { } => true gunbc.serving.serving_replica_profile.LilModel { } => false }
+  }) && match gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.engine_kind { gunbc.serving.serving_replica_profile.LilVllm => true gunbc.serving.serving_replica_profile.StrataEngine => false }
 }
 
 test fn srv1_ladder_is_l1_then_l2_with_l2_inclusive() -> Bool {
-  let rungs = srv1_vllm_replica_0_profile.warm_ladder
+  let rungs = gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder
   rungs.length() == 2
     && match rungs.first() {
-      Present { value: r } => match r {
-        WarmSwapRestores { tier: SwapTierHostRam, durability: LostWithProcess } => true
+      std.optional.Present { value: r } => match r {
+        gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam, durability: gunbc.serving.serving_capacity_anchor.LostWithProcess } => true
         _ => false
       }
-      Absent => false
+      std.optional.Absent => false
     }
     && match rungs.skip(n: 1).first() {
-      Present { value: r } => match r {
-        WarmSwapRestores { tier: SwapTierDisk, durability: SurvivesProcessRestart, sharing: RungInclusiveOfHotter } => true
+      std.optional.Present { value: r } => match r {
+        gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk, durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart, sharing: gunbc.serving.serving_capacity_anchor.RungInclusiveOfHotter } => true
         _ => false
       }
-      Absent => false
+      std.optional.Absent => false
     }
 }
 
 test fn srv1_l1_tier_is_the_configured_tier_and_not_the_stale_engine_figure() -> Bool {
-  match srv1_vllm_replica_0_profile.warm_ladder.first() {
-    Present { value: r } => match r {
-      WarmSwapRestores { cache: ServingMemoryRead { bytes: bytes, provenance: p } } =>
-        byte_size_count(b: bytes) == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 48)))
-          && byte_size_count(b: bytes) != 100000000000
-          && string_contains(s: p as String, pattern: "2026-11-24")
+  match gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder.first() {
+    std.optional.Present { value: r } => match r {
+      gunbc.serving.serving_capacity_anchor.WarmSwapRestores { cache: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: p } } =>
+        std.measure.byte_size_count(b: bytes) == std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 48)))
+          && std.measure.byte_size_count(b: bytes) != 100000000000
+          && std.algebra.string_contains(s: p as String, pattern: "2026-11-24")
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn srv1_disk_tier_did_not_move_when_l1_joined() -> Bool {
-  match srv1_vllm_replica_0_profile.warm_ladder.skip(n: 1).first() {
-    Present { value: r } => match r {
-      WarmSwapRestores { cache: ServingMemoryRead { bytes: bytes, provenance: _ } } =>
-        byte_size_count(b: bytes) == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 100)))
+  match gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder.skip(n: 1).first() {
+    std.optional.Present { value: r } => match r {
+      gunbc.serving.serving_capacity_anchor.WarmSwapRestores { cache: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } } =>
+        std.measure.byte_size_count(b: bytes) == std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 100)))
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn h11_experts_are_pinned_in_host_ram() -> Bool {
-  let rungs = replica_expert_rungs(p: h11_strata_profile(bus: "87"))
+  let rungs = gunbc.serving.serving_replica_profile.replica_expert_rungs(p: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: "87"))
   rungs.length() == 1
     && match rungs.first() {
-      Present { value: rung } => match rung {
-        ExpertInHostRam { bytes: bytes, holds: ArtifactHeldPinned { mechanism: mechanism }, mechanism: words } =>
-          byte_size_count(b: bytes) > 0 && string_contains(s: words as String, pattern: "mlock" as String)
+      std.optional.Present { value: rung } => match rung {
+        gunbc.serving.serving_replica_profile.ExpertInHostRam { bytes: bytes, holds: gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: mechanism }, mechanism: words } =>
+          std.measure.byte_size_count(b: bytes) > 0 && std.algebra.string_contains(s: words as String, pattern: "mlock" as String)
         _ => false
       }
-      Absent => false
+      std.optional.Absent => false
     }
 }
 
 test fn srv4_experts_are_capped_and_disk_backed() -> Bool {
-  let rungs = replica_expert_rungs(p: srv4_strata_profile)
+  let rungs = gunbc.serving.serving_replica_profile.replica_expert_rungs(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile)
   rungs.length() == 3
     && rungs.any(r => match r {
-        ExpertInHostRam { bytes: _, holds: ArtifactHeldEvictable { bound_by: bound_by, floor: _, occupies: _ }, mechanism: _ } =>
-          string_contains(s: bound_by as String, pattern: "cgroup" as String)
+        gunbc.serving.serving_replica_profile.ExpertInHostRam { bytes: _, holds: gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: _, occupies: _ }, mechanism: _ } =>
+          std.algebra.string_contains(s: bound_by as String, pattern: "cgroup" as String)
         _ => false
       })
-    && rungs.any(r => match r { ExpertOnDisk { bytes: _, mechanism: _ } => true _ => false })
+    && rungs.any(r => match r { gunbc.serving.serving_replica_profile.ExpertOnDisk { bytes: _, mechanism: _ } => true _ => false })
 }
 
 test fn srv3_has_a_host_ram_expert_rung() -> Bool {
-  match srv3_routed_expert_artifact.host_ram {
-    Present { value: r } => match r.holds {
-      ArtifactHeldEvictable { bound_by: _, floor: f, occupies: o } =>
+  match test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact.host_ram {
+    std.optional.Present { value: r } => match r.holds {
+      gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: _, floor: f, occupies: o } =>
         match f {
-          ServingMemoryAssumed { bytes: fb, reason: _ } =>
+          gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: fb, reason: _ } =>
             match o {
-              ServingMemoryAssumed { bytes: ob, reason: _ } =>
+              gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: ob, reason: _ } =>
                 match r.bytes {
-                  ServingMemoryUnread { reason: _ } => byte_size_count(b: fb) > 0 && byte_size_count(b: ob) >= byte_size_count(b: fb)
-                    && byte_size_count(b: ob) <= byte_size_count(b: srv3_routed_expert_artifact.bytes)
+                  gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => std.measure.byte_size_count(b: fb) > 0 && std.measure.byte_size_count(b: ob) >= std.measure.byte_size_count(b: fb)
+                    && std.measure.byte_size_count(b: ob) <= std.measure.byte_size_count(b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact.bytes)
                   _ => false
                 }
               _ => false
@@ -229,178 +186,164 @@ test fn srv3_has_a_host_ram_expert_rung() -> Bool {
         }
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn srv3_expert_host_ram_charge_fails_closed_as_an_obligation_not_a_zero() -> Bool {
-  match replica_expert_ram_charge(p: srv3_strata_profile) {
-    Absent => match serving_artifact_charged_host_ram(a: srv3_routed_expert_artifact) {
-      Present { value: _ } => true
-      Absent => false
+  match gunbc.serving.serving_replica_profile.replica_expert_ram_charge(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_profile) {
+    std.optional.Absent => match gunbc.serving.serving_layout.serving_artifact_charged_host_ram(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn srv3_unknown_expert_amount_is_no_placement_and_no_zero_charge() -> Bool {
-  !(replica_expert_rungs(p: srv3_strata_profile).any(r => match r {
-      ExpertInHostRam { bytes: _, holds: _, mechanism: _ } => true
+  !(gunbc.serving.serving_replica_profile.replica_expert_rungs(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_profile).any(r => match r {
+      gunbc.serving.serving_replica_profile.ExpertInHostRam { bytes: _, holds: _, mechanism: _ } => true
       _ => false
     }))
-    && match replica_expert_ram_charge(p: srv3_strata_profile) {
-         Absent => true
-         Present { value: v } => byte_size_count(b: v) > 0
+    && match gunbc.serving.serving_replica_profile.replica_expert_ram_charge(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_profile) {
+         std.optional.Absent => true
+         std.optional.Present { value: v } => std.measure.byte_size_count(b: v) > 0
        }
-    && replica_host_charges(p: srv3_strata_profile).obligations.length() > 0
+    && gunbc.serving.serving_replica_profile.replica_host_charges(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_profile).obligations.length() > 0
 }
 
 test fn srv1_expert_placement_is_an_obligation_not_a_zero() -> Bool {
-  match replica_expert_ram_charge(p: srv1_vllm_replica_0_profile) {
-    Absent => match replica_expert_placement_obligation(p: srv1_vllm_replica_0_profile) {
-      Present { value: reason } => string_contains(s: reason as String, pattern: "weights and experts" as String)
-      Absent => false
+  match gunbc.serving.serving_replica_profile.replica_expert_ram_charge(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile) {
+    std.optional.Absent => match gunbc.serving.serving_replica_profile.replica_expert_placement_obligation(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile) {
+      std.optional.Present { value: reason } => std.algebra.string_contains(s: reason as String, pattern: "weights and experts" as String)
+      std.optional.Absent => false
     }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn srv4_ram_charges_its_engine_rungs() -> Bool {
-  match replica_host_charges(p: srv4_strata_profile).ram {
-    Present { value: bytes } => byte_size_count(b: bytes) > byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 16)))
-    Absent => false
+  match gunbc.serving.serving_replica_profile.replica_host_charges(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile).ram {
+    std.optional.Present { value: bytes } => std.measure.byte_size_count(b: bytes) > std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)))
+    std.optional.Absent => false
   }
 }
 
 test fn srv3_ram_refuses_with_an_obligation() -> Bool {
-  let p = replica_host_charges(p: srv3_strata_profile)
-  match p.ram { Absent => p.obligations.length() > 0 Present { value: _ } => false }
+  let p = gunbc.serving.serving_replica_profile.replica_host_charges(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_profile)
+  match p.ram { std.optional.Absent => p.obligations.length() > 0 std.optional.Present { value: _ } => false }
 }
 
 test fn h11_ram_refuses_with_an_obligation() -> Bool {
-  let p = replica_host_charges(p: h11_strata_profile(bus: "87"))
-  match p.ram { Absent => p.obligations.length() > 0 Present { value: _ } => false }
+  let p = gunbc.serving.serving_replica_profile.replica_host_charges(p: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: "87"))
+  match p.ram { std.optional.Absent => p.obligations.length() > 0 std.optional.Present { value: _ } => false }
 }
 
 test fn srv1_ram_refuses_on_at_least_two_components() -> Bool {
-  let p = replica_host_charges(p: srv1_vllm_replica_0_profile)
-  match p.ram { Absent => p.obligations.length() >= 2 Present { value: _ } => false }
+  let p = gunbc.serving.serving_replica_profile.replica_host_charges(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile)
+  match p.ram { std.optional.Absent => p.obligations.length() >= 2 std.optional.Present { value: _ } => false }
 }
 
 test fn srv3_artifact_bills_its_host_ram_rung_directly() -> Bool {
-  match serving_artifact_charged_host_ram(a: srv3_routed_expert_artifact) {
-    Present { value: ServingMemoryAssumed { bytes: b, reason: _ } } => byte_size_count(b: b) > 0
+  match gunbc.serving.serving_layout.serving_artifact_charged_host_ram(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact) {
+    std.optional.Present { value: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: _ } } => std.measure.byte_size_count(b: b) > 0
     _ => false
   }
 }
 
-test fn srv4_batch1_config_ram_is_present() -> Bool {
-  match configuration_host_charges(c: srv4_batch1_slotfile_configuration).ram {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
-  }
-}
-
-test fn srv4_batch8_config_ram_is_present() -> Bool {
-  match configuration_host_charges(c: srv4_batch8_ram_only_configuration).ram {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
-  }
-}
-
 test fn srv4_warm_ram_rung_is_read() -> Bool {
-  match warm_ram_charge(ladder: srv4_strata_profile.warm_ladder).bytes {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
+  match gunbc.serving.serving_replica_profile.warm_ram_charge(ladder: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile.warm_ladder).bytes {
+    std.optional.Present { value: b } => std.measure.byte_size_count(b: b) > 0
+    std.optional.Absent => false
   }
 }
 
 test fn srv4_expert_ram_component_is_read() -> Bool {
-  match expert_charge_component(expert_artifact: srv4_strata_profile.expert_artifact).bytes {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
+  match gunbc.serving.serving_replica_profile.expert_charge_component(expert_artifact: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile.expert_artifact).bytes {
+    std.optional.Present { value: b } => std.measure.byte_size_count(b: b) > 0
+    std.optional.Absent => false
   }
 }
 
 test fn srv4_anonymous_base_is_read() -> Bool {
-  match anonymous_base_charge(engine_memory: srv4_strata_profile.engine_memory).bytes {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
+  match gunbc.serving.serving_replica_profile.anonymous_base_charge(engine_memory: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile.engine_memory).bytes {
+    std.optional.Present { value: b } => std.measure.byte_size_count(b: b) > 0
+    std.optional.Absent => false
   }
 }
 
 test fn srv4_charges_from_explicit_roster_fields() -> Bool {
-  match configuration_charges(
-    ladder: srv4_strata_profile.warm_ladder,
-    expert_artifact: srv4_strata_profile.expert_artifact,
-    engine_memory: srv4_strata_profile.engine_memory,
+  match gunbc.serving.serving_replica_profile.configuration_charges(
+    ladder: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile.warm_ladder,
+    expert_artifact: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile.expert_artifact,
+    engine_memory: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_profile.engine_memory,
     replica_count: 1,
   ).ram {
-    Present { value: b } => byte_size_count(b: b) > 0
-    Absent => false
+    std.optional.Present { value: b } => std.measure.byte_size_count(b: b) > 0
+    std.optional.Absent => false
   }
 }
 
 test fn srv1_rows_match_their_own_readings() -> Bool {
-  match srv1_topology_reading(topology: srv1_layout(tp: 1, dp: 2), sessions: 8) {
-    Absent => false
-    Present { value: r } => match replica_run_identity(p: srv1_vllm_replica_0_profile) {
-      Absent => false
-      Present { value: want } =>
-        match replica_run_identity_match(want: want, taken: r.run) {
-          ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } =>
+  match gunbc.serving.srv1_topology_comparison.srv1_topology_reading(topology: gunbc.serving.srv1_topology_comparison.srv1_layout(tp: 1, dp: 2), sessions: 8) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match gunbc.serving.serving_replica_profile.replica_run_identity(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile) {
+      std.optional.Absent => false
+      std.optional.Present { value: want } =>
+        match gunbc.serving.serving_replica_profile.replica_run_identity_match(want: want, taken: r.run) {
+          gunbc.serving.serving_replica_profile.ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } =>
             reasons.length() == 0
               && match unchecked.first() {
-                Present { value: u } => string_contains(s: u as String, pattern: "weight quantization" as String)
-                Absent => false
+                std.optional.Present { value: u } => std.algebra.string_contains(s: u as String, pattern: "weight quantization" as String)
+                std.optional.Absent => false
               }
-          ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => false
+          gunbc.serving.serving_replica_profile.ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => false
         }
     }
   }
 }
 
 test fn a_different_kv_quantization_stops_matching() -> Bool {
-  let odd = srv1_replica_profile_as(
+  let odd = gunbc.serving.serving_replica_profile.srv1_replica_profile_as(
     id: "srv1-vllm-fixture-nvfp4",
     card_name: "NVIDIA RTX PRO 6000",
     card_uuid: "fixture",
     card_pci: "0000:01:00.0",
     board: fixture_board(),
-    kv_dtype_instead: Present { value: "nvfp4" as NonEmptyStr },
-    power_cap_instead: Absent,
+    kv_dtype_instead: std.optional.Present { value: "nvfp4" as NonEmptyStr },
+    power_cap_instead: std.optional.Absent,
   )
-  match replica_figures_resolved(p: odd) {
-    Absent => match replica_figures_refusal(p: odd) {
-      Present { value: reason } => string_contains(s: reason as String, pattern: "KV cache quantization" as String)
-      Absent => false
+  match gunbc.serving.serving_replica_profile.replica_figures_resolved(p: odd) {
+    std.optional.Absent => match gunbc.serving.serving_replica_profile.replica_figures_refusal(p: odd) {
+      std.optional.Present { value: reason } => std.algebra.string_contains(s: reason as String, pattern: "KV cache quantization" as String)
+      std.optional.Absent => false
     }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn a_different_power_cap_stops_matching() -> Bool {
-  let odd = srv1_replica_profile_as(
+  let odd = gunbc.serving.serving_replica_profile.srv1_replica_profile_as(
     id: "srv1-vllm-fixture-350w",
     card_name: "NVIDIA RTX PRO 6000",
     card_uuid: "fixture",
     card_pci: "0000:01:00.0",
     board: fixture_board(),
-    kv_dtype_instead: Absent,
-    power_cap_instead: Present { value: watt(count: 350) },
+    kv_dtype_instead: std.optional.Absent,
+    power_cap_instead: std.optional.Present { value: std.measure.watt(count: 350) },
   )
-  match replica_figures_resolved(p: odd) {
-    Absent => match replica_figures_refusal(p: odd) {
-      Present { value: reason } => string_contains(s: reason as String, pattern: "power cap" as String)
-      Absent => false
+  match gunbc.serving.serving_replica_profile.replica_figures_resolved(p: odd) {
+    std.optional.Absent => match gunbc.serving.serving_replica_profile.replica_figures_refusal(p: odd) {
+      std.optional.Present { value: reason } => std.algebra.string_contains(s: reason as String, pattern: "power cap" as String)
+      std.optional.Absent => false
     }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn fixture_board() -> DeclarationRef {
-  match srv1_vllm_replica_0_profile.gpu.first() {
-    Present { value: card } => card.board
-    Absent => decl_ref(module_path: "extdeps.nvidia.catalogs", decl_name: "rtx_pro_6000_board")
+fn fixture_board() -> std.decl_ref.DeclarationRef {
+  match gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.gpu.first() {
+    std.optional.Present { value: card } => card.board
+    std.optional.Absent => std.decl_ref.decl_ref(module_path: "extdeps.nvidia.catalogs", decl_name: "rtx_pro_6000_board")
   }
 }

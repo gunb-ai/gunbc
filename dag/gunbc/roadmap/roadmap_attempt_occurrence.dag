@@ -1,9 +1,6 @@
 module gunbc.roadmap.roadmap_attempt_occurrence
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import extdeps.numeric.base16 { base16_is_lower_digit_code_point }
-import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent, WorkerProcessRunning, WorkerProcessExited, WorkerProcessUnobserved }
-import std.host_text { chars }
+
 
 type AttemptContainer
   = AttemptContainerTmux { session: String }
@@ -18,47 +15,47 @@ fn attempt_container_name(c: AttemptContainer) -> String {
 
 type DispatchAttemptOccurrence
   = AttemptOccurrenceObserved {
-      node: String
+      node: gunbc.planning.piece.MintedIdentity
       attempt: String
       container: AttemptContainer?
-      process: WorkerProcessEvidence
+      process: gunbc.worker_lifecycle.WorkerProcessEvidence
       spawn_identity: String
     }
   | AttemptOccurrenceUnclassified {
       observed_container: AttemptContainer
-      process: WorkerProcessEvidence
+      process: gunbc.worker_lifecycle.WorkerProcessEvidence
       node_hint: String?
       cause: String
     }
   | AttemptOccurrenceForeign { observed_container: AttemptContainer }
   | AttemptOccurrenceMalformed {
       observed_container: AttemptContainer
-      process: WorkerProcessEvidence
+      process: gunbc.worker_lifecycle.WorkerProcessEvidence
       cause: String
     }
 
 type ObservedContainerRow {
   container: AttemptContainer
-  process: WorkerProcessEvidence
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence
 }
 
 type DurableAttemptRecord {
-  node: String
+  node: gunbc.planning.piece.MintedIdentity
   attempt: String
   spawn_identity: String
 }
 
 type OccurrenceIdentity
-  = OccurrenceIdentityParsed { node: String, attempt: String }
+  = OccurrenceIdentityParsed { node: gunbc.planning.piece.MintedIdentity, attempt: String }
   | OccurrenceIdentityUnparseable { cause: String }
 
 data occurrence_tmux_session_prefix: String = "gunbc-dispatch-"
 
 data occurrence_attempt_unit_prefix: String = "gunbc-attempt-"
 
-data occurrence_system_manager_unit_prefixes: List<String> = ["gunbc-attempt-"]
+data occurrence_system_manager_unit_prefixes: std.types.List<String> = ["gunbc-attempt-"]
 
-data occurrence_user_manager_unit_prefixes: List<String> = ["gunbc-compute-", "gunbc-review-", "gunbc-audit-", "gunbc-obligation-"]
+data occurrence_user_manager_unit_prefixes: std.types.List<String> = ["gunbc-compute-", "gunbc-review-", "gunbc-audit-", "gunbc-obligation-"]
 
 type UnitLaunchManagerRoute
   = UnitRunOnSystemManager
@@ -76,7 +73,7 @@ fn occurrence_unit_launch_manager_route(unit: String) -> UnitLaunchManagerRoute?
 
 fn occurrence_hex16(s: String) -> Bool {
   string_length(s: s) == 16
-    && all(chars(text: s), c => base16_is_lower_digit_code_point(cp: c))
+    && all(std.host_text.chars(text: s), c => extdeps.numeric.base16.base16_is_lower_digit_code_point(cp: c))
 }
 
 fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
@@ -92,9 +89,11 @@ fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
       Absent => OccurrenceIdentityUnparseable { cause: "empty attempt unit name" }
       Present { value: key } =>
         if occurrence_hex16(s: key) && count(segments) >= 2 {
-          OccurrenceIdentityParsed {
-            node: join(segments |> take(count(segments) - 1), "-"),
-            attempt: key,
+          let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: join(segments |> take(count(segments) - 1), "-"))
+          match subject {
+            gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity } => OccurrenceIdentityParsed { node: identity, attempt: key }
+            gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => OccurrenceIdentityUnparseable { cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["attempt unit ", unit], "")) }
+            gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => OccurrenceIdentityUnparseable { cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["attempt unit ", unit], "")) }
           }
         } else {
           OccurrenceIdentityUnparseable { cause: "the last segment is not a 16-hex attempt key" }
@@ -105,34 +104,41 @@ fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
   }
 }
 
-fn occurrence_record_for(records: List<DurableAttemptRecord>, node: String, attempt: String) -> DurableAttemptRecord? {
+fn occurrence_record_for(records: std.types.List<DurableAttemptRecord>, node: gunbc.planning.piece.MintedIdentity, attempt: String) -> DurableAttemptRecord? {
   (records |> filter(r => r.node == node && r.attempt == attempt)).first()
 }
 
-fn occurrence_record_for_node(records: List<DurableAttemptRecord>, node: String) -> DurableAttemptRecord? {
+fn occurrence_record_for_node(records: std.types.List<DurableAttemptRecord>, node: gunbc.planning.piece.MintedIdentity) -> DurableAttemptRecord? {
   (records |> filter(r => r.node == node)).first()
 }
 
-fn occurrence_of_container(row: ObservedContainerRow, records: List<DurableAttemptRecord>) -> DispatchAttemptOccurrence {
+fn occurrence_of_container(row: ObservedContainerRow, records: std.types.List<DurableAttemptRecord>) -> DispatchAttemptOccurrence {
   match row.container {
     AttemptContainerTmux { session } =>
       if starts_with(s: session, prefix: occurrence_tmux_session_prefix) {
-        let node = substring(s: session, start: string_length(s: occurrence_tmux_session_prefix), end: string_length(s: session))
-        match occurrence_record_for_node(records: records, node: node) {
-          Present { value: record } =>
-            AttemptOccurrenceObserved {
-              node: node,
-              attempt: record.attempt,
-              container: Present { value: row.container },
-              process: row.process,
-              spawn_identity: record.spawn_identity,
-            }
-          Absent =>
-            AttemptOccurrenceUnclassified {
-              observed_container: row.container,
-              process: row.process,
-              node_hint: Present { value: node },
-              cause: "no durable attempt record names this session's node",
+        let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: substring(s: session, start: string_length(s: occurrence_tmux_session_prefix), end: string_length(s: session)))
+        match subject {
+          gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } =>
+            AttemptOccurrenceMalformed { observed_container: row.container, process: row.process, cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["dispatch session ", session], "")) }
+          gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } =>
+            AttemptOccurrenceMalformed { observed_container: row.container, process: row.process, cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join(["dispatch session ", session], "")) }
+          gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: node } =>
+            match occurrence_record_for_node(records: records, node: node) {
+              Present { value: record } =>
+                AttemptOccurrenceObserved {
+                  node: node,
+                  attempt: record.attempt,
+                  container: Present { value: row.container },
+                  process: row.process,
+                  spawn_identity: record.spawn_identity,
+                }
+              Absent =>
+                AttemptOccurrenceUnclassified {
+                  observed_container: row.container,
+                  process: row.process,
+                  node_hint: Present { value: node as String },
+                  cause: "no durable attempt record names this session's item",
+                }
             }
         }
       } else {
@@ -164,7 +170,7 @@ fn occurrence_of_container(row: ObservedContainerRow, records: List<DurableAttem
               AttemptOccurrenceUnclassified {
                 observed_container: row.container,
                 process: row.process,
-                node_hint: Present { value: node },
+                node_hint: Present { value: node as String },
                 cause: "no durable attempt record establishes this unit; it is not reaped and it occupies",
               }
           }
@@ -172,7 +178,7 @@ fn occurrence_of_container(row: ObservedContainerRow, records: List<DurableAttem
   }
 }
 
-fn occurrence_population(containers: List<ObservedContainerRow>, records: List<DurableAttemptRecord>) -> List<DispatchAttemptOccurrence> {
+fn occurrence_population(containers: std.types.List<ObservedContainerRow>, records: std.types.List<DurableAttemptRecord>) -> std.types.List<DispatchAttemptOccurrence> {
   let from_containers = map(containers, row => occurrence_of_container(row: row, records: records))
   let joined = from_containers |> filter(o => match o {
     AttemptOccurrenceObserved { node: _, attempt: _, container: _, process: _, spawn_identity: _ } => true
@@ -195,13 +201,13 @@ fn occurrence_population(containers: List<ObservedContainerRow>, records: List<D
         node: record.node,
         attempt: record.attempt,
         container: none,
-        process: WorkerProcessAbsent,
+        process: gunbc.worker_lifecycle.WorkerProcessAbsent,
         spawn_identity: record.spawn_identity,
       }),
   )
 }
 
-fn occurrence_population_conserved(containers: List<ObservedContainerRow>, records: List<DurableAttemptRecord>, population: List<DispatchAttemptOccurrence>) -> Bool {
+fn occurrence_population_conserved(containers: std.types.List<ObservedContainerRow>, records: std.types.List<DurableAttemptRecord>, population: std.types.List<DispatchAttemptOccurrence>) -> Bool {
   let joined = population |> filter(o => match o {
     AttemptOccurrenceObserved { node: _, attempt: _, container, process: _, spawn_identity: _ } =>
       match container {

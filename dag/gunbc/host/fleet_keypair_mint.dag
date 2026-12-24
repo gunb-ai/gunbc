@@ -1,71 +1,46 @@
 module gunbc.host.fleet_keypair_mint
 
-import std.types { Bool, FilePath, List, NonEmptyStr, Secret, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.ssh.keys { ssh_ed25519_key_identity }
-import extdeps.ssh.openssh_client_commands { ssh_keygen_generate_command, ssh_keygen_fingerprint_command, ssh_keygen_ed25519_type }
-import extdeps.tools.gnu_coreutils { mkdir_create_only_with_mode_command }
-import extdeps.tools.util_linux_findmnt { findmnt_fstype_for_path_command }
-import extdeps.exec.command { argv_words, ArgvCommand }
-import extdeps.cloud.gcp.gcp { GcpProjectId }
-import extdeps.cloud.gcp.secret_ref { secret_ref_secret_resource, SecretRef }
-import extdeps.cloud.gcp.secret_manager
-import extdeps.cloud.gcp.secret_manager { encode_sm_access_version_payload_wire }
-import extdeps.transports.rest {
-  classify_rest_refusal, RestMutationExchange, RestAnswered, RestRefused, RestExchangeRefusal,
-  RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable,
-}
-import gunbc.auth.access_token_source { WorkloadIdentityToken, ensure_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused }
-import gunbc.host_command_binding { LocalCommandHost, HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched, HostCommandUnanswered, host_command, host_command_outcome_text, HostCommandOutcome }
-import gunbc.secret_provision_actuator { observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretContainerCreated, SecretContainerCreateRejected, SecretContainerCreation }
-import std.delivery { Answered, ProvenNotSent, Uncertain, Delivery, settled_by_answer, uncertain, proven_not_sent }
-import gunbc.host.boot_medium_reader_key { boot_medium_reader_ssh_privkey_secret }
-import gunbc.fleet.fleet_ssh_access { mtcollins1_ssh_host_key_secret }
-import gunbc.ci.ci_run_step_target { gunbc_run_step_target, GunbcRunStepTarget }
 
 type FleetKeypairMintSubject {
-  lane: NonEmptyStr,
-  privkey_secret: SecretRef,
+  lane: std.types.NonEmptyStr,
+  privkey_secret: extdeps.cloud.gcp.secret_ref.SecretRef,
   comment: String,
   mint_dir: String,
-  key_file_name: NonEmptyStr,
-  mint_target: GunbcRunStepTarget,
+  key_file_name: std.types.NonEmptyStr,
+  mint_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget,
   receipt_path: String,
-  receipt_prefix: NonEmptyStr,
+  receipt_prefix: std.types.NonEmptyStr,
 }
 
 data boot_medium_reader_keypair_mint_subject: FleetKeypairMintSubject = FleetKeypairMintSubject {
-  lane: "boot medium reader key" as NonEmptyStr,
-  privkey_secret: boot_medium_reader_ssh_privkey_secret,
+  lane: "boot medium reader key" as std.types.NonEmptyStr,
+  privkey_secret: gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_privkey_secret,
   comment: "boot-medium-reader",
   mint_dir: "/dev/shm/gunbc-boot-medium-reader-key-mint",
-  key_file_name: "key" as NonEmptyStr,
-  mint_target: gunbc_run_step_target(
+  key_file_name: "key" as std.types.NonEmptyStr,
+  mint_target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(
     module: "gunbc.host.boot_medium_reader_key_mint",
     function: "boot_medium_reader_key_mint_wet",
   ),
   receipt_path: "target/boot-medium-reader-key-mint.txt",
-  receipt_prefix: "reader_key" as NonEmptyStr,
+  receipt_prefix: "reader_key" as std.types.NonEmptyStr,
 }
 
 data mtcollins1_host_keypair_mint_subject: FleetKeypairMintSubject = FleetKeypairMintSubject {
-  lane: "mtcollins1 ssh host key" as NonEmptyStr,
-  privkey_secret: mtcollins1_ssh_host_key_secret,
-  comment: "mtcollins1-ssh-host-key",
-  mint_dir: "/dev/shm/gunbc-mtcollins1-ssh-host-key-mint",
-  key_file_name: "key" as NonEmptyStr,
-  mint_target: gunbc_run_step_target(
+  lane: concat(gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_mtcollins1) as String, " ssh host key") as std.types.NonEmptyStr,
+  privkey_secret: gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret,
+  comment: gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret.secret as String,
+  mint_dir: concat("/dev/shm/gunbc-", gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret.secret as String, "-mint"),
+  key_file_name: "key" as std.types.NonEmptyStr,
+  mint_target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(
     module: "gunbc.host.mtcollins1_ssh_host_key_mint",
     function: "mtcollins1_host_key_mint_wet",
   ),
-  receipt_path: "target/mtcollins1-ssh-host-key-mint.txt",
-  receipt_prefix: "host_key" as NonEmptyStr,
+  receipt_path: concat("target/", gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret.secret as String, "-mint.txt"),
+  receipt_prefix: "host_key" as std.types.NonEmptyStr,
 }
 
-fn fleet_keypair_mint_subject_rows() -> List<FleetKeypairMintSubject> {
+fn fleet_keypair_mint_subject_rows() -> std.types.List<FleetKeypairMintSubject> {
   [boot_medium_reader_keypair_mint_subject, mtcollins1_host_keypair_mint_subject]
 }
 
@@ -74,27 +49,27 @@ fn fleet_keypair_mint_subject_for(lane: String) -> FleetKeypairMintSubject? {
 }
 
 fn fleet_keypair_generate_pair(subject: FleetKeypairMintSubject) -> FleetKeypairGeneration {
-  let made = host_command(host: LocalCommandHost, command: fleet_keypair_make_dir_command(subject: subject))
+  let made = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_make_dir_command(subject: subject))
   let fstype = match made {
-    HostCommandDone { stdout: _ } => host_command(host: LocalCommandHost, command: fleet_keypair_fstype_command(subject: subject))
-    HostCommandFailed { exit_code: _, stderr: _ } => HostCommandNotDispatched { reason: "the directory was not created" }
-    HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => HostCommandNotDispatched { reason: "the directory was not created" }
-    HostCommandNotDispatched { reason: _ } => HostCommandNotDispatched { reason: "the directory was not created" }
-    HostCommandUnanswered { cause: _ } => HostCommandNotDispatched { reason: "the directory was not created" }
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_fstype_command(subject: subject))
+    gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => gunbc.host_command_binding.HostCommandNotDispatched { reason: "the directory was not created" }
+    gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => gunbc.host_command_binding.HostCommandNotDispatched { reason: "the directory was not created" }
+    gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } => gunbc.host_command_binding.HostCommandNotDispatched { reason: "the directory was not created" }
+    gunbc.host_command_binding.HostCommandUnanswered { cause: _ } => gunbc.host_command_binding.HostCommandNotDispatched { reason: "the directory was not created" }
   }
   match fleet_keypair_mint_dir_verdict(made: made, fstype: fstype) {
     MintDirRefusedAt { cause: c, created: created } => {
-      let removed = if created { shell.Remove.RecursiveForce(path: subject.mint_dir as FilePath).success } else { true }
+      let removed = if created { extdeps.shell.shell.Remove.RecursiveForce(path: subject.mint_dir as std.types.FilePath).success } else { true }
       if removed { GenerationRefusedWith { cause: c } } else { GenerationRefusedWith { cause: concat(c, "; the directory this run created could not be removed") } }
     }
     MintDirOnTmpfs => {
       let key_file = fleet_keypair_mint_key_file(subject: subject)
       let public_file = fleet_keypair_mint_public_file(subject: subject)
-      let generated = host_command(host: LocalCommandHost, command: fleet_keypair_generate_command(subject: subject))
-      let private_read = Filesystem.Read(path: key_file)
-      let public_read = Filesystem.Read(path: public_file)
-      let fingerprint = host_command(host: LocalCommandHost, command: fleet_keypair_fingerprint_command(subject: subject))
-      let removed = shell.Remove.RecursiveForce(path: subject.mint_dir as FilePath)
+      let generated = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_generate_command(subject: subject))
+      let private_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: key_file)
+      let public_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: public_file)
+      let fingerprint = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_fingerprint_command(subject: subject))
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: subject.mint_dir as std.types.FilePath)
       fleet_keypair_generation_verdict(
         removed: removed.success,
         generated: generated,
@@ -107,20 +82,20 @@ fn fleet_keypair_generate_pair(subject: FleetKeypairMintSubject) -> FleetKeypair
   }
 }
 
-fn fleet_keypair_make_dir_command(subject: FleetKeypairMintSubject) -> ArgvCommand {
-  mkdir_create_only_with_mode_command(path: subject.mint_dir, octal_mode: "0700" as NonEmptyStr)
+fn fleet_keypair_make_dir_command(subject: FleetKeypairMintSubject) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.mkdir_create_only_with_mode_command(path: subject.mint_dir, octal_mode: "0700" as std.types.NonEmptyStr)
 }
 
-fn fleet_keypair_fstype_command(subject: FleetKeypairMintSubject) -> ArgvCommand {
-  findmnt_fstype_for_path_command(path: subject.mint_dir)
+fn fleet_keypair_fstype_command(subject: FleetKeypairMintSubject) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.util_linux_findmnt.findmnt_fstype_for_path_command(path: subject.mint_dir)
 }
 
-fn fleet_keypair_generate_command(subject: FleetKeypairMintSubject) -> ArgvCommand {
-  ssh_keygen_generate_command(key_type: ssh_keygen_ed25519_type, key_file: fleet_keypair_mint_key_file(subject: subject), comment: subject.comment)
+fn fleet_keypair_generate_command(subject: FleetKeypairMintSubject) -> extdeps.exec.command.ArgvCommand {
+  extdeps.ssh.openssh_client_commands.ssh_keygen_generate_command(key_type: extdeps.ssh.openssh_client_commands.ssh_keygen_ed25519_type, key_file: fleet_keypair_mint_key_file(subject: subject), comment: subject.comment)
 }
 
-fn fleet_keypair_fingerprint_command(subject: FleetKeypairMintSubject) -> ArgvCommand {
-  ssh_keygen_fingerprint_command(key_file: fleet_keypair_mint_public_file(subject: subject))
+fn fleet_keypair_fingerprint_command(subject: FleetKeypairMintSubject) -> extdeps.exec.command.ArgvCommand {
+  extdeps.ssh.openssh_client_commands.ssh_keygen_fingerprint_command(key_file: fleet_keypair_mint_public_file(subject: subject))
 }
 
 type FleetMintDirVerdict
@@ -129,34 +104,34 @@ type FleetMintDirVerdict
 
 data tmpfs_fstype: String = "tmpfs"
 
-fn fleet_keypair_mint_dir_verdict(made: HostCommandOutcome, fstype: HostCommandOutcome) -> FleetMintDirVerdict {
+fn fleet_keypair_mint_dir_verdict(made: gunbc.host_command_binding.HostCommandOutcome, fstype: gunbc.host_command_binding.HostCommandOutcome) -> FleetMintDirVerdict {
   match made {
-    HostCommandDone { stdout: _ } =>
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
       match fstype {
-        HostCommandDone { stdout: o } =>
-          if trim(s: o) == tmpfs_fstype { MintDirOnTmpfs } else {
-            MintDirRefusedAt { cause: concat("the mint directory is not on tmpfs (findmnt FSTYPE: ", concat(trim(s: o), "), so no key is generated there")), created: true }
+        gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+          if std.algebra.trim(s: o) == tmpfs_fstype { MintDirOnTmpfs } else {
+            MintDirRefusedAt { cause: concat("the mint directory is not on tmpfs (findmnt FSTYPE: ", concat(std.algebra.trim(s: o), "), so no key is generated there")), created: true }
           }
-        HostCommandFailed { exit_code: _, stderr: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
-        HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
-        HostCommandNotDispatched { reason: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
-        HostCommandUnanswered { cause: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
+        gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
+        gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
+        gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
+        gunbc.host_command_binding.HostCommandUnanswered { cause: _ } => MintDirRefusedAt { cause: concat("findmnt could not report the mint directory's filesystem: ", command_text(o: fstype)), created: true }
       }
-    HostCommandFailed { exit_code: _, stderr: _ } => MintDirRefusedAt { cause: concat("the mint directory could not be created create-only (an earlier mint may have died there; treat any key it added as exposed and rotate): ", command_text(o: made)), created: false }
-    HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => MintDirRefusedAt { cause: concat("the mint directory's creation is unconfirmed: ", command_text(o: made)), created: false }
-    HostCommandNotDispatched { reason: _ } => MintDirRefusedAt { cause: concat("the mint directory could not be created: ", command_text(o: made)), created: false }
-    HostCommandUnanswered { cause: _ } => MintDirRefusedAt { cause: concat("the mint directory's creation is unanswered: ", command_text(o: made)), created: false }
+    gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => MintDirRefusedAt { cause: concat("the mint directory could not be created create-only (an earlier mint may have died there; treat any key it added as exposed and rotate): ", command_text(o: made)), created: false }
+    gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => MintDirRefusedAt { cause: concat("the mint directory's creation is unconfirmed: ", command_text(o: made)), created: false }
+    gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } => MintDirRefusedAt { cause: concat("the mint directory could not be created: ", command_text(o: made)), created: false }
+    gunbc.host_command_binding.HostCommandUnanswered { cause: _ } => MintDirRefusedAt { cause: concat("the mint directory's creation is unanswered: ", command_text(o: made)), created: false }
   }
 }
 
-fn command_text(o: HostCommandOutcome) -> String {
-  host_command_outcome_text(e: o)
+fn command_text(o: gunbc.host_command_binding.HostCommandOutcome) -> String {
+  gunbc.host_command_binding.host_command_outcome_text(e: o)
 }
 
 type FleetKeypairPairData {
   private_half: String,
-  public_line: NonEmptyStr,
-  fingerprint: NonEmptyStr,
+  public_line: std.types.NonEmptyStr,
+  fingerprint: std.types.NonEmptyStr,
 }
 
 type FleetKeypairGeneration
@@ -165,74 +140,74 @@ type FleetKeypairGeneration
 
 fn fleet_keypair_generation_verdict(
   removed: Bool,
-  generated: HostCommandOutcome,
+  generated: gunbc.host_command_binding.HostCommandOutcome,
   private_read: Bool,
   private_text: String,
   public_text: String,
-  fingerprint: HostCommandOutcome,
+  fingerprint: gunbc.host_command_binding.HostCommandOutcome,
 ) -> FleetKeypairGeneration {
   if !removed {
     GenerationRefusedWith { cause: "the mint directory was not removed after generation, so the private key may remain on disk: refusing to add it anywhere" }
   } else {
     match generated {
-      HostCommandDone { stdout: _ } =>
-        if !private_read || trim(s: private_text) == "" {
+      gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
+        if !private_read || std.algebra.trim(s: private_text) == "" {
           GenerationRefusedWith { cause: "ssh-keygen ran but the private key file could not be read" }
         } else {
           match fleet_keypair_public_line_admitted(text: public_text) {
-            Absent => GenerationRefusedWith { cause: "the generated public key is not one ssh-ed25519 key line" }
-            Present { value: line } =>
+            std.optional.Absent => GenerationRefusedWith { cause: "the generated public key is not one ssh-ed25519 key line" }
+            std.optional.Present { value: line } =>
               match fingerprint {
-                HostCommandDone { stdout: o } =>
+                gunbc.host_command_binding.HostCommandDone { stdout: o } =>
                   match fleet_keypair_fingerprint_admitted(text: o) {
-                    Absent => GenerationRefusedWith { cause: "ssh-keygen -l did not print a SHA256 fingerprint" }
-                    Present { value: fp } => GenerationYielded { pair: FleetKeypairPairData { private_half: private_text, public_line: line, fingerprint: fp } }
+                    std.optional.Absent => GenerationRefusedWith { cause: "ssh-keygen -l did not print a SHA256 fingerprint" }
+                    std.optional.Present { value: fp } => GenerationYielded { pair: FleetKeypairPairData { private_half: private_text, public_line: line, fingerprint: fp } }
                   }
-                HostCommandFailed { exit_code: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
-                HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
-                HostCommandNotDispatched { reason: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
-                HostCommandUnanswered { cause: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
+                gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
+                gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
+                gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
+                gunbc.host_command_binding.HostCommandUnanswered { cause: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "the fingerprint could not be read", outcome: fingerprint, private_half: private_text) }
               }
           }
         }
-      HostCommandFailed { exit_code: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen refused", outcome: generated, private_half: private_text) }
-      HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen's outcome was unconfirmed", outcome: generated, private_half: private_text) }
-      HostCommandNotDispatched { reason: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen was never dispatched", outcome: generated, private_half: private_text) }
-      HostCommandUnanswered { cause: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen was dispatched but got no answer", outcome: generated, private_half: private_text) }
+      gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen refused", outcome: generated, private_half: private_text) }
+      gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen's outcome was unconfirmed", outcome: generated, private_half: private_text) }
+      gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen was never dispatched", outcome: generated, private_half: private_text) }
+      gunbc.host_command_binding.HostCommandUnanswered { cause: _ } => GenerationRefusedWith { cause: refused_generation_text(what: "ssh-keygen was dispatched but got no answer", outcome: generated, private_half: private_text) }
     }
   }
 }
 
-fn refused_generation_text(what: String, outcome: HostCommandOutcome, private_half: String) -> String {
+fn refused_generation_text(what: String, outcome: gunbc.host_command_binding.HostCommandOutcome, private_half: String) -> String {
   concat(what, concat(": ", redact_fleet_keypair_private(text: command_text(o: outcome), private_half: private_half)))
 }
 
-fn fingerprint_text(o: HostCommandOutcome) -> String {
+fn fingerprint_text(o: gunbc.host_command_binding.HostCommandOutcome) -> String {
   match o {
-    HostCommandDone { stdout: s } => s
-    HostCommandFailed { exit_code: _, stderr: _ } => command_text(o: o)
-    HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => command_text(o: o)
-    HostCommandNotDispatched { reason: _ } => command_text(o: o)
-    HostCommandUnanswered { cause: _ } => command_text(o: o)
+    gunbc.host_command_binding.HostCommandDone { stdout: s } => s
+    gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => command_text(o: o)
+    gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => command_text(o: o)
+    gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } => command_text(o: o)
+    gunbc.host_command_binding.HostCommandUnanswered { cause: _ } => command_text(o: o)
   }
 }
 
-fn fleet_keypair_public_line_admitted(text: String) -> NonEmptyStr? {
-  let line = trim(s: text)
+fn fleet_keypair_public_line_admitted(text: String) -> std.types.NonEmptyStr? {
+  let line = std.algebra.trim(s: text)
   let words = line.split(delimiter: " ")
   match words.first() {
-    Absent => none
-    Present { value: kind } =>
+    std.optional.Absent => none
+    std.optional.Present { value: kind } =>
       if kind != "ssh-ed25519" || words.length() < 2 {
         none
       } else {
         match words.skip(n: 1).first() {
-          Absent => none
-          Present { value: material } =>
+          std.optional.Absent => none
+          std.optional.Present { value: material } =>
             if material == "" { none } else {
-              match ssh_ed25519_key_identity(material: material as NonEmptyStr) {
-                Absent => none
-                Present { value: _ } => Present { value: line as NonEmptyStr }
+              match extdeps.ssh.keys.ssh_ed25519_key_identity(material: material as std.types.NonEmptyStr) {
+                std.optional.Absent => none
+                std.optional.Present { value: _ } => std.optional.Present { value: line as std.types.NonEmptyStr }
               }
             }
         }
@@ -240,10 +215,10 @@ fn fleet_keypair_public_line_admitted(text: String) -> NonEmptyStr? {
   }
 }
 
-fn fleet_keypair_fingerprint_admitted(text: String) -> NonEmptyStr? {
-  match trim(s: text).split(delimiter: " ").skip(n: 1).first() {
-    Absent => none
-    Present { value: f } => if starts_with(s: f, prefix: "SHA256:") { Present { value: f as NonEmptyStr } } else { none }
+fn fleet_keypair_fingerprint_admitted(text: String) -> std.types.NonEmptyStr? {
+  match std.algebra.trim(s: text).split(delimiter: " ").skip(n: 1).first() {
+    std.optional.Absent => none
+    std.optional.Present { value: f } => if starts_with(s: f, prefix: "SHA256:") { std.optional.Present { value: f as std.types.NonEmptyStr } } else { none }
   }
 }
 
@@ -253,8 +228,8 @@ fn redact_fleet_keypair_private(text: String, private_half: String) -> String {
   if private_half == "" {
     text
   } else {
-    let lines = filter(private_half.split(delimiter: "\n"), l => trim(s: l).length() >= 16)
-    if text.contains(private_half) || text.contains(encode_sm_access_version_payload_wire(credential: private_half as Secret)) || any(lines, l => text.contains(trim(s: l))) {
+    let lines = filter(private_half.split(delimiter: "\n"), l => std.algebra.trim(s: l).length() >= 16)
+    if text.contains(private_half) || text.contains(extdeps.cloud.gcp.secret_manager.encode_sm_access_version_payload_wire(credential: private_half as Secret)) || any(lines, l => text.contains(std.algebra.trim(s: l))) {
       fleet_keypair_redacted_text
     } else {
       text
@@ -264,14 +239,14 @@ fn redact_fleet_keypair_private(text: String, private_half: String) -> String {
 
 type FleetAddStep
   = FleetAddPrecondition { cause: String }
-  | FleetAddContainer { container: SecretContainerCreation }
-  | FleetAddVersion { delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> }
+  | FleetAddContainer { container: gunbc.secret_provision_actuator.SecretContainerCreation }
+  | FleetAddVersion { delivery: std.delivery.Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> }
 
-fn fleet_keypair_store_verdict(project: GcpProjectId, secret_id: NonEmptyStr, resource: String, pair: FleetKeypairPairData) -> FleetAddStep {
-  match ensure_access_token(source: WorkloadIdentityToken) {
-    AccessTokenUpsertRequired { plan: _ } => FleetAddPrecondition { cause: "no Secret Manager access token: access upsert required" }
-    AccessTokenEnsureRefused { reason } => FleetAddPrecondition { cause: reason as String }
-    AccessTokenReady { token } =>
+fn fleet_keypair_store_verdict(project: extdeps.cloud.gcp.gcp.GcpProjectId, secret_id: std.types.NonEmptyStr, resource: String, pair: FleetKeypairPairData) -> FleetAddStep {
+  match gunbc.auth.access_token_source.ensure_access_token(source: gunbc.auth.access_token_source.WorkloadIdentityToken) {
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: _ } => FleetAddPrecondition { cause: "no Secret Manager access token: access upsert required" }
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason } => FleetAddPrecondition { cause: reason as String }
+    gunbc.auth.access_token_source.AccessTokenReady { token } =>
       match fleet_keypair_establish_container(project: project, secret_id: secret_id, token: token) {
         FleetContainerReady => FleetAddVersion { delivery: fleet_keypair_add_under_token(token: token, resource: resource, pair: pair) }
         FleetContainerProceedOnUnreadableRead => FleetAddVersion { delivery: fleet_keypair_add_under_token(token: token, resource: resource, pair: pair) }
@@ -283,68 +258,68 @@ fn fleet_keypair_store_verdict(project: GcpProjectId, secret_id: NonEmptyStr, re
 type FleetKeypairContainer
   = FleetContainerReady
   | FleetContainerProceedOnUnreadableRead
-  | FleetContainerNotEstablished { delivery: SecretContainerCreation }
+  | FleetContainerNotEstablished { delivery: gunbc.secret_provision_actuator.SecretContainerCreation }
 
-fn fleet_container_is_established(delivery: SecretContainerCreation) -> Bool {
-  match delivery { Answered { answer: SecretContainerCreated { container: _ }, running: _ } => true  _ => false }
+fn fleet_container_is_established(delivery: gunbc.secret_provision_actuator.SecretContainerCreation) -> Bool {
+  match delivery { std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreated { container: _ }, running: _ } => true  _ => false }
 }
 
-fn fleet_keypair_establish_container(project: GcpProjectId, secret_id: NonEmptyStr, token: Secret) -> FleetKeypairContainer {
-  match observe_secret_container(project: project, secret_id: secret_id, token: token) {
-    SecretContainerObserved { container: _ } => FleetContainerReady
-    SecretObservationRefused { cause: _ } => FleetContainerProceedOnUnreadableRead
-    SecretContainerAbsent { project: _, secret_id: _ } => {
-      let delivery = create_secret_container(project: project, secret_id: secret_id, token: token)
+fn fleet_keypair_establish_container(project: extdeps.cloud.gcp.gcp.GcpProjectId, secret_id: std.types.NonEmptyStr, token: Secret) -> FleetKeypairContainer {
+  match gunbc.secret_provision_actuator.observe_secret_container(project: project, secret_id: secret_id, token: token) {
+    gunbc.secret_provision_actuator.SecretContainerObserved { container: _ } => FleetContainerReady
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: _ } => FleetContainerProceedOnUnreadableRead
+    gunbc.secret_provision_actuator.SecretContainerAbsent { project: _, secret_id: _ } => {
+      let delivery = gunbc.secret_provision_actuator.create_secret_container(project: project, secret_id: secret_id, token: token)
       if fleet_container_is_established(delivery: delivery) { FleetContainerReady }
       else { FleetContainerNotEstablished { delivery: delivery } }
     }
   }
 }
 
-fn fleet_add_delivery_of(exchange: RestExchangeRefusal, pair: FleetKeypairPairData) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
+fn fleet_add_delivery_of(exchange: extdeps.transports.rest.RestExchangeRefusal, pair: FleetKeypairPairData) -> std.delivery.Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
   match exchange {
-    RestExchangeStatusRefused { status: _, body } =>
-      settled_by_answer(MintVerdictStoreRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: body, private_half: pair.private_half)) })
-    RestExchangeCommitAmbiguous { detail } =>
-      uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: concat("the add was dispatched and its outcome is unknown: the connection may have dropped after the request reached the store: ", detail as String), private_half: pair.private_half), public_line: pair.public_line, fingerprint: pair.fingerprint })
-    RestExchangeUnreached { cause } =>
-      proven_not_sent(FleetKeypairMintUncertain { cause: concat("the add never reached the fleet and may be re-run: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
-    RestExchangeUndecodable { status: _, cause } =>
-      uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: the store answered but the response was undecodable: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
+    extdeps.transports.rest.RestExchangeStatusRefused { status: _, body } =>
+      std.delivery.settled_by_answer(MintVerdictStoreRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: body, private_half: pair.private_half)) })
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
+      std.delivery.uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: concat("the add was dispatched and its outcome is unknown: the connection may have dropped after the request reached the store: ", detail as String), private_half: pair.private_half), public_line: pair.public_line, fingerprint: pair.fingerprint })
+    extdeps.transports.rest.RestExchangeUnreached { cause } =>
+      std.delivery.proven_not_sent(FleetKeypairMintUncertain { cause: concat("the add never reached the fleet and may be re-run: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
+    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause } =>
+      std.delivery.uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: the store answered but the response was undecodable: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
   }
 }
 
-fn fleet_keypair_add_under_token(token: Secret, resource: String, pair: FleetKeypairPairData) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
-  match gcp.SecretManager.AddVersion(
+fn fleet_keypair_add_under_token(token: Secret, resource: String, pair: FleetKeypairPairData) -> std.delivery.Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
+  match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AddVersion(
     access_token: token,
     secret_name: resource,
-    payload_b64: encode_sm_access_version_payload_wire(credential: pair.private_half as Secret),
+    payload_b64: extdeps.cloud.gcp.secret_manager.encode_sm_access_version_payload_wire(credential: pair.private_half as Secret),
   ) {
-    RestAnswered { answer: added } =>
-      settled_by_answer(MintVerdictMinted { version_name: added.name as String, public_line: pair.public_line, fingerprint: pair.fingerprint })
-    RestRefused { refusal } =>
-      fleet_add_delivery_of(exchange: classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }), pair: pair)
+    extdeps.transports.rest.RestAnswered { answer: added } =>
+      std.delivery.settled_by_answer(MintVerdictMinted { version_name: added.name as String, public_line: pair.public_line, fingerprint: pair.fingerprint })
+    extdeps.transports.rest.RestRefused { refusal } =>
+      fleet_add_delivery_of(exchange: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestMutationExchange { refusal: refusal }), pair: pair)
   }
 }
 
 fn fleet_keypair_privkey_resource(subject: FleetKeypairMintSubject) -> String {
-  secret_ref_secret_resource(ref: subject.privkey_secret)
+  extdeps.cloud.gcp.secret_ref.secret_ref_secret_resource(ref: subject.privkey_secret)
 }
 
 type FleetKeypairMintVerdict
   = MintVerdictAlreadyPinned { public_line: String }
   | MintVerdictPreconditionRefused { cause: String }
-  | MintVerdictMintStep { delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> }
-  | MintVerdictContainerStep { container: SecretContainerCreation, public_line: String, fingerprint: String }
+  | MintVerdictMintStep { delivery: std.delivery.Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> }
+  | MintVerdictContainerStep { container: gunbc.secret_provision_actuator.SecretContainerCreation, public_line: String, fingerprint: String }
 
 type MintVerdictAnswer
-  = MintVerdictMinted { version_name: String, public_line: NonEmptyStr, fingerprint: NonEmptyStr }
+  = MintVerdictMinted { version_name: String, public_line: std.types.NonEmptyStr, fingerprint: std.types.NonEmptyStr }
   | MintVerdictStoreRefused { cause: String }
 
 type FleetKeypairMintUncertain {
   cause: String,
-  public_line: NonEmptyStr,
-  fingerprint: NonEmptyStr,
+  public_line: std.types.NonEmptyStr,
+  fingerprint: std.types.NonEmptyStr,
 }
 
 fn fleet_keypair_mint_verdict(
@@ -353,8 +328,8 @@ fn fleet_keypair_mint_verdict(
   add: fn(FleetKeypairPairData) -> FleetAddStep,
 ) -> FleetKeypairMintVerdict {
   match pinned {
-    Present { value: line } => MintVerdictAlreadyPinned { public_line: line }
-    Absent =>
+    std.optional.Present { value: line } => MintVerdictAlreadyPinned { public_line: line }
+    std.optional.Absent =>
       match generate() {
         GenerationRefusedWith { cause: c } => MintVerdictPreconditionRefused { cause: c }
         GenerationYielded { pair: p } =>
@@ -370,27 +345,27 @@ fn fleet_keypair_mint_verdict(
   }
 }
 
-fn fleet_container_redacted(container: SecretContainerCreation, private_half: String) -> SecretContainerCreation {
+fn fleet_container_redacted(container: gunbc.secret_provision_actuator.SecretContainerCreation, private_half: String) -> gunbc.secret_provision_actuator.SecretContainerCreation {
   match container {
-    Answered { answer: SecretContainerCreateRejected { cause: c }, running: r } =>
-      Answered { answer: SecretContainerCreateRejected { cause: redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr }, running: r }
-    Answered { answer: SecretContainerCreated { container: _ }, running: _ } => container
-    ProvenNotSent { cause: c } =>
-      proven_not_sent(redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr)
-    Uncertain { cause: c } =>
-      uncertain(redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr)
+    std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: c }, running: r } =>
+      std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: redact_fleet_keypair_private(text: c as String, private_half: private_half) as std.types.NonEmptyStr }, running: r }
+    std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreated { container: _ }, running: _ } => container
+    std.delivery.ProvenNotSent { cause: c } =>
+      std.delivery.proven_not_sent(redact_fleet_keypair_private(text: c as String, private_half: private_half) as std.types.NonEmptyStr)
+    std.delivery.Uncertain { cause: c } =>
+      std.delivery.uncertain(redact_fleet_keypair_private(text: c as String, private_half: private_half) as std.types.NonEmptyStr)
   }
 }
 
-fn fleet_version_delivery_redacted(delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain>, private_half: String) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
+fn fleet_version_delivery_redacted(delivery: std.delivery.Delivery<MintVerdictAnswer, FleetKeypairMintUncertain>, private_half: String) -> std.delivery.Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
   match delivery {
-    Answered { answer: MintVerdictStoreRefused { cause: c }, running: r } =>
-      Answered { answer: MintVerdictStoreRefused { cause: redact_fleet_keypair_private(text: c, private_half: private_half) }, running: r }
-    Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ }, running: _ } => delivery
-    ProvenNotSent { cause: n } =>
-      proven_not_sent(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
-    Uncertain { cause: n } =>
-      uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
+    std.delivery.Answered { answer: MintVerdictStoreRefused { cause: c }, running: r } =>
+      std.delivery.Answered { answer: MintVerdictStoreRefused { cause: redact_fleet_keypair_private(text: c, private_half: private_half) }, running: r }
+    std.delivery.Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ }, running: _ } => delivery
+    std.delivery.ProvenNotSent { cause: n } =>
+      std.delivery.proven_not_sent(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
+    std.delivery.Uncertain { cause: n } =>
+      std.delivery.uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
   }
 }
 
@@ -400,7 +375,7 @@ fn fleet_keypair_mint_verdict_holds(v: FleetKeypairMintVerdict) -> Bool {
     MintVerdictPreconditionRefused { cause: _ } => false
     MintVerdictContainerStep { container: _, public_line: _, fingerprint: _ } => false
     MintVerdictMintStep { delivery: d } => match d {
-      Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => true
+      std.delivery.Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => true
       _ => false
     }
   }
@@ -421,23 +396,23 @@ fn fleet_keypair_mint_receipt_text(subject: FleetKeypairMintSubject, v: FleetKey
     MintVerdictPreconditionRefused { cause: c } =>
       fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=refused"), version_name: "", public_line: "", fingerprint: "", cause: c)
     MintVerdictMintStep { delivery: d } => match d {
-      Answered { answer: MintVerdictMinted { version_name: vn, public_line: l, fingerprint: f } } =>
+      std.delivery.Answered { answer: MintVerdictMinted { version_name: vn, public_line: l, fingerprint: f } } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=minted"), version_name: vn, public_line: l as String, fingerprint: f as String, cause: "")
-      Answered { answer: MintVerdictStoreRefused { cause: c } } =>
+      std.delivery.Answered { answer: MintVerdictStoreRefused { cause: c } } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=refused"), version_name: "", public_line: "", fingerprint: "", cause: c)
-      Uncertain { cause: n } =>
+      std.delivery.Uncertain { cause: n } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=outcome unknown"), version_name: "", public_line: n.public_line as String, fingerprint: n.fingerprint as String, cause: n.cause)
-      ProvenNotSent { cause: n } =>
+      std.delivery.ProvenNotSent { cause: n } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=not sent"), version_name: "", public_line: n.public_line as String, fingerprint: n.fingerprint as String, cause: n.cause)
     }
     MintVerdictContainerStep { container: c, public_line: pl, fingerprint: fp } => match c {
-      Answered { answer: SecretContainerCreateRejected { cause: cause }, running: _ } =>
+      std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: cause }, running: _ } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container refused"), version_name: "", public_line: "", fingerprint: "", cause: concat("the service refused to create the container; the container is established by the bootstrap delta (an operator-approved apply), never by a human shell: ", cause as String))
-      Answered { answer: SecretContainerCreated { container: _ }, running: _ } =>
+      std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreated { container: _ }, running: _ } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container created"), version_name: "", public_line: pl, fingerprint: fp, cause: "the container create was answered; the version was never added, so the add has not been sent")
-      Uncertain { cause: cause } =>
+      std.delivery.Uncertain { cause: cause } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container outcome unknown"), version_name: "", public_line: pl, fingerprint: fp, cause: concat("the container create's outcome is UNKNOWN and is an attempted effect -- do not re-run the mint; a later 404 no longer establishes absence, so a human holding the identity's read must confirm whether the container exists: ", cause as String))
-      ProvenNotSent { cause: cause } =>
+      std.delivery.ProvenNotSent { cause: cause } =>
         fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=container not sent"), version_name: "", public_line: pl, fingerprint: fp, cause: concat("the container create never reached the service and may be re-run: ", cause as String))
     }
   }
@@ -448,10 +423,10 @@ data fleet_keypair_unknown_outcome_guidance: String = "A RETRY IS SAFE AND NOT S
 data fleet_keypair_pin_commit_rule: String = "Pin the public row AND the fingerprint, in the same commit. A minted key nobody records is a key that does not exist for any consumer; a minted private half with no recorded public is worse: a live credential in Secret Manager that nothing can prove it holds."
 
 type FleetKeypairMintArgv {
-  make_dir: List<String>,
-  read_fstype: List<String>,
-  generate: List<String>,
-  read_fingerprint: List<String>,
+  make_dir: std.types.List<String>,
+  read_fstype: std.types.List<String>,
+  generate: std.types.List<String>,
+  read_fingerprint: std.types.List<String>,
 }
 
 fn fleet_keypair_mint_key_file(subject: FleetKeypairMintSubject) -> String {
@@ -471,18 +446,18 @@ fn fleet_keypair_mint_argv(subject: FleetKeypairMintSubject) -> FleetKeypairMint
   }
 }
 
-fn fleet_keypair_mkdir_argv(subject: FleetKeypairMintSubject) -> List<String> {
-  argv_words(command: fleet_keypair_make_dir_command(subject: subject))
+fn fleet_keypair_mkdir_argv(subject: FleetKeypairMintSubject) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: fleet_keypair_make_dir_command(subject: subject))
 }
 
-fn fleet_keypair_fstype_argv(subject: FleetKeypairMintSubject) -> List<String> {
-  argv_words(command: fleet_keypair_fstype_command(subject: subject))
+fn fleet_keypair_fstype_argv(subject: FleetKeypairMintSubject) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: fleet_keypair_fstype_command(subject: subject))
 }
 
-fn fleet_keypair_generate_argv(subject: FleetKeypairMintSubject) -> List<String> {
-  argv_words(command: fleet_keypair_generate_command(subject: subject))
+fn fleet_keypair_generate_argv(subject: FleetKeypairMintSubject) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: fleet_keypair_generate_command(subject: subject))
 }
 
-fn fleet_keypair_fingerprint_argv(subject: FleetKeypairMintSubject) -> List<String> {
-  argv_words(command: fleet_keypair_fingerprint_command(subject: subject))
+fn fleet_keypair_fingerprint_argv(subject: FleetKeypairMintSubject) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: fleet_keypair_fingerprint_command(subject: subject))
 }

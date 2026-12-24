@@ -1,41 +1,34 @@
 module extdeps.access.posix_effective_principal_read_op
 
-import std.types { Int, Bool, List, Unit }
-import extdeps.access.posix_effective_principal {
-  EffectivePosixPrincipalRead, EffectivePosixPrincipalReadOutcome,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/whoami.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.access.posix_effective_principal_read_op",
       decl_name: "access.PosixEffectivePrincipal",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn posix_effective_principal_read_argv() -> List<String> {
+fn posix_effective_principal_read_argv() -> std.types.List<String> {
   ["whoami"]
 }
 
 fn effective_posix_principal_read(
-  read: EffectivePosixPrincipalRead,
-) -> EffectivePosixPrincipalReadOutcome {
+  read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead,
+) -> extdeps.access.posix_effective_principal.EffectivePosixPrincipalReadOutcome {
   let result = access.PosixEffectivePrincipal.Read(read: read)
-  return EffectivePosixPrincipalReadOutcome {
+  return extdeps.access.posix_effective_principal.EffectivePosixPrincipalReadOutcome {
     read: read,
     exit_code: result.exit_code,
     success: result.success,
@@ -47,7 +40,7 @@ fn effective_posix_principal_read(
 service access.PosixEffectivePrincipal {
   operation Read {
     requires none
-    input { read: EffectivePosixPrincipalRead }
+    input { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
