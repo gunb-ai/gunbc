@@ -3003,10 +3003,22 @@ fn equality_declaration_walk(rt: v1.std.core.Node, peeled: v1.std.core.Node, nam
 fn equality_resolved_declaration_structure(rt: v1.std.core.Node, peeled: v1.std.core.Node, name: String, identity: String, scope: InferScope, visited: Map<String, Bool>, depth: Int, at_root: Bool) -> EqualityWalk {
   let applied = equality_reference_applies_arguments(peeled: peeled)
   let w = equality_resolved_declaration_structure_core(rt: rt, peeled: peeled, name: name, identity: identity, scope: equality_scope_with_params(scope: scope, rt: rt), visited: visited, depth: depth, at_root: at_root)
-  if w.refusal != none || !applied || equality_arguments_by_target(arguments: equality_judged_generic_arguments(rt: rt, arguments: peeled.children, scope: scope), scope: scope, depth: depth + 1) {
+  if w.refusal != none || !applied || equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1) {
     w
   } else {
     equality_walk_refused(r: equality_refused(carrier: name, member: "a routed member inside a generic application whose shape the equality plan does not model", member_judged: false))
+  }
+}
+
+fn equality_referenced_declaration_is_marker(n: v1.std.core.Node, scope: InferScope) -> Bool {
+  let source_indices = scope.type_env.source_indices
+  match v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: source_indices, env: scope.type_env) {
+    Present { value: d } =>
+      match v1.compiler.infer_env.declaration_node_of_ref(d: d, env: scope.type_env) {
+        Present { value: owner } => equality_declaration_is_marker(item: owner, source_indices: source_indices)
+        Absent => false
+      }
+    Absent => false
   }
 }
 
@@ -3047,27 +3059,6 @@ fn equality_arguments_by_target(arguments: List<v1.std.core.Node>, scope: InferS
   arguments |> all(ch => equality_argument_by_target(n: ch, scope: scope, depth: depth))
 }
 
-type EqualityArgumentStep {
-  rest: List<v1.std.core.Node>
-  kept: List<v1.std.core.Node>
-}
-
-fn equality_judged_generic_arguments(rt: v1.std.core.Node, arguments: List<v1.std.core.Node>, scope: InferScope) -> List<v1.std.core.Node> {
-  let source_indices = scope.type_env.source_indices
-  let body_names = rt.children |> flat_map(member => v1.compiler.emit.collect_type_names_from_node(n: member, source_indices: source_indices))
-  let stepped = fold(rt.params, init: EqualityArgumentStep { rest: arguments, kept: [] }, f: (acc, p) =>
-    match acc.rest |> first {
-      Absent => acc
-      Present { value: argument } =>
-        let parameter_name = v1.std.core.authored_name_at(source_indices: source_indices, node: p)
-        EqualityArgumentStep {
-          rest: acc.rest |> skip(1),
-          kept: if body_names |> any(name => name == parameter_name) { std.algebra.list_snoc_item(xs: acc.kept, item: argument) } else { acc.kept }
-        }
-    })
-  concat(stepped.kept, stepped.rest)
-}
-
 fn equality_argument_by_target(n: v1.std.core.Node, scope: InferScope, depth: Int) -> Bool {
   if depth > 64 {
     false
@@ -3104,6 +3095,8 @@ fn equality_argument_by_target(n: v1.std.core.Node, scope: InferScope, depth: In
                     } else if is_unit_variant_phantom_argument(n: peeled, scope: scope) {
                       true
                     } else if equality_argument_is_enclosing_type_parameter(n: peeled, scope: scope) {
+                      true
+                    } else if equality_referenced_declaration_is_marker(n: peeled, scope: scope) {
                       true
                     } else {
                       false
@@ -4733,7 +4726,8 @@ fn applied_type_argument_identity_known(name: String, scope: InferScope) -> Bool
   } else {
     match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: name) {
       Present { value: decl } =>
-        (decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0
+        ((decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0)
+          || equality_declaration_is_marker(item: decl, source_indices: scope.type_env.source_indices)
       Absent => false
     }
   }
