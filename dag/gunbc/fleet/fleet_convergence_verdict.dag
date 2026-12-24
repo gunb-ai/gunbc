@@ -41,13 +41,13 @@ fn host_knob_standing(host: product.host_identity.HostIdentity, receipts: std.ty
   match mine.first() {
     Present { value: r } => match mine.skip(n: 1).first() {
       Present { value: _ } => KnobNotConverged { host: host, reason: "ambiguous: multiple converge receipts claim this one host identity — a collision to investigate, never a pick" }
-      std.upsert_decision.Absent => if gunbc.fleet.fleet_converge_cli.converge_cli_receipt_converged(r: r) {
+      std.optional.Absent => if gunbc.fleet.fleet_converge_cli.converge_cli_receipt_converged(r: r) {
         KnobConverged { host: host }
       } else {
         KnobNotConverged { host: host, reason: "converge receipt present but not converged" }
       }
     }
-    std.upsert_decision.Absent => KnobUnobserved { host: host }
+    std.optional.Absent => KnobUnobserved { host: host }
   }
 }
 

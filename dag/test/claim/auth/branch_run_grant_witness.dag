@@ -181,7 +181,7 @@ test fn only_a_declared_mode_reaches_a_declared_account() -> Bool {
 }
 
 fn boot_row_stands_up_its_own_mode() -> Bool {
-  match gunbc.fleet.fleet_enrollment.host_run_scoped_federation(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match gunbc.fleet.fleet_enrollment.host_run_scoped_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: gunbc.fleet.fleet_enrollment.NoRunScopedFederation } => false
     std.optional.Present { value: gunbc.fleet.fleet_enrollment.RunScopedFederationNames { mode: m, label: _, service_account_id: id, service_account: _, display_name: _ } } =>
@@ -197,7 +197,7 @@ fn grant_secret_versions(grants: std.types.List<gunbc.auth.gcp_secret_access.Sec
 }
 
 test fn a_hetzner_grant_cannot_unlock_the_boot_account() -> Bool {
-  match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: boot } =>
       (boot.service_account_id as String) != (gunbc.auth.branch_dispatch_federation.hetzner_cloud_control_federation().service_account_id as String)
@@ -212,9 +212,9 @@ test fn a_hetzner_grant_cannot_unlock_the_boot_account() -> Bool {
 }
 
 test fn both_boot_accounts_pin_the_admitted_bmc_and_fleet_key_versions() -> Bool {
-  match gunbc.auth.managed_host_boot_federation.provisioned_federation_of(s: gunbc.auth.managed_host_boot_federation.boot_federation_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)) {
+  match gunbc.auth.managed_host_boot_federation.provisioned_federation_of(s: gunbc.auth.managed_host_boot_federation.boot_federation_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)) {
     std.optional.Absent => false
-    std.optional.Present { value: admitted } => match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Present { value: admitted } => match gunbc.auth.branch_dispatch_federation.host_run_scoped_boot_federation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
       std.optional.Absent => false
       std.optional.Present { value: run } => {
         let standing = gunbc.auth.managed_host_boot_federation_provision.boot_dedicated_federation(f: admitted)

@@ -1,0 +1,81 @@
+module v2.test.claim.compiler.bare_primitive_head
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn bph_primitives_peer(rows: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.test.claim.body_let_annotation.bla_source(src: rows, artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu)
+}
+
+data bph_concat_row: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"concat\"\n}\n"
+
+data bph_concat_row_disagreeing: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"join\"\n}\n"
+
+data bph_concat_row_wrong_type: String = "module std.primitives\n\ntype Label {\n  name: String\n}\n\ndata concat_contract: Label = {\n  name: \"concat\"\n}\n"
+
+data bph_subject_no_import: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+
+data bph_subject_local_concat: String = "module p\n\nimport std.types { String }\n\nfn concat(a: String) -> String {\n  a\n}\n\nfn join(a: String, b: String) -> String {\n  concat(a)\n}\n"
+
+data bph_count_row: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata count_contract: PrimitiveContract = {\n  name: \"count\"\n}\n"
+
+data bph_subject_concat_in_operand: String = "module p\n\nimport std.types { String }\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(concat(a, b))\n}\n"
+
+data bph_subject_count_in_operand: String = "module p\n\nimport std.types { String }\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(count(a, b))\n}\n"
+
+data bph_subject_count_as_body_statement: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  count(a, b)\n}\n"
+
+data bph_subject_concat_in_callback_body: String = "module p\n\nimport std.types { String }\n\nfn each(s: String, seed: String, f: fn(String, String) -> String) -> String {\n  f(seed, s)\n}\n\nfn join(a: String, b: String) -> String {\n  each(a, b, fn(acc, x) { concat(acc, x) })\n}\n"
+
+fn bph_reason(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.node.Symbol {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+      }
+  }
+}
+
+fn bph_assemble(peer_rows: String, subject: String) -> v2.std.node.Symbol {
+  bph_reason(o: v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject, peers: [bph_primitives_peer(rows: peer_rows)]))
+}
+
+test fn bare_primitive_head_is_admitted_without_importing_its_module() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_no_import) != ^resolve_reason_unbound_symbol
+}
+
+test fn bare_head_naming_no_declared_authority_stays_unbound() -> Bool {
+  bph_reason(o: v2.test.claim.body_let_annotation.bla_assemble_with_peers(
+    p_src: "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n",
+    peers: [bph_primitives_peer(rows: bph_concat_row)]
+  )) == ^resolve_reason_unbound_symbol
+}
+
+test fn contract_row_with_disagreeing_spelling_does_not_admit() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row_disagreeing, subject: bph_subject_no_import) == ^resolve_reason_primitive_row_name_disagrees
+}
+
+test fn contract_path_with_wrong_declared_type_does_not_admit() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row_wrong_type, subject: bph_subject_no_import) == ^resolve_reason_unbound_symbol
+}
+
+test fn local_declaration_named_like_the_primitive_beats_the_primitive() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_local_concat) == ^accepted
+}
+test fn bare_count_head_in_a_body_statement_is_admitted_by_its_declared_contract() -> Bool {
+  bph_assemble(peer_rows: bph_count_row, subject: bph_subject_count_as_body_statement) != ^resolve_reason_unbound_symbol
+}
+
+test fn bare_head_in_an_argument_operand_position_is_admitted_by_its_declared_contract() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_concat_in_operand) != ^resolve_reason_unbound_symbol
+}
+
+test fn bare_count_head_in_an_argument_operand_position_is_admitted_by_its_declared_contract() -> Bool {
+  bph_assemble(peer_rows: bph_count_row, subject: bph_subject_count_in_operand) != ^resolve_reason_unbound_symbol
+}
+
+test fn bare_head_inside_a_callback_body_is_admitted_by_its_declared_contract() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_concat_in_callback_body) != ^resolve_reason_unbound_symbol
+}

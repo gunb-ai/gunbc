@@ -23,7 +23,7 @@ test fn witness_slice_cap_parse_infinity_is_unbounded() -> Bool {
 
 test fn witness_width_parse_empty_is_absent() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.parse_runner_width_active_count(raw: "") {
-    std.upsert_decision.Absent => true
+    std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
 }
@@ -31,7 +31,7 @@ test fn witness_width_parse_empty_is_absent() -> Bool {
 test fn witness_width_parse_count_is_typed() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.parse_runner_width_active_count(raw: "10") {
     std.optional.Present { value: n } => n == 10
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -45,16 +45,16 @@ test fn witness_oom_wire_parses_to_sixty_percent() -> Bool {
               wire: 2576980377,
               desired: desired
             )
-          std.upsert_decision.Absent => false
+          std.optional.Absent => false
         }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_oom_show_value_single_authority() -> Bool {
   match gunbc.oomd_install.gunbc_oomd_sessions_policy.managed_oom_memory_pressure_limit {
     std.optional.Present { value: limit } => extdeps.systemd.oomd.managed_oom_pressure_limit_show_value(p: limit) == 2576980377
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -64,9 +64,9 @@ test fn witness_oom_fixture_converges_to_policy_percent() -> Bool {
       match gunbc.oomd_install.gunbc_oomd_sessions_policy.managed_oom_memory_pressure_limit {
         std.optional.Present { value: desired } =>
           gunbc.fleet.fleet_show_effective_read.oom_pressure_limit_converge_verdict(read: read, desired: desired) == gunbc.host.host_converge.VerdictConverged
-        std.upsert_decision.Absent => false
+        std.optional.Absent => false
       }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -79,24 +79,24 @@ fn live_derived_width_or_fail(host: product.host_identity.HostIdentity, k: fn(In
 
 test fn witness_srv1_slice_cap_infinity_drifts_against_pool_budget() -> Bool {
   let read = gunbc.fleet.fleet_show_effective_read.runner_slice_cap_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv1_runner_slice_cap_fixture_row)
-  live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, k: w =>
+  live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, k: w =>
     match gunbc.fleet.fleet_show_effective_read.slice_property_memory_max_verdict(
       read: read,
       property: extdeps.systemd.systemd_memory_max_property,
       expected: gunbc.runner.runner_slot_allocation.gunbc_runner_slice_cap_for_width(slots: w),
     ) {
-      std.optional.Present { value: std.upsert_decision.Drifted } => true
+      std.optional.Present { value: gunbc.host.host_converge.Drifted } => true
       _ => false
     })
 }
 
 test fn witness_srv2_slice_cap_drifts_from_its_ruled_zero_declaration() -> Bool {
   let read = gunbc.fleet.fleet_show_effective_read.runner_slice_cap_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv2_runner_slice_cap_fixture_row)
-  let declared_zero_width = match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  let declared_zero_width = match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n == 0
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
   }
-  let declared_cap = match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  let declared_cap = match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: a } => std.measure.byte_size_count(b: a.runner_slice_cap)
     gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => 0 - 1
   }
@@ -119,7 +119,7 @@ test fn witness_RED_srv2_slice_cap_would_drift_against_the_superseded_70_gib_cap
     property: extdeps.systemd.systemd_memory_max_property,
     expected: std.measure.byte_size(75161927680),
   ) {
-    std.optional.Present { value: std.upsert_decision.Drifted } => true
+    std.optional.Present { value: gunbc.host.host_converge.Drifted } => true
     _ => false
   }
 }
@@ -128,12 +128,12 @@ test fn witness_srv1_01_per_slot_infinity_drifts() -> Bool {
   let read = gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture)
   let target = gunbc.host.host_converge.PerSlotMemoryCap {
     dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path,
-    instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+    instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
     property: extdeps.systemd.systemd_memory_max_property,
     bytes_value: per_slot_cap_wire(),
   }
   match gunbc.runner.runner_unit_live_read.converge_target_live_verdict(read: read, target: target) {
-    std.optional.Present { value: std.upsert_decision.Drifted } => true
+    std.optional.Present { value: gunbc.host.host_converge.Drifted } => true
     _ => false
   }
 }
@@ -141,17 +141,17 @@ test fn witness_srv1_01_per_slot_infinity_drifts() -> Bool {
 test fn witness_srv1_width_drifts_from_declared_count_after_recarve() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.runner_width_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv1_runner_width_fixture_row) {
     std.optional.Present { value: read } =>
-      live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, k: w =>
+      live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, k: w =>
         gunbc.fleet.fleet_show_effective_read.runner_width_converge_verdict(observed: read.active_count, desired: w)
           == gunbc.host.host_converge.Drifted)
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_srv2_width_drifts_from_its_ruled_zero_count() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.runner_width_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv2_runner_width_fixture_row) {
     std.optional.Present { value: read } =>
-      match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+      match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
         gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
         gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: declared } =>
           declared == 0
@@ -161,7 +161,7 @@ test fn witness_srv2_width_drifts_from_its_ruled_zero_count() -> Bool {
             && gunbc.fleet.fleet_show_effective_read.runner_width_converge_verdict(observed: read.active_count, desired: read.active_count)
                  != gunbc.host.host_converge.Drifted
       }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -198,7 +198,7 @@ test fn witness_srv1_grounded_receipt_lists_every_fixture_runner_unit() -> Bool 
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 2))
         && gunbc.fleet.fleet_show_effective_read.grounded_receipt_has_observed_v0_knobs(r: r)
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -209,7 +209,7 @@ test fn witness_srv2_grounded_receipt_lists_every_fixture_runner_unit() -> Bool 
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: "actions-runner@srv2-01.service")
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: "actions-runner@srv2-02.service")
         && gunbc.fleet.fleet_show_effective_read.grounded_receipt_has_observed_v0_knobs(r: r)
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -274,7 +274,7 @@ test fn witness_show_property_injection_metachar_refused() -> Bool {
     std.operation_argv.ArgvMaterialized { argv: argv } =>
       match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
         std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "allowlist")
-        std.upsert_decision.Absent => false
+        std.optional.Absent => false
       }
     std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }

@@ -42,25 +42,25 @@ data probe_receipt_ledger_transcription_scaffold: std.disposition.Disposition = 
 
 data host_reach_identity_probe_receipts: std.types.List<HostReachIdentityProbeReceipt> = [
   HostReachIdentityProbeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     probed_at: "2026-08-10T01:11:35Z" as std.types.NonEmptyStr,
     requested_principal: "gunbc-fleet",
     outcome: ProbeReachable { observed_short_hostname: "srv1", observed_principal: "gunbc-fleet" },
   },
   HostReachIdentityProbeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     probed_at: "2026-08-10T01:11:35Z" as std.types.NonEmptyStr,
     requested_principal: "gunbc-fleet",
     outcome: ProbeReachable { observed_short_hostname: "srv2", observed_principal: "gunbc-fleet" },
   },
   HostReachIdentityProbeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     probed_at: "2026-08-10T01:11:35Z" as std.types.NonEmptyStr,
     requested_principal: "gunbc-fleet",
     outcome: ProbeAuthenticationRefused { cause: "Permission denied, please try again." },
   },
   HostReachIdentityProbeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     probed_at: "2026-08-10T01:11:35Z" as std.types.NonEmptyStr,
     requested_principal: "gunbc-fleet",
     outcome: ProbeAuthenticationRefused { cause: "gunbc-fleet@srv4: Permission denied (publickey)." },
@@ -71,7 +71,7 @@ fn host_reach_identity_probe_receipt_for(host: product.host_identity.HostIdentit
   fold(host_reach_identity_probe_receipts, init: none, f: fn(acc, r) {
     match acc {
       Present { value: _ } => acc
-      std.upsert_decision.Absent => if r.host == host { Present { value: r } } else { none }
+      std.optional.Absent => if r.host == host { Present { value: r } } else { none }
     }
   })
 }
@@ -86,7 +86,7 @@ fn classify_reach_probe_wire_with_expectation(
     ProbeHostKeyUnenrolled { transport_diagnostic: obs } =>
       match expected_fingerprint {
         Present { value: e } => ProbeHostKeyMismatch { expected_fingerprint: e, observed_fingerprint: obs }
-        std.upsert_decision.Absent => ProbeHostKeyUnenrolled { transport_diagnostic: obs }
+        std.optional.Absent => ProbeHostKeyUnenrolled { transport_diagnostic: obs }
       }
     other => other
   }
@@ -127,14 +127,14 @@ fn reach_verdict_from_outcome(o: ReachProbeOutcome) -> std.upsert_decision.Obser
 fn observe_reach_secrets_network(host: product.host_identity.HostIdentity) -> std.upsert_decision.ObservationVerdict? {
   match host_reach_identity_probe_receipt_for(host: host) {
     Present { value: r } => Present { value: reach_verdict_from_outcome(o: r.outcome) }
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
   }
 }
 
 fn host_identity_desired_short_hostname(host: product.host_identity.HostIdentity) -> String? {
   match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
     Present { value: h } => Present { value: h as String }
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
   }
 }
 
@@ -142,7 +142,7 @@ fn identity_verdict_from_outcome(host: product.host_identity.HostIdentity, reque
   match o {
     ProbeReachable { observed_short_hostname: observed, observed_principal: obs_principal } =>
       match host_identity_desired_short_hostname(host: host) {
-        std.upsert_decision.Absent => std.upsert_decision.UnknownRefused
+        std.optional.Absent => std.upsert_decision.UnknownRefused
         Present { value: desired } =>
           if observed == desired && obs_principal == requested_principal {
             std.upsert_decision.Converged
@@ -161,7 +161,7 @@ fn identity_verdict_from_outcome(host: product.host_identity.HostIdentity, reque
 fn observe_host_identity_converge(host: product.host_identity.HostIdentity) -> std.upsert_decision.ObservationVerdict? {
   match host_reach_identity_probe_receipt_for(host: host) {
     Present { value: r } => Present { value: identity_verdict_from_outcome(host: host, requested_principal: r.requested_principal, o: r.outcome) }
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
   }
 }
 
@@ -196,7 +196,7 @@ fn probe_ready_target_once(host: String, endpoint: String, remote_principal: Str
           success: r.success,
           stdout: r.stdout,
           stderr: r.stderr,
-          expected_fingerprint: gunbc.fleet.fleet_host_key_enrollment.enrolled_fingerprint_for(host: host),
+          expected_fingerprint: gunbc.fleet.fleet_host_keys.enrolled_fingerprint_for(host: host),
         )
       }
       gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => ProbeTransportUnavailable { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "host reach identity probe", deadline: d) }
@@ -230,7 +230,7 @@ fn probe_host_reach_once(host: product.host_identity.HostIdentity, probed_at: St
 
 fn probe_fleet_reach_wet() -> std.process.ProcessExit {
   let home = match shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
-    std.upsert_decision.Absent => ""
+    std.optional.Absent => ""
     Present { value: raw } => std.algebra.trim(s: raw)
   }
   let enroll_lines = gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enroll_apply(home: home)

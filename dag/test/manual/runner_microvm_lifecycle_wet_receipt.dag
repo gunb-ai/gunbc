@@ -22,7 +22,7 @@ fn start_payload(unit: std.types.NonEmptyStr, argv: std.types.List<String>) -> B
 fn clear_slice() -> Bool
   uses net: Network
 {
-  let _stopped = systemd.Systemctl.Stop(unit: wet_slice).success
+  let _stopped = extdeps.systemd.systemctl.systemd.Systemctl.Stop(unit: wet_slice).success
   slice_is_quiet(polls_remaining: 20)
 }
 
@@ -161,7 +161,7 @@ test fn show_property_reads_a_units_environment() -> Bool
 fn unit_property_text(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> String
   uses net: Network
 {
-  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
+  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
   if shown.success == false { "" } else { std.algebra.trim(s: shown.value) }
 }
 
@@ -237,7 +237,7 @@ fn stop_incarnation_unit(after: String) -> Bool
   uses net: Network
 {
   if after != "" {
-    systemd.Systemctl.Stop(unit: incarnation_unit()).success
+    extdeps.systemd.systemctl.systemd.Systemctl.Stop(unit: incarnation_unit()).success
   } else {
     false
   }

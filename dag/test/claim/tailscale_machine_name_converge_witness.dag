@@ -38,14 +38,14 @@ data witness_prepare_window: gunbc.tailscale_machine_name_converge.TailscaleMach
 data witness_undeclared_window: gunbc.tailscale_machine_name_converge.TailscaleMachineNameWindow = gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_parse(claim: "undeclared-stage-claim")
 
 data witness_srv1_outside_window: gunbc.tailscale_machine_name_converge.TailscaleMachineNamePlan = gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   window: witness_prepare_window,
   mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
   names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
 )
 
 data witness_srv4_window_before_flip: gunbc.tailscale_machine_name_converge.TailscaleMachineNamePlan = gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   window: witness_rename_window,
   mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
   names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_status_document_srv4, os_name_capture: witness_os_capture(witness_os_name_srv4))
@@ -80,7 +80,7 @@ test fn both_names_answering_the_current_name_is_a_no_op_outside_a_window() -> B
 }
 
 test fn a_rename_window_whose_row_still_carries_a_pending_name_refuses_because_the_flip_has_not_landed() -> Bool {
-  match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     std.optional.Present { value: pending } =>
       match witness_srv4_window_before_flip {
         gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
@@ -164,7 +164,7 @@ test fn a_window_with_nothing_pending_targets_the_rows_current_name() -> Bool {
 
 test fn a_device_answering_a_pending_name_owes_a_write_back_outside_a_window() -> Bool {
   match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     window: witness_prepare_window,
     mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
     names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
@@ -179,7 +179,7 @@ test fn a_device_answering_a_pending_name_owes_a_write_back_outside_a_window() -
 
 test fn that_write_runs_from_the_pending_name_back_to_the_rows_canonical_name() -> Bool {
   match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     window: witness_prepare_window,
     mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
     names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
@@ -322,7 +322,7 @@ test fn an_empty_os_hostname_answer_refuses_with_its_own_cause() -> Bool {
 
 test fn an_apply_in_the_prepare_stage_is_refused_by_the_window_gate() -> Bool {
   match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     window: witness_prepare_window,
     mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
     names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
@@ -405,7 +405,7 @@ test fn the_window_claim_parses_to_its_window_and_an_unclaimed_window_stays_uncl
 
 test fn an_unparseable_status_document_refuses_with_that_cause() -> Bool {
   match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     window: witness_prepare_window,
     mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
     names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: "not json at all", os_name_capture: witness_os_capture(witness_os_name_srv1))
@@ -462,7 +462,7 @@ test fn a_malformed_host_name_keeps_its_own_cause_through_the_parser() -> Bool {
 
 test fn the_name_compared_is_the_host_name_and_never_the_dns_name() -> Bool {
   match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     window: witness_prepare_window,
     mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
     names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_dns_name_document, os_name_capture: witness_os_capture(witness_os_name_srv4))
@@ -558,8 +558,8 @@ test fn the_emitter_rows_are_privilege_free_and_differ_only_in_the_verb() -> Boo
 }
 
 test fn the_leg_words_are_host_free_and_the_route_comes_from_the_reach_model() -> Bool {
-  let another = gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-  let subject = gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let another = gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let subject = gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   match another {
     gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: one } =>
       match subject {

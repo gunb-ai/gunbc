@@ -55,7 +55,7 @@ test fn two_builds_for_one_architecture_refuse() -> Bool {
 
 test fn the_approved_row_serves_each_architecture_its_own_build() -> Bool {
   w_selects_real(s: gunbc.compute.restricted_compile_units.restricted_compile_bundle_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, architecture: extdeps.toolchain.types.Aarch64), version: "v2-416a20162f34-aarch64-unknown-linux-gnu", triple: w_aarch64)
-    && w_host_stands_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, version: "v2-416a20162f34-aarch64-unknown-linux-gnu", triple: w_aarch64)
+    && w_host_stands_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, version: "v2-416a20162f34-aarch64-unknown-linux-gnu", triple: w_aarch64)
     && w_host_stands_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, version: "v2-416a20162f34-x86_64-unknown-linux-gnu", triple: w_x86_64)
     && match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
       gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => std.algebra.string_contains(s: reason, pattern: "has not classified host")
@@ -143,8 +143,8 @@ test fn a_triple_without_an_interpreter_row_renders_no_unit() -> Bool {
   }
 }
 
-fn w_rustc(host: String) -> gunbc.compute.work_provider_local.ComputeExec {
-  gunbc.compute.work_provider_local.ComputeExecOk { stdout: join(["rustc 1.93.0 (fixture)\nbinary: rustc\nhost: ", host, "\nrelease: 1.93.0\n"], ""), stderr: "" }
+fn w_rustc(host: String) -> gunbc.compute.compute_exec.ComputeExec {
+  gunbc.compute.compute_exec.ComputeExecOk { stdout: join(["rustc 1.93.0 (fixture)\nbinary: rustc\nhost: ", host, "\nrelease: 1.93.0\n"], ""), stderr: "" }
 }
 
 data w_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
@@ -156,9 +156,9 @@ fn w_decide(host: String, bundle_triple: extdeps.toolchain.types.TargetTriple) -
     std.optional.Present { value: env } =>
       match gunbc.compute.restricted_compile_serve.restricted_compile_toolchain_decide(
         rustc: w_rustc(host: host),
-        cargo: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: "cargo 1.93.0 (fixture)\n", stderr: "" }),
-        service_tree: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: concat(w_tree_hex, "\n"), stderr: "" }),
-        service_status: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: "", stderr: "" }),
+        cargo: (gunbc.compute.compute_exec.ComputeExecOk { stdout: "cargo 1.93.0 (fixture)\n", stderr: "" }),
+        service_tree: (gunbc.compute.compute_exec.ComputeExecOk { stdout: concat(w_tree_hex, "\n"), stderr: "" }),
+        service_status: (gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "" }),
         environment: env,
         bundle_triple: bundle_triple,
       ) {
@@ -174,9 +174,9 @@ fn w_decide_refusal(host: String, bundle_triple: extdeps.toolchain.types.TargetT
     std.optional.Present { value: env } =>
       match gunbc.compute.restricted_compile_serve.restricted_compile_toolchain_decide(
         rustc: w_rustc(host: host),
-        cargo: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: "cargo 1.93.0 (fixture)\n", stderr: "" }),
-        service_tree: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: concat(w_tree_hex, "\n"), stderr: "" }),
-        service_status: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: "", stderr: "" }),
+        cargo: (gunbc.compute.compute_exec.ComputeExecOk { stdout: "cargo 1.93.0 (fixture)\n", stderr: "" }),
+        service_tree: (gunbc.compute.compute_exec.ComputeExecOk { stdout: concat(w_tree_hex, "\n"), stderr: "" }),
+        service_status: (gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "" }),
         environment: env,
         bundle_triple: bundle_triple,
       ) {
