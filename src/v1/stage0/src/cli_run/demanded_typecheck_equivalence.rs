@@ -124,7 +124,6 @@ fn body() {
             None,
             true,
             Rc::new(im::Vector::new()),
-            Rc::new(im::Vector::new()),
         );
         assert_eq!(f.typed.items.len(), p.typed.items.len());
         for (fi, pi) in f.typed.items.iter().zip(p.typed.items.iter()) {
@@ -274,7 +273,6 @@ fn route_messages(
         scope,
         true,
         Rc::new(im::Vector::new()),
-        Rc::new(im::Vector::new()),
     );
     pass.graph
         .diagnostics
@@ -327,7 +325,6 @@ fn grain_typecheck(
             demand.clone(),
             None,
             true,
-            Rc::new(im::Vector::new()),
             Rc::new(im::Vector::new()),
         );
         for d in r.diagnostics.iter() {
@@ -1187,7 +1184,7 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                 crate::cli_run::make_eval_context(graph.as_ref(), source_indices.clone(), mode);
             let run_args: Vec<(String, String)> = vec![(
                 "path".to_string(),
-                "provisioning/srv1/gunbc-ghrunner.sudoers".to_string(),
+                "provisioning/host-dc8318/gunbc-ghrunner.sudoers".to_string(),
             )];
             let bound = match crate::cli_run::bind_run_args_for_entry(
                 &ctx,
@@ -1508,11 +1505,7 @@ fn module_source_path(root: &std::path::Path, module: &str) -> Option<std::path:
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("a corpus .dag file must be readable");
-            if text.lines().any(|line| {
-                line.strip_prefix("module ")
-                    .map(|rest| rest.trim() == module)
-                    .unwrap_or(false)
-            }) {
+            if super::extract_module_path_public(&text).as_deref() == Some(module) {
                 return Some(path);
             }
         }
@@ -1927,7 +1920,6 @@ fn wire_contract_read_seed_body() {
             demand.clone(),
             None,
             true,
-            Rc::new(im::Vector::new()),
             Rc::new(im::Vector::new()),
         );
         let path = authored_name_at(si.clone(), r.typed.module.clone());

@@ -116,7 +116,7 @@ fn oci_names_of(read: gunbc.oracle_oci.api.OciListRead, operation: String, key: 
   }
 }
 
-fn oci_availability_domains() -> OciNamesRead uses net: Network {
+fn oci_availability_domains() -> OciNamesRead uses net: std.resources.Network {
   oci_names_of(
     read: gunbc.oracle_oci.api.oci_list(operation: "ListAvailabilityDomains", host: gunbc.oracle_oci.api.oci_identity_host, path_and_query: join(["/20160918/availabilityDomains?compartmentId=", gunbc.oracle_oci.api.oci_tenancy_ocid as String], "") as std.types.NonEmptyStr),
     operation: "ListAvailabilityDomains",
@@ -124,25 +124,25 @@ fn oci_availability_domains() -> OciNamesRead uses net: Network {
   )
 }
 
-fn oci_boot_volume_usage(compartment: String, domains: std.types.List<String>) -> OciUsagePart uses net: Network {
+fn oci_boot_volume_usage(compartment: String, domains: std.types.List<String>) -> OciUsagePart uses net: std.resources.Network {
   fold(domains, init: oci_usage_zero, f: (acc, d) => oci_usage_part_add(a: acc, b: oci_boot_volume_usage_in(compartment: compartment, domain: d)))
 }
 
-fn oci_boot_volume_usage_in(compartment: String, domain: String) -> OciUsagePart uses net: Network {
+fn oci_boot_volume_usage_in(compartment: String, domain: String) -> OciUsagePart uses net: std.resources.Network {
   match extdeps.uri.percent_encoding.uri_percent_encode_component(value: domain as std.types.NonEmptyStr) {
     extdeps.uri.percent_encoding.UriPercentComponentRefused { cause } => UsagePartRefused { line: join(["ListBootVolumes for ", domain, " not sent: the domain name does not percent-encode"], "") }
     extdeps.uri.percent_encoding.UriPercentComponentEncoded(wire) => oci_rows_usage(operation: join(["ListBootVolumes in ", domain], ""), read: gunbc.oracle_oci.api.oci_list(operation: "ListBootVolumes", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: join(["/20160918/bootVolumes?availabilityDomain=", wire as String, "&compartmentId=", compartment], "") as std.types.NonEmptyStr), keys: ["id", "lifecycleState"], each: r => oci_volume_usage(row: r))
   }
 }
 
-fn oci_compartment_usage(compartment: String, domains: std.types.List<String>) -> OciUsagePart uses net: Network {
+fn oci_compartment_usage(compartment: String, domains: std.types.List<String>) -> OciUsagePart uses net: std.resources.Network {
   let instances = oci_rows_usage(operation: "ListInstances", read: gunbc.oracle_oci.api.oci_list(operation: "ListInstances", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: join(["/20160918/instances?compartmentId=", compartment], "") as std.types.NonEmptyStr), keys: ["id", "lifecycleState", "shape"], each: r => oci_instance_usage(row: r))
   let boot = oci_boot_volume_usage(compartment: compartment, domains: domains)
   let block = oci_rows_usage(operation: "ListVolumes", read: gunbc.oracle_oci.api.oci_list(operation: "ListVolumes", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: join(["/20160918/volumes?compartmentId=", compartment], "") as std.types.NonEmptyStr), keys: ["id", "lifecycleState"], each: r => oci_volume_usage(row: r))
   oci_usage_part_add(a: oci_usage_part_add(a: instances, b: boot), b: block)
 }
 
-fn oci_tenancy_compartments() -> gunbc.oracle_oci.api.OciListRead uses net: Network {
+fn oci_tenancy_compartments() -> gunbc.oracle_oci.api.OciListRead uses net: std.resources.Network {
   gunbc.oracle_oci.api.oci_list(operation: "ListCompartments", host: gunbc.oracle_oci.api.oci_identity_host, path_and_query: join(["/20160918/compartments?compartmentId=", gunbc.oracle_oci.api.oci_tenancy_ocid as String, "&compartmentIdInSubtree=true&accessLevel=ANY&lifecycleState=ACTIVE"], "") as std.types.NonEmptyStr)
 }
 
@@ -157,7 +157,7 @@ fn oci_usage_of_part(part: OciUsagePart, compartments: Int) -> OciTenancyUsageRe
   }
 }
 
-fn oci_tenancy_usage() -> OciTenancyUsageRead uses net: Network {
+fn oci_tenancy_usage() -> OciTenancyUsageRead uses net: std.resources.Network {
   match oci_tenancy_compartments() {
     gunbc.oracle_oci.api.OciListRefused { cause } => TenancyUsageRefused { line: concat("tenancy usage not observed: ListCompartments refused: ", cause as String) }
     gunbc.oracle_oci.api.OciListInaccessible { status, body } => TenancyUsageRefused { line: join(["tenancy usage not observed: ListCompartments refused by OCI (", to_string(status), "): ", body], "") }

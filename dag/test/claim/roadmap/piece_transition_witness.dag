@@ -1,0 +1,38 @@
+module test.claim.roadmap.piece_transition_witness
+
+
+fn recognized(action: String) -> Bool {
+  let doc = extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "transition", value: extdeps.languages.json.emit.json_string(s: "{}"))])
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_kind_decode(doc: doc, word: action, schema: gunbc.roadmap.roadmap_event_log.roadmap_event_schema, author: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal), identity: gunbc.planning.piece.minted(s: "rn_EQ541PUU87YG6UNNKICF57IXK4")) {
+    Absent => false
+    Present { value: k } => gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: k) == action
+  }
+}
+
+test fn a_start_and_backlog_have_distinct_events() -> Bool {
+  recognized(action: "piece_started") && recognized(action: "piece_backlog")
+}
+
+test fn finishing_and_leasing_are_distinct() -> Bool {
+  recognized(action: "piece_finished") && recognized(action: "piece_judging")
+}
+
+test fn negative_judgments_are_never_acceptances() -> Bool {
+  recognized(action: "piece_rejected") && recognized(action: "piece_cannot_tell")
+}
+
+test fn a_snapshot_round_trips_and_does_not_replace_the_claim() -> Bool {
+  let identity = gunbc.planning.piece.minted(s: "rn_EQ541PUU87YG6UNNKICF57IXK4")
+  let c = test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: identity, parent: none, at: "2026-12-11T09:00:00Z")
+  let frozen = gunbc.roadmap.piece_history.freeze(p: gunbc.planning.piece.acceptance_is_a_stage_of_every_dispatched_node.acceptance_is_a_stage_of_every_dispatched_node, main: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", backlog: true)
+  let kind = gunbc.roadmap.roadmap_event_log.PieceTransition { action: "piece_backlog" as std.types.NonEmptyStr, payload: extdeps.languages.json.emit.serialize_json(v: frozen) as std.types.NonEmptyStr }
+  let event = test.claim.roadmap.roadmap_claim_balance_witness.cb_ev(identity: identity, kind: kind, parent: Present { value: c.id }, at: "2026-12-11T09:01:00Z")
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: event)) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope } => {
+      let history = gunbc.roadmap.piece_history.history(events: [envelope, c])
+      history.state == "started" && gunbc.roadmap.piece_history.yes(doc: history.saved, key: "backlog")
+        && gunbc.roadmap.piece_history.worker(events: [envelope, c]) == gunbc.roadmap.piece_history.worker(events: [c])
+    }
+  }
+}

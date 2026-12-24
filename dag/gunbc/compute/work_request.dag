@@ -1,6 +1,5 @@
 module gunbc.compute.work_request
 
-
 type SourceProvenance
   = GitTreeProvenance { tree: extdeps.git.object_store.GitObjectId }
   | WorktreeProvenance { path: String }
@@ -335,7 +334,7 @@ type WorkInfrastructureRefusal
   | UnitCommandKilledBySignal { command: String, signal: Int, max_rss_kib: Int? }
   | UnitCommandRunnerEnded { runner_status: Int, meaning: String }
   | ClaimModuleMadeNoObservation { entry: String, exit_status: Int, output: String }
-  | UnitEndedWithoutResult { result: String, process_end: String }
+  | UnitEndedWithoutResult { result: String, process_end: String, reason: String? }
   | UnitAnswerOverOutputBound { bound: Int, reached: Int }
   | BuildServiceUnreachable { exit_code: Int }
   | ClaimModuleNotRun { killed_entry: String }
@@ -359,58 +358,30 @@ fn work_outcome_identity(o: WorkOutcome) -> String {
   }
 }
 
-type WorkEnding
-  = WorkEndedSucceeded
-  | WorkEndedFailed
-  | WorkEndedRefusedByInfrastructure
-  | WorkEndedCancelled
-  | WorkEndedOutputMismatch
-  | WorkEndedLeaseExpired
-
-fn work_outcome_ending_of(o: WorkOutcome) -> WorkEnding {
+fn work_outcome_ending_of(o: WorkOutcome) -> gunbc.compute.work_ending.WorkEnding {
   match o {
-    WorkSucceeded { identity: _, outputs: _, log_path: _ } => WorkEndedSucceeded
-    WorkFailed { identity: _, exit_code: _, log_path: _ } => WorkEndedFailed
-    WorkRefusedByInfrastructure { identity: _, cause: _ } => WorkEndedRefusedByInfrastructure
-    WorkCancelled { identity: _, detail: _ } => WorkEndedCancelled
-    WorkOutputMismatch { identity: _, detail: _ } => WorkEndedOutputMismatch
-    WorkLeaseExpired { identity: _, stage: _, detail: _ } => WorkEndedLeaseExpired
+    WorkSucceeded { identity: _, outputs: _, log_path: _ } => gunbc.compute.work_ending.WorkEndedSucceeded
+    WorkFailed { identity: _, exit_code: _, log_path: _ } => gunbc.compute.work_ending.WorkEndedFailed
+    WorkRefusedByInfrastructure { identity: _, cause: _ } => gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure
+    WorkCancelled { identity: _, detail: _ } => gunbc.compute.work_ending.WorkEndedCancelled
+    WorkOutputMismatch { identity: _, detail: _ } => gunbc.compute.work_ending.WorkEndedOutputMismatch
+    WorkLeaseExpired { identity: _, stage: _, detail: _ } => gunbc.compute.work_ending.WorkEndedLeaseExpired
   }
 }
 
-fn work_ending_wire(e: WorkEnding) -> String {
-  match e {
-    WorkEndedSucceeded => "succeeded"
-    WorkEndedFailed => "failed"
-    WorkEndedRefusedByInfrastructure => "refused_by_infrastructure"
-    WorkEndedCancelled => "cancelled"
-    WorkEndedOutputMismatch => "output_mismatch"
-    WorkEndedLeaseExpired => "lease_expired"
-  }
-}
-
-fn work_ending_decode(word: String) -> WorkEnding? {
-  if word == work_ending_wire(e: WorkEndedSucceeded) { Present { value: WorkEndedSucceeded } }
-  else if word == work_ending_wire(e: WorkEndedFailed) { Present { value: WorkEndedFailed } }
-  else if word == work_ending_wire(e: WorkEndedRefusedByInfrastructure) { Present { value: WorkEndedRefusedByInfrastructure } }
-  else if word == work_ending_wire(e: WorkEndedCancelled) { Present { value: WorkEndedCancelled } }
-  else if word == work_ending_wire(e: WorkEndedOutputMismatch) { Present { value: WorkEndedOutputMismatch } }
-  else if word == work_ending_wire(e: WorkEndedLeaseExpired) { Present { value: WorkEndedLeaseExpired } }
+fn work_ending_decode(word: String) -> gunbc.compute.work_ending.WorkEnding? {
+  if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedSucceeded) { Present { value: gunbc.compute.work_ending.WorkEndedSucceeded } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedFailed) { Present { value: gunbc.compute.work_ending.WorkEndedFailed } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure) { Present { value: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedCancelled) { Present { value: gunbc.compute.work_ending.WorkEndedCancelled } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedOutputMismatch) { Present { value: gunbc.compute.work_ending.WorkEndedOutputMismatch } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedLeaseExpired) { Present { value: gunbc.compute.work_ending.WorkEndedLeaseExpired } }
   else { none }
 }
 
 fn work_outcome_ending(o: WorkOutcome) -> String {
-  work_ending_wire(e: work_outcome_ending_of(o: o))
+  gunbc.compute.work_ending.work_ending_wire(e: work_outcome_ending_of(o: o))
 }
-
-data work_refusal_memory_grant_exceeded_word: std.types.NonEmptyStr = "memory-grant-exceeded"
-data work_refusal_claim_module_not_run_word: std.types.NonEmptyStr = "claim-module-not-run"
-data work_refusal_build_environment_moved_word: std.types.NonEmptyStr = "build-environment-moved"
-data work_refusal_time_grant_exceeded_word: std.types.NonEmptyStr = "time-grant-exceeded"
-data work_refusal_command_ended_without_verdict_word: std.types.NonEmptyStr = "command-ended-without-verdict"
-data work_refusal_command_killed_by_signal_word: std.types.NonEmptyStr = "command-killed-by-signal"
-data work_refusal_command_runner_ended_word: std.types.NonEmptyStr = "command-runner-ended"
-data work_refusal_claim_module_made_no_observation_word: std.types.NonEmptyStr = "claim-module-made-no-observation"
 
 fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
   match r {
@@ -420,7 +391,7 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     ComputeCapacityLedgerUnavailable { detail: _ } => "capacity-ledger-unavailable"
     CheckoutUnavailable { detail: _ } => "checkout-unavailable"
     StoreUnavailable { detail: _ } => "store-unavailable"
-    BuildEnvironmentMoved { before: _, after: _ } => work_refusal_build_environment_moved_word as String
+    BuildEnvironmentMoved { before: _, after: _ } => gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String
     BuildEnvironmentUnreread { reason: _ } => "build-environment-unreread"
     MaterializationStoreUndeclared { instance_id: _ } => "materialization-store-undeclared"
     ToolchainUnobserved { detail: _ } => "toolchain-unobserved"
@@ -428,17 +399,17 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     SubjectUnresolved { detail: _ } => "subject-unresolved"
     ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => "claim-subject-unnameable"
     ToolchainMismatchRefused { field: _, declared: _, observed: _ } => "toolchain-mismatch"
-    UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
-    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => work_refusal_time_grant_exceeded_word as String
+    UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String
+    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => gunbc.compute.work_ending.work_refusal_time_grant_exceeded_word as String
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
-    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => work_refusal_command_ended_without_verdict_word as String
-    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => work_refusal_command_killed_by_signal_word as String
-    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => work_refusal_command_runner_ended_word as String
-    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => work_refusal_claim_module_made_no_observation_word as String
-    UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
+    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => gunbc.compute.work_ending.work_refusal_command_ended_without_verdict_word as String
+    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => gunbc.compute.work_ending.work_refusal_command_killed_by_signal_word as String
+    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => gunbc.compute.work_ending.work_refusal_command_runner_ended_word as String
+    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => gunbc.compute.work_ending.work_refusal_claim_module_made_no_observation_word as String
+    UnitEndedWithoutResult { result: _, process_end: _, reason: _ } => "unit-ended-without-result"
     UnitAnswerOverOutputBound { bound: _, reached: _ } => "unit-answer-over-output-bound"
     BuildServiceUnreachable { exit_code: _ } => "build-service-unreachable"
-    ClaimModuleNotRun { killed_entry: _ } => work_refusal_claim_module_not_run_word as String
+    ClaimModuleNotRun { killed_entry: _ } => gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String
     UnitLaunchRefused { cause: _ } => "unit-launch-refused"
     SeatStopObservationUnrenderable { detail: _ } => "seat-stop-observation-unrenderable"
     SeatLeaseUnrenderable { detail: _ } => "seat-lease-unrenderable"
@@ -454,27 +425,6 @@ fn work_refusal_peak_text(max_rss_kib: Int?) -> String {
   match max_rss_kib {
     Present { value: k } => join(["Its peak resident set was ", to_string(value: k), " KiB, as GNU time recorded it."], "")
     Absent => "GNU time recorded no peak resident set for it."
-  }
-}
-
-type WorkRefusalWordRead
-  = WorkRefusalMemoryGrantExceededRead
-  | WorkRefusalTimeGrantExceededRead
-  | WorkRefusalClaimModuleNotRunRead
-  | WorkRefusalBuildEnvironmentMovedRead
-  | WorkRefusalWordUnmapped { word: String }
-
-fn work_refusal_word_read(word: String) -> WorkRefusalWordRead {
-  if (work_refusal_memory_grant_exceeded_word as String) == word {
-    WorkRefusalMemoryGrantExceededRead
-  } else if (work_refusal_time_grant_exceeded_word as String) == word {
-    WorkRefusalTimeGrantExceededRead
-  } else if (work_refusal_claim_module_not_run_word as String) == word {
-    WorkRefusalClaimModuleNotRunRead
-  } else if (work_refusal_build_environment_moved_word as String) == word {
-    WorkRefusalBuildEnvironmentMovedRead
-  } else {
-    WorkRefusalWordUnmapped { word: word }
   }
 }
 
@@ -511,8 +461,11 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["xargs, which runs each of the unit's commands, exited ", to_string(value: runner_status), ": ", meaning, ". No command's own ending is read from that status, so the result is not reported as the work's failure"], "")
     ClaimModuleMadeNoObservation { entry, exit_status, output } =>
       join(["gunbc test exited ", to_string(value: exit_status), " for ", entry, ", which is its own statement that it made no observation, and printed no claim line; what it printed instead was:\n", output], "")
-    UnitEndedWithoutResult { result, process_end } =>
-      join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
+    UnitEndedWithoutResult { result, process_end, reason } =>
+      match reason {
+        std.optional.Present { value: why } => join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from. ", why], "")
+        std.optional.Absent => join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
+      }
     UnitAnswerOverOutputBound { bound, reached } =>
       join(["the unit's answer exceeded its output bound: it reached ", to_string(value: reached), " bytes against the bound of ", to_string(value: bound), " bytes and was cut there, so its end is missing and no result is read from it"], "")
     BuildServiceUnreachable { exit_code } =>
@@ -560,7 +513,7 @@ fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) ->
   work_outcome_json_with(o: o, subject_members: work_outcome_subject_members(subject: subject), op: op)
 }
 
-fn work_outcome_subject_members(subject: WorkSubject) -> std.types.List<JsonKeyValue> {
+fn work_outcome_subject_members(subject: WorkSubject) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   let provenance = match subject.provenance {
     GitTreeProvenance { tree } => [extdeps.languages.json.emit.json_kv(key: "subject_tree", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String))]
     WorktreeProvenance { path } => [extdeps.languages.json.emit.json_kv(key: "subject_worktree", value: extdeps.languages.json.emit.json_string(s: path))]
@@ -572,14 +525,14 @@ fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> extdeps.la
   work_outcome_json_with(o: o, subject_members: [], op: op)
 }
 
-fn work_outcome_json_with(o: WorkOutcome, subject_members: std.types.List<JsonKeyValue>, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
+fn work_outcome_json_with(o: WorkOutcome, subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
   work_outcome_json_with_extra(o: o, subject_members: subject_members, extra: [], op: op)
 }
 
 fn work_outcome_json_with_extra(
   o: WorkOutcome,
-  subject_members: std.types.List<JsonKeyValue>,
-  extra: std.types.List<JsonKeyValue>,
+  subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+  extra: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
   op: WorkOperation,
 ) -> extdeps.languages.json.emit.JsonValue {
   let base = concat([
@@ -680,7 +633,7 @@ data work_refusal_ambiguous_invocation_words: std.types.List<String> = [
 
 fn work_refusal_establishes_never_invoked(word: String) -> Bool {
   count(filter(work_refusal_never_invoked_words, w => w == word)) > 0
-    || word == work_refusal_claim_module_not_run_word as String
+    || word == gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String
 }
 
 fn work_refusal_ambiguously_follows_execution(word: String) -> Bool {

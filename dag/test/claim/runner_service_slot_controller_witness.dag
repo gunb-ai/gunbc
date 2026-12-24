@@ -36,14 +36,14 @@ test fn an_unlaunched_listener_is_never_launched() -> Bool {
 }
 
 test fn a_non_service_slot_unit_name_is_unparsed() -> Bool {
-  let refused = gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.BmcHostNotManaged { host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 } }
+  let refused = gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.BmcHostNotManaged { host: gunbc.fleet.fleet_host_identity.operator_host_4a10df } }
   match extdeps.uuid.uuid_of(text: "0f8fad5b-d9cb-469f-a165-70867728950e") {
     std.optional.Absent => false
     std.optional.Present { value: uuid } =>
   match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: (gunbc.machine_intake.host_capture_envelope.KernelBootId { boot_id: uuid })) {
     std.optional.Absent => false
     std.optional.Present { value: boot } =>
-      match gunbc.runner.runner_service_slot_controller.service_slot_rebuild(host: refused, identity: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, boot: boot, unit: "ssh.service", receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+      match gunbc.runner.runner_service_slot_controller.service_slot_rebuild(host: refused, identity: gunbc.fleet.fleet_host_identity.operator_host_4a10df, boot: boot, unit: "ssh.service", receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
         gunbc.runner.runner_service_slot_controller.ServiceSlotUnitUnparsed { unit: _ } => true
         _ => false
       }

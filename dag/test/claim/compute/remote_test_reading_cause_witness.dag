@@ -40,7 +40,7 @@ fn w_served_host(cause: gunbc.compute.work_request.WorkInfrastructureRefusal) ->
 }
 
 test fn a_host_unit_without_result_refuses_typed_and_names_the_minted_word_and_cause() -> Bool {
-  let refused = gunbc.compute.work_request.UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)" }
+  let refused = gunbc.compute.work_request.UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)", reason: std.optional.Absent }
   match w_served_host(cause: refused) {
     std.optional.Absent => false
     std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
@@ -115,24 +115,24 @@ test fn a_count_mismatch_names_the_unpaired_asked_and_answered_identities() -> B
 }
 
 test fn the_inverse_reads_the_owner_minted_words_back_to_their_kinds() -> Bool {
-  let grant = match gunbc.compute.work_request.work_refusal_word_read(word: gunbc.compute.work_request.work_refusal_memory_grant_exceeded_word as String) {
-    gunbc.compute.work_request.WorkRefusalMemoryGrantExceededRead => true
+  let grant = match gunbc.compute.work_ending.work_refusal_word_read(word: gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String) {
+    gunbc.compute.work_ending.WorkRefusalMemoryGrantExceededRead => true
     _ => false
   }
-  let not_run = match gunbc.compute.work_request.work_refusal_word_read(word: gunbc.compute.work_request.work_refusal_claim_module_not_run_word as String) {
-    gunbc.compute.work_request.WorkRefusalClaimModuleNotRunRead => true
+  let not_run = match gunbc.compute.work_ending.work_refusal_word_read(word: gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String) {
+    gunbc.compute.work_ending.WorkRefusalClaimModuleNotRunRead => true
     _ => false
   }
-  let moved = match gunbc.compute.work_request.work_refusal_word_read(word: gunbc.compute.work_request.work_refusal_build_environment_moved_word as String) {
-    gunbc.compute.work_request.WorkRefusalBuildEnvironmentMovedRead => true
+  let moved = match gunbc.compute.work_ending.work_refusal_word_read(word: gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String) {
+    gunbc.compute.work_ending.WorkRefusalBuildEnvironmentMovedRead => true
     _ => false
   }
   grant && not_run && moved
 }
 
 test fn the_inverse_reads_an_unknown_word_as_unmapped_carrying_the_word() -> Bool {
-  match gunbc.compute.work_request.work_refusal_word_read(word: w_foreign_word) {
-    gunbc.compute.work_request.WorkRefusalWordUnmapped { word } => word == w_foreign_word
+  match gunbc.compute.work_ending.work_refusal_word_read(word: w_foreign_word) {
+    gunbc.compute.work_ending.WorkRefusalWordUnmapped { word } => word == w_foreign_word
     _ => false
   }
 }

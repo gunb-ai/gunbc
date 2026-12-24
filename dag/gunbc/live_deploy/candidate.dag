@@ -106,8 +106,8 @@ fn scan_ignored_deployed_paths(paths_nul: String) -> std.types.List<String> {
 }
 
 fn observe_candidate_checkout() -> CandidateCheckoutObservation {
-  let status = git.Inspect.WorkingTreeStatus(repository_path: git.Inspect.Toplevel().path as String, expect: gunbc.output_policy.ExpectSuccess)
-  let ignored = git.Inspect.IgnoredFiles(expect: gunbc.output_policy.ExpectSuccess)
+  let status = extdeps.git.inspect.git.Inspect.WorkingTreeStatus(repository_path: extdeps.git.inspect.git.Inspect.Toplevel().path as String, expect: gunbc.output_policy.ExpectSuccess)
+  let ignored = extdeps.git.inspect.git.Inspect.IgnoredFiles(expect: gunbc.output_policy.ExpectSuccess)
   if !status.success {
     CandidateCheckoutUnobservable {
       detail: join(["git status did not answer for the deploying checkout: ", status.stderr], ""),
@@ -144,7 +144,7 @@ fn observe_candidate_checkout() -> CandidateCheckoutObservation {
 }
 
 fn observe_candidate_release() -> CandidateObservation {
-  let head = git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
   if !head.success {
     CandidateUnobservable { cause: CandidateHeadCommitRefused }
   } else if (head.sha as String) == "" {

@@ -32,7 +32,7 @@ test fn w_reset_roster_is_exactly_mtcollins1_through_the_binding_and_admission()
   let roster = gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence())
   count(hosts) == 1
     && hosts |> all(h =>
-      (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+      (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
         && match gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure) {
           gunbc.host.bmc_control_binding.BmcControlBound { route: r } => (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String) != ""
           gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
@@ -54,7 +54,7 @@ test fn w_reset_roster_is_exactly_mtcollins1_through_the_binding_and_admission()
     && count(roster) == 1
     && roster |> all(r => match r {
       gunbc.host.host_reset_subject_roster.OrdinaryResetRosterHost { host: _ } => false
-      gunbc.host.host_reset_subject_roster.ResetRosterHostUnderDeclaredDrop { host: h, drop: _ } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+      gunbc.host.host_reset_subject_roster.ResetRosterHostUnderDeclaredDrop { host: h, drop: _ } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
     })
 }
 
@@ -142,7 +142,7 @@ test fn w_a_capable_host_with_no_reset_selection_is_absent_from_the_roster() -> 
     let roster_unselected = gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: witness_evidence_reporting(h, uncatalogued), hosts: [unselected])
     let roster_capable = gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), hosts: [h])
     bound && refused && count(roster_unselected) == 0 && count(roster_capable) == 1
-      && roster_capable |> all(r => (r as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String))
+      && roster_capable |> all(r => (r as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String))
   }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
@@ -158,7 +158,7 @@ test fn w_a_bound_selectable_host_with_no_hold_decision_is_not_a_reset_subject()
     }
     let roster = gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), hosts: [undecided, h])
     refused && count(roster) == 1
-      && roster |> all(r => (r as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String))
+      && roster |> all(r => (r as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String))
   }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
@@ -173,7 +173,7 @@ test fn w_the_real_row_mints_its_smpro_subject_through_its_binding() -> Bool {
           (s.endpoint.host as String) == (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String)
             && (s.site.endpoint.host as String) == (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String)
             && s.site.control.socket == 0
-            && (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+            && (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
     }
     gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
     gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
@@ -378,7 +378,7 @@ test fn w_the_supplied_x86_specimen_is_managed_and_carries_no_smpro_site() -> Bo
         host: h.host,
         access: h.access,
         secure: h.secure,
-       
+
         smpro: gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: amd_7950x3d_soc_family },
       )
       let platform_not_carried = match x86.smpro {
@@ -502,7 +502,7 @@ test fn w_admission_admits_a_platform_that_carries_no_smpro_interface() -> Bool 
       )
       let carried_is_a_member = match carried {
         Present { value: m } => match m {
-          gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+          gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
           _ => false
         }
         Absent => false
@@ -520,7 +520,7 @@ test fn w_admission_admits_a_platform_that_carries_no_smpro_interface() -> Bool 
       )
       let not_carried_is_a_member = match not_carried {
         Present { value: m } => match m {
-          gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)
+          gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
           _ => false
         }
         Absent => false
