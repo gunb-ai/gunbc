@@ -206,7 +206,7 @@ data lost_boot_sweep_apply_standing: LostBootSweepApplyStanding = SweepApplyGate
 }
 
 fn lost_boot_sweep_wet() -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
 {
   match lost_boot_sweep_apply_standing {
     SweepApplyGated { reason: r } => std.process.exit_failure(reason: r as String)
@@ -240,7 +240,7 @@ fn write_dry_run_receipt(lines: std.types.List<String>) -> std.process.ProcessEx
 }
 
 fn lost_boot_sweep_dry_run_wet() -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
 {
   match lost_boot_sweep_admission() {
     SweepNotAdmitted { cause } => std.process.exit_failure(reason: cause)
@@ -250,7 +250,7 @@ fn lost_boot_sweep_dry_run_wet() -> std.process.ProcessExit
 }
 
 fn dry_run_under_staged_key(host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, wif: Secret, key_path: std.types.NonEmptyStr) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_sweep_dry_run_wet")]
 {
   match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
@@ -269,7 +269,7 @@ fn dry_run_under_staged_key(host: product.host_identity.HostIdentity, standing: 
 }
 
 fn plan_without_deleting(host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, token: gunbc.github_effect_perform.ControllerInstallationToken, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "dry_run_under_staged_key")]
 {
   let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref()
@@ -290,7 +290,7 @@ fn plan_without_deleting(host: product.host_identity.HostIdentity, standing: gun
 }
 
 fn sweep_under_staged_key(host: product.host_identity.HostIdentity, standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, wif: Secret, key_path: std.types.NonEmptyStr) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "lost_boot_sweep_wet")]
 {
   match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
@@ -318,7 +318,7 @@ fn sweep_under_staged_key(host: product.host_identity.HostIdentity, standing: gu
 }
 
 fn sweep_and_deregister(standing: gunbc.host.host_control_route.HostControlStanding, current: gunbc.host.host_boot_id.HostBootId, token: gunbc.github_effect_perform.ControllerInstallationToken, control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "sweep_under_staged_key")]
 {
   let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref()
