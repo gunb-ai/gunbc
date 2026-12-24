@@ -10,6 +10,16 @@ fn located_row(source: String, diagnostic_class: String, subject_name: String, c
   )
 }
 
+fn ran_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
+
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn job_ending_probe_source(body: String) -> String {
@@ -89,3 +99,9 @@ test data a_forged_success_beside_pending_is_refused_at_compile: gunbc.instrumen
 
 test data the_sanctioned_ending_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   located_row(source: job_ending_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "JobEnding", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+
+test data both_arms_of_the_differential_actually_compiled: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    ran_row(source: job_ending_probe_source(body: forged_job_ending_body)),
+    ran_row(source: job_ending_probe_source(body: sanctioned_body)),
+  ])

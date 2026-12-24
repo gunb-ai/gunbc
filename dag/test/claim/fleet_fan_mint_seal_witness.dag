@@ -1,12 +1,9 @@
 module test.claim.fleet_fan_mint_seal_witness
 
-fn total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+fn pair_row(source: String, baseline: String, relation: gunbc.instruments.multi_module_compile_fixture.CensusPairRelation) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    expectation: gunbc.instruments.multi_module_compile_fixture.census_pair_expected(source_b: baseline, relation: relation),
   )
 }
 
@@ -40,6 +37,8 @@ data broken_outside_source: String = "module probe_fan_legal\nimport std.types {
 
 data legal_outside_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\nfn takes(r: FleetFanReadReceipt) -> Int { r.attempt }\n"
 
+data legal_baseline_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\n"
+
 test data witness_direct_literal_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   blocking_class(source: literal_source, wanted_class: "SoleConstructorViolation", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
@@ -53,7 +52,7 @@ test data witness_indirect_subject_through_variant_subject_is_refused: gunbc.ins
   blocking_class(source: indirect_subject_source, wanted_class: "ConstructorCallAdmissionRefused", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 test data witness_a_legal_outside_module_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  total_row(source: legal_outside_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+  pair_row(source: legal_outside_source, baseline: legal_baseline_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal())
 
 test data witness_converged_evidence_literal_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   blocking_class(source: evidence_literal_source, wanted_class: "SoleConstructorViolation", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
@@ -62,4 +61,4 @@ test data witness_converged_evidence_mint_call_is_refused: gunbc.instruments.mul
   blocking_class(source: evidence_mint_source, wanted_class: "ConstructorCallAdmissionRefused", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 test data witness_a_broken_outside_module_is_not_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  total_row(source: broken_outside_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
+  pair_row(source: broken_outside_source, baseline: legal_baseline_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1))
