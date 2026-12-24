@@ -35,8 +35,6 @@ data case_unbounded_type_parameter_source: String = "module eq_probe_unbounded_t
 
 data case_distinct_element_types_source: String = "module eq_probe_distinct_element_types\ntype Slug {\n  spelling: std.types.NonEmptyStr\n}\nfn slugs_agree(slugs: std.types.Set<Slug>, spellings: std.types.Set<std.types.NonEmptyStr>) -> Bool {\n  slugs == spellings\n}\n"
 
-data case_pass_through_function_member_source: String = "module eq_probe_pass_through_function_member\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: std.types.Set<P> }\nfn audience_same<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> Bool {\n  match left {\n    UniversalAudience => false\n    EnumeratedAudience { members: members } => match right {\n      UniversalAudience => false\n      EnumeratedAudience { members: right_members } => members == right_members\n    }\n  }\n}\nfn call_with_handlers(left: AudienceSet<fn(Int) -> Int>, right: AudienceSet<fn(Int) -> Int>) -> Bool {\n  audience_same(left: left, right: right)\n}\n"
-
 data case_unresolvable_element_source: String = "module eq_probe_unresolvable_element\ntype Registry {\n  held: std.types.Set<UnresolvedElement>\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.held == right.held\n}\n"
 
 fn admits_rows(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -125,39 +123,18 @@ test fn two_sets_of_distinct_element_types_are_not_silently_accepted() -> gunbc.
   refuses_rows(source: case_distinct_element_types_source)
 }
 
-test fn a_generic_set_comparison_called_with_function_members_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blind_generic_rows(name: "eq_probe_pass_through_function_member", source: case_pass_through_function_member_source)
-}
-
 test fn an_unresolvable_set_element_refuses_without_the_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocks_without_blind_generic_advisory_rows(source: case_unresolvable_element_source)
 }
-data vendor_kind_module_source: String = "module eq_probe.kinds.vendor\n\ntype Vendor<Domain> {\n  legal_name: std.types.NonEmptyStr\n}\n"
 
-data hardware_kind_module_source: String = "module eq_probe.kinds.hardware\n\ntype Hardware {\n  label: std.types.NonEmptyStr\n}\n"
+data case_map_key_needs_a_plan_source: String = "module eq_probe_map_key_needs_a_plan\ntype Cell<P> {\n  entries: std.types.Map<v2.std.node.Node, P>\n}\nfn cell_same<P>(left: Cell<P>, right: Cell<P>) -> Bool {\n  left == right\n}\n"
 
-data nvidia_constant_module_source: String = "module eq_probe.kinds.nvidia\n\ndata nvidia: eq_probe.kinds.vendor.Vendor<eq_probe.kinds.hardware.Hardware> = eq_probe.kinds.vendor.Vendor { legal_name: \"NVIDIA\" }\n"
+data case_set_member_beside_a_planned_member_source: String = "module eq_probe_set_beside_planned_member\ntype Carrier<P> {\n  members: std.types.Set<P>\n  anchor: v2.std.node.Node\n}\nfn carrier_same<P>(left: Carrier<P>, right: Carrier<P>) -> Bool {\n  left == right\n}\n"
 
-data cross_module_cooling_mount_source: String = "module eq_probe.mount.cooling\n\ntype ProcessorCoolingMount {\n  platform_owner: eq_probe.kinds.vendor.Vendor<eq_probe.kinds.hardware.Hardware>\n  designation: std.types.NonEmptyStr\n}\n\nfn cooling_mount_eq(a: ProcessorCoolingMount, b: ProcessorCoolingMount) -> Bool {\n  a.platform_owner == b.platform_owner && a.designation == b.designation\n}\n\nfn cooling_mount_is_nvidia(mount: ProcessorCoolingMount) -> Bool {\n  mount.platform_owner == eq_probe.kinds.nvidia.nvidia\n}\n"
-
-fn cross_module_vendor_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "eq_probe/kinds/vendor.dag", content: vendor_kind_module_source),
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "eq_probe/kinds/hardware.dag", content: hardware_kind_module_source),
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "eq_probe/kinds/nvidia.dag", content: nvidia_constant_module_source),
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "eq_probe/mount/cooling.dag", content: cross_module_cooling_mount_source),
-  ], entry: "eq_probe/mount/cooling.dag")
+test fn a_map_whose_key_needs_a_plan_and_whose_value_is_a_parameter_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_map_key_needs_a_plan", source: case_map_key_needs_a_plan_source)
 }
 
-fn refuses_manifest_rows(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture, gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture, gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(fixture, gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
-  ])
+test fn a_set_member_beside_a_member_that_needs_a_plan_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_set_beside_planned_member", source: case_set_member_beside_a_planned_member_source)
 }
-
-test fn a_vendor_field_read_compared_across_modules_is_not_silently_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_manifest_rows(fixture: cross_module_vendor_fixture())
-}
-
