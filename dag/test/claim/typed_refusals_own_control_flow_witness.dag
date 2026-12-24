@@ -1,0 +1,215 @@
+module test.claim.typed_refusals_own_control_flow_witness
+
+fn probe_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_own_control_flow_probe } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn host_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+}
+
+fn conj_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: children,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn authored_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn arrow_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: children,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn arrow_body_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: v2.std.node.ArrowBodyEdge } },
+    target: target,
+    declaration: v2.std.node.NotADeclaration
+  }
+}
+
+fn same_node(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool {
+  v2.std.node.content_hash(n: a) == v2.std.node.content_hash(n: b)
+}
+
+fn realization_catalog_target_model() -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    bundle: v2.extdeps.languages.typescript.ts_target_atom_realization_target_model_node(),
+    lex: base.lex,
+    binding_spellings: base.binding_spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row,
+    produced_decl_support: base.produced_decl_support,
+    primitive_realizations: base.primitive_realizations
+  }
+}
+
+test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
+  match v2.compiler.translate.translate_coerced_shell_base(
+    coerced: probe_node(),
+    target: realization_catalog_target_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => same_node(a: emitted, b: probe_node())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
+  match v2.compiler.translate.translate_coerced_shell_base(
+    coerced: v2.std.logic.bool_node(),
+    target: realization_catalog_target_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+      !same_node(a: emitted, b: v2.std.logic.bool_node())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn an_arrow_with_a_body_child_carries_a_body() -> Bool {
+  v2.compiler.translate.translate_arrow_carries_body(
+    node: arrow_node([arrow_body_edge(target: v2.std.logic.bool_node())])
+  )
+}
+
+test fn an_arrow_without_a_body_child_carries_no_body() -> Bool {
+  !(v2.compiler.translate.translate_arrow_carries_body(node: arrow_node([])))
+}
+
+test fn a_node_that_is_not_an_arrow_carries_no_body() -> Bool {
+  !(v2.compiler.translate.translate_arrow_carries_body(node: probe_node()))
+}
+
+fn path_reason(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.node.Symbol {
+  match v2.lens.application.find_child_by_label(root: root, label: v2.std.node.Authored { name: name }) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason
+  }
+}
+
+test fn a_unique_authored_child_is_found_by_label() -> Bool {
+  path_reason(
+    root: conj_node([authored_edge(^typed_refusals_own_control_flow_child, probe_node())]),
+    name: ^typed_refusals_own_control_flow_child
+  ) == ^accepted
+}
+
+test fn two_children_under_the_same_label_answer_the_ambiguous_path_reason() -> Bool {
+  path_reason(
+    root: conj_node([
+      authored_edge(^typed_refusals_own_control_flow_child, probe_node()),
+      authored_edge(^typed_refusals_own_control_flow_child, probe_node())
+    ]),
+    name: ^typed_refusals_own_control_flow_child
+  ) == ^path_ambiguous_reason
+}
+
+test fn no_child_with_the_label_answers_the_unresolvable_path_reason() -> Bool {
+  path_reason(
+    root: conj_node([authored_edge(^typed_refusals_own_control_flow_other, probe_node())]),
+    name: ^typed_refusals_own_control_flow_child
+  ) == ^path_unresolvable_reason
+}
+
+test fn a_boundary_with_no_matching_signature_row_is_accepted_as_absent() -> Bool {
+  match v2.compiler.target_serialize.translate_target_function_signature_realization_for_boundary(
+    target: host_model(),
+    emitted: probe_node(),
+    boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn catalog_free_target_model() -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    bundle: conj_node([]),
+    lex: base.lex,
+    binding_spellings: base.binding_spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row,
+    produced_decl_support: base.produced_decl_support,
+    primitive_realizations: base.primitive_realizations
+  }
+}
+
+fn shell_base_accepted_in(coerced: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> Bool {
+  match v2.compiler.translate.translate_coerced_shell_base(coerced: coerced, target: target) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn a_target_without_any_realization_catalog_still_gets_the_bare_form() -> Bool {
+  shell_base_accepted_in(coerced: probe_node(), target: catalog_free_target_model())
+}
+
+test fn an_arrow_with_two_body_children_still_carries_a_body() -> Bool {
+  v2.compiler.translate.translate_arrow_carries_body(
+    node: arrow_node([
+      arrow_body_edge(target: v2.std.logic.bool_node()),
+      arrow_body_edge(target: v2.std.logic.bool_node())
+    ])
+  )
+}
+
+fn typed_refusals_exact_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.grammar_formal_production(
+    lhs: ^typed_refusals_atom_lhs,
+    rhs: [v2.std.grammar.grammar_formal_terminal_bound(
+      identity: ^typed_refusals_token,
+      binding: ^typed_refusals_atom_tag
+    )]
+  )
+}
+
+fn typed_refusals_positional_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn typed_refusals_emitted_conj() -> v2.std.node.Node {
+  conj_node([
+    typed_refusals_positional_edge(
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_atom_tag } },
+        children: [],
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      }
+    )
+  ])
+}
+
+fn typed_refusals_rules_with_productions_only() -> v2.std.node.Node {
+  conj_node([
+    authored_edge(
+      ^grammar_relation_rules_formal_productions,
+      v2.std.grammar.formal_productions_catalog_to_node(productions: [typed_refusals_exact_production()])
+    )
+  ])
+}
+
+test fn rules_with_no_rows_still_get_the_row_derived_from_their_productions() -> Bool {
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: typed_refusals_rules_with_productions_only(),
+    emitted: typed_refusals_emitted_conj()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}

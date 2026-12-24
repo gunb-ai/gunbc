@@ -176,16 +176,29 @@ fn grammar_relation_row_tokens_root(row: v2.std.node.Node) -> v2.std.diagnostic.
   conj_named_child(parent: row, edge_name: ^grammar_relation_field_tokens)
 }
 fn grammar_relation_row_for_emitted(rules: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match v2.std.grammar.grammar_relation_row_reverse_parse_selection(rules: rules, emitted: emitted) {
-    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
-      v2.std.diagnostic.Accepted { value: row, diagnostics: d }
-    v2.std.diagnostic.Rejected { diagnostics: r } =>
-      if v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^grammar_relation_row_backward_selection_ambiguous {
-        v2.std.diagnostic.Rejected { diagnostics: r }
-      } else {
-        v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
-      }
-  }
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules),
+    f: fn(productions) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.grammar.grammar_relation_row_backward_selection_state(
+          productions: productions,
+          rules: rules,
+          emitted: emitted
+        ),
+        f: fn(selection) {
+          match selection {
+            v2.std.grammar.BackwardRowOne { row: row } => v2.std.diagnostic.outcome_accepted(value: row)
+            v2.std.grammar.BackwardRowMany =>
+              v2.std.diagnostic.outcome_rejected(
+                v2.std.grammar.grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
+              )
+            v2.std.grammar.BackwardRowNone =>
+              v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
+          }
+        }
+      )
+    }
+  )
 }
 
 fn grammar_relation_row_with_bodied_scaffold(rules: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
@@ -2384,12 +2397,6 @@ fn translate_apply_use_site_ownership_to_type_shell(
   }
 }
 
-fn translate_outcome_is_signature_realization_miss(
-  diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
-) -> Bool {
-  v2.std.diagnostic.diagnostics_fatal_reason(d: diagnostics) == ^target_function_signature_realization_lookup_miss
-}
-
 fn translate_boundary_source_carrier_node(binding: v2.std.node.Symbol) -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: binding } },
@@ -2424,19 +2431,27 @@ fn translate_target_function_signature_realization_for_boundary(
           v2.std.diagnostic.bind_outcome(
             o: type_expr_atom_binding(node: emitted),
             f: fn(binding) {
-              match v2.std.compilers.target_model.target_function_signature_realization_lookup_in_catalog_node(
+              match v2.std.compilers.target_model.target_function_signature_realization_catalog_candidates(
                 catalog: catalog,
                 source_carrier: translate_boundary_source_carrier_node(binding: binding),
                 boundary_site: boundary_site,
                 host_target_model: target
               ) {
-                v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
+                v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: _ } =>
+                  v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
+                v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row }, diagnostics: _ } =>
                   v2.std.diagnostic.outcome_accepted(std.optional.optional_present(row))
-                v2.std.diagnostic.Rejected { diagnostics: r } =>
-                  if translate_outcome_is_signature_realization_miss(diagnostics: r) {
-                    v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
-                  } else {
-                    v2.std.diagnostic.Rejected { diagnostics: r }
+                _ =>
+                  match v2.std.compilers.target_model.target_function_signature_realization_lookup_in_catalog_node(
+                    catalog: catalog,
+                    source_carrier: translate_boundary_source_carrier_node(binding: binding),
+                    boundary_site: boundary_site,
+                    host_target_model: target
+                  ) {
+                    v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
+                      v2.std.diagnostic.outcome_accepted(std.optional.optional_present(row))
+                    v2.std.diagnostic.Rejected { diagnostics: r } =>
+                      v2.std.diagnostic.Rejected { diagnostics: r }
                   }
               }
             }
