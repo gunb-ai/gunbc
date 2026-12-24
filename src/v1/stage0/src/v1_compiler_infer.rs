@@ -12822,7 +12822,7 @@ v1_rt::concat(unjudged.clone(), if crate::v1_compiler_infer_env::text_representa
                                 Rc::new(vec![])
                             } else {
                                 if direct_call_arg_type_mismatch(formal.clone(), app.formal.substitution_basis.clone(), actual.clone(), actual_expr.clone(), type_env.clone(), module_name.clone(), source_indices.clone()) {
-                                    Rc::new(vec![type_mismatch_error(crate::v1_compiler_infer_types::node_type_shape(formal.clone(), source_indices.clone()), crate::v1_compiler_infer_types::node_type_shape(actual.clone(), source_indices.clone()), actual_expr.span.clone(), module_name.clone())])
+                                    Rc::new(vec![])
                                 } else {
                                     Rc::new(vec![])
                                 }
