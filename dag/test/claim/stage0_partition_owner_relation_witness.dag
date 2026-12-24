@@ -2,6 +2,8 @@ module test.claim.stage0_partition_owner_relation_witness
 
 data fixture_host_package: String = "fixture-host"
 
+data empty_roster_rows: std.types.List<v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow> = []
+
 fn row(package: String, kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateKind, modules: List<String>) -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
   gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: package,
@@ -240,7 +242,7 @@ test fn the_assembly_owner_resolution_refuses_two_claimants_naming_both_packages
     emitted_module_basenames: [],
     retained_pub_mod_basenames: [],
     wet_lib_rows: [],
-    roster_by_path: ([] |> fold(into: {}, (acc, _) => acc)).by_path
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
   ) {
     v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
       match cause {
@@ -262,7 +264,7 @@ test fn the_assembly_owner_resolution_resolves_a_singly_owned_partition_module()
     emitted_module_basenames: [],
     retained_pub_mod_basenames: [],
     wet_lib_rows: [],
-    roster_by_path: ([] |> fold(into: {}, (acc, _) => acc)).by_path
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
   ) {
     v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerResolved { owner: owner } =>
       match owner {
@@ -280,7 +282,7 @@ test fn the_assembly_owner_resolution_refuses_a_module_with_no_surface() -> Bool
     emitted_module_basenames: [],
     retained_pub_mod_basenames: [],
     wet_lib_rows: [],
-    roster_by_path: ([] |> fold(into: {}, (acc, _) => acc)).by_path
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
   ) {
     v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
       match cause {
