@@ -190,6 +190,62 @@ impl ParsedSource {
 
 pub(super) type ParsedSources = std::collections::HashMap<String, Rc<ParsedSource>>;
 
+#[cfg(test)]
+std::thread_local! {
+    static FRONTEND_PARSES: std::cell::RefCell<std::collections::HashMap<String, usize>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    static FRESH_FRONTEND_PARSES: std::cell::RefCell<std::collections::HashMap<String, usize>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(test)]
+pub(crate) fn parses_of(file: &str) -> usize {
+    FRONTEND_PARSES.with(|c| c.borrow().get(file).copied().unwrap_or(0))
+        + FRESH_FRONTEND_PARSES.with(|c| c.borrow().get(file).copied().unwrap_or(0))
+}
+
+#[cfg(test)]
+pub(crate) fn parsed_spellings() -> Vec<String> {
+    let mut files: Vec<String> = FRONTEND_PARSES
+        .with(|c| c.borrow().keys().cloned().collect())
+        .into_iter()
+        .chain(FRESH_FRONTEND_PARSES.with(|c| c.borrow().keys().cloned().collect()))
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static PROVIDER_ROUNDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn provider_rounds() -> usize {
+    PROVIDER_ROUNDS.with(|c| c.get())
+}
+
+#[cfg(test)]
+pub(crate) fn reset_closure_parse_counts() {
+    FRONTEND_PARSES.with(|c| c.borrow_mut().clear());
+    FRESH_FRONTEND_PARSES.with(|c| c.borrow_mut().clear());
+    PROVIDER_ROUNDS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+fn record_fresh_parses(sources: &[Rc<SourceFile>]) {
+    for source in sources {
+        FRESH_FRONTEND_PARSES
+            .with(|c| *c.borrow_mut().entry(source.path.clone()).or_default() += 1);
+    }
+}
+
+#[cfg(test)]
+fn record_provider_round() {
+    PROVIDER_ROUNDS.with(|c| c.set(c.get() + 1));
+}
+
 pub(super) struct BatchFrontend {
     files: ParsedSources,
     pub(super) symbols: Rc<crate::v1_std_core::InternTable>,
@@ -213,6 +269,8 @@ impl BatchFrontend {
                 return row.clone();
             }
         }
+        #[cfg(test)]
+        FRONTEND_PARSES.with(|c| *c.borrow_mut().entry(source.path.clone()).or_default() += 1);
         let parsed = compile::parse_frontend_files(
             Rc::new(im::vector![source.clone()]),
             self.symbols.clone(),
@@ -271,20 +329,29 @@ pub(crate) fn compile_to_provider_fixed_point(
 ) -> Result<Rc<crate::v1_compiler_compile::ResolvedPipelineResult>, String> {
     compile_to_provider_fixed_point_with(
         sources,
-        |sources| compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect())),
+        |sources| {
+            #[cfg(test)]
+            record_fresh_parses(sources);
+            compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()))
+        },
         pool,
         closure_of,
         // Emit-check and the hermetic fixture hold their whole pool, so their closure step never
         // reports a provider outside their index.
-        &|outside, _sources| {
-            Err(format!(
-                "generated providers {outside:?} are outside a pool this builder holds whole"
-            )
-            .into())
-        },
+        &whole_pool_outside_index,
     )
     .map(|(_, resolved)| resolved)
     .map_err(ResolveFailure::into_message)
+}
+
+pub(crate) fn whole_pool_outside_index(
+    outside: &[String],
+    _sources: &[Rc<crate::v1_compiler_compile::SourceFile>],
+) -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ResolveFailure> {
+    Err(
+        format!("generated providers {outside:?} are outside a pool this builder holds whole")
+            .into(),
+    )
 }
 
 /// What a builder does with providers its pool holds but its index does not: it rebuilds the whole
@@ -316,6 +383,8 @@ pub(crate) fn compile_to_provider_fixed_point_with(
 > {
     let mut sources = sources;
     loop {
+        #[cfg(test)]
+        record_provider_round();
         let shadow = super::materialization_shadow::begin(&sources)?;
         let resolved = resolve(&sources);
         if let Some(shadow) = shadow {

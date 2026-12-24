@@ -841,6 +841,14 @@ impl DemandAcquisition {
         )
     }
 
+    pub(super) fn compile_sources(
+        &self,
+        sources: &[Rc<SourceFile>],
+        options: Rc<CompilePipelineOptions>,
+    ) -> Rc<ResolvedPipelineResult> {
+        self.frontend.borrow_mut().compile(sources, options)
+    }
+
     /// THE RUNNING-PROGRAM CLOSURE, AS THE COMPILER SUPPLIES IT
     /// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
     /// This is THE ACTUAL PER-ROUND SOURCE POPULATION of the layout acquisition,

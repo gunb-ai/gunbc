@@ -558,6 +558,11 @@ pub(super) trait FixtureSources {
         seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
         virtual_module: &str,
     ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String>;
+    fn compile(
+        &self,
+        sources: &[Rc<v1_compiler_compile::SourceFile>],
+        options: Rc<v1_compiler_compile::CompilePipelineOptions>,
+    ) -> Rc<v1_compiler_compile::ResolvedPipelineResult>;
 }
 
 fn fixture_acquisition() -> Result<DemandAcquisition, String> {
@@ -583,6 +588,14 @@ impl FixtureSources for DemandAcquisition {
             }
             fixture_source(self, module)
         })
+    }
+
+    fn compile(
+        &self,
+        sources: &[Rc<v1_compiler_compile::SourceFile>],
+        options: Rc<v1_compiler_compile::CompilePipelineOptions>,
+    ) -> Rc<v1_compiler_compile::ResolvedPipelineResult> {
+        self.compile_sources(sources, options)
     }
 }
 
@@ -623,6 +636,17 @@ impl FixtureSources for HashMap<String, String> {
                 None => session.read(module),
             }
         })
+    }
+
+    fn compile(
+        &self,
+        sources: &[Rc<v1_compiler_compile::SourceFile>],
+        options: Rc<v1_compiler_compile::CompilePipelineOptions>,
+    ) -> Rc<v1_compiler_compile::ResolvedPipelineResult> {
+        v1_compiler_compile::compile_to_resolved_with_options(
+            Rc::new(sources.iter().cloned().collect()),
+            options,
+        )
     }
 }
 
@@ -784,12 +808,18 @@ fn fixture_fixed_point(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, FixtureRenderRefusal> {
-    super::provider_acquire::compile_to_provider_fixed_point(
+    let options = v1_compiler_compile::default_compile_pipeline_options();
+    super::provider_acquire::compile_to_provider_fixed_point_with(
         sources,
+        |sources| pool.compile(sources, options.clone()),
         &|module: &str| fixture_pool_answer(module, pool),
         &|module: &str| fixture_pool_closure_of(module, pool),
+        &super::provider_acquire::whole_pool_outside_index,
     )
-    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })
+    .map(|(_, resolved)| resolved)
+    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable {
+        cause: cause.into_message(),
+    })
 }
 
 /// THE EMPTY-SELECTION EMIT of a compile that already refused, mirroring the selection
@@ -931,21 +961,8 @@ fn compile_fixture_rendering_nothing(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
-    let resolved = super::provider_acquire::compile_to_provider_fixed_point(
-        sources,
-        &|module: &str| fixture_pool_answer(module, pool),
-        &|module: &str| fixture_pool_closure_of(module, pool),
-    )
-    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    Ok(emit_resolved_for_target_counting(
-        resolved,
-        crate::v1_compiler_artifact::RenderTarget::Rust,
-        Rc::new(
-            crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
-                basenames: Rc::new(Vec::<String>::new().into()),
-            },
-        ),
-    ))
+    let resolved = fixture_fixed_point(sources, pool)?;
+    Ok(emit_fixture_rendering_nothing(resolved))
 }
 
 /// Why a fixture compile could not be answered. Typed, so a caller states which arm fired.
@@ -1756,5 +1773,150 @@ mod qualified_type_reference_row_tests {
             )),
             "the qualifier that declares and exports the type survives"
         );
+    }
+}
+
+#[cfg(test)]
+mod closure_parse_once_controls {
+    use super::super::provider_acquire::{
+        parsed_spellings, parses_of, provider_rounds, reset_closure_parse_counts,
+    };
+    use super::*;
+
+    static CLOSURE_PARSE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    const CLEAN_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument, argument_is_acyclic }\nfn acyclic(a: Argument) -> Bool {\n  argument_is_acyclic(a)\n}\n";
+
+    const REAL_ERROR_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument }\nfn broken(a: Argument) -> Bool {\n  no_such_function_anywhere(a)\n}\n";
+
+    const PARSE_ERROR_MEMBER: &str =
+        "module probe_arity_zero_import\nimport std.types {\n}\nfn answers() -> Int { 7 }\n";
+
+    const CROSSING_MEMBER: &str = "module efr_member\nfn host_is_empty(s: String) -> Bool {\n  v2.std.text.string_is_empty(s: s)\n}\nfn crosses() -> Bool {\n  host_is_empty(s: \"a\")\n}\n";
+
+    fn census_fixed_point(content: &str) -> Rc<v1_compiler_compile::ResolvedPipelineResult> {
+        let pool = fixture_acquisition().expect("fixture acquisition");
+        let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, content, &pool)
+            .expect("fixture closure");
+        fixture_fixed_point(sources, &pool).expect("census fixed point")
+    }
+
+    fn rows_of(
+        result: &v1_compiler_compile::ResolvedPipelineResult,
+    ) -> Vec<(String, String, String)> {
+        result
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let (diagnostic_class, subject_name, _) =
+                    super::super::compile_clean::compile_clean_diagnostic_histogram_key(d);
+                (diagnostic_class, subject_name, d.module_name.clone())
+            })
+            .collect()
+    }
+
+    fn assert_each_source_parsed_once(route: &str) {
+        let spellings = parsed_spellings();
+        assert!(
+            spellings.len() >= 2,
+            "{route}: the compile parsed {spellings:?}; a closure of fewer than two sources proves nothing"
+        );
+        for file in &spellings {
+            assert_eq!(
+                parses_of(file),
+                1,
+                "{route}: {file} was tokenized and parsed {} times",
+                parses_of(file)
+            );
+        }
+    }
+
+    #[test]
+    fn the_census_route_parses_each_closure_file_once() {
+        let _serial = CLOSURE_PARSE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        reset_closure_parse_counts();
+        let resolved = census_fixed_point(CLEAN_MEMBER);
+        assert!(
+            resolved.graph.is_some() || !resolved.diagnostics.is_empty(),
+            "the census compile produced neither a graph nor a diagnostic"
+        );
+        assert_each_source_parsed_once("census route");
+    }
+
+    #[test]
+    fn the_row_route_parses_each_closure_file_once_and_renders_the_read_file() {
+        let _serial = CLOSURE_PARSE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        reset_closure_parse_counts();
+        let pool = fixture_acquisition().expect("fixture acquisition");
+        let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, CLEAN_MEMBER, &pool)
+            .expect("fixture closure");
+        let read_path = crate::v1_compiler_emit_rust::rust_module_emit_path("efr_member");
+        let rendered =
+            compile_fixture_rendering_only_what_is_read(sources, Some(read_path.as_str()), &pool)
+                .expect("row route compile");
+        assert!(
+            rendered.files.iter().any(|f| f.path.contains("efr_member")),
+            "the row route rendered {:?} for read path {read_path}",
+            rendered
+                .files
+                .iter()
+                .map(|f| f.path.clone())
+                .collect::<Vec<String>>()
+        );
+        assert_each_source_parsed_once("row text route");
+    }
+
+    #[test]
+    fn compiling_through_the_acquisition_front_end_changes_no_row() {
+        let _serial = CLOSURE_PARSE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for (name, content) in [
+            ("clean member", CLEAN_MEMBER),
+            ("real error in the fixture file", REAL_ERROR_MEMBER),
+            ("parse error in the fixture file", PARSE_ERROR_MEMBER),
+        ] {
+            let pool = fixture_acquisition().expect("fixture acquisition");
+            let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, content, &pool)
+                .expect("fixture closure");
+            let fresh = super::super::provider_acquire::compile_to_provider_fixed_point(
+                sources.clone(),
+                &|module: &str| fixture_pool_answer(module, &pool),
+                &|module: &str| fixture_pool_closure_of(module, &pool),
+            )
+            .map_err(|cause| format!("{name}: fresh-front-end fixed point: {cause}"))
+            .expect("fresh-front-end fixed point");
+            let repaired = fixture_fixed_point(sources, &pool).expect("pool-front-end fixed point");
+            assert_eq!(
+                rows_of(&fresh),
+                rows_of(&repaired),
+                "{name}: compiling through the acquisition's front end changed the diagnostics"
+            );
+            if name != "clean member" {
+                assert!(
+                    !rows_of(&repaired).is_empty(),
+                    "{name}: the refusing fixture produced no diagnostic row"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_generated_provider_second_round_parses_no_file_twice() {
+        let _serial = CLOSURE_PARSE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        reset_closure_parse_counts();
+        census_fixed_point(CROSSING_MEMBER);
+        assert!(
+            provider_rounds() >= 2,
+            "the crossing fixture ran {} provider round(s); it must demand a generated provider and take a second round",
+            provider_rounds()
+        );
+        assert_each_source_parsed_once("census route, second provider round");
     }
 }
