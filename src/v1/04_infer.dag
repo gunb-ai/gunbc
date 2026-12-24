@@ -1593,6 +1593,13 @@ fn call_arg_heads_disagree(heads: CallArgHeads) -> Bool {
   }
 }
 
+fn call_arg_heads_differ(heads: CallArgHeads) -> Bool {
+  match heads {
+    CallArgHeadsDiffer {} => true
+    _ => false
+  }
+}
+
 fn call_arg_heads_undecided(heads: CallArgHeads) -> Bool {
   match heads {
     CallArgHeadsUndecided {} => true
@@ -1624,11 +1631,7 @@ fn declared_type_inhabitance_undecided_error(
   )
 }
 
-fn nominal_call_arg_brand_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  call_arg_heads_disagree(nominal_call_arg_brand_verdict(formal: formal, actual: actual, type_env: type_env, source_indices: source_indices))
-}
-
-fn nominal_call_arg_brand_verdict(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> CallArgHeads {
+fn nominal_call_arg_brand_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> CallArgHeads {
   let formal_name = v1.std.core.authored_name_at(source_indices: source_indices, node: formal)
   let actual_name = v1.std.core.authored_name_at(source_indices: source_indices, node: actual)
   if formal.connective != v1.std.core.Arrow
@@ -5160,7 +5163,7 @@ fn carried_structural_type_name(n: v1.std.core.Node, source_indices: Map<String,
   }
 }
 
-fn direct_call_structured_record_literal_resolved_type_verdict(
+fn direct_call_structured_record_literal_resolved_type_mismatch(
   formal: v1.std.core.Node,
   substitution_basis: v1.std.core.Node,
   actual_expr: v1.std.core.Node,
@@ -5180,35 +5183,17 @@ fn direct_call_structured_record_literal_resolved_type_verdict(
           } else {
             let actual_raw = v1.compiler.infer_types.resolved_type(n: actual_expr)
             let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
-            direct_call_arg_type_verdict(
+            direct_call_arg_type_mismatch(
               formal: formal, substitution_basis: substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)
           }
         Absent =>
           let actual_raw = v1.compiler.infer_types.resolved_type(n: actual_expr)
           let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
-          direct_call_arg_type_verdict(
+          direct_call_arg_type_mismatch(
             formal: formal, substitution_basis: substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)
       }
     _ => CallArgHeadsAgree {}
   }
-}
-
-fn direct_call_structured_record_literal_resolved_type_mismatch(
-  formal: v1.std.core.Node,
-  substitution_basis: v1.std.core.Node,
-  actual_expr: v1.std.core.Node,
-  type_env: v1.compiler.infer_env.TypeEnv,
-  module_name: String,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  call_arg_heads_disagree(direct_call_structured_record_literal_resolved_type_verdict(
-    formal: formal,
-    substitution_basis: substitution_basis,
-    actual_expr: actual_expr,
-    type_env: type_env,
-    module_name: module_name,
-    source_indices: source_indices
-  ))
 }
 
 type CallArgumentFormalSelection = CallArgumentFormalSelected { formal_index: Int, formal: v1.std.core.Node } | CallArgumentFormalUnavailable
@@ -5361,32 +5346,28 @@ fn direct_call_structured_application_mismatch_diags(
               actual: v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: v1.compiler.infer_types.resolved_type(n: actual_expr), env: type_env, module_name: module_name),
               unpeeled_actual: v1.compiler.infer_types.resolved_type(n: actual_expr),
               env: type_env)
-          if host_into_sequence {
-            [text_crossing_route_error(expected: formal, got: v1.compiler.infer_types.resolved_type(n: actual_expr), route: "unicode_scalar_unfold", si: source_indices, span: actual_expr.span, module_name: module_name)]
-          } else if !direct_call_formal_has_unbound_type_variable(n: app.formal.substitution_basis)
-            && (literal_introduction_type_mismatch(formal: formal, actual_expr: actual_expr, scope: scope)
+          let other_application_mismatch = literal_introduction_type_mismatch(formal: formal, actual_expr: actual_expr, scope: scope)
             || structured_application_site_type_mismatch_with_peeled(
               formal: formal_subst,
               formal_peeled: formal,
               formal_structural_name: carried_structural_type_name(n: formal, source_indices: source_indices, depth: 0),
               actual_expr: actual_expr,
               scope: scope)
-            || direct_call_structured_record_literal_resolved_type_mismatch(
-              formal: formal, substitution_basis: app.formal.substitution_basis, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)) {
+          let record_literal_heads = if host_into_sequence
+            || direct_call_formal_has_unbound_type_variable(n: app.formal.substitution_basis)
+            || other_application_mismatch {
+            CallArgHeadsAgree {}
+          } else {
+            direct_call_structured_record_literal_resolved_type_mismatch(
+              formal: formal, substitution_basis: app.formal.substitution_basis, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)
+          }
+          if host_into_sequence {
+            [text_crossing_route_error(expected: formal, got: v1.compiler.infer_types.resolved_type(n: actual_expr), route: "unicode_scalar_unfold", si: source_indices, span: actual_expr.span, module_name: module_name)]
+          } else if !direct_call_formal_has_unbound_type_variable(n: app.formal.substitution_basis)
+            && (other_application_mismatch || call_arg_heads_disagree(record_literal_heads)) {
             let actual_raw = v1.compiler.infer_types.resolved_type(n: actual_expr)
             let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
-            let record_literal_heads = direct_call_structured_record_literal_resolved_type_verdict(
-              formal: formal, substitution_basis: app.formal.substitution_basis, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices
-            )
-            if call_arg_heads_undecided(record_literal_heads)
-              && !literal_introduction_type_mismatch(formal: formal, actual_expr: actual_expr, scope: scope)
-              && !structured_application_site_type_mismatch_with_peeled(
-                formal: formal_subst,
-                formal_peeled: formal,
-                formal_structural_name: carried_structural_type_name(n: formal, source_indices: source_indices, depth: 0),
-                actual_expr: actual_expr,
-                scope: scope
-              ) {
+            if call_arg_heads_undecided(record_literal_heads) {
               [declared_type_inhabitance_undecided_error(
                 position: "a structured application argument",
                 declared: formal,
@@ -5553,17 +5534,6 @@ fn container_element_nominal_brand_mismatch(
   type_env: v1.compiler.infer_env.TypeEnv,
   module_name: String,
   source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  call_arg_heads_disagree(container_element_nominal_brand_verdict(
-    formal: formal, actual: actual, type_env: type_env, module_name: module_name, source_indices: source_indices))
-}
-
-fn container_element_nominal_brand_verdict(
-  formal: v1.std.core.Node,
-  actual: v1.std.core.Node,
-  type_env: v1.compiler.infer_env.TypeEnv,
-  module_name: String,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> CallArgHeads {
   if v1.compiler.infer_types.node_is_element_collection(n: formal, source_indices: source_indices)
     && v1.compiler.infer_types.node_is_element_collection(n: actual, source_indices: source_indices)
@@ -5574,7 +5544,7 @@ fn container_element_nominal_brand_verdict(
           Present { value: actual_ch } =>
             let formal_el = v1.compiler.infer_types.child_type_node(ch: formal_ch)
             let actual_el = v1.compiler.infer_types.child_type_node(ch: actual_ch)
-            nominal_call_arg_brand_verdict(formal: formal_el, actual: actual_el, type_env: type_env, source_indices: source_indices)
+            nominal_call_arg_brand_mismatch(formal: formal_el, actual: actual_el, type_env: type_env, source_indices: source_indices)
           Absent => CallArgHeadsAgree {}
         }
       Absent => CallArgHeadsAgree {}
@@ -5828,7 +5798,7 @@ fn callable_inhabitance_mismatch(
   else { false }
 }
 
-fn direct_call_arg_type_verdict(
+fn direct_call_arg_type_mismatch(
   formal: v1.std.core.Node,
   substitution_basis: v1.std.core.Node,
   actual: v1.std.core.Node,
@@ -5853,42 +5823,24 @@ fn direct_call_arg_type_verdict(
       produced_name: v1.std.core.authored_name_at(source_indices: source_indices, node: actual),
       env: type_env) { CallArgHeadsAgree {} }
   else {
-    let brand = nominal_call_arg_brand_verdict(formal: formal, actual: actual, type_env: type_env, source_indices: source_indices)
-    let element = container_element_nominal_brand_verdict(
+    let brand = nominal_call_arg_brand_mismatch(formal: formal, actual: actual, type_env: type_env, source_indices: source_indices)
+    let element = container_element_nominal_brand_mismatch(
       formal: formal, actual: actual, type_env: type_env, module_name: module_name, source_indices: source_indices)
-    if call_arg_heads_undecided(brand) || call_arg_heads_undecided(element) {
-      CallArgHeadsUndecided {}
-    } else if v1.compiler.infer_env.text_crossing_by_identity(left: formal, right: actual, env: type_env)
-      || call_arg_heads_disagree(brand)
-      || call_arg_heads_disagree(element)
+    if v1.compiler.infer_env.text_crossing_by_identity(left: formal, right: actual, env: type_env)
+      || call_arg_heads_differ(brand)
+      || call_arg_heads_differ(element)
       || kernel_value_declared_type_mismatch(
         formal: formal, actual: actual, type_env: type_env, source_indices: source_indices) {
       CallArgHeadsDiffer {}
+    } else if call_arg_heads_undecided(brand) || call_arg_heads_undecided(element) {
+      CallArgHeadsUndecided {}
     } else {
       CallArgHeadsAgree {}
     }
   }
 }
 
-fn direct_call_arg_type_mismatch(
-  formal: v1.std.core.Node,
-  substitution_basis: v1.std.core.Node,
-  actual: v1.std.core.Node,
-  actual_expr: v1.std.core.Node,
-  type_env: v1.compiler.infer_env.TypeEnv,
-  module_name: String,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  call_arg_heads_disagree(direct_call_arg_type_verdict(
-    formal: formal,
-    substitution_basis: substitution_basis,
-    actual: actual,
-    actual_expr: actual_expr,
-    type_env: type_env,
-    module_name: module_name,
-    source_indices: source_indices
-  ))
-}
+
 
 fn borrowed_callable_call_type(gnode: v1.std.core.Node, typed_args: List<v1.std.core.Node>, scope: InferScope) -> v1.std.core.Node {
   let source_indices = scope.type_env.source_indices
@@ -6212,11 +6164,11 @@ fn direct_call_arg_mismatch_diags(
             [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("text representation crossing at a call argument: declared ", v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices), ", produced ", v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices), " -- host text and a code-point sequence (FreeMonoid<Char>) meet only through the Unicode scalar unfold, which is applied to a host value at a code-point formal; a code-point sequence has no declared route into host text"), span: actual_expr.span }, module_name: module_name)]
           } else if text_representations_both_code_point(a: formal_text, b: actual_text) {
             []
-          } else if direct_call_arg_type_mismatch(
-            formal: formal, substitution_basis: app.formal.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices) {
-            match direct_call_arg_type_verdict(
+          } else {
+            match direct_call_arg_type_mismatch(
               formal: formal, substitution_basis: app.formal.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices
             ) {
+              CallArgHeadsAgree {} => []
               CallArgHeadsUndecided {} => [declared_type_inhabitance_undecided_error(
                 position: "a call argument",
                 declared: formal,
@@ -6225,15 +6177,13 @@ fn direct_call_arg_mismatch_diags(
                 source_indices: source_indices,
                 module_name: module_name
               )]
-              _ => [type_mismatch_error(
+              CallArgHeadsDiffer {} => [type_mismatch_error(
                 expected: v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices),
                 got: v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices),
                 span: actual_expr.span,
                 module_name: module_name
               )]
             }
-          } else {
-            []
           })
           }
         Absent => []
