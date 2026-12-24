@@ -3491,15 +3491,6 @@ fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
     |> join(separator: "\n")
 }
 
-fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsOutcome {
-  match admit_lib_rs_module_owners(all_module_paths: all_module_paths, written_module_paths: [], has_compiler_tests: has_compiler_tests, partition_rows: partition_rows) {
-    EmitLibRsAdmissionAdmitted { shell_names: shell_names } =>
-      EmitLibRsOk { file: render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests) }
-    EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
-      EmitLibRsRefused { module_basename: module_basename, packages: packages }
-  }
-}
-
 fn build_module_export_sets(modules: List<v1.compiler.infer_items.TypedModule>) -> Map<String, Map<String, Bool>> {
   modules |> fold(init: empty_map(), f: (acc, tm) =>
     let m_name = v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)
@@ -22110,10 +22101,6 @@ fn emit_dry_run_module() -> GeneratedFileFacts {
   GeneratedFileFacts { file: v1.std.core.TextFile { path: concat(rust_source_root(), "dry_run", rust_source_ext()), content: content }, crate_targets: [] }
 }
 
-type EmitLibRsOutcome
-  = EmitLibRsOk { file: v1.std.core.TextFile }
-  | EmitLibRsRefused { module_basename: String, packages: List<String> }
-
 type EmitLibRsAdmission
   = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
   | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
@@ -22135,13 +22122,7 @@ fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_pat
     Present { value: refusal } => refusal
     Absent => EmitLibRsAdmissionAdmitted {
       shell_names: if has_compiler_tests {
-        declared_owners |> flat_map(owner =>
-          match owner {
-            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: module_basename } => [module_basename]
-            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => []
-            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => []
-          }
-        )
+        gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names(declared_modules: file_derived_names, owner_inputs: owner_inputs)
       } else {
         file_derived_names
       }

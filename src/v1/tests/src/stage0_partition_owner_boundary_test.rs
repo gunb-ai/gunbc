@@ -11,7 +11,8 @@
 //!   (`stage0_crate_boundary_emit_refusal_message`);
 //! * the emitted crate lib.rs writes no host-shell `pub mod` for a module the
 //!   relation answers `Ambiguous` for — it refuses with the module and the
-//!   claimants (`emit_lib_rs_from_paths`, `EmitLibRsOutcome::EmitLibRsRefused`);
+//!   claimants (`admit_lib_rs_module_owners`,
+//!   `EmitLibRsAdmission::EmitLibRsAdmissionRefused`);
 //! * the crate-boundary plan refuses a directly-rendered (foundation or
 //!   layered-core) module whose relation answer is not `Owned` by the rendering
 //!   package (`partition_crate_boundary_emit_outcome_over`).
@@ -42,7 +43,7 @@ use v1_compiler::gunbc_stage0_stage0_crate_partition_generated::{
     GeneratedPartitionCrateKind, GeneratedPartitionCrateRow,
 };
 use v1_compiler::v1_compiler_emit_rust::{
-    emit_lib_rs_from_paths, rust_source_root, EmitLibRsOutcome,
+    admit_lib_rs_module_owners, rust_source_root, EmitLibRsAdmission,
 };
 use v1_compiler::v1_compiler_stage0_crates::{
     partition_crate_boundary_emit_outcome_over, stage0_crate_boundary_emit_refusal_message,
@@ -245,34 +246,32 @@ fn boundary_refusal_message_names_the_module_and_both_packages() {
 /// module-bearing partition row; relation-owned modules are not re-declared.
 #[test]
 fn lib_rs_emits_host_shell_only_for_unpartitioned_modules() {
-    let outcome = emit_lib_rs_from_paths(
+    let admission = admit_lib_rs_module_owners(
         Rc::new(vec![
             emitted_path_for("probe_module"),
             emitted_path_for("alpha_module"),
             emitted_path_for("host_only_module"),
         ]),
+        Rc::new(vec![]),
         true,
         single_owner_rows(),
     );
-    match &*outcome {
-        EmitLibRsOutcome::EmitLibRsOk { file } => {
+    match &*admission {
+        EmitLibRsAdmission::EmitLibRsAdmissionAdmitted { shell_names } => {
             assert!(
-                file.content.contains("pub mod host_only_module"),
-                "the unpartitioned module keeps its host-shell declaration:\n{}",
-                file.content
+                shell_names.iter().any(|n| n == "host_only_module"),
+                "the unpartitioned module keeps its host-shell declaration: {shell_names:?}"
             );
             assert!(
-                !file.content.contains("pub mod probe_module"),
-                "the relation-owned module is not re-declared in the host shell:\n{}",
-                file.content
+                !shell_names.iter().any(|n| n == "probe_module"),
+                "the relation-owned module is not re-declared in the host shell: {shell_names:?}"
             );
             assert!(
-                !file.content.contains("pub mod alpha_module"),
-                "the relation-owned module is not re-declared in the host shell:\n{}",
-                file.content
+                !shell_names.iter().any(|n| n == "alpha_module"),
+                "the relation-owned module is not re-declared in the host shell: {shell_names:?}"
             );
         }
-        other => panic!("single-owner lib.rs emit must be Ok, got {other:?}"),
+        other => panic!("single-owner lib.rs admission must be Admitted, got {other:?}"),
     }
 }
 
@@ -280,16 +279,17 @@ fn lib_rs_emits_host_shell_only_for_unpartitioned_modules() {
 /// `Missing` and rendered into the host shell.
 #[test]
 fn lib_rs_refuses_an_ambiguously_claimed_partition_module() {
-    let outcome = emit_lib_rs_from_paths(
+    let admission = admit_lib_rs_module_owners(
         Rc::new(vec![
             emitted_path_for("probe_module"),
             emitted_path_for("host_only_module"),
         ]),
+        Rc::new(vec![]),
         true,
         two_owner_rows(),
     );
-    match &*outcome {
-        EmitLibRsOutcome::EmitLibRsRefused {
+    match &*admission {
+        EmitLibRsAdmission::EmitLibRsAdmissionRefused {
             module_basename,
             packages,
         } => {
@@ -301,7 +301,78 @@ fn lib_rs_refuses_an_ambiguously_claimed_partition_module() {
                 "the refusal names both packages: {packages:?}"
             );
         }
-        other => panic!("ambiguous-owner lib.rs emit must be Refused, got {other:?}"),
+        other => panic!("ambiguous-owner lib.rs admission must be Refused, got {other:?}"),
+    }
+}
+
+/// A WRITTEN file (one the emit writes without declaring it `pub mod`) is
+/// checked too: only shared_codec_impls has two claimants and nothing is
+/// declared ambiguously — the admission still refuses, naming both packages.
+#[test]
+fn lib_rs_refuses_an_ambiguously_claimed_written_file() {
+    let rows = Rc::new(vec![
+        row(
+            "alpha",
+            GeneratedPartitionCrateKind::GeneratedFoundationCrate,
+            &["shared_codec_impls"],
+        ),
+        row(
+            "beta",
+            GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+            &["shared_codec_impls"],
+        ),
+    ]);
+    let admission = admit_lib_rs_module_owners(
+        Rc::new(vec![emitted_path_for("host_only_module")]),
+        Rc::new(vec![emitted_path_for("shared_codec_impls")]),
+        true,
+        rows,
+    );
+    match &*admission {
+        EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+            module_basename,
+            packages,
+        } => {
+            assert_eq!(module_basename, "shared_codec_impls");
+            assert_eq!(packages.len(), 2, "both claimants are named");
+            assert!(
+                packages.iter().any(|p| p.as_str() == "alpha")
+                    && packages.iter().any(|p| p.as_str() == "beta"),
+                "the refusal names both packages: {packages:?}"
+            );
+        }
+        other => panic!("ambiguously-claimed written file must be Refused, got {other:?}"),
+    }
+}
+
+/// The control: with every written file singly owned, the admission accepts,
+/// the declared host-shell module keeps its name and no written file ever
+/// enters `shell_names`.
+#[test]
+fn lib_rs_admits_written_files_with_single_owners() {
+    let rows = Rc::new(vec![row(
+        "alpha",
+        GeneratedPartitionCrateKind::GeneratedFoundationCrate,
+        &["shared_codec_impls"],
+    )]);
+    let admission = admit_lib_rs_module_owners(
+        Rc::new(vec![emitted_path_for("host_only_module")]),
+        Rc::new(vec![emitted_path_for("shared_codec_impls")]),
+        true,
+        rows,
+    );
+    match &*admission {
+        EmitLibRsAdmission::EmitLibRsAdmissionAdmitted { shell_names } => {
+            assert!(
+                shell_names.iter().any(|n| n == "host_only_module"),
+                "the declared host-shell module is admitted: {shell_names:?}"
+            );
+            assert!(
+                !shell_names.iter().any(|n| n == "shared_codec_impls"),
+                "a written file never enters the host shell: {shell_names:?}"
+            );
+        }
+        other => panic!("singly-owned written files must be Admitted, got {other:?}"),
     }
 }
 

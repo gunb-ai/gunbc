@@ -194,7 +194,8 @@ fn compile_stage0(
 
 /// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. The caller supplies the
 /// partition rows the population is built under; which of the round's emitted modules the host
-/// executable shell compiles is answered by `gunbc.stage0.stage0_host_shell_modules` over the
+/// executable shell compiles is answered by
+/// `gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names` over the
 /// population the emitter produced and those rows, so no caller hands over a module roster of its
 /// own (gunbc.design_argument::single_authority). The admission itself is not relaxed for anyone.
 fn compile_stage0_admitted(
