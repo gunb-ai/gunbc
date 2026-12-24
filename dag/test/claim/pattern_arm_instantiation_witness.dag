@@ -339,7 +339,7 @@ test data a_variant_literal_without_an_expectation_is_accepted: gunbc.instrument
     ["not found in type", "compile_error!"]
   )
 
-test data a_variant_literal_at_a_mismatched_parameter_is_accepted_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_variant_literal_at_a_mismatched_parameter_should_refuse_and_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     single_source_fixture(lt_lit_variant_wrong_source),
     "src/test_claim_lt_lit_variant_wrong.rs",
@@ -686,25 +686,25 @@ test data an_aliased_list_handed_to_a_callback_of_another_element_list_refuses: 
 
 data ms78w_pq_alias_map_ok_source: String = "module pdq.pq_alias_map_ok\n\ntype Entry { path: String }\n\ntype Other { size: Int }\n\ntype Al<T> = std.types.List<T>\n\nfn line(entry: Other) -> String { \"x\" }\n\nfn good(entry: Entry) -> String { entry.path }\n\nfn alls(entries: std.types.Set<Other>) -> String { \"x\" }\n\nfn goods(entries: std.types.Set<Entry>) -> String { \"x\" }\n\nfn t(read: Al<Entry>?) -> std.types.List<String> { match read { Absent => []\n Present { value: es } => map(es, e => good(entry: e)) } }\n"
 
-test data an_aliased_list_of_ones_own_element_refuses_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+test data an_aliased_list_of_ones_own_element_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     single_source_fixture(ms78w_pq_alias_map_ok_source),
     "src/pdq_pq_alias_map_ok.rs",
-    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'entry' [RefusedProductCoproductHeadMismatch]")]
+    ["pub fn t(", "good(e.clone())"],
+    []
   )
-
 data ms78w_pd_set_ok_source: String = "module pdp.pd_set_ok\n\nfn t(members: std.types.List<String>) -> Bool {\n  match fold(\n    members,\n    init: Present { value: empty_set() as std.types.Set<String> },\n    f: (acc, m) => match acc {\n      Absent => none\n      Present { value: seen } =>\n        if set_contains(seen, m) {\n          none\n        } else {\n          Present { value: set_insert(seen, m) }\n        }\n    },\n  ) {\n    Present { value: _ } => true\n    Absent => false\n  }\n}\n"
 
-test data a_fold_building_a_set_from_a_list_refuses_for_its_set_operations_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+test data a_fold_with_a_set_accumulator_bound_by_a_present_arm_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     single_source_fixture(ms78w_pd_set_ok_source),
     "src/pdp_pd_set_ok.rs",
-    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter ''set' of set_contains' [RefusedStructuredAtScalar: a declared head that exposes as a kernel scalar is inhabited only by that kernel; the produced value exposes a structured head (a product, or a coproduct including a carrier), which is a different declaration with no route to it]"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter ''set' of set_insert' [RefusedStructuredAtScalar: a declared head that exposes as a kernel scalar is inhabited only by that kernel; the produced value exposes a structured head (a product, or a coproduct including a carrier), which is a different declaration with no route to it]"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "set_contains receiver must be a Set"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "set_insert receiver must be a Set")]
+    ["pub fn t(", "v1_rt::set_contains(&seen"],
+    ["compile_error!"]
   )
-
 data ms78w_pd_set_contains_bad_source: String = "module pdp.pd_set_contains_bad\n\nfn t(members: std.types.List<String>) -> Bool {\n  match fold(\n    members,\n    init: Present { value: empty_set() as std.types.Set<String> },\n    f: (acc, m) => match acc {\n      Absent => none\n      Present { value: seen } =>\n        if set_contains(seen, 5) {\n          none\n        } else {\n          Present { value: set_insert(seen, m) }\n        }\n    },\n  ) {\n    Present { value: _ } => true\n    Absent => false\n  }\n}\n"
 
-test data a_fold_reading_a_set_with_set_contains_refuses_for_its_set_operations_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_fold_reading_a_set_with_an_item_of_another_type_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     single_source_fixture(ms78w_pd_set_contains_bad_source),
     "src/pdp_pd_set_contains_bad.rs",
@@ -713,7 +713,7 @@ test data a_fold_reading_a_set_with_set_contains_refuses_for_its_set_operations_
 
 data ms78w_pd_set_insert_bad_source: String = "module pdp.pd_set_insert_bad\n\nfn t(members: std.types.List<String>) -> Bool {\n  match fold(\n    members,\n    init: Present { value: empty_set() as std.types.Set<String> },\n    f: (acc, m) => match acc {\n      Absent => none\n      Present { value: seen } =>\n        if set_contains(seen, m) {\n          none\n        } else {\n          Present { value: set_insert(seen, 5) }\n        }\n    },\n  ) {\n    Present { value: _ } => true\n    Absent => false\n  }\n}\n"
 
-test data a_fold_growing_a_set_with_set_insert_refuses_for_its_set_operations_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_fold_growing_a_set_with_an_item_of_another_type_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     single_source_fixture(ms78w_pd_set_insert_bad_source),
     "src/pdp_pd_set_insert_bad.rs",
@@ -758,7 +758,7 @@ test data a_sum_arm_naming_foreign_variants_on_a_type_parameter_refuses_twice: g
 
 data ms78w_sd_p11_bare_source: String = "module k.z\n\ntype Boxed<A> { result: A }\nfn bad<T>(x: T) -> Int { match x { Boxed { result: _ } => 1 } }\n"
 
-test data a_bare_record_arm_on_a_type_parameter_is_accepted_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_bare_record_arm_on_a_type_parameter_should_refuse_and_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     single_source_fixture(ms78w_sd_p11_bare_source),
     "src/k_z.rs",
@@ -899,7 +899,7 @@ test data a_callback_from_a_sum_field_is_called_with_its_element_argument: gunbc
 
 data ms78w_cbBad_source: String = "module probe\n\ntype Holder<T> = Held { f: fn(T) -> T } | Empty2\n\nfn use(h: Holder<Int>, v: String) -> Int {\n  match h {\n    Held { f: g } => g(v)\n    Empty2 => 0\n  }\n}\n"
 
-test data a_callback_from_a_sum_field_takes_a_wrong_argument_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_callback_from_a_sum_field_takes_a_wrong_argument_still_unchecked: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     single_source_fixture(ms78w_cbBad_source),
     "src/probe.rs",
@@ -990,4 +990,37 @@ test data a_cons_head_from_a_list_in_a_record_field_used_at_the_wrong_type_refus
     two_module_fixture("ms78w2/re_bad/bad.dag", ms78w2_a_cons_head_from_a_list_in_a_record_field_used_at_the_wrong_type_refuses_source_0, "ms78w2/re_spec/spec.dag", ms78w2_a_cons_head_from_a_list_in_a_record_field_used_at_the_wrong_type_refuses_source_1, "prog/ms78w2/re_bad/bad.dag"),
     "src/ms78w2_re_bad.rs",
     [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'n' [RefusedStructuredAtScalar: a declared head that exposes as a kernel scalar is inhabited only by that kernel; the produced value exposes a structured head (a product, or a coproduct including a carrier), which is a different declaration with no route to it]"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'zzz' on type 'Row'")]
+  )
+
+data ms78w3_n5_source: String = "module ms78w3.n5.use\n\ntype Step = Art { n: Int } | Dep { s: String }\n\nfn ms78w3_n5_total(xs: List<ms78w3.n5.use.Step>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: st, tail: rest } => match st {\n      Art { n: n } => n\n      Dep { s: _ } => ms78w3_n5_total(xs: rest)\n    }\n  }\n}\n"
+data ms78w3_n6_source: String = "module ms78w3.n6.use\n\ntype Step = Art { n: Int } | Dep { s: String }\n\nfn ms78w3_n6_take(x: Int) -> Int { x }\n\nfn ms78w3_n6_total(xs: List<ms78w3.n6.use.Step>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: h, tail: _ } => ms78w3_n6_take(x: h)\n  }\n}\n"
+data ms78w3_n7_source: String = "module ms78w3.n7.use\n\ntype Art = Art { label: String }\n\nfn ms78w3_n7_take(art: ms78w3.n7.use.Art) -> String { art.label }\n\nfn ms78w3_n7_first(rows: Map<String, List<ms78w3.n7.use.Art>>, key: String) -> String {\n  match map_get(rows, key) {\n    std.optional.Absent => \"\"\n    std.optional.Present { value: es } => match es {\n      std.algebra.Empty => \"\"\n      std.algebra.Cons { head: h, tail: _ } => ms78w3_n7_take(art: h)\n    }\n  }\n}\n"
+data ms78w3_n8_source: String = "module ms78w3.n8.use\n\ntype Art = Art { label: String }\n\nfn ms78w3_n8_take(x: Int) -> Int { x }\n\nfn ms78w3_n8_first(rows: Map<String, List<ms78w3.n8.use.Art>>, key: String) -> Int {\n  match map_get(rows, key) {\n    std.optional.Absent => 0\n    std.optional.Present { value: es } => match es {\n      std.algebra.Empty => 0\n      std.algebra.Cons { head: h, tail: _ } => ms78w3_n8_take(x: h)\n    }\n  }\n}\n"
+
+test data a_short_spelled_list_matched_by_qualified_monoid_arms_refuses_though_right: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(ms78w3_n5_source),
+    "src/ms78w3_n5_use.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Cons"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Empty")]
+  )
+
+test data a_short_spelled_list_with_qualified_arms_at_a_wrong_element_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(ms78w3_n6_source),
+    "src/ms78w3_n6_use.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Cons"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Empty")]
+  )
+
+test data a_short_spelled_map_value_bound_by_map_get_refuses_its_qualified_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(ms78w3_n7_source),
+    "src/ms78w3_n7_use.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Cons"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Empty")]
+  )
+
+test data a_short_spelled_map_get_value_handed_to_a_wrong_parameter_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(ms78w3_n8_source),
+    "src/ms78w3_n8_use.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Cons"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Empty")]
   )
