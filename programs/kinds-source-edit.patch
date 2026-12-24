@@ -1,0 +1,41 @@
+diff --git a/dag/gunbc/fabric/fabric_event_log.dag b/dag/gunbc/fabric/fabric_event_log.dag
+index 4880a11f8cd..43220a69730 100644
+--- a/dag/gunbc/fabric/fabric_event_log.dag
++++ b/dag/gunbc/fabric/fabric_event_log.dag
+@@ -351,7 +351,7 @@ fn seat_term_scan<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.c
+     pool.leases,
+     init: NoTermForReference,
+     f: fn(acc, l) {
+-      if l.encumbrance.reference != reference { acc }
++      if product.capacity.pool.pool_lease_reference(lease: l) != reference { acc }
+       else {
+         match acc {
+           NoTermForReference => OneTermForReference { acquired_at: l.acquired_at }
+diff --git a/dag/product/capacity/pool.dag b/dag/product/capacity/pool.dag
+index 01b09ff9c8f..29d5adea73a 100644
+--- a/dag/product/capacity/pool.dag
++++ b/dag/product/capacity/pool.dag
+@@ -39,6 +39,10 @@ type LeaseStanding
+   | LeaseLapsed { at: std.types.EpochSecs }
+   | LeaseTermUnknown
+ 
++fn pool_lease_reference<Q: std.measure.Quantity, S: std.measure.Scale>(lease: PoolLease<Q, S>) -> std.types.NonEmptyStr {
++  lease.encumbrance.reference
++}
++
+ fn pool_lease_for<Q: std.measure.Quantity, S: std.measure.Scale>(pool: Pool<Q, S>, reference: std.types.NonEmptyStr) -> PoolLease<Q, S>? {
+   first(filter(pool.leases, l => (l.encumbrance.reference as String) == (reference as String)))
+ }
+diff --git a/dag/product/capacity/pool_events.dag b/dag/product/capacity/pool_events.dag
+index ed9a13862db..9823b19ad4c 100644
+--- a/dag/product/capacity/pool_events.dag
++++ b/dag/product/capacity/pool_events.dag
+@@ -262,7 +262,7 @@ fn pool_checkpoint_of<Q: std.measure.Quantity, S: std.measure.Scale>(pool: produ
+           compacts: compacts,
+           generation: generation,
+           leases: pool.leases |> flat_map(l => match pool_checkpoint_lease_of(lease: l) { std.optional.Present { value: c } => [c]  std.optional.Absent => [] }),
+-          retired: pool.leases |> filter(l => pool_lease_is_retired(lease: l)) |> map(l => l.encumbrance.reference),
++          retired: pool.leases |> filter(l => pool_lease_is_retired(lease: l)) |> map(l => product.capacity.pool.pool_lease_reference(lease: l)),
+         },
+       }
+   }
