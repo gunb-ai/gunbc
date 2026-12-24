@@ -583,13 +583,26 @@ fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_
         Err(refusal) => {
             let said = refusal.to_string();
             assert!(
-                said.contains(provider.as_str()),
-                "the refusal must be about the provider whose directory escaped, not an unrelated \
-                 failure: {said}"
+                matches!(
+                    &refusal,
+                    super::LoadEntryRefusal::Resolve(
+                        super::entry_resolve::EntryResolveRefusal::ClosureDiagnostics { .. }
+                    )
+                ),
+                "the refusal must be the closure's own finding, not the store's, not an account \
+                 mismatch and not infrastructure (which is no observation, not a finding): {said}"
             );
+            let entry_module = format!("{}.a", package.module);
             assert!(
-                said.contains("source root"),
-                "the refusal must say no source root holds the provider's file: {said}"
+                said.contains(
+                    format!(
+                        "unresolved import: module '{provider}' not found (imported by \
+                         '{entry_module}')"
+                    )
+                    .as_str()
+                ),
+                "the refusal must be THIS entry's unresolved import of THIS provider, naming the \
+                 provider's whole module and the importing module: {said}"
             );
         }
         Ok(loaded) => panic!(
