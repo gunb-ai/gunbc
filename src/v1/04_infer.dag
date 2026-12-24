@@ -14116,6 +14116,69 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   OperationReference { name: "operation_reference_service" },
 ]
 
+type AcquisitionRead
+  = ReadDeclaration { owner: String, member: String }
+  | ReadServiceAt { file: String, service: String }
+  | ReadContractModule { home: String }
+  | ReadBinding { spelling: String }
+
+fn acquisition_runtime_root(owner: String, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemDataValue &&
+    fold(runtime_key_readers, init: false, f: (found, reader) => found || match reader {
+      WireContractShape { name: _ } => realization_wire_contract_read_row(item: item, source_indices: source_indices)
+      DeclaredKeyRow { name: _, reader_module: m, row_name: n } => m == owner && n == item.name
+      RestCarrier { name: _ } => false
+      OperationReference { name: _ } => false
+    })
+}
+
+fn acquisition_operation_read(literal: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+  match realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices) {
+    Absent => []
+    Present { value: service } => match realization_record_string_field(record: literal, field_name: "path", source_indices: source_indices) {
+      Absent => [ReadBinding { spelling: service }]
+      Present { value: file } => [ReadServiceAt { file: file, service: service }]
+    }
+  }
+}
+
+fn acquisition_contract_read(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+  if !realization_wire_contract_read_row(item: item, source_indices: source_indices) { [] }
+  else {
+    match item.body {
+      Absent => []
+      Present { value: body } => match realization_record_field_value(record: body, field_name: "coproduct", source_indices: source_indices) {
+        Absent => []
+        Present { value: key } => match realization_record_string_field(record: key, field_name: "module_path", source_indices: source_indices) {
+          Absent => []
+          Present { value: owner } => match realization_wire_contract_row_target(item: item, source_indices: source_indices) {
+            Absent => []
+            Present { value: member } => [ReadDeclaration { owner: owner, member: member }]
+          }
+        }
+      }
+    }
+  }
+}
+
+fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+  flat_map(runtime_key_readers, reader => match reader {
+    WireContractShape { name: _ } =>
+      if item.connective == v1.std.core.Disj { [ReadContractModule { home: concat(owner, "_contracts") }] }
+      else { acquisition_contract_read(item: item, source_indices: source_indices) }
+    DeclaredKeyRow { name: _, reader_module: m, row_name: n } =>
+      if owner == m && item.name == n && item.module_item_kind == v1.std.core.ModuleItemDataValue {
+        runtime_key_declared_row_keys(row: item) |> map(key => ReadBinding { spelling: key })
+      } else { [] }
+    RestCarrier { name: _ } =>
+      if service_is_rest_declared(item: item, source_indices: source_indices) {
+        [ReadDeclaration { owner: rest_result_carrier_declaration.home_module, member: rest_result_carrier_declaration.type_name }]
+      } else { [] }
+    OperationReference { name: _ } =>
+      flat_map(operation_reference_literals(n: item, source_indices: source_indices, acc: []), literal => acquisition_operation_read(literal: literal, source_indices: source_indices))
+  })
+}
+
 fn runtime_key_module_by_name(modules: List<v1.compiler.resolve.ResolvedModule>, module_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
   match modules |> filter(m => v1.std.core.authored_name_at(source_indices: source_indices, node: m.module) == module_name) |> first {
     Absent => none
