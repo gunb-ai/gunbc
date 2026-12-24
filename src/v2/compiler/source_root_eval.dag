@@ -316,17 +316,9 @@ fn native_file_refusal_at(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol,
 fn native_census_owner_located(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, owner_path: v2.std.node.Symbol, file: NativeCensusFileSpans) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
   match native_file_refusal_at(at: at, path: owner_path, spans: file.spans, lines: file.lines) {
     v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: l, byte_column: c } =>
-      if owner_path == path {
-        v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: l, byte_column: c }
-      } else {
-        v2.compiler.native_test_vocabulary.FileRefusalAtOtherFileLine { file: owner_path, line: l, byte_column: c }
-      }
+      v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: l, byte_column: c }
     v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile =>
-      if owner_path == path {
-        v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile
-      } else {
-        v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: owner_path }
-      }
+      v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile
     v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: f } => v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: f }
     v2.compiler.native_test_vocabulary.FileRefusalAtInvariant { invariant: inv } => v2.compiler.native_test_vocabulary.FileRefusalAtInvariant { invariant: inv }
     v2.compiler.native_test_vocabulary.FileRefusalAtDeclaration { declaration: q } => v2.compiler.native_test_vocabulary.FileRefusalAtDeclaration { declaration: q }
@@ -341,10 +333,7 @@ fn native_census_owner_located(at: v2.std.diagnostic.Locus, path: v2.std.node.Sy
 }
 
 fn native_census_node_span_loss(node: v2.std.node.Node) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
-  match native_census_owner_key(node: node) {
-    std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceSynthetic
-    std.optional.Present { value: id } => v2.compiler.native_test_vocabulary.FileRefusalAtSpanNotRecorded { occurrence: id }
-  }
+  v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
 }
 
 fn native_file_refusal_textual(file: v2.std.node.Symbol, extent: v2.std.diagnostic.Extent, path: v2.std.node.Symbol, lines: v2.std.source_position.SourcePositionIndex) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
@@ -450,7 +439,7 @@ fn native_census_owner_key(node: v2.std.node.Node) -> std.optional.Optional<std.
     std.occurrence_identity.OccurrenceMinted { id: id } => std.optional.optional_present(value: id)
     std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } => std.optional.optional_present(value: cause.occurrence)
     std.occurrence_identity.OccurrenceSynthetic => std.optional.optional_absent()
-    std.occurrence_identity.OccurrencePending { caused_by: caused_by } => std.optional.optional_present(value: caused_by)
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => std.optional.optional_none()
   }
 }
 
@@ -462,13 +451,13 @@ fn native_census_locate(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, p
     v2.std.diagnostic.DeclarationLocus { declaration: q } => v2.compiler.native_test_vocabulary.FileRefusalAtDeclaration { declaration: q }
     v2.std.diagnostic.NodeLocus { anchor: a } =>
       match native_census_owner_key(node: a.at.node) {
-        std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceSynthetic
+        std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
         std.optional.Present { value: id } =>
           match native_census_owner_of(positions: positions, id: id) {
-            std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceUnowned { occurrence: id }
+            std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
             std.optional.Present { value: owner_path } =>
               match std.algebra.map_lookup(positions.files, owner_path) {
-                std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtFileNotAbsorbed { file: owner_path }
+                std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
                 std.optional.Present { value: file } =>
                   native_census_owner_located(at: at, path: path, owner_path: owner_path, file: file)
               }
@@ -480,12 +469,7 @@ fn native_census_locate(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, p
 fn native_census_locate_textual(file: v2.std.node.Symbol, extent: v2.std.diagnostic.Extent, path: v2.std.node.Symbol, positions: NativeCensusPositionTable) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
   match std.algebra.map_lookup(positions.files, file) {
     std.optional.Present { value: stored } => native_file_refusal_textual(file: file, extent: extent, path: path, lines: stored.lines)
-    std.optional.Absent =>
-      if file == path {
-        v2.compiler.native_test_vocabulary.FileRefusalAtFileNotAbsorbed { file: file }
-      } else {
-        v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: file }
-      }
+    std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode
   }
 }
 
