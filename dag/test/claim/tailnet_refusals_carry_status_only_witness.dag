@@ -1,0 +1,49 @@
+module test.claim.tailnet_refusals_carry_status_only_witness
+
+
+data answer_marker: String = "TAILNET-ANSWER-MARKER-4c9a"
+
+test fn the_refusal_of_an_unaccepted_token_answer_carries_no_answer() -> Bool {
+  match gunbc.tailscale_tailnet_converge_run.tailnet_admin_api_token_of_answer(
+    succeeded: false,
+    body: join(["{\"error\": \"", answer_marker, "\"}"], ""),
+  ) {
+    gunbc.tailscale_tailnet_converge_run.TailnetAdminApiTokenRefused { cause } =>
+      !string_contains(s: cause, pattern: answer_marker)
+        && string_contains(s: cause, pattern: "its answer is not shown")
+    gunbc.tailscale_tailnet_converge_run.TailnetAdminApiTokenReady { token: _ } => false
+  }
+}
+
+test fn the_refusal_of_an_unreadable_token_answer_carries_no_answer() -> Bool {
+  match gunbc.tailscale_tailnet_converge_run.tailnet_admin_api_token_of_answer(
+    succeeded: true,
+    body: join(["not a token object, it carries ", answer_marker], ""),
+  ) {
+    gunbc.tailscale_tailnet_converge_run.TailnetAdminApiTokenRefused { cause } =>
+      !string_contains(s: cause, pattern: answer_marker)
+    gunbc.tailscale_tailnet_converge_run.TailnetAdminApiTokenReady { token: _ } => false
+  }
+}
+
+test fn a_token_answer_that_carries_a_token_and_a_life_is_ready() -> Bool {
+  match gunbc.tailscale_tailnet_converge_run.tailnet_admin_api_token_of_answer(
+    succeeded: true,
+    body: "{\"access_token\": \"a-issued-token\", \"expires_in\": 3600}",
+  ) {
+    gunbc.tailscale_tailnet_converge_run.TailnetAdminApiTokenReady { token: _ } => true
+    gunbc.tailscale_tailnet_converge_run.TailnetAdminApiTokenRefused { cause: _ } => false
+  }
+}
+
+test fn the_policy_read_refusal_carries_the_status_and_the_curl_exit() -> Bool {
+  match gunbc.tailscale_tailnet_converge_run.tailnet_policy_read_refused(
+    dump: extdeps.http.header_dump.HeaderDumpRead { text: "HTTP/1.1 403 Forbidden" },
+    exit_code: 22,
+  ) {
+    gunbc.tailscale_tailnet_converge_run.TailnetPolicyReadRefused { cause } =>
+      string_contains(s: cause, pattern: "403")
+        && string_contains(s: cause, pattern: "curl exit 22")
+    gunbc.tailscale_tailnet_converge_run.TailnetPolicyReadAnswered { policy: _, etag: _ } => false
+  }
+}

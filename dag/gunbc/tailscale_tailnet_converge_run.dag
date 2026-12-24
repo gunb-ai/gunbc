@@ -75,6 +75,17 @@ fn tailnet_admin_api_token() -> TailnetAdminApiToken uses net: std.resources.Net
   }
 }
 
+fn tailnet_admin_api_token_of_answer(succeeded: Bool, body: String) -> TailnetAdminApiToken {
+  if !succeeded {
+    TailnetAdminApiTokenRefused { cause: "the Tailscale token endpoint did not issue a token; its answer is not shown" }
+  } else {
+    match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: body) {
+      extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: c } => TailnetAdminApiTokenRefused { cause: c as String }
+      extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: _ } => TailnetAdminApiTokenReady { token: t }
+    }
+  }
+}
+
 fn tailnet_admin_api_token_minted(client_id: std.types.NonEmptyStr, client_secret: Secret) -> TailnetAdminApiToken uses net: std.resources.Network {
   let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
   if tmp == "" {
@@ -92,13 +103,8 @@ fn tailnet_admin_api_token_minted(client_id: std.types.NonEmptyStr, client_secre
         let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
         if !removed.success {
           TailnetAdminApiTokenRefused { cause: concat("the staged token request (it holds the client secret) could not be removed: ", removed.error) }
-        } else if !got.success {
-          TailnetAdminApiTokenRefused { cause: concat("the Tailscale token endpoint refused: ", got.body) }
         } else {
-          match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: got.body) {
-            extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: c } => TailnetAdminApiTokenRefused { cause: c as String }
-            extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: _ } => TailnetAdminApiTokenReady { token: t }
-          }
+          tailnet_admin_api_token_of_answer(succeeded: got.success, body: got.body)
         }
       }
     }
@@ -132,8 +138,8 @@ fn tailnet_status_text(dump: extdeps.http.header_dump.HttpHeaderDump) -> String 
   }
 }
 
-fn tailnet_policy_read_refused(dump: extdeps.http.header_dump.HttpHeaderDump, exit_code: Int, body: String) -> TailnetPolicyRead {
-  TailnetPolicyReadRefused { cause: join(["GET the tailnet policy answered ", tailnet_status_text(dump: dump), " (curl exit ", to_string(exit_code), "): ", body], "") }
+fn tailnet_policy_read_refused(dump: extdeps.http.header_dump.HttpHeaderDump, exit_code: Int) -> TailnetPolicyRead {
+  TailnetPolicyReadRefused { cause: join(["GET the tailnet policy answered ", tailnet_status_text(dump: dump), " (curl exit ", to_string(exit_code), ")"], "") }
 }
 
 type TailnetPolicyRead
@@ -164,10 +170,10 @@ fn tailnet_policy_read(token: Secret) -> TailnetPolicyRead uses net: std.resourc
   }
   match extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: dump)) {
     extdeps.tailscale.acl_api.TailscalePolicyFileOk => TailnetPolicyReadAnswered { policy: got.body, etag: extdeps.http.header_dump.http_header_dump_field(dump: dump, name: "etag") }
-    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
-    extdeps.tailscale.acl_api.TailscalePolicyFilePreconditionFailed => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
-    extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: _ } => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
-    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
+    extdeps.tailscale.acl_api.TailscalePolicyFileInvalid => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
+    extdeps.tailscale.acl_api.TailscalePolicyFilePreconditionFailed => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
+    extdeps.tailscale.acl_api.TailscalePolicyFileOtherStatus { status: _ } => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
+    extdeps.tailscale.acl_api.TailscalePolicyFileNoStatus => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code)
   }
 }
 
