@@ -722,16 +722,19 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
     // The root's own directory is renamed and the root becomes a link to it. The load is still
     // ACCEPTED: `source_root_identity` canonicalises, so the walked root's identity is that same
     // directory before and after and `census_candidate_under_walked_root` still admits the
-    // candidate -- refusing here would refuse a lawful read. But the CLOSURE moves. The provider
-    // went through `under_source_roots`, which records ("contain", spelled) observed at
+    // candidate -- refusing here would refuse a lawful read. But the lookup MISSES, and it would
+    // miss even if the read set were untouched: `program_scope` hashes the root's canonical
+    // directory beside the name it was given, so `.../B` becoming `.../B-moved` puts this load in
+    // ANOTHER SCOPE -- the same rule `the_stored_program_scope_keys_each_root_by_its_directory_and_
+    // the_name_it_was_given` and `each_order_of_the_same_roots_is_its_own_store_scope_and_is_never_
+    // served_the_other_answer` hold. The moved contain fact is a SECOND, independent reason to miss:
+    // the provider went through `under_source_roots`, which records ("contain", spelled) observed at
     // `containment_observation` -- the canonicalised parent -- and `closure_digest` hashes kind,
-    // observation and path of every fact while `manifest_holds` observes each one again. So
-    // `.../B` becoming `.../B-moved` is a changed closure fact: the manifest no longer holds, the
-    // lookup misses and the entry resolves afresh. Not stored -- an unneeded miss, the safe side,
-    // and nothing is served that the tree no longer justifies. But it is the SAME program: `
-    // LoadedProgram.subject` is `subject_digest_for_closure(&resolved.sources)`, a digest of the
-    // resolved sources and not of the read set, and the sources never moved. The fact that moved
-    // belongs to the store's key and manifest, not to the program.
+    // observation and path of every fact while `manifest_holds` observes each one again. Neither
+    // reason is needed for the miss, and neither serves anything the tree no longer justifies. But
+    // it is the SAME program: `LoadedProgram.subject` is `subject_digest_for_closure(&resolved.
+    // sources)`, a digest of the resolved sources and not of the read set or the scope, and the
+    // sources never moved. What moved belongs to the store, not to the program.
     let moved = tree.path().join("B-moved");
     std::fs::rename(&root_b, &moved).expect("the directory leaves");
     std::os::unix::fs::symlink(&moved, &root_b).expect("the directory itself becomes a link");
@@ -740,8 +743,8 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
         .expect("the root still names the file: its identity is the directory the link leads to");
     assert!(
         !stored(&after_move),
-        "the contain fact is observed at the canonical parent, which the rename moved, so the \
-         manifest no longer holds and the entry resolves afresh"
+        "the renamed root is another store scope, and the contain fact observed at the canonical \
+         parent moved with it, so nothing is replayed and the entry resolves afresh"
     );
     assert_eq!(
         again.subject, after_move.subject,

@@ -431,15 +431,11 @@ fn read_set_record_chain_from(
         read_set_record_to(out, "probe", &referent, None, None);
         return;
     }
+    // The chain ends here, and this is where the one acquisition of these bytes is noted. A file
+    // fact without bytes never gets this far: read_set_record_to_with refuses it where the chain
+    // starts, so the followed-link route keeps its one caller -- the walk that met a real link.
     let referent = super::module_index_path_key(&current);
-    if kind == "file" && consumed.is_none() {
-        // The walk saw a link and never read what it points at, so this is the one
-        // legitimate bytes-less file fact and it goes by the followed-link route.
-        read_set_record_followed_link(out, &referent);
-    } else {
-        // The chain ends here, and this is where the one acquisition of these bytes is noted.
-        read_set_record_to(out, kind, &referent, consumed, None);
-    }
+    read_set_record_to(out, kind, &referent, consumed, None);
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
@@ -2898,95 +2894,6 @@ mod tests {
         std::os::unix::fs::symlink(&corpus, &alias)
             .expect("a symlink standing for the custom corpus");
         (dir, alias, corpus)
-    }
-
-    /// CONTROL FOR P1b: the running-program scope is keyed by the DIRECTORY a root names, not by the
-    /// spelling argv handed over. An alias retargeted from one corpus to another is a different
-    /// admission -- a program stored under the first must not be handed back under the second, whose
-    /// providers were never admitted -- and the same directory keeps ONE key, so nothing is invalidated
-    /// for the shape of a string. The store-inside-a-root refusal asks the same identity, so a store
-    /// planted inside the corpus is refused through the alias too.
-    /// RED: `18187-program-scope-keys-spelling-r1` (the scope hashes the supplied spelling) makes the
-    /// retarget and the stability assertions disagree, and lets the planted store through.
-    #[test]
-    fn the_stored_program_scope_follows_the_directory_a_root_names_not_its_spelling() {
-        use crate::cli_run::resolved_program_store::program_scope;
-        let ws = crate::cli_run::process_workspace_root();
-        let dir = ws.join("target").join(format!(
-            "gunbc-demand-acquire-scope-{}-{}",
-            std::process::id(),
-            FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
-        let first = dir.join("first");
-        let second = dir.join("second");
-        let alias = dir.join("alias");
-        let store = dir.join("store");
-        fs::create_dir_all(&first).expect("the first corpus");
-        fs::create_dir_all(&second).expect("the second corpus");
-        fs::create_dir_all(&store).expect("the store directory");
-        struct ScopeFixtures {
-            dir: PathBuf,
-        }
-        impl Drop for ScopeFixtures {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.dir);
-            }
-        }
-        let _fixtures = ScopeFixtures { dir: dir.clone() };
-        let scope_under = |roots: &[String]| {
-            program_scope(
-                "v1-compiler",
-                &store,
-                &ws,
-                roots,
-                "entry-admission",
-                "test.fixture.scope_entry.dag",
-                &[],
-            )
-            .unwrap_or_else(|cause| panic!("a store outside every root must be admitted: {cause}"))
-        };
-        std::os::unix::fs::symlink(&first, &alias).expect("the alias points at the first corpus");
-        let alias_root = alias.to_string_lossy().into_owned();
-        let first_as_alias = scope_under(&[alias_root.clone()]);
-        // SAME DIRECTORY, SAME ANSWER: the key cannot depend on how the directory is spelled, so a
-        // second spelling of the same directory is the same scope.
-        let first_by_name = scope_under(&[first.to_string_lossy().into_owned()]);
-        assert_eq!(
-            first_as_alias.scope, first_by_name.scope,
-            "one directory spoken two ways must be one program scope"
-        );
-        // RETARGET: the alias now stands for a different corpus. The admission changed, so the key must
-        // change; a program stored under the first corpus names providers the second never admitted.
-        fs::remove_file(&alias).expect("remove the alias before retargeting it");
-        std::os::unix::fs::symlink(&second, &alias).expect("the alias points at the second corpus");
-        let second_by_name = scope_under(&[second.to_string_lossy().into_owned()]);
-        assert_ne!(
-            first_as_alias.scope, second_by_name.scope,
-            "an alias retargeted from one corpus to another is a different admission, and reusing the \
-             first corpus's stored program hands back providers the second never admitted"
-        );
-        // THE REFUSAL ASKS THE SAME IDENTITY: a store planted inside the corpus is inside that root
-        // whoever spells it, alias included. The alias stands for the SECOND corpus by now -- that is the
-        // retarget the assertion above just made -- so the corpus this store is planted in is the second
-        // one: a store inside a corpus no root names any more is not inside any root, and refusing it
-        // would prove nothing about the identity under test.
-        let planted = second.join("store");
-        fs::create_dir_all(&planted).expect("the planted store");
-        let refusal = program_scope(
-            "v1-compiler",
-            &planted,
-            &ws,
-            &[alias_root],
-            "entry-admission",
-            "test.fixture.scope_entry.dag",
-            &[],
-        )
-        .err()
-        .expect("a store inside the corpus a root's alias stands for is inside that root");
-        assert!(
-            refusal.contains("lies inside the source root"),
-            "the refusal is the store-inside-a-root one, got: {refusal}"
-        );
     }
 
     /// CONTROL FOR P1c: reading a derived roster module acquires every physical row ONCE. The roster
