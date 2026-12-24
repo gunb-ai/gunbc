@@ -125,6 +125,10 @@ test fn the_job_binds_one_step_per_subject() -> Bool {
       == std.algebra.length(xs: subject_names)
 }
 
+fn cg_required_step_conditions(name: String) -> std.types.List<String> {
+  filter(xs: cg_required_job_steps(), predicate: fn(s) { step_name_text(step: s) == name }) |> map(step_if_condition)
+}
+
 test fn the_required_job_binds_both_subjects_and_the_audit_builds_none() -> Bool {
   let all_names = cg_emit_build_bound_steps() |> map(b => b.step_name)
   let required_names = filter(xs: all_names, predicate: fn(n) { std.algebra.string_contains(s: n, pattern: "emit and build ") })
@@ -143,6 +147,9 @@ test fn the_required_job_binds_both_subjects_and_the_audit_builds_none() -> Bool
     && std.algebra.length(xs: audit_names) == 0
     && std.algebra.length(xs: filter(xs: job_names, predicate: fn(n) { n == gunbc.witness.compiler_gate_workflow.compiler_gate_build_step_name })) == 0
     && std.algebra.length(xs: filter(xs: job_names, predicate: fn(n) { n == gunbc.read_set_restore.fast_lane_published_unit_step_name })) == 1
+    && cg_required_step_conditions(name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name) == [gunbc.parse_verdict_restore.parse_verdict_pull_request_publish_if()]
+    && cg_required_step_conditions(name: gunbc.parse_verdict_restore.parse_verdict_reuse_walk_step_name) == [gunbc.parse_verdict_restore.parse_verdict_reuse_walk_if()]
+    && cg_audit_job_if_condition() == std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: gunbc.ci.repository_ci_profile.gunbc_required_context_name() as String) }
 }
 
 test fn the_job_capability_closure_holds() -> Bool {
