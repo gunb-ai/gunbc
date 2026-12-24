@@ -1,96 +1,42 @@
 module gunbc.machine_intake.bmc_fan_observation
 
-import extdeps.bmc.ipmi
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, IpmiCipherSuite, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.bmc.ipmi_chassis_control {
-  ChassisPowerObservation,
-  ChassisPowerRead,
-  ChassisStatusUndecodable,
-  ChassisUnreadable,
-  chassis_observation,
-}
-import std.algebra { trim }
-import std.optional { Absent, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { ObservationRoundCount, Second, observation_round_count_value, second, second_count }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.tools.gnu_coreutils { coreutils_duration_operand }
-import extdeps.bmc.ipmi_sdr {
-  SdrVerboseReadout,
-  SdrVerboseRecord,
-  sdr_verbose_readout,
-  SdrFanDuty,
-  SdrFanNoReading,
-  SdrFanReadingUnrecognised,
-  SdrLineResult,
-  SdrFanRpm,
-  SdrTypeLine,
-  SdrEmptyReadingRow,
-  SdrTemperaturePublication,
-  TemperaturePublished,
-  TemperatureSensorsSilent,
-  TemperatureNoSensorRows,
-  TemperatureUndecodable,
-  sdr_decode_lines,
-  sdr_unrecognised_temperature_texts,
-  sdr_decoded_lines,
-  sdr_empty_reading_row,
-  sdr_fan_reading,
-  sdr_temperature_publication,
-  sdr_unstructured_texts,
-}
-import product.fan_tach { FanTachEndpointIdentity }
-import product.host_identity { HostIdentity }
-import product.fan_policy_standing {
-  FanDriveDuty,
-  FanDriveReading,
-  FanDriveTachOnly,
-  FanPolicySample,
-  HostPostState,
-  HostPostStateUnobserved,
-  HostPosted,
-  HostPoweredOff,
-  HostPoweredOnPrePost,
-}
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
 type ThermalObservation
-  = ThermalRead { publication: SdrTemperaturePublication, undecoded_texts: List<String>, unrecognised_readings: List<String> }
+  = ThermalRead { publication: extdeps.bmc.ipmi_sdr.SdrTemperaturePublication, undecoded_texts: std.types.List<String>, unrecognised_readings: std.types.List<String> }
   | ThermalUnreadable
 
 type FanSensorObservation
-  = FanSensorsRead { lines: List<SdrTypeLine>, undecoded_lines: List<String>, failure_rows: List<SdrEmptyReadingRow> }
+  = FanSensorsRead { lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine>, undecoded_lines: std.types.List<String>, failure_rows: std.types.List<extdeps.bmc.ipmi_sdr.SdrEmptyReadingRow> }
   | FanSensorsUnreadable
 
 type SdrVerboseCapture
   = SdrVerboseNotRequired
-  | SdrVerboseCaptured { readout: SdrVerboseReadout }
+  | SdrVerboseCaptured { readout: extdeps.bmc.ipmi_sdr.SdrVerboseReadout }
 
 type FanObservationRound {
-  observed_at: NonEmptyStr
+  observed_at: std.types.NonEmptyStr
   round_index: Int
-  chassis: ChassisPowerObservation
+  chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation
   chassis_raw: String
   thermal: ThermalObservation
   fans: FanSensorObservation
   verbose: SdrVerboseCapture
 }
 
-fn post_state_of_round(round: FanObservationRound) -> HostPostState {
+fn post_state_of_round(round: FanObservationRound) -> product.fan_policy_standing.HostPostState {
   match round.chassis {
-    ChassisUnreadable => HostPostStateUnobserved
-    ChassisStatusUndecodable { cause: _ } => HostPostStateUnobserved
-    ChassisPowerRead { power_on: on } => if !on {
-      HostPoweredOff
+    extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => product.fan_policy_standing.HostPostStateUnobserved
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => product.fan_policy_standing.HostPostStateUnobserved
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => if !on {
+      product.fan_policy_standing.HostPoweredOff
     } else {
       match round.thermal {
-        ThermalUnreadable => HostPostStateUnobserved
+        ThermalUnreadable => product.fan_policy_standing.HostPostStateUnobserved
         ThermalRead { publication: p, undecoded_texts: _, unrecognised_readings: _ } => match p {
-          TemperaturePublished => HostPosted
-          TemperatureSensorsSilent => HostPoweredOnPrePost
-          TemperatureUndecodable => HostPostStateUnobserved
-          TemperatureNoSensorRows => HostPostStateUnobserved
+          extdeps.bmc.ipmi_sdr.TemperaturePublished => product.fan_policy_standing.HostPosted
+          extdeps.bmc.ipmi_sdr.TemperatureSensorsSilent => product.fan_policy_standing.HostPoweredOnPrePost
+          extdeps.bmc.ipmi_sdr.TemperatureUndecodable => product.fan_policy_standing.HostPostStateUnobserved
+          extdeps.bmc.ipmi_sdr.TemperatureNoSensorRows => product.fan_policy_standing.HostPostStateUnobserved
         }
       }
     }
@@ -98,72 +44,72 @@ fn post_state_of_round(round: FanObservationRound) -> HostPostState {
 }
 
 type FanObservationSeries
-  = FanObservationTaken { rounds: List<FanObservationRound>, interval: Second }
-  | FanObservationRefused { cause: NonEmptyStr }
+  = FanObservationTaken { rounds: std.types.List<FanObservationRound>, interval: std.measure.Second }
+  | FanObservationRefused { cause: std.types.NonEmptyStr }
 
-data fan_round_ipmi_read_deadline: Second = second(count: 20)
+data fan_round_ipmi_read_deadline: std.measure.Second = std.measure.second(count: 20)
 
-data fan_round_ipmi_kill_after: Second = second(count: 5)
+data fan_round_ipmi_kill_after: std.measure.Second = std.measure.second(count: 5)
 
 fn observe_fan_round(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
   round_index: Int,
-  cipher_suite: IpmiCipherSuite?,
-  observed_at: NonEmptyStr,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+  observed_at: std.types.NonEmptyStr,
 ) -> FanObservationRound
 {
-  status = diagnostic.ipmi.Tool.ChassisStatus(
+  status = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisStatus(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
-    deadline: coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: fan_round_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
-  temps = diagnostic.ipmi.Tool.SdrTypeList(
+  temps = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SdrTypeList(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
     sensor_type: "Temperature",
-    deadline: coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: fan_round_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
-  fans = diagnostic.ipmi.Tool.SdrTypeList(
+  fans = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SdrTypeList(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
     sensor_type: "Fan",
-    deadline: coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: fan_round_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
-  let temp_results = sdr_decode_lines(stdout: temps.stdout)
-  let fan_results = sdr_decode_lines(stdout: fans.stdout)
+  let temp_results = extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: temps.stdout)
+  let fan_results = extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: fans.stdout)
   let thermal = thermal_observation(success: temps.success, results: temp_results)
   let undecoded_row_count = match thermal {
     ThermalRead { publication: _, undecoded_texts: u, unrecognised_readings: _ } => u.length()
     ThermalUnreadable => 0
   }
   verbose = if undecoded_row_count > 0 {
-    let verbose_read = diagnostic.ipmi.Tool.SdrElistVerbose(
+    let verbose_read = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SdrElistVerbose(
       bmc_host: bmc_host,
       username: username,
       password_file: password_file,
-      deadline: coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as NonEmptyStr,
-      kill_after: coreutils_duration_operand(d: fan_round_ipmi_kill_after) as NonEmptyStr,
-      retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+      deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as std.types.NonEmptyStr,
+      kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_kill_after) as std.types.NonEmptyStr,
+      retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
     )
-    SdrVerboseCaptured { readout: sdr_verbose_readout(success: verbose_read.success, stdout: verbose_read.stdout) }
+    SdrVerboseCaptured { readout: extdeps.bmc.ipmi_sdr.sdr_verbose_readout(success: verbose_read.success, stdout: verbose_read.stdout) }
   } else {
     SdrVerboseNotRequired
   }
   return FanObservationRound {
     observed_at: observed_at,
     round_index: round_index,
-    chassis: chassis_observation(success: status.success, stdout: status.stdout),
+    chassis: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: status.success, stdout: status.stdout),
     chassis_raw: join(["exit=", to_string(status.exit_code), " stdout=[", status.stdout, "] stderr=[", status.transport_stderr, "]"], ""),
     thermal: thermal,
     fans: fan_observation(success: fans.success, results: fan_results),
@@ -172,14 +118,14 @@ fn observe_fan_round(
 }
 
 type FanUnstructuredLine
-  = FanUnstructuredFailure { row: SdrEmptyReadingRow }
+  = FanUnstructuredFailure { row: extdeps.bmc.ipmi_sdr.SdrEmptyReadingRow }
   | FanUnstructuredOther { text: String }
 
-fn fan_observation(success: Bool, results: List<SdrLineResult>) -> FanSensorObservation {
+fn fan_observation(success: Bool, results: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>) -> FanSensorObservation {
   if success {
-    let classified = map(sdr_unstructured_texts(results: results), t => match fan_failure_empty_row(text: t) { Present { value: r } => FanUnstructuredFailure { row: r }  Absent => FanUnstructuredOther { text: t } })
+    let classified = map(extdeps.bmc.ipmi_sdr.sdr_unstructured_texts(results: results), t => match fan_failure_empty_row(text: t) { std.optional.Present { value: r } => FanUnstructuredFailure { row: r }  std.optional.Absent => FanUnstructuredOther { text: t } })
     FanSensorsRead {
-      lines: sdr_decoded_lines(results: results),
+      lines: extdeps.bmc.ipmi_sdr.sdr_decoded_lines(results: results),
       undecoded_lines: flat_map(classified, c => match c { FanUnstructuredOther { text: t } => [t]  FanUnstructuredFailure { row: _ } => [] }),
       failure_rows: flat_map(classified, c => match c { FanUnstructuredFailure { row: r } => [r]  FanUnstructuredOther { text: _ } => [] }),
     }
@@ -188,20 +134,20 @@ fn fan_observation(success: Bool, results: List<SdrLineResult>) -> FanSensorObse
   }
 }
 
-fn chassis_was_read(chassis: ChassisPowerObservation) -> Bool {
+fn chassis_was_read(chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> Bool {
   match chassis {
-    ChassisUnreadable => false
-    ChassisStatusUndecodable { cause: _ } => false
-    ChassisPowerRead { power_on: _ } => true
+    extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => false
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => false
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: _ } => true
   }
 }
 
-fn thermal_observation(success: Bool, results: List<SdrLineResult>) -> ThermalObservation {
+fn thermal_observation(success: Bool, results: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>) -> ThermalObservation {
   if success {
     ThermalRead {
-      publication: sdr_temperature_publication(results: results),
-      undecoded_texts: sdr_unstructured_texts(results: results),
-      unrecognised_readings: sdr_unrecognised_temperature_texts(results: results),
+      publication: extdeps.bmc.ipmi_sdr.sdr_temperature_publication(results: results),
+      undecoded_texts: extdeps.bmc.ipmi_sdr.sdr_unstructured_texts(results: results),
+      unrecognised_readings: extdeps.bmc.ipmi_sdr.sdr_unrecognised_temperature_texts(results: results),
     }
   } else {
     ThermalUnreadable
@@ -209,15 +155,15 @@ fn thermal_observation(success: Bool, results: List<SdrLineResult>) -> ThermalOb
 }
 
 fn observe_fan_series(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
   rounds_remaining: Int,
   round_index: Int,
-  interval: Second,
-  acc: List<FanObservationRound>,
-  cipher_suite: IpmiCipherSuite?,
-) -> List<FanObservationRound>
+  interval: std.measure.Second,
+  acc: std.types.List<FanObservationRound>,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+) -> std.types.List<FanObservationRound>
 {
   if rounds_remaining <= 0 {
     return acc
@@ -228,13 +174,13 @@ fn observe_fan_series(
     password_file: password_file,
     round_index: round_index,
     cipher_suite: cipher_suite,
-    observed_at: clock_now_probed_at_or_unknown(),
+    observed_at: gunbc.clock_read.clock_now_probed_at_or_unknown(),
   )
   let next = acc.append(round)
   if rounds_remaining == 1 {
     return next
   }
-  let waited = sleep_delay_seconds_second_carrier_projection(duration: interval)
+  let waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: interval)
   return observe_fan_series(
     bmc_host: bmc_host,
     username: username,
@@ -247,35 +193,35 @@ fn observe_fan_series(
   )
 }
 
-fn drive_of_fan_line(line: SdrTypeLine) -> FanDriveReading? {
-  match sdr_fan_reading(reading_text: line.reading_text) {
-    SdrFanRpm { speed: s } => Present { value: FanDriveTachOnly { speed: s } }
-    SdrFanDuty { duty: d } => Present { value: FanDriveDuty { duty: d } }
-    SdrFanNoReading => Absent
-    SdrFanReadingUnrecognised { text: _ } => Absent
+fn drive_of_fan_line(line: extdeps.bmc.ipmi_sdr.SdrTypeLine) -> product.fan_policy_standing.FanDriveReading? {
+  match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: line.reading_text) {
+    extdeps.bmc.ipmi_sdr.SdrFanRpm { speed: s } => std.optional.Present { value: product.fan_policy_standing.FanDriveTachOnly { speed: s } }
+    extdeps.bmc.ipmi_sdr.SdrFanDuty { duty: d } => std.optional.Present { value: product.fan_policy_standing.FanDriveDuty { duty: d } }
+    extdeps.bmc.ipmi_sdr.SdrFanNoReading => std.optional.Absent
+    extdeps.bmc.ipmi_sdr.SdrFanReadingUnrecognised { text: _ } => std.optional.Absent
   }
 }
 
-fn samples_of_round(host: HostIdentity, round: FanObservationRound) -> List<FanPolicySample> {
+fn samples_of_round(host: product.host_identity.HostIdentity, round: FanObservationRound) -> std.types.List<product.fan_policy_standing.FanPolicySample> {
   fold(round_fan_lines(round: round), init: [], f: (acc, line) => match drive_of_fan_line(line: line) {
-    Absent => acc
-    Present { value: drive } => acc.append(FanPolicySample {
+    std.optional.Absent => acc
+    std.optional.Present { value: drive } => acc.append(product.fan_policy_standing.FanPolicySample {
       observed_at: round.observed_at,
-      endpoint: FanTachEndpointIdentity { host: host, name: line.name },
+      endpoint: product.fan_tach.FanTachEndpointIdentity { host: host, name: line.name },
       drive: drive,
       post_state: post_state_of_round(round: round),
     })
   })
 }
 
-fn first_posted_round_index(rounds: List<FanObservationRound>) -> Int? {
-  fold(rounds, init: Absent, f: (acc, r) => match acc {
-    Present { value: i } => Present { value: i }
-    Absent => match post_state_of_round(round: r) {
-      HostPosted => Present { value: r.round_index }
-      HostPoweredOff => Absent
-      HostPoweredOnPrePost => Absent
-      HostPostStateUnobserved => Absent
+fn first_posted_round_index(rounds: std.types.List<FanObservationRound>) -> Int? {
+  fold(rounds, init: std.optional.Absent, f: (acc, r) => match acc {
+    std.optional.Present { value: i } => std.optional.Present { value: i }
+    std.optional.Absent => match post_state_of_round(round: r) {
+      product.fan_policy_standing.HostPosted => std.optional.Present { value: r.round_index }
+      product.fan_policy_standing.HostPoweredOff => std.optional.Absent
+      product.fan_policy_standing.HostPoweredOnPrePost => std.optional.Absent
+      product.fan_policy_standing.HostPostStateUnobserved => std.optional.Absent
     }
   })
 }
@@ -283,14 +229,14 @@ fn first_posted_round_index(rounds: List<FanObservationRound>) -> Int? {
 fn elapsed_at_round(
   round: FanObservationRound,
   first_posted_index: Int?,
-  interval: Second,
-) -> Second? {
+  interval: std.measure.Second,
+) -> std.measure.Second? {
   match first_posted_index {
-    Absent => Absent
-    Present { value: first } => if round.round_index < first {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: first } => if round.round_index < first {
       none
     } else {
-      Present { value: second(count: (round.round_index - first) * second_count(s: interval)) }
+      std.optional.Present { value: std.measure.second(count: (round.round_index - first) * std.measure.second_count(s: interval)) }
     }
   }
 }
@@ -305,7 +251,7 @@ fn render_round(round: FanObservationRound) -> String {
   ], "")
 }
 
-fn round_fan_lines(round: FanObservationRound) -> List<SdrTypeLine> {
+fn round_fan_lines(round: FanObservationRound) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine> {
   match round.fans {
     FanSensorsUnreadable => []
     FanSensorsRead { lines: l, undecoded_lines: _, failure_rows: _ } => l
@@ -328,24 +274,24 @@ fn render_thermal_detail(thermal: ThermalObservation) -> String {
   }
 }
 
-fn render_chassis(chassis: ChassisPowerObservation) -> String {
+fn render_chassis(chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> String {
   match chassis {
-    ChassisUnreadable => "UNREAD"
-    ChassisStatusUndecodable { cause: c } => join(["UNDECODABLE(", c as String, ")"], "")
-    ChassisPowerRead { power_on: on } => if on { "on" } else { "off" }
+    extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => "UNREAD"
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: c } => join(["UNDECODABLE(", c as String, ")"], "")
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => if on { "on" } else { "off" }
   }
 }
 
-fn render_thermal_publication(publication: SdrTemperaturePublication) -> String {
+fn render_thermal_publication(publication: extdeps.bmc.ipmi_sdr.SdrTemperaturePublication) -> String {
   match publication {
-    TemperaturePublished => "published"
-    TemperatureSensorsSilent => "sensors-silent"
-    TemperatureUndecodable => "UNDECODABLE"
-    TemperatureNoSensorRows => "NO-SENSOR-ROWS"
+    extdeps.bmc.ipmi_sdr.TemperaturePublished => "published"
+    extdeps.bmc.ipmi_sdr.TemperatureSensorsSilent => "sensors-silent"
+    extdeps.bmc.ipmi_sdr.TemperatureUndecodable => "UNDECODABLE"
+    extdeps.bmc.ipmi_sdr.TemperatureNoSensorRows => "NO-SENSOR-ROWS"
   }
 }
 
-fn render_fan_line(round: FanObservationRound, line: SdrTypeLine) -> String {
+fn render_fan_line(round: FanObservationRound, line: extdeps.bmc.ipmi_sdr.SdrTypeLine) -> String {
   join([
     "  round=", to_string(round.round_index),
     " fan=", line.name as String,
@@ -354,14 +300,14 @@ fn render_fan_line(round: FanObservationRound, line: SdrTypeLine) -> String {
   ], "")
 }
 
-fn round_undecoded_fan_lines(round: FanObservationRound) -> List<String> {
+fn round_undecoded_fan_lines(round: FanObservationRound) -> std.types.List<String> {
   match round.fans {
     FanSensorsUnreadable => []
     FanSensorsRead { lines: _, undecoded_lines: u, failure_rows: _ } => u
   }
 }
 
-fn round_fan_failure_rows(round: FanObservationRound) -> List<SdrEmptyReadingRow> {
+fn round_fan_failure_rows(round: FanObservationRound) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrEmptyReadingRow> {
   match round.fans {
     FanSensorsUnreadable => []
     FanSensorsRead { lines: _, undecoded_lines: _, failure_rows: f } => f
@@ -372,14 +318,14 @@ fn fan_failure_sensor_name(name: String) -> Bool {
   starts_with(s: name, prefix: "FAN") && ends_with(s: name, suffix: "_Failure")
 }
 
-fn fan_failure_empty_row(text: String) -> SdrEmptyReadingRow? {
-  match sdr_empty_reading_row(text: text) {
-    Absent => none
-    Present { value: r } => if fan_failure_sensor_name(name: r.name as String) { Present { value: r } } else { none }
+fn fan_failure_empty_row(text: String) -> extdeps.bmc.ipmi_sdr.SdrEmptyReadingRow? {
+  match extdeps.bmc.ipmi_sdr.sdr_empty_reading_row(text: text) {
+    std.optional.Absent => none
+    std.optional.Present { value: r } => if fan_failure_sensor_name(name: r.name as String) { std.optional.Present { value: r } } else { none }
   }
 }
 
-fn round_thermal_undecoded_texts(round: FanObservationRound) -> List<String> {
+fn round_thermal_undecoded_texts(round: FanObservationRound) -> std.types.List<String> {
   match round.thermal {
     ThermalUnreadable => []
     ThermalRead { publication: _, undecoded_texts: u, unrecognised_readings: _ } => u
@@ -395,7 +341,7 @@ fn render_round_block(round: FanObservationRound) -> String {
     .concat(round_verbose_render_lines(round: round)), "\n")
 }
 
-fn round_verbose_render_lines(round: FanObservationRound) -> List<String> {
+fn round_verbose_render_lines(round: FanObservationRound) -> std.types.List<String> {
   match round.verbose {
     SdrVerboseNotRequired => [join(["  round=", to_string(round.round_index), " verbose_sdr=not_required"], "")]
     SdrVerboseCaptured { readout: ro } => match ro {
@@ -409,30 +355,30 @@ fn round_verbose_render_lines(round: FanObservationRound) -> List<String> {
   }
 }
 
-fn render_series(rounds: List<FanObservationRound>) -> String {
+fn render_series(rounds: std.types.List<FanObservationRound>) -> String {
   join(map(rounds, r => render_round_block(round: r)), "\n")
 }
 
 type RunVerboseCapture
   = RunVerboseNotTaken
-  | RunVerboseAttempted { readout: SdrVerboseReadout, exit_code: Int, raw_stdout: String, raw_stderr: String }
+  | RunVerboseAttempted { readout: extdeps.bmc.ipmi_sdr.SdrVerboseReadout, exit_code: Int, raw_stdout: String, raw_stderr: String }
 
 fn observe_verbose_repository(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  cipher_suite: IpmiCipherSuite?,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 ) -> RunVerboseCapture {
-  let verbose_read = diagnostic.ipmi.Tool.SdrElistVerbose(
+  let verbose_read = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SdrElistVerbose(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
-    deadline: coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: fan_round_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: fan_round_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
   return RunVerboseAttempted {
-    readout: sdr_verbose_readout(success: verbose_read.success, stdout: verbose_read.stdout),
+    readout: extdeps.bmc.ipmi_sdr.sdr_verbose_readout(success: verbose_read.success, stdout: verbose_read.stdout),
     exit_code: verbose_read.exit_code,
     raw_stdout: verbose_read.stdout,
     raw_stderr: verbose_read.transport_stderr,
@@ -443,7 +389,7 @@ fn render_run_verbose_block(capture: RunVerboseCapture) -> String {
   join(render_run_verbose_lines(capture: capture), "\n")
 }
 
-fn render_run_verbose_lines(capture: RunVerboseCapture) -> List<String> {
+fn render_run_verbose_lines(capture: RunVerboseCapture) -> std.types.List<String> {
   match capture {
     RunVerboseNotTaken => [join(["run=0 verbose_sdr=not_taken"], "")]
     RunVerboseAttempted { readout: readout, exit_code: exit_code, raw_stdout: raw_stdout, raw_stderr: raw_stderr } => {
@@ -470,31 +416,31 @@ fn render_run_verbose_lines(capture: RunVerboseCapture) -> List<String> {
 }
 
 fn observe_fan_policy(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  rounds: ObservationRoundCount,
-  interval: Second,
-  cipher_suite: IpmiCipherSuite?,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  rounds: std.measure.ObservationRoundCount,
+  interval: std.measure.Second,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 ) -> FanObservationSeries
 {
-  if trim(username as String) == "" {
+  if std.algebra.trim(username as String) == "" {
     return FanObservationRefused { cause: "no controller username supplied; contacting NO host" }
   }
-  if trim(password_file as String) == "" {
+  if std.algebra.trim(password_file as String) == "" {
     return FanObservationRefused { cause: "no credential file path supplied; contacting NO host" }
   }
-  if observation_round_count_value(c: rounds) <= 0 {
+  if std.measure.observation_round_count_value(c: rounds) <= 0 {
     return FanObservationRefused { cause: "a series of zero rounds observes nothing and would report success for it" }
   }
-  if second_count(s: interval) <= 0 {
+  if std.measure.second_count(s: interval) <= 0 {
     return FanObservationRefused { cause: "a non-positive interval is not a time series; the modeled sleep refuses it and so does this entry" }
   }
   let series = observe_fan_series(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
-    rounds_remaining: observation_round_count_value(c: rounds),
+    rounds_remaining: std.measure.observation_round_count_value(c: rounds),
     round_index: 0,
     interval: interval,
     acc: [],
@@ -503,6 +449,6 @@ fn observe_fan_policy(
   return if fold(series, init: false, f: (acc, r) => acc || chassis_was_read(chassis: r.chassis)) {
     FanObservationTaken { rounds: series, interval: interval }
   } else {
-    FanObservationRefused { cause: join(["no round could read chassis status, so no sample has a power state beside it and the series establishes nothing; raw ipmitool chassis status per round, verbatim: ", join(map(series, r => r.chassis_raw), " | ")], "") as NonEmptyStr }
+    FanObservationRefused { cause: join(["no round could read chassis status, so no sample has a power state beside it and the series establishes nothing; raw ipmitool chassis status per round, verbatim: ", join(map(series, r => r.chassis_raw), " | ")], "") as std.types.NonEmptyStr }
   }
 }

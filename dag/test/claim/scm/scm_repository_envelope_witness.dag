@@ -1,133 +1,29 @@
 module test.claim.scm.scm_repository_envelope_witness
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.algebra { length }
-import std.minted_identity { MintedId, MintedIdAllocator }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import extdeps.languages.json.emit {
-  JsonValue, JsonKeyValue, JsonObject, JsonArray, JsonNull,
-  json_kv, json_array, json_object, json_string, json_int, serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
+
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn scm_env_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-import v2.std.node {
-  Node, Edge, Authored, TypeNode, Connective, Atom, Conj, Symbol, node_synthetic,
-  NotADeclaration
+fn scm_env_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-import gunbc.scm.object_store {
-  ObjectId, ObjectStore, StoreOutcome, Stored, LocatorCollision,
-  SourceStored, SourceLocatorCollision,
-  SemanticNodeTarget, node_target_locator,
-  CorpusManifestTarget, corpus_manifest_target_locator,
-  AuthoredSourceTarget,
-  authored_source_target_of,
-  CorpusManifestEntry,
-  CorpusManifestStored,
-  CorpusManifestDuplicatePath,
-  CorpusManifestLocatorCollision,
-  store_corpus_manifest,
-  find_corpus_manifest_record,
-  CorpusManifestFound,
-  authored_source_target_locator,
-  empty_store, object_id_eq, store_node, store_object_count,
-  CopyOutcome, Copied, CopySourceAbsent, CopyLocatorCollision, copy_object,
-  store_authored_source,
-  find_authored_source_record,
-  AuthoredSourceFound,
-  AuthoredSourceAbsent,
-  AuthoredSourceIsSemanticNode,
-  AuthoredSourceIsCorpusManifest,
-  AuthoredSourceEmpty,
-  insert_from_structure,
-  StoredEdge,
-  AuthoredSourceText,
-}
-import gunbc.scm.commit_closure { table_unresolved_identities }
-import gunbc.scm.integration { CommitIntegration, NoSquashIntegration, SquashIntegrated }
-import gunbc.scm.ancestry { CommitAncestry, RootCommit, DescendsFrom, RepositoryCommitRef }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope, RepositoryCommit,
-  RepositoryDecodeOutcome, RepositoryDecoded, RepositoryDecodeRefused,
-  empty_repository, encode_repository, decode_repository,
-  repository_envelope_format_tag, repository_object_identity_rule_tag,
-  RepositoryEncodeOutcome, RepositoryEncoded, RepositoryEncodeRefused,
-  RepositoryEncodeRefusal, RepositoryEncodeUncontainedTarget, RepositoryEncodeTargetIsAuthoredSource,
-  RepositoryEncodeCommitRootIsAuthoredSource,
-  RepositoryEncodeTargetIsCorpusManifest,
-  RepositoryEncodeCommitRootIsSemanticNode,
-  RepositoryEncodeManifestSourceIsSemanticNode,
-  RepositoryEncodeManifestSourceIsCorpusManifest,
-  RepositoryCommitRootNotInStore,
-  RepositoryEncodeStagedNotInStore,
-  RepositoryEncodeStagedIsAuthoredSource,
-  RepositoryEncodeStagedIsSemanticNode, RepositoryCheckoutNotInCommits,
-  RepositoryCommitParentNotInCommits,
-  RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted,
-  RepositoryEncodeStoreIsPartial,
-  RepositoryEncodeIntakeNotInWholeFormat,
-  RepositoryEncodeAppendCarriesSemanticNode,
-  RepositoryEncodeAppendShadowsRosteredIdentity,
-  RepositoryIndexHasNoObjectRoster,
-  RepositoryIntakeCensusRefused, RepositorySupersessionCensusRefused, RepositorySupersessionRootsUnverifiable,
-  RepositoryObjectRosterMalformed,
-  RepositoryCommitIntegrationSourceNotPreviouslyAdmitted,
-  RepositoryCommitReferenceDuplicated, RepositoryCommitReferenceDuplicatedOnWire,
-  RepositoryCommitReferenceOutsideAllocator, RepositoryDecodedCommitReferenceOutsideAllocator,
-  RepositoryCommitParentNotPreviouslyAdmitted,
-  RepositoryDecodeRefusal, RepositoryDecodeObjectTableRefused,
-  RepositoryMemberReadRefused, RepositoryFormatUnrecognized, RepositoryFormatRetired,
-  RepositoryIdentityRuleUnrecognized,
-  RepositoryTargetReferenceRefused,
-  RepositoryCommitRootReferenceUnresolved, RepositoryCheckoutReferenceUnresolved,
-  RepositoryCommitRootNotInObjectTable, RepositoryCommitRootIsAuthoredSource,
-  RepositoryCommitRootIsSemanticNode,
-  RepositoryStagedReferenceUnresolved,
-  RepositoryStagedNotInObjectTable,
-  RepositoryStagedIsAuthoredSource,
-  RepositoryStagedIsSemanticNode,
-  RepositoryDecodedManifestSourceIsSemanticNode,
-  RepositoryDecodedManifestSourceIsCorpusManifest,
-  RepositoryDecodedTargetIsAuthoredSource,
-  RepositoryDecodedTargetIsCorpusManifest,
-  repository_envelope_load_standing,
-  RepositoryUnexpectedMember, RepositoryMemberContext,
-  RepositoryEnvelopeMembers, RepositoryCommitMembers,
-  encode_repository_checked,
-  RepositoryCommitMint, RepositoryCommitMinted, RepositoryCommitMintAllocatorInvalid,
-  RepositoryCommitMintParentMissing,
-  RepositoryCommitMintRootIsAuthoredSource,
-  RepositoryCommitMintRootMissing, mint_repository_commit,
-  commit_at_reference,
-}
-import gunbc.scm.load_standing { LoadStanding, LoadRequirementAtWrongKind }
-import gunbc.scm.supersession { standing_permission_refusal }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn scm_env_atom(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
-}
-
-fn scm_env_named(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
-}
-
-fn scm_env_program_one() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn scm_env_program_one() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [scm_env_named(name: ^shared, target: scm_env_atom(identity: ^SHARED))],
   )
 }
 
-fn scm_env_program_two() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn scm_env_program_two() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       scm_env_named(name: ^shared, target: scm_env_atom(identity: ^SHARED)),
       scm_env_named(name: ^extra, target: scm_env_atom(identity: ^EXTRA)),
@@ -135,70 +31,70 @@ fn scm_env_program_two() -> Node {
   )
 }
 
-type ScmEnvPut { store: ObjectStore, identity: SemanticNodeTarget }
+type ScmEnvPut { store: gunbc.scm.object_store.ObjectStore, identity: gunbc.scm.object_store.SemanticNodeTarget }
 
-fn scm_env_put(store: ObjectStore, n: Node) -> ScmEnvPut {
-  match store_node(store: store, n: n) {
-    Stored { store: s, node: n } => ScmEnvPut { store: s, identity: node_target_of(reference: n) }
-    LocatorCollision { identity: i, existing: _, incoming: _ } =>
-      ScmEnvPut { store: store, identity: SemanticNodeTarget { locator: i } }
+fn scm_env_put(store: gunbc.scm.object_store.ObjectStore, n: v2.std.node.Node) -> ScmEnvPut {
+  match gunbc.scm.object_store.store_node(store: store, n: n) {
+    gunbc.scm.object_store.Stored { store: s, node: n } => ScmEnvPut { store: s, identity: node_target_of(reference: n) }
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
+      ScmEnvPut { store: store, identity: gunbc.scm.object_store.SemanticNodeTarget { locator: i } }
   }
 }
 
-type ScmEnvSnapshot { store: ObjectStore, identity: CorpusManifestTarget }
+type ScmEnvSnapshot { store: gunbc.scm.object_store.ObjectStore, identity: gunbc.scm.object_store.CorpusManifestTarget }
 
-fn scm_env_snapshot(store: ObjectStore, path: NonEmptyStr, text: String) -> ScmEnvSnapshot {
-  match store_authored_source(store: store, text: text) {
-    SourceLocatorCollision { identity: i, existing: _, incoming: _ } =>
-      ScmEnvSnapshot { store: store, identity: CorpusManifestTarget { locator: i } }
-    SourceStored { store: with_source, source: source } =>
-      match store_corpus_manifest(
+fn scm_env_snapshot(store: gunbc.scm.object_store.ObjectStore, path: std.types.NonEmptyStr, text: String) -> ScmEnvSnapshot {
+  match gunbc.scm.object_store.store_authored_source(store: store, text: text) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: i, existing: _, incoming: _ } =>
+      ScmEnvSnapshot { store: store, identity: gunbc.scm.object_store.CorpusManifestTarget { locator: i } }
+    gunbc.scm.object_store.SourceStored { store: with_source, source: source } =>
+      match gunbc.scm.object_store.store_corpus_manifest(
         store: with_source,
-        entries: [CorpusManifestEntry { path: path, source: authored_source_target_of(reference: source) }]
+        entries: [(gunbc.scm.object_store.CorpusManifestEntry { path: path, source: gunbc.scm.object_store.authored_source_target_of(reference: source) })]
       ) {
-        CorpusManifestDuplicatePath { path: _ } =>
+        gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } =>
           ScmEnvSnapshot {
             store: with_source,
-            identity: CorpusManifestTarget {
-              locator: authored_source_target_locator(target: authored_source_target_of(reference: source)),
+            identity: gunbc.scm.object_store.CorpusManifestTarget {
+              locator: gunbc.scm.object_store.authored_source_target_locator(target: gunbc.scm.object_store.authored_source_target_of(reference: source)),
             },
           }
-        CorpusManifestLocatorCollision { identity: i, existing: _, incoming: _ } =>
-          ScmEnvSnapshot { store: with_source, identity: CorpusManifestTarget { locator: i } }
-        CorpusManifestStored { store: next, manifest: manifest } =>
-          ScmEnvSnapshot { store: next, identity: CorpusManifestTarget { locator: manifest.locator } }
+        gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: i, existing: _, incoming: _ } =>
+          ScmEnvSnapshot { store: with_source, identity: gunbc.scm.object_store.CorpusManifestTarget { locator: i } }
+        gunbc.scm.object_store.CorpusManifestStored { store: next, manifest: manifest } =>
+          ScmEnvSnapshot { store: next, identity: gunbc.scm.object_store.CorpusManifestTarget { locator: manifest.locator } }
       }
   }
 }
 
-fn scm_env_ref(ordinal: Int) -> RepositoryCommitRef {
-  RepositoryCommitRef { identity: MintedId { ordinal: ordinal } }
+fn scm_env_ref(ordinal: Int) -> gunbc.scm.ancestry.RepositoryCommitRef {
+  gunbc.scm.ancestry.RepositoryCommitRef { identity: std.minted_identity.MintedId { ordinal: ordinal } }
 }
 
-fn scm_env_repository_with_store(store: ObjectStore) -> RepositoryEnvelope {
-  RepositoryEnvelope {
+fn scm_env_repository_with_store(store: gunbc.scm.object_store.ObjectStore) -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: store,
     commits: [],
-    commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
     checked_out: none,
     staged: none,
   }
 }
 
-fn scm_env_minted_or(repo: RepositoryEnvelope, root: CorpusManifestTarget, message: String, parent: RepositoryCommitRef?) -> RepositoryEnvelope {
-  match mint_repository_commit(repository: repo, root: root, message: message, parent: parent) {
-    RepositoryCommitMinted { repository: minted, reference: _ } => minted
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => repo
-    RepositoryCommitMintParentMissing { parent: _ } => repo
-    RepositoryCommitMintRootMissing { root: _ } => repo
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => repo
+fn scm_env_minted_or(repo: gunbc.scm.repository_envelope.RepositoryEnvelope, root: gunbc.scm.object_store.CorpusManifestTarget, message: String, parent: gunbc.scm.ancestry.RepositoryCommitRef?) -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  match gunbc.scm.repository_envelope.mint_repository_commit(repository: repo, root: root, message: message, parent: parent) {
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: minted, reference: _ } => minted
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => repo
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => repo
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => repo
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => repo
     RepositoryCommitMintRootIsSemanticNode { root: _ } => repo
   }
 }
 
-fn scm_env_two_commit_repository() -> RepositoryEnvelope {
-  let first = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
-  let second = scm_env_snapshot(store: first.store, path: "two.dag" as NonEmptyStr, text: "module two")
+fn scm_env_two_commit_repository() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  let first = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
+  let second = scm_env_snapshot(store: first.store, path: "two.dag" as std.types.NonEmptyStr, text: "module two")
   let first_commit = scm_env_minted_or(
     repo: scm_env_repository_with_store(store: second.store),
     root: first.identity,
@@ -211,7 +107,7 @@ fn scm_env_two_commit_repository() -> RepositoryEnvelope {
     message: "second",
     parent: Present { value: scm_env_ref(ordinal: 0) },
   )
-  RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: second_commit.store,
     commits: second_commit.commits,
     commit_allocator: second_commit.commit_allocator,
@@ -220,29 +116,29 @@ fn scm_env_two_commit_repository() -> RepositoryEnvelope {
   }
 }
 
-fn scm_env_reloaded(repo: RepositoryEnvelope) -> RepositoryDecodeOutcome {
-  decode_repository(v: encode_repository(repo: repo))
+fn scm_env_reloaded(repo: gunbc.scm.repository_envelope.RepositoryEnvelope) -> gunbc.scm.repository_envelope.RepositoryDecodeOutcome {
+  gunbc.scm.repository_envelope.decode_repository(v: gunbc.scm.repository_envelope.encode_repository(repo: repo))
 }
 
-fn scm_env_refused(outcome: RepositoryDecodeOutcome) -> Bool {
+fn scm_env_refused(outcome: gunbc.scm.repository_envelope.RepositoryDecodeOutcome) -> Bool {
   match outcome {
-    RepositoryDecodeRefused { cause: _ } => true
-    RepositoryDecoded { envelope: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => true
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => false
   }
 }
 
-fn scm_env_commit_count(outcome: RepositoryDecodeOutcome) -> Int {
+fn scm_env_commit_count(outcome: gunbc.scm.repository_envelope.RepositoryDecodeOutcome) -> Int {
   match outcome {
-    RepositoryDecodeRefused { cause: _ } => 0 - 1
-    RepositoryDecoded { envelope: e } => count(e.commits)
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => 0 - 1
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } => count(e.commits)
   }
 }
 
 test fn scm_env_the_mint_records_the_supplied_parent_and_leaves_the_selection() -> Bool {
-  let a = scm_env_snapshot(store: empty_store(), path: "a.dag" as NonEmptyStr, text: "module a")
-  let b = scm_env_snapshot(store: a.store, path: "b.dag" as NonEmptyStr, text: "module b")
-  let c = scm_env_snapshot(store: b.store, path: "c.dag" as NonEmptyStr, text: "module c")
-  let d = scm_env_snapshot(store: c.store, path: "d.dag" as NonEmptyStr, text: "module d")
+  let a = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "a.dag" as std.types.NonEmptyStr, text: "module a")
+  let b = scm_env_snapshot(store: a.store, path: "b.dag" as std.types.NonEmptyStr, text: "module b")
+  let c = scm_env_snapshot(store: b.store, path: "c.dag" as std.types.NonEmptyStr, text: "module c")
+  let d = scm_env_snapshot(store: c.store, path: "d.dag" as std.types.NonEmptyStr, text: "module d")
   let with_a = scm_env_minted_or(
     repo: scm_env_repository_with_store(store: d.store),
     root: a.identity,
@@ -261,7 +157,7 @@ test fn scm_env_the_mint_records_the_supplied_parent_and_leaves_the_selection() 
     message: "c",
     parent: Present { value: scm_env_ref(ordinal: 1) },
   )
-  let selected_a = RepositoryEnvelope {
+  let selected_a = gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: with_c.store,
     commits: with_c.commits,
     commit_allocator: with_c.commit_allocator,
@@ -269,23 +165,23 @@ test fn scm_env_the_mint_records_the_supplied_parent_and_leaves_the_selection() 
     staged: none,
   }
   count(selected_a.commits) == 3
-    && match mint_repository_commit(
+    && match gunbc.scm.repository_envelope.mint_repository_commit(
       repository: selected_a,
       root: d.identity,
       message: "d",
       parent: Present { value: scm_env_ref(ordinal: 1) },
     ) {
-      RepositoryCommitMinted { repository: minted, reference: reference } =>
-        match commit_at_reference(commits: selected_a.commits, reference: reference) {
+      gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: minted, reference: reference } =>
+        match gunbc.scm.repository_envelope.commit_at_reference(commits: selected_a.commits, reference: reference) {
           Present { value: _ } => false
           Absent =>
-            match commit_at_reference(commits: minted.commits, reference: reference) {
+            match gunbc.scm.repository_envelope.commit_at_reference(commits: minted.commits, reference: reference) {
               Absent => false
               Present { value: fresh } =>
-                object_id_eq(left: fresh.root.locator, right: d.identity.locator)
+                gunbc.scm.object_store.object_id_eq(left: fresh.root.locator, right: d.identity.locator)
                   && match fresh.ancestry {
-                    RootCommit => false
-                    DescendsFrom { parent: parent } => parent.identity.ordinal == 1
+                    gunbc.scm.ancestry.RootCommit => false
+                    gunbc.scm.ancestry.DescendsFrom { parent: parent } => parent.identity.ordinal == 1
                   }
             }
         }
@@ -298,39 +194,39 @@ test fn scm_env_the_mint_records_the_supplied_parent_and_leaves_the_selection() 
 }
 
 test fn scm_env_an_empty_repository_round_trips() -> Bool {
-  match scm_env_reloaded(repo: empty_repository()) {
-    RepositoryDecodeRefused { cause: _ } => false
-    RepositoryDecoded { envelope: e } =>
+  match scm_env_reloaded(repo: gunbc.scm.repository_envelope.empty_repository()) {
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } =>
       count(e.commits) == 0 &&
-      store_object_count(store: e.store) == 0 &&
+      gunbc.scm.object_store.store_object_count(store: e.store) == 0 &&
       match e.checked_out { Absent => true, Present { value: _ } => false }
   }
 }
 
 test fn scm_env_an_empty_repository_has_no_phantom_commit() -> Bool {
-  scm_env_commit_count(outcome: scm_env_reloaded(repo: empty_repository())) == 0
+  scm_env_commit_count(outcome: scm_env_reloaded(repo: gunbc.scm.repository_envelope.empty_repository())) == 0
 }
 
 test fn scm_env_the_commit_counter_distinguishes_a_populated_repository() -> Bool {
   scm_env_commit_count(outcome: scm_env_reloaded(repo: scm_env_two_commit_repository())) == 2
 }
 
-fn scm_env_root_signature(commits: List<RepositoryCommit>) -> String {
+fn scm_env_root_signature(commits: std.types.List<gunbc.scm.repository_envelope.RepositoryCommit>) -> String {
   fold(commits, init: "", f: fn(acc, c) { concat(acc, concat("|", c.root.locator.digest as String)) })
 }
 
 test fn scm_env_commit_identities_survive_reconstruction() -> Bool {
   let original = scm_env_two_commit_repository()
   match scm_env_reloaded(repo: original) {
-    RepositoryDecodeRefused { cause: _ } => false
-    RepositoryDecoded { envelope: e } =>
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } =>
       scm_env_root_signature(commits: e.commits) == scm_env_root_signature(commits: original.commits)
   }
 }
 
 test fn scm_env_the_root_signature_distinguishes_order() -> Bool {
   let original = scm_env_two_commit_repository()
-  let reversed = RepositoryEnvelope {
+  let reversed = gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: original.store,
     commits: reverse(original.commits),
     commit_allocator: original.commit_allocator,
@@ -340,18 +236,18 @@ test fn scm_env_the_root_signature_distinguishes_order() -> Bool {
   scm_env_root_signature(commits: reversed.commits) != scm_env_root_signature(commits: original.commits)
 }
 
-fn scm_env_encoded_object_count(v: JsonValue) -> Int {
+fn scm_env_encoded_object_count(v: extdeps.languages.json.emit.JsonValue) -> Int {
   scm_env_count_named_array(members: scm_env_members(v: v), key: "objects")
 }
 
-fn scm_env_count_named_array(members: List<JsonKeyValue>, key: String) -> Int {
+fn scm_env_count_named_array(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, key: String) -> Int {
   fold(members, init: 0, f: fn(acc, m) { scm_env_array_len_if_key(acc: acc, m: m, key: key) })
 }
 
-fn scm_env_array_len_if_key(acc: Int, m: JsonKeyValue, key: String) -> Int {
+fn scm_env_array_len_if_key(acc: Int, m: extdeps.languages.json.emit.JsonKeyValue, key: String) -> Int {
   if m.key == key {
     match m.value {
-      JsonArray { elements: es } => count(es) as Int
+      extdeps.languages.json.emit.JsonArray { elements: es } => count(es) as Int
       _ => acc
     }
   } else {
@@ -360,13 +256,13 @@ fn scm_env_array_len_if_key(acc: Int, m: JsonKeyValue, key: String) -> Int {
 }
 
 test fn scm_env_two_commits_share_one_object_population() -> Bool {
-  scm_env_encoded_object_count(v: encode_repository(repo: scm_env_two_commit_repository())) == 4
+  scm_env_encoded_object_count(v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository())) == 4
 }
 
 test fn scm_env_the_encoded_counter_distinguishes_a_smaller_repository() -> Bool {
-  let only = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
+  let only = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
   scm_env_encoded_object_count(
-    v: encode_repository(
+    v: gunbc.scm.repository_envelope.encode_repository(
       repo: scm_env_minted_or(
         repo: scm_env_repository_with_store(store: only.store),
         root: only.identity,
@@ -377,31 +273,31 @@ test fn scm_env_the_encoded_counter_distinguishes_a_smaller_repository() -> Bool
   ) == 2
 }
 
-fn scm_env_members(v: JsonValue) -> List<JsonKeyValue> {
-  match v { JsonObject { members: ms } => ms, _ => [] }
+fn scm_env_members(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  match v { extdeps.languages.json.emit.JsonObject { members: ms } => ms, _ => [] }
 }
 
-fn scm_env_key_differs(m: JsonKeyValue, key: String) -> Bool {
+fn scm_env_key_differs(m: extdeps.languages.json.emit.JsonKeyValue, key: String) -> Bool {
   m.key != key
 }
 
-fn scm_env_drop_key(members: List<JsonKeyValue>, key: String) -> List<JsonKeyValue> {
+fn scm_env_drop_key(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, key: String) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   filter(members, m => scm_env_key_differs(m: m, key: key))
 }
 
-fn scm_env_with(v: JsonValue, key: String, value: JsonValue) -> JsonValue {
-  json_object(
-    members: concat(scm_env_drop_key(members: scm_env_members(v: v), key: key), [json_kv(key: key, value: value)])
+fn scm_env_with(v: extdeps.languages.json.emit.JsonValue, key: String, value: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
+    members: concat(scm_env_drop_key(members: scm_env_members(v: v), key: key), [extdeps.languages.json.emit.json_kv(key: key, value: value)])
   )
 }
 
 test fn scm_env_an_unrecognized_format_refuses() -> Bool {
   scm_env_refused(
-    outcome: decode_repository(
+    outcome: gunbc.scm.repository_envelope.decode_repository(
       v: scm_env_with(
-        v: encode_repository(repo: scm_env_two_commit_repository()),
+        v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
         key: "format",
-        value: json_string(s: "gunbc-scm-repository-v99")
+        value: extdeps.languages.json.emit.json_string(s: "gunbc-scm-repository-v99")
       )
     )
   )
@@ -409,11 +305,11 @@ test fn scm_env_an_unrecognized_format_refuses() -> Bool {
 
 test fn scm_env_an_unrecognized_identity_rule_refuses() -> Bool {
   scm_env_refused(
-    outcome: decode_repository(
+    outcome: gunbc.scm.repository_envelope.decode_repository(
       v: scm_env_with(
-        v: encode_repository(repo: scm_env_two_commit_repository()),
+        v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
         key: "identity_rule",
-        value: json_string(s: "sha256-structural-v1")
+        value: extdeps.languages.json.emit.json_string(s: "sha256-structural-v1")
       )
     )
   )
@@ -421,11 +317,11 @@ test fn scm_env_an_unrecognized_identity_rule_refuses() -> Bool {
 
 test fn scm_env_a_dangling_checked_out_reference_refuses() -> Bool {
   scm_env_refused(
-    outcome: decode_repository(
+    outcome: gunbc.scm.repository_envelope.decode_repository(
       v: scm_env_with(
-        v: encode_repository(repo: scm_env_two_commit_repository()),
+        v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
         key: "checked_out",
-        value: json_int(n: 9999)
+        value: extdeps.languages.json.emit.json_int(n: 9999)
       )
     )
   )
@@ -433,18 +329,18 @@ test fn scm_env_a_dangling_checked_out_reference_refuses() -> Bool {
 
 test fn scm_env_a_dangling_commit_root_refuses() -> Bool {
   scm_env_refused(
-    outcome: decode_repository(
+    outcome: gunbc.scm.repository_envelope.decode_repository(
       v: scm_env_with(
-        v: encode_repository(repo: scm_env_two_commit_repository()),
+        v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
         key: "commits",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "id", value: json_int(n: 0)),
-                json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: "4242"))])),
-                json_kv(key: "message", value: json_string(s: "dangling")),
-                json_kv(key: "ancestry", value: JsonNull),
+                extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: 0)),
+                extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "4242"))])),
+                extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: "dangling")),
+                extdeps.languages.json.emit.json_kv(key: "ancestry", value: extdeps.languages.json.emit.JsonNull),
               ]
             )
           ]
@@ -455,68 +351,68 @@ test fn scm_env_a_dangling_commit_root_refuses() -> Bool {
 }
 
 test fn scm_env_an_absent_checkout_is_valid_not_a_refusal() -> Bool {
-  match decode_repository(
+  match gunbc.scm.repository_envelope.decode_repository(
     v: scm_env_with(
-      v: encode_repository(repo: scm_env_two_commit_repository()),
+      v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
       key: "checked_out",
-      value: JsonNull
+      value: extdeps.languages.json.emit.JsonNull
     )
   ) {
-    RepositoryDecodeRefused { cause: _ } => false
-    RepositoryDecoded { envelope: e } =>
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } =>
       count(e.commits) == 2 && match e.checked_out { Absent => true, Present { value: _ } => false }
   }
 }
 
 test fn scm_env_survives_serialization_to_text_and_back() -> Bool {
-  let text = serialize_json(v: encode_repository(repo: scm_env_two_commit_repository()))
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => false
-    JsonDocumentParsed { value: reparsed } => scm_env_commit_count(outcome: decode_repository(v: reparsed)) == 2
+  let text = extdeps.languages.json.emit.serialize_json(v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()))
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: reparsed } => scm_env_commit_count(outcome: gunbc.scm.repository_envelope.decode_repository(v: reparsed)) == 2
   }
 }
 
 test fn scm_env_re_encoding_is_stable() -> Bool {
-  let once = encode_repository(repo: scm_env_two_commit_repository())
-  match decode_repository(v: once) {
-    RepositoryDecodeRefused { cause: _ } => false
-    RepositoryDecoded { envelope: e } => serialize_json(v: encode_repository(repo: e)) == serialize_json(v: once)
+  let once = gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository())
+  match gunbc.scm.repository_envelope.decode_repository(v: once) {
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } => extdeps.languages.json.emit.serialize_json(v: gunbc.scm.repository_envelope.encode_repository(repo: e)) == extdeps.languages.json.emit.serialize_json(v: once)
   }
 }
 
-fn scm_env_relabel_commit_json(c: JsonValue) -> JsonValue {
-  scm_env_with(v: c, key: "message", value: json_string(s: "changed"))
+fn scm_env_relabel_commit_json(c: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+  scm_env_with(v: c, key: "message", value: extdeps.languages.json.emit.json_string(s: "changed"))
 }
 
 test fn scm_env_the_byte_comparison_distinguishes_a_message_change() -> Bool {
   let original = scm_env_two_commit_repository()
-  let encoded = encode_repository(repo: original)
+  let encoded = gunbc.scm.repository_envelope.encode_repository(repo: original)
   let relabelled = scm_env_commit_members_mapped(v: encoded, f: c => scm_env_relabel_commit_json(c: c))
-  serialize_json(v: relabelled) != serialize_json(v: encoded)
+  extdeps.languages.json.emit.serialize_json(v: relabelled) != extdeps.languages.json.emit.serialize_json(v: encoded)
 }
 
 test fn scm_env_a_checkout_naming_a_non_commit_object_refuses() -> Bool {
   scm_env_refused(
-    outcome: decode_repository(
+    outcome: gunbc.scm.repository_envelope.decode_repository(
       v: scm_env_with(
-        v: encode_repository(repo: scm_env_two_commit_repository()),
+        v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
         key: "checked_out",
-        value: json_int(n: 3)
+        value: extdeps.languages.json.emit.json_int(n: 3)
       )
     )
   )
 }
 
 test fn scm_env_a_valid_commit_reference_checks_out() -> Bool {
-  match decode_repository(
+  match gunbc.scm.repository_envelope.decode_repository(
     v: scm_env_with(
-      v: encode_repository(repo: scm_env_two_commit_repository()),
+      v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
       key: "checked_out",
-      value: json_int(n: 1)
+      value: extdeps.languages.json.emit.json_int(n: 1)
     )
   ) {
-    RepositoryDecodeRefused { cause: _ } => false
-    RepositoryDecoded { envelope: e } =>
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } =>
       match e.checked_out {
         Absent => false
         Present { value: reference } => reference == scm_env_ref(ordinal: 1)
@@ -524,99 +420,99 @@ test fn scm_env_a_valid_commit_reference_checks_out() -> Bool {
   }
 }
 
-fn scm_env_encode_cause_tag(outcome: RepositoryEncodeOutcome) -> String {
+fn scm_env_encode_cause_tag(outcome: gunbc.scm.repository_envelope.RepositoryEncodeOutcome) -> String {
   match outcome {
-    RepositoryEncoded { value: _ } => "encoded"
-    RepositoryEncodeRefused { cause: cause } =>
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: _ } => "encoded"
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: cause } =>
       match cause {
-        RepositoryEncodeUncontainedTarget { target: _ } => "uncontained_target"
-        RepositoryEncodeTargetIsAuthoredSource { target: _ } => "target_is_authored_source"
-        RepositoryEncodeTargetIsCorpusManifest { target: _ } => "target_is_corpus_manifest"
-        RepositoryEncodeCommitRootIsAuthoredSource { root: _ } => "commit_root_is_authored_source"
-        RepositoryEncodeCommitRootIsSemanticNode { root: _ } => "commit_root_is_semantic_node"
-        RepositoryEncodeManifestSourceIsSemanticNode { source: _ } => "manifest_source_is_node"
-        RepositoryEncodeManifestSourceIsCorpusManifest { source: _ } => "manifest_source_is_manifest"
-        RepositoryEncodeStagedNotInStore { staged: _ } => "staged_not_in_store"
-        RepositoryEncodeStagedIsAuthoredSource { staged: _ } => "staged_is_authored_source"
-        RepositoryEncodeStagedIsSemanticNode { staged: _ } => "staged_is_semantic_node"
-        RepositoryCommitRootNotInStore { root: _ } => "commit_root"
-        RepositoryCheckoutNotInCommits { selected: _ } => "checked_out"
-        RepositoryCommitParentNotInCommits { parent: _ } => "commit_parent"
-        RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: _ } => "commit_integration_source"
-        RepositoryEncodeStoreIsPartial { rostered_shards: _ } => "store_is_partial"
-        RepositoryEncodeAppendCarriesSemanticNode { target: _ } => "append_carries_semantic_node"
-        RepositoryEncodeAppendShadowsRosteredIdentity { identity: _ } => "append_shadows_rostered_identity"
-        RepositoryEncodeIntakeNotInWholeFormat { commit: _ } => "intake_not_in_whole_format"
-        RepositoryCommitReferenceDuplicated { reference: _ } => "commit_duplicate"
-        RepositoryCommitReferenceOutsideAllocator { reference: _, next_ordinal: _ } => "commit_outside_allocator"
+        gunbc.scm.repository_envelope.RepositoryEncodeUncontainedTarget { target: _ } => "uncontained_target"
+        gunbc.scm.repository_envelope.RepositoryEncodeTargetIsAuthoredSource { target: _ } => "target_is_authored_source"
+        gunbc.scm.repository_envelope.RepositoryEncodeTargetIsCorpusManifest { target: _ } => "target_is_corpus_manifest"
+        gunbc.scm.repository_envelope.RepositoryEncodeCommitRootIsAuthoredSource { root: _ } => "commit_root_is_authored_source"
+        gunbc.scm.repository_envelope.RepositoryEncodeCommitRootIsSemanticNode { root: _ } => "commit_root_is_semantic_node"
+        gunbc.scm.repository_envelope.RepositoryEncodeManifestSourceIsSemanticNode { source: _ } => "manifest_source_is_node"
+        gunbc.scm.repository_envelope.RepositoryEncodeManifestSourceIsCorpusManifest { source: _ } => "manifest_source_is_manifest"
+        gunbc.scm.repository_envelope.RepositoryEncodeStagedNotInStore { staged: _ } => "staged_not_in_store"
+        gunbc.scm.repository_envelope.RepositoryEncodeStagedIsAuthoredSource { staged: _ } => "staged_is_authored_source"
+        gunbc.scm.repository_envelope.RepositoryEncodeStagedIsSemanticNode { staged: _ } => "staged_is_semantic_node"
+        gunbc.scm.repository_envelope.RepositoryCommitRootNotInStore { root: _ } => "commit_root"
+        gunbc.scm.repository_envelope.RepositoryCheckoutNotInCommits { selected: _ } => "checked_out"
+        gunbc.scm.repository_envelope.RepositoryCommitParentNotInCommits { parent: _ } => "commit_parent"
+        gunbc.scm.repository_envelope.RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: _ } => "commit_integration_source"
+        gunbc.scm.repository_envelope.RepositoryEncodeStoreIsPartial { rostered_shards: _ } => "store_is_partial"
+        gunbc.scm.repository_envelope.RepositoryEncodeAppendCarriesSemanticNode { target: _ } => "append_carries_semantic_node"
+        gunbc.scm.repository_envelope.RepositoryEncodeAppendShadowsRosteredIdentity { identity: _ } => "append_shadows_rostered_identity"
+        gunbc.scm.repository_envelope.RepositoryEncodeIntakeNotInWholeFormat { commit: _ } => "intake_not_in_whole_format"
+        gunbc.scm.repository_envelope.RepositoryCommitReferenceDuplicated { reference: _ } => "commit_duplicate"
+        gunbc.scm.repository_envelope.RepositoryCommitReferenceOutsideAllocator { reference: _, next_ordinal: _ } => "commit_outside_allocator"
       }
   }
 }
 
-fn scm_env_absent_identity() -> ObjectId {
-  node_target_locator(target: scm_env_put(store: empty_store(), n: scm_env_program_two()).identity)
+fn scm_env_absent_identity() -> gunbc.scm.object_store.ObjectId {
+  gunbc.scm.object_store.node_target_locator(target: scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_program_two()).identity)
 }
 
 type ScmEnvManifestFixture {
-  store: ObjectStore
-  manifest: ObjectId
+  store: gunbc.scm.object_store.ObjectStore
+  manifest: gunbc.scm.object_store.ObjectId
   built: Bool
 }
 
-fn scm_env_manifest_over(store: ObjectStore, locator: ObjectId) -> ScmEnvManifestFixture {
-  match store_corpus_manifest(
+fn scm_env_manifest_over(store: gunbc.scm.object_store.ObjectStore, locator: gunbc.scm.object_store.ObjectId) -> ScmEnvManifestFixture {
+  match gunbc.scm.object_store.store_corpus_manifest(
     store: store,
     entries: [
-      CorpusManifestEntry {
-        path: "witness/manifested.dag" as NonEmptyStr,
-        source: AuthoredSourceTarget { locator: locator },
-      },
+      (gunbc.scm.object_store.CorpusManifestEntry {
+        path: "witness/manifested.dag" as std.types.NonEmptyStr,
+        source: (gunbc.scm.object_store.AuthoredSourceTarget { locator: locator }),
+      }),
     ],
   ) {
-    CorpusManifestStored { store: with_manifest, manifest: manifest } =>
+    gunbc.scm.object_store.CorpusManifestStored { store: with_manifest, manifest: manifest } =>
       ScmEnvManifestFixture { store: with_manifest, manifest: manifest.locator, built: true }
-    CorpusManifestDuplicatePath { path: _ } =>
+    gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } =>
       ScmEnvManifestFixture { store: store, manifest: scm_env_absent_identity(), built: false }
-    CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
+    gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
       ScmEnvManifestFixture { store: store, manifest: scm_env_absent_identity(), built: false }
   }
 }
 
-fn scm_env_empty_manifest(store: ObjectStore) -> ScmEnvManifestFixture {
-  match store_corpus_manifest(store: store, entries: []) {
-    CorpusManifestStored { store: with_manifest, manifest: manifest } =>
+fn scm_env_empty_manifest(store: gunbc.scm.object_store.ObjectStore) -> ScmEnvManifestFixture {
+  match gunbc.scm.object_store.store_corpus_manifest(store: store, entries: []) {
+    gunbc.scm.object_store.CorpusManifestStored { store: with_manifest, manifest: manifest } =>
       ScmEnvManifestFixture { store: with_manifest, manifest: manifest.locator, built: true }
-    CorpusManifestDuplicatePath { path: _ } =>
+    gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } =>
       ScmEnvManifestFixture { store: store, manifest: scm_env_absent_identity(), built: false }
-    CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
+    gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
       ScmEnvManifestFixture { store: store, manifest: scm_env_absent_identity(), built: false }
   }
 }
 
-fn scm_env_refused_manifest_source(outcome: RepositoryEncodeOutcome) -> ObjectId? {
+fn scm_env_refused_manifest_source(outcome: gunbc.scm.repository_envelope.RepositoryEncodeOutcome) -> gunbc.scm.object_store.ObjectId? {
   match outcome {
-    RepositoryEncoded { value: _ } => none
-    RepositoryEncodeRefused { cause: cause } =>
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: _ } => none
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: cause } =>
       match cause {
-        RepositoryEncodeManifestSourceIsSemanticNode { source: source } => Present { value: source }
-        RepositoryEncodeManifestSourceIsCorpusManifest { source: source } => Present { value: source }
+        gunbc.scm.repository_envelope.RepositoryEncodeManifestSourceIsSemanticNode { source: source } => Present { value: source }
+        gunbc.scm.repository_envelope.RepositoryEncodeManifestSourceIsCorpusManifest { source: source } => Present { value: source }
         _ => none
       }
   }
 }
 
-fn scm_env_refusal_names_source(outcome: RepositoryEncodeOutcome, expected: ObjectId) -> Bool {
+fn scm_env_refusal_names_source(outcome: gunbc.scm.repository_envelope.RepositoryEncodeOutcome, expected: gunbc.scm.object_store.ObjectId) -> Bool {
   match scm_env_refused_manifest_source(outcome: outcome) {
     Absent => false
-    Present { value: found } => object_id_eq(left: found, right: expected)
+    Present { value: found } => gunbc.scm.object_store.object_id_eq(left: found, right: expected)
   }
 }
 
 test fn scm_env_a_manifest_source_at_a_program_refuses_rather_than_going_uncontained() -> Bool {
-  let put = scm_env_put(store: empty_store(), n: scm_env_program_one())
-  let locator = node_target_locator(target: put.identity)
+  let put = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_program_one())
+  let locator = gunbc.scm.object_store.node_target_locator(target: put.identity)
   let fixture = scm_env_manifest_over(store: put.store, locator: locator)
-  let outcome = encode_repository_checked(
+  let outcome = gunbc.scm.repository_envelope.encode_repository_checked(
     repo: scm_env_repository_with_store(store: fixture.store),
   )
   fixture.built
@@ -625,9 +521,9 @@ test fn scm_env_a_manifest_source_at_a_program_refuses_rather_than_going_unconta
 }
 
 test fn scm_env_a_manifest_source_at_a_manifest_refuses_and_names_it() -> Bool {
-  let first = scm_env_empty_manifest(store: empty_store())
+  let first = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   let fixture = scm_env_manifest_over(store: first.store, locator: first.manifest)
-  let outcome = encode_repository_checked(
+  let outcome = gunbc.scm.repository_envelope.encode_repository_checked(
     repo: scm_env_repository_with_store(store: fixture.store),
   )
   first.built
@@ -637,18 +533,18 @@ test fn scm_env_a_manifest_source_at_a_manifest_refuses_and_names_it() -> Bool {
 }
 
 test fn scm_env_a_manifest_source_this_store_lacks_is_not_a_refusal() -> Bool {
-  let absent_program = scm_env_put(store: empty_store(), n: scm_env_program_two())
-  let missing = node_target_locator(target: absent_program.identity)
-  let fixture = scm_env_manifest_over(store: empty_store(), locator: missing)
+  let absent_program = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_program_two())
+  let missing = gunbc.scm.object_store.node_target_locator(target: absent_program.identity)
+  let fixture = scm_env_manifest_over(store: gunbc.scm.object_store.empty_store(), locator: missing)
   let repo = scm_env_repository_with_store(store: fixture.store)
   fixture.built
-    && (scm_env_encode_cause_tag(outcome: encode_repository_checked(repo: repo)) == "encoded")
-    && match find_corpus_manifest_record(store: fixture.store, identity: fixture.manifest) {
-         CorpusManifestFound(record) =>
+    && (scm_env_encode_cause_tag(outcome: gunbc.scm.repository_envelope.encode_repository_checked(repo: repo)) == "encoded")
+    && match gunbc.scm.object_store.find_corpus_manifest_record(store: fixture.store, identity: fixture.manifest) {
+         gunbc.scm.object_store.CorpusManifestFound(record) =>
            fold(record.entries, init: false, f: fn(seen, entry) {
              seen
-               || object_id_eq(
-                 left: authored_source_target_locator(target: entry.source),
+               || gunbc.scm.object_store.object_id_eq(
+                 left: gunbc.scm.object_store.authored_source_target_locator(target: entry.source),
                  right: missing,
                )
            })
@@ -656,16 +552,16 @@ test fn scm_env_a_manifest_source_this_store_lacks_is_not_a_refusal() -> Bool {
        }
 }
 
-fn scm_env_absent_root_repository() -> RepositoryEnvelope {
-  let orphan = scm_env_snapshot(store: empty_store(), path: "two.dag" as NonEmptyStr, text: "module two")
-  let held = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
+fn scm_env_absent_root_repository() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  let orphan = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "two.dag" as std.types.NonEmptyStr, text: "module two")
+  let held = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
   let minted = scm_env_minted_or(
     repo: scm_env_repository_with_store(store: orphan.store),
     root: orphan.identity,
     message: "dangling",
     parent: none,
   )
-  RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: held.store,
     commits: minted.commits,
     commit_allocator: minted.commit_allocator,
@@ -674,9 +570,9 @@ fn scm_env_absent_root_repository() -> RepositoryEnvelope {
   }
 }
 
-fn scm_env_rewritten_root_document() -> JsonValue {
-  let orphan = scm_env_snapshot(store: empty_store(), path: "two.dag" as NonEmptyStr, text: "module two")
-  let held = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
+fn scm_env_rewritten_root_document() -> extdeps.languages.json.emit.JsonValue {
+  let orphan = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "two.dag" as std.types.NonEmptyStr, text: "module two")
+  let held = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
   let valid = scm_env_minted_or(
     repo: scm_env_repository_with_store(store: held.store),
     root: held.identity,
@@ -684,14 +580,14 @@ fn scm_env_rewritten_root_document() -> JsonValue {
     parent: none,
   )
   scm_env_commit_members_mapped(
-    v: encode_repository(repo: valid),
+    v: gunbc.scm.repository_envelope.encode_repository(repo: valid),
     f: c => scm_env_with(
       v: c,
       key: "root",
-      value: json_object(members: [
-        json_kv(
+      value: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(
           key: "uncontained",
-          value: json_string(s: corpus_manifest_target_locator(target: orphan.identity).digest as String),
+          value: extdeps.languages.json.emit.json_string(s: gunbc.scm.object_store.corpus_manifest_target_locator(target: orphan.identity).digest as String),
         ),
       ]),
     ),
@@ -699,52 +595,52 @@ fn scm_env_rewritten_root_document() -> JsonValue {
 }
 
 test fn scm_env_a_commit_root_absent_from_the_object_table_refuses_to_decode() -> Bool {
-  scm_env_decode_cause_tag(outcome: decode_repository(v: scm_env_rewritten_root_document()))
+  scm_env_decode_cause_tag(outcome: gunbc.scm.repository_envelope.decode_repository(v: scm_env_rewritten_root_document()))
     == "commit_root_absent"
 }
 
 test fn scm_env_the_same_document_with_its_own_root_decodes() -> Bool {
-  let held = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
+  let held = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
   let valid = scm_env_minted_or(
     repo: scm_env_repository_with_store(store: held.store),
     root: held.identity,
     message: "dangling",
     parent: none,
   )
-  scm_env_decode_cause_tag(outcome: decode_repository(v: encode_repository(repo: valid))) == "decoded"
+  scm_env_decode_cause_tag(outcome: gunbc.scm.repository_envelope.decode_repository(v: gunbc.scm.repository_envelope.encode_repository(repo: valid))) == "decoded"
 }
 
-fn scm_env_non_commit_checkout_repository() -> RepositoryEnvelope {
-  let first = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
-  let second = scm_env_snapshot(store: first.store, path: "two.dag" as NonEmptyStr, text: "module two")
+fn scm_env_non_commit_checkout_repository() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  let first = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
+  let second = scm_env_snapshot(store: first.store, path: "two.dag" as std.types.NonEmptyStr, text: "module two")
   let valid = scm_env_minted_or(
     repo: scm_env_repository_with_store(store: second.store),
     root: first.identity,
     message: "first",
     parent: none,
   )
-  RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: second.store,
     commits: valid.commits,
-    commit_allocator: MintedIdAllocator { next_ordinal: 2 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 2 },
     checked_out: Present { value: scm_env_ref(ordinal: 1) },
     staged: none,
   }
 }
 
 test fn scm_env_an_uncontained_target_refuses_to_encode_and_names_it() -> Bool {
-  let snapshot = scm_env_snapshot(store: empty_store(), path: "two.dag" as NonEmptyStr, text: "module two")
+  let snapshot = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "two.dag" as std.types.NonEmptyStr, text: "module two")
   let full = scm_env_put(store: snapshot.store, n: scm_env_program_two())
-  let grafted = match copy_object(
+  let grafted = match gunbc.scm.object_store.copy_object(
     from: full.store,
     to: snapshot.store,
-    identity: node_target_locator(target: full.identity),
+    identity: gunbc.scm.object_store.node_target_locator(target: full.identity),
   ) {
-    Copied { store: s, reference: _ } => s
-    CopySourceAbsent { identity: _ } => empty_store()
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
+    gunbc.scm.object_store.Copied { store: s, reference: _ } => s
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
   }
-  let repo = RepositoryEnvelope {
+  let repo = gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: grafted,
     commits: scm_env_minted_or(
       repo: scm_env_repository_with_store(store: snapshot.store),
@@ -752,73 +648,73 @@ test fn scm_env_an_uncontained_target_refuses_to_encode_and_names_it() -> Bool {
       message: "grafted",
       parent: none,
     ).commits,
-    commit_allocator: MintedIdAllocator { next_ordinal: 1 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 1 },
     checked_out: none,
     staged: none,
   }
-  let outcome = encode_repository_checked(repo: repo)
+  let outcome = gunbc.scm.repository_envelope.encode_repository_checked(repo: repo)
   (scm_env_encode_cause_tag(outcome: outcome) == "uncontained_target")
     && scm_env_named_target_is_uncontained(outcome: outcome, store: grafted)
 }
 
-fn scm_env_named_target_is_uncontained(outcome: RepositoryEncodeOutcome, store: ObjectStore) -> Bool {
+fn scm_env_named_target_is_uncontained(outcome: gunbc.scm.repository_envelope.RepositoryEncodeOutcome, store: gunbc.scm.object_store.ObjectStore) -> Bool {
   match outcome {
-    RepositoryEncoded { value: _ } => false
-    RepositoryEncodeRefused { cause: c } =>
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: _ } => false
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: c } =>
       match c {
-        RepositoryEncodeUncontainedTarget { target: t } =>
-          fold(table_unresolved_identities(store: store), init: false, f: fn(acc, id) {
-            acc || object_id_eq(left: id, right: t)
+        gunbc.scm.repository_envelope.RepositoryEncodeUncontainedTarget { target: t } =>
+          fold(gunbc.scm.commit_closure.table_unresolved_identities(store: store), init: false, f: fn(acc, id) {
+            acc || gunbc.scm.object_store.object_id_eq(left: id, right: t)
           })
-        RepositoryEncodeTargetIsAuthoredSource { target: _ } => false
-        RepositoryEncodeTargetIsCorpusManifest { target: _ } => false
-        RepositoryEncodeStagedNotInStore { staged: _ } => false
-        RepositoryEncodeStagedIsAuthoredSource { staged: _ } => false
-        RepositoryEncodeStagedIsSemanticNode { staged: _ } => false
-        RepositoryEncodeCommitRootIsAuthoredSource { root: _ } => false
-        RepositoryEncodeCommitRootIsSemanticNode { root: _ } => false
-        RepositoryEncodeManifestSourceIsSemanticNode { source: _ } => false
-        RepositoryEncodeManifestSourceIsCorpusManifest { source: _ } => false
-        RepositoryCommitRootNotInStore { root: _ } => false
-        RepositoryCheckoutNotInCommits { selected: _ } => false
-        RepositoryCommitParentNotInCommits { parent: _ } => false
-        RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: _ } => false
-        RepositoryEncodeStoreIsPartial { rostered_shards: _ } => false
-        RepositoryEncodeAppendCarriesSemanticNode { target: _ } => false
-        RepositoryEncodeAppendShadowsRosteredIdentity { identity: _ } => false
-        RepositoryEncodeIntakeNotInWholeFormat { commit: _ } => false
-        RepositoryCommitReferenceDuplicated { reference: _ } => false
-        RepositoryCommitReferenceOutsideAllocator { reference: _, next_ordinal: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeTargetIsAuthoredSource { target: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeTargetIsCorpusManifest { target: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeStagedNotInStore { staged: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeStagedIsAuthoredSource { staged: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeStagedIsSemanticNode { staged: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeCommitRootIsAuthoredSource { root: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeCommitRootIsSemanticNode { root: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeManifestSourceIsSemanticNode { source: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeManifestSourceIsCorpusManifest { source: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitRootNotInStore { root: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCheckoutNotInCommits { selected: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitParentNotInCommits { parent: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeStoreIsPartial { rostered_shards: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeAppendCarriesSemanticNode { target: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeAppendShadowsRosteredIdentity { identity: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncodeIntakeNotInWholeFormat { commit: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitReferenceDuplicated { reference: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitReferenceOutsideAllocator { reference: _, next_ordinal: _ } => false
       }
   }
 }
 
 test fn scm_env_a_commit_root_absent_from_the_store_refuses_to_encode() -> Bool {
-  scm_env_encode_cause_tag(outcome: encode_repository_checked(repo: scm_env_absent_root_repository())) == "commit_root"
+  scm_env_encode_cause_tag(outcome: gunbc.scm.repository_envelope.encode_repository_checked(repo: scm_env_absent_root_repository())) == "commit_root"
 }
 
 test fn scm_env_a_checkout_naming_a_non_commit_refuses_to_encode() -> Bool {
-  scm_env_encode_cause_tag(outcome: encode_repository_checked(repo: scm_env_non_commit_checkout_repository())) == "checked_out"
+  scm_env_encode_cause_tag(outcome: gunbc.scm.repository_envelope.encode_repository_checked(repo: scm_env_non_commit_checkout_repository())) == "checked_out"
 }
 
 test fn scm_env_a_complete_repository_encodes() -> Bool {
   let repo = scm_env_two_commit_repository()
-  match encode_repository_checked(repo: repo) {
-    RepositoryEncoded { value: v } => serialize_json(v: v) == serialize_json(v: encode_repository(repo: repo))
-    RepositoryEncodeRefused { cause: _ } => false
+  match gunbc.scm.repository_envelope.encode_repository_checked(repo: repo) {
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: v } => extdeps.languages.json.emit.serialize_json(v: v) == extdeps.languages.json.emit.serialize_json(v: gunbc.scm.repository_envelope.encode_repository(repo: repo))
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
   }
 }
 
 
-fn scm_env_wire_of(repo: RepositoryEnvelope) -> List<JsonKeyValue> {
-  scm_env_members(v: encode_repository(repo: repo))
+fn scm_env_wire_of(repo: gunbc.scm.repository_envelope.RepositoryEnvelope) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  scm_env_members(v: gunbc.scm.repository_envelope.encode_repository(repo: repo))
 }
 
-fn scm_env_decode_members(members: List<JsonKeyValue>) -> RepositoryDecodeOutcome {
-  decode_repository(v: json_object(members: members))
+fn scm_env_decode_members(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> gunbc.scm.repository_envelope.RepositoryDecodeOutcome {
+  gunbc.scm.repository_envelope.decode_repository(v: extdeps.languages.json.emit.json_object(members: members))
 }
 
-fn scm_env_decode_tag_of_store(store: ObjectStore) -> String {
+fn scm_env_decode_tag_of_store(store: gunbc.scm.object_store.ObjectStore) -> String {
   scm_env_decode_cause_tag(
     outcome: scm_env_decode_members(
       members: scm_env_wire_of(repo: scm_env_repository_with_store(store: store)),
@@ -827,17 +723,17 @@ fn scm_env_decode_tag_of_store(store: ObjectStore) -> String {
 }
 
 test fn scm_env_a_decoded_manifest_source_at_a_program_refuses() -> Bool {
-  let put = scm_env_put(store: empty_store(), n: scm_env_program_one())
+  let put = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_program_one())
   let fixture = scm_env_manifest_over(
     store: put.store,
-    locator: node_target_locator(target: put.identity),
+    locator: gunbc.scm.object_store.node_target_locator(target: put.identity),
   )
   fixture.built
     && (scm_env_decode_tag_of_store(store: fixture.store) == "decoded_manifest_source_node")
 }
 
 test fn scm_env_a_decoded_manifest_source_at_a_manifest_refuses() -> Bool {
-  let first = scm_env_empty_manifest(store: empty_store())
+  let first = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   let fixture = scm_env_manifest_over(store: first.store, locator: first.manifest)
   first.built
     && fixture.built
@@ -845,21 +741,21 @@ test fn scm_env_a_decoded_manifest_source_at_a_manifest_refuses() -> Bool {
 }
 
 test fn scm_env_a_decoded_manifest_keeps_a_genuinely_absent_source() -> Bool {
-  let absent_program = scm_env_put(store: empty_store(), n: scm_env_program_two())
-  let missing = node_target_locator(target: absent_program.identity)
-  let fixture = scm_env_manifest_over(store: empty_store(), locator: missing)
+  let absent_program = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_program_two())
+  let missing = gunbc.scm.object_store.node_target_locator(target: absent_program.identity)
+  let fixture = scm_env_manifest_over(store: gunbc.scm.object_store.empty_store(), locator: missing)
   fixture.built
     && match scm_env_decode_members(
          members: scm_env_wire_of(repo: scm_env_repository_with_store(store: fixture.store)),
        ) {
-         RepositoryDecodeRefused { cause: _ } => false
-         RepositoryDecoded { envelope: back } =>
-           match find_corpus_manifest_record(store: back.store, identity: fixture.manifest) {
-             CorpusManifestFound(record) =>
+         gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+         gunbc.scm.repository_envelope.RepositoryDecoded { envelope: back } =>
+           match gunbc.scm.object_store.find_corpus_manifest_record(store: back.store, identity: fixture.manifest) {
+             gunbc.scm.object_store.CorpusManifestFound(record) =>
                fold(record.entries, init: false, f: fn(seen, entry) {
                  seen
-                   || object_id_eq(
-                     left: authored_source_target_locator(target: entry.source),
+                   || gunbc.scm.object_store.object_id_eq(
+                     left: gunbc.scm.object_store.authored_source_target_locator(target: entry.source),
                      right: missing,
                    )
                })
@@ -868,42 +764,42 @@ test fn scm_env_a_decoded_manifest_keeps_a_genuinely_absent_source() -> Bool {
        }
 }
 
-fn scm_env_decode_cause_tag(outcome: RepositoryDecodeOutcome) -> String {
+fn scm_env_decode_cause_tag(outcome: gunbc.scm.repository_envelope.RepositoryDecodeOutcome) -> String {
   match outcome {
-    RepositoryDecoded { envelope: _ } => "decoded"
-    RepositoryDecodeRefused { cause: cause } =>
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => "decoded"
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: cause } =>
       match cause {
-        RepositoryDecodeObjectTableRefused { cause: _ } => "object_table"
-        RepositoryMemberReadRefused { cause: _ } => "member_read"
-        RepositoryFormatUnrecognized { found: _ } => "format"
-        RepositoryFormatRetired { found: _ } => "format_retired"
+        gunbc.scm.repository_envelope.RepositoryDecodeObjectTableRefused { cause: _ } => "object_table"
+        gunbc.scm.repository_envelope.RepositoryMemberReadRefused { cause: _ } => "member_read"
+        gunbc.scm.repository_envelope.RepositoryFormatUnrecognized { found: _ } => "format"
+        gunbc.scm.repository_envelope.RepositoryFormatRetired { found: _ } => "format_retired"
         RepositoryShardedIndexIsNotWhole { found: _ } => "format_sharded_index"
         RepositoryShardNotDecodable { detail: _ } => "shard_not_decodable"
-        RepositoryIntakeCensusRefused { cause: _ } => "shard_not_decodable"
-        RepositorySupersessionCensusRefused { cause: _ } => "shard_not_decodable"
-        RepositorySupersessionRootsUnverifiable { missing: _ } => "shard_not_decodable"
-        RepositoryIndexHasNoObjectRoster { found: _ } => "index_has_no_object_roster"
-        RepositoryObjectRosterMalformed { detail: _ } => "object_roster_malformed"
-        RepositoryIdentityRuleUnrecognized { found: _ } => "identity_rule"
-        RepositoryCommitRootReferenceUnresolved { reference: _ } => "commit_root"
-        RepositoryCommitRootNotInObjectTable { root: _ } => "commit_root_absent"
-        RepositoryCommitRootIsAuthoredSource { root: _ } => "commit_root_source"
-        RepositoryCommitRootIsSemanticNode { root: _ } => "commit_root_semantic_node"
-        RepositoryStagedReferenceUnresolved { reference: _ } => "staged_reference"
-        RepositoryStagedNotInObjectTable { staged: _ } => "staged_absent"
-        RepositoryStagedIsAuthoredSource { staged: _ } => "staged_source"
-        RepositoryStagedIsSemanticNode { staged: _ } => "staged_semantic_node"
-        RepositoryDecodedManifestSourceIsSemanticNode { source: _ } => "decoded_manifest_source_node"
-        RepositoryDecodedManifestSourceIsCorpusManifest { source: _ } => "decoded_manifest_source_manifest"
-        RepositoryDecodedTargetIsAuthoredSource { target: _ } => "decoded_target_source"
-        RepositoryDecodedTargetIsCorpusManifest { target: _ } => "decoded_target_manifest"
-        RepositoryCheckoutReferenceUnresolved { reference: _ } => "checked_out"
-        RepositoryCommitReferenceDuplicatedOnWire { reference: _ } => "commit_duplicate"
-        RepositoryCommitParentNotPreviouslyAdmitted { parent: _ } => "commit_parent"
-        RepositoryCommitIntegrationSourceNotPreviouslyAdmitted { source: _ } => "commit_integration_source"
-        RepositoryDecodedCommitReferenceOutsideAllocator { reference: _, next_ordinal: _ } => "commit_outside_allocator"
-        RepositoryUnexpectedMember { context: _, key: _ } => "unexpected_member"
-        RepositoryTargetReferenceRefused { cause: _ } => "target_reference"
+        gunbc.scm.repository_envelope.RepositoryIntakeCensusRefused { cause: _ } => "shard_not_decodable"
+        gunbc.scm.repository_envelope.RepositorySupersessionCensusRefused { cause: _ } => "shard_not_decodable"
+        gunbc.scm.repository_envelope.RepositorySupersessionRootsUnverifiable { missing: _ } => "shard_not_decodable"
+        gunbc.scm.repository_envelope.RepositoryIndexHasNoObjectRoster { found: _ } => "index_has_no_object_roster"
+        gunbc.scm.repository_envelope.RepositoryObjectRosterMalformed { detail: _ } => "object_roster_malformed"
+        gunbc.scm.repository_envelope.RepositoryIdentityRuleUnrecognized { found: _ } => "identity_rule"
+        gunbc.scm.repository_envelope.RepositoryCommitRootReferenceUnresolved { reference: _ } => "commit_root"
+        gunbc.scm.repository_envelope.RepositoryCommitRootNotInObjectTable { root: _ } => "commit_root_absent"
+        gunbc.scm.repository_envelope.RepositoryCommitRootIsAuthoredSource { root: _ } => "commit_root_source"
+        gunbc.scm.repository_envelope.RepositoryCommitRootIsSemanticNode { root: _ } => "commit_root_semantic_node"
+        gunbc.scm.repository_envelope.RepositoryStagedReferenceUnresolved { reference: _ } => "staged_reference"
+        gunbc.scm.repository_envelope.RepositoryStagedNotInObjectTable { staged: _ } => "staged_absent"
+        gunbc.scm.repository_envelope.RepositoryStagedIsAuthoredSource { staged: _ } => "staged_source"
+        gunbc.scm.repository_envelope.RepositoryStagedIsSemanticNode { staged: _ } => "staged_semantic_node"
+        gunbc.scm.repository_envelope.RepositoryDecodedManifestSourceIsSemanticNode { source: _ } => "decoded_manifest_source_node"
+        gunbc.scm.repository_envelope.RepositoryDecodedManifestSourceIsCorpusManifest { source: _ } => "decoded_manifest_source_manifest"
+        gunbc.scm.repository_envelope.RepositoryDecodedTargetIsAuthoredSource { target: _ } => "decoded_target_source"
+        gunbc.scm.repository_envelope.RepositoryDecodedTargetIsCorpusManifest { target: _ } => "decoded_target_manifest"
+        gunbc.scm.repository_envelope.RepositoryCheckoutReferenceUnresolved { reference: _ } => "checked_out"
+        gunbc.scm.repository_envelope.RepositoryCommitReferenceDuplicatedOnWire { reference: _ } => "commit_duplicate"
+        gunbc.scm.repository_envelope.RepositoryCommitParentNotPreviouslyAdmitted { parent: _ } => "commit_parent"
+        gunbc.scm.repository_envelope.RepositoryCommitIntegrationSourceNotPreviouslyAdmitted { source: _ } => "commit_integration_source"
+        gunbc.scm.repository_envelope.RepositoryDecodedCommitReferenceOutsideAllocator { reference: _, next_ordinal: _ } => "commit_outside_allocator"
+        gunbc.scm.repository_envelope.RepositoryUnexpectedMember { context: _, key: _ } => "unexpected_member"
+        gunbc.scm.repository_envelope.RepositoryTargetReferenceRefused { cause: _ } => "target_reference"
       }
   }
 }
@@ -913,7 +809,7 @@ test fn scm_env_an_unknown_envelope_member_refuses() -> Bool {
     outcome: scm_env_decode_members(
       members: concat(
         scm_env_wire_of(repo: scm_env_two_commit_repository()),
-        [json_kv(key: "future_field", value: json_string(s: "x"))]
+        [extdeps.languages.json.emit.json_kv(key: "future_field", value: extdeps.languages.json.emit.json_string(s: "x"))]
       )
     )
   ) == "unexpected_member"
@@ -925,11 +821,11 @@ test fn scm_env_the_unmodified_wire_still_loads() -> Bool {
   ) == "decoded"
 }
 
-fn scm_env_commit_with_extra(m: JsonKeyValue) -> JsonKeyValue {
+fn scm_env_commit_with_extra(m: extdeps.languages.json.emit.JsonKeyValue) -> extdeps.languages.json.emit.JsonKeyValue {
   if m.key == "commits" {
     match m.value {
-      JsonArray { elements: es } =>
-        json_kv(key: "commits", value: json_array(elements: map(es, e => scm_env_widen_commit(v: e))))
+      extdeps.languages.json.emit.JsonArray { elements: es } =>
+        extdeps.languages.json.emit.json_kv(key: "commits", value: extdeps.languages.json.emit.json_array(elements: map(es, e => scm_env_widen_commit(v: e))))
       _ => m
     }
   } else {
@@ -937,10 +833,10 @@ fn scm_env_commit_with_extra(m: JsonKeyValue) -> JsonKeyValue {
   }
 }
 
-fn scm_env_widen_commit(v: JsonValue) -> JsonValue {
+fn scm_env_widen_commit(v: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
   match v {
-    JsonObject { members: ms } =>
-      json_object(members: concat(ms, [json_kv(key: "author", value: json_string(s: "unmodeled"))]))
+    extdeps.languages.json.emit.JsonObject { members: ms } =>
+      extdeps.languages.json.emit.json_object(members: concat(ms, [extdeps.languages.json.emit.json_kv(key: "author", value: extdeps.languages.json.emit.json_string(s: "unmodeled"))]))
     _ => v
   }
 }
@@ -975,7 +871,7 @@ test fn scm_env_an_unrecognized_repository_format_is_the_repositorys_own_refusal
           members: scm_env_wire_of(repo: scm_env_two_commit_repository()),
           key: "format"
         ),
-        [json_kv(key: "format", value: json_string(s: "gunbc.repository.v2"))]
+        [extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: "gunbc.repository.v2"))]
       )
     )
   ) == "format"
@@ -990,19 +886,19 @@ test fn scm_env_a_commit_root_naming_no_position_is_the_repositorys_own_refusal(
           key: "commits"
         ),
         [
-          json_kv(
+          extdeps.languages.json.emit.json_kv(
             key: "commits",
-            value: json_array(
+            value: extdeps.languages.json.emit.json_array(
               elements: [
-                json_object(
+                extdeps.languages.json.emit.json_object(
                   members: [
-                    json_kv(key: "id", value: json_int(n: 0)),
-                    json_kv(
+                    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: 0)),
+                    extdeps.languages.json.emit.json_kv(
                       key: "root",
-                      value: json_object(members: [json_kv(key: "at", value: json_string(s: "9999"))])
+                      value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "9999"))])
                     ),
-                    json_kv(key: "message", value: json_string(s: "orphaned")),
-                    json_kv(key: "ancestry", value: JsonNull),
+                    extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: "orphaned")),
+                    extdeps.languages.json.emit.json_kv(key: "ancestry", value: extdeps.languages.json.emit.JsonNull),
                   ]
                 )
               ]
@@ -1023,16 +919,16 @@ test fn scm_env_a_commit_root_with_no_arms_is_a_target_reference_refusal() -> Bo
           key: "commits"
         ),
         [
-          json_kv(
+          extdeps.languages.json.emit.json_kv(
             key: "commits",
-            value: json_array(
+            value: extdeps.languages.json.emit.json_array(
               elements: [
-                json_object(
+                extdeps.languages.json.emit.json_object(
                   members: [
-                    json_kv(key: "id", value: json_int(n: 0)),
-                    json_kv(key: "root", value: json_object(members: [])),
-                    json_kv(key: "message", value: json_string(s: "armless")),
-                    json_kv(key: "ancestry", value: JsonNull),
+                    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: 0)),
+                    extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [])),
+                    extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: "armless")),
+                    extdeps.languages.json.emit.json_kv(key: "ancestry", value: extdeps.languages.json.emit.JsonNull),
                   ]
                 )
               ]
@@ -1044,11 +940,11 @@ test fn scm_env_a_commit_root_with_no_arms_is_a_target_reference_refusal() -> Bo
   ) == "target_reference"
 }
 
-fn scm_env_commit_ancestry_at(v: JsonValue, reference: RepositoryCommitRef) -> CommitAncestry? {
-  match decode_repository(v: v) {
-    RepositoryDecodeRefused { cause: _ } => none
-    RepositoryDecoded { envelope: e } =>
-      match commit_at_reference(commits: e.commits, reference: reference) {
+fn scm_env_commit_ancestry_at(v: extdeps.languages.json.emit.JsonValue, reference: gunbc.scm.ancestry.RepositoryCommitRef) -> gunbc.scm.ancestry.CommitAncestry? {
+  match gunbc.scm.repository_envelope.decode_repository(v: v) {
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => none
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } =>
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: e.commits, reference: reference) {
         Absent => none
         Present { value: c } => Present { value: c.ancestry }
       }
@@ -1057,62 +953,62 @@ fn scm_env_commit_ancestry_at(v: JsonValue, reference: RepositoryCommitRef) -> C
 
 test fn scm_env_a_stated_parent_survives_the_round_trip() -> Bool {
   let repo = scm_env_two_commit_repository()
-  let encoded = encode_repository(repo: repo)
+  let encoded = gunbc.scm.repository_envelope.encode_repository(repo: repo)
   match scm_env_commit_ancestry_at(v: encoded, reference: scm_env_ref(ordinal: 1)) {
     Absent => false
     Present { value: ancestry } =>
       match ancestry {
-        RootCommit => false
-        DescendsFrom { parent: parent } => parent == scm_env_ref(ordinal: 0)
+        gunbc.scm.ancestry.RootCommit => false
+        gunbc.scm.ancestry.DescendsFrom { parent: parent } => parent == scm_env_ref(ordinal: 0)
       }
   }
 }
 
 test fn scm_env_a_root_commit_survives_as_a_root() -> Bool {
   match scm_env_commit_ancestry_at(
-    v: encode_repository(repo: scm_env_two_commit_repository()),
+    v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
     reference: scm_env_ref(ordinal: 0),
   ) {
     Absent => false
     Present { value: ancestry } =>
       match ancestry {
-        RootCommit => true
-        DescendsFrom { parent: _ } => false
+        gunbc.scm.ancestry.RootCommit => true
+        gunbc.scm.ancestry.DescendsFrom { parent: _ } => false
       }
   }
 }
 
 test fn scm_env_a_commit_without_ancestry_refuses() -> Bool {
-  match decode_repository(v: scm_env_commit_without_ancestry()) {
-    RepositoryDecoded { envelope: _ } => false
-    RepositoryDecodeRefused { cause: _ } => true
+  match gunbc.scm.repository_envelope.decode_repository(v: scm_env_commit_without_ancestry()) {
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => true
   }
 }
 
 test fn scm_env_a_dangling_parent_reference_refuses() -> Bool {
-  match decode_repository(v: scm_env_commit_with_parent_reference(reference: 7)) {
-    RepositoryDecoded { envelope: _ } => false
-    RepositoryDecodeRefused { cause: c } =>
+  match gunbc.scm.repository_envelope.decode_repository(v: scm_env_commit_with_parent_reference(reference: 7)) {
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: c } =>
       match c {
-        RepositoryCommitParentNotPreviouslyAdmitted { parent: p } => p == scm_env_ref(ordinal: 7)
+        gunbc.scm.repository_envelope.RepositoryCommitParentNotPreviouslyAdmitted { parent: p } => p == scm_env_ref(ordinal: 7)
         _ => false
       }
   }
 }
 
 test fn scm_env_a_forward_parent_reference_refuses() -> Bool {
-  scm_env_decode_cause_tag(outcome: decode_repository(v: scm_env_forward_reference_document()))
+  scm_env_decode_cause_tag(outcome: gunbc.scm.repository_envelope.decode_repository(v: scm_env_forward_reference_document()))
     == "commit_parent"
 }
 
-fn scm_env_commit_members_mapped(v: JsonValue, f: fn(JsonValue) -> JsonValue) -> JsonValue {
-  json_object(members: map(scm_env_members(v: v), m => scm_env_commits_member_mapped(m: m, f: f)))
+fn scm_env_commit_members_mapped(v: extdeps.languages.json.emit.JsonValue, f: fn(extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: map(scm_env_members(v: v), m => scm_env_commits_member_mapped(m: m, f: f)))
 }
 
-fn scm_env_commits_member_mapped(m: JsonKeyValue, f: fn(JsonValue) -> JsonValue) -> JsonKeyValue {
+fn scm_env_commits_member_mapped(m: extdeps.languages.json.emit.JsonKeyValue, f: fn(extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonKeyValue {
   if m.key == "commits" {
     match m.value {
-      JsonArray { elements: es } => json_kv(key: "commits", value: json_array(elements: map(es, e => f(e))))
+      extdeps.languages.json.emit.JsonArray { elements: es } => extdeps.languages.json.emit.json_kv(key: "commits", value: extdeps.languages.json.emit.json_array(elements: map(es, e => f(e))))
       _ => m
     }
   } else {
@@ -1120,41 +1016,41 @@ fn scm_env_commits_member_mapped(m: JsonKeyValue, f: fn(JsonValue) -> JsonValue)
   }
 }
 
-fn scm_env_commit_without_ancestry() -> JsonValue {
+fn scm_env_commit_without_ancestry() -> extdeps.languages.json.emit.JsonValue {
   scm_env_commit_members_mapped(
-    v: encode_repository(repo: scm_env_two_commit_repository()),
-    f: c => json_object(members: scm_env_drop_key(members: scm_env_members(v: c), key: "ancestry"))
+    v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
+    f: c => extdeps.languages.json.emit.json_object(members: scm_env_drop_key(members: scm_env_members(v: c), key: "ancestry"))
   )
 }
 
-fn scm_env_commit_with_parent_reference(reference: Int) -> JsonValue {
+fn scm_env_commit_with_parent_reference(reference: Int) -> extdeps.languages.json.emit.JsonValue {
   scm_env_commit_members_mapped(
-    v: encode_repository(repo: scm_env_two_commit_repository()),
-    f: c => scm_env_with(v: c, key: "ancestry", value: json_int(n: reference))
+    v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
+    f: c => scm_env_with(v: c, key: "ancestry", value: extdeps.languages.json.emit.json_int(n: reference))
   )
 }
 
 type ScmEnvForwardAcc {
   index: Int
-  out: List<JsonValue>
+  out: std.types.List<extdeps.languages.json.emit.JsonValue>
 }
 
-fn scm_env_forward_reference_document() -> JsonValue {
-  json_object(
+fn scm_env_forward_reference_document() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: map(
-      scm_env_members(v: encode_repository(repo: scm_env_two_commit_repository())),
+      scm_env_members(v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository())),
       m => scm_env_forward_member(m: m)
     )
   )
 }
 
-fn scm_env_forward_member(m: JsonKeyValue) -> JsonKeyValue {
+fn scm_env_forward_member(m: extdeps.languages.json.emit.JsonKeyValue) -> extdeps.languages.json.emit.JsonKeyValue {
   if m.key == "commits" {
     match m.value {
-      JsonArray { elements: es } =>
-        json_kv(
+      extdeps.languages.json.emit.JsonArray { elements: es } =>
+        extdeps.languages.json.emit.json_kv(
           key: "commits",
-          value: json_array(
+          value: extdeps.languages.json.emit.json_array(
             elements: match fold(
               es,
               init: ScmEnvForwardAcc { index: 0, out: [] },
@@ -1176,57 +1072,57 @@ fn scm_env_forward_member(m: JsonKeyValue) -> JsonKeyValue {
   }
 }
 
-fn scm_env_forward_commit(c: JsonValue, index: Int) -> JsonValue {
+fn scm_env_forward_commit(c: extdeps.languages.json.emit.JsonValue, index: Int) -> extdeps.languages.json.emit.JsonValue {
   if index == 0 {
-    scm_env_with(v: c, key: "ancestry", value: json_int(n: 1))
+    scm_env_with(v: c, key: "ancestry", value: extdeps.languages.json.emit.json_int(n: 1))
   } else {
-    scm_env_with(v: c, key: "ancestry", value: JsonNull)
+    scm_env_with(v: c, key: "ancestry", value: extdeps.languages.json.emit.JsonNull)
   }
 }
 
 test fn scm_env_the_mint_refuses_a_parent_not_already_in_the_repository() -> Bool {
-  let first = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
-  let base = RepositoryEnvelope {
+  let first = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
+  let base = gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: first.store,
     commits: [],
-    commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
     checked_out: none,
     staged: none,
   }
-  match mint_repository_commit(
+  match gunbc.scm.repository_envelope.mint_repository_commit(
     repository: base,
     root: first.identity,
     message: "child",
     parent: Present { value: scm_env_ref(ordinal: 7) },
   ) {
-    RepositoryCommitMintParentMissing { parent: p } => p == scm_env_ref(ordinal: 7)
-    RepositoryCommitMinted { repository: _, reference: _ } => false
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
-    RepositoryCommitMintRootMissing { root: _ } => false
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: p } => p == scm_env_ref(ordinal: 7)
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: _, reference: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
     RepositoryCommitMintRootIsSemanticNode { root: _ } => false
   }
 }
 
-fn scm_env_cycle_document() -> JsonValue {
-  json_object(members: map(
-    scm_env_members(v: encode_repository(repo: scm_env_two_commit_repository())),
+fn scm_env_cycle_document() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: map(
+    scm_env_members(v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository())),
     m => scm_env_cycle_member(m: m),
   ))
 }
 
-fn scm_env_cycle_member(m: JsonKeyValue) -> JsonKeyValue {
+fn scm_env_cycle_member(m: extdeps.languages.json.emit.JsonKeyValue) -> extdeps.languages.json.emit.JsonKeyValue {
   if m.key == "commits" {
     match m.value {
-      JsonArray { elements: es } => json_kv(
+      extdeps.languages.json.emit.JsonArray { elements: es } => extdeps.languages.json.emit.json_kv(
         key: "commits",
-        value: json_array(elements: match fold(
+        value: extdeps.languages.json.emit.json_array(elements: match fold(
           es,
           init: ScmEnvForwardAcc { index: 0, out: [] },
           f: fn(acc, e) { ScmEnvForwardAcc {
             index: acc.index + 1,
             out: concat([
-              scm_env_with(v: e, key: "ancestry", value: json_int(n: if acc.index == 0 { 1 } else { 0 }))
+              scm_env_with(v: e, key: "ancestry", value: extdeps.languages.json.emit.json_int(n: if acc.index == 0 { 1 } else { 0 }))
             ], acc.out),
           } },
         ) {
@@ -1239,74 +1135,74 @@ fn scm_env_cycle_member(m: JsonKeyValue) -> JsonKeyValue {
 }
 
 test fn scm_env_a_cyclic_document_refuses_at_the_external_boundary() -> Bool {
-  scm_env_decode_cause_tag(outcome: decode_repository(v: scm_env_cycle_document())) == "commit_parent"
+  scm_env_decode_cause_tag(outcome: gunbc.scm.repository_envelope.decode_repository(v: scm_env_cycle_document())) == "commit_parent"
 }
 
-fn scm_env_all_commit_ids(v: JsonValue, ordinal: Int) -> JsonValue {
+fn scm_env_all_commit_ids(v: extdeps.languages.json.emit.JsonValue, ordinal: Int) -> extdeps.languages.json.emit.JsonValue {
   scm_env_commit_members_mapped(
     v: v,
-    f: c => scm_env_with(v: c, key: "id", value: json_int(n: ordinal)),
+    f: c => scm_env_with(v: c, key: "id", value: extdeps.languages.json.emit.json_int(n: ordinal)),
   )
 }
 
 test fn scm_env_duplicate_commit_keys_refuse_on_decode() -> Bool {
-  scm_env_decode_cause_tag(outcome: decode_repository(v: scm_env_all_commit_ids(
-    v: encode_repository(repo: scm_env_two_commit_repository()),
+  scm_env_decode_cause_tag(outcome: gunbc.scm.repository_envelope.decode_repository(v: scm_env_all_commit_ids(
+    v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
     ordinal: 0,
   ))) == "commit_duplicate"
 }
 
 test fn scm_env_a_commit_key_outside_the_persisted_watermark_refuses() -> Bool {
-  scm_env_decode_cause_tag(outcome: decode_repository(v: scm_env_all_commit_ids(
-    v: encode_repository(repo: scm_env_two_commit_repository()),
+  scm_env_decode_cause_tag(outcome: gunbc.scm.repository_envelope.decode_repository(v: scm_env_all_commit_ids(
+    v: gunbc.scm.repository_envelope.encode_repository(repo: scm_env_two_commit_repository()),
     ordinal: 9,
   ))) == "commit_outside_allocator"
 }
 
 test fn scm_env_deleting_the_highest_commit_does_not_reuse_its_identity() -> Bool {
   let repo = scm_env_two_commit_repository()
-  let first_only = RepositoryEnvelope {
+  let first_only = gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: repo.store,
     commits: filter(repo.commits, c => c.reference == scm_env_ref(ordinal: 0)),
     commit_allocator: repo.commit_allocator,
     checked_out: none,
     staged: none,
   }
-  let second_root = scm_env_snapshot(store: first_only.store, path: "two.dag" as NonEmptyStr, text: "module two").identity
-  match mint_repository_commit(
+  let second_root = scm_env_snapshot(store: first_only.store, path: "two.dag" as std.types.NonEmptyStr, text: "module two").identity
+  match gunbc.scm.repository_envelope.mint_repository_commit(
     repository: first_only,
     root: second_root,
     message: "after deletion",
     parent: Present { value: scm_env_ref(ordinal: 0) },
   ) {
-    RepositoryCommitMinted { repository: _, reference: r } => r == scm_env_ref(ordinal: 2)
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
-    RepositoryCommitMintParentMissing { parent: _ } => false
-    RepositoryCommitMintRootMissing { root: _ } => false
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: _, reference: r } => r == scm_env_ref(ordinal: 2)
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
     RepositoryCommitMintRootIsSemanticNode { root: _ } => false
   }
 }
 
 test fn scm_env_reordering_does_not_silently_retarget_a_parent() -> Bool {
   let repo = scm_env_two_commit_repository()
-  let reordered = RepositoryEnvelope {
+  let reordered = gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: repo.store,
     commits: reverse(repo.commits),
     commit_allocator: repo.commit_allocator,
     checked_out: repo.checked_out,
     staged: none,
   }
-  scm_env_encode_cause_tag(outcome: encode_repository_checked(repo: reordered)) == "commit_parent"
+  scm_env_encode_cause_tag(outcome: gunbc.scm.repository_envelope.encode_repository_checked(repo: reordered)) == "commit_parent"
 }
 
 test fn scm_env_reordering_rows_does_not_change_which_commit_a_key_names() -> Bool {
   let repo = scm_env_two_commit_repository()
   let reordered = reverse(repo.commits)
-  match commit_at_reference(commits: reordered, reference: scm_env_ref(ordinal: 0)) {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: reordered, reference: scm_env_ref(ordinal: 0)) {
     Absent => false
     Present { value: first } =>
-      match commit_at_reference(commits: reordered, reference: scm_env_ref(ordinal: 1)) {
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: reordered, reference: scm_env_ref(ordinal: 1)) {
         Absent => false
         Present { value: second } => first.message == "first" && second.message == "second"
       }
@@ -1314,83 +1210,83 @@ test fn scm_env_reordering_rows_does_not_change_which_commit_a_key_names() -> Bo
 }
 
 test fn env_a_commit_root_that_is_a_source_file_refuses_as_authored_source() -> Bool {
-  match store_authored_source(store: empty_store(), text: "not a program") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
-    SourceStored { store: store, source: file } =>
-      match mint_repository_commit(
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "not a program") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
+    gunbc.scm.object_store.SourceStored { store: store, source: file } =>
+      match gunbc.scm.repository_envelope.mint_repository_commit(
         repository: scm_env_repository_with_store(store: store),
-        root: CorpusManifestTarget { locator: file.locator },
+        root: (gunbc.scm.object_store.CorpusManifestTarget { locator: file.locator }),
         message: "root is a file",
         parent: none,
       ) {
-        RepositoryCommitMintRootIsAuthoredSource { root: r } =>
-          object_id_eq(left: r, right: file.locator)
+        gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: r } =>
+          gunbc.scm.object_store.object_id_eq(left: r, right: file.locator)
         RepositoryCommitMintRootIsSemanticNode { root: _ } => false
-        RepositoryCommitMinted { repository: _, reference: _ } => false
-        RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
-        RepositoryCommitMintParentMissing { parent: _ } => false
-        RepositoryCommitMintRootMissing { root: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: _, reference: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => false
+        gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => false
       }
   }
 }
 
 test fn env_a_commit_root_that_is_a_semantic_node_refuses() -> Bool {
-  let put = scm_env_put(store: empty_store(), n: scm_env_atom(identity: "program"))
-  match mint_repository_commit(
+  let put = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_atom(identity: "program"))
+  match gunbc.scm.repository_envelope.mint_repository_commit(
     repository: scm_env_repository_with_store(store: put.store),
-    root: CorpusManifestTarget { locator: node_target_locator(target: put.identity) },
+    root: (gunbc.scm.object_store.CorpusManifestTarget { locator: gunbc.scm.object_store.node_target_locator(target: put.identity) }),
     message: "root is a program",
     parent: none,
   ) {
     RepositoryCommitMintRootIsSemanticNode { root: r } =>
-      object_id_eq(left: r, right: node_target_locator(target: put.identity))
-    RepositoryCommitMinted { repository: _, reference: _ } => false
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
-    RepositoryCommitMintParentMissing { parent: _ } => false
-    RepositoryCommitMintRootMissing { root: _ } => false
+      gunbc.scm.object_store.object_id_eq(left: r, right: gunbc.scm.object_store.node_target_locator(target: put.identity))
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: _, reference: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => false
   }
 }
 
 test fn env_a_commit_root_that_is_a_corpus_manifest_mints() -> Bool {
-  let snapshot = scm_env_snapshot(store: empty_store(), path: "one.dag" as NonEmptyStr, text: "module one")
-  match mint_repository_commit(
+  let snapshot = scm_env_snapshot(store: gunbc.scm.object_store.empty_store(), path: "one.dag" as std.types.NonEmptyStr, text: "module one")
+  match gunbc.scm.repository_envelope.mint_repository_commit(
     repository: scm_env_repository_with_store(store: snapshot.store),
     root: snapshot.identity,
     message: "root is a snapshot",
     parent: none,
   ) {
-    RepositoryCommitMinted { repository: _, reference: _ } => true
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: _, reference: _ } => true
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => false
     RepositoryCommitMintRootIsSemanticNode { root: _ } => false
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
-    RepositoryCommitMintParentMissing { parent: _ } => false
-    RepositoryCommitMintRootMissing { root: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => false
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => false
   }
 }
 
 test fn scm_env_a_source_occupied_target_refuses_to_encode_as_its_own_cause() -> Bool {
-  let occupied = match store_authored_source(store: empty_store(), text: "not a program\n") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
-    SourceStored { store: with_file, source: file } =>
-      match insert_from_structure(
+  let occupied = match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "not a program\n") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
+      match gunbc.scm.object_store.insert_from_structure(
         store: with_file,
-        kind: TypeNode { connective: Conj },
+        kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
         children: [
-          StoredEdge { label: Authored { name: ^only_child }, target: SemanticNodeTarget { locator: file.locator } },
+          (gunbc.scm.object_store.StoredEdge { label: (v2.std.node.Authored { name: ^only_child }), target: (gunbc.scm.object_store.SemanticNodeTarget { locator: file.locator }) }),
         ],
       ) {
-        LocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
-        Stored { store: assembled, node: _ } => assembled
+        gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
+        gunbc.scm.object_store.Stored { store: assembled, node: _ } => assembled
       }
   }
-  (store_object_count(store: occupied) == 2)
+  (gunbc.scm.object_store.store_object_count(store: occupied) == 2)
     && (scm_env_encode_cause_tag(
-      outcome: encode_repository_checked(
-        repo: RepositoryEnvelope {
+      outcome: gunbc.scm.repository_envelope.encode_repository_checked(
+        repo: gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: occupied,
           commits: [],
-          commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+          commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
           checked_out: none,
           staged: none,
         }
@@ -1398,24 +1294,24 @@ test fn scm_env_a_source_occupied_target_refuses_to_encode_as_its_own_cause() ->
     ) == "target_is_authored_source")
 }
 
-fn scm_env_fallback_id() -> ObjectId {
-  node_target_locator(target: scm_env_put(store: empty_store(), n: scm_env_program_one()).identity)
+fn scm_env_fallback_id() -> gunbc.scm.object_store.ObjectId {
+  gunbc.scm.object_store.node_target_locator(target: scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_program_one()).identity)
 }
 
 fn scm_env_unreached_source_text() -> String {
   "the repository holds this file, and no commit reaches it"
 }
 
-type ScmEnvSourceFixture { repo: RepositoryEnvelope, source: ObjectId, ok: Bool }
+type ScmEnvSourceFixture { repo: gunbc.scm.repository_envelope.RepositoryEnvelope, source: gunbc.scm.object_store.ObjectId, ok: Bool }
 
 fn scm_env_repository_with_an_unreached_source() -> ScmEnvSourceFixture {
   let base = scm_env_two_commit_repository()
-  match store_authored_source(store: base.store, text: scm_env_unreached_source_text()) {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+  match gunbc.scm.object_store.store_authored_source(store: base.store, text: scm_env_unreached_source_text()) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
       ScmEnvSourceFixture { repo: base, source: scm_env_fallback_id(), ok: false }
-    SourceStored { store: with_source, source: source } =>
+    gunbc.scm.object_store.SourceStored { store: with_source, source: source } =>
       ScmEnvSourceFixture {
-        repo: RepositoryEnvelope {
+        repo: gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: with_source,
           commits: base.commits,
           commit_allocator: base.commit_allocator,
@@ -1432,57 +1328,57 @@ test fn scm_env_an_authored_source_no_commit_reaches_survives_the_round_trip() -
   let fx = scm_env_repository_with_an_unreached_source()
   fx.ok
     && match scm_env_reloaded(repo: fx.repo) {
-      RepositoryDecodeRefused { cause: _ } => false
-      RepositoryDecoded { envelope: e } =>
-        match find_authored_source_record(store: e.store, identity: fx.source) {
-          AuthoredSourceAbsent { identity: _ } => false
-          AuthoredSourceIsSemanticNode { identity: _ } => false
-          AuthoredSourceIsCorpusManifest { identity: _ } => false
-          AuthoredSourceFound(record) =>
-            object_id_eq(left: record.identity.locator, right: fx.source)
+      gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+      gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } =>
+        match gunbc.scm.object_store.find_authored_source_record(store: e.store, identity: fx.source) {
+          gunbc.scm.object_store.AuthoredSourceAbsent { identity: _ } => false
+          gunbc.scm.object_store.AuthoredSourceIsSemanticNode { identity: _ } => false
+          gunbc.scm.object_store.AuthoredSourceIsCorpusManifest { identity: _ } => false
+          gunbc.scm.object_store.AuthoredSourceFound(record) =>
+            gunbc.scm.object_store.object_id_eq(left: record.identity.locator, right: fx.source)
               && match record.content {
-                AuthoredSourceEmpty => false
-                AuthoredSourceText(text) => (text as String) == scm_env_unreached_source_text()
+                gunbc.scm.object_store.AuthoredSourceEmpty => false
+                gunbc.scm.object_store.AuthoredSourceText(text) => (text as String) == scm_env_unreached_source_text()
               }
         }
     }
 }
 
 
-fn scm_env_objects_of(members: List<JsonKeyValue>) -> List<JsonValue> {
+fn scm_env_objects_of(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   fold(members, init: [], f: fn(acc, m) {
     if m.key == "objects" {
-      match m.value { JsonArray { elements: es } => es, _ => acc }
+      match m.value { extdeps.languages.json.emit.JsonArray { elements: es } => es, _ => acc }
     } else {
       acc
     }
   })
 }
 
-fn scm_env_with_objects(members: List<JsonKeyValue>, objects: List<JsonValue>) -> List<JsonKeyValue> {
+fn scm_env_with_objects(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, objects: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   map(members, m => if m.key == "objects" {
-    json_kv(key: "objects", value: json_array(elements: objects))
+    extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: objects))
   } else {
     m
   })
 }
 
-fn scm_env_expected_referring_entry(path: String, locator: ObjectId) -> String {
-  serialize_json(
-    v: json_object(
+fn scm_env_expected_referring_entry(path: String, locator: gunbc.scm.object_store.ObjectId) -> String {
+  extdeps.languages.json.emit.serialize_json(
+    v: extdeps.languages.json.emit.json_object(
       members: [
-        json_kv(
+        extdeps.languages.json.emit.json_kv(
           key: "manifest",
-          value: json_array(
+          value: extdeps.languages.json.emit.json_array(
             elements: [
-              json_object(
+              extdeps.languages.json.emit.json_object(
                 members: [
-                  json_kv(key: "path", value: json_string(s: path)),
-                  json_kv(
+                  extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+                  extdeps.languages.json.emit.json_kv(
                     key: "source",
-                    value: json_object(
+                    value: extdeps.languages.json.emit.json_object(
                       members: [
-                        json_kv(key: "uncontained", value: json_string(s: locator.digest as String)),
+                        extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: locator.digest as String)),
                       ]
                     ),
                   ),
@@ -1496,14 +1392,14 @@ fn scm_env_expected_referring_entry(path: String, locator: ObjectId) -> String {
   )
 }
 
-fn scm_env_object_json_at(members: List<JsonKeyValue>, index: Int) -> String {
+fn scm_env_object_json_at(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, index: Int) -> String {
   match fold(
     scm_env_objects_of(members: members),
     init: ScmEnvIndexedJson { at: 0, found: "" },
     f: fn(acc, o) {
       ScmEnvIndexedJson {
         at: acc.at + 1,
-        found: if acc.at == index { serialize_json(v: o) } else { acc.found },
+        found: if acc.at == index { extdeps.languages.json.emit.serialize_json(v: o) } else { acc.found },
       }
     }
   ) {
@@ -1513,29 +1409,29 @@ fn scm_env_object_json_at(members: List<JsonKeyValue>, index: Int) -> String {
 
 type ScmEnvIndexedJson { at: Int, found: String }
 
-fn scm_env_object_count(members: List<JsonKeyValue>) -> Int {
-  length(xs: scm_env_objects_of(members: members))
+fn scm_env_object_count(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> Int {
+  std.algebra.length(xs: scm_env_objects_of(members: members))
 }
 
-fn scm_env_reversed_wire_of(store: ObjectStore) -> List<JsonKeyValue> {
+fn scm_env_reversed_wire_of(store: gunbc.scm.object_store.ObjectStore) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   let members = scm_env_wire_of(repo: scm_env_repository_with_store(store: store))
   scm_env_with_objects(members: members, objects: reverse(scm_env_objects_of(members: members)))
 }
 
-fn scm_env_leaf_program() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^LEAF } }, children: [])
+fn scm_env_leaf_program() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^LEAF } }, children: [])
 }
 
 fn scm_env_manifest_over_a_program() -> ScmEnvManifestFixture {
-  let put = scm_env_put(store: empty_store(), n: scm_env_leaf_program())
-  scm_env_manifest_over(store: put.store, locator: node_target_locator(target: put.identity))
+  let put = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_leaf_program())
+  scm_env_manifest_over(store: put.store, locator: gunbc.scm.object_store.node_target_locator(target: put.identity))
 }
 
-fn scm_env_program_locator() -> ObjectId {
-  node_target_locator(target: scm_env_put(store: empty_store(), n: scm_env_leaf_program()).identity)
+fn scm_env_program_locator() -> gunbc.scm.object_store.ObjectId {
+  gunbc.scm.object_store.node_target_locator(target: scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_leaf_program()).identity)
 }
 
-fn scm_env_referrer_is_at(members: List<JsonKeyValue>, index: Int, locator: ObjectId) -> Bool {
+fn scm_env_referrer_is_at(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, index: Int, locator: gunbc.scm.object_store.ObjectId) -> Bool {
   (scm_env_object_count(members: members) == 2)
     && (scm_env_object_json_at(members: members, index: index)
       == scm_env_expected_referring_entry(path: "witness/manifested.dag", locator: locator))
@@ -1562,7 +1458,7 @@ test fn scm_env_a_manifest_source_at_a_program_emitted_after_it_still_refuses() 
 }
 
 test fn scm_env_the_writer_emits_a_manifest_occupant_before_the_manifest() -> Bool {
-  let first = scm_env_empty_manifest(store: empty_store())
+  let first = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   let fixture = scm_env_manifest_over(store: first.store, locator: first.manifest)
   first.built
     && fixture.built
@@ -1574,7 +1470,7 @@ test fn scm_env_the_writer_emits_a_manifest_occupant_before_the_manifest() -> Bo
 }
 
 test fn scm_env_a_manifest_source_at_a_manifest_emitted_after_it_still_refuses() -> Bool {
-  let first = scm_env_empty_manifest(store: empty_store())
+  let first = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   let fixture = scm_env_manifest_over(store: first.store, locator: first.manifest)
   let wire = scm_env_reversed_wire_of(store: fixture.store)
   let outcome = scm_env_decode_members(members: wire)
@@ -1585,30 +1481,30 @@ test fn scm_env_a_manifest_source_at_a_manifest_emitted_after_it_still_refuses()
     && scm_env_decode_names(outcome: outcome, expected: first.manifest)
 }
 
-fn scm_env_decode_refusal_locator(outcome: RepositoryDecodeOutcome) -> ObjectId? {
+fn scm_env_decode_refusal_locator(outcome: gunbc.scm.repository_envelope.RepositoryDecodeOutcome) -> gunbc.scm.object_store.ObjectId? {
   match outcome {
-    RepositoryDecoded { envelope: _ } => none
-    RepositoryDecodeRefused { cause: cause } =>
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => none
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: cause } =>
       match cause {
-        RepositoryDecodedManifestSourceIsSemanticNode { source: id } => Present { value: id }
-        RepositoryDecodedManifestSourceIsCorpusManifest { source: id } => Present { value: id }
-        RepositoryDecodedTargetIsAuthoredSource { target: id } => Present { value: id }
-        RepositoryDecodedTargetIsCorpusManifest { target: id } => Present { value: id }
+        gunbc.scm.repository_envelope.RepositoryDecodedManifestSourceIsSemanticNode { source: id } => Present { value: id }
+        gunbc.scm.repository_envelope.RepositoryDecodedManifestSourceIsCorpusManifest { source: id } => Present { value: id }
+        gunbc.scm.repository_envelope.RepositoryDecodedTargetIsAuthoredSource { target: id } => Present { value: id }
+        gunbc.scm.repository_envelope.RepositoryDecodedTargetIsCorpusManifest { target: id } => Present { value: id }
         _ => none
       }
   }
 }
 
-fn scm_env_decode_names(outcome: RepositoryDecodeOutcome, expected: ObjectId) -> Bool {
+fn scm_env_decode_names(outcome: gunbc.scm.repository_envelope.RepositoryDecodeOutcome, expected: gunbc.scm.object_store.ObjectId) -> Bool {
   match scm_env_decode_refusal_locator(outcome: outcome) {
     Absent => false
-    Present { value: found } => object_id_eq(left: found, right: expected)
+    Present { value: found } => gunbc.scm.object_store.object_id_eq(left: found, right: expected)
   }
 }
 
 test fn scm_env_a_decoded_manifest_source_refusal_names_the_occupying_program() -> Bool {
-  let put = scm_env_put(store: empty_store(), n: scm_env_leaf_program())
-  let locator = node_target_locator(target: put.identity)
+  let put = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_leaf_program())
+  let locator = gunbc.scm.object_store.node_target_locator(target: put.identity)
   let fixture = scm_env_manifest_over(store: put.store, locator: locator)
   fixture.built
     && scm_env_decode_names(
@@ -1619,52 +1515,52 @@ test fn scm_env_a_decoded_manifest_source_refusal_names_the_occupying_program() 
     )
 }
 
-fn scm_env_child_over(store: ObjectStore, locator: ObjectId) -> ObjectStore {
-  match insert_from_structure(
+fn scm_env_child_over(store: gunbc.scm.object_store.ObjectStore, locator: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.ObjectStore {
+  match gunbc.scm.object_store.insert_from_structure(
     store: store,
-    kind: TypeNode { connective: Conj },
+    kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
     children: [
-      StoredEdge { label: Authored { name: ^only_child }, target: SemanticNodeTarget { locator: locator } },
+      (gunbc.scm.object_store.StoredEdge { label: (v2.std.node.Authored { name: ^only_child }), target: (gunbc.scm.object_store.SemanticNodeTarget { locator: locator }) }),
     ],
   ) {
-    LocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
-    Stored { store: assembled, node: _ } => assembled
+    gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.Stored { store: assembled, node: _ } => assembled
   }
 }
 
 test fn scm_env_a_decoded_child_at_a_file_refuses_and_names_it() -> Bool {
-  match store_authored_source(store: empty_store(), text: "not a program\n") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
-    SourceStored { store: with_file, source: file } =>
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "not a program\n") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
       let assembled = scm_env_child_over(store: with_file, locator: file.locator)
       let outcome = scm_env_decode_members(
         members: scm_env_wire_of(repo: scm_env_repository_with_store(store: assembled)),
       )
-      (store_object_count(store: assembled) == 2)
+      (gunbc.scm.object_store.store_object_count(store: assembled) == 2)
         && (scm_env_decode_cause_tag(outcome: outcome) == "decoded_target_source")
         && scm_env_decode_names(outcome: outcome, expected: file.locator)
   }
 }
 
 test fn scm_env_a_decoded_child_at_a_manifest_refuses_and_names_it() -> Bool {
-  let manifest = scm_env_empty_manifest(store: empty_store())
+  let manifest = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   let assembled = scm_env_child_over(store: manifest.store, locator: manifest.manifest)
   let outcome = scm_env_decode_members(
     members: scm_env_wire_of(repo: scm_env_repository_with_store(store: assembled)),
   )
   manifest.built
-    && (store_object_count(store: assembled) == 2)
+    && (gunbc.scm.object_store.store_object_count(store: assembled) == 2)
     && (scm_env_decode_cause_tag(outcome: outcome) == "decoded_target_manifest")
     && scm_env_decode_names(outcome: outcome, expected: manifest.manifest)
 }
 
 test fn scm_env_a_decoded_child_at_a_program_decodes() -> Bool {
-  let put = scm_env_put(store: empty_store(), n: scm_env_leaf_program())
+  let put = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_leaf_program())
   let assembled = scm_env_child_over(
     store: put.store,
-    locator: node_target_locator(target: put.identity),
+    locator: gunbc.scm.object_store.node_target_locator(target: put.identity),
   )
-  (store_object_count(store: assembled) == 2)
+  (gunbc.scm.object_store.store_object_count(store: assembled) == 2)
     && (scm_env_decode_cause_tag(
       outcome: scm_env_decode_members(
         members: scm_env_wire_of(repo: scm_env_repository_with_store(store: assembled)),
@@ -1672,13 +1568,13 @@ test fn scm_env_a_decoded_child_at_a_program_decodes() -> Bool {
     ) == "decoded")
 }
 
-fn scm_env_wrong_kind_barred(outcome: RepositoryDecodeOutcome) -> Bool {
+fn scm_env_wrong_kind_barred(outcome: gunbc.scm.repository_envelope.RepositoryDecodeOutcome) -> Bool {
   match outcome {
-    RepositoryDecoded { envelope: _ } => false
-    RepositoryDecodeRefused { cause: cause } =>
-      match repository_envelope_load_standing(cause: cause) {
-        LoadRequirementAtWrongKind =>
-          match standing_permission_refusal(standing: LoadRequirementAtWrongKind) {
+    gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => false
+    gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: cause } =>
+      match gunbc.scm.repository_envelope.repository_envelope_load_standing(cause: cause) {
+        gunbc.scm.load_standing.LoadRequirementAtWrongKind =>
+          match gunbc.scm.supersession.standing_permission_refusal(standing: gunbc.scm.load_standing.LoadRequirementAtWrongKind) {
             Present { value: _ } => true
             Absent => false
           }
@@ -1688,9 +1584,9 @@ fn scm_env_wrong_kind_barred(outcome: RepositoryDecodeOutcome) -> Bool {
 }
 
 test fn scm_env_an_uncontained_child_at_a_file_stands_as_a_wrong_kind_requirement() -> Bool {
-  match store_authored_source(store: empty_store(), text: "not a program\n") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
-    SourceStored { store: with_file, source: file } =>
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "not a program\n") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
       scm_env_wrong_kind_barred(
         outcome: scm_env_decode_members(
           members: scm_env_wire_of(
@@ -1704,10 +1600,10 @@ test fn scm_env_an_uncontained_child_at_a_file_stands_as_a_wrong_kind_requiremen
 }
 
 test fn scm_env_an_uncontained_manifest_source_at_a_program_stands_as_a_wrong_kind_requirement() -> Bool {
-  let put = scm_env_put(store: empty_store(), n: scm_env_leaf_program())
+  let put = scm_env_put(store: gunbc.scm.object_store.empty_store(), n: scm_env_leaf_program())
   let fixture = scm_env_manifest_over(
     store: put.store,
-    locator: node_target_locator(target: put.identity),
+    locator: gunbc.scm.object_store.node_target_locator(target: put.identity),
   )
   fixture.built
     && scm_env_wrong_kind_barred(
@@ -1718,7 +1614,7 @@ test fn scm_env_an_uncontained_manifest_source_at_a_program_stands_as_a_wrong_ki
 }
 
 test fn scm_env_an_uncontained_child_at_a_manifest_stands_as_a_wrong_kind_requirement() -> Bool {
-  let manifest = scm_env_empty_manifest(store: empty_store())
+  let manifest = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   manifest.built
     && scm_env_wrong_kind_barred(
       outcome: scm_env_decode_members(
@@ -1732,7 +1628,7 @@ test fn scm_env_an_uncontained_child_at_a_manifest_stands_as_a_wrong_kind_requir
 }
 
 test fn scm_env_an_uncontained_manifest_source_at_a_manifest_stands_as_a_wrong_kind_requirement() -> Bool {
-  let first = scm_env_empty_manifest(store: empty_store())
+  let first = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   let fixture = scm_env_manifest_over(store: first.store, locator: first.manifest)
   first.built
     && fixture.built
@@ -1744,24 +1640,24 @@ test fn scm_env_an_uncontained_manifest_source_at_a_manifest_stands_as_a_wrong_k
 }
 
 fn scm_env_expected_source_entry(text: String) -> String {
-  serialize_json(v: json_object(members: [json_kv(key: "source", value: json_string(s: text))]))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: text))]))
 }
 
 fn scm_env_expected_empty_manifest_entry() -> String {
-  serialize_json(
-    v: json_object(members: [json_kv(key: "manifest", value: json_array(elements: []))]),
+  extdeps.languages.json.emit.serialize_json(
+    v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "manifest", value: extdeps.languages.json.emit.json_array(elements: []))]),
   )
 }
 
-fn scm_env_occupant_is_at(members: List<JsonKeyValue>, index: Int, expected: String) -> Bool {
+fn scm_env_occupant_is_at(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, index: Int, expected: String) -> Bool {
   (scm_env_object_count(members: members) == 2)
     && (scm_env_object_json_at(members: members, index: index) == expected)
 }
 
-fn scm_env_child_over_a_file_store() -> ObjectStore {
-  match store_authored_source(store: empty_store(), text: "not a program\n") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
-    SourceStored { store: with_file, source: file } =>
+fn scm_env_child_over_a_file_store() -> gunbc.scm.object_store.ObjectStore {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "not a program\n") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
       scm_env_child_over(store: with_file, locator: file.locator)
   }
 }
@@ -1776,10 +1672,10 @@ test fn scm_env_the_writer_emits_a_childs_occupying_file_before_the_node() -> Bo
   )
 }
 
-fn scm_env_file_occupant_locator() -> ObjectId {
-  match store_authored_source(store: empty_store(), text: "not a program\n") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => scm_env_absent_identity()
-    SourceStored { store: _, source: file } => file.locator
+fn scm_env_file_occupant_locator() -> gunbc.scm.object_store.ObjectId {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "not a program\n") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => scm_env_absent_identity()
+    gunbc.scm.object_store.SourceStored { store: _, source: file } => file.locator
   }
 }
 
@@ -1796,7 +1692,7 @@ test fn scm_env_a_child_at_a_file_emitted_after_it_still_refuses() -> Bool {
 }
 
 test fn scm_env_a_child_at_a_manifest_emitted_after_it_still_refuses() -> Bool {
-  let manifest = scm_env_empty_manifest(store: empty_store())
+  let manifest = scm_env_empty_manifest(store: gunbc.scm.object_store.empty_store())
   let assembled = scm_env_child_over(store: manifest.store, locator: manifest.manifest)
   let wire = scm_env_reversed_wire_of(store: assembled)
   let outcome = scm_env_decode_members(members: wire)
@@ -1812,21 +1708,21 @@ test fn scm_env_a_child_at_a_manifest_emitted_after_it_still_refuses() -> Bool {
 
 
 
-fn scm_env_partial_snapshot_repository() -> RepositoryEnvelope {
+fn scm_env_partial_snapshot_repository() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
   let missing = scm_env_absent_source_locator()
-  match store_authored_source(store: empty_store(), text: "module held") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => scm_env_repository_with_store(store: empty_store())
-    SourceStored { store: with_held, source: held } =>
-      match store_corpus_manifest(store: with_held, entries: [
-        CorpusManifestEntry { path: "held.dag" as NonEmptyStr, source: authored_source_target_of(reference: held) },
-        CorpusManifestEntry { path: "gone.dag" as NonEmptyStr, source: AuthoredSourceTarget { locator: missing } },
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module held") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => scm_env_repository_with_store(store: gunbc.scm.object_store.empty_store())
+    gunbc.scm.object_store.SourceStored { store: with_held, source: held } =>
+      match gunbc.scm.object_store.store_corpus_manifest(store: with_held, entries: [
+        (gunbc.scm.object_store.CorpusManifestEntry { path: "held.dag" as std.types.NonEmptyStr, source: gunbc.scm.object_store.authored_source_target_of(reference: held) }),
+        (gunbc.scm.object_store.CorpusManifestEntry { path: "gone.dag" as std.types.NonEmptyStr, source: (gunbc.scm.object_store.AuthoredSourceTarget { locator: missing }) }),
       ]) {
-        CorpusManifestDuplicatePath { path: _ } => scm_env_repository_with_store(store: with_held)
-        CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => scm_env_repository_with_store(store: with_held)
-        CorpusManifestStored { store: next, manifest: manifest } =>
+        gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => scm_env_repository_with_store(store: with_held)
+        gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => scm_env_repository_with_store(store: with_held)
+        gunbc.scm.object_store.CorpusManifestStored { store: next, manifest: manifest } =>
           scm_env_minted_or(
             repo: scm_env_repository_with_store(store: next),
-            root: CorpusManifestTarget { locator: manifest.locator },
+            root: gunbc.scm.object_store.CorpusManifestTarget { locator: manifest.locator },
             message: "partial",
             parent: none,
           )
@@ -1834,17 +1730,17 @@ fn scm_env_partial_snapshot_repository() -> RepositoryEnvelope {
   }
 }
 
-fn scm_env_absent_source_locator() -> ObjectId {
-  match store_authored_source(store: empty_store(), text: "module never_stored") {
-    SourceLocatorCollision { identity: i, existing: _, incoming: _ } => i
-    SourceStored { store: _, source: source } => source.locator
+fn scm_env_absent_source_locator() -> gunbc.scm.object_store.ObjectId {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module never_stored") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: i, existing: _, incoming: _ } => i
+    gunbc.scm.object_store.SourceStored { store: _, source: source } => source.locator
   }
 }
 
-fn scm_env_decoded_manifest_entries(envelope: RepositoryEnvelope) -> List<CorpusManifestEntry> {
+fn scm_env_decoded_manifest_entries(envelope: gunbc.scm.repository_envelope.RepositoryEnvelope) -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
   fold(envelope.commits, init: [], f: fn(acc, c) {
-    match find_corpus_manifest_record(store: envelope.store, identity: c.root.locator) {
-      CorpusManifestFound(record) => record.entries
+    match gunbc.scm.object_store.find_corpus_manifest_record(store: envelope.store, identity: c.root.locator) {
+      gunbc.scm.object_store.CorpusManifestFound(record) => record.entries
       _ => acc
     }
   })
@@ -1852,12 +1748,12 @@ fn scm_env_decoded_manifest_entries(envelope: RepositoryEnvelope) -> List<Corpus
 
 test fn scm_env_a_partial_snapshot_survives_encoding_with_its_missing_locator_intact() -> Bool {
   let repo = scm_env_partial_snapshot_repository()
-  match encode_repository_checked(repo: repo) {
-    RepositoryEncodeRefused { cause: _ } => false
-    RepositoryEncoded { value: wire } =>
-    match decode_repository(v: wire) {
-         RepositoryDecodeRefused { cause: _ } => false
-         RepositoryDecoded { envelope: e } =>
+  match gunbc.scm.repository_envelope.encode_repository_checked(repo: repo) {
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: wire } =>
+    match gunbc.scm.repository_envelope.decode_repository(v: wire) {
+         gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+         gunbc.scm.repository_envelope.RepositoryDecoded { envelope: e } =>
            count(e.commits) == 1
              && match scm_env_decoded_manifest_entries(envelope: e) {
                   entries =>
@@ -1865,8 +1761,8 @@ test fn scm_env_a_partial_snapshot_survives_encoding_with_its_missing_locator_in
                       && fold(entries, init: false, f: fn(seen, entry) {
                            seen
                              || ((entry.path as String) == "gone.dag"
-                               && object_id_eq(
-                                 left: authored_source_target_locator(target: entry.source),
+                               && gunbc.scm.object_store.object_id_eq(
+                                 left: gunbc.scm.object_store.authored_source_target_locator(target: entry.source),
                                  right: scm_env_absent_source_locator(),
                                ))
                          })

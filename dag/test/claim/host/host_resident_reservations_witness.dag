@@ -1,121 +1,99 @@
 module test.claim.host.host_resident_reservations_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { byte_size, byte_size_count, hardware_thread_count_value }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import gunbc.ci.ci_fleet { srv2_offer }
-import gunbc.host.host_memory_carrier { HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
-import gunbc.host.host_memory_observation {
-  CgroupMemoryPeakRead, HostResidentReservation,
-  srv2_resident_reservations, host_fixed_overhead_of_resident_reservations,
-  gunbc_ci_host_fixed_overhead_for, srv2_resident_read_at, srv2_resident_read_account,
-}
-import gunbc.runner.runner_slot_allocation { HostWidthFacts, host_width_facts }
-import gunbc.session_reservation_policy { ReservationBytes, session_reservation_bytes, ReservationBytesNotApplicable, ReservationBytesUnestablished, session_slice_memory_high_for }
-import gunbc.ci.ci_runner_placement {
-  host_sessions_cpu_standing_given, HostSessionsCpuDerived, HostSessionsCpuRefused,
-  HostAllocationOversubscribedOnHost,
-}
-import gunbc.host.host_converge {
-  sessions_slice_cpu_quota_for, SessionsSliceCpuQuotaDerived, SessionsSliceCpuQuotaRefused,
-}
-import gunbc.design_ruling { srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 }
-import gunbc.fabric.fabric_control_plane_charge { fabric_control_plane_placement }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn allowance_bytes(o: HostFixedOverhead) -> Int {
+fn allowance_bytes(o: gunbc.host.host_memory_carrier.HostFixedOverhead) -> Int {
   match o {
-    HostFixedOverheadAllowance { bytes: b, reason: _ } => byte_size_count(b: b)
-    HostFixedOverheadMeasured { bytes: _, provenance: _ } => 0 - 1
-    HostFixedOverheadUnmeasured { reason: _ } => 0 - 1
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: b, reason: _ } => std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: _, provenance: _ } => 0 - 1
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: _ } => 0 - 1
   }
 }
 
-fn unmeasured_reason(o: HostFixedOverhead) -> String {
+fn unmeasured_reason(o: gunbc.host.host_memory_carrier.HostFixedOverhead) -> String {
   match o {
-    HostFixedOverheadUnmeasured { reason: r } => r as String
-    HostFixedOverheadMeasured { bytes: _, provenance: _ } => ""
-    HostFixedOverheadAllowance { bytes: _, reason: _ } => ""
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: r } => r as String
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: _, provenance: _ } => ""
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: _, reason: _ } => ""
   }
 }
 
-fn is_unmeasured(o: HostFixedOverhead) -> Bool {
+fn is_unmeasured(o: gunbc.host.host_memory_carrier.HostFixedOverhead) -> Bool {
   unmeasured_reason(o: o) != ""
 }
 
 test fn srv2_overhead_is_its_authored_reservations_charged_at_their_limits() -> Bool {
-  let o = gunbc_ci_host_fixed_overhead_for(host: operator_host_srv2)
+  let o = gunbc.host.host_memory_observation.gunbc_ci_host_fixed_overhead_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
   allowance_bytes(o: o) == 68719476736
     && allowance_bytes(o: o) != 142965428224
     && (match o {
-      HostFixedOverheadAllowance { bytes: _, reason: r } =>
+      gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: _, reason: r } =>
         string_contains(s: r as String, pattern: "/user.slice under gunbc.design_ruling")
           && string_contains(s: r as String, pattern: "srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13")
-      HostFixedOverheadMeasured { bytes: _, provenance: _ } => false
-      HostFixedOverheadUnmeasured { reason: _ } => false
+      gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: _, provenance: _ } => false
+      gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: _ } => false
     })
-    && allowance_bytes(o: gunbc_ci_host_fixed_overhead_for(host: operator_host_srv1)) == 17179869184
+    && allowance_bytes(o: gunbc.host.host_memory_observation.gunbc_ci_host_fixed_overhead_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) == 17179869184
 }
 
-fn reserved_at(cgroup: NonEmptyStr, bytes: Int) -> HostResidentReservation {
-  HostResidentReservation {
-    resident: "fixture" as NonEmptyStr,
+fn reserved_at(cgroup: std.types.NonEmptyStr, bytes: Int) -> gunbc.host.host_memory_observation.HostResidentReservation {
+  gunbc.host.host_memory_observation.HostResidentReservation {
+    resident: "fixture" as std.types.NonEmptyStr,
     cgroup: cgroup,
-    bytes: byte_size(bytes),
-    ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
-    peak: CgroupMemoryPeakRead { cgroup: cgroup, peak: byte_size(bytes), epoch: "fixture" as NonEmptyStr, read_at: srv2_resident_read_at, account: srv2_resident_read_account },
+    bytes: std.measure.byte_size(bytes),
+    ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+    peak: gunbc.host.host_memory_observation.CgroupMemoryPeakRead { cgroup: cgroup, peak: std.measure.byte_size(bytes), epoch: "fixture" as std.types.NonEmptyStr, read_at: gunbc.host.host_memory_observation.srv2_resident_read_at, account: gunbc.host.host_memory_observation.srv2_resident_read_account },
     members: [],
   }
 }
 
-fn peak_read(cgroup: NonEmptyStr, peak: Int) -> CgroupMemoryPeakRead {
-  CgroupMemoryPeakRead { cgroup: cgroup, peak: byte_size(peak), epoch: "fixture" as NonEmptyStr, read_at: srv2_resident_read_at, account: srv2_resident_read_account }
+fn peak_read(cgroup: std.types.NonEmptyStr, peak: Int) -> gunbc.host.host_memory_observation.CgroupMemoryPeakRead {
+  gunbc.host.host_memory_observation.CgroupMemoryPeakRead { cgroup: cgroup, peak: std.measure.byte_size(peak), epoch: "fixture" as std.types.NonEmptyStr, read_at: gunbc.host.host_memory_observation.srv2_resident_read_at, account: gunbc.host.host_memory_observation.srv2_resident_read_account }
 }
 
 test fn a_resident_reserved_twice_leaves_the_overhead_unmeasured() -> Bool {
-  let base = srv2_resident_reservations
-  !is_unmeasured(o: host_fixed_overhead_of_resident_reservations(rows: base))
-    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
-      rows: concat(base, [reserved_at(cgroup: "/user.slice/user-1000.slice/user@1000.service/app.slice/session-dashboard.service" as NonEmptyStr, bytes: 13826019328)]),
+  let base = gunbc.host.host_memory_observation.srv2_resident_reservations
+  !is_unmeasured(o: gunbc.host.host_memory_observation.host_fixed_overhead_of_resident_reservations(rows: base))
+    && is_unmeasured(o: gunbc.host.host_memory_observation.host_fixed_overhead_of_resident_reservations(
+      rows: concat(base, [reserved_at(cgroup: "/user.slice/user-1000.slice/user@1000.service/app.slice/session-dashboard.service" as std.types.NonEmptyStr, bytes: 13826019328)]),
     ))
-    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
-      rows: concat(base, [reserved_at(cgroup: "/sessions.slice" as NonEmptyStr, bytes: 55835049984)]),
+    && is_unmeasured(o: gunbc.host.host_memory_observation.host_fixed_overhead_of_resident_reservations(
+      rows: concat(base, [reserved_at(cgroup: "/sessions.slice" as std.types.NonEmptyStr, bytes: 55835049984)]),
     ))
-    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
-      rows: [HostResidentReservation {
-        resident: "fixture" as NonEmptyStr,
-        cgroup: "/system.slice" as NonEmptyStr,
-        bytes: byte_size(25769803776),
-        ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
-        peak: peak_read(cgroup: "/system.slice" as NonEmptyStr, peak: 24853299200),
-        members: [peak_read(cgroup: "/user.slice/x.service" as NonEmptyStr, peak: 1)],
+    && is_unmeasured(o: gunbc.host.host_memory_observation.host_fixed_overhead_of_resident_reservations(
+      rows: [gunbc.host.host_memory_observation.HostResidentReservation {
+        resident: "fixture" as std.types.NonEmptyStr,
+        cgroup: "/system.slice" as std.types.NonEmptyStr,
+        bytes: std.measure.byte_size(25769803776),
+        ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+        peak: peak_read(cgroup: "/system.slice" as std.types.NonEmptyStr, peak: 24853299200),
+        members: [peak_read(cgroup: "/user.slice/x.service" as std.types.NonEmptyStr, peak: 1)],
       }],
     ))
-    && is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
-      rows: [HostResidentReservation {
-        resident: "fixture" as NonEmptyStr,
-        cgroup: "/system.slice" as NonEmptyStr,
-        bytes: byte_size(25769803776),
-        ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
-        peak: peak_read(cgroup: "/system.slice/containerd.service" as NonEmptyStr, peak: 15984771072),
+    && is_unmeasured(o: gunbc.host.host_memory_observation.host_fixed_overhead_of_resident_reservations(
+      rows: [gunbc.host.host_memory_observation.HostResidentReservation {
+        resident: "fixture" as std.types.NonEmptyStr,
+        cgroup: "/system.slice" as std.types.NonEmptyStr,
+        bytes: std.measure.byte_size(25769803776),
+        ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+        peak: peak_read(cgroup: "/system.slice/containerd.service" as std.types.NonEmptyStr, peak: 15984771072),
         members: [],
       }],
     ))
-    && !is_unmeasured(o: host_fixed_overhead_of_resident_reservations(
-      rows: [reserved_at(cgroup: "/user.slice" as NonEmptyStr, bytes: 1), reserved_at(cgroup: "/user.slice-other" as NonEmptyStr, bytes: 1)],
+    && !is_unmeasured(o: gunbc.host.host_memory_observation.host_fixed_overhead_of_resident_reservations(
+      rows: [reserved_at(cgroup: "/user.slice" as std.types.NonEmptyStr, bytes: 1), reserved_at(cgroup: "/user.slice-other" as std.types.NonEmptyStr, bytes: 1)],
     ))
 }
 
-fn srv2_facts_with(session_bytes: Int, overhead: HostFixedOverhead) -> HostWidthFacts {
-  let f = host_width_facts(host: operator_host_srv2)
-  HostWidthFacts {
+fn srv2_facts_with(session_bytes: Int, overhead: gunbc.host.host_memory_carrier.HostFixedOverhead) -> gunbc.runner.runner_slot_allocation.HostWidthFacts {
+  let f = gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+  gunbc.runner.runner_slot_allocation.HostWidthFacts {
     host: f.host,
     cpu: f.cpu,
     usable_ram: f.usable_ram,
     fixed_overhead: overhead,
-    session: ReservationBytes { bytes: byte_size(session_bytes) },
+    session: gunbc.session_reservation_policy.ReservationBytes { bytes: std.measure.byte_size(session_bytes) },
     control_plane: f.control_plane,
     served_deployment: f.served_deployment,
     disk: f.disk,
@@ -124,24 +102,24 @@ fn srv2_facts_with(session_bytes: Int, overhead: HostFixedOverhead) -> HostWidth
 }
 
 test fn srv2_split_derives_sessions_53_gib_high_46_and_cpu_quota_5400_percent() -> Bool {
-  (match session_reservation_bytes(host: operator_host_srv2) {
-    ReservationBytes { bytes: b } => byte_size_count(b: b) == 56908316672
-    ReservationBytesNotApplicable => false
-    ReservationBytesUnestablished { cause: _ } => false
+  (match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.session_reservation_policy.ReservationBytes { bytes: b } => std.measure.byte_size_count(b: b) == 56908316672
+    gunbc.session_reservation_policy.ReservationBytesNotApplicable => false
+    gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: _ } => false
   })
-    && (match session_slice_memory_high_for(host: operator_host_srv2) {
-      Present { value: h } => byte_size_count(b: h) == 49392123904
+    && (match gunbc.session_reservation_policy.session_slice_memory_high_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+      Present { value: h } => std.measure.byte_size_count(b: h) == 49392123904
       Absent => false
     })
-    && (match sessions_slice_cpu_quota_for(host: operator_host_srv2) {
-      SessionsSliceCpuQuotaDerived { threads: t } => hardware_thread_count_value(t: t) == 54
-      SessionsSliceCpuQuotaRefused { cause: _ } => false
+    && (match gunbc.host.host_converge.sessions_slice_cpu_quota_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+      gunbc.host.host_converge.SessionsSliceCpuQuotaDerived { threads: t } => std.measure.hardware_thread_count_value(t: t) == 54
+      gunbc.host.host_converge.SessionsSliceCpuQuotaRefused { cause: _ } => false
     })
-    && (match host_sessions_cpu_standing_given(offer: srv2_offer, facts: srv2_facts_with(session_bytes: 56908316672 + 1073741824, overhead: gunbc_ci_host_fixed_overhead_for(host: operator_host_srv2)), control_plane_placement: fabric_control_plane_placement) {
-      HostSessionsCpuRefused { refusal: r } => match r.cause {
-        HostAllocationOversubscribedOnHost { cause: _ } => true
+    && (match gunbc.ci.ci_runner_placement.host_sessions_cpu_standing_given(offer: gunbc.ci.ci_fleet.srv2_offer, facts: srv2_facts_with(session_bytes: 56908316672 + 1073741824, overhead: gunbc.host.host_memory_observation.gunbc_ci_host_fixed_overhead_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)), control_plane_placement: gunbc.fabric.fabric_control_plane_charge.fabric_control_plane_placement) {
+      gunbc.ci.ci_runner_placement.HostSessionsCpuRefused { refusal: r } => match r.cause {
+        gunbc.ci.ci_runner_placement.HostAllocationOversubscribedOnHost { cause: _ } => true
         _ => false
       }
-      HostSessionsCpuDerived { threads: _ } => false
+      gunbc.ci.ci_runner_placement.HostSessionsCpuDerived { threads: _ } => false
     })
 }

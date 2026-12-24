@@ -1,29 +1,21 @@
 module extdeps.cpu_attachment.lotes_azifa072
 
-import std.types { Bool, List, NonEmptyStr }
-import std.integer { Int }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, File, Https }
-import extdeps.vendor.lotes { lotes }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
 
-data azifa072_drawing_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data azifa072_drawing_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.lotes.cc/en/contact.php"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = azifa072_drawing_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = azifa072_drawing_authority
 
 type DocumentCarriage
   = CarriableOpenSupply {
-      supplied_in_response_to: NonEmptyStr
+      supplied_in_response_to: std.types.NonEmptyStr
       no_confidentiality_marking_observed: Bool
     }
-  | NotCarriableAccessGated { gate: NonEmptyStr }
+  | NotCarriableAccessGated { gate: std.types.NonEmptyStr }
 
 data azifa072_drawing_carriage: DocumentCarriage = CarriableOpenSupply {
   supplied_in_response_to: "the socket-body part number that mates with AZIF0222, then its customer drawing or recommended PCB layout -- the public route recorded in extdeps.cpu_attachment.ilm4926 lga4926_land_pattern_public_route",
@@ -37,21 +29,21 @@ fn document_content_may_be_carried(c: DocumentCarriage) -> Bool {
   }
 }
 
-data lotes_catalogue_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data lotes_catalogue_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.lotes.cc/en/about.php"
   }
 }
 
 type CustomerDrawing {
-  drawing_number: NonEmptyStr
-  part_number: NonEmptyStr
-  title: NonEmptyStr
-  revision: NonEmptyStr
-  engineering_change_notice: NonEmptyStr
+  drawing_number: std.types.NonEmptyStr
+  part_number: std.types.NonEmptyStr
+  title: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
+  engineering_change_notice: std.types.NonEmptyStr
   sheet_count: Int
-  authority: ExternalAuthority
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 data azifa072_drawing: CustomerDrawing = CustomerDrawing {
@@ -64,14 +56,14 @@ data azifa072_drawing: CustomerDrawing = CustomerDrawing {
   authority: azifa072_drawing_authority,
 }
 
-data azifa072_socket_body_vendor: Vendor<Hardware> = lotes
+data azifa072_socket_body_vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware> = extdeps.vendor.lotes.lotes
 
 type HeldDocumentCopy {
-  subject: NonEmptyStr
-  file_name: NonEmptyStr
-  received_from: NonEmptyStr
-  received_on: NonEmptyStr
-  locator: ExternalAuthority
+  subject: std.types.NonEmptyStr
+  file_name: std.types.NonEmptyStr
+  received_from: std.types.NonEmptyStr
+  received_on: std.types.NonEmptyStr
+  locator: extdeps.external_authority.ExternalAuthority
 }
 
 data azifa072_drawing_held_copy: HeldDocumentCopy = HeldDocumentCopy {
@@ -79,9 +71,9 @@ data azifa072_drawing_held_copy: HeldDocumentCopy = HeldDocumentCopy {
   file_name: "GAP-AZIFA072",
   received_from: "Lotes Guangzhou Co., Ltd., by email in reply to the AZIF0222 inquiry",
   received_on: "2026-08-22",
-  locator: ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+  locator: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: "drive.google.com/file/d/1mkd55fl4SB59QAmuxMjwVgPUSws3jQ_F/view"
     }
   },
@@ -92,22 +84,22 @@ data azifa072_step_held_copy: HeldDocumentCopy = HeldDocumentCopy {
   file_name: "AZIFA072_B_20220208 (LGA4926 Socket).STEP",
   received_from: "Lotes Guangzhou Co., Ltd., by email in reply to the AZIF0222 inquiry",
   received_on: "2026-08-22",
-  locator: ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+  locator: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: "drive.google.com/file/d/1OPe-EweEN6tPA-DQDcmCZGTDCPvn4akG/view"
     }
   },
 }
 
-data azifa072_held_copies: List<HeldDocumentCopy> = [azifa072_drawing_held_copy, azifa072_step_held_copy]
+data azifa072_held_copies: std.types.List<HeldDocumentCopy> = [azifa072_drawing_held_copy, azifa072_step_held_copy]
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu_attachment.lotes_azifa072",
       decl_name: "azifa072_drawing",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: azifa072_drawing_authority,
@@ -115,9 +107,9 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GeometryProvenance
-  = VendorCallout { sheet: Int, wording: NonEmptyStr }
-  | ExtractedFromDrawingVectors { method: NonEmptyStr }
-  | CalloutConfirmedByExtraction { sheet: Int, wording: NonEmptyStr, agreement: NonEmptyStr }
+  = VendorCallout { sheet: Int, wording: std.types.NonEmptyStr }
+  | ExtractedFromDrawingVectors { method: std.types.NonEmptyStr }
+  | CalloutConfirmedByExtraction { sheet: Int, wording: std.types.NonEmptyStr, agreement: std.types.NonEmptyStr }
 
 type StaggeredLattice {
   column_pitch_um: Int
@@ -161,9 +153,9 @@ data azifa072_pad_count_provenance: GeometryProvenance = CalloutConfirmedByExtra
   agreement: "the sheet 3 pad view yields exactly 4926 drawn pad elements after eleven off-block strays are dropped; the callout count and the drawn count were obtained independently and match exactly",
 }
 
-data azifa072_pad_positions_artifact: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: File
+data azifa072_pad_positions_artifact: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File
     locator: "docs/extdeps/lotes_azifa072/lga4926_pcb_pads.csv"
   }
 }
@@ -239,11 +231,11 @@ data azifa072_outline_provenance: GeometryProvenance = ExtractedFromDrawingVecto
 }
 
 type LandPatternGap
-  = StencilApertureUnread { reason: NonEmptyStr }
-  | PinOneCornerUnlocated { reason: NonEmptyStr }
-  | SolderMaskOpeningUnidentified { reason: NonEmptyStr }
+  = StencilApertureUnread { reason: std.types.NonEmptyStr }
+  | PinOneCornerUnlocated { reason: std.types.NonEmptyStr }
+  | SolderMaskOpeningUnidentified { reason: std.types.NonEmptyStr }
 
-data azifa072_open_gaps: List<LandPatternGap> = [
+data azifa072_open_gaps: std.types.List<LandPatternGap> = [
   StencilApertureUnread {
     reason: "sheet 4 carries the STENCIL APERTURE detail at 80:1, but its dimension values are drawn as vector outlines rather than text and the only closed shape recoverable at that scale is the Ø0.46 pad itself. The aperture must be read off the drawing by eye before paste is released.",
   },

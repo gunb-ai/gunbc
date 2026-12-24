@@ -1,15 +1,7 @@
 module test.claim.claim_batch_unobserved_exit_witness
 
-import std.types { Bool, String, FilePath, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { string_contains }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.shell
-import extdeps.rust.cargo { cargo_default_target_dir }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data closure_error_entry_source: String = "module test.claim.probe_closure_error_entry
 
@@ -23,16 +15,16 @@ type PlantedClosureError
   | PlantedClosureErrorUnwritable { detail: String }
 
 fn plant_closure_error(root: String) -> PlantedClosureError {
-  let dir = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: root), "/closure-error-planted-XXXXXX") as FilePath,
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/closure-error-planted-XXXXXX") as std.types.FilePath,
   )
   if !dir.success {
     PlantedClosureErrorUnwritable { detail: "mktemp under target/ failed" }
   } else {
     let planted = dir.path as String
     let d = concat(planted, "/test/claim")
-    let mkdir = shell.Mkdir.Parents(path: d as FilePath)
-    let e = mkdir.success && Filesystem.Write(path: concat(d, "/probe_closure_error_entry.dag"), content: closure_error_entry_source)
+    let mkdir = extdeps.shell.shell.Mkdir.Parents(path: d as std.types.FilePath)
+    let e = mkdir.success && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/probe_closure_error_entry.dag"), content: closure_error_entry_source)
     if e {
       PlantedClosureErrorReady { dir: planted }
     } else {
@@ -41,7 +33,7 @@ fn plant_closure_error(root: String) -> PlantedClosureError {
   }
 }
 
-fn closure_error_finding_args(dir: String) -> List<String> {
+fn closure_error_finding_args(dir: String) -> std.types.List<String> {
   [
     "test",
     "--source-root", "dag",
@@ -51,7 +43,7 @@ fn closure_error_finding_args(dir: String) -> List<String> {
   ]
 }
 
-fn closure_error_missing_entry_args(dir: String) -> List<String> {
+fn closure_error_missing_entry_args(dir: String) -> std.types.List<String> {
   [
     "test",
     "--source-root", "dag",
@@ -62,40 +54,40 @@ fn closure_error_missing_entry_args(dir: String) -> List<String> {
 }
 
 test fn an_entry_with_a_closure_error_exits_2_as_unobserved() -> Bool {
-  let root = git.Inspect.Toplevel().path
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
   match plant_closure_error(root: root) {
     PlantedClosureErrorUnwritable { detail: _ } => false
     PlantedClosureErrorReady { dir } => {
-      let result = gunbc.WitnessBin.Run(
+      let result = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root,
         bin_path: concat(root, "/target/release/gunbc"),
         args: closure_error_finding_args(dir: dir)
       )
-      let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
       cleaned.success
         && result.exit_code == 2
-        && string_contains(s: result.stdout, pattern: "closure_error_entry_holds UNOBSERVED")
-        && string_contains(s: result.stdout, pattern: "outcome=ClosureDiagnostics")
-        && string_contains(s: result.stdout, pattern: "undefined variable")
+        && std.algebra.string_contains(s: result.stdout, pattern: "closure_error_entry_holds UNOBSERVED")
+        && std.algebra.string_contains(s: result.stdout, pattern: "outcome=ClosureDiagnostics")
+        && std.algebra.string_contains(s: result.stdout, pattern: "undefined variable")
     }
   }
 }
 
 test fn a_nonexistent_entry_exits_2_with_a_located_refusal() -> Bool {
-  let root = git.Inspect.Toplevel().path
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
   match plant_closure_error(root: root) {
     PlantedClosureErrorUnwritable { detail: _ } => false
     PlantedClosureErrorReady { dir } => {
-      let result = gunbc.WitnessBin.Run(
+      let result = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root,
         bin_path: concat(root, "/target/release/gunbc"),
         args: closure_error_missing_entry_args(dir: dir)
       )
-      let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
       cleaned.success
         && result.exit_code == 2
-        && string_contains(s: result.stderr, pattern: "selected no discovered claim")
-        && !string_contains(s: result.stdout, pattern: "DID-NOT-HOLD")
+        && std.algebra.string_contains(s: result.stderr, pattern: "selected no discovered claim")
+        && !std.algebra.string_contains(s: result.stdout, pattern: "DID-NOT-HOLD")
     }
   }
 }

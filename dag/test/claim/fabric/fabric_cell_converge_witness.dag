@@ -1,474 +1,398 @@
 module test.claim.fabric.fabric_cell_converge_witness
 
-import std.nat { Nat }
-import product.host_identity { HostIdentity }
-import std.types { String, NonEmptyStr, Int }
-import std.algebra { length }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.ownership { Owned }
-import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities, identity_is_fabric_execution_member }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import extdeps.systemd { parse_systemd_cpu_quota_per_sec_show, systemd_cpu_quota_per_sec_identity }
-import std.optional { Present, Absent }
-import std.measure { byte_size_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fabric.fabric_cell_observation_admission {
-  fabric_cell_observation_outcome,
-  FabricCellObservationDecision,
-  FabricCellObservationAdmitted,
-  FabricCellObservationDenied,
-  FabricCellObservationNotApplicable,
-  fabric_cell_observation_unobserved,
-}
-import gunbc.fabric.fabric_required_build_cell { members_owned }
-import gunbc.fabric.fabric_cell_converge {
-  fabric_cell_member_ownership,
-  fabric_cell_observation_refusal_identity,
-  StandingExplicitlyAbsent,
-  StandingObservedDrift,
-  StandingSatisfied,
-  StandingBlocked,
-  FabricCellAddressStanding,
-  FabricCellHostClassification,
-  fabric_cell_expected_slots,
-  classify_fabric_cell_host,
-  fabric_cell_id_for_slot,
-  fabric_cell_ids,
-  fabric_cell_resource_addresses,
-  FabricCellResourceAddress,
-  FabricCellRootAddress,
-  FabricCellAttemptRootAddress,
-  FabricCellResourceBoundaryAddress,
-  FabricCellMember,
-  fabric_cell_member_key,
-  fabric_cell_desired_members,
-  fabric_cell_desired_state_digest,
-  fabric_cell_boundary_state_digest_of,
-  fabric_cell_boundary_address_digest_of,
-  fabric_cell_slice_name,
-  fabric_cell_address_standing,
-  FabricCellAddressRef,
-  fabric_cell_family_membership,
-  FabricCellFamilyMembership,
-  FabricCellIsAFamilyMember,
-  SlotIsNotAFabricExecutionMember,
-  SlotIsNotACommittedMemberOfItsHost,
-  FabricCellReadback,
-  FabricCellAddressObservation,
-  AddressObserved,
-  AddressAbsent,
-  AddressObservationRefused,
-  fabric_cell_address_disposition,
-  FabricCellAddressDisposition,
-  AddressPresent,
-  AddressMissingOnHost,
-  AddressUnobserved,
-  AddressContradicted,
-  AddressUnreadable,
-  fabric_cell_substrate_verdict,
-  FabricCellSubstrateVerdict,
-  FabricCellSubstrateProvisioned,
-  FabricCellSubstrateUnprovisioned,
-  FabricCellSubstrateObservationRefused,
-  fabric_cell_readback_without_observations,
-  fabric_cell_observed_members,
-  FabricCellHostReadback,
-  FabricCellObservationRefusal,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_expected_slots() -> List<RunnerSlotIdentity> {
+fn fixture_expected_slots() -> List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   [fixture_fabric_cell_slot()]
 }
 
-fn classification_against(expected: List<RunnerSlotIdentity>, readback: FabricCellHostReadback) -> FabricCellHostClassification {
-  classify_fabric_cell_host(expected_slots: expected, readback: readback)
+fn classification_against(expected: List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, readback: gunbc.fabric.fabric_cell_converge.FabricCellHostReadback) -> gunbc.fabric.fabric_cell_converge.FabricCellHostClassification {
+  gunbc.fabric.fabric_cell_converge.classify_fabric_cell_host(expected_slots: expected, readback: readback)
 }
 
-fn classification_of(readback: FabricCellHostReadback) -> FabricCellHostClassification {
+fn classification_of(readback: gunbc.fabric.fabric_cell_converge.FabricCellHostReadback) -> gunbc.fabric.fabric_cell_converge.FabricCellHostClassification {
   classification_against(expected: fixture_expected_slots(), readback: readback)
 }
 
-fn classification_refuses(readback: FabricCellHostReadback) -> Bool {
+fn classification_refuses(readback: gunbc.fabric.fabric_cell_converge.FabricCellHostReadback) -> Bool {
   classification_is_refused(c: classification_of(readback: readback))
 }
 
-fn classification_is_refused(c: FabricCellHostClassification) -> Bool {
+fn classification_is_refused(c: gunbc.fabric.fabric_cell_converge.FabricCellHostClassification) -> Bool {
   fold(c.standings, init: false, f: (acc, st) => acc || standing_is_blocked(st: st))
-    || length(xs: c.unexpected) > 0
-    || length(xs: c.host_mismatched) > 0
-    || length(xs: c.roster_mismatched) > 0
+    || std.algebra.length(xs: c.unexpected) > 0
+    || std.algebra.length(xs: c.host_mismatched) > 0
+    || std.algebra.length(xs: c.roster_mismatched) > 0
 }
 
-fn standing_is_blocked(st: FabricCellAddressStanding) -> Bool {
+fn standing_is_blocked(st: gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding) -> Bool {
   match st {
-    StandingBlocked { disposition: _ } => true
-    StandingSatisfied { ref: _ } => false
-    StandingObservedDrift { ref: _, observed_state_digest: _ } => false
-    StandingExplicitlyAbsent { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingBlocked { disposition: _ } => true
+    gunbc.fabric.fabric_cell_converge.StandingSatisfied { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingObservedDrift { ref: _, observed_state_digest: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingExplicitlyAbsent { ref: _ } => false
   }
 }
 
-fn fixture_fabric_cell_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv3, slot_index: 6 }
+fn fixture_fabric_cell_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6 }
 }
 
-fn desired_member(address: FabricCellResourceAddress) -> FabricCellMember {
-  FabricCellMember {
+fn desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress) -> gunbc.fabric.fabric_cell_converge.FabricCellMember {
+  gunbc.fabric.fabric_cell_converge.FabricCellMember {
     slot: fixture_fabric_cell_slot(),
     address: address,
-    state_digest: fabric_cell_desired_state_digest(slot: fixture_fabric_cell_slot(), address: address),
+    state_digest: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_state_digest(slot: fixture_fabric_cell_slot(), address: address),
   }
 }
 
-fn converged_readback() -> FabricCellReadback {
-  FabricCellReadback {
+fn converged_readback() -> gunbc.fabric.fabric_cell_converge.FabricCellReadback {
+  gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
     observations: [
-      AddressObserved { member: desired_member(address: FabricCellRootAddress) },
-      AddressObserved { member: desired_member(address: FabricCellAttemptRootAddress) },
-      AddressObserved { member: desired_member(address: FabricCellResourceBoundaryAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress) },
     ]
   }
 }
 
-fn readback_plus(extra: FabricCellAddressObservation) -> FabricCellReadback {
-  FabricCellReadback {
+fn readback_plus(extra: gunbc.fabric.fabric_cell_converge.FabricCellAddressObservation) -> gunbc.fabric.fabric_cell_converge.FabricCellReadback {
+  gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
     observations: concat(converged_readback().observations, [extra])
   }
 }
 
-fn membership_is_family_member(m: FabricCellFamilyMembership) -> Bool {
+fn membership_is_family_member(m: gunbc.fabric.fabric_cell_converge.FabricCellFamilyMembership) -> Bool {
   match m {
-    FabricCellIsAFamilyMember { cell: _ } => true
-    SlotIsNotAFabricExecutionMember { reason: _ } => false
-    SlotIsNotACommittedMemberOfItsHost { reason: _ } => false
+    gunbc.fabric.fabric_cell_converge.FabricCellIsAFamilyMember { cell: _ } => true
+    gunbc.fabric.fabric_cell_converge.SlotIsNotAFabricExecutionMember { reason: _ } => false
+    gunbc.fabric.fabric_cell_converge.SlotIsNotACommittedMemberOfItsHost { reason: _ } => false
   }
 }
 
-fn membership_refuses_wrong_family(m: FabricCellFamilyMembership) -> Bool {
+fn membership_refuses_wrong_family(m: gunbc.fabric.fabric_cell_converge.FabricCellFamilyMembership) -> Bool {
   match m {
-    SlotIsNotAFabricExecutionMember { reason: _ } => true
-    FabricCellIsAFamilyMember { cell: _ } => false
-    SlotIsNotACommittedMemberOfItsHost { reason: _ } => false
+    gunbc.fabric.fabric_cell_converge.SlotIsNotAFabricExecutionMember { reason: _ } => true
+    gunbc.fabric.fabric_cell_converge.FabricCellIsAFamilyMember { cell: _ } => false
+    gunbc.fabric.fabric_cell_converge.SlotIsNotACommittedMemberOfItsHost { reason: _ } => false
   }
 }
 
-fn membership_refuses_uncommitted(m: FabricCellFamilyMembership) -> Bool {
+fn membership_refuses_uncommitted(m: gunbc.fabric.fabric_cell_converge.FabricCellFamilyMembership) -> Bool {
   match m {
-    SlotIsNotACommittedMemberOfItsHost { reason: _ } => true
-    FabricCellIsAFamilyMember { cell: _ } => false
-    SlotIsNotAFabricExecutionMember { reason: _ } => false
+    gunbc.fabric.fabric_cell_converge.SlotIsNotACommittedMemberOfItsHost { reason: _ } => true
+    gunbc.fabric.fabric_cell_converge.FabricCellIsAFamilyMember { cell: _ } => false
+    gunbc.fabric.fabric_cell_converge.SlotIsNotAFabricExecutionMember { reason: _ } => false
   }
 }
 
-fn slot_on(host: HostIdentity, slot_index: Nat) -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: host, slot_index: slot_index }
+fn slot_on(host: product.host_identity.HostIdentity, slot_index: std.nat.Nat) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: slot_index }
 }
 
-fn neighbour_is_refused(slot: RunnerSlotIdentity) -> Bool {
-  !identity_is_fabric_execution_member(identity: slot)
-    && !membership_is_family_member(m: fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
+fn neighbour_is_refused(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
+  !gunbc.runner.runner_slot_allocation.identity_is_fabric_execution_member(identity: slot)
+    && !membership_is_family_member(m: gunbc.fabric.fabric_cell_converge.fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
 }
 
-fn committed_neighbour_is_refused_by_the_family_gate(slot: RunnerSlotIdentity) -> Bool {
-  !identity_is_fabric_execution_member(identity: slot)
-    && membership_refuses_wrong_family(m: fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
+fn committed_neighbour_is_refused_by_the_family_gate(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
+  !gunbc.runner.runner_slot_allocation.identity_is_fabric_execution_member(identity: slot)
+    && membership_refuses_wrong_family(m: gunbc.fabric.fabric_cell_converge.fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
 }
 
-fn uncommitted_neighbour_is_refused_by_the_membership_check(slot: RunnerSlotIdentity) -> Bool {
-  !identity_is_fabric_execution_member(identity: slot)
-    && membership_refuses_uncommitted(m: fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
+fn uncommitted_neighbour_is_refused_by_the_membership_check(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
+  !gunbc.runner.runner_slot_allocation.identity_is_fabric_execution_member(identity: slot)
+    && membership_refuses_uncommitted(m: gunbc.fabric.fabric_cell_converge.fabric_cell_family_membership(host: slot.host, slot_index: slot.slot_index))
 }
 
 test fn witness_fabric_cell_family_is_exactly_the_declared_member() -> Bool {
-  fabric_execution_slot_identities()
-    |> all(s => membership_is_family_member(m: fabric_cell_family_membership(host: s.host, slot_index: s.slot_index)))
+  gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities()
+    |> all(s => membership_is_family_member(m: gunbc.fabric.fabric_cell_converge.fabric_cell_family_membership(host: s.host, slot_index: s.slot_index)))
 }
 
 test fn witness_fabric_cell_neighbours_outside_the_roster_are_refused() -> Bool {
-  committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv3, slot_index: 5))
-    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv4, slot_index: 5))
-    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv3, slot_index: 6))
-    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv3, slot_index: 7))
-    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv4, slot_index: 6))
-    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: operator_host_srv4, slot_index: 7))
-    && uncommitted_neighbour_is_refused_by_the_membership_check(slot: slot_on(host: operator_host_srv1, slot_index: 12))
-    && uncommitted_neighbour_is_refused_by_the_membership_check(slot: slot_on(host: operator_host_srv1, slot_index: 15))
+  committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 5))
+    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 5))
+    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6))
+    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 7))
+    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 6))
+    && committed_neighbour_is_refused_by_the_family_gate(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 7))
+    && uncommitted_neighbour_is_refused_by_the_membership_check(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 12))
+    && uncommitted_neighbour_is_refused_by_the_membership_check(slot: slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 15))
 }
 
 test fn witness_fabric_cell_refuses_uncommitted_index() -> Bool {
-  membership_refuses_uncommitted(m: fabric_cell_family_membership(host: operator_host_srv3, slot_index: 99))
+  membership_refuses_uncommitted(m: gunbc.fabric.fabric_cell_converge.fabric_cell_family_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 99))
 }
 
 test fn witness_fabric_cell_id_is_the_slot_instance_name() -> Bool {
-  (fabric_cell_id_for_slot(slot: fixture_fabric_cell_slot()) as String) == "srv3-06"
-    && (fabric_cell_id_for_slot(slot: fixture_fabric_cell_slot()) as String)
-        == runner_slot_storage_key(slot: fixture_fabric_cell_slot())
-    && length(xs: fabric_cell_ids()) == length(xs: fabric_execution_slot_identities())
+  (gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: fixture_fabric_cell_slot()) as String) == "srv3-06"
+    && (gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: fixture_fabric_cell_slot()) as String)
+        == gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: fixture_fabric_cell_slot())
+    && std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_ids()) == std.algebra.length(xs: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities())
 }
 
-fn roster_slots_on(host: HostIdentity) -> Int {
-  fold(fabric_execution_slot_identities(), init: 0, f: (n, s) => if (s.host as String) == (host as String) { n + 1 } else { n })
+fn roster_slots_on(host: product.host_identity.HostIdentity) -> Int {
+  fold(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), init: 0, f: (n, s) => if (s.host as String) == (host as String) { n + 1 } else { n })
 }
 
-fn desired_is_host_exact(host: HostIdentity) -> Bool {
-  length(xs: fabric_cell_desired_members(host: host))
-    == roster_slots_on(host: host) * length(xs: fabric_cell_resource_addresses())
-    && length(xs: fabric_cell_expected_slots(host: host)) == roster_slots_on(host: host)
+fn desired_is_host_exact(host: product.host_identity.HostIdentity) -> Bool {
+  std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_members(host: host))
+    == roster_slots_on(host: host) * std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses())
+    && std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_expected_slots(host: host)) == roster_slots_on(host: host)
 }
 
 test fn witness_fabric_cell_desired_population_is_host_exact() -> Bool {
-  length(xs: fabric_cell_resource_addresses()) == 3
-    && roster_slots_on(host: operator_host_srv1) == 2
-    && desired_is_host_exact(host: operator_host_srv1)
-    && roster_slots_on(host: operator_host_srv3) == 0
-    && length(xs: fabric_cell_desired_members(host: operator_host_srv3)) == 0
-    && roster_slots_on(host: operator_host_srv4) == 0
-    && length(xs: fabric_cell_desired_members(host: operator_host_srv4)) == 0
-    && desired_is_host_exact(host: operator_host_srv3)
-    && desired_is_host_exact(host: operator_host_srv4)
-    && roster_slots_on(host: operator_host_srv2) == 0
-    && length(xs: fabric_cell_desired_members(host: operator_host_srv2)) == 0
+  std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses()) == 3
+    && roster_slots_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == 2
+    && desired_is_host_exact(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && roster_slots_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == 0
+    && std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)) == 0
+    && roster_slots_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) == 0
+    && std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) == 0
+    && desired_is_host_exact(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && desired_is_host_exact(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && roster_slots_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) == 0
+    && std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == 0
 }
 
 test fn witness_fabric_cell_member_keys_are_address_distinct() -> Bool {
-  fabric_cell_member_key(member: desired_member(address: FabricCellRootAddress))
+  gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress))
     == "srv3|srv3-06|cell-root"
-    && fabric_cell_member_key(member: desired_member(address: FabricCellAttemptRootAddress))
+    && gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress))
         == "srv3|srv3-06|attempt-root"
-    && fabric_cell_member_key(member: desired_member(address: FabricCellResourceBoundaryAddress))
+    && gunbc.fabric.fabric_cell_converge.fabric_cell_member_key(member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress))
         == "srv3|srv3-06|resource-boundary"
 }
 
-fn verdict_is_provisioned(v: FabricCellSubstrateVerdict) -> Bool {
+fn verdict_is_provisioned(v: gunbc.fabric.fabric_cell_converge.FabricCellSubstrateVerdict) -> Bool {
   match v {
-    FabricCellSubstrateProvisioned { cell: _ } => true
-    FabricCellSubstrateUnprovisioned { cell: _, missing_or_drifted: _ } => false
-    FabricCellSubstrateObservationRefused { cell: _, blocked: _ } => false
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateProvisioned { cell: _ } => true
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateUnprovisioned { cell: _, missing_or_drifted: _ } => false
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateObservationRefused { cell: _, blocked: _ } => false
   }
 }
 
-fn verdict_is_unprovisioned(v: FabricCellSubstrateVerdict) -> Bool {
+fn verdict_is_unprovisioned(v: gunbc.fabric.fabric_cell_converge.FabricCellSubstrateVerdict) -> Bool {
   match v {
-    FabricCellSubstrateUnprovisioned { cell: _, missing_or_drifted: _ } => true
-    FabricCellSubstrateProvisioned { cell: _ } => false
-    FabricCellSubstrateObservationRefused { cell: _, blocked: _ } => false
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateUnprovisioned { cell: _, missing_or_drifted: _ } => true
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateProvisioned { cell: _ } => false
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateObservationRefused { cell: _, blocked: _ } => false
   }
 }
 
-fn verdict_is_observation_refused(v: FabricCellSubstrateVerdict) -> Bool {
+fn verdict_is_observation_refused(v: gunbc.fabric.fabric_cell_converge.FabricCellSubstrateVerdict) -> Bool {
   match v {
-    FabricCellSubstrateObservationRefused { cell: _, blocked: _ } => true
-    FabricCellSubstrateProvisioned { cell: _ } => false
-    FabricCellSubstrateUnprovisioned { cell: _, missing_or_drifted: _ } => false
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateObservationRefused { cell: _, blocked: _ } => true
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateProvisioned { cell: _ } => false
+    gunbc.fabric.fabric_cell_converge.FabricCellSubstrateUnprovisioned { cell: _, missing_or_drifted: _ } => false
   }
 }
 
 test fn witness_fabric_cell_converged_readback_is_provisioned() -> Bool {
-  verdict_is_provisioned(v: fabric_cell_substrate_verdict(readback: converged_readback()))
+  verdict_is_provisioned(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: converged_readback()))
 }
 
 test fn witness_fabric_cell_empty_readback_is_observation_refused() -> Bool {
   verdict_is_observation_refused(
-    v: fabric_cell_substrate_verdict(
-      readback: fabric_cell_readback_without_observations(slot: fixture_fabric_cell_slot())
+    v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(
+      readback: gunbc.fabric.fabric_cell_converge.fabric_cell_readback_without_observations(slot: fixture_fabric_cell_slot())
     )
   )
 }
 
-fn disposition_is_contradicted(d: FabricCellAddressDisposition) -> Bool {
+fn disposition_is_contradicted(d: gunbc.fabric.fabric_cell_converge.FabricCellAddressDisposition) -> Bool {
   match d {
-    AddressContradicted { ref: _ } => true
-    AddressPresent { ref: _, member: _ } => false
-    AddressMissingOnHost { ref: _ } => false
-    AddressUnobserved { ref: _ } => false
-    AddressUnreadable { ref: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressContradicted { ref: _ } => true
+    gunbc.fabric.fabric_cell_converge.AddressPresent { ref: _, member: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressMissingOnHost { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressUnobserved { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressUnreadable { ref: _, cause: _ } => false
   }
 }
 
-fn disposition_is_present(d: FabricCellAddressDisposition) -> Bool {
+fn disposition_is_present(d: gunbc.fabric.fabric_cell_converge.FabricCellAddressDisposition) -> Bool {
   match d {
-    AddressPresent { ref: _, member: _ } => true
-    AddressContradicted { ref: _ } => false
-    AddressMissingOnHost { ref: _ } => false
-    AddressUnobserved { ref: _ } => false
-    AddressUnreadable { ref: _, cause: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressPresent { ref: _, member: _ } => true
+    gunbc.fabric.fabric_cell_converge.AddressContradicted { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressMissingOnHost { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressUnobserved { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.AddressUnreadable { ref: _, cause: _ } => false
   }
 }
 
 test fn witness_fabric_cell_contradiction_does_not_resolve_by_order() -> Bool {
   let contradicted = readback_plus(
-    extra: AddressAbsent { slot: fixture_fabric_cell_slot(), address: FabricCellRootAddress }
+    extra: gunbc.fabric.fabric_cell_converge.AddressAbsent { slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress }
   )
   disposition_is_contradicted(
-    d: fabric_cell_address_disposition(readback: contradicted, slot: fixture_fabric_cell_slot(), address: FabricCellRootAddress)
+    d: gunbc.fabric.fabric_cell_converge.fabric_cell_address_disposition(readback: contradicted, slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)
   )
     && disposition_is_present(
-      d: fabric_cell_address_disposition(readback: contradicted, slot: fixture_fabric_cell_slot(), address: FabricCellAttemptRootAddress)
+      d: gunbc.fabric.fabric_cell_converge.fabric_cell_address_disposition(readback: contradicted, slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress)
     )
-    && verdict_is_observation_refused(v: fabric_cell_substrate_verdict(readback: contradicted))
+    && verdict_is_observation_refused(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: contradicted))
 }
 
 test fn witness_fabric_cell_unreadable_address_refuses_rather_than_reading_as_absent() -> Bool {
   let refused = readback_plus(
-    extra: AddressObservationRefused {
+    extra: gunbc.fabric.fabric_cell_converge.AddressObservationRefused {
       slot: fixture_fabric_cell_slot(),
-      address: FabricCellResourceBoundaryAddress,
+      address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
       cause: "probe could not read the cell resource boundary"
     }
   )
-  verdict_is_observation_refused(v: fabric_cell_substrate_verdict(readback: refused))
+  verdict_is_observation_refused(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: refused))
 }
 
 test fn witness_fabric_cell_absent_address_is_unprovisioned_not_refused() -> Bool {
-  let partial = FabricCellReadback {
+  let partial = gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
     observations: [
-      AddressObserved { member: desired_member(address: FabricCellRootAddress) },
-      AddressObserved { member: desired_member(address: FabricCellAttemptRootAddress) },
-      AddressAbsent { slot: fixture_fabric_cell_slot(), address: FabricCellResourceBoundaryAddress },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressAbsent { slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress },
     ]
   }
-  verdict_is_unprovisioned(v: fabric_cell_substrate_verdict(readback: partial))
+  verdict_is_unprovisioned(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: partial))
 }
 
 test fn witness_fabric_cell_drifted_digest_is_unprovisioned() -> Bool {
-  let drifted = FabricCellReadback {
+  let drifted = gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
     observations: [
-      AddressObserved { member: desired_member(address: FabricCellRootAddress) },
-      AddressObserved { member: desired_member(address: FabricCellAttemptRootAddress) },
-      AddressObserved {
-        member: FabricCellMember {
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved {
+        member: gunbc.fabric.fabric_cell_converge.FabricCellMember {
           slot: fixture_fabric_cell_slot(),
-          address: FabricCellResourceBoundaryAddress,
-          state_digest: "fabric-cell-srv3-06.slice;memory_max=1" as NonEmptyStr,
+          address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
+          state_digest: "fabric-cell-srv3-06.slice;memory_max=1" as std.types.NonEmptyStr,
         }
       },
     ]
   }
-  verdict_is_unprovisioned(v: fabric_cell_substrate_verdict(readback: drifted))
-    && verdict_is_provisioned(v: fabric_cell_substrate_verdict(readback: converged_readback()))
+  verdict_is_unprovisioned(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: drifted))
+    && verdict_is_provisioned(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: converged_readback()))
 }
 
 
 test fn witness_fabric_cell_conflicting_positive_observations_contradict() -> Bool {
-  let conflicting = FabricCellReadback {
+  let conflicting = gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
     observations: [
-      AddressObserved { member: desired_member(address: FabricCellRootAddress) },
-      AddressObserved {
-        member: FabricCellMember {
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved {
+        member: gunbc.fabric.fabric_cell_converge.FabricCellMember {
           slot: fixture_fabric_cell_slot(),
-          address: FabricCellRootAddress,
-          state_digest: "/opt/fabric-cells/srv3-06-stale-reading" as NonEmptyStr,
+          address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
+          state_digest: "/opt/fabric-cells/srv3-06-stale-reading" as std.types.NonEmptyStr,
         }
       },
-      AddressObserved { member: desired_member(address: FabricCellAttemptRootAddress) },
-      AddressObserved { member: desired_member(address: FabricCellResourceBoundaryAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress) },
+      gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress) },
     ]
   }
   disposition_is_contradicted(
-    d: fabric_cell_address_disposition(readback: conflicting, slot: fixture_fabric_cell_slot(), address: FabricCellRootAddress)
+    d: gunbc.fabric.fabric_cell_converge.fabric_cell_address_disposition(readback: conflicting, slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)
   )
     && disposition_is_present(
-      d: fabric_cell_address_disposition(readback: conflicting, slot: fixture_fabric_cell_slot(), address: FabricCellAttemptRootAddress)
+      d: gunbc.fabric.fabric_cell_converge.fabric_cell_address_disposition(readback: conflicting, slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress)
     )
-    && verdict_is_observation_refused(v: fabric_cell_substrate_verdict(readback: conflicting))
+    && verdict_is_observation_refused(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: conflicting))
 }
 
 test fn witness_fabric_cell_agreeing_duplicate_observations_are_present() -> Bool {
-  let duplicated = FabricCellReadback {
+  let duplicated = gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
     observations: concat(
       converged_readback().observations,
-      [AddressObserved { member: desired_member(address: FabricCellRootAddress) }]
+      [gunbc.fabric.fabric_cell_converge.AddressObserved { member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress) }]
     )
   }
   disposition_is_present(
-    d: fabric_cell_address_disposition(readback: duplicated, slot: fixture_fabric_cell_slot(), address: FabricCellRootAddress)
+    d: gunbc.fabric.fabric_cell_converge.fabric_cell_address_disposition(readback: duplicated, slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress)
   )
-    && verdict_is_provisioned(v: fabric_cell_substrate_verdict(readback: duplicated))
+    && verdict_is_provisioned(v: gunbc.fabric.fabric_cell_converge.fabric_cell_substrate_verdict(readback: duplicated))
 }
 
 
 test fn witness_fabric_cell_unread_expected_cell_refuses_despite_a_complete_foreign_readback() -> Bool {
-  let foreign_slot = RunnerSlotIdentity { host: operator_host_srv3, slot_index: 99 }
-  let foreign_readback = FabricCellReadback {
+  let foreign_slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 99 }
+  let foreign_readback = gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: foreign_slot,
     observations: map(
-      fabric_cell_resource_addresses(),
-      a => AddressObserved {
-        member: FabricCellMember {
+      gunbc.fabric.fabric_cell_converge.fabric_cell_resource_addresses(),
+      a => gunbc.fabric.fabric_cell_converge.AddressObserved {
+        member: gunbc.fabric.fabric_cell_converge.FabricCellMember {
           slot: foreign_slot,
           address: a,
-          state_digest: fabric_cell_desired_state_digest(slot: foreign_slot, address: a),
+          state_digest: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_state_digest(slot: foreign_slot, address: a),
         }
       }
     ),
   }
-  classification_refuses(readback: FabricCellHostReadback {
-    host: operator_host_srv3,
+  classification_refuses(readback: gunbc.fabric.fabric_cell_converge.FabricCellHostReadback {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     cell_readbacks: [foreign_readback],
   })
 }
 
 test fn witness_fabric_cell_one_of_two_expected_cells_unread_refuses() -> Bool {
-  let second = slot_on(host: operator_host_srv3, slot_index: 7)
+  let second = slot_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 7)
   let expected = [fixture_fabric_cell_slot(), second]
   let c = classification_against(expected: expected, readback: host_readback_of(entries: [converged_readback()]))
   let clean = classification_of(readback: host_readback_of(entries: [converged_readback()]))
   classification_is_refused(c: c) && !classification_is_refused(c: clean)
 }
 
-fn decision_is_not_applicable(p: FabricCellObservationDecision) -> Bool {
-  match fabric_cell_observation_outcome(decision: p) {
-    FabricCellObservationNotApplicable { host: _ } => true
-    FabricCellObservationDenied { host: _, blocked: _ } => false
-    FabricCellObservationAdmitted { population: _ } => false
+fn decision_is_not_applicable(p: gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDecision) -> Bool {
+  match gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_outcome(decision: p) {
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationNotApplicable { host: _ } => true
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDenied { host: _, blocked: _ } => false
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationAdmitted { population: _ } => false
   }
 }
 
-fn decision_denial_reasons(p: FabricCellObservationDecision) -> List<String> {
-  match fabric_cell_observation_outcome(decision: p) {
-    FabricCellObservationDenied { host: _, blocked: b } =>
-      map(b, r => fabric_cell_observation_refusal_identity(refusal: r))
-    FabricCellObservationNotApplicable { host: _ } => []
-    FabricCellObservationAdmitted { population: _ } => []
+fn decision_denial_reasons(p: gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDecision) -> List<String> {
+  match gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_outcome(decision: p) {
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDenied { host: _, blocked: b } =>
+      map(b, r => gunbc.fabric.fabric_cell_converge.fabric_cell_observation_refusal_identity(refusal: r))
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationNotApplicable { host: _ } => []
+    gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationAdmitted { population: _ } => []
   }
 }
 
 
 test fn witness_fabric_cell_unobserved_names_not_applicable_and_unavailable_separately() -> Bool {
-  roster_slots_on(host: operator_host_srv2) == 0
-    && decision_is_not_applicable(p: fabric_cell_observation_unobserved(host: operator_host_srv2))
-    && decision_denial_reasons(p: fabric_cell_observation_unobserved(host: operator_host_srv1))
+  roster_slots_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) == 0
+    && decision_is_not_applicable(p: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
+    && decision_denial_reasons(p: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
       == ["observer-unavailable|srv1"]
-    && decision_is_not_applicable(p: fabric_cell_observation_unobserved(host: operator_host_srv3))
-    && decision_is_not_applicable(p: fabric_cell_observation_unobserved(host: operator_host_srv4))
+    && decision_is_not_applicable(p: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
+    && decision_is_not_applicable(p: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
 }
 
-fn drifted_root_readback() -> FabricCellReadback {
-  FabricCellReadback {
+fn drifted_root_readback() -> gunbc.fabric.fabric_cell_converge.FabricCellReadback {
+  gunbc.fabric.fabric_cell_converge.FabricCellReadback {
     slot: fixture_fabric_cell_slot(),
     observations: [
-      AddressObserved {
-        member: FabricCellMember {
+      gunbc.fabric.fabric_cell_converge.AddressObserved {
+        member: gunbc.fabric.fabric_cell_converge.FabricCellMember {
           slot: fixture_fabric_cell_slot(),
-          address: FabricCellRootAddress,
-          state_digest: "/opt/fabric-cells/srv3-06-a-different-reading" as NonEmptyStr,
+          address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
+          state_digest: "/opt/fabric-cells/srv3-06-a-different-reading" as std.types.NonEmptyStr,
         }
       }
     ],
   }
 }
 
-fn host_readback_of(entries: List<FabricCellReadback>) -> FabricCellHostReadback {
-  FabricCellHostReadback { host: operator_host_srv3, cell_readbacks: entries }
+fn host_readback_of(entries: List<gunbc.fabric.fabric_cell_converge.FabricCellReadback>) -> gunbc.fabric.fabric_cell_converge.FabricCellHostReadback {
+  gunbc.fabric.fabric_cell_converge.FabricCellHostReadback { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cell_readbacks: entries }
 }
 
 test fn witness_fabric_cell_duplicate_slot_readbacks_merge_rather_than_last_wins() -> Bool {
@@ -478,44 +402,44 @@ test fn witness_fabric_cell_duplicate_slot_readbacks_merge_rather_than_last_wins
 }
 
 
-fn ownership_probe_member(address: FabricCellResourceAddress) -> FabricCellMember {
-  FabricCellMember {
+fn ownership_probe_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress) -> gunbc.fabric.fabric_cell_converge.FabricCellMember {
+  gunbc.fabric.fabric_cell_converge.FabricCellMember {
     slot: fixture_fabric_cell_slot(),
     address: address,
-    state_digest: "ownership-probe" as NonEmptyStr,
+    state_digest: "ownership-probe" as std.types.NonEmptyStr,
   }
 }
 
 test fn a_member_ownership_readback_is_always_present_and_owned() -> Bool {
-  match fabric_cell_member_ownership(member: ownership_probe_member(address: FabricCellResourceBoundaryAddress)) {
-    Present { value: Owned } => true
+  match gunbc.fabric.fabric_cell_converge.fabric_cell_member_ownership(member: ownership_probe_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress)) {
+    std.optional.Present { value: gunbc.ownership.Owned } => true
     _ => false
   }
 }
 
 test fn members_owned_answers_true_for_an_empty_cell() -> Bool {
-  members_owned(members: [])
+  gunbc.fabric.fabric_required_build_cell.members_owned(members: [])
 }
 
 test fn members_owned_answers_true_for_every_populated_cell() -> Bool {
-  members_owned(members: [ownership_probe_member(address: FabricCellResourceBoundaryAddress)])
-    && members_owned(members: [
-         ownership_probe_member(address: FabricCellResourceBoundaryAddress),
-         ownership_probe_member(address: FabricCellAttemptRootAddress),
+  gunbc.fabric.fabric_required_build_cell.members_owned(members: [ownership_probe_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress)])
+    && gunbc.fabric.fabric_required_build_cell.members_owned(members: [
+         ownership_probe_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress),
+         ownership_probe_member(address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress),
        ])
 }
 
-fn quota_boundary_member(quota_identity: String) -> FabricCellMember {
-  let desired = gunbc_runner_slot_desired()
-  FabricCellMember {
+fn quota_boundary_member(quota_identity: String) -> gunbc.fabric.fabric_cell_converge.FabricCellMember {
+  let desired = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  gunbc.fabric.fabric_cell_converge.FabricCellMember {
     slot: fixture_fabric_cell_slot(),
-    address: FabricCellResourceBoundaryAddress,
-    state_digest: fabric_cell_boundary_address_digest_of(
-      slice_name: fabric_cell_slice_name(slot: fixture_fabric_cell_slot()),
-      state: fabric_cell_boundary_state_digest_of(
-        memory_max: to_string(byte_size_count(b: desired.memory_max)),
-        memory_high: to_string(byte_size_count(b: desired.memory_high)),
-        memory_swap_max: to_string(byte_size_count(b: desired.memory_swap_max)),
+    address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
+    state_digest: gunbc.fabric.fabric_cell_converge.fabric_cell_boundary_address_digest_of(
+      slice_name: gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: fixture_fabric_cell_slot()),
+      state: gunbc.fabric.fabric_cell_converge.fabric_cell_boundary_state_digest_of(
+        memory_max: to_string(std.measure.byte_size_count(b: desired.memory_max)),
+        memory_high: to_string(std.measure.byte_size_count(b: desired.memory_high)),
+        memory_swap_max: to_string(std.measure.byte_size_count(b: desired.memory_swap_max)),
         tasks_max: to_string(desired.tasks_max),
         cpu_weight: to_string(desired.cpu_weight),
         cpu_quota_per_sec: quota_identity,
@@ -524,43 +448,43 @@ fn quota_boundary_member(quota_identity: String) -> FabricCellMember {
   }
 }
 
-fn boundary_address_present(member: FabricCellMember) -> FabricCellAddressDisposition {
-  AddressPresent {
-    ref: FabricCellAddressRef { slot: fixture_fabric_cell_slot(), address: FabricCellResourceBoundaryAddress },
+fn boundary_address_present(member: gunbc.fabric.fabric_cell_converge.FabricCellMember) -> gunbc.fabric.fabric_cell_converge.FabricCellAddressDisposition {
+  gunbc.fabric.fabric_cell_converge.AddressPresent {
+    ref: gunbc.fabric.fabric_cell_converge.FabricCellAddressRef { slot: fixture_fabric_cell_slot(), address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress },
     member: member,
   }
 }
 
-fn standing_is_satisfied(st: FabricCellAddressStanding) -> Bool {
+fn standing_is_satisfied(st: gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding) -> Bool {
   match st {
-    StandingSatisfied { ref: _ } => true
-    StandingObservedDrift { ref: _, observed_state_digest: _ } => false
-    StandingExplicitlyAbsent { ref: _ } => false
-    StandingBlocked { disposition: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingSatisfied { ref: _ } => true
+    gunbc.fabric.fabric_cell_converge.StandingObservedDrift { ref: _, observed_state_digest: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingExplicitlyAbsent { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingBlocked { disposition: _ } => false
   }
 }
 
-fn standing_is_quota_drift(st: FabricCellAddressStanding) -> Bool {
+fn standing_is_quota_drift(st: gunbc.fabric.fabric_cell_converge.FabricCellAddressStanding) -> Bool {
   match st {
-    StandingObservedDrift { ref: _, observed_state_digest: _ } => true
-    StandingSatisfied { ref: _ } => false
-    StandingExplicitlyAbsent { ref: _ } => false
-    StandingBlocked { disposition: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingObservedDrift { ref: _, observed_state_digest: _ } => true
+    gunbc.fabric.fabric_cell_converge.StandingSatisfied { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingExplicitlyAbsent { ref: _ } => false
+    gunbc.fabric.fabric_cell_converge.StandingBlocked { disposition: _ } => false
   }
 }
 
 test fn witness_matching_quota_standing_is_satisfied() -> Bool {
   standing_is_satisfied(
-    st: fabric_cell_address_standing(
+    st: gunbc.fabric.fabric_cell_converge.fabric_cell_address_standing(
       slot: fixture_fabric_cell_slot(),
-      d: boundary_address_present(member: desired_member(address: FabricCellResourceBoundaryAddress)),
+      d: boundary_address_present(member: desired_member(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress)),
     ),
   )
 }
 
 test fn witness_drifted_quota_standing_is_not_converged() -> Bool {
   standing_is_quota_drift(
-    st: fabric_cell_address_standing(
+    st: gunbc.fabric.fabric_cell_converge.fabric_cell_address_standing(
       slot: fixture_fabric_cell_slot(),
       d: boundary_address_present(member: quota_boundary_member(quota_identity: "1000000")),
     ),
@@ -568,11 +492,11 @@ test fn witness_drifted_quota_standing_is_not_converged() -> Bool {
 }
 
 test fn witness_an_unbounded_host_quota_is_satisfied_under_the_unbounded_row() -> Bool {
-  match systemd_cpu_quota_per_sec_identity(q: parse_systemd_cpu_quota_per_sec_show(raw: "infinity")) {
-    Absent => false
-    Present { value: observed } =>
+  match extdeps.systemd.systemd_cpu_quota_per_sec_identity(q: extdeps.systemd.parse_systemd_cpu_quota_per_sec_show(raw: "infinity")) {
+    std.optional.Absent => false
+    std.optional.Present { value: observed } =>
       standing_is_satisfied(
-        st: fabric_cell_address_standing(
+        st: gunbc.fabric.fabric_cell_converge.fabric_cell_address_standing(
           slot: fixture_fabric_cell_slot(),
           d: boundary_address_present(member: quota_boundary_member(quota_identity: observed)),
         ),

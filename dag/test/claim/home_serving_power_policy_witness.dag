@@ -1,105 +1,85 @@
 module test.claim.home_serving_power_policy_witness
 
-import std.types { Bool, Int, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.measure { Watt, watt, watt_count }
-import std.optional { Optional, Present, Absent }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority {
-  ExternalAuthority,
-  CitedFigureStanding,
-  CitedToAuthority,
-  TranscribedUncited,
-}
-import gunbc.serving.home_serving_power_policy {
-  HomeServingPowerReading,
-  HomeServingPowerPolicy,
-  PowerPolicyUnread,
-  PowerPolicyRefused,
-  PowerPolicyAdmitted,
-  home_serving_power_policy,
-  home_serving_power_admission_tdp,
-  home_serving_power_admission_applied,
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data datasheet_ground: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data datasheet_ground: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: "www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/workstation-datasheet-blackwell-rtx-pro6000-x-nvidia-us-3519208-web.pdf"
     }
   }
 }
 
-data ungrounded_ground: CitedFigureStanding = TranscribedUncited {
+data ungrounded_ground: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "the applied limit of this card has not been read from the host it runs on"
 }
 
-data ceiling_600: Watt = watt(count: 600)
-data at_ceiling: Watt = watt(count: 600)
-data under_ceiling: Watt = watt(count: 500)
-data over_ceiling: Watt = watt(count: 601)
+data ceiling_600: std.measure.Watt = std.measure.watt(count: 600)
+data at_ceiling: std.measure.Watt = std.measure.watt(count: 600)
+data under_ceiling: std.measure.Watt = std.measure.watt(count: 500)
+data over_ceiling: std.measure.Watt = std.measure.watt(count: 601)
 
-fn reading(limit: Watt, standing: CitedFigureStanding) -> Optional<HomeServingPowerReading> =
-  Present { value: HomeServingPowerReading { limit: limit, standing: standing } }
+fn reading(limit: std.measure.Watt, standing: extdeps.external_authority.CitedFigureStanding) -> std.optional.Optional<gunbc.serving.home_serving_power_policy.HomeServingPowerReading> =
+  std.optional.Present { value: gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: limit, standing: standing } }
 
-fn is_unread(policy: HomeServingPowerPolicy) -> Bool {
+fn is_unread(policy: gunbc.serving.home_serving_power_policy.HomeServingPowerPolicy) -> Bool {
   match policy {
-    PowerPolicyUnread { cause: _ } => true
-    PowerPolicyRefused { cause: _ } => false
-    PowerPolicyAdmitted { admission: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => true
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: _ } => false
   }
 }
 
-fn is_refused(policy: HomeServingPowerPolicy) -> Bool {
+fn is_refused(policy: gunbc.serving.home_serving_power_policy.HomeServingPowerPolicy) -> Bool {
   match policy {
-    PowerPolicyUnread { cause: _ } => false
-    PowerPolicyRefused { cause: _ } => true
-    PowerPolicyAdmitted { admission: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => true
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: _ } => false
   }
 }
 
-fn is_admitted(policy: HomeServingPowerPolicy) -> Bool {
+fn is_admitted(policy: gunbc.serving.home_serving_power_policy.HomeServingPowerPolicy) -> Bool {
   match policy {
-    PowerPolicyUnread { cause: _ } => false
-    PowerPolicyRefused { cause: _ } => false
-    PowerPolicyAdmitted { admission: _ } => true
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: _ } => true
   }
 }
 
 test fn an_absent_tdp_is_unread_rather_than_admitted() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: Absent, applied: reading(limit: at_ceiling, standing: datasheet_ground)))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: std.optional.Absent, applied: reading(limit: at_ceiling, standing: datasheet_ground)))
 }
 
 test fn an_over_limit_applied_value_beside_an_uncited_tdp_is_unread_not_refused() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: ungrounded_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: ungrounded_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
 }
 
 test fn an_absent_applied_limit_beside_a_grounded_tdp_is_unread() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: Absent))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: std.optional.Absent))
 }
 
 test fn an_uncited_applied_limit_buys_no_admission() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: ungrounded_ground)))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: ungrounded_ground)))
 }
 
 test fn an_applied_limit_equal_to_the_ceiling_buys_an_admission() -> Bool {
-  is_admitted(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: datasheet_ground)))
+  is_admitted(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: datasheet_ground)))
 }
 
 test fn one_watt_over_the_ceiling_is_refused() -> Bool {
-  is_refused(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
+  is_refused(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
 }
 
 test fn an_admitted_pair_arrives_with_both_figures_intact_and_distinct() -> Bool {
-  match home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: under_ceiling, standing: datasheet_ground)) {
-    PowerPolicyAdmitted { admission: a } =>
-      watt_count(w: home_serving_power_admission_tdp(admission: a)) == watt_count(w: ceiling_600)
-        && watt_count(w: home_serving_power_admission_applied(admission: a)) == watt_count(w: under_ceiling)
-        && watt_count(w: home_serving_power_admission_tdp(admission: a)) != watt_count(w: home_serving_power_admission_applied(admission: a))
-    PowerPolicyUnread { cause: _ } => false
-    PowerPolicyRefused { cause: _ } => false
+  match gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: under_ceiling, standing: datasheet_ground)) {
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: a } =>
+      std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_tdp(admission: a)) == std.measure.watt_count(w: ceiling_600)
+        && std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_applied(admission: a)) == std.measure.watt_count(w: under_ceiling)
+        && std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_tdp(admission: a)) != std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_applied(admission: a))
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => false
   }
 }
 

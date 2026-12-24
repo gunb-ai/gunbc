@@ -1,34 +1,31 @@
 module gunbc.serving.serving_enrollment
 
-import std.types { String, NonEmptyStr, List, Port }
-import std.nat { Nat }
-import gunbc.serving.rented_replica { RentedReplicaIdentity }
 
 type ServingRouteEndpoint {
-  replica: RentedReplicaIdentity
-  address: NonEmptyStr
-  port: Port
+  replica: gunbc.serving.rented_replica.RentedReplicaIdentity
+  address: std.types.NonEmptyStr
+  port: std.types.Port
 }
 
 type ServingRouteTurnCeiling
-  = CeilingByDeclaredPolicy { count: Nat, decider: NonEmptyStr, decided_on: NonEmptyStr, basis: NonEmptyStr }
-  | CeilingFromRouteLaunch { count: Nat, basis: NonEmptyStr }
+  = CeilingByDeclaredPolicy { count: std.nat.Nat, decider: std.types.NonEmptyStr, decided_on: std.types.NonEmptyStr, basis: std.types.NonEmptyStr }
+  | CeilingFromRouteLaunch { count: std.nat.Nat, basis: std.types.NonEmptyStr }
 
 type ServingRoute
   = ServingRouteResolved { endpoint: ServingRouteEndpoint, ceiling: ServingRouteTurnCeiling }
-  | ServingRouteUnresolved { replica: RentedReplicaIdentity, obligation: NonEmptyStr }
+  | ServingRouteUnresolved { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, obligation: std.types.NonEmptyStr }
 
-fn serving_route_turn_ceiling_count(c: ServingRouteTurnCeiling) -> Nat {
+fn serving_route_turn_ceiling_count(c: ServingRouteTurnCeiling) -> std.nat.Nat {
   match c {
     CeilingByDeclaredPolicy { count: n, decider: _, decided_on: _, basis: _ } => n
     CeilingFromRouteLaunch { count: n, basis: _ } => n
   }
 }
 
-fn serving_replica_route(replica: RentedReplicaIdentity, address: NonEmptyStr, port: Port, ceiling: ServingRouteTurnCeiling) -> ServingRoute {
+fn serving_replica_route(replica: gunbc.serving.rented_replica.RentedReplicaIdentity, address: std.types.NonEmptyStr, port: std.types.Port, ceiling: ServingRouteTurnCeiling) -> ServingRoute {
   ServingRouteResolved { endpoint: ServingRouteEndpoint { replica: replica, address: address, port: port }, ceiling: ceiling }
 }
 
-fn serving_route_endpoint_wire(e: ServingRouteEndpoint) -> NonEmptyStr {
-  join([e.address as String, ":", to_string(e.port)], "") as NonEmptyStr
+fn serving_route_endpoint_wire(e: ServingRouteEndpoint) -> std.types.NonEmptyStr {
+  join([e.address as String, ":", to_string(e.port)], "") as std.types.NonEmptyStr
 }

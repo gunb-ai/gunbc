@@ -1,33 +1,26 @@
 module extdeps.nvidia.cuda_driver
 
-import std.types { Bool, String, NonEmptyStr, List, Int }
-import std.nat { Nat }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.python { PythonProgramText, python_run_program_argv }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__DEVICE.html"
   }
 }
 
-data cuda_device_attribute_enum_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cuda_device_attribute_enum_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TYPES.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.nvidia.cuda_driver",
       decl_name: "CudaDeviceAttribute",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -47,34 +40,34 @@ fn cuda_device_attribute_ordinal(a: CudaDeviceAttribute) -> Int {
   }
 }
 
-fn cuda_device_attribute_name(a: CudaDeviceAttribute) -> NonEmptyStr {
+fn cuda_device_attribute_name(a: CudaDeviceAttribute) -> std.types.NonEmptyStr {
   match a {
-    GpuDirectRdmaSupportedAttribute => "CU_DEVICE_ATTRIBUTE_GPU_DIRECT_RDMA_SUPPORTED" as NonEmptyStr
-    DmaBufSupportedAttribute => "CU_DEVICE_ATTRIBUTE_DMA_BUF_SUPPORTED" as NonEmptyStr
+    GpuDirectRdmaSupportedAttribute => "CU_DEVICE_ATTRIBUTE_GPU_DIRECT_RDMA_SUPPORTED" as std.types.NonEmptyStr
+    DmaBufSupportedAttribute => "CU_DEVICE_ATTRIBUTE_DMA_BUF_SUPPORTED" as std.types.NonEmptyStr
   }
 }
 
 type CudaQueryOutcome
   = CudaQuerySucceeded { value: Int }
-  | CudaQueryFailed { stage: CudaAcquisitionStage, result_code: Int, raw_reply: NonEmptyStr }
-  | CudaQueryUnparsed { cause: NonEmptyStr }
+  | CudaQueryFailed { stage: CudaAcquisitionStage, result_code: Int, raw_reply: std.types.NonEmptyStr }
+  | CudaQueryUnparsed { cause: std.types.NonEmptyStr }
 
 type CudaAcquisitionStage
   = CudaInitStage
   | CudaDeviceSelectionStage
   | CudaAttributeQueryStage
 
-fn cuda_acquisition_stage_call(s: CudaAcquisitionStage) -> NonEmptyStr {
+fn cuda_acquisition_stage_call(s: CudaAcquisitionStage) -> std.types.NonEmptyStr {
   match s {
-    CudaInitStage => "cuInit" as NonEmptyStr
-    CudaDeviceSelectionStage => "cuDeviceGet" as NonEmptyStr
-    CudaAttributeQueryStage => "cuDeviceGetAttribute" as NonEmptyStr
+    CudaInitStage => "cuInit" as std.types.NonEmptyStr
+    CudaDeviceSelectionStage => "cuDeviceGet" as std.types.NonEmptyStr
+    CudaAttributeQueryStage => "cuDeviceGetAttribute" as std.types.NonEmptyStr
   }
 }
 
 data cuda_result_success: Int = 0
 
-fn cuda_device_attribute_program(a: CudaDeviceAttribute) -> PythonProgramText {
+fn cuda_device_attribute_program(a: CudaDeviceAttribute) -> extdeps.python.PythonProgramText {
   join([
     "import ctypes;",
     "cu=ctypes.CDLL('libcuda.so.1');",
@@ -88,39 +81,39 @@ fn cuda_device_attribute_program(a: CudaDeviceAttribute) -> PythonProgramText {
     "print(",
     to_string(cuda_device_attribute_ordinal(a: a)),
     ",ri,rd,ra,v.value)",
-  ], "") as PythonProgramText
+  ], "") as extdeps.python.PythonProgramText
 }
 
-fn cuda_device_attribute_argv(a: CudaDeviceAttribute) -> List<String> {
-  python_run_program_argv(program: cuda_device_attribute_program(a: a))
+fn cuda_device_attribute_argv(a: CudaDeviceAttribute) -> std.types.List<String> {
+  extdeps.python.python_run_program_argv(program: cuda_device_attribute_program(a: a))
 }
 
 fn cuda_attribute_outcome(a: CudaDeviceAttribute, stdout: String) -> CudaQueryOutcome {
-  let reply = trim(s: stdout)
+  let reply = std.algebra.trim(s: stdout)
   let fields = split(s: reply, delimiter: " ")
   if count(fields) != 5 {
-    CudaQueryUnparsed { cause: join(["the reply for ", cuda_device_attribute_name(a: a) as String, " is not the five fields <ordinal> <cuInit> <cuDeviceGet> <cuDeviceGetAttribute> <value>: ", reply], "") as NonEmptyStr }
+    CudaQueryUnparsed { cause: join(["the reply for ", cuda_device_attribute_name(a: a) as String, " is not the five fields <ordinal> <cuInit> <cuDeviceGet> <cuDeviceGetAttribute> <value>: ", reply], "") as std.types.NonEmptyStr }
   } else {
     match cuda_reply_header(fields: fields) {
-      Absent => CudaQueryUnparsed { cause: join(["the reply for ", cuda_device_attribute_name(a: a) as String, " carries a result field that is not a number: ", reply], "") as NonEmptyStr }
+      Absent => CudaQueryUnparsed { cause: join(["the reply for ", cuda_device_attribute_name(a: a) as String, " carries a result field that is not a number: ", reply], "") as std.types.NonEmptyStr }
       Present { value: h } =>
         if h.ordinal != cuda_device_attribute_ordinal(a: a) {
           CudaQueryUnparsed { cause: join([
             "the reply answers attribute ", to_string(h.ordinal), " and this query asked for ",
             to_string(cuda_device_attribute_ordinal(a: a)), " (", cuda_device_attribute_name(a: a) as String, ")",
-          ], "") as NonEmptyStr }
+          ], "") as std.types.NonEmptyStr }
         } else {
           if h.init_result != cuda_result_success {
-            CudaQueryFailed { stage: CudaInitStage, result_code: h.init_result, raw_reply: reply as NonEmptyStr }
+            CudaQueryFailed { stage: CudaInitStage, result_code: h.init_result, raw_reply: reply as std.types.NonEmptyStr }
           } else {
             if h.device_result != cuda_result_success {
-              CudaQueryFailed { stage: CudaDeviceSelectionStage, result_code: h.device_result, raw_reply: reply as NonEmptyStr }
+              CudaQueryFailed { stage: CudaDeviceSelectionStage, result_code: h.device_result, raw_reply: reply as std.types.NonEmptyStr }
             } else {
               if h.attribute_result != cuda_result_success {
-                CudaQueryFailed { stage: CudaAttributeQueryStage, result_code: h.attribute_result, raw_reply: reply as NonEmptyStr }
+                CudaQueryFailed { stage: CudaAttributeQueryStage, result_code: h.attribute_result, raw_reply: reply as std.types.NonEmptyStr }
               } else {
                 match cuda_reply_int_at(fields: fields, index: 4) {
-                  Absent => CudaQueryUnparsed { cause: join(["every call succeeded and the value field is not a non-negative number: ", reply], "") as NonEmptyStr }
+                  Absent => CudaQueryUnparsed { cause: join(["every call succeeded and the value field is not a non-negative number: ", reply], "") as std.types.NonEmptyStr }
                   Present { value: v } => CudaQuerySucceeded { value: v }
                 }
               }
@@ -138,7 +131,7 @@ type CudaReplyHeader sole_constructor {
   attribute_result: Int
 }
 
-fn cuda_reply_header(fields: List<String>) -> CudaReplyHeader? {
+fn cuda_reply_header(fields: std.types.List<String>) -> CudaReplyHeader? {
   match cuda_reply_int_at(fields: fields, index: 0) {
     Absent => none
     Present { value: ordinal } =>
@@ -158,7 +151,7 @@ fn cuda_reply_header(fields: List<String>) -> CudaReplyHeader? {
   }
 }
 
-fn cuda_reply_int_at(fields: List<String>, index: Int) -> Int? {
+fn cuda_reply_int_at(fields: std.types.List<String>, index: Int) -> Int? {
   match cuda_reply_field_at(fields: fields, index: index) {
     Absent => none
     Present { value: raw } =>
@@ -169,7 +162,7 @@ fn cuda_reply_int_at(fields: List<String>, index: Int) -> Int? {
   }
 }
 
-fn cuda_reply_field_at(fields: List<String>, index: Int) -> String? {
+fn cuda_reply_field_at(fields: std.types.List<String>, index: Int) -> String? {
   fold(fields, init: CudaFieldAcc { seen: 0, found: none }, f: (acc, f) =>
     if acc.seen == index {
       CudaFieldAcc { seen: acc.seen + 1, found: Present { value: f } }

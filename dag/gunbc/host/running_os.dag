@@ -1,15 +1,11 @@
 module gunbc.host.running_os
 
-import std.types { String, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_boot_id { HostBootId }
 
 type RunningOs
-  = RunningDeliveredArtifact { digest: NonEmptyStr }
+  = RunningDeliveredArtifact { digest: std.types.NonEmptyStr }
 
 type RunningOsReading
-  = RunningOsObserved { running: RunningOs, observed_host: HostIdentity, observed_on: HostBootId }
+  = RunningOsObserved { running: RunningOs, observed_host: product.host_identity.HostIdentity, observed_on: gunbc.host.host_boot_id.HostBootId }
   | RunningOsUnobserved { cause: String }
 
 fn running_os_text(running: RunningOs) -> String {
@@ -18,6 +14,6 @@ fn running_os_text(running: RunningOs) -> String {
   }
 }
 
-data running_os_installed_arm_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: gunbc.host.initialized_host, whose OS identity is this sum. NOT DECLARED: RunningInstalledSystem { identity } for UseInstalled and InstallThenUse. TRIGGER: the persistence axis (Gap P of gunbc.plans.physical_machine_boot_program, owned by merry-fox-82, after the delivery census) lands the installed-system identity; the arm and its producer (the installed-root readback, gunbc.provisioning.network_install_receipt InstalledRootReading) land with it." as NonEmptyStr,
+data running_os_installed_arm_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: gunbc.host.initialized_host, whose OS identity is this sum. NOT DECLARED: RunningInstalledSystem { identity } for UseInstalled and InstallThenUse. TRIGGER: the persistence axis (Gap P of gunbc.plans.physical_machine_boot_program, owned by merry-fox-82, after the delivery census) lands the installed-system identity; the arm and its producer (the installed-root readback, gunbc.provisioning.network_install_receipt InstalledRootReading) land with it." as std.types.NonEmptyStr,
 )

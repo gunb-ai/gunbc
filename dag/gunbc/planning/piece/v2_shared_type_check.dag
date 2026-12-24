@@ -1,20 +1,13 @@
 module gunbc.planning.piece.v2_shared_type_check
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates }
-import gunbc.planning.result.one_type_check_relation { one_type_check_relation, v2_shared_type_check_module }
-import gunbc.planning.piece.cross_module_declarations { cross_module_declarations }
-import gunbc.planning.piece.generic_records_from_context { generic_records_from_context }
-import gunbc.planning.piece.v2_inferred_tree_completeness { v2_inferred_tree_completeness }
-import gunbc.planning.piece.v2_self_grounding_frontier { v2_self_grounding_frontier }
-import gunbc.planning.piece.v2_translate_underived_refusal { v2_translate_underived_refusal }
 
-data v2_shared_type_check: Piece = Piece {
-  id: pid(s: "v2-shared-type-check"),
-  identity: minted(s: "rn_QDPV7AJRJDYKTD4R22N67BRCXK"),
-  owner: SelfHostOwner,
-  name: "v2 type-checks every construct with one relation",
-  produces: [creates(module_path: v2_shared_type_check_module)],
-  delivers: [one_type_check_relation.id],
-  needs: [cross_module_declarations.id, generic_records_from_context.id, v2_inferred_tree_completeness.id, v2_self_grounding_frontier.id, v2_translate_underived_refusal.id],
+data v2_shared_type_check: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v2-shared-type-check"),
+  identity: gunbc.planning.piece.minted(s: "rn_QDPV7AJRJDYKTD4R22N67BRCXK"),
+  owner: gunbc.planning.piece.SelfHostOwner,
+  name: "v2 checks and synthesizes types with one relation across all constructs",
+  produces: [gunbc.planning.piece.creates(module_path: gunbc.planning.result.one_type_check_relation.v2_shared_type_check_module)],
+  delivers: [gunbc.planning.result.one_type_check_relation.one_type_check_relation.id],
+  needs: [gunbc.planning.piece.v2_checked_patterns.v2_checked_patterns.id, gunbc.planning.piece.v2_checked_applications.v2_checked_applications.id, gunbc.planning.piece.v2_inferred_tree_completeness.v2_inferred_tree_completeness.id],
   checks: [],
 }

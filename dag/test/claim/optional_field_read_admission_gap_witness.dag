@@ -1,19 +1,18 @@
 module test.claim.optional_field_read_admission_gap_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_classes, severity_blocking, cmp_eq, cmp_at_least }
 
 fn ofr_field_read_source() -> String {
   "module ofr.field_read\n\nimport std.types { Bool, List, String }\n\ntype Level {\n  id: String\n}\n\nfn levels() -> List<Level> {\n  [Level { id: \"l1\" }]\n}\n\nfn probe() -> Bool {\n  levels().first().id == \"l1\"\n}\n"
 }
 
-test fn a_field_read_through_first_compared_with_a_required_value_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_field_read_source())), selector: selector_classes(classes: ["EqualityOptionalityMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+test fn a_field_read_through_first_compared_with_a_required_value_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ofr_field_read_source())), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["EqualityOptionalityMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 fn ofr_call_arg_source() -> String {
   "module ofr.call_arg\n\nimport std.types { Bool, List, String }\n\ntype Level {\n  id: String\n}\n\nfn levels() -> List<Level> {\n  [Level { id: \"l1\" }]\n}\n\nfn level_id(l: Level) -> String {\n  l.id\n}\n\nfn probe() -> Bool {\n  level_id(l: levels().first()) == \"l1\"\n}\n"
 }
 
-test fn the_same_first_at_a_call_argument_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_call_arg_source())), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn the_same_first_at_a_call_argument_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ofr_call_arg_source())), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

@@ -1,12 +1,5 @@
 module test.claim.roadmap.allocation_client_execution_wet_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { trim }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { argv_words }
-import gunbc.runner.runner_browser_toolchain { runner_browser_toolchain_here_wet, runner_browser_toolchain_node_command, BrowserToolchainReady, BrowserToolchainNotReady, BrowserToolchainUnresolved }
-import gunbc.roadmap.roadmap_allocation_client { allocation_live_source }
 
 data allocation_client_harness: String = "const vm = require('vm');
 const fs = require('fs');
@@ -135,33 +128,33 @@ process.on('unhandledRejection', (error) => \{ unhandled = error; \});
 "
 
 fn allocation_client_scenario_output(scenario: String) -> String {
-  let made = shell.Mktemp.Dir()
-  let dir = trim(s: made.path as String)
-  match runner_browser_toolchain_here_wet() {
-    BrowserToolchainReady { location: loc, standing: _ } => {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let dir = std.algebra.trim(s: made.path as String)
+  match gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_here_wet() {
+    gunbc.runner.runner_browser_toolchain.BrowserToolchainReady { location: loc, standing: _ } => {
       let client_path = concat(dir, "/allocation-client.js")
-      let wrote = Filesystem.Write(path: client_path, content: allocation_live_source())
-      let words = argv_words(command: runner_browser_toolchain_node_command(location: loc, directory: dir, script: allocation_client_harness, operands: [client_path, scenario]))
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: client_path, content: gunbc.roadmap.roadmap_allocation_client.allocation_live_source())
+      let words = extdeps.exec.command.argv_words(command: gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_node_command(location: loc, directory: dir, script: allocation_client_harness, operands: [client_path, scenario]))
       let output = match first(words) {
         Absent => ""
-        Present { value: program } => if wrote.success { shell.Exec.RunArgv(program: program as NonEmptyStr, arguments: words |> skip(n: 1)).stdout } else { "" }
+        Present { value: program } => if wrote.success { extdeps.shell.exec.shell.Exec.RunArgv(program: program as std.types.NonEmptyStr, arguments: words |> skip(n: 1)).stdout } else { "" }
       }
-      let _gone = shell.Remove.RecursiveForce(path: dir)
+      let _gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
       output
     }
-    BrowserToolchainNotReady { standing: _ } => {
-      let _gone = shell.Remove.RecursiveForce(path: dir)
+    gunbc.runner.runner_browser_toolchain.BrowserToolchainNotReady { standing: _ } => {
+      let _gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
       ""
     }
-    BrowserToolchainUnresolved { cause: _ } => {
-      let _gone = shell.Remove.RecursiveForce(path: dir)
+    gunbc.runner.runner_browser_toolchain.BrowserToolchainUnresolved { cause: _ } => {
+      let _gone = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
       ""
     }
   }
 }
 
 fn allocation_client_scenario_holds(scenario: String) -> Bool {
-  trim(s: allocation_client_scenario_output(scenario: scenario)) == concat("PASS ", scenario)
+  std.algebra.trim(s: allocation_client_scenario_output(scenario: scenario)) == concat("PASS ", scenario)
 }
 
 test fn client_json_reject_keeps_intent() -> Bool {

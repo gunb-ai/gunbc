@@ -1,17 +1,10 @@
 module extdeps.memory.types
 
-import std.measure { ByteSize, BitWidth, Milliampere, Millivolt, Milliwatt, Permille, byte_size_count, bit_width, bit_width_count, byte_size }
-import std.nat { Nat }
-import std.types { Bool, Int, NonEmptyStr }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
 
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Registered_memory"
   }
 }
@@ -19,7 +12,7 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 type MemoryKind = Dram | Hbm | UnifiedShared
 
 type MemoryFacts {
-  capacity: ByteSize
+  capacity: std.measure.ByteSize
   memory_kind: MemoryKind
 }
 
@@ -60,9 +53,9 @@ fn dram_generation_signaling_family(gen: DramGeneration) -> SdramSignalingFamily
 type JedecDdrGenerationCatalogRow {
   generation: DramGeneration
 
-  max_monolithic_die_density: ByteSize
+  max_monolithic_die_density: std.measure.ByteSize
 
-  jedec_standard: NonEmptyStr
+  jedec_standard: std.types.NonEmptyStr
 }
 
 type DimmBuffering = Unbuffered | Registered | LoadReduced
@@ -88,28 +81,28 @@ fn dram_module_class_eq(a: DramModuleClass, b: DramModuleClass) -> Bool {
 }
 
 type DramModuleCatalogRow {
-  part_number: NonEmptyStr
-  manufacturer: Vendor<Hardware>
+  part_number: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
 
   generation: DramGeneration
 
-  capacity_bytes: ByteSize
+  capacity_bytes: std.measure.ByteSize
   data_rate_mts: Int
   ecc: Bool
 
   buffering: DimmBuffering
   die_stacking: DramDieStacking
 
-  chip_width: BitWidth
+  chip_width: std.measure.BitWidth
 
   rank_count: Int
 }
 
-data dram_data_word_width: BitWidth = bit_width(count: 64)
-data dram_ecc_word_width: BitWidth = bit_width(count: 72)
+data dram_data_word_width: std.measure.BitWidth = std.measure.bit_width(count: 64)
+data dram_ecc_word_width: std.measure.BitWidth = std.measure.bit_width(count: 72)
 
 fn dram_chips_per_rank(module: DramModuleCatalogRow) -> Int {
-  bit_width_count(b: dram_ecc_word_width) / bit_width_count(b: module.chip_width)
+  std.measure.bit_width_count(b: dram_ecc_word_width) / std.measure.bit_width_count(b: module.chip_width)
 }
 
 fn dram_module_die_count(module: DramModuleCatalogRow) -> Int {
@@ -117,36 +110,36 @@ fn dram_module_die_count(module: DramModuleCatalogRow) -> Int {
 }
 
 fn dram_data_chips_per_rank(module: DramModuleCatalogRow) -> Int {
-  bit_width_count(b: dram_data_word_width) / bit_width_count(b: module.chip_width)
+  std.measure.bit_width_count(b: dram_data_word_width) / std.measure.bit_width_count(b: module.chip_width)
 }
 
-fn dram_module_required_die_density(module: DramModuleCatalogRow) -> ByteSize {
-  byte_size(count: byte_size_count(b: module.capacity_bytes) / (dram_data_chips_per_rank(module: module) * module.rank_count))
+fn dram_module_required_die_density(module: DramModuleCatalogRow) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.byte_size_count(b: module.capacity_bytes) / (dram_data_chips_per_rank(module: module) * module.rank_count))
 }
 
 fn dram_module_is_realizable(module: DramModuleCatalogRow, jedec: JedecDdrGenerationCatalogRow) -> Bool {
   if !dram_generation_eq(a: module.generation, b: jedec.generation) {
     false
   } else {
-    byte_size_count(b: dram_module_required_die_density(module: module)) <= byte_size_count(b: jedec.max_monolithic_die_density)
+    std.measure.byte_size_count(b: dram_module_required_die_density(module: module)) <= std.measure.byte_size_count(b: jedec.max_monolithic_die_density)
   }
 }
 
 type OemModuleOffering {
-  oem: Vendor<Hardware>
-  oem_product_id: NonEmptyStr
-  oem_part_number: NonEmptyStr
+  oem: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  oem_product_id: std.types.NonEmptyStr
+  oem_part_number: std.types.NonEmptyStr
   underlying_module: DramModuleCatalogRow
   link_evidence: OemModuleLinkEvidence
 }
 
 type OemModuleLinkEvidence
-  = OemLinkDocumentedBySupplier { citation: ExternalAuthority }
-  | OemLinkPhysicalLabelObserved { label_text: NonEmptyStr, observer: NonEmptyStr }
+  = OemLinkDocumentedBySupplier { citation: extdeps.external_authority.ExternalAuthority }
+  | OemLinkPhysicalLabelObserved { label_text: std.types.NonEmptyStr, observer: std.types.NonEmptyStr }
 
 type MemoryPopulationRow {
   module: DramModuleCatalogRow
-  stick_count: Int
+  stick_count: std.nat.Nat
 }
 
 type HostMemoryPopulation {
@@ -154,14 +147,14 @@ type HostMemoryPopulation {
 }
 
 type DramCurrentProfile {
-  supply: Millivolt
-  idd0: Milliampere
-  idd3n: Milliampere
-  idd4r: Milliampere
-  idd4w: Milliampere
-  idd5b: Milliampere
-  refresh_duty: Permille
-  buffer_overhead: Milliwatt
+  supply: std.measure.Millivolt
+  idd0: std.measure.Milliampere
+  idd3n: std.measure.Milliampere
+  idd4r: std.measure.Milliampere
+  idd4w: std.measure.Milliampere
+  idd5b: std.measure.Milliampere
+  refresh_duty: std.measure.Permille
+  buffer_overhead: std.measure.Milliwatt
 }
 
 fn dram_module_catalog_row_eq(a: DramModuleCatalogRow, b: DramModuleCatalogRow) -> Bool {
@@ -172,14 +165,14 @@ fn dram_module_catalog_row_eq(a: DramModuleCatalogRow, b: DramModuleCatalogRow) 
 type DramPartCurrentEvidence {
   subject: DramModuleCatalogRow
   profile: DramCurrentProfile
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type DramClassPowerBound {
   generation: DramGeneration
   class: DramModuleClass
-  max_capacity: ByteSize
-  normal_milliwatts: Milliwatt
-  extended_milliwatts: Milliwatt
-  standing: CitedFigureStanding
+  max_capacity: std.measure.ByteSize
+  normal_milliwatts: std.measure.Milliwatt
+  extended_milliwatts: std.measure.Milliwatt
+  standing: extdeps.external_authority.CitedFigureStanding
 }

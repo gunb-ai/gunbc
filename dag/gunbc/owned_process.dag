@@ -1,25 +1,16 @@
 module gunbc.owned_process
 
-import std.types { Bool, Int, List, NonEmptyStr, Unit }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.linux.proc_pid_stat { ProcPidStatStartTime, StartTimeObserved, StartTimeCommUnterminated, StartTimeFieldAbsent, StartTimeUnparseable, proc_pid_stat_start_time }
-import gunbc.machine_intake.sol_hold
 
-data owned_process_launch_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data owned_process_launch_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.owned_process",
     decl_name: "owned_process_launch_dissolution_trigger",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data owned_process_launch_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: gunbc.owned_process LaunchOwned -- a bash -c background launch that publishes (pid, starttime) and records the exit. RETIRED BY THE CAPABILITY: a typed process-hold realization SUFFICIENT TO start a process detached from the evaluation, publish its (pid, start time) identity atomically, stop exactly the child it started when publication fails, and record its exit status and instant -- the same capability gunbc.machine_intake.sol_hold ActivateHeld waits on. Admission: operator escalation msg_4bbcf810, default-approved on recommendation A, 2026-09-30")
+data owned_process_launch_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: gunbc.owned_process LaunchOwned -- a bash -c background launch that publishes (pid, starttime) and records the exit. RETIRED BY THE CAPABILITY: a typed process-hold realization SUFFICIENT TO start a process detached from the evaluation, publish its (pid, start time) identity atomically, stop exactly the child it started when publication fails, and record its exit status and instant -- the same capability gunbc.machine_intake.sol_hold ActivateHeld waits on. Admission: operator escalation msg_4bbcf810, default-approved on recommendation A, 2026-09-30")
 
 data owned_process_exit_prefix: String = "gunbc-owned: exited status="
 
@@ -34,7 +25,7 @@ data owned_process_launch_script: String = "pf=\"$1\"; lg=\"$2\"; ep=\"$3\"; ug=
 service gunbc.owned_process.launch {
   operation LaunchOwned {
     requires opaque
-    input { pid_path: NonEmptyStr, log_path: NonEmptyStr, command: List<String> }
+    input { pid_path: std.types.NonEmptyStr, log_path: std.types.NonEmptyStr, command: std.types.List<String> }
     output { stdout: String from "stdout", transport_stderr: String from "stderr", success: Bool from "exit_success" }
     transport shell {
       argv: ["bash", "-c", owned_process_launch_script, "owned-launch", "{pid_path}", "{log_path}", owned_process_exit_prefix, owned_process_unpublished_line, owned_process_unpublished_survived_line, owned_process_unpublished_unobservable_line, command]
@@ -51,16 +42,16 @@ type OwnedProcessRecord
   | OwnedUnrecorded { detail: String }
 
 fn owned_process_record(content: String) -> OwnedProcessRecord {
-  let words: List<String> = filter(split(s: trim(s: content), delimiter: " "), w => w != "")
+  let words: std.types.List<String> = filter(split(s: std.algebra.trim(s: content), delimiter: " "), w => w != "")
   match words.first() {
-    Absent => OwnedUnrecorded { detail: "the pid record is empty" }
-    Present { value: pid } =>
+    std.optional.Absent => OwnedUnrecorded { detail: "the pid record is empty" }
+    std.optional.Present { value: pid } =>
       match words.skip(n: 1).first() {
-        Absent => OwnedUnrecorded { detail: "the pid record carries no start time" }
-        Present { value: start } =>
+        std.optional.Absent => OwnedUnrecorded { detail: "the pid record carries no start time" }
+        std.optional.Present { value: start } =>
           match words.skip(n: 2).first() {
-            Absent => OwnedRecorded { pid: pid, start_time: start }
-            Present { value: _ } => OwnedUnrecorded { detail: "the pid record carries more than (pid, start time)" }
+            std.optional.Absent => OwnedRecorded { pid: pid, start_time: start }
+            std.optional.Present { value: _ } => OwnedUnrecorded { detail: "the pid record carries more than (pid, start time)" }
           }
       }
   }
@@ -82,12 +73,13 @@ fn owned_process_standing_of(record_read_ok: Bool, record: String, stat_read_ok:
         if !stat_read_ok {
           if stat_not_found { OwnedGone { pid: p } } else { OwnedUnreadable { pid: p, detail: stat_error } }
         } else {
-          match proc_pid_stat_start_time(content: stat) {
-            StartTimeObserved { ticks_since_boot: t } =>
+          match extdeps.linux.proc_pid_stat.proc_pid_stat_start_time(content: stat) {
+            extdeps.linux.proc_pid_stat.StartTimeObserved { ticks_since_boot: t } =>
               if to_string(t) == s { OwnedRunning { pid: p, start_time: s } } else { OwnedForeign { pid: p, observed_start: to_string(t) } }
-            StartTimeCommUnterminated => OwnedUnparseable { pid: p, detail: "the stat's comm field has no closing parenthesis" }
-            StartTimeFieldAbsent { fields_after_comm: n } => OwnedUnparseable { pid: p, detail: concat("the stat has only ", concat(to_string(n), " fields after comm, too few to hold a start time")) }
-            StartTimeUnparseable { field: f } => OwnedUnparseable { pid: p, detail: concat("the stat's start time field is not an integer: ", f) }
+            extdeps.linux.proc_pid_stat.StartTimeCommUnterminated => OwnedUnparseable { pid: p, detail: "the stat's comm field has no closing parenthesis" }
+            extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: n } => OwnedUnparseable { pid: p, detail: concat("the stat has only ", concat(to_string(n), " fields after comm, too few to hold a start time")) }
+            extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: f } => OwnedUnparseable { pid: p, detail: concat("the stat's start time field is not an integer: ", f) }
+            extdeps.linux.proc_pid_stat.StartTimeNegative { value: n } => OwnedUnparseable { pid: p, detail: concat("the stat's start time is not a nonnegative integer: ", to_string(n)) }
           }
         }
     }
@@ -95,12 +87,12 @@ fn owned_process_standing_of(record_read_ok: Bool, record: String, stat_read_ok:
 }
 
 fn owned_process_standing(pid_path: String) -> OwnedProcessStanding {
-  let rec = Filesystem.Read(path: pid_path)
+  let rec = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path)
   if !rec.success { return OwnedNotRecorded { detail: concat("the pid record is unreadable: ", rec.error) } }
   match owned_process_record(content: rec.content) {
     OwnedUnrecorded { detail: d } => OwnedNotRecorded { detail: d }
     OwnedRecorded { pid: p, start_time: _ } => {
-      let stat = Filesystem.Read(path: concat("/proc/", concat(p, "/stat")))
+      let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat("/proc/", concat(p, "/stat")))
       owned_process_standing_of(record_read_ok: true, record: rec.content, stat_read_ok: stat.success, stat_not_found: stat.error_kind == "not_found", stat_error: stat.error, stat: if stat.success { stat.content } else { "" })
     }
   }
@@ -117,7 +109,7 @@ fn owned_process_release(pid_path: String) -> OwnedRelease {
   match owned_process_standing(pid_path: pid_path) {
     OwnedGone { pid: p } => OwnedAlreadyGone { pid: p }
     OwnedRunning { pid: p, start_time: _ } => {
-      let released = gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as NonEmptyStr)
+      let released = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr)
       match owned_process_standing(pid_path: pid_path) {
         OwnedRunning { pid: _, start_time: _ } => OwnedReleaseFailed { pid: p, detail: if released.success { "still running after the release returned" } else { "survived KILL" } }
         OwnedGone { pid: _ } => OwnedReleased { pid: p }

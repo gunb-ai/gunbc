@@ -1,132 +1,112 @@
 module extdeps.gpu.nvidia_a16
 
-import std.measure { Micrometer, micrometer, watt, hertz, gibibyte, gibibyte_to_byte_size }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_field_ref }
-import std.optional { Present, Absent }
-import std.types { List, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.gpu.types {
-  GpuDeviceCatalogRow, GpuBoardCatalogFacts, GpuBoardAdmission, admit_gpu_board, ConfigurableBoardPower, GpuNamedPowerPoint,
-  SeveralGpus, InterconnectRead, OnBoardPcieSwitch,
-  PcieAddInBoard, ZeroPowerNotSupported, PassiveThermalSolution, Cuda, gpu_board_power_ceiling,
-}
-import extdeps.gpu.passive_card_row { CardRow, CardLength, BracketInclusionUnstated, AuxiliaryPowerInput, CpuEightPin, CardEastEdge, AirflowBidirectional }
-import extdeps.cited_field { FromCitedFigure, NeedsReading }
-import extdeps.standards.pcie_cem { CemFullHeight, CemFullHeightBracket }
-import extdeps.memory.types { MemoryFacts, Dram }
-import extdeps.storage.types { PcieLink, Gen4 }
-import extdeps.pci.identity { PciDeviceId }
-import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_supported_chips_authority }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.external_authority { FactCitation, ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "images.nvidia.com/content/Solutions/data-center/vgpu-a16-product-brief.pdf"
   }
 }
 
-data a16_stated_length: Micrometer = micrometer(count: 266700)
+data a16_stated_length: std.measure.Micrometer = std.measure.micrometer(count: 266700)
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.gpu.nvidia_a16",
       decl_name: "a16_stated_length",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data nvidia_a16_gpu_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_a16_gpu_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "GA107-890",
   microarchitecture: "Ampere",
   execution_lane_count: none,
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 16)),
-    memory_kind: Dram,
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)),
+    memory_kind: extdeps.memory.types.Dram,
   },
   memory_bandwidth: none,
-  boost_clock: Present { value: hertz(count: 1755000000) },
+  boost_clock: std.optional.Present { value: std.measure.hertz(count: 1755000000) },
   compute_capability: none,
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_gpu_catalog", field_name: "memory"), authority: extdeps_external_authority_anchor },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_gpu_catalog", field_name: "boost_clock"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_gpu_catalog", field_name: "memory"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_gpu_catalog", field_name: "boost_clock"), authority: extdeps_external_authority_anchor },
   ],
   dense_tensor_throughput: [],
 }
 
-data a16_interconnect_obligation: NonEmptyStr = "Read the A16's on-board topology from NVIDIA's A16 board specification or the product brief PB-10518-001: that the four GA107s sit behind one PCIe switch, and each GPU's downstream link width. Today the switch is an nvidia-smi topo reading (PIX, links reporting x4) of srv3's card on 2026-10-25, not a vendor statement." as NonEmptyStr
+data a16_interconnect_obligation: std.types.NonEmptyStr = "Read the A16's on-board topology from NVIDIA's A16 board specification or the product brief PB-10518-001: that the four GA107s sit behind one PCIe switch, and each GPU's downstream link width. Today the switch is an nvidia-smi topo reading (PIX, links reporting x4) of srv3's card on 2026-10-25, not a vendor statement." as std.types.NonEmptyStr
 
-data nvidia_a16_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_a16_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "A16",
   gpu: nvidia_a16_gpu_catalog,
-  composition: SeveralGpus {
+  composition: extdeps.gpu.types.SeveralGpus {
     count: 4,
-    interconnect: InterconnectRead {
-      interconnect: OnBoardPcieSwitch { downstream_link: none },
-      standing: TranscribedUncited { read_obligation: a16_interconnect_obligation },
+    interconnect: extdeps.gpu.types.InterconnectRead {
+      interconnect: extdeps.gpu.types.OnBoardPcieSwitch { downstream_link: none },
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: a16_interconnect_obligation },
     },
   },
-  attachment: PcieAddInBoard { link: Present { value: PcieLink { generation: Gen4, lane_count: 16 } } },
-  board_power: Present { value: ConfigurableBoardPower {
-    default: Present { value: watt(count: 250) },
-    minimum: watt(count: 195),
-    maximum: watt(count: 250),
-    named_points: [GpuNamedPowerPoint { name: "MaxQ (maximum performance per watt)", power: watt(count: 235) }],
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: std.optional.Present { value: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen4, lane_count: 16 } } },
+  board_power: std.optional.Present { value: extdeps.gpu.types.ConfigurableBoardPower {
+    default: std.optional.Present { value: std.measure.watt(count: 250) },
+    minimum: std.measure.watt(count: 195),
+    maximum: std.measure.watt(count: 250),
+    named_points: [extdeps.gpu.types.GpuNamedPowerPoint { name: "MaxQ (maximum performance per watt)", power: std.measure.watt(count: 235) }],
   } },
-  zero_power: Present { value: ZeroPowerNotSupported },
-  thermal: Present { value: PassiveThermalSolution },
-  pci_device_id: Present { value: "25b6" as PciDeviceId },
-  driver_listed_name: Present { value: "NVIDIA A16" },
+  zero_power: std.optional.Present { value: extdeps.gpu.types.ZeroPowerNotSupported },
+  thermal: std.optional.Present { value: extdeps.gpu.types.PassiveThermalSolution },
+  pci_device_id: std.optional.Present { value: "25b6" as extdeps.pci.identity.PciDeviceId },
+  driver_listed_name: std.optional.Present { value: "NVIDIA A16" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "composition"), authority: extdeps_external_authority_anchor },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "board_power"), authority: extdeps_external_authority_anchor },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "zero_power"), authority: extdeps_external_authority_anchor },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "thermal"), authority: extdeps_external_authority_anchor },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "attachment"), authority: extdeps_external_authority_anchor },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "pci_device_id"), authority: extdeps_external_authority_anchor },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "composition"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "board_power"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "zero_power"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "thermal"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "attachment"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "pci_device_id"), authority: extdeps_external_authority_anchor },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_a16_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_a16_board_facts)
+data nvidia_a16_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_a16_board_facts)
 
-data nvidia_a16_board_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: a fleet card census binds each installed A16 to nvidia_a16_board_catalog, and a power policy reads board_power to bound the cap it selects, thermal to decide that the card needs a fan zone that follows it, and zero_power so a park policy cannot select a state the board does not have. SUFFICIENT FOR: the board row has a production consumer; until then only test.claim.gpu_board_catalog_witness reads it, which exercises admission and is not a consumer." as NonEmptyStr
+data nvidia_a16_board_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: a fleet card census binds each installed A16 to nvidia_a16_board_catalog, and a power policy reads board_power to bound the cap it selects, thermal to decide that the card needs a fan zone that follows it, and zero_power so a park policy cannot select a state the board does not have. SUFFICIENT FOR: the board row has a production consumer; until then only test.claim.gpu_board_catalog_witness reads it, which exercises admission and is not a consumer." as std.types.NonEmptyStr
 )
 
-data a16_card_row: CardRow = CardRow {
+data a16_card_row: extdeps.gpu.passive_card_row.CardRow = extdeps.gpu.passive_card_row.CardRow {
   id: "a16",
   product: "NVIDIA A16 PCIe (PG171 SKU 200)",
-  height_class: FromCitedFigure { value: CemFullHeight, standing: a16_brief_standing },
-  slot_count: FromCitedFigure { value: 2, standing: a16_brief_standing },
-  length: FromCitedFigure { value: CardLength { length: a16_stated_length, reference: BracketInclusionUnstated }, standing: a16_brief_standing },
-  height: NeedsReading { read_obligation: "an NVIDIA drawing of the A16 (the brief PB-10518-001_v02 publishes none; NVIDIA's 2D mechanical drawings are distributed through NVOnline) for the card's overall height. A caliper reading of a held card is an observation and is recorded in product.printed_chassis.duct_card_catalog, not here." },
-  brackets: FromCitedFigure { value: [CemFullHeightBracket], standing: a16_brief_standing },
-  auxiliary_power: FromCitedFigure { value: [AuxiliaryPowerInput { connector: CpuEightPin, edge: CardEastEdge }], standing: a16_brief_standing },
+  height_class: extdeps.cited_field.FromCitedFigure { value: extdeps.standards.pcie_cem.CemFullHeight, standing: a16_brief_standing },
+  slot_count: extdeps.cited_field.FromCitedFigure { value: 2, standing: a16_brief_standing },
+  length: extdeps.cited_field.FromCitedFigure { value: extdeps.gpu.passive_card_row.CardLength { length: a16_stated_length, reference: extdeps.gpu.passive_card_row.BracketInclusionUnstated }, standing: a16_brief_standing },
+  height: extdeps.cited_field.NeedsReading { read_obligation: "an NVIDIA drawing of the A16 (the brief PB-10518-001_v02 publishes none; NVIDIA's 2D mechanical drawings are distributed through NVOnline) for the card's overall height. A caliper reading of a held card is an observation and is recorded in product.printed_chassis.duct_card_catalog, not here." },
+  brackets: extdeps.cited_field.FromCitedFigure { value: [extdeps.standards.pcie_cem.CemFullHeightBracket], standing: a16_brief_standing },
+  auxiliary_power: extdeps.cited_field.FromCitedFigure { value: [extdeps.gpu.passive_card_row.AuxiliaryPowerInput { connector: extdeps.gpu.passive_card_row.CpuEightPin, edge: extdeps.gpu.passive_card_row.CardEastEdge }], standing: a16_brief_standing },
   board_power: match nvidia_a16_board_facts.board_power {
-    Present { value: spec } => FromCitedFigure { value: gpu_board_power_ceiling(spec: spec), standing: a16_brief_standing }
-    Absent => NeedsReading { read_obligation: "nvidia_a16_board_facts carries no board power" }
+    std.optional.Present { value: spec } => extdeps.cited_field.FromCitedFigure { value: extdeps.gpu.types.gpu_board_power_ceiling(spec: spec), standing: a16_brief_standing }
+    std.optional.Absent => extdeps.cited_field.NeedsReading { read_obligation: "nvidia_a16_board_facts carries no board power" }
   },
-  required_airflow: NeedsReading { read_obligation: "NVIDIA document, not read by this repository: the airflow the A16's passive heatsink needs (CFM or m3/h, at what inlet temperature and static pressure). PB-10518-001_v02 publishes none; NVIDIA's System Design Guide for Enterprise GPU Products (DG-07562-001, which the T4 brief names) is the likeliest home. Convert to ml/s when transcribing." },
-  airflow_direction: FromCitedFigure { value: AirflowBidirectional, standing: a16_brief_standing },
+  required_airflow: extdeps.cited_field.NeedsReading { read_obligation: "NVIDIA document, not read by this repository: the airflow the A16's passive heatsink needs (CFM or m3/h, at what inlet temperature and static pressure). PB-10518-001_v02 publishes none; NVIDIA's System Design Guide for Enterprise GPU Products (DG-07562-001, which the T4 brief names) is the likeliest home. Convert to ml/s when transcribing." },
+  airflow_direction: extdeps.cited_field.FromCitedFigure { value: extdeps.gpu.passive_card_row.AirflowBidirectional, standing: a16_brief_standing },
   sources: [
     "NVIDIA A16 PCIe GPU Accelerator product brief PB-10518-001_v02 (March 2022), images.nvidia.com/content/Solutions/data-center/vgpu-a16-product-brief.pdf, sha256 832cb47e79bdf23fd4ba49407d18504666869d19e7bfa97412918291da7bbeff, re-read 2026-10-29: Table 1, Table 7, Power Connector Placement, Airflow Direction Support",
   ],
 }
 
-data a16_brief_standing: CitedFigureStanding = CitedToAuthority { authority: extdeps_external_authority_anchor }
+data a16_brief_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor }
 
-data nvidia_a16_declared_figure_standings: List<CitedFigureStanding> = [
+data nvidia_a16_declared_figure_standings: std.types.List<extdeps.external_authority.CitedFigureStanding> = [
   a16_brief_standing,
 ]

@@ -1,25 +1,15 @@
 module extdeps.languages.rust.string_literal
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Https, Uri }
-import std.types { String }
 
-data rust_string_literal_grammar_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rust_string_literal_grammar_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/reference/tokens.html#string-literals"
   }
 }
 
 fn escape_rust_cooked_string_literal_body(s: String) -> String {
-  replace(
-    replace(
-      replace(
-        replace(s, "\\", "\\\\"),
-        "\"", "\\\""
-      ),
-      "\n", "\\n"
-    ),
-    "\r", "\\r"
-  )
+  extdeps.languages.string_literal.escape_cooked_string_literal_body(s: s)
 }
+
+data rust_string_interp_escape_pairs: List<extdeps.languages.string_literal.StringEscapePair> = [extdeps.languages.string_literal.StringEscapePair { from: "{", to: "{{" }, extdeps.languages.string_literal.StringEscapePair { from: "}", to: "}}" }]

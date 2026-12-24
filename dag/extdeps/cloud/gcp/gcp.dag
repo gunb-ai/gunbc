@@ -1,37 +1,27 @@
 module extdeps.cloud.gcp.gcp
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.optional { Present, Absent }
-import std.types { Bool, FilePath, Int, List, Map, NonEmptyStr, Secret, Unit, string_non_empty }
-import std.algebra { non_empty }
-import std.measure { Second, second }
-import extdeps.ietf.http_semantics { POST }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/apis/design"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.gcp.gcp",
       decl_name: "gcloud.Auth",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data gcp_access_change_propagation_documented_max: Second = second(count: 420)
+data gcp_access_change_propagation_documented_max: std.measure.Second = std.measure.second(count: 420)
 
 type GcpProjectId = String where string_non_empty
 
@@ -68,13 +58,13 @@ type GcpOperationStanding
 
 fn gcp_operation_standing(done: Bool?, error: GoogleRpcStatus?) -> GcpOperationStanding {
   match error {
-    Present { value: status } => OperationFailed {
-      code: match status.code { Present { value: c } => c  Absent => 0 },
-      message: match status.message { Present { value: m } => m  Absent => "" }
+    std.optional.Present { value: status } => OperationFailed {
+      code: match status.code { std.optional.Present { value: c } => c  std.optional.Absent => 0 },
+      message: match status.message { std.optional.Present { value: m } => m  std.optional.Absent => "" }
     }
-    Absent => match done {
-      Present { value: d } => if d { OperationDone } else { OperationRunning }
-      Absent => OperationRunning
+    std.optional.Absent => match done {
+      std.optional.Present { value: d } => if d { OperationDone } else { OperationRunning }
+      std.optional.Absent => OperationRunning
     }
   }
 }
@@ -87,7 +77,7 @@ type WifOperationName
   = WifOperationNamed { operation_id: String }
   | WifOperationNameMismatch { reason: String }
 
-fn wif_operation_name_prefix(project_number: String, subject: WifOperationSubject) -> List<String> {
+fn wif_operation_name_prefix(project_number: String, subject: WifOperationSubject) -> std.types.List<String> {
   match subject {
     WifPoolOperation { pool_id: p } => ["projects", project_number, "locations", "global", "workloadIdentityPools", p, "operations"]
     WifProviderOperation { pool_id: p, provider_id: v } => ["projects", project_number, "locations", "global", "workloadIdentityPools", p, "providers", v, "operations"]
@@ -104,24 +94,24 @@ fn wif_operation_name_parse(name: String, project_number: String, subject: WifOp
       WifOperationNameMismatch { reason: concat("operation name does not name the subject just created: ", name) }
     } else {
       match parts.skip(n: prefix.length()).first() {
-        Present { value: id } => if id == "" { WifOperationNameMismatch { reason: concat("operation name has an empty operation id: ", name) } } else { WifOperationNamed { operation_id: id } }
-        Absent => WifOperationNameMismatch { reason: concat("operation name has no operation id: ", name) }
+        std.optional.Present { value: id } => if id == "" { WifOperationNameMismatch { reason: concat("operation name has an empty operation id: ", name) } } else { WifOperationNamed { operation_id: id } }
+        std.optional.Absent => WifOperationNameMismatch { reason: concat("operation name has no operation id: ", name) }
       }
     }
   }
 }
 
 type GcpOAuth2AccessTokenStrategy
-  = AdcRefresh { adc_path: FilePath? }
+  = AdcRefresh { adc_path: std.types.FilePath? }
   | GcloudCli
 
 type GcpCredentialFlow
   = WorkloadIdentity {
-      audience: NonEmptyStr
+      audience: std.types.NonEmptyStr
       service_account: ServiceAccountEmail?
-      scopes: List<String>
+      scopes: std.types.List<String>
     }
-  | InteractiveAuth { scopes: List<String> }
+  | InteractiveAuth { scopes: std.types.List<String> }
   | OAuth2AccessToken { strategy: GcpOAuth2AccessTokenStrategy }
 
 type OAuth2Scope {
@@ -129,9 +119,9 @@ type OAuth2Scope {
   description: String
 }
 
-data cloud_platform_scope: NonEmptyStr = "https://www.googleapis.com/auth/cloud-platform"
+data cloud_platform_scope: std.types.NonEmptyStr = "https://www.googleapis.com/auth/cloud-platform"
 
-data common_scopes: List<OAuth2Scope> = [
+data common_scopes: std.types.List<OAuth2Scope> = [
   { scope: cloud_platform_scope as String, description: "Full access to all GCP resources" },
   { scope: "https://www.googleapis.com/auth/devstorage.read_write", description: "Read/write access to GCS" },
   { scope: "https://www.googleapis.com/auth/iam", description: "IAM management" },
@@ -150,7 +140,7 @@ type WifProvider {
   name: String
   pool: String
   issuer_uri: String
-  attribute_mapping: Map<String, String>?
+  attribute_mapping: std.types.Map<String, String>?
   attribute_condition: String?
 }
 
@@ -162,7 +152,7 @@ type WifProviderWire {
   name: String
   disabled: Bool?
   state: String?
-  attribute_mapping: Map<String, String>? from "attributeMapping"
+  attribute_mapping: std.types.Map<String, String>? from "attributeMapping"
   attribute_condition: String? from "attributeCondition"
   oidc: WifOidcWire?
 }
@@ -175,7 +165,7 @@ type WifPoolWire {
 }
 
 type WifProviderListWire {
-  workload_identity_pool_providers: List<WifProviderWire>? from "workloadIdentityPoolProviders"
+  workload_identity_pool_providers: std.types.List<WifProviderWire>? from "workloadIdentityPoolProviders"
 }
 
 fn wif_pool_resource(project_number: String, pool_id: String) -> String {
@@ -192,12 +182,12 @@ fn wif_provider_resource(project_number: String, provider: WifProvider) -> Strin
   )
 }
 
-fn wif_assertion_audience(provider_resource: String) -> NonEmptyStr {
-  concat("https://iam.googleapis.com/", provider_resource) as NonEmptyStr
+fn wif_assertion_audience(provider_resource: String) -> std.types.NonEmptyStr {
+  concat("https://iam.googleapis.com/", provider_resource) as std.types.NonEmptyStr
 }
 
-fn wif_exchange_audience(provider_resource: String) -> NonEmptyStr {
-  concat("//iam.googleapis.com/", provider_resource) as NonEmptyStr
+fn wif_exchange_audience(provider_resource: String) -> std.types.NonEmptyStr {
+  concat("//iam.googleapis.com/", provider_resource) as std.types.NonEmptyStr
 }
 
 fn wif_principal_set_for_repo(project_number: String, pool_id: String, repository: String) -> String {
@@ -243,7 +233,7 @@ type GcpApiEndpoint {
   version: String
 }
 
-data api_endpoints: List<GcpApiEndpoint> = [
+data api_endpoints: std.types.List<GcpApiEndpoint> = [
   { service: GcpStorage, base_url: "https://storage.googleapis.com/storage/v1", version: "v1" },
   { service: GcpIam, base_url: "https://iam.googleapis.com/v1", version: "v1" },
   { service: GcpSecretManager, base_url: "https://secretmanager.googleapis.com/v1", version: "v1" },
@@ -254,11 +244,11 @@ data api_endpoints: List<GcpApiEndpoint> = [
 
 type GcpRegion {
   name: String
-  zones: List<String>
+  zones: std.types.List<String>
   multi_region: Bool
 }
 
-data regions: List<GcpRegion> = [
+data regions: std.types.List<GcpRegion> = [
   { name: "us-central1", zones: ["us-central1-a", "us-central1-b", "us-central1-c", "us-central1-f"], multi_region: false },
   { name: "us-east1", zones: ["us-east1-b", "us-east1-c", "us-east1-d"], multi_region: false },
   { name: "us-east4", zones: ["us-east4-a", "us-east4-b", "us-east4-c"], multi_region: false },
@@ -269,7 +259,7 @@ data regions: List<GcpRegion> = [
 
 service gcloud.Auth {
   operation Login {
-    requires Network
+    requires std.resources.Network
     input {}
     output { ok: Bool from "exit_success" }
     transport shell { argv: ["gcloud", "auth", "login", "--update-adc"] }
@@ -291,7 +281,7 @@ service oauth2.Google {
   config { endpoint: "https://oauth2.googleapis.com" }
 
   operation Refresh {
-    requires Network
+    requires std.resources.Network
     input {
       client_id: String
       client_secret: Secret
@@ -303,7 +293,7 @@ service oauth2.Google {
     }
 
     idempotent
-    transport rest { method: POST, path: "/token" }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/token" }
     response {
       200 => GoogleOAuth2Refresh200Body
       400 => GcpOAuth2ErrorShape

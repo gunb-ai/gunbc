@@ -1,48 +1,43 @@
 module gunbc.roadmap.roadmap_session_attempt_slots_root
 
-import std.types { String, NonEmptyStr, FilePath }
-import gunbc.durable_cas_file_store { SlotStore, file_slot_store, listed_slot_store, SlotStoreAdmission, SlotStoreListed, SlotStoreAbsent, SlotStoreRefused, slot_store_absent_detail }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root, dashboard_instance_dispatch_attempt_state_directory }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, owned_directory_inheriting_from_parent }
-import gunbc.managed_directory { DirectoryOwnerOnly, DeclaredDirectoryMode }
 
-type SessionAttemptSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type SessionAttemptSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data session_attempt_slots: SessionAttemptSlotsDeclaration = SessionAttemptSlotsDeclaration {
-  member: "session-attempts" as NonEmptyStr,
-  mode: DirectoryOwnerOnly,
+  member: "session-attempts" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerOnly,
 }
 
-fn session_attempt_slots_path(instance: HostDashboardInstance) -> NonEmptyStr {
-  join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", session_attempt_slots.member as String], "") as NonEmptyStr
+fn session_attempt_slots_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", session_attempt_slots.member as String], "") as std.types.NonEmptyStr
 }
 
 type SessionAttemptSlotsStore sole_constructor {
-  instance: NonEmptyStr
-  slots: SlotStore
+  instance: std.types.NonEmptyStr
+  slots: gunbc.durable_cas_file_store.SlotStore
 }
 
 type SessionAttemptSlotsStoreReading
   = SessionAttemptSlotsStoreReady { store: SessionAttemptSlotsStore }
   | SessionAttemptSlotsStoreUnready { detail: String }
 
-fn session_attempt_slots_store(instance: HostDashboardInstance) -> SessionAttemptSlotsStoreReading {
-  match listed_slot_store(member: session_attempt_slots.member as String, root: session_attempt_slots_path(instance: instance)) {
-    SlotStoreAbsent { member: m, root: r } => SessionAttemptSlotsStoreUnready { detail: slot_store_absent_detail(member: m, root: r) }
-    SlotStoreRefused { detail: d } => SessionAttemptSlotsStoreUnready { detail: d }
-    SlotStoreListed { root: r } => SessionAttemptSlotsStoreReady { store: SessionAttemptSlotsStore { instance: instance.instance_id, slots: file_slot_store(root: r) } }
+fn session_attempt_slots_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> SessionAttemptSlotsStoreReading {
+  match gunbc.durable_cas_file_store.listed_slot_store(member: session_attempt_slots.member as String, root: session_attempt_slots_path(instance: instance)) {
+    gunbc.durable_cas_file_store.SlotStoreAbsent { member: m, root: r } => SessionAttemptSlotsStoreUnready { detail: gunbc.durable_cas_file_store.slot_store_absent_detail(member: m, root: r) }
+    gunbc.durable_cas_file_store.SlotStoreRefused { detail: d } => SessionAttemptSlotsStoreUnready { detail: d }
+    gunbc.durable_cas_file_store.SlotStoreListed { root: r } => SessionAttemptSlotsStoreReady { store: SessionAttemptSlotsStore { instance: instance.instance_id, slots: gunbc.durable_cas_file_store.file_slot_store(root: r) } }
   }
 }
 
-fn session_attempt_slots_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  owned_directory_inheriting_from_parent(
-    parent: dashboard_instance_dispatch_attempt_state_directory(instance: instance),
-    child: OwnedDirectoryDeclared {
+fn session_attempt_slots_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.owned_directory_inheriting_from_parent(
+    parent: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_directory(instance: instance),
+    child: gunbc.owned_directory.OwnedDirectoryDeclared {
       member: session_attempt_slots.member,
-      path: session_attempt_slots_path(instance: instance) as String as FilePath,
+      path: session_attempt_slots_path(instance: instance) as String as std.types.FilePath,
       owner: instance.directory_owner,
       mode: session_attempt_slots.mode,
-      group_adoption: ForeignOwnershipRefuses,
+      group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
     },
   )
 }

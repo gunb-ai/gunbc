@@ -1,76 +1,44 @@
 module test.claim.fleet.operator_approval_window_witness
 
-import std.types { Bool }
-import std.measure { second_count, minute_count }
-import std.integer { nat_to_int }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.github.actions { max_job_timeout_minutes }
-import gunbc.auth.approval_gate { approval_request_window, approval_poll_overrun_ticks }
-import gunbc.auth.gcp_operation_wait { iam_converge_token_lifetime }
-import gunbc.auth.gcp_iam_converge_run {
-  gcp_iam_converge_file_window, gcp_iam_converge_poll_cadence, gcp_iam_converge_poll_ticks,
-  gcp_iam_converge_step_timeout_minutes, gcp_iam_converge_pre_decision_allowance,
-  gcp_iam_converge_step_margin,
-}
-import gunbc.auth.branch_run_grant {
-  branch_run_grant_file_window, branch_run_grant_window, branch_run_grant_poll_cadence,
-  branch_run_grant_poll_tick_budget, branch_run_grant_step_timeout_minutes,
-  branch_run_grant_pre_decision_allowance, branch_run_grant_step_margin,
-  branch_run_grant_filing_allowance,
-}
-import gunbc.fleet.printer_operator_approval {
-  printer_operator_approval_window, printer_operator_approval_poll_cadence,
-  printer_operator_approval_poll_tick_budget,
-  printer_approval_pre_decision_allowance, printer_approval_post_decision_allowance,
-  printer_approval_step_timeout_minutes, printer_approval_step_margin,
-}
-import gunbc.fleet.printer_federation { printer_federated_workload_token_lifetime, printer_claim_pins, mint_pre_send_refusal }
-import gunbc.fabric.fabric_storage_state_provision { fabric_storage_state_provision_card_window }
-import gunbc.fleet.srv1_root_mutation_approval_run {
-  srv1_root_mutation_approval_window, srv1_root_mutation_poll_cadence,
-  srv1_root_mutation_poll_tick_budget,
-  srv1_root_mutation_prelude_allowance, srv1_root_mutation_step_margin,
-  srv1_root_mutation_approval_step_timeout_minutes,
-}
 
 test fn the_decision_window_is_a_policy_of_hours() -> Bool {
-  nat_to_int(n: second_count(s: approval_request_window)) >= 3 * 3600
-    && nat_to_int(n: second_count(s: approval_request_window)) < max_job_timeout_minutes * 60
+  std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.approval_gate.approval_request_window)) >= 3 * 3600
+    && std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.approval_gate.approval_request_window)) < extdeps.github.actions.max_job_timeout_minutes * 60
 }
 
 test fn the_cards_that_hold_nothing_across_the_wait_read_the_policy_row() -> Bool {
-  srv1_root_mutation_approval_window() == approval_request_window
-    && gcp_iam_converge_file_window() == approval_request_window
-    && branch_run_grant_file_window() == approval_request_window
-    && fabric_storage_state_provision_card_window() == approval_request_window
+  gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_window() == gunbc.auth.approval_gate.approval_request_window
+    && gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_file_window() == gunbc.auth.approval_gate.approval_request_window
+    && gunbc.auth.branch_run_grant.branch_run_grant_file_window() == gunbc.auth.approval_gate.approval_request_window
+    && gunbc.fabric.fabric_storage_state_provision.fabric_storage_state_provision_card_window() == gunbc.auth.approval_gate.approval_request_window
 }
 
 test fn the_printers_card_is_the_policy_row_or_the_reach_of_its_credential() -> Bool {
-  let window = nat_to_int(n: second_count(s: printer_operator_approval_window()))
-  let policy = nat_to_int(n: second_count(s: approval_request_window))
+  let window = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_window()))
+  let policy = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.approval_gate.approval_request_window))
   window > 0 && window == policy
 }
 
 test fn the_printers_mint_covers_only_the_post_decision_delivery() -> Bool {
-  let mint_seconds = nat_to_int(n: second_count(s: printer_federated_workload_token_lifetime))
-  let post = nat_to_int(n: second_count(s: printer_approval_post_decision_allowance))
-  let window = nat_to_int(n: second_count(s: printer_operator_approval_window()))
-  let policy = nat_to_int(n: second_count(s: approval_request_window))
+  let mint_seconds = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_federation.printer_federated_workload_token_lifetime))
+  let post = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_post_decision_allowance))
+  let window = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_window()))
+  let policy = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.approval_gate.approval_request_window))
   mint_seconds >= post && window == policy && mint_seconds < window
 }
 
 test fn the_mint_refuses_off_reviewed_main_before_any_send() -> Bool {
-  let pins = printer_claim_pins()
+  let pins = gunbc.fleet.printer_federation.printer_claim_pins()
   let pin_ref = join(map(filter(pins, p => (p.claim as String) == "ref"), p => p.value), "")
   let pin_workflow_ref = join(map(filter(pins, p => (p.claim as String) == "workflow_ref"), p => p.value), "")
   let pin_event = join(map(filter(pins, p => (p.claim as String) == "event_name"), p => p.value), "")
-  match mint_pre_send_refusal(ref_value: pin_ref, workflow_ref_value: pin_workflow_ref, event_name_value: pin_event) {
+  match gunbc.fleet.printer_federation.mint_pre_send_refusal(ref_value: pin_ref, workflow_ref_value: pin_workflow_ref, event_name_value: pin_event) {
     Present { value: _ } => false
     Absent =>
-      match mint_pre_send_refusal(ref_value: "refs/heads/session-somebody", workflow_ref_value: pin_workflow_ref, event_name_value: pin_event) {
+      match gunbc.fleet.printer_federation.mint_pre_send_refusal(ref_value: "refs/heads/session-somebody", workflow_ref_value: pin_workflow_ref, event_name_value: pin_event) {
         Absent => false
         Present { value: branch_cause } =>
-          match mint_pre_send_refusal(ref_value: pin_ref, workflow_ref_value: "gunb-ai/gunbc/.github/workflows/other.yml@refs/heads/main", event_name_value: pin_event) {
+          match gunbc.fleet.printer_federation.mint_pre_send_refusal(ref_value: pin_ref, workflow_ref_value: "gunb-ai/gunbc/.github/workflows/other.yml@refs/heads/main", event_name_value: pin_event) {
             Absent => false
             Present { value: foreign_cause } =>
               branch_cause.contains("ref") && foreign_cause.contains("workflow_ref")
@@ -80,11 +48,11 @@ test fn the_mint_refuses_off_reviewed_main_before_any_send() -> Bool {
 }
 
 test fn no_credential_crosses_the_approval_wait() -> Bool {
-  let actuation = Filesystem.Read(path: "dag/gunbc/fleet/printer_actuation.dag")
+  let actuation = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "dag/gunbc/fleet/printer_actuation.dag")
   if !actuation.success { return false }
-  let approval = Filesystem.Read(path: "dag/gunbc/fleet/printer_operator_approval.dag")
+  let approval = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "dag/gunbc/fleet/printer_operator_approval.dag")
   if !approval.success { return false }
-  let mint_src = Filesystem.Read(path: "dag/gunbc/fleet/printer_mint_at_use.dag")
+  let mint_src = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "dag/gunbc/fleet/printer_mint_at_use.dag")
   if !mint_src.success { return false }
   actuation.content.contains("fn start_authorized(claims:PrinterStartClaims,evidence:StartEvidenceStore,printer:PhysicalAssetIdentity,path:String,digest:String,version:NonEmptyStr,credential_source:PrinterCredentialSource,authorization:ScopedAuthorization<String>")
     && !actuation.content.contains("fn start_authorized(claims:PrinterStartClaims,evidence:StartEvidenceStore,printer:PhysicalAssetIdentity,path:String,digest:String,version:NonEmptyStr,credential_source:PrinterCredentialSource,session:")
@@ -98,59 +66,59 @@ test fn no_credential_crosses_the_approval_wait() -> Bool {
 }
 
 test fn every_polls_tick_budget_reaches_its_deadline() -> Bool {
-  let printer_ticks = nat_to_int(n: printer_operator_approval_poll_tick_budget())
-    * nat_to_int(n: second_count(s: printer_operator_approval_poll_cadence))
-  let srv1_ticks = nat_to_int(n: srv1_root_mutation_poll_tick_budget())
-    * nat_to_int(n: second_count(s: srv1_root_mutation_poll_cadence))
-  let iam_ticks = nat_to_int(n: gcp_iam_converge_poll_ticks())
-    * nat_to_int(n: second_count(s: gcp_iam_converge_poll_cadence))
-  let grant_ticks = nat_to_int(n: branch_run_grant_poll_tick_budget())
-    * nat_to_int(n: second_count(s: branch_run_grant_poll_cadence))
+  let printer_ticks = std.integer.nat_to_int(n: gunbc.fleet.printer_operator_approval.printer_operator_approval_poll_tick_budget())
+    * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_poll_cadence))
+  let srv1_ticks = std.integer.nat_to_int(n: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_poll_tick_budget())
+    * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_poll_cadence))
+  let iam_ticks = std.integer.nat_to_int(n: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_poll_ticks())
+    * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_poll_cadence))
+  let grant_ticks = std.integer.nat_to_int(n: gunbc.auth.branch_run_grant.branch_run_grant_poll_tick_budget())
+    * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_poll_cadence))
   printer_ticks
-    >= nat_to_int(n: second_count(s: printer_operator_approval_window()))
-      + approval_poll_overrun_ticks
-        * nat_to_int(n: second_count(s: printer_operator_approval_poll_cadence))
+    >= std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_window()))
+      + std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+        * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_poll_cadence))
     && srv1_ticks
-      >= nat_to_int(n: second_count(s: srv1_root_mutation_approval_window()))
-        + approval_poll_overrun_ticks
-          * nat_to_int(n: second_count(s: srv1_root_mutation_poll_cadence))
+      >= std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_window()))
+        + std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+          * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_poll_cadence))
     && iam_ticks
-      >= nat_to_int(n: second_count(s: gcp_iam_converge_file_window()))
-        + approval_poll_overrun_ticks
-          * nat_to_int(n: second_count(s: gcp_iam_converge_poll_cadence))
+      >= std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_file_window()))
+        + std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+          * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_poll_cadence))
     && grant_ticks
-      >= nat_to_int(n: second_count(s: branch_run_grant_file_window()))
-        + approval_poll_overrun_ticks
-          * nat_to_int(n: second_count(s: branch_run_grant_poll_cadence))
+      >= std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_file_window()))
+        + std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+          * std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_poll_cadence))
 }
 
 test fn every_window_fits_inside_the_step_that_polls_it() -> Bool {
-  let srv1_step = nat_to_int(n: minute_count(m: srv1_root_mutation_approval_step_timeout_minutes())) * 60
-  let srv1_need = nat_to_int(n: second_count(s: srv1_root_mutation_prelude_allowance))
-    + nat_to_int(n: second_count(s: srv1_root_mutation_approval_window()))
-    + nat_to_int(n: second_count(s: srv1_root_mutation_poll_cadence))
-      * approval_poll_overrun_ticks
-    + nat_to_int(n: second_count(s: srv1_root_mutation_step_margin))
-  let iam_step = gcp_iam_converge_step_timeout_minutes() * 60
-  let iam_need = nat_to_int(n: second_count(s: gcp_iam_converge_pre_decision_allowance))
-    + nat_to_int(n: second_count(s: gcp_iam_converge_file_window()))
-    + nat_to_int(n: second_count(s: gcp_iam_converge_poll_cadence))
-      * approval_poll_overrun_ticks
-    + nat_to_int(n: second_count(s: iam_converge_token_lifetime))
-    + nat_to_int(n: second_count(s: gcp_iam_converge_step_margin))
-  let grant_step = branch_run_grant_step_timeout_minutes() * 60
-  let grant_need = nat_to_int(n: second_count(s: branch_run_grant_pre_decision_allowance))
-    + nat_to_int(n: second_count(s: branch_run_grant_file_window()))
-    + nat_to_int(n: second_count(s: branch_run_grant_poll_cadence))
-      * approval_poll_overrun_ticks
-    + nat_to_int(n: second_count(s: branch_run_grant_step_margin))
-  let printer_step = nat_to_int(n: minute_count(m: printer_approval_step_timeout_minutes())) * 60
-  let printer_need = nat_to_int(n: second_count(s: printer_approval_pre_decision_allowance))
-    + nat_to_int(n: second_count(s: printer_operator_approval_window()))
-    + nat_to_int(n: second_count(s: printer_operator_approval_poll_cadence))
-      * approval_poll_overrun_ticks
-    + nat_to_int(n: second_count(s: printer_approval_post_decision_allowance))
-    + nat_to_int(n: second_count(s: printer_approval_step_margin))
+  let srv1_step = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_step_timeout_minutes())) * 60
+  let srv1_need = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_prelude_allowance))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_window()))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_poll_cadence))
+      * std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_step_margin))
+  let iam_step = gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_step_timeout_minutes() * 60
+  let iam_need = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_pre_decision_allowance))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_file_window()))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_poll_cadence))
+      * std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_operation_wait.iam_converge_token_lifetime))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_step_margin))
+  let grant_step = gunbc.auth.branch_run_grant.branch_run_grant_step_timeout_minutes() * 60
+  let grant_need = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_pre_decision_allowance))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_file_window()))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_poll_cadence))
+      * std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_step_margin))
+  let printer_step = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.fleet.printer_operator_approval.printer_approval_step_timeout_minutes())) * 60
+  let printer_need = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_pre_decision_allowance))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_window()))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_poll_cadence))
+      * std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_post_decision_allowance))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_step_margin))
   srv1_step >= srv1_need
     && iam_step >= iam_need
     && grant_step >= grant_need
@@ -158,17 +126,17 @@ test fn every_window_fits_inside_the_step_that_polls_it() -> Bool {
 }
 
 test fn no_polling_step_exceeds_the_job_ceiling() -> Bool {
-  let limit = max_job_timeout_minutes * 60
-  nat_to_int(n: minute_count(m: srv1_root_mutation_approval_step_timeout_minutes())) * 60 < limit
-    && gcp_iam_converge_step_timeout_minutes() * 60 < limit
-    && branch_run_grant_step_timeout_minutes() * 60 < limit
-    && nat_to_int(n: minute_count(m: printer_approval_step_timeout_minutes())) * 60 < limit
+  let limit = extdeps.github.actions.max_job_timeout_minutes * 60
+  std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_step_timeout_minutes())) * 60 < limit
+    && gunbc.auth.gcp_iam_converge_run.gcp_iam_converge_step_timeout_minutes() * 60 < limit
+    && gunbc.auth.branch_run_grant.branch_run_grant_step_timeout_minutes() * 60 < limit
+    && std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.fleet.printer_operator_approval.printer_approval_step_timeout_minutes())) * 60 < limit
 }
 
 test fn the_granted_cell_outlives_the_card_that_grants_it() -> Bool {
-  let cell = nat_to_int(n: second_count(s: branch_run_grant_window()))
-  let card = nat_to_int(n: second_count(s: branch_run_grant_file_window()))
-    + nat_to_int(n: second_count(s: branch_run_grant_filing_allowance))
+  let cell = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_window()))
+  let card = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_file_window()))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.branch_run_grant.branch_run_grant_filing_allowance))
   cell > card
-    && cell <= card + nat_to_int(n: second_count(s: iam_converge_token_lifetime))
+    && cell <= card + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.auth.gcp_operation_wait.iam_converge_token_lifetime))
 }

@@ -1,36 +1,7 @@
 module gunbc.roadmap.roadmap_serve_readiness
 
-import std.types { String, Int, Bool, NonEmptyStr, CommitSha }
-import std.measure { second_count }
-import std.optional { Present, Absent }
-import gunbc.readiness { Readiness, Ready, Pending, Refused }
-import extdeps.clock { ClockUnixMillisRead, clock_unix_millis_read }
-import extdeps.http.server { ServeHttpResponse, application_json_utf8 }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, json_field_string, JsonDocumentParsed, JsonDocumentUnreadable,
-  json_document_gap_text, FieldRead, FieldAbsent, FieldMalformed,
-}
-import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_served_observation {
-  ServedObservationRead, ServedObservationPresent, ServedObservationAbsent, ServedObservationUnreadable,
-  ServedObservationFreshness,
-  ObservationCurrent, ObservationStale, ObservationStaleByAge, ObservationUnparseable,
-  ObservationFreshnessUnread,
-  served_observation_read_for_instance, served_observation_events_for_instance,
-  served_observation_freshness_for_read, served_observation_age_verdict_over,
-  served_observation_admit_instant,
-  served_provenance_age_word, served_provenance_source_head_word,
-  served_provenance_release_identity_word, served_provenance_acceptance_log_word,
-  served_provenance_identity_word, served_provenance_fields, served_provenance_headers,
-  served_provenance_attach,
-}
 
-data roadmap_serve_readiness_path: NonEmptyStr = "/readyz"
+data roadmap_serve_readiness_path: std.types.NonEmptyStr = "/readyz"
 
 data served_readiness_surface_name: String = "serve_readiness"
 
@@ -41,12 +12,12 @@ data served_readiness_pending_word: String = "pending"
 data served_readiness_refused_word: String = "refused"
 
 fn roadmap_serve_readiness_reply_document(body: String) -> Bool {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => false
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match served_readiness_required_member(doc: doc, key: "schema") {
-        Present { value: schema } => schema == served_readiness_schema
-        Absent => false
+        std.optional.Present { value: schema } => schema == served_readiness_schema
+        std.optional.Absent => false
       }
   }
 }
@@ -62,7 +33,7 @@ type RoadmapServeReadyEvidence {
 }
 
 fn served_readiness_declared_horizon_word() -> String {
-  to_string(second_count(s: belt_standings_refresh_staleness_horizon))
+  to_string(std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon))
 }
 
 type RoadmapServeReadinessPending
@@ -76,7 +47,7 @@ type RoadmapServeReadinessRefusal
   = ServeProjectionRefused { detail: String }
   | ServeAgeLawRefused { reason: String }
 
-type RoadmapServeReadiness = Readiness<RoadmapServeReadyEvidence, RoadmapServeReadinessPending, RoadmapServeReadinessRefusal>
+type RoadmapServeReadiness = gunbc.readiness.Readiness<RoadmapServeReadyEvidence, RoadmapServeReadinessPending, RoadmapServeReadinessRefusal>
 
 fn roadmap_serve_readiness_arm_word(pending: RoadmapServeReadinessPending) -> String {
   match pending {
@@ -150,37 +121,37 @@ fn roadmap_serve_readiness_detail_word(refusal: RoadmapServeReadinessRefusal) ->
 }
 
 fn roadmap_serve_readiness_probe(
-  plan: RoadmapAuthorityProjection,
-  read: ServedObservationRead,
-  freshness: ServedObservationFreshness,
-  now: ClockUnixMillisRead,
+  plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  read: gunbc.roadmap.roadmap_served_observation.ServedObservationRead,
+  freshness: gunbc.roadmap.roadmap_served_observation.ServedObservationFreshness,
+  now: extdeps.clock.ClockUnixMillisRead,
 ) -> RoadmapServeReadiness {
   match plan {
-    RoadmapAuthorityProjectionRefused { detail } =>
-      Refused { cause: ServeProjectionRefused { detail: detail } }
-    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } =>
+      gunbc.readiness.Refused { cause: ServeProjectionRefused { detail: detail } }
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
       match read {
-        ServedObservationAbsent => Pending { cause: ServeBytesAbsent }
-        ServedObservationUnreadable { reason } => Pending { cause: ServeBytesUnusable { reason: reason } }
-        ServedObservationPresent { index } =>
+        gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent => gunbc.readiness.Pending { cause: ServeBytesAbsent }
+        gunbc.roadmap.roadmap_served_observation.ServedObservationUnreadable { reason } => gunbc.readiness.Pending { cause: ServeBytesUnusable { reason: reason } }
+        gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index } =>
           match served_observation_verdict_for_readiness(freshness: freshness, observed_at: index.observed_at, now: now) {
-            ObservationStale { observed_at: o, newest_event_at: n } =>
-              Pending { cause: ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } }
-            ObservationStaleByAge { observed_at: o, horizon: h } =>
-              Pending { cause: ServeBytesOverAge { observed_at: o, horizon_secs: second_count(s: h) } }
-            ObservationUnparseable { observed_at: o } =>
-              Pending { cause: ServeObservedAtUnparseable { observed_at: o } }
-            ObservationFreshnessUnread { reason } =>
-              Refused { cause: ServeAgeLawRefused { reason: reason } }
-            ObservationCurrent =>
-              Ready {
+            gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: o, newest_event_at: n } =>
+              gunbc.readiness.Pending { cause: ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } }
+            gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: o, horizon: h } =>
+              gunbc.readiness.Pending { cause: ServeBytesOverAge { observed_at: o, horizon_secs: std.measure.second_count(s: h) } }
+            gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: o } =>
+              gunbc.readiness.Pending { cause: ServeObservedAtUnparseable { observed_at: o } }
+            gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason } =>
+              gunbc.readiness.Refused { cause: ServeAgeLawRefused { reason: reason } }
+            gunbc.roadmap.roadmap_served_observation.ObservationCurrent =>
+              gunbc.readiness.Ready {
                 evidence: RoadmapServeReadyEvidence {
                   observed_at: index.observed_at,
-                  snapshot_identity: served_provenance_identity_word(read: read),
-                  source_head: served_provenance_source_head_word(read: read),
-                  release_identity: served_provenance_release_identity_word(read: read),
-                  acceptance_log: served_provenance_acceptance_log_word(read: read),
-                  age_secs: served_provenance_age_word(read: read, now: now),
+                  snapshot_identity: gunbc.roadmap.roadmap_served_observation.served_provenance_identity_word(read: read),
+                  source_head: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_word(read: read),
+                  release_identity: gunbc.roadmap.roadmap_served_observation.served_provenance_release_identity_word(read: read),
+                  acceptance_log: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_word(read: read),
+                  age_secs: gunbc.roadmap.roadmap_served_observation.served_provenance_age_word(read: read, now: now),
                   horizon_secs: served_readiness_declared_horizon_word(),
                 },
               }
@@ -189,91 +160,91 @@ fn roadmap_serve_readiness_probe(
   }
 }
 
-fn served_observation_verdict_for_readiness(freshness: ServedObservationFreshness, observed_at: String, now: ClockUnixMillisRead) -> ServedObservationFreshness {
-  match served_observation_admit_instant(text: observed_at) {
-    Absent => ObservationUnparseable { observed_at: observed_at }
-    Present { value: _ } =>
+fn served_observation_verdict_for_readiness(freshness: gunbc.roadmap.roadmap_served_observation.ServedObservationFreshness, observed_at: String, now: extdeps.clock.ClockUnixMillisRead) -> gunbc.roadmap.roadmap_served_observation.ServedObservationFreshness {
+  match gunbc.roadmap.roadmap_served_observation.served_observation_admit_instant(text: observed_at) {
+    std.optional.Absent => gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: observed_at }
+    std.optional.Present { value: _ } =>
       match freshness {
-        ObservationCurrent => served_observation_age_verdict_over(observed_at: observed_at, now: now)
+        gunbc.roadmap.roadmap_served_observation.ObservationCurrent => gunbc.roadmap.roadmap_served_observation.served_observation_age_verdict_over(observed_at: observed_at, now: now)
         _ => freshness
       }
   }
 }
 
-fn roadmap_serve_readiness_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection) -> RoadmapServeReadiness {
-  let read = served_observation_read_for_instance(instance: instance)
-  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
-  roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: clock_unix_millis_read())
+fn roadmap_serve_readiness_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> RoadmapServeReadiness {
+  let read = gunbc.roadmap.roadmap_served_observation.served_observation_read_for_instance(instance: instance)
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: gunbc.roadmap.roadmap_served_observation.served_observation_events_for_instance(instance: instance))
+  roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: extdeps.clock.clock_unix_millis_read())
 }
 
-fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness) -> JsonValue {
+fn roadmap_serve_readiness_json_value(readiness: RoadmapServeReadiness) -> extdeps.languages.json.emit.JsonValue {
   match readiness {
-    Ready { evidence: e } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
-        json_kv(key: "readiness", value: json_string(s: served_readiness_ready_word)),
-        json_kv(key: "arm", value: json_string(s: "bytes_current")),
-        json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
-        json_kv(key: "observed_at", value: json_string(s: e.observed_at)),
-        json_kv(key: "snapshot_identity", value: json_string(s: e.snapshot_identity)),
-        json_kv(key: "source_head", value: json_string(s: e.source_head)),
-        json_kv(key: "release_identity", value: json_string(s: e.release_identity)),
-        json_kv(key: "acceptance_log", value: json_string(s: e.acceptance_log)),
-        json_kv(key: "age_secs", value: json_string(s: e.age_secs)),
-        json_kv(key: "freshness_horizon_secs", value: json_string(s: e.horizon_secs)),
+    gunbc.readiness.Ready { evidence: e } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_readiness_schema)),
+        extdeps.languages.json.emit.json_kv(key: "readiness", value: extdeps.languages.json.emit.json_string(s: served_readiness_ready_word)),
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: "bytes_current")),
+        extdeps.languages.json.emit.json_kv(key: "surface", value: extdeps.languages.json.emit.json_string(s: served_readiness_surface_name)),
+        extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: e.observed_at)),
+        extdeps.languages.json.emit.json_kv(key: "snapshot_identity", value: extdeps.languages.json.emit.json_string(s: e.snapshot_identity)),
+        extdeps.languages.json.emit.json_kv(key: "source_head", value: extdeps.languages.json.emit.json_string(s: e.source_head)),
+        extdeps.languages.json.emit.json_kv(key: "release_identity", value: extdeps.languages.json.emit.json_string(s: e.release_identity)),
+        extdeps.languages.json.emit.json_kv(key: "acceptance_log", value: extdeps.languages.json.emit.json_string(s: e.acceptance_log)),
+        extdeps.languages.json.emit.json_kv(key: "age_secs", value: extdeps.languages.json.emit.json_string(s: e.age_secs)),
+        extdeps.languages.json.emit.json_kv(key: "freshness_horizon_secs", value: extdeps.languages.json.emit.json_string(s: e.horizon_secs)),
       ]),
-    Pending { cause: p } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
-        json_kv(key: "readiness", value: json_string(s: served_readiness_pending_word)),
-        json_kv(key: "arm", value: json_string(s: roadmap_serve_readiness_arm_word(pending: p))),
-        json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
-        json_kv(key: "detail", value: json_string(s: roadmap_serve_readiness_pending_detail(pending: p))),
+    gunbc.readiness.Pending { cause: p } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_readiness_schema)),
+        extdeps.languages.json.emit.json_kv(key: "readiness", value: extdeps.languages.json.emit.json_string(s: served_readiness_pending_word)),
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: roadmap_serve_readiness_arm_word(pending: p))),
+        extdeps.languages.json.emit.json_kv(key: "surface", value: extdeps.languages.json.emit.json_string(s: served_readiness_surface_name)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: roadmap_serve_readiness_pending_detail(pending: p))),
       ]),
-    Refused { cause: r } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: served_readiness_schema)),
-        json_kv(key: "readiness", value: json_string(s: served_readiness_refused_word)),
-        json_kv(key: "arm", value: json_string(s: roadmap_serve_readiness_refusal_word(refusal: r))),
-        json_kv(key: "surface", value: json_string(s: served_readiness_surface_name)),
-        json_kv(key: "detail", value: json_string(s: roadmap_serve_readiness_detail_word(refusal: r))),
+    gunbc.readiness.Refused { cause: r } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: served_readiness_schema)),
+        extdeps.languages.json.emit.json_kv(key: "readiness", value: extdeps.languages.json.emit.json_string(s: served_readiness_refused_word)),
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: roadmap_serve_readiness_refusal_word(refusal: r))),
+        extdeps.languages.json.emit.json_kv(key: "surface", value: extdeps.languages.json.emit.json_string(s: served_readiness_surface_name)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: roadmap_serve_readiness_detail_word(refusal: r))),
       ])
   }
 }
 
 fn roadmap_serve_readiness_body(readiness: RoadmapServeReadiness) -> String {
-  serialize_json(v: roadmap_serve_readiness_json_value(readiness: readiness))
+  extdeps.languages.json.emit.serialize_json(v: roadmap_serve_readiness_json_value(readiness: readiness))
 }
 
 fn roadmap_serve_readiness_status(readiness: RoadmapServeReadiness) -> Int {
   match readiness {
-    Ready { evidence: _ } => 200
-    Pending { cause: _ } => 503
-    Refused { cause: _ } => 503
+    gunbc.readiness.Ready { evidence: _ } => 200
+    gunbc.readiness.Pending { cause: _ } => 503
+    gunbc.readiness.Refused { cause: _ } => 503
   }
 }
 
 fn roadmap_serve_readiness_response_over(
-  instance: HostDashboardInstance,
-  plan: RoadmapAuthorityProjection,
-) -> ServeHttpResponse {
-  let read = served_observation_read_for_instance(instance: instance)
-  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
-  let now = clock_unix_millis_read()
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+) -> extdeps.http.server.ServeHttpResponse {
+  let read = gunbc.roadmap.roadmap_served_observation.served_observation_read_for_instance(instance: instance)
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: gunbc.roadmap.roadmap_served_observation.served_observation_events_for_instance(instance: instance))
+  let now = extdeps.clock.clock_unix_millis_read()
   let readiness = roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: now)
-  let answered = ServeHttpResponse {
+  let answered = extdeps.http.server.ServeHttpResponse {
     status: roadmap_serve_readiness_status(readiness: readiness),
-    content_type: application_json_utf8,
+    content_type: extdeps.http.server.application_json_utf8,
     body: roadmap_serve_readiness_body(readiness: readiness),
     headers: [],
   }
-  let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: served_readiness_surface_name, verdict: readiness_verdict_for_mark(freshness: freshness, read: read, now: now), now: now))
-  served_provenance_attach(response: answered, mark: mark)
+  let mark = gunbc.roadmap.roadmap_served_observation.served_provenance_headers(fields: gunbc.roadmap.roadmap_served_observation.served_provenance_fields(read: read, surface: served_readiness_surface_name, verdict: readiness_verdict_for_mark(freshness: freshness, read: read, now: now), now: now))
+  gunbc.roadmap.roadmap_served_observation.served_provenance_attach(response: answered, mark: mark)
 }
 
-fn readiness_verdict_for_mark(freshness: ServedObservationFreshness, read: ServedObservationRead, now: ClockUnixMillisRead) -> ServedObservationFreshness {
+fn readiness_verdict_for_mark(freshness: gunbc.roadmap.roadmap_served_observation.ServedObservationFreshness, read: gunbc.roadmap.roadmap_served_observation.ServedObservationRead, now: extdeps.clock.ClockUnixMillisRead) -> gunbc.roadmap.roadmap_served_observation.ServedObservationFreshness {
   match read {
-    ServedObservationPresent { index } => served_observation_verdict_for_readiness(freshness: freshness, observed_at: index.observed_at, now: now)
+    gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index } => served_observation_verdict_for_readiness(freshness: freshness, observed_at: index.observed_at, now: now)
     _ => freshness
   }
 }
@@ -285,11 +256,11 @@ type RoadmapServeReadinessReply
   | ServeReadinessReplyUnreadable { reason: String }
   | ServeReadinessReplyTransportRefused { detail: String }
 
-fn served_readiness_required_member(doc: JsonValue, key: String) -> String? {
-  match json_field_string(obj: doc, key: key) {
-    FieldRead { value: v } => if v == "" { Absent } else { Present { value: v } }
-    FieldAbsent => Absent
-    FieldMalformed { cause: _ } => Absent
+fn served_readiness_required_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => if v == "" { std.optional.Absent } else { std.optional.Present { value: v } }
+    extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
   }
 }
 
@@ -298,22 +269,22 @@ fn served_readiness_missing(reason: String) -> RoadmapServeReadinessReply {
 }
 
 fn roadmap_serve_readiness_of_body(body: String) -> RoadmapServeReadinessReply {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap } =>
-      served_readiness_missing(join(["the served readiness reply is ", json_document_gap_text(gap: gap)], ""))
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      served_readiness_missing(join(["the served readiness reply is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], ""))
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match served_readiness_required_member(doc: doc, key: "schema") {
-        Absent => served_readiness_missing("the served readiness reply names no schema")
-        Present { value: schema } =>
+        std.optional.Absent => served_readiness_missing("the served readiness reply names no schema")
+        std.optional.Present { value: schema } =>
           if schema != served_readiness_schema {
             served_readiness_missing(join(["the served readiness reply names an unknown schema: ", schema], ""))
           } else {
             match served_readiness_required_member(doc: doc, key: "readiness") {
-              Absent => served_readiness_missing("the served readiness reply names no readiness")
-              Present { value: word } =>
+              std.optional.Absent => served_readiness_missing("the served readiness reply names no readiness")
+              std.optional.Present { value: word } =>
                 match served_readiness_required_member(doc: doc, key: "arm") {
-                  Absent => served_readiness_missing("the served readiness reply names no arm")
-                  Present { value: arm } =>
+                  std.optional.Absent => served_readiness_missing("the served readiness reply names no arm")
+                  std.optional.Present { value: arm } =>
                     if word == served_readiness_ready_word {
                       served_readiness_ready_reply(doc: doc)
                     } else if word == served_readiness_pending_word {
@@ -330,28 +301,28 @@ fn roadmap_serve_readiness_of_body(body: String) -> RoadmapServeReadinessReply {
   }
 }
 
-fn served_readiness_ready_reply(doc: JsonValue) -> RoadmapServeReadinessReply {
+fn served_readiness_ready_reply(doc: extdeps.languages.json.emit.JsonValue) -> RoadmapServeReadinessReply {
   match served_readiness_required_member(doc: doc, key: "observed_at") {
-    Absent => served_readiness_missing("a ready served readiness reply names no observed_at")
-    Present { value: observed_at } =>
+    std.optional.Absent => served_readiness_missing("a ready served readiness reply names no observed_at")
+    std.optional.Present { value: observed_at } =>
       match served_readiness_required_member(doc: doc, key: "snapshot_identity") {
-        Absent => served_readiness_missing("a ready served readiness reply names no snapshot_identity")
-        Present { value: snapshot_identity } =>
+        std.optional.Absent => served_readiness_missing("a ready served readiness reply names no snapshot_identity")
+        std.optional.Present { value: snapshot_identity } =>
           match served_readiness_required_member(doc: doc, key: "source_head") {
-            Absent => served_readiness_missing("a ready served readiness reply names no source_head")
-            Present { value: source_head } =>
+            std.optional.Absent => served_readiness_missing("a ready served readiness reply names no source_head")
+            std.optional.Present { value: source_head } =>
               match served_readiness_required_member(doc: doc, key: "release_identity") {
-                Absent => served_readiness_missing("a ready served readiness reply names no release_identity")
-                Present { value: release_identity } =>
+                std.optional.Absent => served_readiness_missing("a ready served readiness reply names no release_identity")
+                std.optional.Present { value: release_identity } =>
                   match served_readiness_required_member(doc: doc, key: "acceptance_log") {
-                    Absent => served_readiness_missing("a ready served readiness reply names no acceptance_log")
-                    Present { value: acceptance_log } =>
+                    std.optional.Absent => served_readiness_missing("a ready served readiness reply names no acceptance_log")
+                    std.optional.Present { value: acceptance_log } =>
                       match served_readiness_required_member(doc: doc, key: "age_secs") {
-                        Absent => served_readiness_missing("a ready served readiness reply names no age_secs")
-                        Present { value: age_secs } =>
+                        std.optional.Absent => served_readiness_missing("a ready served readiness reply names no age_secs")
+                        std.optional.Present { value: age_secs } =>
                           match served_readiness_required_member(doc: doc, key: "freshness_horizon_secs") {
-                            Absent => served_readiness_missing("a ready served readiness reply names no freshness_horizon_secs")
-                            Present { value: horizon_secs } =>
+                            std.optional.Absent => served_readiness_missing("a ready served readiness reply names no freshness_horizon_secs")
+                            std.optional.Present { value: horizon_secs } =>
                               if horizon_secs != served_readiness_declared_horizon_word() {
                                 served_readiness_missing(join(
                                   [
@@ -385,10 +356,10 @@ fn served_readiness_ready_reply(doc: JsonValue) -> RoadmapServeReadinessReply {
   }
 }
 
-fn served_readiness_not_ready_reply(doc: JsonValue, arm: String, is_pending: Bool) -> RoadmapServeReadinessReply {
+fn served_readiness_not_ready_reply(doc: extdeps.languages.json.emit.JsonValue, arm: String, is_pending: Bool) -> RoadmapServeReadinessReply {
   match served_readiness_required_member(doc: doc, key: "detail") {
-    Absent => served_readiness_missing("the served readiness reply names no detail beside its arm")
-    Present { value: detail } =>
+    std.optional.Absent => served_readiness_missing("the served readiness reply names no detail beside its arm")
+    std.optional.Present { value: detail } =>
       if is_pending {
         ServeReadinessReplyPending { arm: arm, detail: detail }
       } else {

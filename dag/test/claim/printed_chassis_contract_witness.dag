@@ -1,62 +1,34 @@
 module test.claim.printed_chassis_contract_witness
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import product.printed_chassis.coupon {
-  LengthLadder, LadderConstruction, LadderReady, LadderStepIsZero, LadderTooFewRungs,
-  hole_ladder_spec, hole_ladder_specimen, ladder_rungs, ladder_base, specimen_ladder_hole_diameters,
-  CouponSpecimen, CouponOperation, OpThroughHole, PlateDimensions,
-  HoleDiameterCouponGeometry, hole_ladder_orientation_datum, hole_ladder_datum_center_y,
-  CouponSpecimenIdentity, HoleDiameterLadderR1,
-}
-import product.printed_chassis.realization_contract {
-  RealizationContract,
-  realization_contract,
-  GeometryConformance, GeometryConforms, GeometryDiverges,
-  GeometryDivergence,
-  GeometryPlateDiverges, GeometryDatumDiverges,
-  GeometryOperationCountDiverges, GeometryOperationDiverges,
-  PlateAxis, PlateAxisX, PlateAxisY, PlateAxisZ,
-  OperationField, FieldDiameter, FieldCenterX, FieldCenterY,
-  compare_operations, compare_plate, judge_realized_geometry,
-  RawRealizationEnvelope, raw_realization_envelope,
-  RawOperationRow, raw_operation_row,
-  EnvelopeSchemaUnsupported, EnvelopeOperationUnknown, EnvelopeCarriesNoOperations,
-  decode_envelope, contract_schema_version,
-  RealizationVerdict, RealizationRefusedAtWire, RealizationRejected, RealizationAccepted,
-  AdmittedRealizationV0, admitted_realization_geometry, admitted_realization_identity,
-  judge_realization,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn row_of(op: CouponOperation) -> RawOperationRow {
+fn row_of(op: product.printed_chassis.coupon.CouponOperation) -> product.printed_chassis.realization_contract.RawOperationRow {
   match op {
-    OpThroughHole { diameter: d, center_x: x, center_y: y } =>
-      raw_operation_row(
+    product.printed_chassis.coupon.OpThroughHole { diameter: d, center_x: x, center_y: y } =>
+      product.printed_chassis.realization_contract.raw_operation_row(
         kind: "through_hole",
         diameter_um: d,
-        center_x_um: micrometer_count(m: x),
-        center_y_um: micrometer_count(m: y),
+        center_x_um: std.measure.micrometer_count(m: x),
+        center_y_um: std.measure.micrometer_count(m: y),
       )
   }
 }
 
-fn rows_of(s: CouponSpecimen) -> List<RawOperationRow> {
+fn rows_of(s: product.printed_chassis.coupon.CouponSpecimen) -> std.types.List<product.printed_chassis.realization_contract.RawOperationRow> {
   fold(s.geometry.ladder_holes, init: [], f: fn(acc, op) { concat(acc, [row_of(op: op)]) })
 }
 
-fn datum_row_of(s: CouponSpecimen) -> RawOperationRow {
+fn datum_row_of(s: product.printed_chassis.coupon.CouponSpecimen) -> product.printed_chassis.realization_contract.RawOperationRow {
   row_of(op: s.geometry.orientation_datum)
 }
 
 fn envelope_from(
-  s: CouponSpecimen,
-  plate_z_um: Micrometer,
-  datum: RawOperationRow,
-  ladder: List<RawOperationRow>,
-) -> RawRealizationEnvelope {
-  raw_realization_envelope(
-    schema_version: contract_schema_version,
+  s: product.printed_chassis.coupon.CouponSpecimen,
+  plate_z_um: std.measure.Micrometer,
+  datum: product.printed_chassis.realization_contract.RawOperationRow,
+  ladder: std.types.List<product.printed_chassis.realization_contract.RawOperationRow>,
+) -> product.printed_chassis.realization_contract.RawRealizationEnvelope {
+  product.printed_chassis.realization_contract.raw_realization_envelope(
+    schema_version: product.printed_chassis.realization_contract.contract_schema_version,
     plate_x_um: s.geometry.plate.size_x,
     plate_y_um: s.geometry.plate.size_y,
     plate_z_um: plate_z_um,
@@ -65,7 +37,7 @@ fn envelope_from(
   )
 }
 
-fn envelope_of(s: CouponSpecimen) -> RawRealizationEnvelope {
+fn envelope_of(s: product.printed_chassis.coupon.CouponSpecimen) -> product.printed_chassis.realization_contract.RawRealizationEnvelope {
   envelope_from(
     s: s,
     plate_z_um: s.geometry.plate.size_z,
@@ -74,11 +46,11 @@ fn envelope_of(s: CouponSpecimen) -> RawRealizationEnvelope {
   )
 }
 
-fn envelope_with_plate_z(s: CouponSpecimen, z: Int) -> RawRealizationEnvelope {
-  envelope_from(s: s, plate_z_um: micrometer(count: z), datum: datum_row_of(s: s), ladder: rows_of(s: s))
+fn envelope_with_plate_z(s: product.printed_chassis.coupon.CouponSpecimen, z: Int) -> product.printed_chassis.realization_contract.RawRealizationEnvelope {
+  envelope_from(s: s, plate_z_um: std.measure.micrometer(count: z), datum: datum_row_of(s: s), ladder: rows_of(s: s))
 }
 
-fn envelope_with_rows(s: CouponSpecimen, rows: List<RawOperationRow>) -> RawRealizationEnvelope {
+fn envelope_with_rows(s: product.printed_chassis.coupon.CouponSpecimen, rows: std.types.List<product.printed_chassis.realization_contract.RawOperationRow>) -> product.printed_chassis.realization_contract.RawRealizationEnvelope {
   envelope_from(
     s: s,
     plate_z_um: s.geometry.plate.size_z,
@@ -87,7 +59,7 @@ fn envelope_with_rows(s: CouponSpecimen, rows: List<RawOperationRow>) -> RawReal
   )
 }
 
-fn envelope_with_datum(s: CouponSpecimen, datum: RawOperationRow) -> RawRealizationEnvelope {
+fn envelope_with_datum(s: product.printed_chassis.coupon.CouponSpecimen, datum: product.printed_chassis.realization_contract.RawOperationRow) -> product.printed_chassis.realization_contract.RawRealizationEnvelope {
   envelope_from(
     s: s,
     plate_z_um: s.geometry.plate.size_z,
@@ -96,8 +68,8 @@ fn envelope_with_datum(s: CouponSpecimen, datum: RawOperationRow) -> RawRealizat
   )
 }
 
-fn datum_moved_to(s: CouponSpecimen, x: Int, y: Int) -> RawOperationRow {
-  raw_operation_row(
+fn datum_moved_to(s: product.printed_chassis.coupon.CouponSpecimen, x: Int, y: Int) -> product.printed_chassis.realization_contract.RawOperationRow {
+  product.printed_chassis.realization_contract.raw_operation_row(
     kind: "through_hole",
     diameter_um: datum_diameter_um(s: s),
     center_x_um: x,
@@ -105,26 +77,26 @@ fn datum_moved_to(s: CouponSpecimen, x: Int, y: Int) -> RawOperationRow {
   )
 }
 
-fn datum_diameter_um(s: CouponSpecimen) -> Micrometer {
+fn datum_diameter_um(s: product.printed_chassis.coupon.CouponSpecimen) -> std.measure.Micrometer {
   match s.geometry.orientation_datum {
-    OpThroughHole { diameter: d, center_x: _, center_y: _ } => d
+    product.printed_chassis.coupon.OpThroughHole { diameter: d, center_x: _, center_y: _ } => d
   }
 }
 
-fn datum_center_x_um(s: CouponSpecimen) -> Int {
+fn datum_center_x_um(s: product.printed_chassis.coupon.CouponSpecimen) -> Int {
   match s.geometry.orientation_datum {
-    OpThroughHole { diameter: _, center_x: x, center_y: _ } => micrometer_count(m: x)
+    product.printed_chassis.coupon.OpThroughHole { diameter: _, center_x: x, center_y: _ } => std.measure.micrometer_count(m: x)
   }
 }
 
-fn last_rung_center_x_um(s: CouponSpecimen) -> Int {
-  micrometer_count(m: s.geometry.plate.size_x) - datum_center_x_um(s: s)
+fn last_rung_center_x_um(s: product.printed_chassis.coupon.CouponSpecimen) -> Int {
+  std.measure.micrometer_count(m: s.geometry.plate.size_x) - datum_center_x_um(s: s)
 }
 
-fn bump_first_center_x(rows: List<RawOperationRow>, delta: Int) -> List<RawOperationRow> {
+fn bump_first_center_x(rows: std.types.List<product.printed_chassis.realization_contract.RawOperationRow>, delta: Int) -> std.types.List<product.printed_chassis.realization_contract.RawOperationRow> {
   fold(rows, init: [], f: fn(acc, row) {
     if acc.length() == 0 {
-      concat(acc, [raw_operation_row(
+      concat(acc, [product.printed_chassis.realization_contract.raw_operation_row(
         kind: row.kind,
         diameter_um: row.diameter_um,
         center_x_um: row.center_x_um + delta,
@@ -136,12 +108,12 @@ fn bump_first_center_x(rows: List<RawOperationRow>, delta: Int) -> List<RawOpera
   })
 }
 
-fn bump_first_diameter(rows: List<RawOperationRow>, delta: Int) -> List<RawOperationRow> {
+fn bump_first_diameter(rows: std.types.List<product.printed_chassis.realization_contract.RawOperationRow>, delta: Int) -> std.types.List<product.printed_chassis.realization_contract.RawOperationRow> {
   fold(rows, init: [], f: fn(acc, row) {
     if acc.length() == 0 {
-      concat(acc, [raw_operation_row(
+      concat(acc, [product.printed_chassis.realization_contract.raw_operation_row(
         kind: row.kind,
-        diameter_um: micrometer(count: micrometer_count(m: row.diameter_um) as Int + delta),
+        diameter_um: std.measure.micrometer(count: std.measure.micrometer_count(m: row.diameter_um) as Int + delta),
         center_x_um: row.center_x_um,
         center_y_um: row.center_y_um,
       )])
@@ -152,431 +124,431 @@ fn bump_first_diameter(rows: List<RawOperationRow>, delta: Int) -> List<RawOpera
 }
 
 test fn w_a_faithful_envelope_is_judged_conforming() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      match judge_realization(contract: contract, envelope: envelope_of(s: contract.specimen)) {
-        RealizationAccepted { admitted: a } =>
-          micrometer_count(m: admitted_realization_geometry(a: a).plate.size_x)
-            == micrometer_count(m: contract.specimen.geometry.plate.size_x)
-            && admitted_realization_geometry(a: a).ladder_holes.length() == 11
-        RealizationRejected { divergence: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: envelope_of(s: contract.specimen)) {
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: a } =>
+          std.measure.micrometer_count(m: product.printed_chassis.realization_contract.admitted_realization_geometry(a: a).plate.size_x)
+            == std.measure.micrometer_count(m: contract.specimen.geometry.plate.size_x)
+            && product.printed_chassis.realization_contract.admitted_realization_geometry(a: a).ladder_holes.length() == 11
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_wrong_plate_thickness_is_caught_on_its_axis() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      let bad = envelope_with_plate_z(s: contract.specimen, z: micrometer_count(m: contract.specimen.geometry.plate.size_z) + 500)
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryPlateDiverges { axis: a, modeled: m, realized: r } =>
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      let bad = envelope_with_plate_z(s: contract.specimen, z: std.measure.micrometer_count(m: contract.specimen.geometry.plate.size_z) + 500)
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: a, modeled: m, realized: r } =>
             match a {
-              PlateAxisZ => micrometer_count(m: r) - micrometer_count(m: m) == 500
-              PlateAxisX => false
-              PlateAxisY => false
+              product.printed_chassis.realization_contract.PlateAxisZ => std.measure.micrometer_count(m: r) - std.measure.micrometer_count(m: m) == 500
+              product.printed_chassis.realization_contract.PlateAxisX => false
+              product.printed_chassis.realization_contract.PlateAxisY => false
             }
-          GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
-          GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_hole_at_the_wrong_position_is_caught_and_located() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let rows = bump_first_center_x(rows: rows_of(s: contract.specimen), delta: 250)
       let bad = envelope_with_rows(s: contract.specimen, rows: rows)
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryOperationDiverges { index: i, field: f, modeled: m, realized: r } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: i, field: f, modeled: m, realized: r } =>
             match f {
-              FieldCenterX => i == 0 && micrometer_count(m: r) - micrometer_count(m: m) == 250
-              FieldDiameter => false
-              FieldCenterY => false
+              product.printed_chassis.realization_contract.FieldCenterX => i == 0 && std.measure.micrometer_count(m: r) - std.measure.micrometer_count(m: m) == 250
+              product.printed_chassis.realization_contract.FieldDiameter => false
+              product.printed_chassis.realization_contract.FieldCenterY => false
             }
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
-          GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_wrong_diameter_is_reported_as_a_diameter() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let rows = bump_first_diameter(rows: rows_of(s: contract.specimen), delta: 50)
       let bad = envelope_with_rows(s: contract.specimen, rows: rows)
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryOperationDiverges { index: i, field: f, modeled: m, realized: r } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: i, field: f, modeled: m, realized: r } =>
             match f {
-              FieldDiameter => i == 0 && micrometer_count(m: r) - micrometer_count(m: m) == 50
-              FieldCenterX => false
-              FieldCenterY => false
+              product.printed_chassis.realization_contract.FieldDiameter => i == 0 && std.measure.micrometer_count(m: r) - std.measure.micrometer_count(m: m) == 50
+              product.printed_chassis.realization_contract.FieldCenterX => false
+              product.printed_chassis.realization_contract.FieldCenterY => false
             }
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
-          GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_dropped_operation_diverges_on_count() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let rows = rows_of(s: contract.specimen).skip(n: 1)
       let bad = envelope_with_rows(s: contract.specimen, rows: rows)
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryOperationCountDiverges { modeled: m, realized: r } => m == 11 && r == 10
-          GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
-          GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: m, realized: r } => m == 11 && r == 10
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_plate_fault_outranks_an_operation_fault() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let rows = bump_first_diameter(rows: rows_of(s: contract.specimen), delta: 50)
-      let bad = raw_realization_envelope(
-        schema_version: contract_schema_version,
+      let bad = product.printed_chassis.realization_contract.raw_realization_envelope(
+        schema_version: product.printed_chassis.realization_contract.contract_schema_version,
         plate_x_um: contract.specimen.geometry.plate.size_x,
         plate_y_um: contract.specimen.geometry.plate.size_y,
-        plate_z_um: micrometer(count: micrometer_count(m: contract.specimen.geometry.plate.size_z) as Int + 500),
+        plate_z_um: std.measure.micrometer(count: std.measure.micrometer_count(m: contract.specimen.geometry.plate.size_z) as Int + 500),
         orientation_datum: datum_row_of(s: contract.specimen),
         ladder_holes: rows,
       )
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => true
-          GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
-          GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => true
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_an_unknown_schema_version_refuses_and_names_both() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      let bad = raw_realization_envelope(
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      let bad = product.printed_chassis.realization_contract.raw_realization_envelope(
         schema_version: "v999",
-        plate_x_um: micrometer(count: 40000),
-        plate_y_um: micrometer(count: 20000),
-        plate_z_um: micrometer(count: 4000),
-        orientation_datum: raw_operation_row(kind: "through_hole", diameter_um: micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
-        ladder_holes: [raw_operation_row(kind: "through_hole", diameter_um: micrometer(count: 3000), center_x_um: 5000, center_y_um: 10000)],
+        plate_x_um: std.measure.micrometer(count: 40000),
+        plate_y_um: std.measure.micrometer(count: 20000),
+        plate_z_um: std.measure.micrometer(count: 4000),
+        orientation_datum: product.printed_chassis.realization_contract.raw_operation_row(kind: "through_hole", diameter_um: std.measure.micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
+        ladder_holes: [product.printed_chassis.realization_contract.raw_operation_row(kind: "through_hole", diameter_um: std.measure.micrometer(count: 3000), center_x_um: 5000, center_y_um: 10000)],
       )
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRefusedAtWire { refusal: a } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: a } =>
           match a {
-            EnvelopeSchemaUnsupported { received: rv, supported: sv } => rv == "v999" && sv == contract_schema_version
-            EnvelopeOperationUnknown { received: _ } => false
-            EnvelopeCarriesNoOperations => false
+            product.printed_chassis.realization_contract.EnvelopeSchemaUnsupported { received: rv, supported: sv } => rv == "v999" && sv == product.printed_chassis.realization_contract.contract_schema_version
+            product.printed_chassis.realization_contract.EnvelopeOperationUnknown { received: _ } => false
+            product.printed_chassis.realization_contract.EnvelopeCarriesNoOperations => false
           }
-        RealizationRejected { divergence: _ } => false
-        RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_an_unknown_operation_kind_refuses_and_names_it() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      let bad = raw_realization_envelope(
-        schema_version: contract_schema_version,
-        plate_x_um: micrometer(count: 40000),
-        plate_y_um: micrometer(count: 20000),
-        plate_z_um: micrometer(count: 4000),
-        orientation_datum: raw_operation_row(kind: "through_hole", diameter_um: micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
-        ladder_holes: [raw_operation_row(kind: "chamfer", diameter_um: micrometer(count: 3000), center_x_um: 5000, center_y_um: 10000)],
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      let bad = product.printed_chassis.realization_contract.raw_realization_envelope(
+        schema_version: product.printed_chassis.realization_contract.contract_schema_version,
+        plate_x_um: std.measure.micrometer(count: 40000),
+        plate_y_um: std.measure.micrometer(count: 20000),
+        plate_z_um: std.measure.micrometer(count: 4000),
+        orientation_datum: product.printed_chassis.realization_contract.raw_operation_row(kind: "through_hole", diameter_um: std.measure.micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
+        ladder_holes: [product.printed_chassis.realization_contract.raw_operation_row(kind: "chamfer", diameter_um: std.measure.micrometer(count: 3000), center_x_um: 5000, center_y_um: 10000)],
       )
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRefusedAtWire { refusal: a } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: a } =>
           match a {
-            EnvelopeOperationUnknown { received: r } => r == "chamfer"
-            EnvelopeSchemaUnsupported { received: _, supported: _ } => false
-            EnvelopeCarriesNoOperations => false
+            product.printed_chassis.realization_contract.EnvelopeOperationUnknown { received: r } => r == "chamfer"
+            product.printed_chassis.realization_contract.EnvelopeSchemaUnsupported { received: _, supported: _ } => false
+            product.printed_chassis.realization_contract.EnvelopeCarriesNoOperations => false
           }
-        RealizationRejected { divergence: _ } => false
-        RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_an_envelope_carrying_no_operations_refuses() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      let bad = raw_realization_envelope(
-        schema_version: contract_schema_version,
-        plate_x_um: micrometer(count: 40000),
-        plate_y_um: micrometer(count: 20000),
-        plate_z_um: micrometer(count: 4000),
-        orientation_datum: raw_operation_row(kind: "through_hole", diameter_um: micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      let bad = product.printed_chassis.realization_contract.raw_realization_envelope(
+        schema_version: product.printed_chassis.realization_contract.contract_schema_version,
+        plate_x_um: std.measure.micrometer(count: 40000),
+        plate_y_um: std.measure.micrometer(count: 20000),
+        plate_z_um: std.measure.micrometer(count: 4000),
+        orientation_datum: product.printed_chassis.realization_contract.raw_operation_row(kind: "through_hole", diameter_um: std.measure.micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
         ladder_holes: [],
       )
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRefusedAtWire { refusal: a } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: a } =>
           match a {
-            EnvelopeCarriesNoOperations => true
-            EnvelopeSchemaUnsupported { received: _, supported: _ } => false
-            EnvelopeOperationUnknown { received: _ } => false
+            product.printed_chassis.realization_contract.EnvelopeCarriesNoOperations => true
+            product.printed_chassis.realization_contract.EnvelopeSchemaUnsupported { received: _, supported: _ } => false
+            product.printed_chassis.realization_contract.EnvelopeOperationUnknown { received: _ } => false
           }
-        RealizationRejected { divergence: _ } => false
-        RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_the_deleted_operation_refuses_at_the_wire() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      let bad = raw_realization_envelope(
-        schema_version: contract_schema_version,
-        plate_x_um: micrometer(count: 40000),
-        plate_y_um: micrometer(count: 20000),
-        plate_z_um: micrometer(count: 4000),
-        orientation_datum: raw_operation_row(kind: "through_hole", diameter_um: micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
-        ladder_holes: [raw_operation_row(kind: "datum_mark", diameter_um: micrometer(count: 0), center_x_um: 3000, center_y_um: 2000)],
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      let bad = product.printed_chassis.realization_contract.raw_realization_envelope(
+        schema_version: product.printed_chassis.realization_contract.contract_schema_version,
+        plate_x_um: std.measure.micrometer(count: 40000),
+        plate_y_um: std.measure.micrometer(count: 20000),
+        plate_z_um: std.measure.micrometer(count: 4000),
+        orientation_datum: product.printed_chassis.realization_contract.raw_operation_row(kind: "through_hole", diameter_um: std.measure.micrometer(count: 3000), center_x_um: 6000, center_y_um: 4000),
+        ladder_holes: [product.printed_chassis.realization_contract.raw_operation_row(kind: "datum_mark", diameter_um: std.measure.micrometer(count: 0), center_x_um: 3000, center_y_um: 2000)],
       )
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRefusedAtWire { refusal: a } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: a } =>
           match a {
-            EnvelopeOperationUnknown { received: r } => r == "datum_mark"
-            EnvelopeSchemaUnsupported { received: _, supported: _ } => false
-            EnvelopeCarriesNoOperations => false
+            product.printed_chassis.realization_contract.EnvelopeOperationUnknown { received: r } => r == "datum_mark"
+            product.printed_chassis.realization_contract.EnvelopeSchemaUnsupported { received: _, supported: _ } => false
+            product.printed_chassis.realization_contract.EnvelopeCarriesNoOperations => false
           }
-        RealizationRejected { divergence: _ } => false
-        RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_the_specimens_actual_holes_are_the_ladder_rungs() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      let holes = specimen_ladder_hole_diameters(s: contract.specimen)
-      let rungs = ladder_rungs(l: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      let holes = product.printed_chassis.coupon.specimen_ladder_hole_diameters(s: contract.specimen)
+      let rungs = product.printed_chassis.coupon.ladder_rungs(l: l)
       holes.length() == rungs.length() && holes.length() == 11
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
-fn reversed_rows(rows: List<RawOperationRow>) -> List<RawOperationRow> {
+fn reversed_rows(rows: std.types.List<product.printed_chassis.realization_contract.RawOperationRow>) -> std.types.List<product.printed_chassis.realization_contract.RawOperationRow> {
   fold(rows, init: [], f: fn(acc, row) { concat([row], acc) })
 }
 
 test fn w_an_unauthorised_operation_order_refuses() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let rows = reversed_rows(rows: rows_of(s: contract.specimen))
       let bad = envelope_with_rows(s: contract.specimen, rows: rows)
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryOperationDiverges { index: i, field: f, modeled: m, realized: r } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: i, field: f, modeled: m, realized: r } =>
             match f {
-              FieldDiameter => i == 0 && micrometer_count(m: m) == 3000 && micrometer_count(m: r) == 4000
-              FieldCenterX => false
-              FieldCenterY => false
+              product.printed_chassis.realization_contract.FieldDiameter => i == 0 && std.measure.micrometer_count(m: m) == 3000 && std.measure.micrometer_count(m: r) == 4000
+              product.printed_chassis.realization_contract.FieldCenterX => false
+              product.printed_chassis.realization_contract.FieldCenterY => false
             }
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
-          GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 
 test fn w_the_canonical_datum_conforms() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      match judge_realization(contract: contract, envelope: envelope_of(s: contract.specimen)) {
-        RealizationAccepted { admitted: a } =>
-          match admitted_realization_geometry(a: a).orientation_datum {
-            OpThroughHole { diameter: _, center_x: _, center_y: y } =>
-              micrometer_count(m: y) == micrometer_count(m: hole_ladder_datum_center_y)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: envelope_of(s: contract.specimen)) {
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: a } =>
+          match product.printed_chassis.realization_contract.admitted_realization_geometry(a: a).orientation_datum {
+            product.printed_chassis.coupon.OpThroughHole { diameter: _, center_x: _, center_y: y } =>
+              std.measure.micrometer_count(m: y) == std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y)
           }
-        RealizationRejected { divergence: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_datum_at_the_far_end_is_refused_as_a_reversed_reading() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let s = contract.specimen
       let mirrored = datum_moved_to(
         s: s,
         x: last_rung_center_x_um(s: s),
-        y: micrometer_count(m: hole_ladder_datum_center_y),
+        y: std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y),
       )
-      match judge_realization(contract: contract, envelope: envelope_with_datum(s: s, datum: mirrored)) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryDatumDiverges { field: f, modeled: m, realized: r } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: envelope_with_datum(s: s, datum: mirrored)) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: f, modeled: m, realized: r } =>
             match f {
-              FieldCenterX =>
-                micrometer_count(m: m) == datum_center_x_um(s: s)
-                  && micrometer_count(m: r) == last_rung_center_x_um(s: s)
-              FieldDiameter => false
-              FieldCenterY => false
+              product.printed_chassis.realization_contract.FieldCenterX =>
+                std.measure.micrometer_count(m: m) == datum_center_x_um(s: s)
+                  && std.measure.micrometer_count(m: r) == last_rung_center_x_um(s: s)
+              product.printed_chassis.realization_contract.FieldDiameter => false
+              product.printed_chassis.realization_contract.FieldCenterY => false
             }
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
-          GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_datum_on_the_ladder_centreline_is_refused_as_ambiguous() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let s = contract.specimen
       let flat = datum_moved_to(s: s, x: datum_center_x_um(s: s), y: 9000)
-      match judge_realization(contract: contract, envelope: envelope_with_datum(s: s, datum: flat)) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryDatumDiverges { field: f, modeled: m, realized: r } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: envelope_with_datum(s: s, datum: flat)) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: f, modeled: m, realized: r } =>
             match f {
-              FieldCenterY =>
-                micrometer_count(m: m) == micrometer_count(m: hole_ladder_datum_center_y)
-                  && micrometer_count(m: r) == 9000
-              FieldDiameter => false
-              FieldCenterX => false
+              product.printed_chassis.realization_contract.FieldCenterY =>
+                std.measure.micrometer_count(m: m) == std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y)
+                  && std.measure.micrometer_count(m: r) == 9000
+              product.printed_chassis.realization_contract.FieldDiameter => false
+              product.printed_chassis.realization_contract.FieldCenterX => false
             }
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
-          GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_the_datum_stays_out_of_the_measured_ladder() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let s = contract.specimen
-      let diameters = specimen_ladder_hole_diameters(s: s)
-      let rungs = ladder_rungs(l: l)
+      let diameters = product.printed_chassis.coupon.specimen_ladder_hole_diameters(s: s)
+      let rungs = product.printed_chassis.coupon.ladder_rungs(l: l)
       diameters.length() == 11
         && diameters.length() == rungs.length()
         && s.geometry.ladder_holes.length() == 11
-        && micrometer_count(m: datum_diameter_um(s: s)) == micrometer_count(m: ladder_base(l: l))
+        && std.measure.micrometer_count(m: datum_diameter_um(s: s)) == std.measure.micrometer_count(m: product.printed_chassis.coupon.ladder_base(l: l))
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_the_datum_clears_the_ladder_band_and_the_plate_edge() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let s = hole_ladder_specimen(l: l)
-      let datum_top = micrometer_count(m: hole_ladder_datum_center_y) + micrometer_count(m: datum_diameter_um(s: s)) / 2
-      let datum_bottom = micrometer_count(m: hole_ladder_datum_center_y) - micrometer_count(m: datum_diameter_um(s: s)) / 2
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let s = product.printed_chassis.coupon.hole_ladder_specimen(l: l)
+      let datum_top = std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y) + std.measure.micrometer_count(m: datum_diameter_um(s: s)) / 2
+      let datum_bottom = std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y) - std.measure.micrometer_count(m: datum_diameter_um(s: s)) / 2
       datum_top < 7000 && datum_bottom > 0
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 
 test fn w_the_datum_is_at_rung_zero() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let s = hole_ladder_specimen(l: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let s = product.printed_chassis.coupon.hole_ladder_specimen(l: l)
       let rung_xs = fold(s.geometry.ladder_holes, init: [], f: fn(acc, op) {
         match op {
-          OpThroughHole { diameter: _, center_x: x, center_y: _ } =>
-            concat(acc, [micrometer_count(m: x)])
+          product.printed_chassis.coupon.OpThroughHole { diameter: _, center_x: x, center_y: _ } =>
+            concat(acc, [std.measure.micrometer_count(m: x)])
         }
       })
       let first_x = fold(rung_xs, init: 0 - 1, f: fn(acc, x) { if acc == 0 - 1 { x } else { acc } })
@@ -585,90 +557,90 @@ test fn w_the_datum_is_at_rung_zero() -> Bool {
         && last_rung_center_x_um(s: s) == far_x
         && first_x != far_x
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 
 test fn w_a_datum_mirrored_across_the_centreline_is_refused() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let s = contract.specimen
       let mirrored_y =
-        micrometer_count(m: s.geometry.plate.size_y) - micrometer_count(m: hole_ladder_datum_center_y)
+        std.measure.micrometer_count(m: s.geometry.plate.size_y) - std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y)
       let flipped = datum_moved_to(s: s, x: datum_center_x_um(s: s), y: mirrored_y)
-      match judge_realization(contract: contract, envelope: envelope_with_datum(s: s, datum: flipped)) {
-        RealizationRejected { divergence: c } => match c {
-          GeometryDatumDiverges { field: f, modeled: m, realized: r } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: envelope_with_datum(s: s, datum: flipped)) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: c } => match c {
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: f, modeled: m, realized: r } =>
             match f {
-              FieldCenterY =>
-                micrometer_count(m: m) == micrometer_count(m: hole_ladder_datum_center_y)
-                  && micrometer_count(m: r) == mirrored_y
-                  && mirrored_y != micrometer_count(m: hole_ladder_datum_center_y)
-              FieldDiameter => false
-              FieldCenterX => false
+              product.printed_chassis.realization_contract.FieldCenterY =>
+                std.measure.micrometer_count(m: m) == std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y)
+                  && std.measure.micrometer_count(m: r) == mirrored_y
+                  && mirrored_y != std.measure.micrometer_count(m: product.printed_chassis.coupon.hole_ladder_datum_center_y)
+              product.printed_chassis.realization_contract.FieldDiameter => false
+              product.printed_chassis.realization_contract.FieldCenterX => false
             }
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
-          GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 
 test fn w_the_admitted_carrier_is_the_canonical_specimen() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
-      match judge_realization(contract: contract, envelope: envelope_of(s: contract.specimen)) {
-        RealizationAccepted { admitted: a } => {
-          let g = admitted_realization_geometry(a: a)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: envelope_of(s: contract.specimen)) {
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: a } => {
+          let g = product.printed_chassis.realization_contract.admitted_realization_geometry(a: a)
           let canonical = contract.specimen.geometry
-          micrometer_count(m: g.plate.size_x) == micrometer_count(m: canonical.plate.size_x)
-            && micrometer_count(m: g.plate.size_y) == micrometer_count(m: canonical.plate.size_y)
-            && micrometer_count(m: g.plate.size_z) == micrometer_count(m: canonical.plate.size_z)
+          std.measure.micrometer_count(m: g.plate.size_x) == std.measure.micrometer_count(m: canonical.plate.size_x)
+            && std.measure.micrometer_count(m: g.plate.size_y) == std.measure.micrometer_count(m: canonical.plate.size_y)
+            && std.measure.micrometer_count(m: g.plate.size_z) == std.measure.micrometer_count(m: canonical.plate.size_z)
             && g.ladder_holes.length() == canonical.ladder_holes.length()
-            && match admitted_realization_identity(a: a) {
-                 HoleDiameterLadderR1 {} => true
+            && match product.printed_chassis.realization_contract.admitted_realization_identity(a: a) {
+                 product.printed_chassis.coupon.HoleDiameterLadderR1 {} => true
                }
         }
-        RealizationRejected { divergence: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }
 
 test fn w_a_rejected_realization_mints_no_admitted_carrier() -> Bool {
-  match hole_ladder_spec {
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let bad = envelope_with_plate_z(
         s: contract.specimen,
-        z: micrometer_count(m: contract.specimen.geometry.plate.size_z) + 500,
+        z: std.measure.micrometer_count(m: contract.specimen.geometry.plate.size_z) + 500,
       )
-      match judge_realization(contract: contract, envelope: bad) {
-        RealizationRejected { divergence: d } => match d {
-          GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => true
-          GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
-          GeometryOperationCountDiverges { modeled: _, realized: _ } => false
-          GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: bad) {
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: d } => match d {
+          product.printed_chassis.realization_contract.GeometryPlateDiverges { axis: _, modeled: _, realized: _ } => true
+          product.printed_chassis.realization_contract.GeometryDatumDiverges { field: _, modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationCountDiverges { modeled: _, realized: _ } => false
+          product.printed_chassis.realization_contract.GeometryOperationDiverges { index: _, field: _, modeled: _, realized: _ } => false
         }
-        RealizationAccepted { admitted: _ } => false
-        RealizationRefusedAtWire { refusal: _ } => false
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: _ } => false
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } => false
       }
     }
-    LadderStepIsZero => false
-    LadderTooFewRungs { supplied: _ } => false
+    product.printed_chassis.coupon.LadderStepIsZero => false
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } => false
   }
 }

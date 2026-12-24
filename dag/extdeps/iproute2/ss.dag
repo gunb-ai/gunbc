@@ -1,15 +1,13 @@
 module extdeps.iproute2.ss
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.algebra { trim, length }
 
 fn ss_enumeration_is_empty(stdout: String) -> Bool {
-  trim(s: stdout) == ""
+  std.algebra.trim(s: stdout) == ""
 }
 
-data ss_binary_path: NonEmptyStr = "/usr/bin/ss" as NonEmptyStr
+data ss_binary_path: std.types.NonEmptyStr = "/usr/bin/ss" as std.types.NonEmptyStr
 
-fn ss_established_to_peer_argv(peer: NonEmptyStr) -> List<String> {
+fn ss_established_to_peer_argv(peer: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     ss_binary_path as String,
     "-H",
@@ -26,6 +24,6 @@ fn ss_enumeration_line_count(stdout: String) -> Int {
   if ss_enumeration_is_empty(stdout: stdout) {
     0
   } else {
-    length(filter(split(s: trim(s: stdout), delimiter: "\n"), l => trim(s: l) != ""))
+    std.algebra.length(filter(split(s: std.algebra.trim(s: stdout), delimiter: "\n"), l => std.algebra.trim(s: l) != ""))
   }
 }

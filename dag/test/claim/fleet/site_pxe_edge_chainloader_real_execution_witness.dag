@@ -1,58 +1,36 @@
 module test.claim.fleet.site_pxe_edge_chainloader_real_execution_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import extdeps.shell
-import std.types { FilePath }
-import std.algebra { non_empty_to_list }
-import gunbc.fleet.site_pxe_edge_converge {
-  SitePxeEdgeChainloaderObservation,
-  SitePxeEdgeEmbeddedRevision,
-  EmbeddedRevisionRead,
-  EmbeddedRevisionUnobservable,
-  SitePxeEdgeMemberObservation,
-  site_pxe_edge_committed_ipxe_arm64,
-  site_pxe_edge_chainloader_target,
-  SitePxeEdgeChainServable,
-  SitePxeEdgeChainWithheld,
-  site_pxe_edge_chainloader_pin,
-  site_pxe_edge_arm64_ipxe_chain_pin,
-  site_pxe_edge_chain_standing,
-  site_pxe_edge_chain_cause_text,
-  site_pxe_edge_digest_observation,
-  site_pxe_edge_embedded_revision,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data committed_image_path: String = site_pxe_edge_committed_ipxe_arm64.path as String
+data committed_image_path: String = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_committed_ipxe_arm64.path as String
 
 
-fn digest_observation(path: String) -> SitePxeEdgeChainloaderObservation {
-  let r = shell.Exec.RunArgv(program: "sha256sum", arguments: [path])
-  site_pxe_edge_digest_observation(path: path as NonEmptyStr, success: r.exit_code == 0, line: r.stdout)
+fn digest_observation(path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
+  let r = extdeps.shell.exec.shell.Exec.RunArgv(program: "sha256sum", arguments: [path])
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_digest_observation(path: path as std.types.NonEmptyStr, success: r.exit_code == 0, line: r.stdout)
 }
 
-fn embedded_revision(path: String) -> SitePxeEdgeEmbeddedRevision {
-  let r = shell.Exec.RunArgv(program: "grep", arguments: ["-a", "-o", "-E", "[(]g[0-9a-f]{5}[)]", path])
-  site_pxe_edge_embedded_revision(success: r.exit_code == 0, output: r.stdout)
+fn embedded_revision(path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeEmbeddedRevision {
+  let r = extdeps.shell.exec.shell.Exec.RunArgv(program: "grep", arguments: ["-a", "-o", "-E", "[(]g[0-9a-f]{5}[)]", path])
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_embedded_revision(success: r.exit_code == 0, output: r.stdout)
 }
 
 fn causes_for(path: String) -> String {
-  let chain = match site_pxe_edge_chain_standing(
-    pin: site_pxe_edge_arm64_ipxe_chain_pin(pin: site_pxe_edge_chainloader_pin),
-    observations: [SitePxeEdgeMemberObservation { served_path: "snponly.efi", digest: digest_observation(path: path) }],
+  let chain = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_standing(
+    pin: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_arm64_ipxe_chain_pin(pin: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chainloader_pin),
+    observations: [(gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeMemberObservation { served_path: "snponly.efi", digest: digest_observation(path: path) })],
   ) {
-    SitePxeEdgeChainServable { chain: _ } => ""
-    SitePxeEdgeChainWithheld { architecture: _, audience: _, causes: cs } => join(map(non_empty_to_list(xs: cs), c => site_pxe_edge_chain_cause_text(cause: c)), "\n")
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainServable { chain: _ } => ""
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainWithheld { architecture: _, audience: _, causes: cs } => join(map(std.algebra.non_empty_to_list(xs: cs), c => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_cause_text(cause: c)), "\n")
   }
-  let pinned = match site_pxe_edge_chainloader_target(pin: site_pxe_edge_chainloader_pin) {
+  let pinned = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chainloader_target(pin: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chainloader_pin) {
     Present { value: b } => b.embedded_revision as String
     Absent => ""
   }
   let revision = match embedded_revision(path: path) {
-    EmbeddedRevisionRead { abbreviated: a } => if (a as String) == pinned { "" } else { join(["ipxe-embedded-revision-mismatch: image carries ", a as String, ", pinned ", pinned], "") }
-    EmbeddedRevisionUnobservable { reason: r } => concat("ipxe-embedded-revision-unobservable: ", r)
+    gunbc.fleet.site_pxe_edge_converge.EmbeddedRevisionRead { abbreviated: a } => if (a as String) == pinned { "" } else { join(["ipxe-embedded-revision-mismatch: image carries ", a as String, ", pinned ", pinned], "") }
+    gunbc.fleet.site_pxe_edge_converge.EmbeddedRevisionUnobservable { reason: r } => concat("ipxe-embedded-revision-unobservable: ", r)
   }
   join([chain, revision], "\n")
 }
@@ -66,15 +44,15 @@ test fn the_committed_image_satisfies_the_pin_by_real_execution() -> Bool {
 }
 
 test fn a_corrupted_copy_with_a_flipped_byte_in_each_marker_is_refused_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   if dir.success == false {
     false
   } else {
     let copy = join([dir.path as String, "/snponly-arm64.efi"], "")
-    let copied = shell.Copy.File(source: committed_image_path as FilePath, destination: copy as FilePath)
-    let edited = shell.Exec.RunArgv(program: "env", arguments: ["LC_ALL=C", "sed", "-i", "s/(gc51ca)/(gc51cb)/g", copy])
+    let copied = extdeps.shell.shell.Copy.File(source: committed_image_path as std.types.FilePath, destination: copy as std.types.FilePath)
+    let edited = extdeps.shell.exec.shell.Exec.RunArgv(program: "env", arguments: ["LC_ALL=C", "sed", "-i", "s/(gc51ca)/(gc51cb)/g", copy])
     let causes = causes_for(path: copy)
-    let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
     copied.success
       && edited.exit_code == 0
       && contains(causes, "ipxe-embedded-revision-mismatch: image carries c51cb, pinned c51ca")

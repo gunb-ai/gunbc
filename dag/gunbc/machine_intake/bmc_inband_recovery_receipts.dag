@@ -1,42 +1,21 @@
 module gunbc.machine_intake.bmc_inband_recovery_receipts
 
-import extdeps.bmc.capability { BmcFirmwareVersion }
-import extdeps.bmc.ipmitool_mc_info { IpmiMcInfoReading, McInfoReported, McInfoUnreadable, ipmitool_mc_info_of }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import std.content_hash { sha256_hex_of_text }
-import extdeps.bmc.ipmi {
-  IpmiCompletionCode,
-  IpmiDeviceIdentity,
-  ipmi_completion_code_invalid_data_field,
-  ipmi_device_identity_runs_same_firmware,
-}
-import extdeps.boards.asrock_rack { asrock_altrad8ud_openbmc_3_22_00_capabilities }
-import extdeps.clock {
-  CapturedInstant, captured_band, captured_epoch_millisecond, captured_minute_band,
-  epoch_secs_of_millis,
-}
-import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_utc_text }
-import std.optional { Absent, Present }
-import std.types { Bool, EpochMs, List }
-import std.content_hash { ContentHash, Sha256Digest, Sha256Hash }
 
-import gunbc.machine_intake.receipt { EvidenceRef }
-import std.algebra { length }
 
 type PublishedFactoryPasswordWritePolicy
   = FirmwareRefusesPublishedPassword {
-      firmware: BmcFirmwareVersion
-      completion_code: IpmiCompletionCode
-      capture: Sha256Digest
-      measured_under: IpmiDeviceIdentity
+      firmware: extdeps.bmc.capability.BmcFirmwareVersion
+      completion_code: extdeps.bmc.ipmi.IpmiCompletionCode
+      capture: std.content_hash.Sha256Digest
+      measured_under: extdeps.bmc.ipmi.IpmiDeviceIdentity
     }
-  | NotMeasured { firmware: BmcFirmwareVersion }
+  | NotMeasured { firmware: extdeps.bmc.capability.BmcFirmwareVersion }
 
-data asrock_altrad8ud_inband_recovery_capture: Sha256Digest = Sha256Digest {
+data asrock_altrad8ud_inband_recovery_capture: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
   hex: "8c1750d13a6c9832b459a61b8aadab246f4e74f138d85861e2758200c07202a4",
 }
 
-data asrock_altrad8ud_1l2t_inband_device_identity: IpmiDeviceIdentity = IpmiDeviceIdentity {
+data asrock_altrad8ud_1l2t_inband_device_identity: extdeps.bmc.ipmi.IpmiDeviceIdentity = extdeps.bmc.ipmi.IpmiDeviceIdentity {
   device_id: 32,
   device_revision: 1,
   firmware_revision_major: 3,
@@ -47,74 +26,74 @@ data asrock_altrad8ud_1l2t_inband_device_identity: IpmiDeviceIdentity = IpmiDevi
   product_name: "Unknown (0x2035)",
 }
 
-fn asrock_altrad8ud_inband_mc_info_reading() -> IpmiMcInfoReading uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/02_inband_channel.txt" as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } => McInfoUnreadable { cause: e as NonEmptyStr }
-    FilesystemReadSucceeded { content: text } => bmc_inband_checked_reading(row_text: text)
+fn asrock_altrad8ud_inband_mc_info_reading() -> extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReading uses fs: std.resources.Filesystem {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/02_inband_channel.txt" as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: e as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => bmc_inband_checked_reading(row_text: text)
   }
 }
 
-fn bmc_inband_checked_reading(row_text: String) -> IpmiMcInfoReading {
-  if sha256_hex_of_text(text: row_text) != (asrock_altrad8ud_inband_recovery_capture.hex as String) {
-    McInfoUnreadable { cause: "the in-band recovery capture is not the bytes the receipt's digest names" as NonEmptyStr }
+fn bmc_inband_checked_reading(row_text: String) -> extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReading {
+  if std.content_hash.sha256_hex_of_text(text: row_text) != (asrock_altrad8ud_inband_recovery_capture.hex as String) {
+    extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: "the in-band recovery capture is not the bytes the receipt's digest names" as std.types.NonEmptyStr }
   } else {
-    ipmitool_mc_info_of(stdout: row_text)
+    extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: row_text)
   }
 }
 
-fn asrock_altrad8ud_inband_device_identity_from_capture() -> IpmiDeviceIdentity? uses fs: std.resources.Filesystem {
+fn asrock_altrad8ud_inband_device_identity_from_capture() -> extdeps.bmc.ipmi.IpmiDeviceIdentity? uses fs: std.resources.Filesystem {
   match asrock_altrad8ud_inband_mc_info_reading() {
-    McInfoReported { report: report } => Present { value: report.identity }
-    McInfoUnreadable { cause: cause } => none
+    extdeps.bmc.ipmitool_mc_info.McInfoReported { report: report } => std.optional.Present { value: report.identity }
+    extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: cause } => none
   }
 }
 
 data asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy: PublishedFactoryPasswordWritePolicy = FirmwareRefusesPublishedPassword {
-  firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
-  completion_code: ipmi_completion_code_invalid_data_field,
+  firmware: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
+  completion_code: extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field,
   capture: asrock_altrad8ud_inband_recovery_capture,
   measured_under: asrock_altrad8ud_1l2t_inband_device_identity,
 }
 
-data asrock_altrad8ud_published_factory_password_write_policy_catalog: List<PublishedFactoryPasswordWritePolicy> = [
+data asrock_altrad8ud_published_factory_password_write_policy_catalog: std.types.List<PublishedFactoryPasswordWritePolicy> = [
   asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy,
 ]
 
 type RecoveryPostResetReadbackRecord sole_constructor {
-  taken_from: IpmiDeviceIdentity
-  capture: EvidenceRef
+  taken_from: extdeps.bmc.ipmi.IpmiDeviceIdentity
+  capture: gunbc.machine_intake.receipt.EvidenceRef
 }
 
 data asrock_altrad8ud_1l2t_post_reset_readback_record: RecoveryPostResetReadbackRecord = RecoveryPostResetReadbackRecord {
   taken_from: asrock_altrad8ud_1l2t_inband_device_identity,
-  capture: EvidenceRef {
+  capture: gunbc.machine_intake.receipt.EvidenceRef {
     label: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/04_post_reset_readback.txt",
-    digest: Sha256Hash(Sha256Digest { hex: "9837b3a8e47ff2ec59ecc3ddd41b81c7f3757b3d47082bec969d1fb75be5751c" }),
+    digest: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "9837b3a8e47ff2ec59ecc3ddd41b81c7f3757b3d47082bec969d1fb75be5751c" }),
   },
 }
 
 fn asrock_altrad8ud_post_reset_readback_record_for(
-  observed: IpmiDeviceIdentity,
+  observed: extdeps.bmc.ipmi.IpmiDeviceIdentity,
 ) -> Optional<RecoveryPostResetReadbackRecord> {
   match filter([asrock_altrad8ud_1l2t_post_reset_readback_record], r =>
-    ipmi_device_identity_runs_same_firmware(a: r.taken_from, b: observed)) |> first() {
-    Present { value: r } => Present { value: r }
-    Absent => Absent
+    extdeps.bmc.ipmi.ipmi_device_identity_runs_same_firmware(a: r.taken_from, b: observed)) |> first() {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 fn asrock_altrad8ud_published_factory_password_write_policy_for(
-  firmware: BmcFirmwareVersion,
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion,
 ) -> PublishedFactoryPasswordWritePolicy {
   match filter(asrock_altrad8ud_published_factory_password_write_policy_catalog, p =>
     policy_names_firmware(policy: p, firmware: firmware)) |> first() {
-    Present { value: p } => p
-    Absent => NotMeasured { firmware: firmware }
+    std.optional.Present { value: p } => p
+    std.optional.Absent => NotMeasured { firmware: firmware }
   }
 }
 
-fn policy_names_firmware(policy: PublishedFactoryPasswordWritePolicy, firmware: BmcFirmwareVersion) -> Bool {
+fn policy_names_firmware(policy: PublishedFactoryPasswordWritePolicy, firmware: extdeps.bmc.capability.BmcFirmwareVersion) -> Bool {
   match policy {
     FirmwareRefusesPublishedPassword { firmware: f, completion_code: _, capture: _, measured_under: _ } => f == firmware
     NotMeasured { firmware: f } => f == firmware
@@ -122,8 +101,8 @@ fn policy_names_firmware(policy: PublishedFactoryPasswordWritePolicy, firmware: 
 }
 
 fn published_password_refusal_row_agrees_with_its_reading(
-  firmware: BmcFirmwareVersion,
-  measured_under: IpmiDeviceIdentity,
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion,
+  measured_under: extdeps.bmc.ipmi.IpmiDeviceIdentity,
 ) -> Bool {
   measured_under.firmware_revision_major == firmware.version.major
     && measured_under.firmware_revision_minor == firmware.version.minor
@@ -132,22 +111,22 @@ fn published_password_refusal_row_agrees_with_its_reading(
 type PublishedPasswordWritePolicySighting
   = RefusalMeasuredOnThisController {
       refusal: PublishedFactoryPasswordWritePolicy
-      observed: IpmiDeviceIdentity
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
     }
-  | ControllerNeverMeasured { observed: IpmiDeviceIdentity }
+  | ControllerNeverMeasured { observed: extdeps.bmc.ipmi.IpmiDeviceIdentity }
   | CatalogAmbiguousForController {
-      observed: IpmiDeviceIdentity
-      matched: List<PublishedFactoryPasswordWritePolicy>
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
+      matched: std.types.List<PublishedFactoryPasswordWritePolicy>
     }
-  | CatalogIndexesDisagree { firmware: BmcFirmwareVersion, observed: IpmiDeviceIdentity }
+  | CatalogIndexesDisagree { firmware: extdeps.bmc.capability.BmcFirmwareVersion, observed: extdeps.bmc.ipmi.IpmiDeviceIdentity }
   | RowDisagreesWithItsOwnReading {
       row: PublishedFactoryPasswordWritePolicy
-      observed: IpmiDeviceIdentity
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
     }
 
 fn asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
-  catalog: List<PublishedFactoryPasswordWritePolicy>,
-  observed: IpmiDeviceIdentity,
+  catalog: std.types.List<PublishedFactoryPasswordWritePolicy>,
+  observed: extdeps.bmc.ipmi.IpmiDeviceIdentity,
 ) -> PublishedPasswordWritePolicySighting {
   let matches = filter(catalog, p =>
     match p {
@@ -156,14 +135,14 @@ fn asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
         completion_code: _,
         capture: _,
         measured_under: measured_under,
-      } => ipmi_device_identity_runs_same_firmware(a: measured_under, b: observed)
+      } => extdeps.bmc.ipmi.ipmi_device_identity_runs_same_firmware(a: measured_under, b: observed)
       NotMeasured { firmware: _ } => false
     })
-  match length(xs: matches) {
+  match std.algebra.length(xs: matches) {
     0 => ControllerNeverMeasured { observed: observed }
     1 =>
       match matches |> first() {
-        Present { value: row } =>
+        std.optional.Present { value: row } =>
           match row {
             FirmwareRefusesPublishedPassword {
               firmware: f,
@@ -186,14 +165,14 @@ fn asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
               }
             NotMeasured { firmware: nf } => CatalogIndexesDisagree { firmware: nf, observed: observed }
           }
-        Absent => ControllerNeverMeasured { observed: observed }
+        std.optional.Absent => ControllerNeverMeasured { observed: observed }
       }
     _ => CatalogAmbiguousForController { observed: observed, matched: matches }
   }
 }
 
 fn asrock_altrad8ud_published_factory_password_write_policy_sighted_on(
-  observed: IpmiDeviceIdentity,
+  observed: extdeps.bmc.ipmi.IpmiDeviceIdentity,
 ) -> PublishedPasswordWritePolicySighting {
   asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
     catalog: asrock_altrad8ud_published_factory_password_write_policy_catalog,
@@ -201,34 +180,34 @@ fn asrock_altrad8ud_published_factory_password_write_policy_sighted_on(
   )
 }
 
-fn recovery_capture_day() -> Iso8601CivilDate {
-  Iso8601CivilDate { year: 2026, month: 10, day: 16 }
+fn recovery_capture_day() -> extdeps.units.iso8601_calendar.Iso8601CivilDate {
+  extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 10, day: 16 }
 }
 
 
-fn captured_bound_utc_text(bound: EpochMs) -> String {
-  iso8601_utc_text(unix: epoch_secs_of_millis(millis: bound))
+fn captured_bound_utc_text(bound: std.types.EpochMs) -> String {
+  extdeps.units.iso8601_calendar.iso8601_utc_text(unix: extdeps.clock.epoch_secs_of_millis(millis: bound))
 }
 
-fn recovery_recapture_window() -> CapturedInstant {
-  captured_band(
-    low: captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 50, second: 0),
-    high: captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 59, second: 59),
+fn recovery_recapture_window() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_band(
+    low: extdeps.clock.captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 50, second: 0),
+    high: extdeps.clock.captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 59, second: 59),
   )
 }
 
-fn recovery_inband_channel_instant() -> CapturedInstant {
+fn recovery_inband_channel_instant() -> extdeps.clock.CapturedInstant {
   recovery_recapture_window()
 }
 
-fn recovery_device_node_creation_instant() -> CapturedInstant {
-  captured_minute_band(day: recovery_capture_day(), hour: 6, minute: 27)
+fn recovery_device_node_creation_instant() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_minute_band(day: recovery_capture_day(), hour: 6, minute: 27)
 }
 
-fn recovery_reset_instant() -> CapturedInstant {
-  captured_minute_band(day: recovery_capture_day(), hour: 6, minute: 45)
+fn recovery_reset_instant() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_minute_band(day: recovery_capture_day(), hour: 6, minute: 45)
 }
 
-fn recovery_post_reset_instant() -> CapturedInstant {
+fn recovery_post_reset_instant() -> extdeps.clock.CapturedInstant {
   recovery_recapture_window()
 }

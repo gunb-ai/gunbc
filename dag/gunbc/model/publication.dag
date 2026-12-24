@@ -1,13 +1,9 @@
 module gunbc.model.publication
 
-import std.types { String, Bool, List, NonEmptyStr, Int, Timestamp, brand }
-import std.content_hash { ContentHash, serialize_content_hash }
-import std.nat { Nat }
-import std.measure { TokenCount, ParameterCount }
 
-type ModelFamilyName = NonEmptyStr where brand("ModelFamilyName")
-type ModelRevisionName = NonEmptyStr where brand("ModelRevisionName")
-type ModelPublisherName = NonEmptyStr where brand("ModelPublisherName")
+type ModelFamilyName = std.types.NonEmptyStr where brand("ModelFamilyName")
+type ModelRevisionName = std.types.NonEmptyStr where brand("ModelRevisionName")
+type ModelPublisherName = std.types.NonEmptyStr where brand("ModelPublisherName")
 
 type ReleaseIdentity {
   publisher: ModelPublisherName
@@ -18,28 +14,28 @@ type ReleaseIdentity {
 type WeightLicense
   = MitLicense
   | Apache2License
-  | ModifiedMitLicense { steward: NonEmptyStr }
-  | NamedLicense { spdx_or_title: NonEmptyStr }
+  | ModifiedMitLicense { steward: std.types.NonEmptyStr }
+  | NamedLicense { spdx_or_title: std.types.NonEmptyStr }
 
 type ParameterCounts {
-  base_total: ParameterCount
-  activated_per_token: ParameterCount
-  attached_speculative: ParameterCount
+  base_total: std.measure.ParameterCount
+  activated_per_token: std.measure.ParameterCount
+  attached_speculative: std.measure.ParameterCount
 }
 
 type WeightPublication {
-  repository: NonEmptyStr
-  revision: NonEmptyStr
+  repository: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
   license: WeightLicense
   parameters: ParameterCounts
 }
 
 type ContextScaling
   = NoScaling
-  | YarnScaling { original_positions: TokenCount, factor: Int }
+  | YarnScaling { original_positions: std.measure.TokenCount, factor: Int }
 
 type DeclaredContext {
-  max_positions: TokenCount
+  max_positions: std.measure.TokenCount
   scaling: ContextScaling
 }
 
@@ -79,10 +75,10 @@ fn release_is_open_weight(subject: ModelRelease) -> Bool {
 }
 
 type DistributionChannel
-  = PublisherRepository { host: NonEmptyStr }
+  = PublisherRepository { host: std.types.NonEmptyStr }
   | OllamaLibrary
   | OllamaCloudEndpoint
-  | CommunityQuantRepository { host: NonEmptyStr, owner: NonEmptyStr }
+  | CommunityQuantRepository { host: std.types.NonEmptyStr, owner: std.types.NonEmptyStr }
 
 fn distribution_channel_wire(channel: DistributionChannel) -> String {
   match channel {
@@ -95,19 +91,19 @@ fn distribution_channel_wire(channel: DistributionChannel) -> String {
 }
 
 type ArtifactPackaging
-  = SingleFileWeights { quantization: NonEmptyStr }
-  | ShardedWeights { quantization: NonEmptyStr, shard_count: Nat }
+  = SingleFileWeights { quantization: std.types.NonEmptyStr }
+  | ShardedWeights { quantization: std.types.NonEmptyStr, shard_count: std.nat.Nat }
   | PublisherNativeCheckpoint
 
 type ChannelPresence
-  = PresentInChannel { reference: NonEmptyStr, packaging: ArtifactPackaging }
-  | AbsentFromChannel { probed_reference: NonEmptyStr }
+  = PresentInChannel { reference: std.types.NonEmptyStr, packaging: ArtifactPackaging }
+  | AbsentFromChannel { probed_reference: std.types.NonEmptyStr }
 
 type DistributionObservation {
   subject: ReleaseIdentity
   channel: DistributionChannel
   presence: ChannelPresence
-  observed_at: Timestamp
+  observed_at: std.types.Timestamp
 }
 
 fn channel_presence_fold<T>(

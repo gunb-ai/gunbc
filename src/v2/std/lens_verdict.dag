@@ -1,188 +1,163 @@
 module v2.std.lens_verdict
 
-import std.occurrence_identity { OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
-import std.algebra { fold_list, collection_concat_shape }
-import v2.std.diagnostic {
-  ByteRange,
-  CorrectionNotModeled,
-  DeclarationLocus,
-  Diagnostic,
-  Extent,
-  NodeLocus,
-  NonEmptyDiagnostics,
-  InvariantPortLocus,
-  SourcePortLocus,
-  Textual,
-  Unavailable,
-  WholeFile,
-  textual_whole_file_diagnostic,
-}
-import std.integer { int_to_decimal_string }
-import extdeps.languages.json.emit { quote_json_string }
-import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
-import v2.std.grammar { node_atom_identity_optional }
-import std.optional { Absent, Optional, Present }
-import v2.std.provenance { SpanIndex, node_authored_span_optional, span_index_empty }
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.std.text { String }
 
 type LensVerdict
   = Holds
-  | Violation { diagnostic: Diagnostic }
-  | NotApplicable { diagnostic: Diagnostic }
-  | Unrealized { diagnostic: Diagnostic }
+  | Violation { diagnostic: v2.std.diagnostic.Diagnostic }
+  | NotApplicable { diagnostic: v2.std.diagnostic.Diagnostic }
+  | Unrealized { diagnostic: v2.std.diagnostic.Diagnostic }
 
-fn lens_verdict_module_file(module_name: String) -> Symbol {
-  symbol_intern_lexeme(lexeme: module_name)
+fn lens_verdict_module_file(module_name: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: module_name)
 }
 
-fn lens_verdict_module_diagnostic(reason: Symbol, module_name: String) -> Diagnostic {
-  textual_whole_file_diagnostic(
+fn lens_verdict_module_diagnostic(reason: v2.std.node.Symbol, module_name: String) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.textual_whole_file_diagnostic(
     reason: reason,
     module_file: lens_verdict_module_file(module_name: module_name),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   )
 }
 
-fn lens_verdict_module_violation(reason: Symbol, module_name: String) -> LensVerdict {
+fn lens_verdict_module_violation(reason: v2.std.node.Symbol, module_name: String) -> LensVerdict {
   Violation {
     diagnostic: lens_verdict_module_diagnostic(reason: reason, module_name: module_name)
   }
 }
 
-fn lens_verdict_module_unrealized(reason: Symbol, module_name: String) -> LensVerdict {
+fn lens_verdict_module_unrealized(reason: v2.std.node.Symbol, module_name: String) -> LensVerdict {
   Unrealized {
     diagnostic: lens_verdict_module_diagnostic(reason: reason, module_name: module_name)
   }
 }
 
-fn lens_verdict_module_not_applicable(reason: Symbol, module_name: String) -> LensVerdict {
+fn lens_verdict_module_not_applicable(reason: v2.std.node.Symbol, module_name: String) -> LensVerdict {
   NotApplicable {
     diagnostic: lens_verdict_module_diagnostic(reason: reason, module_name: module_name)
   }
 }
 
-fn lens_verdict_diagnostic_locus_module(d: Diagnostic) -> String {
+fn lens_verdict_diagnostic_locus_module(d: v2.std.diagnostic.Diagnostic) -> String {
   match d.at {
-    Textual { file: module_file, extent: _ } => symbol_lexeme(sym: module_file)
-    NodeLocus { anchor: _ } => ""
-    SourcePortLocus { anchor: _, file: module_file, extent: _ } => symbol_lexeme(sym: module_file)
-    InvariantPortLocus { anchor: _, invariant: _ } => ""
-    DeclarationLocus { declaration: _ } => ""
+    v2.std.diagnostic.Textual { file: module_file, extent: _ } => v2.std.node.symbol_lexeme(sym: module_file)
+    v2.std.diagnostic.NodeLocus { anchor: _ } => ""
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: module_file, extent: _ } => v2.std.node.symbol_lexeme(sym: module_file)
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => ""
+    v2.std.diagnostic.DeclarationLocus { declaration: _ } => ""
   }
 }
 
-fn lens_verdict_extent_text(e: Extent) -> String {
+fn lens_verdict_extent_text(e: v2.std.diagnostic.Extent) -> String {
   match e {
-    WholeFile => "(whole file)"
-    ByteRange { start: st, end: en } =>
+    v2.std.diagnostic.WholeFile => "(whole file)"
+    v2.std.diagnostic.ByteRange { start: st, end: en } =>
       concat(
-        concat("bytes ", int_to_decimal_string(value: st)),
-        concat("..", int_to_decimal_string(value: en))
+        concat("bytes ", std.integer.int_to_decimal_string(value: st)),
+        concat("..", std.integer.int_to_decimal_string(value: en))
       )
   }
 }
 
-fn lens_verdict_node_atom_suffix(node: Node) -> String {
-  match node_atom_identity_optional(node: node) {
-    Present { value: identity } => concat(" ", quote_json_string(s: symbol_lexeme(sym: identity)))
-    Absent => ""
+fn lens_verdict_node_atom_suffix(node: v2.std.node.Node) -> String {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: identity } => concat(" ", extdeps.languages.json.emit.quote_json_string(s: v2.std.node.symbol_lexeme(sym: identity)))
+    std.optional.Absent => ""
   }
 }
 
-fn lens_verdict_node_occurrence_text(node: Node) -> String {
+fn lens_verdict_node_occurrence_text(node: v2.std.node.Node) -> String {
   let atom = lens_verdict_node_atom_suffix(node: node)
   match node.occurrence_id {
-    OccurrenceSynthetic => concat("<synthetic node occurrence", concat(atom, ">"))
-    OccurrenceMinted { id: id } =>
-      concat("<node occurrence #", concat(int_to_decimal_string(value: id.value), concat(atom, ">")))
-    OccurrenceProjected { id: id, caused_by: _ } =>
-      concat("<projected node occurrence #", concat(int_to_decimal_string(value: id.value), concat(atom, ">")))
-    OccurrencePending { caused_by: cause } =>
-      concat("<pending node occurrence caused by #", concat(int_to_decimal_string(value: cause.value), concat(atom, ">")))
+    std.occurrence_identity.OccurrenceSynthetic => concat("<synthetic node occurrence", concat(atom, ">"))
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
+      concat("<node occurrence #", concat(std.integer.int_to_decimal_string(value: id.value), concat(atom, ">")))
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } =>
+      concat("<projected node occurrence #", concat(std.integer.int_to_decimal_string(value: id.value), concat(atom, ">")))
+    std.occurrence_identity.OccurrencePending { caused_by: cause } =>
+      concat("<pending node occurrence caused by #", concat(std.integer.int_to_decimal_string(value: cause.value), concat(atom, ">")))
   }
 }
 
-fn lens_verdict_node_occurrence_text_in_spans(node: Node, index: SpanIndex) -> String {
+fn lens_verdict_node_occurrence_text_in_spans(node: v2.std.node.Node, index: v2.std.provenance.SpanIndex) -> String {
   let atom = lens_verdict_node_atom_suffix(node: node)
-  match node_authored_span_optional(node: node, index: index) {
-    Present { value: locus } =>
+  match v2.std.provenance.node_authored_span_optional(node: node, index: index) {
+    std.optional.Present { value: locus } =>
       match locus {
-        Textual { file: f, extent: e } =>
-          concat(concat(concat(symbol_lexeme(sym: f), " "), lens_verdict_extent_text(e: e)), atom)
-        NodeLocus { anchor: _ } => lens_verdict_node_occurrence_text(node: node)
-        SourcePortLocus { anchor: _, file: _, extent: _ } => lens_verdict_node_occurrence_text(node: node)
-        InvariantPortLocus { anchor: _, invariant: _ } => lens_verdict_node_occurrence_text(node: node)
-        DeclarationLocus { declaration: _ } => lens_verdict_node_occurrence_text(node: node)
+        v2.std.diagnostic.Textual { file: f, extent: e } =>
+          concat(concat(concat(v2.std.node.symbol_lexeme(sym: f), " "), lens_verdict_extent_text(e: e)), atom)
+        v2.std.diagnostic.NodeLocus { anchor: _ } => lens_verdict_node_occurrence_text(node: node)
+        v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => lens_verdict_node_occurrence_text(node: node)
+        v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => lens_verdict_node_occurrence_text(node: node)
+        v2.std.diagnostic.DeclarationLocus { declaration: _ } => lens_verdict_node_occurrence_text(node: node)
       }
-    Absent => lens_verdict_node_occurrence_text(node: node)
+    std.optional.Absent => lens_verdict_node_occurrence_text(node: node)
   }
 }
 
 type DiagnosticPosition {
-  file: Symbol
-  extent: Extent
+  file: v2.std.node.Symbol
+  extent: v2.std.diagnostic.Extent
 }
 
-fn lens_verdict_diagnostic_position_in_spans(d: Diagnostic, index: SpanIndex) -> Optional<DiagnosticPosition> {
+fn lens_verdict_diagnostic_position_in_spans(d: v2.std.diagnostic.Diagnostic, index: v2.std.provenance.SpanIndex) -> std.optional.Optional<DiagnosticPosition> {
   match d.at {
-    Textual { file: f, extent: e } => Present { value: DiagnosticPosition { file: f, extent: e } }
-    SourcePortLocus { anchor: _, file: f, extent: e } => Present { value: DiagnosticPosition { file: f, extent: e } }
-    NodeLocus { anchor: a } =>
-      match node_authored_span_optional(node: a.at.node, index: index) {
-        Present { value: locus } =>
+    v2.std.diagnostic.Textual { file: f, extent: e } => std.optional.Present { value: DiagnosticPosition { file: f, extent: e } }
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: f, extent: e } => std.optional.Present { value: DiagnosticPosition { file: f, extent: e } }
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match v2.std.provenance.node_authored_span_optional(node: a.at.node, index: index) {
+        std.optional.Present { value: locus } =>
           match locus {
-            Textual { file: f, extent: e } => Present { value: DiagnosticPosition { file: f, extent: e } }
-            NodeLocus { anchor: _ } => Absent
-            SourcePortLocus { anchor: _, file: _, extent: _ } => Absent
-            InvariantPortLocus { anchor: _, invariant: _ } => Absent
-            DeclarationLocus { declaration: _ } => Absent
+            v2.std.diagnostic.Textual { file: f, extent: e } => std.optional.Present { value: DiagnosticPosition { file: f, extent: e } }
+            v2.std.diagnostic.NodeLocus { anchor: _ } => std.optional.Absent
+            v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => std.optional.Absent
+            v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => std.optional.Absent
+            v2.std.diagnostic.DeclarationLocus { declaration: _ } => std.optional.Absent
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
-    InvariantPortLocus { anchor: _, invariant: _ } => Absent
-    DeclarationLocus { declaration: _ } => Absent
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => std.optional.Absent
+    v2.std.diagnostic.DeclarationLocus { declaration: _ } => std.optional.Absent
   }
 }
 
-fn lens_verdict_diagnostic_locus_text(d: Diagnostic) -> String {
-  lens_verdict_diagnostic_locus_text_in_spans(d: d, index: span_index_empty())
+fn lens_verdict_diagnostic_locus_text(d: v2.std.diagnostic.Diagnostic) -> String {
+  lens_verdict_diagnostic_locus_text_in_spans(d: d, index: v2.std.provenance.span_index_empty())
 }
 
-fn lens_verdict_diagnostic_locus_text_in_spans(d: Diagnostic, index: SpanIndex) -> String {
+fn lens_verdict_diagnostic_locus_text_in_spans(d: v2.std.diagnostic.Diagnostic, index: v2.std.provenance.SpanIndex) -> String {
   match d.at {
-    Textual { file: f, extent: e } =>
-      concat(concat(symbol_lexeme(sym: f), " "), lens_verdict_extent_text(e: e))
-    SourcePortLocus { anchor: a, file: f, extent: e } =>
+    v2.std.diagnostic.Textual { file: f, extent: e } =>
+      concat(concat(v2.std.node.symbol_lexeme(sym: f), " "), lens_verdict_extent_text(e: e))
+    v2.std.diagnostic.SourcePortLocus { anchor: a, file: f, extent: e } =>
       concat(
-        concat(symbol_lexeme(sym: f), " "),
-        concat(lens_verdict_extent_text(e: e), concat(" ", quote_json_string(s: symbol_lexeme(sym: a.at))))
+        concat(v2.std.node.symbol_lexeme(sym: f), " "),
+        concat(lens_verdict_extent_text(e: e), concat(" ", extdeps.languages.json.emit.quote_json_string(s: v2.std.node.symbol_lexeme(sym: a.at))))
       )
-    NodeLocus { anchor: a } =>
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
       lens_verdict_node_occurrence_text_in_spans(node: a.at.node, index: index)
-    InvariantPortLocus { anchor: _, invariant: inv } =>
-      concat("<invariant ", concat(symbol_lexeme(sym: inv), ">"))
-    DeclarationLocus { declaration: declaration } =>
-      concat("declaration ", qualified_name_to_dotted_string(qn: declaration))
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: inv } =>
+      concat("<invariant ", concat(v2.std.node.symbol_lexeme(sym: inv), ">"))
+    v2.std.diagnostic.DeclarationLocus { declaration: declaration } =>
+      concat("declaration ", v2.std.qualified_name.qualified_name_to_dotted_string(qn: declaration))
   }
 }
 
-fn lens_verdict_diagnostic_located_text_in_spans(d: Diagnostic, index: SpanIndex) -> String {
+fn lens_verdict_diagnostic_located_text_in_spans(d: v2.std.diagnostic.Diagnostic, index: v2.std.provenance.SpanIndex) -> String {
   concat(
-    symbol_lexeme(sym: d.reason),
+    v2.std.node.symbol_lexeme(sym: d.reason),
     concat(" @ ", lens_verdict_diagnostic_locus_text_in_spans(d: d, index: index))
   )
 }
 
-fn lens_verdict_diagnostics_located_chain_text(d: NonEmptyDiagnostics) -> String {
-  lens_verdict_diagnostics_located_chain_text_in_spans(d: d, index: span_index_empty())
+fn lens_verdict_diagnostics_located_chain_text(d: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  lens_verdict_diagnostics_located_chain_text_in_spans(d: d, index: v2.std.provenance.span_index_empty())
 }
 
 fn lens_verdict_diagnostics_located_chain_text_in_spans(
-  d: NonEmptyDiagnostics,
-  index: SpanIndex
+  d: v2.std.diagnostic.NonEmptyDiagnostics,
+  index: v2.std.provenance.SpanIndex
 ) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: d.tail,
     empty: lens_verdict_diagnostic_located_text_in_spans(d: d.head, index: index),
     cons: fn(acc, diag) {

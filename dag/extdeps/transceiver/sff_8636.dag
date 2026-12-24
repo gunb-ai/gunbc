@@ -1,20 +1,9 @@
 module extdeps.transceiver.sff_8636
 
-import std.nat { Nat }
-import std.types { Bool, String, List }
-import std.measure { SymbolRate, symbol_rate, symbol_rate_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.ethernet.link_mode {
-  LinkMode, Modulation, Nrz, Pam4, link_mode_eq,
-  ieee_25gbase_cr, ieee_100gbase_cr4, ieee_50gbase_cr2,
-  ieee_50gbase_cr, ieee_100gbase_cr2, ieee_200gbase_cr4,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "snia.org/technology-communities/sff/specifications"
   }
 }
@@ -23,9 +12,9 @@ type TransceiverIdentifier
   = QsfpPlus
   | Qsfp28
   | QsfpDd
-  | IdentifierUnmodelled { code: Nat }
+  | IdentifierUnmodelled { code: std.nat.Nat }
 
-fn transceiver_identifier_from_byte(code: Nat) -> TransceiverIdentifier {
+fn transceiver_identifier_from_byte(code: std.nat.Nat) -> TransceiverIdentifier {
   if code == 13 {
     QsfpPlus
   } else if code == 17 {
@@ -41,9 +30,9 @@ type Sff8636Encoding
   = EncodingUnspecified
   | Encoding64b66b
   | EncodingPam4
-  | EncodingUnmodelled { code: Nat }
+  | EncodingUnmodelled { code: std.nat.Nat }
 
-fn sff8636_encoding_from_byte(code: Nat) -> Sff8636Encoding {
+fn sff8636_encoding_from_byte(code: std.nat.Nat) -> Sff8636Encoding {
   if code == 0 {
     EncodingUnspecified
   } else if code == 5 {
@@ -55,10 +44,10 @@ fn sff8636_encoding_from_byte(code: Nat) -> Sff8636Encoding {
   }
 }
 
-fn sff8636_encoding_modulation(e: Sff8636Encoding) -> Modulation? {
+fn sff8636_encoding_modulation(e: Sff8636Encoding) -> extdeps.ethernet.link_mode.Modulation? {
   match e {
-    Encoding64b66b => Present { value: Nrz }
-    EncodingPam4 => Present { value: Pam4 }
+    Encoding64b66b => Present { value: extdeps.ethernet.link_mode.Nrz }
+    EncodingPam4 => Present { value: extdeps.ethernet.link_mode.Pam4 }
     EncodingUnspecified => none
     EncodingUnmodelled { code: c } => none
   }
@@ -66,62 +55,62 @@ fn sff8636_encoding_modulation(e: Sff8636Encoding) -> Modulation? {
 
 type Sff8636NominalRate
   = NominalRateUnspecified
-  | NominalRateDirect { rate: SymbolRate }
+  | NominalRateDirect { rate: std.measure.SymbolRate }
   | NominalRateEscaped
 
-fn sff8636_nominal_rate_from_byte140(code: Nat) -> Sff8636NominalRate {
+fn sff8636_nominal_rate_from_byte140(code: std.nat.Nat) -> Sff8636NominalRate {
   if code == 255 {
     NominalRateEscaped
   } else if code == 0 {
     NominalRateUnspecified
   } else {
-    NominalRateDirect { rate: symbol_rate(code * 100000000) }
+    NominalRateDirect { rate: std.measure.symbol_rate(code * 100000000) }
   }
 }
 
-type Sff8636ByteDecode<T> = ByteDecoded { value: T } | ByteOutOfDomain { code: Nat }
+type Sff8636ByteDecode<T> = ByteDecoded { value: T } | ByteOutOfDomain { code: std.nat.Nat }
 
-fn sff8636_nominal_rate_from_byte222(code: Nat) -> Sff8636ByteDecode<Sff8636NominalRate> {
+fn sff8636_nominal_rate_from_byte222(code: std.nat.Nat) -> Sff8636ByteDecode<Sff8636NominalRate> {
   if code > 255 {
     ByteOutOfDomain { code: code }
   } else if code == 0 {
     ByteDecoded { value: NominalRateUnspecified }
   } else {
-    ByteDecoded { value: NominalRateDirect { rate: symbol_rate(code * 250000000) } }
+    ByteDecoded { value: NominalRateDirect { rate: std.measure.symbol_rate(code * 250000000) } }
   }
 }
 
 type FecCondition = FecUnconditional | RequiresClause91Fec
 
 type AttestedMode sole_constructor {
-  mode: LinkMode
+  mode: extdeps.ethernet.link_mode.LinkMode
   fec: FecCondition
 }
 
 type ComplianceInterpretation
-  = ComplianceUnderstood { code: Nat, modes: List<AttestedMode> }
-  | ComplianceUnspecified { code: Nat }
-  | ComplianceCodeUnmodelled { code: Nat }
+  = ComplianceUnderstood { code: std.nat.Nat, modes: std.types.List<AttestedMode> }
+  | ComplianceUnspecified { code: std.nat.Nat }
+  | ComplianceCodeUnmodelled { code: std.nat.Nat }
 
-fn sff8636_interpret_extended_compliance(code: Nat) -> ComplianceInterpretation {
+fn sff8636_interpret_extended_compliance(code: std.nat.Nat) -> ComplianceInterpretation {
   if code == 0 {
     ComplianceUnspecified { code: code }
   } else if code == 11 {
     ComplianceUnderstood {
       code: code,
       modes: [
-        AttestedMode { mode: ieee_100gbase_cr4, fec: FecUnconditional },
-        AttestedMode { mode: ieee_25gbase_cr, fec: FecUnconditional },
-        AttestedMode { mode: ieee_50gbase_cr2, fec: RequiresClause91Fec },
+        AttestedMode { mode: extdeps.ethernet.link_mode.ieee_100gbase_cr4, fec: FecUnconditional },
+        AttestedMode { mode: extdeps.ethernet.link_mode.ieee_25gbase_cr, fec: FecUnconditional },
+        AttestedMode { mode: extdeps.ethernet.link_mode.ieee_50gbase_cr2, fec: RequiresClause91Fec },
       ],
     }
   } else if code == 64 {
     ComplianceUnderstood {
       code: code,
       modes: [
-        AttestedMode { mode: ieee_50gbase_cr, fec: FecUnconditional },
-        AttestedMode { mode: ieee_100gbase_cr2, fec: FecUnconditional },
-        AttestedMode { mode: ieee_200gbase_cr4, fec: FecUnconditional },
+        AttestedMode { mode: extdeps.ethernet.link_mode.ieee_50gbase_cr, fec: FecUnconditional },
+        AttestedMode { mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2, fec: FecUnconditional },
+        AttestedMode { mode: extdeps.ethernet.link_mode.ieee_200gbase_cr4, fec: FecUnconditional },
       ],
     }
   } else {
@@ -129,12 +118,12 @@ fn sff8636_interpret_extended_compliance(code: Nat) -> ComplianceInterpretation 
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.transceiver.sff_8636",
       decl_name: "ComplianceInterpretation",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,

@@ -1,66 +1,34 @@
 module v2.compiler.self_host.candidate_generation
 
-import v2.compiler.resolve { ResolvedTree }
-import extdeps.communication.medium { Medium }
-import v2.compiler.emit { emit }
-import v2.compiler.emit_produced { emit_module_body_members, produced_module_bodies_declare_members }
-import v2.compiler.normalized_tree { no_type_declaration_kinds }
-import v2.compiler.infer { InferredTree }
-import v2.std.symbol_index { SymbolIndex }
-import v2.compiler.name_resolve { Admission }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.self_host.emitter_producer_provenance { BehavioralProbeUnbound, mint_producer_emission_receipt, ProducerEmissionReceipt, realized_closure_for_v2_direct_rust_door_emit_run, source_produced_qualifications, V2EmitterInterpreted, BuildRefused }
-import v2.compiler.source_authority { SourceRootIngest }
-import v2.compiler.translate { translate }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected,
-  invariant_port_locus
-}
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Present, optional_absent }
-import v2.std.text { String }
-import v2.compiler.refinement_discharge { infer_and_discharge }
 
 type StageEmissionCandidate {
-  emitted: Node
+  emitted: v2.std.node.Node
 }
 
 type RustEmissionCandidate {
-  source: Medium<String>
-  emitted: Node
+  source: extdeps.communication.medium.Medium<String>
+  emitted: v2.std.node.Node
 }
 
 type ProvenancedRustArtifact {
-  source: Medium<String>
-  emitted: Node
-  producer_receipt: ProducerEmissionReceipt
+  source: extdeps.communication.medium.Medium<String>
+  emitted: v2.std.node.Node
+  producer_receipt: v2.compiler.self_host.emitter_producer_provenance.ProducerEmissionReceipt
 }
 
-data direct_rust_door_awaiting_cargo_cause: Symbol = ^direct_rust_door_awaiting_cargo
+data direct_rust_door_awaiting_cargo_cause: v2.std.node.Symbol = ^direct_rust_door_awaiting_cargo
 
 fn generate_translate_self_emit_candidate(
-  resolved_module: ResolvedTree,
-  dag_target: TargetModel
-) -> Outcome<StageEmissionCandidate> {
-  bind_outcome(
-    o: infer_and_discharge(tree: resolved_module),
+  resolved_module: v2.compiler.resolve.ResolvedTree,
+  dag_target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<StageEmissionCandidate> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved_module),
     f: fn(inferred) {
-      bind_outcome(
-        o: translate(tree: inferred, target: dag_target),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.translate.translate(tree: inferred, target: dag_target),
         f: fn(emitted) {
-          outcome_accepted(
+          v2.std.diagnostic.outcome_accepted(
             value: StageEmissionCandidate { emitted: emitted }
           )
         }
@@ -70,15 +38,15 @@ fn generate_translate_self_emit_candidate(
 }
 
 fn generate_rust_module_emission_candidate(
-  inferred: InferredTree,
-  target: TargetModel,
-  declarations: SymbolIndex
-) -> Outcome<RustEmissionCandidate> {
-  if produced_module_bodies_declare_members(root: inferred.root) {
-    bind_outcome(
-      o: emit_module_body_members(tree: inferred, target: target, realization_host: target, kinds: no_type_declaration_kinds(), declarations: declarations, resolved_declarations: optional_absent()),
+  inferred: v2.compiler.inferred_tree.InferredTree,
+  target: v2.std.compilers.target_model.TargetModel,
+  declarations: v2.std.symbol_index.SymbolIndex
+) -> v2.std.diagnostic.Outcome<RustEmissionCandidate> {
+  if v2.compiler.emit_produced.produced_module_bodies_declare_members(root: inferred.root) {
+    v2.std.diagnostic.bind_outcome(
+      o: v2.compiler.emit_produced.emit_module_body_members(tree: inferred, target: target, realization_host: target, kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), declarations: declarations, resolved_declarations: std.optional.optional_absent()),
       f: fn(source) {
-        outcome_accepted(
+        v2.std.diagnostic.outcome_accepted(
           value: RustEmissionCandidate {
             source: source,
             emitted: inferred.root
@@ -87,11 +55,11 @@ fn generate_rust_module_emission_candidate(
       }
     )
   } else {
-    outcome_rejected(
-      d: Diagnostic {
+    v2.std.diagnostic.outcome_rejected(
+      d: v2.std.diagnostic.Diagnostic {
         reason: ^rust_module_emission_decl_absent,
-        at: node_locus(node: inferred.root),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: inferred.root),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     )
   }
@@ -100,64 +68,64 @@ fn generate_rust_module_emission_candidate(
 fn mint_artifact_from_rust_emission_candidate(
   candidate: RustEmissionCandidate,
   module_path: String
-) -> Outcome<ProvenancedRustArtifact> {
-  let realized_closure = realized_closure_for_v2_direct_rust_door_emit_run()
-  match mint_producer_emission_receipt(
+) -> v2.std.diagnostic.Outcome<ProvenancedRustArtifact> {
+  let realized_closure = v2.compiler.self_host.emitter_producer_provenance.realized_closure_for_v2_direct_rust_door_emit_run()
+  match v2.compiler.self_host.emitter_producer_provenance.mint_producer_emission_receipt(
     module_path: module_path,
-    producer: V2EmitterInterpreted,
-    qualifications: source_produced_qualifications,
-    build_result: BuildRefused { cause: direct_rust_door_awaiting_cargo_cause },
-    behavioral_probe: BehavioralProbeUnbound,
+    producer: v2.compiler.self_host.emitter_producer_provenance.V2EmitterInterpreted,
+    qualifications: v2.compiler.self_host.emitter_producer_provenance.source_produced_qualifications,
+    build_result: (v2.compiler.self_host.emitter_producer_provenance.BuildRefused { cause: direct_rust_door_awaiting_cargo_cause }),
+    behavioral_probe: v2.compiler.self_host.emitter_producer_provenance.BehavioralProbeUnbound,
     realized_closure: realized_closure
   ) {
-    Present { value: receipt } =>
-      outcome_accepted(
+    std.optional.Present { value: receipt } =>
+      v2.std.diagnostic.outcome_accepted(
         value: ProvenancedRustArtifact {
           source: candidate.source,
           emitted: candidate.emitted,
           producer_receipt: receipt
         }
       )
-    Absent =>
-      outcome_rejected(
-        d: Diagnostic {
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
+        d: v2.std.diagnostic.Diagnostic {
           reason: ^direct_rust_door_producer_receipt_refused,
-          at: invariant_port_locus(port: ^candidate_generation, invariant: ^direct_rust_door_producer_receipt_refused),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.invariant_port_locus(port: ^candidate_generation, invariant: ^direct_rust_door_producer_receipt_refused),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }
       )
   }
 }
 
 type ProvenancedRustEmissionObservation
-  = AssemblyRejected { diagnostics: NonEmptyDiagnostics }
-  | InferenceRejected { diagnostics: NonEmptyDiagnostics }
-  | EmissionRejected { diagnostics: NonEmptyDiagnostics }
-  | ProducerReceiptRejected { diagnostics: NonEmptyDiagnostics }
+  = AssemblyRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+  | InferenceRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+  | EmissionRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+  | ProducerReceiptRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
   | ArtifactProduced { artifact: ProvenancedRustArtifact }
 
 fn observe_provenanced_rust_emission_from_ingest(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  target: TargetModel,
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
+  target: v2.std.compilers.target_model.TargetModel,
   module_path: String
 ) -> ProvenancedRustEmissionObservation {
-  let lm = dag_language_model()
-  match assemble_program_from_ingest(ingest: ingest, admission: admission, lm: lm) {
-    Rejected { diagnostics: d } => AssemblyRejected { diagnostics: d }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Rejected { diagnostics: d } => InferenceRejected { diagnostics: d }
-        Accepted { value: inferred, diagnostics: _ } =>
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.program_assembly.assemble_program_from_ingest(ingest: ingest, admission: admission, lm: lm) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => AssemblyRejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => InferenceRejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
           match generate_rust_module_emission_candidate(inferred: inferred, target: target, declarations: resolved.resolved_declarations) {
-            Rejected { diagnostics: d } => EmissionRejected { diagnostics: d }
-            Accepted { value: candidate, diagnostics: _ } =>
+            v2.std.diagnostic.Rejected { diagnostics: d } => EmissionRejected { diagnostics: d }
+            v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
               match mint_artifact_from_rust_emission_candidate(
                 candidate: candidate,
                 module_path: module_path
               ) {
-                Rejected { diagnostics: d } => ProducerReceiptRejected { diagnostics: d }
-                Accepted { value: artifact, diagnostics: _ } =>
+                v2.std.diagnostic.Rejected { diagnostics: d } => ProducerReceiptRejected { diagnostics: d }
+                v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
                   ArtifactProduced { artifact: artifact }
               }
           }

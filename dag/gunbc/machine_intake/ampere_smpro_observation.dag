@@ -1,51 +1,18 @@
 module gunbc.machine_intake.ampere_smpro_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.measure { Second }
-import std.optional { Present, Absent }
-import extdeps.bmc.ipmi
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, IpmiCipherSuite, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.tools.gnu_coreutils { coreutils_duration_operand, coreutils_timeout_expired_exit_code }
-import extdeps.bmc.ipmitool_raw_reply { ipmitool_raw_byte_text, ipmitool_raw_byte_report, ipmitool_raw_reply_bytes, ipmitool_raw_stderr_completion }
-import extdeps.bmc.ipmi_master_write_read {
-  MasterWriteReadBus, PrivateBus, PublicBus, MasterWriteReadCompletion,
-  master_write_read_bus_byte, master_write_read_slave_byte,
-  master_write_read_completion_of, master_write_read_completion_text,
-}
-import extdeps.ampere.smpro_register {
-  SmproRegister, SmproBootStage, SmproStageReading,
-  smpro_manufacturer_id_reg, smpro_cur_bootstage_reg, smpro_bootstage_lo_reg, smpro_bootstage_hi_reg, smpro_bootstage_reg,
-  smpro_value_size_bytes, smpro_manufacturer_id_expected, smpro_word, smpro_bootstage_of, smpro_cur_bootstage_of,
-  smpro_stage_text, smpro_status_text,
-  smpro_gpi_ras_err_reg, smpro_err_smpro_type_reg, smpro_err_smpro_info_lo_reg, smpro_err_smpro_info_hi_reg,
-  smpro_err_smpro_data_lo_reg, smpro_err_smpro_data_hi_reg, smpro_warn_smpro_info_lo_reg, smpro_warn_smpro_info_hi_reg,
-  smpro_err_pmpro_type_reg, smpro_err_pmpro_info_lo_reg, smpro_err_pmpro_info_hi_reg, smpro_err_pmpro_data_lo_reg,
-  smpro_err_pmpro_data_hi_reg, smpro_warn_pmpro_info_lo_reg, smpro_warn_pmpro_info_hi_reg, smpro_vrd_warn_fault_event_data_reg,
-  smpro_vrd_hot_event_data_reg, smpro_dimm_hot_event_data_reg, smpro_dimm_2x_refresh_event_data_reg,
-}
-import extdeps.ampere.smpro_internal_error {
-  SmproInternalRecord, smpro_internal_error_of, smpro_internal_warning_of, smpro_internal_record_text,
-  SmproProcessor, SmproProcessorSmpro, SmproProcessorPmpro, SmproRecordGate, smpro_record_gate, smpro_record_gate_lines,
-}
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import std.decl_ref { decl_ref }
-import product.host_identity { HostIdentity }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
 type SmproTarget {
   socket: Int
   seven_bit_address: Int
 }
 
-type SmproSiteEvidence = SiteFromOperatorBrief { relay: NonEmptyStr, private_bus_is_a_bet: Bool }
+type SmproSiteEvidence = SiteFromOperatorBrief { relay: std.types.NonEmptyStr, private_bus_is_a_bet: Bool }
 
 type SmproSite sole_constructor {
-  endpoint: BmcControllerEndpoint
-  bus: MasterWriteReadBus
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus
   control: SmproTarget
-  further_targets: List<SmproTarget>
+  further_targets: std.types.List<SmproTarget>
   evidence: SmproSiteEvidence
 }
 
@@ -60,23 +27,23 @@ type SmproSiteStanding
   = SmproSiteAdmitted { site: SmproSite }
   | SmproSiteRefused { cause: SmproSiteRefusal }
 
-fn first_repeat(xs: List<Int>) -> Int? {
+fn first_repeat(xs: std.types.List<Int>) -> Int? {
   filter(xs, x => count(filter(xs, y => y == x)) > 1).first()
 }
 
-fn smpro_site_admit(endpoint: BmcControllerEndpoint, bus: MasterWriteReadBus, targets: List<SmproTarget>, control_socket: Int, evidence: SmproSiteEvidence) -> SmproSiteStanding {
+fn smpro_site_admit(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus, targets: std.types.List<SmproTarget>, control_socket: Int, evidence: SmproSiteEvidence) -> SmproSiteStanding {
   let controls = filter(targets, t => t.socket == control_socket)
   if count(targets) == 0 { SmproSiteRefused { cause: SiteHasNoTargets } }
   else if count(controls) == 0 { SmproSiteRefused { cause: SiteControlNotATarget { socket: control_socket } } }
   else if count(controls) > 1 { SmproSiteRefused { cause: SiteControlAmbiguous { socket: control_socket, matches: count(controls) } } }
   else {
     match first_repeat(xs: map(targets, t => t.socket)) {
-      Present { value: s } => SmproSiteRefused { cause: SiteSocketRepeated { socket: s } }
-      Absent => match first_repeat(xs: map(targets, t => t.seven_bit_address)) {
-        Present { value: a } => SmproSiteRefused { cause: SiteAddressRepeated { seven_bit_address: a } }
-        Absent => match controls.first() {
-          Absent => SmproSiteRefused { cause: SiteControlNotATarget { socket: control_socket } }
-          Present { value: c } => SmproSiteAdmitted { site: SmproSite {
+      std.optional.Present { value: s } => SmproSiteRefused { cause: SiteSocketRepeated { socket: s } }
+      std.optional.Absent => match first_repeat(xs: map(targets, t => t.seven_bit_address)) {
+        std.optional.Present { value: a } => SmproSiteRefused { cause: SiteAddressRepeated { seven_bit_address: a } }
+        std.optional.Absent => match controls.first() {
+          std.optional.Absent => SmproSiteRefused { cause: SiteControlNotATarget { socket: control_socket } }
+          std.optional.Present { value: c } => SmproSiteAdmitted { site: SmproSite {
             endpoint: endpoint, bus: bus, control: c, further_targets: filter(targets, t => t.socket != control_socket), evidence: evidence,
           } }
         }
@@ -91,11 +58,11 @@ fn smpro_site_refusal_text(c: SmproSiteRefusal) -> String {
     SiteControlNotATarget { socket: s } => concat("the control socket ", to_string(s), " is not one of the site's targets")
     SiteControlAmbiguous { socket: s, matches: n } => concat("the control socket ", to_string(s), " matches ", to_string(n), " targets")
     SiteSocketRepeated { socket: s } => concat("socket ", to_string(s), " appears more than once")
-    SiteAddressRepeated { seven_bit_address: a } => concat("7-bit address ", ipmitool_raw_byte_report(n: a), " appears more than once")
+    SiteAddressRepeated { seven_bit_address: a } => concat("7-bit address ", extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_report(n: a), " appears more than once")
   }
 }
 
-fn smpro_site_targets(site: SmproSite) -> List<SmproTarget> {
+fn smpro_site_targets(site: SmproSite) -> std.types.List<SmproTarget> {
   concat([site.control], site.further_targets)
 }
 
@@ -106,20 +73,20 @@ fn smpro_site_evidence_text(e: SmproSiteEvidence) -> String {
 }
 
 type SmproPassSubject sole_constructor {
-  host: HostIdentity
-  endpoint: BmcControllerEndpoint
+  host: product.host_identity.HostIdentity
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
   site: SmproSite
 }
 
 type SmproPassSubjectStanding
   = SmproPassSubjectBound { subject: SmproPassSubject }
   | SmproPassSiteRefused { cause: SmproSiteRefusal }
-  | SmproPassEndpointMismatch { bound: BmcControllerEndpoint, site: BmcControllerEndpoint }
+  | SmproPassEndpointMismatch { bound: extdeps.bmc.endpoint.BmcControllerEndpoint, site: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
-fn smpro_pass_subject(host: HostIdentity, endpoint: BmcControllerEndpoint, site: SmproSiteStanding) -> SmproPassSubjectStanding
+fn smpro_pass_subject(host: product.host_identity.HostIdentity, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, site: SmproSiteStanding) -> SmproPassSubjectStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host", decl_name: "managed_host_smpro_subject"),
-    decl_ref(module_path: "test.claim.machine_intake.ampere_smpro_observation_witness", decl_name: "a_site_behind_another_controller_refuses_before_any_read"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host", decl_name: "managed_host_smpro_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.ampere_smpro_observation_witness", decl_name: "a_site_behind_another_controller_refuses_before_any_read"),
   ]
 {
   match site {
@@ -135,29 +102,29 @@ fn smpro_pass_subject(host: HostIdentity, endpoint: BmcControllerEndpoint, site:
 
 type SmproPassObservation sole_constructor {
   subject: SmproPassSubject
-  outcomes: List<SmproProbeOutcome>
+  outcomes: std.types.List<SmproProbeOutcome>
 }
 
-fn smpro_pass_observation_fixture(host: HostIdentity, site: SmproSite, outcomes: List<SmproProbeOutcome>) -> SmproPassObservation
+fn smpro_pass_observation_fixture(host: product.host_identity.HostIdentity, site: SmproSite, outcomes: std.types.List<SmproProbeOutcome>) -> SmproPassObservation
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.ampere_smpro_observation_witness", decl_name: "observed_at"),
-    decl_ref(module_path: "test.claim.machine_intake.smpro_internal_error_witness", decl_name: "observed"),
-    decl_ref(module_path: "test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness", decl_name: "smpro_probed"),
-    decl_ref(module_path: "test.claim.machine_intake.mtcollins1_boot_run_witness", decl_name: "smpro_probed_empty"),
-    decl_ref(module_path: "test.claim.machine_intake.mtcollins1_power_on_account_witness", decl_name: "pass_of"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.ampere_smpro_observation_witness", decl_name: "observed_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.smpro_internal_error_witness", decl_name: "observed"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness", decl_name: "smpro_probed"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.mtcollins1_boot_run_witness", decl_name: "smpro_probed_empty"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.mtcollins1_power_on_account_witness", decl_name: "pass_of"),
   ]
 {
   SmproPassObservation { subject: SmproPassSubject { host: host, endpoint: site.endpoint, site: site }, outcomes: outcomes }
 }
 
-data smpro_pass_read_order: List<SmproRegister> = [
-  smpro_manufacturer_id_reg, smpro_cur_bootstage_reg, smpro_bootstage_lo_reg, smpro_bootstage_hi_reg,
-  smpro_gpi_ras_err_reg, smpro_err_smpro_type_reg, smpro_err_smpro_info_lo_reg, smpro_err_smpro_info_hi_reg,
-  smpro_err_smpro_data_lo_reg, smpro_err_smpro_data_hi_reg, smpro_warn_smpro_info_lo_reg, smpro_warn_smpro_info_hi_reg,
-  smpro_err_pmpro_type_reg, smpro_err_pmpro_info_lo_reg, smpro_err_pmpro_info_hi_reg, smpro_err_pmpro_data_lo_reg,
-  smpro_err_pmpro_data_hi_reg, smpro_warn_pmpro_info_lo_reg, smpro_warn_pmpro_info_hi_reg, smpro_vrd_warn_fault_event_data_reg,
-  smpro_vrd_hot_event_data_reg, smpro_dimm_hot_event_data_reg, smpro_dimm_2x_refresh_event_data_reg,
-  smpro_bootstage_reg,
+data smpro_pass_read_order: std.types.List<extdeps.ampere.smpro_register.SmproRegister> = [
+  extdeps.ampere.smpro_register.smpro_manufacturer_id_reg, extdeps.ampere.smpro_register.smpro_cur_bootstage_reg, extdeps.ampere.smpro_register.smpro_bootstage_lo_reg, extdeps.ampere.smpro_register.smpro_bootstage_hi_reg,
+  extdeps.ampere.smpro_register.smpro_gpi_ras_err_reg, extdeps.ampere.smpro_register.smpro_err_smpro_type_reg, extdeps.ampere.smpro_register.smpro_err_smpro_info_lo_reg, extdeps.ampere.smpro_register.smpro_err_smpro_info_hi_reg,
+  extdeps.ampere.smpro_register.smpro_err_smpro_data_lo_reg, extdeps.ampere.smpro_register.smpro_err_smpro_data_hi_reg, extdeps.ampere.smpro_register.smpro_warn_smpro_info_lo_reg, extdeps.ampere.smpro_register.smpro_warn_smpro_info_hi_reg,
+  extdeps.ampere.smpro_register.smpro_err_pmpro_type_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_info_lo_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_info_hi_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_data_lo_reg,
+  extdeps.ampere.smpro_register.smpro_err_pmpro_data_hi_reg, extdeps.ampere.smpro_register.smpro_warn_pmpro_info_lo_reg, extdeps.ampere.smpro_register.smpro_warn_pmpro_info_hi_reg, extdeps.ampere.smpro_register.smpro_vrd_warn_fault_event_data_reg,
+  extdeps.ampere.smpro_register.smpro_vrd_hot_event_data_reg, extdeps.ampere.smpro_register.smpro_dimm_hot_event_data_reg, extdeps.ampere.smpro_register.smpro_dimm_2x_refresh_event_data_reg,
+  extdeps.ampere.smpro_register.smpro_bootstage_reg,
 ]
 
 fn smpro_pass_probe_count(site: SmproSite) -> Int {
@@ -171,9 +138,9 @@ fn smpro_site_probe_bound(standing: SmproSiteStanding) -> Int {
 type SmproProbeRaw {
   sequence: Int
   socket: Int
-  register: NonEmptyStr
-  request: NonEmptyStr
-  at: NonEmptyStr
+  register: std.types.NonEmptyStr
+  request: std.types.NonEmptyStr
+  at: std.types.NonEmptyStr
   exit_code: Int
   stdout: String
   stderr: String
@@ -181,33 +148,33 @@ type SmproProbeRaw {
 
 type SmproProbeOutcome
   = SmproWordRead { raw: SmproProbeRaw, word: Int }
-  | SmproControllerRefused { raw: SmproProbeRaw, completion: MasterWriteReadCompletion }
+  | SmproControllerRefused { raw: SmproProbeRaw, completion: extdeps.bmc.ipmi_master_write_read.MasterWriteReadCompletion }
   | SmproTransportFailed { raw: SmproProbeRaw, timed_out: Bool }
-  | SmproResponseMalformed { raw: SmproProbeRaw, detail: NonEmptyStr }
-  | SmproNotSent { socket: Int, register: NonEmptyStr, reason: NonEmptyStr }
-  | SmproRequestUnencodable { socket: Int, register: NonEmptyStr, detail: NonEmptyStr }
+  | SmproResponseMalformed { raw: SmproProbeRaw, detail: std.types.NonEmptyStr }
+  | SmproNotSent { socket: Int, register: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | SmproRequestUnencodable { socket: Int, register: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
 
 fn smpro_probe_outcome(raw: SmproProbeRaw) -> SmproProbeOutcome {
   if raw.exit_code == 0 {
-    match ipmitool_raw_reply_bytes(stdout: raw.stdout, expected: smpro_value_size_bytes) {
-      Absent => SmproResponseMalformed { raw: raw, detail: concat("expected ", to_string(smpro_value_size_bytes), " hex bytes on stdout") as NonEmptyStr }
-      Present { value: bs } => {
-        let first = match bs.first() { Absent => 0 Present { value: b } => b }
-        let second = match bs.skip(n: 1).first() { Absent => 0 Present { value: b } => b }
-        SmproWordRead { raw: raw, word: smpro_word(first_byte: first, second_byte: second) }
+    match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_reply_bytes(stdout: raw.stdout, expected: extdeps.ampere.smpro_register.smpro_value_size_bytes) {
+      std.optional.Absent => SmproResponseMalformed { raw: raw, detail: concat("expected ", to_string(extdeps.ampere.smpro_register.smpro_value_size_bytes), " hex bytes on stdout") as std.types.NonEmptyStr }
+      std.optional.Present { value: bs } => {
+        let first = match bs.first() { std.optional.Absent => 0 std.optional.Present { value: b } => b }
+        let second = match bs.skip(n: 1).first() { std.optional.Absent => 0 std.optional.Present { value: b } => b }
+        SmproWordRead { raw: raw, word: extdeps.ampere.smpro_register.smpro_word(first_byte: first, second_byte: second) }
       }
     }
   } else {
-    match ipmitool_raw_stderr_completion(stderr: raw.stderr) {
-      Present { value: c } => SmproControllerRefused { raw: raw, completion: master_write_read_completion_of(code: c) }
-      Absent => SmproTransportFailed { raw: raw, timed_out: raw.exit_code == coreutils_timeout_expired_exit_code }
+    match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_stderr_completion(stderr: raw.stderr) {
+      std.optional.Present { value: c } => SmproControllerRefused { raw: raw, completion: extdeps.bmc.ipmi_master_write_read.master_write_read_completion_of(code: c) }
+      std.optional.Absent => SmproTransportFailed { raw: raw, timed_out: raw.exit_code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code }
     }
   }
 }
 
 fn smpro_outcome_word(o: SmproProbeOutcome) -> Int? {
   match o {
-    SmproWordRead { raw: _, word: w } => Present { value: w }
+    SmproWordRead { raw: _, word: w } => std.optional.Present { value: w }
     SmproControllerRefused { raw: _, completion: _ } => none
     SmproTransportFailed { raw: _, timed_out: _ } => none
     SmproResponseMalformed { raw: _, detail: _ } => none
@@ -217,11 +184,11 @@ fn smpro_outcome_word(o: SmproProbeOutcome) -> Int? {
 }
 
 fn smpro_word_text(w: Int) -> String {
-  match ipmitool_raw_byte_text(n: w / 256) {
-    Absent => concat(to_string(w), " (not a 16-bit word)")
-    Present { value: high } => match ipmitool_raw_byte_text(n: w % 256) {
-      Absent => concat(to_string(w), " (not a 16-bit word)")
-      Present { value: low } => concat("0x", substring(s: high, start: 2, end: 4), substring(s: low, start: 2, end: 4))
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: w / 256) {
+    std.optional.Absent => concat(to_string(w), " (not a 16-bit word)")
+    std.optional.Present { value: high } => match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: w % 256) {
+      std.optional.Absent => concat(to_string(w), " (not a 16-bit word)")
+      std.optional.Present { value: low } => concat("0x", substring(s: high, start: 2, end: 4), substring(s: low, start: 2, end: 4))
     }
   }
 }
@@ -229,8 +196,8 @@ fn smpro_word_text(w: Int) -> String {
 fn smpro_outcome_text(o: SmproProbeOutcome) -> String {
   match o {
     SmproWordRead { raw: _, word: w } => concat("read ", smpro_word_text(w: w))
-    SmproControllerRefused { raw: _, completion: c } => concat("REFUSED by the BMC: ", master_write_read_completion_text(c: c))
-    SmproTransportFailed { raw: r, timed_out: t } => concat("TRANSPORT FAILED (exit ", to_string(r.exit_code), if t { ", deadline" } else { "" }, "): ", trim(r.stderr))
+    SmproControllerRefused { raw: _, completion: c } => concat("REFUSED by the BMC: ", extdeps.bmc.ipmi_master_write_read.master_write_read_completion_text(c: c))
+    SmproTransportFailed { raw: r, timed_out: t } => concat("TRANSPORT FAILED (exit ", to_string(r.exit_code), if t { ", deadline" } else { "" }, "): ", std.algebra.trim(r.stderr))
     SmproResponseMalformed { raw: _, detail: d } => concat("MALFORMED: ", d as String)
     SmproNotSent { socket: _, register: _, reason: why } => concat("NOT SENT: ", why as String)
     SmproRequestUnencodable { socket: _, register: _, detail: d } => concat("NOT SENT, request unencodable: ", d as String)
@@ -239,56 +206,56 @@ fn smpro_outcome_text(o: SmproProbeOutcome) -> String {
 
 fn smpro_control_refusal(o: SmproProbeOutcome) -> String? {
   match o {
-    SmproWordRead { raw: _, word: w } => if w == smpro_manufacturer_id_expected { none } else {
-      Present { value: concat("MANUFACTURER_ID read ", smpro_outcome_text(o: o), ", not the 0xcd3a an SMpro answers") }
+    SmproWordRead { raw: _, word: w } => if w == extdeps.ampere.smpro_register.smpro_manufacturer_id_expected { none } else {
+      std.optional.Present { value: concat("MANUFACTURER_ID read ", smpro_outcome_text(o: o), ", not the 0xcd3a an SMpro answers") }
     }
-    SmproControllerRefused { raw: _, completion: _ } => Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
-    SmproTransportFailed { raw: _, timed_out: _ } => Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
-    SmproResponseMalformed { raw: _, detail: _ } => Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
-    SmproNotSent { socket: _, register: _, reason: _ } => Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
-    SmproRequestUnencodable { socket: _, register: _, detail: _ } => Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
+    SmproControllerRefused { raw: _, completion: _ } => std.optional.Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
+    SmproTransportFailed { raw: _, timed_out: _ } => std.optional.Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
+    SmproResponseMalformed { raw: _, detail: _ } => std.optional.Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
+    SmproNotSent { socket: _, register: _, reason: _ } => std.optional.Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
+    SmproRequestUnencodable { socket: _, register: _, detail: _ } => std.optional.Present { value: concat("MANUFACTURER_ID ", smpro_outcome_text(o: o)) }
   }
 }
 
 type SmproRequestWire {
-  bus: NonEmptyStr
-  slave: NonEmptyStr
-  read_count: NonEmptyStr
-  register: NonEmptyStr
+  bus: std.types.NonEmptyStr
+  slave: std.types.NonEmptyStr
+  read_count: std.types.NonEmptyStr
+  register: std.types.NonEmptyStr
 }
 
 fn smpro_request_wire(bus: Int, slave: Int, reg: Int) -> SmproRequestWire? {
-  match ipmitool_raw_byte_text(n: bus) {
-    Absent => none
-    Present { value: b } => match ipmitool_raw_byte_text(n: slave) {
-      Absent => none
-      Present { value: s } => match ipmitool_raw_byte_text(n: smpro_value_size_bytes) {
-        Absent => none
-        Present { value: c } => match ipmitool_raw_byte_text(n: reg) {
-          Absent => none
-          Present { value: r } => Present { value: SmproRequestWire { bus: b as NonEmptyStr, slave: s as NonEmptyStr, read_count: c as NonEmptyStr, register: r as NonEmptyStr } }
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: bus) {
+    std.optional.Absent => none
+    std.optional.Present { value: b } => match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: slave) {
+      std.optional.Absent => none
+      std.optional.Present { value: s } => match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: extdeps.ampere.smpro_register.smpro_value_size_bytes) {
+        std.optional.Absent => none
+        std.optional.Present { value: c } => match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: reg) {
+          std.optional.Absent => none
+          std.optional.Present { value: r } => std.optional.Present { value: SmproRequestWire { bus: b as std.types.NonEmptyStr, slave: s as std.types.NonEmptyStr, read_count: c as std.types.NonEmptyStr, register: r as std.types.NonEmptyStr } }
         }
       }
     }
   }
 }
 
-fn smpro_request_text(w: SmproRequestWire) -> NonEmptyStr {
+fn smpro_request_text(w: SmproRequestWire) -> std.types.NonEmptyStr {
   let value_size = w.read_count
-  concat("raw 0x06 0x52 ", w.bus as String, " ", w.slave as String, " ", w.read_count as String, " ", w.register as String, " ", value_size as String) as NonEmptyStr
+  concat("raw 0x06 0x52 ", w.bus as String, " ", w.slave as String, " ", w.read_count as String, " ", w.register as String, " ", value_size as String) as std.types.NonEmptyStr
 }
 
-fn smpro_pass_read(bmc_host: NonEmptyStr, bus: MasterWriteReadBus, username: NonEmptyStr, password_file: NonEmptyStr, target: SmproTarget, reg: SmproRegister, sequence: Int, deadline: Second, kill_after: Second, cipher_suite: IpmiCipherSuite?) -> SmproProbeOutcome
+fn smpro_pass_read(bmc_host: std.types.NonEmptyStr, bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, target: SmproTarget, reg: extdeps.ampere.smpro_register.SmproRegister, sequence: Int, deadline: std.measure.Second, kill_after: std.measure.Second, cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?) -> SmproProbeOutcome
 {
-  match master_write_read_bus_byte(bus: bus) {
-    Absent => SmproRequestUnencodable { socket: target.socket, register: reg.name, detail: "the bus fields do not fit the request's byte 1" }
-    Present { value: bus_byte } => match master_write_read_slave_byte(seven_bit_address: target.seven_bit_address) {
-      Absent => SmproRequestUnencodable { socket: target.socket, register: reg.name, detail: "the address is not a 7-bit address" }
-      Present { value: slave } => match smpro_request_wire(bus: bus_byte, slave: slave, reg: reg.offset) {
-        Absent => SmproRequestUnencodable { socket: target.socket, register: reg.name, detail: "a request byte is not a byte" }
-        Present { value: wire } => {
-          let at = clock_now_probed_at_or_unknown()
-          let r = diagnostic.ipmi.Tool.MasterWriteReadAuthenticated(
+  match extdeps.bmc.ipmi_master_write_read.master_write_read_bus_byte(bus: bus) {
+    std.optional.Absent => SmproRequestUnencodable { socket: target.socket, register: reg.name, detail: "the bus fields do not fit the request's byte 1" }
+    std.optional.Present { value: bus_byte } => match extdeps.bmc.ipmi_master_write_read.master_write_read_slave_byte(seven_bit_address: target.seven_bit_address) {
+      std.optional.Absent => SmproRequestUnencodable { socket: target.socket, register: reg.name, detail: "the address is not a 7-bit address" }
+      std.optional.Present { value: slave } => match smpro_request_wire(bus: bus_byte, slave: slave, reg: reg.offset) {
+        std.optional.Absent => SmproRequestUnencodable { socket: target.socket, register: reg.name, detail: "a request byte is not a byte" }
+        std.optional.Present { value: wire } => {
+          let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
+          let r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.MasterWriteReadAuthenticated(
             bmc_host: bmc_host,
             username: username,
             password_file: password_file,
@@ -297,9 +264,9 @@ fn smpro_pass_read(bmc_host: NonEmptyStr, bus: MasterWriteReadBus, username: Non
             read_count: wire.read_count,
             write_first: wire.register,
             write_second: wire.read_count,
-            deadline: coreutils_duration_operand(d: deadline) as NonEmptyStr,
-            kill_after: coreutils_duration_operand(d: kill_after) as NonEmptyStr,
-            retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+            deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: deadline) as std.types.NonEmptyStr,
+            kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: kill_after) as std.types.NonEmptyStr,
+            retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
           )
           smpro_probe_outcome(raw: SmproProbeRaw {
             sequence: sequence, socket: target.socket, register: reg.name, request: smpro_request_text(w: wire),
@@ -313,12 +280,12 @@ fn smpro_pass_read(bmc_host: NonEmptyStr, bus: MasterWriteReadBus, username: Non
 
 type SmproPlannedProbe {
   target: SmproTarget
-  register: SmproRegister
+  register: extdeps.ampere.smpro_register.SmproRegister
 }
 
 type SmproPlan {
   control_socket: Int
-  probes: List<SmproPlannedProbe>
+  probes: std.types.List<SmproPlannedProbe>
 }
 
 fn smpro_pass_plan(site: SmproSite) -> SmproPlan {
@@ -328,43 +295,43 @@ fn smpro_pass_plan(site: SmproSite) -> SmproPlan {
   }
 }
 
-fn is_control(reg: SmproRegister) -> Bool {
-  reg.offset == smpro_manufacturer_id_reg.offset
+fn is_control(reg: extdeps.ampere.smpro_register.SmproRegister) -> Bool {
+  reg.offset == extdeps.ampere.smpro_register.smpro_manufacturer_id_reg.offset
 }
 
-fn folded_control(acc: List<SmproProbeOutcome>, socket: Int) -> SmproProbeOutcome? {
-  filter(acc, o => outcome_socket(o: o) == socket && outcome_register(o: o) == (smpro_manufacturer_id_reg.name as String)).first()
+fn folded_control(acc: std.types.List<SmproProbeOutcome>, socket: Int) -> SmproProbeOutcome? {
+  filter(acc, o => outcome_socket(o: o) == socket && outcome_register(o: o) == (extdeps.ampere.smpro_register.smpro_manufacturer_id_reg.name as String)).first()
 }
 
-fn smpro_step_block(acc: List<SmproProbeOutcome>, control_socket: Int, probe: SmproPlannedProbe) -> String? {
+fn smpro_step_block(acc: std.types.List<SmproProbeOutcome>, control_socket: Int, probe: SmproPlannedProbe) -> String? {
   let gate0 = if probe.target.socket == control_socket { none } else {
     match folded_control(acc: acc, socket: control_socket) {
-      Absent => Present { value: concat("control socket ", to_string(control_socket), " was not probed before this socket") }
-      Present { value: c } => match smpro_control_refusal(o: c) { Absent => none Present { value: why } => Present { value: concat("control socket ", to_string(control_socket), " did not establish the transport: ", why) } }
+      std.optional.Absent => std.optional.Present { value: concat("control socket ", to_string(control_socket), " was not probed before this socket") }
+      std.optional.Present { value: c } => match smpro_control_refusal(o: c) { std.optional.Absent => none std.optional.Present { value: why } => std.optional.Present { value: concat("control socket ", to_string(control_socket), " did not establish the transport: ", why) } }
     }
   }
   match gate0 {
-    Present { value: why } => Present { value: why }
-    Absent => if is_control(reg: probe.register) { none } else {
+    std.optional.Present { value: why } => std.optional.Present { value: why }
+    std.optional.Absent => if is_control(reg: probe.register) { none } else {
       match folded_control(acc: acc, socket: probe.target.socket) {
-        Absent => Present { value: concat("socket ", to_string(probe.target.socket), " control was not probed before this register") }
-        Present { value: c } => match smpro_control_refusal(o: c) { Absent => none Present { value: why } => Present { value: concat("socket ", to_string(probe.target.socket), " control: ", why) } }
+        std.optional.Absent => std.optional.Present { value: concat("socket ", to_string(probe.target.socket), " control was not probed before this register") }
+        std.optional.Present { value: c } => match smpro_control_refusal(o: c) { std.optional.Absent => none std.optional.Present { value: why } => std.optional.Present { value: concat("socket ", to_string(probe.target.socket), " control: ", why) } }
       }
     }
   }
 }
 
-fn smpro_pass_sequenced(plan: SmproPlan, read: fn(SmproTarget, SmproRegister, Int) -> SmproProbeOutcome) -> List<SmproProbeOutcome> {
-  let empty: List<SmproProbeOutcome> = []
+fn smpro_pass_sequenced(plan: SmproPlan, read: fn(SmproTarget, extdeps.ampere.smpro_register.SmproRegister, Int) -> SmproProbeOutcome) -> std.types.List<SmproProbeOutcome> {
+  let empty: std.types.List<SmproProbeOutcome> = []
   fold(plan.probes, init: empty, f: (acc, probe) => concat(acc, [
     match smpro_step_block(acc: acc, control_socket: plan.control_socket, probe: probe) {
-      Present { value: why } => SmproNotSent { socket: probe.target.socket, register: probe.register.name, reason: why as NonEmptyStr }
-      Absent => read(probe.target, probe.register, count(acc))
+      std.optional.Present { value: why } => SmproNotSent { socket: probe.target.socket, register: probe.register.name, reason: why as std.types.NonEmptyStr }
+      std.optional.Absent => read(probe.target, probe.register, count(acc))
     }
   ]))
 }
 
-fn smpro_pass_probes(subject: SmproPassSubject, username: NonEmptyStr, password_file: NonEmptyStr, deadline: Second, kill_after: Second, cipher_suite: IpmiCipherSuite?) -> SmproPassObservation
+fn smpro_pass_probes(subject: SmproPassSubject, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, deadline: std.measure.Second, kill_after: std.measure.Second, cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?) -> SmproPassObservation
 {
   SmproPassObservation { subject: subject, outcomes: smpro_pass_sequenced(plan: smpro_pass_plan(site: subject.site), read: (t, reg, n) => smpro_pass_read(bmc_host: subject.endpoint.host, bus: subject.site.bus, username: username, password_file: password_file, target: t, reg: reg, sequence: n, deadline: deadline, kill_after: kill_after, cipher_suite: cipher_suite)) }
 }
@@ -392,11 +359,11 @@ fn outcome_register(o: SmproProbeOutcome) -> String {
 }
 
 type SmproCurrentStage
-  = CurrentStageEstablished { stage: SmproStageReading }
+  = CurrentStageEstablished { stage: extdeps.ampere.smpro_register.SmproStageReading }
   | CurrentStageUnavailable { reason: String }
 
 type SmproReportedStage
-  = ReportedStageEstablished { bootstage: SmproBootStage }
+  = ReportedStageEstablished { bootstage: extdeps.ampere.smpro_register.SmproBootStage }
   | ReportedStageUnavailable { reason: String }
 
 type SmproSocketStage {
@@ -405,43 +372,43 @@ type SmproSocketStage {
   reported: SmproReportedStage
 }
 
-fn smpro_socket_word(outcomes: List<SmproProbeOutcome>, socket: Int, register: NonEmptyStr) -> SmproProbeOutcome? {
+fn smpro_socket_word(outcomes: std.types.List<SmproProbeOutcome>, socket: Int, register: std.types.NonEmptyStr) -> SmproProbeOutcome? {
   filter(outcomes, o => outcome_socket(o: o) == socket && outcome_register(o: o) == (register as String)).first()
 }
 
-fn register_unavailable_reason(o: SmproProbeOutcome?, name: NonEmptyStr) -> String {
+fn register_unavailable_reason(o: SmproProbeOutcome?, name: std.types.NonEmptyStr) -> String {
   match o {
-    Absent => concat(name as String, " was not probed")
-    Present { value: x } => concat(name as String, " ", smpro_outcome_text(o: x))
+    std.optional.Absent => concat(name as String, " was not probed")
+    std.optional.Present { value: x } => concat(name as String, " ", smpro_outcome_text(o: x))
   }
 }
 
-fn smpro_socket_stage(outcomes: List<SmproProbeOutcome>, socket: Int) -> SmproSocketStage {
-  let cur = smpro_socket_word(outcomes: outcomes, socket: socket, register: smpro_cur_bootstage_reg.name)
-  let rep = smpro_socket_word(outcomes: outcomes, socket: socket, register: smpro_bootstage_reg.name)
+fn smpro_socket_stage(outcomes: std.types.List<SmproProbeOutcome>, socket: Int) -> SmproSocketStage {
+  let cur = smpro_socket_word(outcomes: outcomes, socket: socket, register: extdeps.ampere.smpro_register.smpro_cur_bootstage_reg.name)
+  let rep = smpro_socket_word(outcomes: outcomes, socket: socket, register: extdeps.ampere.smpro_register.smpro_bootstage_reg.name)
   SmproSocketStage {
     socket: socket,
-    current: match match cur { Absent => none Present { value: o } => smpro_outcome_word(o: o) } {
-      Present { value: w } => CurrentStageEstablished { stage: smpro_cur_bootstage_of(word: w) }
-      Absent => CurrentStageUnavailable { reason: register_unavailable_reason(o: cur, name: smpro_cur_bootstage_reg.name) }
+    current: match match cur { std.optional.Absent => none std.optional.Present { value: o } => smpro_outcome_word(o: o) } {
+      std.optional.Present { value: w } => CurrentStageEstablished { stage: extdeps.ampere.smpro_register.smpro_cur_bootstage_of(word: w) }
+      std.optional.Absent => CurrentStageUnavailable { reason: register_unavailable_reason(o: cur, name: extdeps.ampere.smpro_register.smpro_cur_bootstage_reg.name) }
     },
-    reported: match match rep { Absent => none Present { value: o } => smpro_outcome_word(o: o) } {
-      Present { value: w } => ReportedStageEstablished { bootstage: smpro_bootstage_of(word: w) }
-      Absent => ReportedStageUnavailable { reason: register_unavailable_reason(o: rep, name: smpro_bootstage_reg.name) }
+    reported: match match rep { std.optional.Absent => none std.optional.Present { value: o } => smpro_outcome_word(o: o) } {
+      std.optional.Present { value: w } => ReportedStageEstablished { bootstage: extdeps.ampere.smpro_register.smpro_bootstage_of(word: w) }
+      std.optional.Absent => ReportedStageUnavailable { reason: register_unavailable_reason(o: rep, name: extdeps.ampere.smpro_register.smpro_bootstage_reg.name) }
     },
   }
 }
 
 fn current_text(c: SmproCurrentStage) -> String {
   match c {
-    CurrentStageEstablished { stage: st } => smpro_stage_text(r: st)
+    CurrentStageEstablished { stage: st } => extdeps.ampere.smpro_register.smpro_stage_text(r: st)
     CurrentStageUnavailable { reason: why } => concat("UNAVAILABLE (", why, ")")
   }
 }
 
 fn reported_text(r: SmproReportedStage) -> String {
   match r {
-    ReportedStageEstablished { bootstage: b } => concat(smpro_stage_text(r: b.stage), ", ", smpro_status_text(r: b.status))
+    ReportedStageEstablished { bootstage: b } => concat(extdeps.ampere.smpro_register.smpro_stage_text(r: b.stage), ", ", extdeps.ampere.smpro_register.smpro_status_text(r: b.status))
     ReportedStageUnavailable { reason: why } => concat("UNAVAILABLE (", why, ")")
   }
 }
@@ -451,7 +418,7 @@ fn smpro_socket_stage_text(s: SmproSocketStage) -> String {
 }
 
 fn raw_text(r: SmproProbeRaw) -> String {
-  concat("    #", to_string(r.sequence), " ", r.request as String, " at ", r.at as String, " exit=", to_string(r.exit_code), " stdout=[", trim(r.stdout), "] stderr=[", trim(r.stderr), "]")
+  concat("    #", to_string(r.sequence), " ", r.request as String, " at ", r.at as String, " exit=", to_string(r.exit_code), " stdout=[", std.algebra.trim(r.stdout), "] stderr=[", std.algebra.trim(r.stderr), "]")
 }
 
 fn outcome_raw_text(o: SmproProbeOutcome) -> String {
@@ -466,7 +433,7 @@ fn outcome_raw_text(o: SmproProbeOutcome) -> String {
 }
 
 type SmproRecordSet {
-  gate: SmproRecordGate
+  gate: extdeps.ampere.smpro_internal_error.SmproRecordGate
   missing: String?
 }
 
@@ -474,84 +441,84 @@ type SmproSocketRecords {
   socket: Int
   smpro: SmproRecordSet
   pmpro: SmproRecordSet
-  nonzero_events: List<String>
-  events_unread: List<String>
+  nonzero_events: std.types.List<String>
+  events_unread: std.types.List<String>
 }
 
 type SmproWordsRead
-  = AllWordsRead { words: List<Int> }
+  = AllWordsRead { words: std.types.List<Int> }
   | WordMissing { reason: String }
 
-fn smpro_words_read(outcomes: List<SmproProbeOutcome>, socket: Int, regs: List<SmproRegister>) -> SmproWordsRead {
-  let empty: List<Int> = []
+fn smpro_words_read(outcomes: std.types.List<SmproProbeOutcome>, socket: Int, regs: std.types.List<extdeps.ampere.smpro_register.SmproRegister>) -> SmproWordsRead {
+  let empty: std.types.List<Int> = []
   fold(regs, init: AllWordsRead { words: empty }, f: (acc, reg) => match acc {
     WordMissing { reason: r } => WordMissing { reason: r }
     AllWordsRead { words: ws } => {
       let o = smpro_socket_word(outcomes: outcomes, socket: socket, register: reg.name)
-      match match o { Absent => none Present { value: x } => smpro_outcome_word(o: x) } {
-        Present { value: w } => AllWordsRead { words: concat(ws, [w]) }
-        Absent => WordMissing { reason: register_unavailable_reason(o: o, name: reg.name) }
+      match match o { std.optional.Absent => none std.optional.Present { value: x } => smpro_outcome_word(o: x) } {
+        std.optional.Present { value: w } => AllWordsRead { words: concat(ws, [w]) }
+        std.optional.Absent => WordMissing { reason: register_unavailable_reason(o: o, name: reg.name) }
       }
     }
   })
 }
 
-fn nth_word(ws: List<Int>, n: Int) -> Int {
-  match ws.skip(n: n).first() { Absent => 0 Present { value: w } => w }
+fn nth_word(ws: std.types.List<Int>, n: Int) -> Int {
+  match ws.skip(n: n).first() { std.optional.Absent => 0 std.optional.Present { value: w } => w }
 }
 
-fn smpro_socket_gpi(outcomes: List<SmproProbeOutcome>, socket: Int) -> Int? {
-  match smpro_socket_word(outcomes: outcomes, socket: socket, register: smpro_gpi_ras_err_reg.name) {
-    Absent => none
-    Present { value: o } => smpro_outcome_word(o: o)
+fn smpro_socket_gpi(outcomes: std.types.List<SmproProbeOutcome>, socket: Int) -> Int? {
+  match smpro_socket_word(outcomes: outcomes, socket: socket, register: extdeps.ampere.smpro_register.smpro_gpi_ras_err_reg.name) {
+    std.optional.Absent => none
+    std.optional.Present { value: o } => smpro_outcome_word(o: o)
   }
 }
 
-fn smpro_record_set(outcomes: List<SmproProbeOutcome>, socket: Int, processor: SmproProcessor, regs: List<SmproRegister>) -> SmproRecordSet {
+fn smpro_record_set(outcomes: std.types.List<SmproProbeOutcome>, socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, regs: std.types.List<extdeps.ampere.smpro_register.SmproRegister>) -> SmproRecordSet {
   let gpi = smpro_socket_gpi(outcomes: outcomes, socket: socket)
   match smpro_words_read(outcomes: outcomes, socket: socket, regs: regs) {
-    WordMissing { reason: r } => SmproRecordSet { gate: smpro_record_gate(gpi: gpi, processor: processor, type_read: false, error: none, warning: none), missing: Present { value: r } }
+    WordMissing { reason: r } => SmproRecordSet { gate: extdeps.ampere.smpro_internal_error.smpro_record_gate(gpi: gpi, processor: processor, type_read: false, error: none, warning: none), missing: std.optional.Present { value: r } }
     AllWordsRead { words: w } => SmproRecordSet {
-      gate: smpro_record_gate(gpi: gpi, processor: processor, type_read: true,
-        error: smpro_internal_error_of(type_word: nth_word(ws: w, n: 0), info_hi: nth_word(ws: w, n: 1), info_lo: nth_word(ws: w, n: 2), data_hi: nth_word(ws: w, n: 3), data_lo: nth_word(ws: w, n: 4)),
-        warning: smpro_internal_warning_of(type_word: nth_word(ws: w, n: 0), warn_hi: nth_word(ws: w, n: 5), warn_lo: nth_word(ws: w, n: 6))),
+      gate: extdeps.ampere.smpro_internal_error.smpro_record_gate(gpi: gpi, processor: processor, type_read: true,
+        error: extdeps.ampere.smpro_internal_error.smpro_internal_error_of(type_word: nth_word(ws: w, n: 0), info_hi: nth_word(ws: w, n: 1), info_lo: nth_word(ws: w, n: 2), data_hi: nth_word(ws: w, n: 3), data_lo: nth_word(ws: w, n: 4)),
+        warning: extdeps.ampere.smpro_internal_error.smpro_internal_warning_of(type_word: nth_word(ws: w, n: 0), warn_hi: nth_word(ws: w, n: 5), warn_lo: nth_word(ws: w, n: 6))),
       missing: none,
     }
   }
 }
 
-data smpro_pass_event_regs: List<SmproRegister> = [
-  smpro_vrd_warn_fault_event_data_reg, smpro_vrd_hot_event_data_reg, smpro_dimm_hot_event_data_reg, smpro_dimm_2x_refresh_event_data_reg,
+data smpro_pass_event_regs: std.types.List<extdeps.ampere.smpro_register.SmproRegister> = [
+  extdeps.ampere.smpro_register.smpro_vrd_warn_fault_event_data_reg, extdeps.ampere.smpro_register.smpro_vrd_hot_event_data_reg, extdeps.ampere.smpro_register.smpro_dimm_hot_event_data_reg, extdeps.ampere.smpro_register.smpro_dimm_2x_refresh_event_data_reg,
 ]
 
-fn smpro_socket_records(outcomes: List<SmproProbeOutcome>, socket: Int) -> SmproSocketRecords {
+fn smpro_socket_records(outcomes: std.types.List<SmproProbeOutcome>, socket: Int) -> SmproSocketRecords {
   SmproSocketRecords {
     socket: socket,
-    smpro: smpro_record_set(outcomes: outcomes, socket: socket, processor: SmproProcessorSmpro, regs: [smpro_err_smpro_type_reg, smpro_err_smpro_info_hi_reg, smpro_err_smpro_info_lo_reg, smpro_err_smpro_data_hi_reg, smpro_err_smpro_data_lo_reg, smpro_warn_smpro_info_hi_reg, smpro_warn_smpro_info_lo_reg]),
-    pmpro: smpro_record_set(outcomes: outcomes, socket: socket, processor: SmproProcessorPmpro, regs: [smpro_err_pmpro_type_reg, smpro_err_pmpro_info_hi_reg, smpro_err_pmpro_info_lo_reg, smpro_err_pmpro_data_hi_reg, smpro_err_pmpro_data_lo_reg, smpro_warn_pmpro_info_hi_reg, smpro_warn_pmpro_info_lo_reg]),
-    nonzero_events: flat_map(smpro_pass_event_regs, reg => match match smpro_socket_word(outcomes: outcomes, socket: socket, register: reg.name) { Absent => none Present { value: x } => smpro_outcome_word(o: x) } {
-      Present { value: w } => if w == 0 { [] } else { [concat(reg.name as String, " = ", to_string(w))] }
-      Absent => []
+    smpro: smpro_record_set(outcomes: outcomes, socket: socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorSmpro, regs: [extdeps.ampere.smpro_register.smpro_err_smpro_type_reg, extdeps.ampere.smpro_register.smpro_err_smpro_info_hi_reg, extdeps.ampere.smpro_register.smpro_err_smpro_info_lo_reg, extdeps.ampere.smpro_register.smpro_err_smpro_data_hi_reg, extdeps.ampere.smpro_register.smpro_err_smpro_data_lo_reg, extdeps.ampere.smpro_register.smpro_warn_smpro_info_hi_reg, extdeps.ampere.smpro_register.smpro_warn_smpro_info_lo_reg]),
+    pmpro: smpro_record_set(outcomes: outcomes, socket: socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorPmpro, regs: [extdeps.ampere.smpro_register.smpro_err_pmpro_type_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_info_hi_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_info_lo_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_data_hi_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_data_lo_reg, extdeps.ampere.smpro_register.smpro_warn_pmpro_info_hi_reg, extdeps.ampere.smpro_register.smpro_warn_pmpro_info_lo_reg]),
+    nonzero_events: flat_map(smpro_pass_event_regs, reg => match match smpro_socket_word(outcomes: outcomes, socket: socket, register: reg.name) { std.optional.Absent => none std.optional.Present { value: x } => smpro_outcome_word(o: x) } {
+      std.optional.Present { value: w } => if w == 0 { [] } else { [concat(reg.name as String, " = ", to_string(w))] }
+      std.optional.Absent => []
     }),
-    events_unread: flat_map(smpro_pass_event_regs, reg => match match smpro_socket_word(outcomes: outcomes, socket: socket, register: reg.name) { Absent => none Present { value: x } => smpro_outcome_word(o: x) } {
-      Present { value: _ } => []
-      Absent => [reg.name as String]
+    events_unread: flat_map(smpro_pass_event_regs, reg => match match smpro_socket_word(outcomes: outcomes, socket: socket, register: reg.name) { std.optional.Absent => none std.optional.Present { value: x } => smpro_outcome_word(o: x) } {
+      std.optional.Present { value: _ } => []
+      std.optional.Absent => [reg.name as String]
     }),
   }
 }
 
-fn record_set_lines(processor: String, rs: SmproRecordSet) -> List<String> {
-  map(smpro_record_gate_lines(g: rs.gate), l => concat(processor, " ", l))
+fn record_set_lines(processor: String, rs: SmproRecordSet) -> std.types.List<String> {
+  map(extdeps.ampere.smpro_internal_error.smpro_record_gate_lines(g: rs.gate), l => concat(processor, " ", l))
 }
 
-fn record_set_unavailable(processor: String, rs: SmproRecordSet) -> List<String> {
+fn record_set_unavailable(processor: String, rs: SmproRecordSet) -> std.types.List<String> {
   match rs.missing {
-    Present { value: why } => [concat(processor, " records UNAVAILABLE (", why, ")")]
-    Absent => []
+    std.optional.Present { value: why } => [concat(processor, " records UNAVAILABLE (", why, ")")]
+    std.optional.Absent => []
   }
 }
 
-fn smpro_socket_record_lines(r: SmproSocketRecords) -> List<String> {
+fn smpro_socket_record_lines(r: SmproSocketRecords) -> std.types.List<String> {
   map(concat(concat(record_set_lines(processor: "SMpro", rs: r.smpro), record_set_lines(processor: "PMpro", rs: r.pmpro)), map(r.nonzero_events, e => concat("event ", e))),
     l => concat("SMpro socket ", to_string(r.socket), ": ", l))
 }
@@ -568,7 +535,7 @@ fn smpro_pass_dossier_text(obs: SmproPassObservation) -> String {
   let site = obs.subject.site
   let outcomes = obs.outcomes
   join([
-    concat("location: ", obs.subject.host as String, " via controller ", obs.subject.endpoint.host as String, ", bus ", to_string(site.bus.bus_id), " ", match site.bus.bus_type { PrivateBus => "private" PublicBus => "public" }, ", ", smpro_site_evidence_text(e: site.evidence), "; control socket ", to_string(site.control.socket), "; ", join(map(smpro_site_targets(site: site), t => concat("socket ", to_string(t.socket), " at 7-bit ", ipmitool_raw_byte_report(n: t.seven_bit_address))), ", ")),
+    concat("location: ", obs.subject.host as String, " via controller ", obs.subject.endpoint.host as String, ", bus ", to_string(site.bus.bus_id), " ", match site.bus.bus_type { extdeps.bmc.ipmi_master_write_read.PrivateBus => "private" extdeps.bmc.ipmi_master_write_read.PublicBus => "public" }, ", ", smpro_site_evidence_text(e: site.evidence), "; control socket ", to_string(site.control.socket), "; ", join(map(smpro_site_targets(site: site), t => concat("socket ", to_string(t.socket), " at 7-bit ", extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_report(n: t.seven_bit_address))), ", ")),
     join(map(smpro_site_targets(site: site), t => smpro_socket_stage_text(s: smpro_socket_stage(outcomes: outcomes, socket: t.socket))), "\n"),
     join(map(smpro_site_targets(site: site), t => smpro_socket_records_text(r: smpro_socket_records(outcomes: outcomes, socket: t.socket))), "\n"),
     "probes, in the order sent:",

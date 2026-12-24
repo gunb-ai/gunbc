@@ -1,88 +1,50 @@
 module test.claim.executor_privileged_operation_witness
 
-import gunbc.runner.runner_host_deploy { runner_host_spec_of }
-import gunbc.runner.runner_slot_provision { desired_runner_slot_members, gunbc_runner_slot_privileged_commands }
 
-import gunbc.runner.runner_microvm_network_converge { microvm_network_granted_operations }
-import gunbc.generated_artifact { GeneratedArtifact, RunnerHostSudoersArtifact, artifact_path, artifact_is_committed }
-import gunbc.generated_artifact_registry { registry_contains }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_host_grants { runner_host_sudoers_artifact_production,
-  runner_slot_teardown_grant_index_bound,
-  runner_slot_grammar_dirs_to_bound,
-  fabric_allocation_store_privileged_operations,
-  runner_host_wide_privileged_operations,
-  runner_slot_retirement_mask_operations,
-  bootstrap_principal_is_not_the_grantee,
-  fabric_cell_host_slots,
-  fabric_cell_privileged_operations,
-  runner_host_privileged_operations,
-  runner_slot_activation_operations,
-  runner_slot_teardown_grant_operations,
-  runner_slot_member_install_operations,
-  workspace_host_launch_operations,
-  microvm_slot_reserve_start_operations,
-  revision_job_start_operations,
-  dashboard_directory_observation_operations,
-  printer_state_privileged_operations,
-}
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_committed_width, gunbc_runner_slot_desired_for, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_slice_name }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_cpu_quota, CpuQuotaResolved, SlotCpuQuotaUnbounded }
-import gunbc.fabric.fabric_cell_effect { fabric_cell_slice_desired_directives, fabric_cell_slice_quota_directive }
-import extdeps.systemd.unit_file { slice_cpu_quota, slice_cpu_quota_unbounded, systemd_slice_directive_line }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv4 }
-import gunbc.runner.runner_host_deploy { admitted_deploy_for, RunnerHostDeploy }
-import gunbc.executor_privileged_operation { sudoers_argument_word, executor_managed_directory_mode, RemoveDirectoryTree, SystemdDaemonReload, executor_privileged_operation_argv, executor_privileged_operation_shell_command, executor_privileged_operation_sudoers_command, executor_privileged_operation_sudoers_line }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn srv3_runner_host_sudoers_artifact() -> GeneratedArtifact {
-  RunnerHostSudoersArtifact { host: operator_host_srv3 }
+fn srv3_runner_host_sudoers_artifact() -> gunbc.generated_artifact.GeneratedArtifact {
+  gunbc.generated_artifact.RunnerHostSudoersArtifact { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }
 }
 
-fn runner_host_sudoers_bytes(host: HostIdentity) -> String {
-  match runner_host_sudoers_artifact_production(host: host).generate() {
-    ArtifactGenerated { content } => content
-    ArtifactGenerationRefused { reason: _ } => ""
+fn runner_host_sudoers_bytes(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.runner.runner_host_grants.runner_host_sudoers_artifact_production(host: host).generate() {
+    gunbc.generated_artifact_production.ArtifactGenerated { content } => content
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => ""
   }
 }
 
 fn srv3_runner_host_sudoers() -> String {
-  runner_host_sudoers_bytes(host: operator_host_srv3)
+  runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn witness_srv3_sudoers_is_an_enrolled_generated_artifact() -> Bool {
-  registry_contains(a: srv3_runner_host_sudoers_artifact())
-    && artifact_path(a: srv3_runner_host_sudoers_artifact())
-      == "provisioning/srv3/gunbc-ghrunner.sudoers"
-    && artifact_is_committed(a: srv3_runner_host_sudoers_artifact())
+  gunbc.generated_artifact_registry.registry_contains(a: srv3_runner_host_sudoers_artifact())
+    && gunbc.generated_artifact.artifact_path(a: srv3_runner_host_sudoers_artifact())
+      == join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], "")
+    && gunbc.generated_artifact.artifact_is_committed(a: srv3_runner_host_sudoers_artifact())
 }
 
 test fn witness_rendered_header_names_the_hosts_own_artifact_path() -> Bool {
-  string_contains(s: srv3_runner_host_sudoers(), pattern: "provisioning/srv3/gunbc-ghrunner.sudoers")
+  string_contains(s: srv3_runner_host_sudoers(), pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], ""))
     && !string_contains(
-      s: runner_host_sudoers_bytes(host: operator_host_srv1),
-      pattern: "provisioning/srv3/",
+      s: runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+      pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/"], ""),
     )
 }
 
 test fn witness_sudoers_command_is_the_argv() -> Bool {
-  let op = RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
-  executor_privileged_operation_sudoers_command(op: op)
-    == join(map(executor_privileged_operation_argv(op: op), w => w as String), " ")
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: op)
+    == join(map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op), w => w as String), " ")
 }
 
 test fn witness_run_as_is_root_not_all() -> Bool {
   string_contains(
-    s: executor_privileged_operation_sudoers_line(
+    s: gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(
       grantee: "ghrunner" as NonEmptyStr,
-      op: SystemdDaemonReload,
+      op: gunbc.executor_privileged_operation.SystemdDaemonReload,
     ) as String,
     pattern: "ALL=(root) NOPASSWD:",
   )
@@ -97,35 +59,35 @@ test fn witness_rendered_grants_carry_no_wildcard() -> Bool {
 
 test fn witness_population_tracks_the_slot_roster() -> Bool {
   let fabric_host = wt_srv1_deploy()
-  let fabric_spec = runner_host_spec_of(deploy: fabric_host)
+  let fabric_spec = gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: fabric_host)
   let ci_host = wt_srv3_deploy()
-  let members = desired_runner_slot_members(deploy: fabric_host)
+  let members = gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: fabric_host)
   let slots = members.length()
-  let ci_members = desired_runner_slot_members(deploy: ci_host)
+  let ci_members = gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: ci_host)
   let ci_slots = ci_members.length()
-  let fabric_slots = fabric_cell_host_slots(spec: fabric_spec).length()
-  let directives = fabric_cell_slice_desired_directives().length()
+  let fabric_slots = gunbc.runner.runner_host_grants.fabric_cell_host_slots(spec: fabric_spec).length()
+  let directives = gunbc.fabric.fabric_cell_effect.fabric_cell_slice_desired_directives().length()
   let fabric_expected = 1 + fabric_slots * (2 + directives + 1)
-  let allocation_store = fabric_allocation_store_privileged_operations(spec: fabric_spec).length()
-  let host_wide = runner_host_wide_privileged_operations(spec: fabric_spec).length()
-  let microvm_reads = microvm_network_granted_operations().length()
-  runner_host_privileged_operations(deploy: fabric_host).length()
-    == runner_slot_teardown_grant_operations(spec: fabric_spec).length()
-      + runner_slot_member_install_operations(spec: fabric_spec, members: members).length()
+  let allocation_store = gunbc.runner.runner_host_grants.fabric_allocation_store_privileged_operations(spec: fabric_spec).length()
+  let host_wide = gunbc.runner.runner_host_grants.runner_host_wide_privileged_operations(spec: fabric_spec).length()
+  let microvm_reads = gunbc.runner.runner_microvm_network_converge.microvm_network_granted_operations().length()
+  gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: fabric_host).length()
+    == gunbc.runner.runner_host_grants.runner_slot_teardown_grant_operations(spec: fabric_spec).length()
+      + gunbc.runner.runner_host_grants.runner_slot_member_install_operations(spec: fabric_spec, members: members).length()
       + (slots * 3)
-      + runner_slot_retirement_mask_operations(spec: fabric_spec).length()
+      + gunbc.runner.runner_host_grants.runner_slot_retirement_mask_operations(spec: fabric_spec).length()
       + fabric_expected
       + allocation_store
-      + workspace_host_launch_operations(spec: fabric_spec).length()
-      + microvm_slot_reserve_start_operations(spec: fabric_spec).length()
-      + revision_job_start_operations(spec: fabric_spec).length()
+      + gunbc.runner.runner_host_grants.workspace_host_launch_operations(spec: fabric_spec).length()
+      + gunbc.runner.runner_host_grants.microvm_slot_reserve_start_operations(spec: fabric_spec).length()
+      + gunbc.runner.runner_host_grants.revision_job_start_operations(spec: fabric_spec).length()
       + host_wide
       + microvm_reads
-      + dashboard_directory_observation_operations(spec: fabric_spec).length()
-      + printer_state_privileged_operations(spec: fabric_spec).length()
-    && runner_slot_activation_operations(members: members).length() == slots * 3
-    && runner_slot_activation_operations(members: ci_members).length() == ci_slots * 3
-    && fabric_cell_privileged_operations(spec: fabric_spec).length() == fabric_expected
+      + gunbc.runner.runner_host_grants.dashboard_directory_observation_operations(spec: fabric_spec).length()
+      + gunbc.runner.runner_host_grants.printer_state_privileged_operations(spec: fabric_spec).length()
+    && gunbc.runner.runner_host_grants.runner_slot_activation_operations(members: members).length() == slots * 3
+    && gunbc.runner.runner_host_grants.runner_slot_activation_operations(members: ci_members).length() == ci_slots * 3
+    && gunbc.runner.runner_host_grants.fabric_cell_privileged_operations(spec: fabric_spec).length() == fabric_expected
     && allocation_store == 2
     && !string_contains(s: srv3_runner_host_sudoers(), pattern: "set-property")
     && slots > 0
@@ -135,8 +97,8 @@ test fn witness_population_tracks_the_slot_roster() -> Bool {
     && microvm_reads > 0
 }
 test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool {
-  let cells = fabric_cell_host_slots(spec: runner_host_spec_of(deploy: wt_srv1_deploy()))
-  let body = runner_host_sudoers_bytes(host: operator_host_srv1)
+  let cells = gunbc.runner.runner_host_grants.fabric_cell_host_slots(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: wt_srv1_deploy()))
+  let body = runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   cells.length() > 0
     && string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
     && all(cells, c =>
@@ -144,12 +106,12 @@ test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool
         s: body,
         pattern: join(
           [
-            fabric_cell_slice_name(slot: c),
+            gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: c),
             " ",
-            sudoers_argument_word(
-              w: systemd_slice_directive_line(
-                directive: fabric_cell_slice_quota_directive(
-                  quota: gunbc_runner_slot_desired_for(slot: c).cpu_quota),
+            gunbc.executor_privileged_operation.sudoers_argument_word(
+              w: extdeps.systemd.unit_file.systemd_slice_directive_line(
+                directive: gunbc.fabric.fabric_cell_effect.fabric_cell_slice_quota_directive(
+                  quota: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: c).cpu_quota),
               ),
             ) as String,
             "\n",
@@ -158,26 +120,26 @@ test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool
         ),
       ))
     && string_contains(
-      s: join(map(fabric_cell_slice_desired_directives(), d => systemd_slice_directive_line(directive: d)), "\n"),
-      pattern: systemd_slice_directive_line(directive: slice_cpu_quota_unbounded()),
+      s: join(map(gunbc.fabric.fabric_cell_effect.fabric_cell_slice_desired_directives(), d => extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d)), "\n"),
+      pattern: extdeps.systemd.unit_file.systemd_slice_directive_line(directive: extdeps.systemd.unit_file.slice_cpu_quota_unbounded()),
     )
     && !string_contains(s: srv3_runner_host_sudoers(), pattern: "CPUQuota")
 }
 
-fn bound_covers(host: HostIdentity, bound: Int) -> Bool {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } => true
-    RunnerWidthDerived { slots: n } => bound >= n
+fn bound_covers(host: product.host_identity.HostIdentity, bound: Int) -> Bool {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => true
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => bound >= n
   }
 }
 
 test fn witness_teardown_grant_bound_covers_every_committed_width_exactly() -> Bool {
-  let bound = runner_slot_teardown_grant_index_bound
-  let dirs = runner_slot_grammar_dirs_to_bound(host: operator_host_srv2, bound: bound)
-  bound_covers(host: operator_host_srv1, bound: bound)
-    && bound_covers(host: operator_host_srv2, bound: bound)
-    && bound_covers(host: operator_host_srv3, bound: bound)
-    && bound_covers(host: operator_host_srv4, bound: bound)
+  let bound = gunbc.runner.runner_host_grants.runner_slot_teardown_grant_index_bound
+  let dirs = gunbc.runner.runner_host_grants.runner_slot_grammar_dirs_to_bound(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, bound: bound)
+  bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, bound: bound)
+    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, bound: bound)
+    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, bound: bound)
+    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, bound: bound)
     && bound >= 12
     && dirs.length() == bound
     && any(dirs, d => (d as String) == "/opt/actions-runner/srv2-12")
@@ -187,24 +149,24 @@ test fn witness_teardown_grant_bound_covers_every_committed_width_exactly() -> B
 }
 
 test fn witness_shell_command_is_non_interactive() -> Bool {
-  let op = RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
-  let rendered = executor_privileged_operation_shell_command(op: op)
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
   string_contains(s: rendered, pattern: "'-n'")
 }
 
 test fn witness_shell_command_cites_absolute_sudo_path() -> Bool {
-  let op = RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
-  let rendered = executor_privileged_operation_shell_command(op: op)
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
   string_contains(s: rendered, pattern: "'/usr/bin/sudo'")
 }
 
 test fn witness_shell_command_differs_from_hand_spelled_prefix() -> Bool {
-  let op = RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
-  let rendered = executor_privileged_operation_shell_command(op: op)
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: "/opt/actions-runner/srv3-09" as NonEmptyStr }
+  let rendered = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
   let old_form = join([
     "sudo ",
     join(
-      map(executor_privileged_operation_argv(op: op), w => posix_single_quote(spelling: w as String)),
+      map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op), w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w as String)),
       " ",
     )
   ], "")
@@ -214,12 +176,12 @@ test fn witness_shell_command_differs_from_hand_spelled_prefix() -> Bool {
 test fn witness_executed_command_is_the_granted_command() -> Bool {
   let slot = "/opt/actions-runner/srv3-09" as NonEmptyStr
   let job = "ghrunner" as NonEmptyStr
-  let executed = gunbc_runner_slot_privileged_commands(slot_dir: slot, job_user: job, mode: executor_managed_directory_mode)
-  let op = RemoveDirectoryTree { path: slot }
-  let argv = executor_privileged_operation_argv(op: op)
+  let executed = gunbc.runner.runner_slot_provision.gunbc_runner_slot_privileged_commands(slot_dir: slot, job_user: job, mode: gunbc.executor_privileged_operation.executor_managed_directory_mode)
+  let op = gunbc.executor_privileged_operation.RemoveDirectoryTree { path: slot }
+  let argv = gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op)
   executed.remove_command
-    == executor_privileged_operation_shell_command(op: op)
-    && executor_privileged_operation_sudoers_command(op: op)
+    == gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: op)
+    && gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: op)
       == join(map(argv, w => w as String), " ")
 }
 
@@ -231,14 +193,14 @@ test fn witness_grant_population_covers_the_provisioned_slot() -> Bool {
 }
 
 test fn witness_bootstrap_principal_is_not_the_grantee() -> Bool {
-  bootstrap_principal_is_not_the_grantee(
-    bootstrap: executor_bootstrap_principal,
+  gunbc.runner.runner_host_grants.bootstrap_principal_is_not_the_grantee(
+    bootstrap: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal,
     deploy: wt_srv3_deploy(),
   )
 }
 
-fn wt_missing_deploy() -> RunnerHostDeploy {
-  RunnerHostDeploy {
+fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
@@ -249,15 +211,15 @@ fn wt_missing_deploy() -> RunnerHostDeploy {
   }
 }
 
-fn wt_srv1_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv1) {
+fn wt_srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
-fn wt_srv3_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv3) {
+fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }

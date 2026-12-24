@@ -1,43 +1,34 @@
 module v2.test.claim.emit.semantic_decl_target_refusal
 
-import v2.std.compilers.semantic_decl_emission { target_semantic_decl_no_documentation, ConformancesTargetDefault }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit_semantic_decl { emit_semantic_type_decl }
-import v2.extdeps.languages.cpp { cpp_target_model }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Conj, Disj, Edge, Authored, Node, Symbol, TypeNode, NotADeclaration }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
-import std.algebra { Empty }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn sdtr_empty_conj() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
+fn sdtr_empty_conj() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn sdtr_variant_edge(name: Symbol) -> Edge {
-  Edge { label: Authored { name: name }, target: sdtr_empty_conj(), declaration: NotADeclaration }
+fn sdtr_variant_edge(name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: sdtr_empty_conj(), declaration: v2.std.node.NotADeclaration }
 }
 
-fn sdtr_bool_coproduct() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn sdtr_bool_coproduct() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [ sdtr_variant_edge(name: ^True), sdtr_variant_edge(name: ^False) ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn sdtr_unwired_target_refuses() -> Bool {
-  match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], 
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [],
     name: ^Bool,
-    params: Empty,
+    params: std.algebra.Empty,
     node: sdtr_bool_coproduct(),
-    target: cpp_target_model(),
-    realization_host: cpp_target_model()
+    target: v2.extdeps.languages.cpp.cpp_target_model(),
+    realization_host: v2.extdeps.languages.cpp.cpp_target_model()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 

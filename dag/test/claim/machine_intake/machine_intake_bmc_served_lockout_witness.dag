@@ -1,112 +1,64 @@
 module test.claim.machine_intake.machine_intake_bmc_served_lockout_witness
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Absent, Present }
-import std.algebra { list_head }
-import std.scoped_authorization { AttemptIdentity }
-import gunbc.clock_read { ObserverClockInstant, observer_clock_modeled }
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.auth.secret_ref_credential { SecretCredentialFetch }
-import gunbc.bmc_model { BmcWorld }
-import gunbc.machine_intake.bmc_credential_policy {
-  PublishedCredentialChangeForced, ForcedChangeAdmitted, ForcedChangeAdmission,
-  admit_published_credential_change_forced, CredentialSurface,
-}
-import gunbc.machine_intake.bmc_rotation_route {
-  BmcRotationRouteStanding, rotation_route_from_citation, redfish_account_password_write,
-}
-import gunbc.machine_intake.bmc_secure {
-  BmcAccountStateObservation, BmcSecureGoal, ManagedCredentialReference,
-  BmcAccountPlanOutcome, BmcAccountPlanned, BmcAccountPlanRefused,
-  PublishedWriteInput, PublishedAccountIsTheManagedAccount,
-  bmc_secure_convergence_approval, bmc_failed_attempt_window,
-  BmcControllerLockoutReading, BmcFailedLoginSurface, BmcFailedLoginBudgetKey,
-  BmcPlanFailedLoginRoster, BmcPlanFailedLoginSpend, BmcCountedFailedLogin,
-  BmcFailedLoginBudgetVerdict, BmcFailedLoginBudgetBlockReading, FailedLoginBudgetAdmitted, FailedLoginBudgetRefused,
-  BmcFailedLoginBudgetBlock, CostExceedsTheServedHeadroom, FailingLoginsWithNoServedThreshold,
-  BmcFailedLoginHeadroom, BmcLockoutThreshold, AccountLockedOutAfter, AccountNeverLockedOutByThisController, LockoutThresholdUnread,
-  RedfishAccountServiceLogin, IpmiLanPlusLogin,
-  BmcDeclaredLoginRetry, SurfaceOfThePlannedWriteUndetermined, IpmiLanPlusLoginChannelUndetermined, DeclaredRetryLogin,
-  bmc_break_glass_probe_is_the_managed_authentication,
-  bmc_plan_failing_logins, bmc_failed_login_budget_verdict, bmc_known_failed_logins_of,
-  BmcKnownFailedLogin,
-  bmc_spend_count, bmc_lockout_threshold, bmc_lockout_reading_not_read,
-  dry_read_bmc_account_state, plan_bmc_account_action, dry_bmc_account_instant,}
-import test.fixture.machine_intake.bmc_lockout {
-  lockout_both_served, lockout_redfish_only, lockout_redfish_window,
-  lockout_redfish_never_locked, lockout_unread,
-  lockout_redfish_served_ipmi_unread, lockout_ipmi_served_redfish_unread,
-  lockout_served_channels,
-}
-import test.fixture.machine_intake.bmc_write_approval { approved_bmc_convergence }
-import test.claim.machine_intake.machine_intake_bmc_credential_policy_witness { srv13_forced_change_body, srv13_capture, controller_reading }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_board_authority }
-import test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness {
-  lab_subject, lab_endpoint, lab_firmware, root_ref, goal_v1, census, world_root,
-  root_user, published_password, generation_1,
-  t_read, t_store, t_fetch, t_plan, version_identity, ready, generation_v2, lab_route_citation,
-  derive_over, redfish_only, lab_board,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data lockout_schedule: NonEmptyStr = "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness schedule" as NonEmptyStr
+data lockout_schedule: std.types.NonEmptyStr = "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness schedule" as std.types.NonEmptyStr
 
-fn root_route() -> BmcRotationRouteStanding {
-  rotation_route_from_citation(
-    endpoint: lab_endpoint,
-    firmware: lab_firmware(),
-    request: redfish_account_password_write(account: "root" as NonEmptyStr),
-    citation: lab_route_citation,
+fn root_route() -> gunbc.machine_intake.bmc_rotation_route.BmcRotationRouteStanding {
+  gunbc.machine_intake.bmc_rotation_route.rotation_route_from_citation(
+    endpoint: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_endpoint,
+    firmware: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_firmware(),
+    request: gunbc.machine_intake.bmc_rotation_route.redfish_account_password_write(account: "root" as std.types.NonEmptyStr),
+    citation: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_route_citation,
   )
 }
 
-fn read_lock(password: String, shared: Bool, at: EpochMs, lockout: BmcControllerLockoutReading) -> BmcAccountStateObservation {
-  dry_read_bmc_account_state(
-    world: world_root(password: password),
-    subject: lab_subject(),
-    endpoint: lab_endpoint,
-    board: lab_board(),
-    firmware: lab_firmware(),
-    managed: root_ref(version: "1", epoch: 1),
-    managed_user: root_user,
-    managed_password: generation_1,
-    census: census(),
-    published_user: root_user,
-    published_password: published_password,
+fn read_lock(password: String, shared: Bool, at: std.types.EpochMs, lockout: gunbc.machine_intake.bmc_secure.BmcControllerLockoutReading) -> gunbc.machine_intake.bmc_secure.BmcAccountStateObservation {
+  gunbc.machine_intake.bmc_secure.dry_read_bmc_account_state(
+    world: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.world_root(password: password),
+    subject: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_subject(),
+    endpoint: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_endpoint,
+    board: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_board(),
+    firmware: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_firmware(),
+    managed: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.root_ref(version: "1", epoch: 1),
+    managed_user: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.root_user,
+    managed_password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.generation_1,
+    census: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.census(),
+    published_user: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.root_user,
+    published_password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password,
     published_account: PublishedAccountRetired,
-    break_glass: root_ref(version: "1", epoch: 1),
-    break_glass_password: generation_1,
-    published_reading: if shared { derive_over(served: redfish_only) } else { derive_over(served: []) },
-    attempt: "attempt-1" as AttemptIdentity,
+    break_glass: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.root_ref(version: "1", epoch: 1),
+    break_glass_password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.generation_1,
+    published_reading: if shared { test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.derive_over(served: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.redfish_only) } else { test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.derive_over(served: []) },
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity,
     read_at_millis: at,
     lockout: lockout,
   )
 }
 
 fn plan_lock(
-  reading: BmcAccountStateObservation,
-  forced_change: PublishedCredentialChangeForced?,
-  declared_retries: List<BmcDeclaredLoginRetry>,
-  store_at: ObserverClockInstant,
-  fetch_at: ObserverClockInstant,
-  plan_at: ObserverClockInstant,
-) -> BmcAccountPlanOutcome {
+  reading: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation,
+  forced_change: gunbc.machine_intake.bmc_credential_policy.PublishedCredentialChangeForced?,
+  declared_retries: std.types.List<gunbc.machine_intake.bmc_secure.BmcDeclaredLoginRetry>,
+  store_at: gunbc.clock_read.ObserverClockInstant,
+  fetch_at: gunbc.clock_read.ObserverClockInstant,
+  plan_at: gunbc.clock_read.ObserverClockInstant,
+) -> gunbc.machine_intake.bmc_secure.BmcAccountPlanOutcome {
   let route = root_route()
-  let published: PublishedWriteInput = PublishedAccountIsTheManagedAccount
-  let go = approved_bmc_convergence(
-    approval: bmc_secure_convergence_approval(goal: goal_v1(), reading: reading, managed_user: root_user, managed_route: route, published: published),
-    attempt: "attempt-1" as NonEmptyStr,
+  let published: gunbc.machine_intake.bmc_secure.PublishedWriteInput = gunbc.machine_intake.bmc_secure.PublishedAccountIsTheManagedAccount
+  let go = test.fixture.machine_intake.bmc_write_approval.approved_bmc_convergence(
+    approval: gunbc.machine_intake.bmc_secure.bmc_secure_convergence_approval(goal: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.goal_v1(), reading: reading, managed_user: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.root_user, managed_route: route, published: published),
+    attempt: "attempt-1" as std.types.NonEmptyStr,
   )
-  match generation_v2(store_at: store_at, fetch_at: fetch_at) {
-    Absent => BmcAccountPlanRefused { cause: PublishedWriteWouldRepeatTheManagedWrite { user: 1 } }
-    Present { value: g } =>
-      plan_bmc_account_action(
-        subject: lab_subject(),
-        goal: goal_v1(),
+  match test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.generation_v2(store_at: store_at, fetch_at: fetch_at) {
+    std.optional.Absent => gunbc.machine_intake.bmc_secure.BmcAccountPlanRefused { cause: PublishedWriteWouldRepeatTheManagedWrite { user: 1 } }
+    std.optional.Present { value: g } =>
+      gunbc.machine_intake.bmc_secure.plan_bmc_account_action(
+        subject: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_subject(),
+        goal: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.goal_v1(),
         reading: reading,
-        managed_user: root_user,
+        managed_user: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.root_user,
         managed_route: route,
         approval: go,
         managed_generation: g,
@@ -119,76 +71,76 @@ fn plan_lock(
   }
 }
 
-fn retry(account: NonEmptyStr, surface: BmcFailedLoginSurface, times: Int) -> BmcDeclaredLoginRetry {
-  BmcDeclaredLoginRetry { account: account, surface: surface, of: "the managed probe of this plan" as NonEmptyStr, extra_attempts: times }
+fn retry(account: std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.BmcFailedLoginSurface, times: Int) -> gunbc.machine_intake.bmc_secure.BmcDeclaredLoginRetry {
+  gunbc.machine_intake.bmc_secure.BmcDeclaredLoginRetry { account: account, surface: surface, of: "the managed probe of this plan" as std.types.NonEmptyStr, extra_attempts: times }
 }
 
-fn planned(outcome: BmcAccountPlanOutcome) -> Bool {
-  match outcome { BmcAccountPlanned { plan: _ } => true, BmcAccountPlanRefused { cause: _ } => false }
+fn planned(outcome: gunbc.machine_intake.bmc_secure.BmcAccountPlanOutcome) -> Bool {
+  match outcome { gunbc.machine_intake.bmc_secure.BmcAccountPlanned { plan: _ } => true, gunbc.machine_intake.bmc_secure.BmcAccountPlanRefused { cause: _ } => false }
 }
 
-fn refused_by_budget(outcome: BmcAccountPlanOutcome) -> Bool {
+fn refused_by_budget(outcome: gunbc.machine_intake.bmc_secure.BmcAccountPlanOutcome) -> Bool {
   match outcome {
-    BmcAccountPlanned { plan: _ } => false
-    BmcAccountPlanRefused { cause: c } => match c { FailedLoginBudgetExceeded { blocked: _ } => true, _ => false }
+    gunbc.machine_intake.bmc_secure.BmcAccountPlanned { plan: _ } => false
+    gunbc.machine_intake.bmc_secure.BmcAccountPlanRefused { cause: c } => match c { FailedLoginBudgetExceeded { blocked: _ } => true, _ => false }
   }
 }
 
-fn budget_blocks(outcome: BmcAccountPlanOutcome) -> List<BmcFailedLoginBudgetBlock> {
+fn budget_blocks(outcome: gunbc.machine_intake.bmc_secure.BmcAccountPlanOutcome) -> std.types.List<gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetBlock> {
   match outcome {
-    BmcAccountPlanned { plan: _ } => []
-    BmcAccountPlanRefused { cause: c } => match c {
+    gunbc.machine_intake.bmc_secure.BmcAccountPlanned { plan: _ } => []
+    gunbc.machine_intake.bmc_secure.BmcAccountPlanRefused { cause: c } => match c {
       FailedLoginBudgetExceeded { blocked: blocks } => map(blocks, b => b.block)
       _ => []
     }
   }
 }
 
-fn sealed_forced_change_on(endpoint: BmcControllerEndpoint, attempt: AttemptIdentity) -> PublishedCredentialChangeForced? {
-  match admit_published_credential_change_forced(
-    reading: controller_reading(
+fn sealed_forced_change_on(endpoint: BmcControllerEndpoint, attempt: std.scoped_authorization.AttemptIdentity) -> gunbc.machine_intake.bmc_credential_policy.PublishedCredentialChangeForced? {
+  match gunbc.machine_intake.bmc_credential_policy.admit_published_credential_change_forced(
+    reading: test.claim.machine_intake.machine_intake_bmc_credential_policy_witness.controller_reading(
       endpoint: endpoint,
       attempt: attempt,
-      board: asrock_altrad8ud_board_authority,
-      login: "root" as NonEmptyStr,
+      board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+      login: "root" as std.types.NonEmptyStr,
       status: 403,
-      body: srv13_forced_change_body,
-      capture: srv13_capture,
+      body: test.claim.machine_intake.machine_intake_bmc_credential_policy_witness.srv13_forced_change_body,
+      capture: test.claim.machine_intake.machine_intake_bmc_credential_policy_witness.srv13_capture,
       firmware: ForcedChangeBuildUnreadable,
     ),
   ) {
-    ForcedChangeAdmitted { state: f } => Present { value: f }
+    gunbc.machine_intake.bmc_credential_policy.ForcedChangeAdmitted { state: f } => std.optional.Present { value: f }
     ForcedChangeRefused { cause: _ } => none
   }
 }
 
-fn sealed_forced_change() -> PublishedCredentialChangeForced? {
-  sealed_forced_change_on(endpoint: lab_endpoint, attempt: "attempt-1" as AttemptIdentity)
+fn sealed_forced_change() -> gunbc.machine_intake.bmc_credential_policy.PublishedCredentialChangeForced? {
+  sealed_forced_change_on(endpoint: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_endpoint, attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity)
 }
 
 test fn threshold_three_refuses_three_failing_logins_and_admits_two() -> Bool {
-  let store_at = observer_clock_modeled(millis: t_store, realization: lockout_schedule)
-  let fetch_at = observer_clock_modeled(millis: t_fetch, realization: lockout_schedule)
-  let plan_at = observer_clock_modeled(millis: t_plan, realization: lockout_schedule)
-  let inside = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_window(read_at: t_read, redfish_threshold: 4, reset_after_secs: 300))
-  let expired = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_window(read_at: t_read, redfish_threshold: 4, reset_after_secs: 1))
-  let tight = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_window(read_at: t_read, redfish_threshold: 3, reset_after_secs: 1))
+  let store_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_store, realization: lockout_schedule)
+  let fetch_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_fetch, realization: lockout_schedule)
+  let plan_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan, realization: lockout_schedule)
+  let inside = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 4, reset_after_secs: 300))
+  let expired = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 4, reset_after_secs: 1))
+  let tight = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 3, reset_after_secs: 1))
   let two_inside = plan_lock(reading: inside, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let two_expired = plan_lock(reading: expired, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let two_tight = plan_lock(reading: tight, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let three_expired = plan_lock(reading: expired, forced_change: none, declared_retries: [retry(account: "root" as NonEmptyStr, surface: RedfishAccountServiceLogin, times: 1)], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let says_three_over_one = match list_head(budget_blocks(two_inside)) {
-    Absent => false
-    Present { value: b } => match b {
-      CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: th, known_failures_in_window: k } => c == 3 && m == 1 && (th as Int) == 4 && k == 2
-      FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
+  let three_expired = plan_lock(reading: expired, forced_change: none, declared_retries: [retry(account: "root" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin, times: 1)], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
+  let says_three_over_one = match std.algebra.list_head(budget_blocks(two_inside)) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: th, known_failures_in_window: k } => c == 3 && m == 1 && (th as Int) == 4 && k == 2
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
     }
   }
-  let says_four_over_three = match list_head(budget_blocks(three_expired)) {
-    Absent => false
-    Present { value: b } => match b {
-      CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: th, known_failures_in_window: k } => c == 4 && m == 3 && (th as Int) == 4 && k == 0
-      FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
+  let says_four_over_three = match std.algebra.list_head(budget_blocks(three_expired)) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: th, known_failures_in_window: k } => c == 4 && m == 3 && (th as Int) == 4 && k == 0
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
     }
   }
   planned(two_expired) && refused_by_budget(two_inside) && refused_by_budget(two_tight)
@@ -196,109 +148,109 @@ test fn threshold_three_refuses_three_failing_logins_and_admits_two() -> Bool {
 }
 
 test fn an_unread_threshold_refuses_the_failing_logins_a_served_one_admits() -> Bool {
-  let store_at = observer_clock_modeled(millis: t_store, realization: lockout_schedule)
-  let fetch_at = observer_clock_modeled(millis: t_fetch, realization: lockout_schedule)
-  let plan_at = observer_clock_modeled(millis: t_plan, realization: lockout_schedule)
-  let unread = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_unread(read_at: t_read, detail: "the dry pass took no AccountService read" as NonEmptyStr))
-  let served = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_both_served(read_at: t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
+  let store_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_store, realization: lockout_schedule)
+  let fetch_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_fetch, realization: lockout_schedule)
+  let plan_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan, realization: lockout_schedule)
+  let unread = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_unread(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, detail: "the dry pass took no AccountService read" as std.types.NonEmptyStr))
+  let served = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_both_served(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
   let refused = plan_lock(reading: unread, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let admitted = plan_lock(reading: served, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let cause = match list_head(budget_blocks(refused)) {
-    Absent => false
-    Present { value: b } => match b {
-      FailingLoginsWithNoServedThreshold { cost: c, cause: _ } => c > 0
-      CostExceedsTheServedHeadroom { cost: _, may_fail: _, threshold: _, known_failures_in_window: _ } => false
+  let cause = match std.algebra.list_head(budget_blocks(refused)) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b {
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: c, cause: _ } => c > 0
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: _, may_fail: _, threshold: _, known_failures_in_window: _ } => false
     }
   }
   refused_by_budget(refused) && cause && planned(admitted)
 }
 
 test fn declared_retries_are_charged_as_logins() -> Bool {
-  let store_at = observer_clock_modeled(millis: t_store, realization: lockout_schedule)
-  let fetch_at = observer_clock_modeled(millis: t_fetch, realization: lockout_schedule)
-  let plan_at = observer_clock_modeled(millis: t_plan, realization: lockout_schedule)
-  let read = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_window(read_at: t_read, redfish_threshold: 4, reset_after_secs: 1))
+  let store_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_store, realization: lockout_schedule)
+  let fetch_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_fetch, realization: lockout_schedule)
+  let plan_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan, realization: lockout_schedule)
+  let read = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 4, reset_after_secs: 1))
   let none_declared = plan_lock(reading: read, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let two_declared = plan_lock(reading: read, forced_change: none, declared_retries: [retry(account: "root" as NonEmptyStr, surface: RedfishAccountServiceLogin, times: 2)], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let says_five_over_three = match list_head(budget_blocks(two_declared)) {
-    Absent => false
-    Present { value: b } => match b {
-      CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: th, known_failures_in_window: _ } => c == 5 && m == 3 && (th as Int) == 4
-      FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
+  let two_declared = plan_lock(reading: read, forced_change: none, declared_retries: [retry(account: "root" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin, times: 2)], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
+  let says_five_over_three = match std.algebra.list_head(budget_blocks(two_declared)) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: th, known_failures_in_window: _ } => c == 5 && m == 3 && (th as Int) == 4
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
     }
   }
-  let no_window = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_only(read_at: t_read, redfish_threshold: 4))
-  let dark_one_declared = plan_lock(reading: no_window, forced_change: none, declared_retries: [retry(account: "root" as NonEmptyStr, surface: RedfishAccountServiceLogin, times: 1)], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
+  let no_window = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_only(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 4))
+  let dark_one_declared = plan_lock(reading: no_window, forced_change: none, declared_retries: [retry(account: "root" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin, times: 1)], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   planned(none_declared) && refused_by_budget(two_declared) && says_five_over_three
     && refused_by_budget(dark_one_declared)
 }
 
 test fn the_surface_the_plan_will_authenticate_on_is_the_one_that_judges_it() -> Bool {
-  let store_at = observer_clock_modeled(millis: t_store, realization: lockout_schedule)
-  let fetch_at = observer_clock_modeled(millis: t_fetch, realization: lockout_schedule)
-  let plan_at = observer_clock_modeled(millis: t_plan, realization: lockout_schedule)
-  let ipmi_dark = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_served_ipmi_unread(read_at: t_read, redfish_threshold: 4, reset_after_secs: 1, ipmi_detail: "the LAN configuration parameters were not answered" as NonEmptyStr))
-  let redfish_dark = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_ipmi_served_redfish_unread(read_at: t_read, ipmi_threshold: 20, redfish_detail: "no authenticated read is answered before the forced change" as NonEmptyStr))
+  let store_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_store, realization: lockout_schedule)
+  let fetch_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_fetch, realization: lockout_schedule)
+  let plan_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan, realization: lockout_schedule)
+  let ipmi_dark = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_served_ipmi_unread(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 4, reset_after_secs: 1, ipmi_detail: "the LAN configuration parameters were not answered" as std.types.NonEmptyStr))
+  let redfish_dark = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_ipmi_served_redfish_unread(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, ipmi_threshold: 20, redfish_detail: "no authenticated read is answered before the forced change" as std.types.NonEmptyStr))
   let on_served = plan_lock(reading: ipmi_dark, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let on_dark = plan_lock(reading: redfish_dark, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let says_no_served_threshold = match list_head(budget_blocks(on_dark)) {
-    Absent => false
-    Present { value: b } => match b {
-      CostExceedsTheServedHeadroom { cost: _, may_fail: _, threshold: _, known_failures_in_window: _ } => false
-      FailingLoginsWithNoServedThreshold { cost: c, cause: _ } => c == 3
+  let says_no_served_threshold = match std.algebra.list_head(budget_blocks(on_dark)) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: _, may_fail: _, threshold: _, known_failures_in_window: _ } => false
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: c, cause: _ } => c == 3
     }
   }
   planned(on_served) && refused_by_budget(on_dark) && says_no_served_threshold
 }
 
 test fn a_retry_on_another_account_spends_that_account_and_not_root() -> Bool {
-  let read = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_both_served(read_at: t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
-  let roster = bmc_plan_failing_logins(
-    goal: goal_v1(),
+  let read = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_both_served(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
+  let roster = gunbc.machine_intake.bmc_secure.bmc_plan_failing_logins(
+    goal: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.goal_v1(),
     observed: read,
     managed_write: none,
     published_write: none,
     forced_change: none,
-    declared_retries: [retry(account: "admin" as NonEmptyStr, surface: RedfishAccountServiceLogin, times: 2)],
+    declared_retries: [retry(account: "admin" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin, times: 2)],
   )
-  let root_key = BmcFailedLoginBudgetKey { account: "root" as NonEmptyStr, surface: RedfishAccountServiceLogin }
-  let admin_key = BmcFailedLoginBudgetKey { account: "admin" as NonEmptyStr, surface: RedfishAccountServiceLogin }
-  bmc_spend_count(spends: roster.spends, key: root_key) == 0 && bmc_spend_count(spends: roster.spends, key: admin_key) == 2
+  let root_key = gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: "root" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin }
+  let admin_key = gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: "admin" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin }
+  gunbc.machine_intake.bmc_secure.bmc_spend_count(spends: roster.spends, key: root_key) == 0 && gunbc.machine_intake.bmc_secure.bmc_spend_count(spends: roster.spends, key: admin_key) == 2
 }
 
-fn roster_of(observed: BmcAccountStateObservation) -> BmcPlanFailedLoginRoster {
-  bmc_plan_failing_logins(goal: goal_v1(), observed: observed, managed_write: none, published_write: none, forced_change: none, declared_retries: [])
+fn roster_of(observed: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation) -> gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
+  gunbc.machine_intake.bmc_secure.bmc_plan_failing_logins(goal: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.goal_v1(), observed: observed, managed_write: none, published_write: none, forced_change: none, declared_retries: [])
 }
 
 test fn derived_retirement_costs_nothing_and_the_probed_path_one_per_member() -> Bool {
-  let derived = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_both_served(read_at: t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
-  let probed = read_lock(password: published_password, shared: false, at: t_read, lockout: lockout_both_served(read_at: t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
-  let published_key = BmcFailedLoginBudgetKey { account: "root" as NonEmptyStr, surface: IpmiLanPlusLogin { channel: 1 } }
-  bmc_spend_count(spends: roster_of(observed: derived).spends, key: published_key) == 0
-    && bmc_spend_count(spends: roster_of(observed: probed).spends, key: published_key) == 1
+  let derived = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_both_served(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
+  let probed = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: false, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_both_served(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 8, ipmi_channel: 1, ipmi_threshold: 8))
+  let published_key = gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: "root" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 } }
+  gunbc.machine_intake.bmc_secure.bmc_spend_count(spends: roster_of(observed: derived).spends, key: published_key) == 0
+    && gunbc.machine_intake.bmc_secure.bmc_spend_count(spends: roster_of(observed: probed).spends, key: published_key) == 1
 }
 
 test fn the_forced_change_path_costs_no_failed_login_on_the_surface_it_is_grounded_for() -> Bool {
-  let store_at = observer_clock_modeled(millis: t_store, realization: lockout_schedule)
-  let fetch_at = observer_clock_modeled(millis: t_fetch, realization: lockout_schedule)
-  let plan_at = observer_clock_modeled(millis: t_plan, realization: lockout_schedule)
-  let tight = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_window(read_at: t_read, redfish_threshold: 3, reset_after_secs: 1))
-  let unread = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_unread(read_at: t_read, detail: "nothing authenticated is readable before the forced change" as NonEmptyStr))
+  let store_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_store, realization: lockout_schedule)
+  let fetch_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_fetch, realization: lockout_schedule)
+  let plan_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan, realization: lockout_schedule)
+  let tight = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 3, reset_after_secs: 1))
+  let unread = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_unread(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, detail: "nothing authenticated is readable before the forced change" as std.types.NonEmptyStr))
   let sealed = match sealed_forced_change() {
-    Present { value: f } => Present { value: f }
-    Absent => none
+    std.optional.Present { value: f } => std.optional.Present { value: f }
+    std.optional.Absent => none
   }
-  let minted = match sealed { Present { value: _ } => true, Absent => false }
+  let minted = match sealed { std.optional.Present { value: _ } => true, std.optional.Absent => false }
   let exempt = plan_lock(reading: tight, forced_change: sealed, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let unsealed = plan_lock(reading: tight, forced_change: none, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let unread_still_refuses = plan_lock(reading: unread, forced_change: sealed, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
-  let elsewhere = match sealed_forced_change_on(endpoint: BmcControllerEndpoint { host: "198.51.100.160" }, attempt: "attempt-1" as AttemptIdentity) {
-    Present { value: f } => Present { value: f }
-    Absent => none
+  let elsewhere = match sealed_forced_change_on(endpoint: BmcControllerEndpoint { host: "198.51.100.160" }, attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity) {
+    std.optional.Present { value: f } => std.optional.Present { value: f }
+    std.optional.Absent => none
   }
-  let other_run = match sealed_forced_change_on(endpoint: lab_endpoint, attempt: "attempt-20261029-other" as AttemptIdentity) {
-    Present { value: f } => Present { value: f }
-    Absent => none
+  let other_run = match sealed_forced_change_on(endpoint: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.lab_endpoint, attempt: "attempt-20261029-other" as std.scoped_authorization.AttemptIdentity) {
+    std.optional.Present { value: f } => std.optional.Present { value: f }
+    std.optional.Absent => none
   }
   let on_another_controller = plan_lock(reading: tight, forced_change: elsewhere, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
   let on_another_run = plan_lock(reading: tight, forced_change: other_run, declared_retries: [], store_at: store_at, fetch_at: fetch_at, plan_at: plan_at)
@@ -311,24 +263,24 @@ test fn the_forced_change_path_costs_no_failed_login_on_the_surface_it_is_ground
 }
 
 test fn a_served_never_locked_threshold_licenses_what_an_unread_one_refuses() -> Bool {
-  let store_at = observer_clock_modeled(millis: t_store, realization: lockout_schedule)
-  let fetch_at = observer_clock_modeled(millis: t_fetch, realization: lockout_schedule)
-  let plan_at = observer_clock_modeled(millis: t_plan, realization: lockout_schedule)
-  let never = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_never_locked(read_at: t_read))
-  let unread = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_unread(read_at: t_read, detail: "the dry pass took no AccountService read" as NonEmptyStr))
-  let retries = [retry(account: "root" as NonEmptyStr, surface: RedfishAccountServiceLogin, times: 3)]
-  let threshold = bmc_lockout_threshold(surface: RedfishAccountServiceLogin, reading: lockout_redfish_never_locked(read_at: t_read))
-  let says_never = match threshold { AccountNeverLockedOutByThisController { reason: _ } => true, _ => false }
+  let store_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_store, realization: lockout_schedule)
+  let fetch_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_fetch, realization: lockout_schedule)
+  let plan_at = gunbc.clock_read.observer_clock_modeled(millis: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan, realization: lockout_schedule)
+  let never = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_never_locked(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read))
+  let unread = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_unread(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, detail: "the dry pass took no AccountService read" as std.types.NonEmptyStr))
+  let retries = [retry(account: "root" as std.types.NonEmptyStr, surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin, times: 3)]
+  let threshold = gunbc.machine_intake.bmc_secure.bmc_lockout_threshold(surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin, reading: test.fixture.machine_intake.bmc_lockout.lockout_redfish_never_locked(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read))
+  let says_never = match threshold { gunbc.machine_intake.bmc_secure.AccountNeverLockedOutByThisController { reason: _ } => true, _ => false }
   planned(plan_lock(reading: never, forced_change: none, declared_retries: retries, store_at: store_at, fetch_at: fetch_at, plan_at: plan_at))
     && refused_by_budget(plan_lock(reading: unread, forced_change: none, declared_retries: retries, store_at: store_at, fetch_at: fetch_at, plan_at: plan_at))
     && says_never
 }
 
 test fn each_surface_serves_its_own_counter_window() -> Bool {
-  let read = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_both_served(read_at: t_read, redfish_threshold: 20, ipmi_channel: 1, ipmi_threshold: 20))
-  let redfish_window = bmc_failed_attempt_window(surface: RedfishAccountServiceLogin, reading: read.lockout)
-  let ipmi_window = bmc_failed_attempt_window(surface: IpmiLanPlusLogin { channel: 1 }, reading: read.lockout)
-  let dark_window = bmc_failed_attempt_window(surface: IpmiLanPlusLoginChannelUndetermined, reading: read.lockout)
+  let read = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_both_served(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 20, ipmi_channel: 1, ipmi_threshold: 20))
+  let redfish_window = gunbc.machine_intake.bmc_secure.bmc_failed_attempt_window(surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin, reading: read.lockout)
+  let ipmi_window = gunbc.machine_intake.bmc_secure.bmc_failed_attempt_window(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 }, reading: read.lockout)
+  let dark_window = gunbc.machine_intake.bmc_secure.bmc_failed_attempt_window(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLoginChannelUndetermined, reading: read.lockout)
   let redfish_counts = match redfish_window {
     FailedAttemptsCountedFor { window: _ } => true
     FailedAttemptsNeverReset { reason: _ } => false
@@ -348,202 +300,202 @@ test fn each_surface_serves_its_own_counter_window() -> Bool {
 }
 
 test fn a_login_the_plan_cannot_name_a_surface_for_is_bounded_by_what_was_actually_read() -> Bool {
-  let skewed = lockout_served_channels(read_at: t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 2)
-  let both_generous = lockout_served_channels(read_at: t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 20)
-  let one_transport = lockout_redfish_only(read_at: t_read, redfish_threshold: 20)
+  let skewed = test.fixture.machine_intake.bmc_lockout.lockout_served_channels(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 2)
+  let both_generous = test.fixture.machine_intake.bmc_lockout.lockout_served_channels(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 20)
+  let one_transport = test.fixture.machine_intake.bmc_lockout.lockout_redfish_only(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 20)
   let unnamed = unnamed_surface_roster(count: 3)
   let named = named_redfish_roster(count: 3)
-  let skewed_refuses = refused_verdict(bmc_failed_login_budget_verdict(roster: unnamed, reading: skewed, known: [], now: t_plan))
-  let generous_admits = admitted_verdict(bmc_failed_login_budget_verdict(roster: unnamed, reading: both_generous, known: [], now: t_plan))
-  let half_a_reading_refuses_by_cause = match list_head(blocks_of(bmc_failed_login_budget_verdict(roster: unnamed, reading: one_transport, known: [], now: t_plan))) {
-    Absent => false
-    Present { value: b } => match b.block {
-      CostExceedsTheServedHeadroom { cost: _, may_fail: _, threshold: _, known_failures_in_window: _ } => false
-      FailingLoginsWithNoServedThreshold { cost: c, cause: why } => c == 3 && why == unnamed_transport_cause
+  let skewed_refuses = refused_verdict(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: unnamed, reading: skewed, known: [], now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))
+  let generous_admits = admitted_verdict(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: unnamed, reading: both_generous, known: [], now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))
+  let half_a_reading_refuses_by_cause = match std.algebra.list_head(blocks_of(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: unnamed, reading: one_transport, known: [], now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b.block {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: _, may_fail: _, threshold: _, known_failures_in_window: _ } => false
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: c, cause: why } => c == 3 && why == unnamed_transport_cause
     }
   }
-  let named_surface_keeps_its_own_policy = admitted_verdict(bmc_failed_login_budget_verdict(roster: named, reading: skewed, known: [], now: t_plan))
+  let named_surface_keeps_its_own_policy = admitted_verdict(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: named, reading: skewed, known: [], now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))
   skewed_refuses && generous_admits && half_a_reading_refuses_by_cause && named_surface_keeps_its_own_policy
 }
 
-fn root_account() -> NonEmptyStr { "root" as NonEmptyStr }
+fn root_account() -> std.types.NonEmptyStr { "root" as std.types.NonEmptyStr }
 
 fn unnamed_transport_cause() -> String {
   "this login's surface is not named by the plan and the reading did not cover every transport it could authenticate on — the Redfish AccountService policy and a LAN channel policy are both needed to bound it"
 }
 
-fn root_redfish_key() -> BmcFailedLoginBudgetKey {
-  BmcFailedLoginBudgetKey { account: root_account(), surface: RedfishAccountServiceLogin }
+fn root_redfish_key() -> gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey {
+  gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin }
 }
 
-fn unnamed_surface_roster(count: Int) -> BmcPlanFailedLoginRoster {
-  BmcPlanFailedLoginRoster {
-    spends: [BmcPlanFailedLoginSpend {
-      key: BmcFailedLoginBudgetKey { account: root_account(), surface: SurfaceOfThePlannedWriteUndetermined },
+fn unnamed_surface_roster(count: Int) -> gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
+  gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
+    spends: [gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginSpend {
+      key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.SurfaceOfThePlannedWriteUndetermined },
       logins: unnamed_logins(count: count),
     }],
     exempt: [],
   }
 }
 
-fn unnamed_logins(count: Int) -> List<BmcCountedFailedLogin> {
-  if count <= 0 { [] } else { concat([DeclaredRetryLogin {
+fn unnamed_logins(count: Int) -> std.types.List<gunbc.machine_intake.bmc_secure.BmcCountedFailedLogin> {
+  if count <= 0 { [] } else { concat([gunbc.machine_intake.bmc_secure.DeclaredRetryLogin {
     account: root_account(),
-    surface: SurfaceOfThePlannedWriteUndetermined,
+    surface: gunbc.machine_intake.bmc_secure.SurfaceOfThePlannedWriteUndetermined,
     of: "a login the plan cannot name a surface for",
   }], unnamed_logins(count: count - 1)) }
 }
 
-fn named_redfish_roster(count: Int) -> BmcPlanFailedLoginRoster {
-  BmcPlanFailedLoginRoster {
-    spends: [BmcPlanFailedLoginSpend {
-      key: BmcFailedLoginBudgetKey { account: root_account(), surface: RedfishAccountServiceLogin },
+fn named_redfish_roster(count: Int) -> gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
+  gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
+    spends: [gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginSpend {
+      key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin },
       logins: named_logins(count: count),
     }],
     exempt: [],
   }
 }
 
-fn named_logins(count: Int) -> List<BmcCountedFailedLogin> {
-  if count <= 0 { [] } else { concat([DeclaredRetryLogin {
+fn named_logins(count: Int) -> std.types.List<gunbc.machine_intake.bmc_secure.BmcCountedFailedLogin> {
+  if count <= 0 { [] } else { concat([gunbc.machine_intake.bmc_secure.DeclaredRetryLogin {
     account: root_account(),
-    surface: RedfishAccountServiceLogin,
+    surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin,
     of: "a login named to the Redfish AccountService",
   }], named_logins(count: count - 1)) }
 }
 
-fn admitted_verdict(verdict: BmcFailedLoginBudgetVerdict) -> Bool {
+fn admitted_verdict(verdict: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetVerdict) -> Bool {
   match verdict {
-    FailedLoginBudgetAdmitted { spends: _, exempt: _ } => true
-    FailedLoginBudgetRefused { blocked: _, spends: _, exempt: _ } => false
+    gunbc.machine_intake.bmc_secure.FailedLoginBudgetAdmitted { spends: _, exempt: _ } => true
+    gunbc.machine_intake.bmc_secure.FailedLoginBudgetRefused { blocked: _, spends: _, exempt: _ } => false
   }
 }
 
-fn refused_verdict(verdict: BmcFailedLoginBudgetVerdict) -> Bool {
+fn refused_verdict(verdict: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetVerdict) -> Bool {
   match verdict {
-    FailedLoginBudgetAdmitted { spends: _, exempt: _ } => false
-    FailedLoginBudgetRefused { blocked: _, spends: _, exempt: _ } => true
+    gunbc.machine_intake.bmc_secure.FailedLoginBudgetAdmitted { spends: _, exempt: _ } => false
+    gunbc.machine_intake.bmc_secure.FailedLoginBudgetRefused { blocked: _, spends: _, exempt: _ } => true
   }
 }
 
 test fn a_failure_stamped_after_the_plan_instant_is_still_counted() -> Bool {
-  let served_window = lockout_redfish_window(read_at: t_read, redfish_threshold: 3, reset_after_secs: 300)
+  let served_window = test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 3, reset_after_secs: 300)
   let ahead = [
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan + 1 },
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan + 2 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan + 1 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan + 2 },
   ]
   let long_ago = [
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 300001 },
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 300002 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 300001 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 300002 },
   ]
   let one_more = named_redfish_roster(count: 1)
-  let ahead_refuses = match list_head(blocks_of(bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: ahead, now: t_plan))) {
-    Absent => false
-    Present { value: b } => match b.block {
-      CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: used } => c == 1 && m == 0 && used == 2
-      FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
+  let ahead_refuses = match std.algebra.list_head(blocks_of(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: ahead, now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b.block {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: used } => c == 1 && m == 0 && used == 2
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
     }
   }
-  let aged_admits = admitted_verdict(bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: long_ago, now: t_plan))
+  let aged_admits = admitted_verdict(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: long_ago, now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))
   ahead_refuses && aged_admits
 }
 
-fn blocks_of(verdict: BmcFailedLoginBudgetVerdict) -> List<BmcFailedLoginBudgetBlockReading> {
+fn blocks_of(verdict: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetVerdict) -> std.types.List<gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetBlockReading> {
   match verdict {
-    FailedLoginBudgetAdmitted { spends: _, exempt: _ } => []
-    FailedLoginBudgetRefused { blocked: b, spends: _, exempt: _ } => b
+    gunbc.machine_intake.bmc_secure.FailedLoginBudgetAdmitted { spends: _, exempt: _ } => []
+    gunbc.machine_intake.bmc_secure.FailedLoginBudgetRefused { blocked: b, spends: _, exempt: _ } => b
   }
 }
 
 test fn an_undetermined_channel_login_is_charged_beside_the_logins_named_to_that_channel() -> Bool {
-  let one_channel = lockout_served_channels(read_at: t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 3)
-  let mixed_three = BmcPlanFailedLoginRoster {
+  let one_channel = test.fixture.machine_intake.bmc_lockout.lockout_served_channels(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 3)
+  let mixed_three = gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
     spends: [
-      BmcPlanFailedLoginSpend { key: BmcFailedLoginBudgetKey { account: root_account(), surface: IpmiLanPlusLoginChannelUndetermined }, logins: ipmi_logins(surface: IpmiLanPlusLoginChannelUndetermined, count: 2) },
-      BmcPlanFailedLoginSpend { key: BmcFailedLoginBudgetKey { account: root_account(), surface: IpmiLanPlusLogin { channel: 1 } }, logins: ipmi_logins(surface: IpmiLanPlusLogin { channel: 1 }, count: 1) },
+      gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginSpend { key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLoginChannelUndetermined }, logins: ipmi_logins(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLoginChannelUndetermined, count: 2) },
+      gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginSpend { key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 } }, logins: ipmi_logins(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 }, count: 1) },
     ],
     exempt: [],
   }
-  let mixed_two = BmcPlanFailedLoginRoster {
+  let mixed_two = gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
     spends: [
-      BmcPlanFailedLoginSpend { key: BmcFailedLoginBudgetKey { account: root_account(), surface: IpmiLanPlusLoginChannelUndetermined }, logins: ipmi_logins(surface: IpmiLanPlusLoginChannelUndetermined, count: 1) },
-      BmcPlanFailedLoginSpend { key: BmcFailedLoginBudgetKey { account: root_account(), surface: IpmiLanPlusLogin { channel: 1 } }, logins: ipmi_logins(surface: IpmiLanPlusLogin { channel: 1 }, count: 1) },
+      gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginSpend { key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLoginChannelUndetermined }, logins: ipmi_logins(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLoginChannelUndetermined, count: 1) },
+      gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginSpend { key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 } }, logins: ipmi_logins(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 }, count: 1) },
     ],
     exempt: [],
   }
-  let three_on_channel_one = match list_head(blocks_of(bmc_failed_login_budget_verdict(roster: mixed_three, reading: one_channel, known: [], now: t_plan))) {
-    Absent => false
-    Present { value: b } => match b.block {
-      CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: _ } =>
+  let three_on_channel_one = match std.algebra.list_head(blocks_of(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: mixed_three, reading: one_channel, known: [], now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b.block {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: _ } =>
         c == 3 && m == 2 && is_channel_one(surface: b.key.surface)
-      FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
     }
   }
-  three_on_channel_one && admitted_verdict(bmc_failed_login_budget_verdict(roster: mixed_two, reading: one_channel, known: [], now: t_plan))
+  three_on_channel_one && admitted_verdict(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: mixed_two, reading: one_channel, known: [], now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))
 }
 
 test fn a_failure_on_a_concrete_channel_counts_against_an_undetermined_channel_login() -> Bool {
-  let one_channel = lockout_served_channels(read_at: t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 3)
-  let one_undetermined = BmcPlanFailedLoginRoster {
-    spends: [BmcPlanFailedLoginSpend { key: BmcFailedLoginBudgetKey { account: root_account(), surface: IpmiLanPlusLoginChannelUndetermined }, logins: ipmi_logins(surface: IpmiLanPlusLoginChannelUndetermined, count: 1) }],
+  let one_channel = test.fixture.machine_intake.bmc_lockout.lockout_served_channels(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 20, ipmi_channels: [1], ipmi_threshold: 3)
+  let one_undetermined = gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginRoster {
+    spends: [gunbc.machine_intake.bmc_secure.BmcPlanFailedLoginSpend { key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLoginChannelUndetermined }, logins: ipmi_logins(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLoginChannelUndetermined, count: 1) }],
     exempt: [],
   }
   let on_channel_one = [
-    BmcKnownFailedLogin { key: BmcFailedLoginBudgetKey { account: root_account(), surface: IpmiLanPlusLogin { channel: 1 } }, at: t_plan - 2000 },
-    BmcKnownFailedLogin { key: BmcFailedLoginBudgetKey { account: root_account(), surface: IpmiLanPlusLogin { channel: 1 } }, at: t_plan - 1000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 } }, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 2000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: gunbc.machine_intake.bmc_secure.BmcFailedLoginBudgetKey { account: root_account(), surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 } }, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 1000 },
   ]
   let on_redfish = [
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 2000 },
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 1000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 2000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 1000 },
   ]
-  let history_refuses = match list_head(blocks_of(bmc_failed_login_budget_verdict(roster: one_undetermined, reading: one_channel, known: on_channel_one, now: t_plan))) {
-    Absent => false
-    Present { value: b } => match b.block {
-      CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: used } => c == 1 && m == 0 && used == 2
-      FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
+  let history_refuses = match std.algebra.list_head(blocks_of(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: one_undetermined, reading: one_channel, known: on_channel_one, now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b.block {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: used } => c == 1 && m == 0 && used == 2
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
     }
   }
-  history_refuses && admitted_verdict(bmc_failed_login_budget_verdict(roster: one_undetermined, reading: one_channel, known: on_redfish, now: t_plan))
+  history_refuses && admitted_verdict(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: one_undetermined, reading: one_channel, known: on_redfish, now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))
 }
 
 test fn the_counter_resets_after_a_quiet_interval_and_not_failure_by_failure() -> Bool {
-  let served_window = lockout_redfish_window(read_at: t_read, redfish_threshold: 3, reset_after_secs: 300)
+  let served_window = test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 3, reset_after_secs: 300)
   let one_more = named_redfish_roster(count: 1)
   let still_active = [
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 310000 },
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 20000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 310000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 20000 },
   ]
   let gone_quiet = [
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 620000 },
-    BmcKnownFailedLogin { key: root_redfish_key(), at: t_plan - 310000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 620000 },
+    gunbc.machine_intake.bmc_secure.BmcKnownFailedLogin { key: root_redfish_key(), at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan - 310000 },
   ]
-  let active_refuses = match list_head(blocks_of(bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: still_active, now: t_plan))) {
-    Absent => false
-    Present { value: b } => match b.block {
-      CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: used } => c == 1 && m == 0 && used == 2
-      FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
+  let active_refuses = match std.algebra.list_head(blocks_of(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: still_active, now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match b.block {
+      gunbc.machine_intake.bmc_secure.CostExceedsTheServedHeadroom { cost: c, may_fail: m, threshold: _, known_failures_in_window: used } => c == 1 && m == 0 && used == 2
+      gunbc.machine_intake.bmc_secure.FailingLoginsWithNoServedThreshold { cost: _, cause: _ } => false
     }
   }
-  active_refuses && admitted_verdict(bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: gone_quiet, now: t_plan))
+  active_refuses && admitted_verdict(gunbc.machine_intake.bmc_secure.bmc_failed_login_budget_verdict(roster: one_more, reading: served_window, known: gone_quiet, now: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_plan))
 }
 
 test fn two_probes_of_one_shared_account_are_two_authentications() -> Bool {
-  let read = read_lock(password: published_password, shared: true, at: t_read, lockout: lockout_redfish_window(read_at: t_read, redfish_threshold: 4, reset_after_secs: 300))
-  !bmc_break_glass_probe_is_the_managed_authentication(managed: read.managed_probe, break_glass: read.break_glass_probe)
-    && bmc_break_glass_probe_is_the_managed_authentication(managed: read.managed_probe, break_glass: read.managed_probe)
+  let read = read_lock(password: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.published_password, shared: true, at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, lockout: test.fixture.machine_intake.bmc_lockout.lockout_redfish_window(read_at: test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness.t_read, redfish_threshold: 4, reset_after_secs: 300))
+  !gunbc.machine_intake.bmc_secure.bmc_break_glass_probe_is_the_managed_authentication(managed: read.managed_probe, break_glass: read.break_glass_probe)
+    && gunbc.machine_intake.bmc_secure.bmc_break_glass_probe_is_the_managed_authentication(managed: read.managed_probe, break_glass: read.managed_probe)
 }
 
-fn ipmi_logins(surface: BmcFailedLoginSurface, count: Int) -> List<BmcCountedFailedLogin> {
-  if count <= 0 { [] } else { concat([DeclaredRetryLogin {
+fn ipmi_logins(surface: gunbc.machine_intake.bmc_secure.BmcFailedLoginSurface, count: Int) -> std.types.List<gunbc.machine_intake.bmc_secure.BmcCountedFailedLogin> {
+  if count <= 0 { [] } else { concat([gunbc.machine_intake.bmc_secure.DeclaredRetryLogin {
     account: root_account(),
     surface: surface,
     of: "a login over IPMI LAN",
   }], ipmi_logins(surface: surface, count: count - 1)) }
 }
 
-fn is_channel_one(surface: BmcFailedLoginSurface) -> Bool {
+fn is_channel_one(surface: gunbc.machine_intake.bmc_secure.BmcFailedLoginSurface) -> Bool {
   match surface {
-    IpmiLanPlusLogin { channel: ch } => (ch as Int) == 1
+    gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: ch } => (ch as Int) == 1
     _ => false
   }
 }

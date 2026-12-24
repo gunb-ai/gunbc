@@ -1,44 +1,33 @@
 module gunbc.systemctl_is_active_read
 
-import std.algebra { trim }
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.host.host_effect { HostEffectTransport }
-import std.operation_argv { ArgvMaterialized, ArgvMaterializationRefused }
-import gunbc.host.host_operation_exec {
-  HostOperationObserved,
-  HostOperationRefused,
-  host_operation_exec,
-  host_operation_materialize_argv,
-  SystemctlIsActive,
-}
 
 type UnitIsActiveCapture =
-    UnitIsActiveCaptured { state: NonEmptyStr, active: Bool }
+    UnitIsActiveCaptured { state: std.types.NonEmptyStr, active: Bool }
   | UnitIsActiveCaptureRefused { reason: String }
 
 fn unit_is_active_capture_from_result(state: String, active: Bool) -> UnitIsActiveCapture {
-  let trimmed = trim(state)
+  let trimmed = std.algebra.trim(state)
   if trimmed == "" {
     UnitIsActiveCaptureRefused { reason: "systemctl is-active returned empty stdout" }
   } else {
-    UnitIsActiveCaptured { state: trimmed as NonEmptyStr, active: active }
+    UnitIsActiveCaptured { state: trimmed as std.types.NonEmptyStr, active: active }
   }
 }
 
-fn systemctl_is_active_read(transport: HostEffectTransport, unit: NonEmptyStr) -> UnitIsActiveCapture {
-  match host_operation_exec(transport: transport, operation: SystemctlIsActive { unit: unit }) {
-    HostOperationObserved { stdout: out, success: ok, stderr: _ } =>
+fn systemctl_is_active_read(transport: gunbc.host.host_effect.HostEffectTransport, unit: std.types.NonEmptyStr) -> UnitIsActiveCapture {
+  match gunbc.host.host_operation_exec.host_operation_exec(transport: transport, operation: (gunbc.host.host_operation_exec.SystemctlIsActive { unit: unit })) {
+    gunbc.host.host_operation_exec.HostOperationObserved { stdout: out, success: ok, stderr: _ } =>
       unit_is_active_capture_from_result(state: out, active: ok)
-    HostOperationRefused { operation: _, reason: why } =>
+    gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: why } =>
       UnitIsActiveCaptureRefused { reason: why }
   }
 }
 
-fn systemctl_is_active_operation_argv_matches_authority(unit: NonEmptyStr) -> Bool {
+fn systemctl_is_active_operation_argv_matches_authority(unit: std.types.NonEmptyStr) -> Bool {
   let authority = ["systemctl", "is-active", unit as String]
-  match host_operation_materialize_argv(operation: SystemctlIsActive { unit: unit }) {
-    ArgvMaterialized { argv: materialized } => join(materialized, " ") == join(authority, " ")
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+  match gunbc.host.host_operation_exec.host_operation_materialize_argv(operation: (gunbc.host.host_operation_exec.SystemctlIsActive { unit: unit })) {
+    std.operation_argv.ArgvMaterialized { argv: materialized } => join(materialized, " ") == join(authority, " ")
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }

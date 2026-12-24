@@ -1,84 +1,5 @@
 module v2.test.claim.self_host.ancestry_witness
 
-import std.content_hash { Sha512Digest, sha512_hex_digest, Sha256Digest }
-import v2.std.node { Hash, Symbol, symbol_identity_digest }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import v2.std.text { String }
-import v2.compiler.self_host.emitter_producer_provenance {
-  EmitterProducer,
-  RealizedEmitterClosure,
-  V1SeedEmitter,
-  V2EmitterInterpreted,
-  V2EmitterNative,
-  emitter_producer_eq,
-  realized_closure_for_v2_direct_rust_door_emit_run,
-  v2_emitter_closure_is_empty,
-  v2_emitter_in_seed_emit_rust_closure,
-  v2_emitter_in_seed_interpreter_closure,
-  v2_native_emitter_in_interpreted_emit_closure
-}
-import v2.compiler.self_host.generation {
-  ArtifactMaterialized,
-  ArtifactNotMaterialized,
-  GeneratedArtifactIdentity,
-  GenerationIdentity,
-  ObservedArtifactDigest,
-  generation_identity_agrees,
-  observed_artifact_digest,
-  sha256_digest_text
-}
-import v2.compiler.self_host.ancestry {
-  ancestor_generation_is_not_the_one_expected,
-  ancestry_artifact_not_materialized,
-  ancestry_build_path_unresolved,
-  ancestry_genesis_closure_omits_seed,
-  ancestry_genesis_not_generation_zero,
-  ancestry_producer_execution_is_not_the_named_ancestor,
-  ancestry_read_back_diverged,
-  ancestry_read_back_unperformed,
-  ancestry_succession_ancestor_artifact_not_materialized,
-  ancestry_succession_candidate_is_genesis,
-  ancestry_succession_parent_artifact_mismatch,
-  ancestry_succession_parent_generation_mismatch,
-  ancestry_successor_build_path_pinned,
-  ancestry_successor_not_parent_plus_one,
-  ancestry_successor_parent_generation_negative,
-  genesis_already_executed,
-  genesis_candidate_is_not_a_genesis,
-  BuildPathPinned,
-  BuildPathRemapped,
-  BuildPathUnresolved,
-  BuildPathTreatment,
-  GenesisAdmitted,
-  GenesisExecuted,
-  GenesisFromSeed,
-  GenesisNotExecuted,
-  GenesisRefused,
-  NativeAncestorAcquired,
-  NativeAncestorMissing,
-  NativeAncestorUnverified,
-  NativeAncestry,
-  NativeGeneration,
-  NativeGenerationAdmitted,
-  NativeGenerationRefused,
-  ReadBackReported,
-  ReadBackReceipt,
-  ReadBackUnperformed,
-  SucceedsNative,
-  SuccessionJoined,
-  SuccessionRefused,
-  acquire_native_ancestor,
-  admit_genesis,
-  native_generation_mint_admission,
-  native_generation_producer,
-  successor_names_its_ancestor
-}
 
 data anc_built_hex: String = "8f31919534d1585a005d999df89eea61ae2aee36ed7f943b768f251bc38c7cbdd927d3dd88c1a1b9322552ee85bf2f866acfc2e9e9d718a6b4195e86b0943316"
 
@@ -86,36 +7,36 @@ data anc_other_hex: String = "f316fd8378b70362bcac957857fd6dd68292084d75a44bcdaa
 
 data anc_seed_hex: String = "b3f1c37a2d0e5a6c9481f2b5dd0a7c3e6f48b19d25c07ae3f6b81d4c92a05e71c8d36f04bb2719ea5d08c34f7196ab52e0d47f83cc61b09da24e5f7381c6a04b"
 
-fn anc_digest(hex: String) -> Optional<Sha512Digest> {
-  sha512_hex_digest(hex: hex)
+fn anc_digest(hex: String) -> std.optional.Optional<std.content_hash.Sha512Digest> {
+  std.content_hash.sha512_hex_digest(hex: hex)
 }
 
-fn anc_artifact(hex: String) -> GeneratedArtifactIdentity {
-  match sha512_hex_digest(hex: hex) {
-    Present { value: d } =>
-      ArtifactMaterialized { digest: observed_artifact_digest(observed: d) }
-    Absent => ArtifactNotMaterialized
+fn anc_artifact(hex: String) -> v2.compiler.self_host.generation.GeneratedArtifactIdentity {
+  match std.content_hash.sha512_hex_digest(hex: hex) {
+    std.optional.Present { value: d } =>
+      v2.compiler.self_host.generation.ArtifactMaterialized { digest: v2.compiler.self_host.generation.observed_artifact_digest(observed: d) }
+    std.optional.Absent => v2.compiler.self_host.generation.ArtifactNotMaterialized
   }
 }
 
-fn anc_observed(hex: String) -> Optional<ObservedArtifactDigest> {
-  match sha512_hex_digest(hex: hex) {
-    Present { value: d } =>
-      optional_present(value: observed_artifact_digest(observed: d))
-    Absent => optional_absent()
+fn anc_observed(hex: String) -> std.optional.Optional<v2.compiler.self_host.generation.ObservedArtifactDigest> {
+  match std.content_hash.sha512_hex_digest(hex: hex) {
+    std.optional.Present { value: d } =>
+      std.optional.optional_present(value: v2.compiler.self_host.generation.observed_artifact_digest(observed: d))
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn anc_hash(label: String) -> Hash {
-  symbol_identity_digest(sym: label)
+fn anc_hash(label: String) -> v2.std.node.Hash {
+  v2.std.node.symbol_identity_digest(sym: label)
 }
 
-fn anc_axis(label: String) -> Sha256Digest {
-  sha256_digest_text(text: label)
+fn anc_axis(label: String) -> std.content_hash.Sha256Digest {
+  v2.compiler.self_host.generation.sha256_digest_text(text: label)
 }
 
-fn anc_identity(artifact: GeneratedArtifactIdentity) -> GenerationIdentity {
-  GenerationIdentity {
+fn anc_identity(artifact: v2.compiler.self_host.generation.GeneratedArtifactIdentity) -> v2.compiler.self_host.generation.GenerationIdentity {
+  v2.compiler.self_host.generation.GenerationIdentity {
     producer_compiler: anc_axis(label: "producer-compiler"),
     source_closure: anc_axis(label: "source-closure"),
     target_model: anc_axis(label: "target-model"),
@@ -126,40 +47,40 @@ fn anc_identity(artifact: GeneratedArtifactIdentity) -> GenerationIdentity {
   }
 }
 
-data anc_seed_closure: RealizedEmitterClosure = RealizedEmitterClosure {
+data anc_seed_closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure = v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure {
   emitter_module_paths: ["v1.compile", "v1.compiler.emit_rust"]
 }
 
-fn anc_shared_route_closure() -> RealizedEmitterClosure {
-  realized_closure_for_v2_direct_rust_door_emit_run()
+fn anc_shared_route_closure() -> v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure {
+  v2.compiler.self_host.emitter_producer_provenance.realized_closure_for_v2_direct_rust_door_emit_run()
 }
 
-data anc_interpreted_closure: RealizedEmitterClosure = RealizedEmitterClosure {
+data anc_interpreted_closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure = v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure {
   emitter_module_paths: ["v2.compiler.emit", "v2.compiler.translate"]
 }
 
-data anc_seed_interpreter_closure: RealizedEmitterClosure = RealizedEmitterClosure {
+data anc_seed_interpreter_closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure = v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure {
   emitter_module_paths: ["v1_compiler.v1_interpreter"]
 }
 
-data anc_empty_closure: RealizedEmitterClosure = RealizedEmitterClosure {
+data anc_empty_closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure = v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure {
   emitter_module_paths: []
 }
 
-data anc_remap: BuildPathTreatment = BuildPathRemapped {
+data anc_remap: v2.compiler.self_host.ancestry.BuildPathTreatment = v2.compiler.self_host.ancestry.BuildPathRemapped {
   remap_prefix_from: "/build/native-generation",
   remap_prefix_to: "/gunbc"
 }
 
 fn anc_generation(
   generation: Int,
-  ancestry: NativeAncestry,
+  ancestry: v2.compiler.self_host.ancestry.NativeAncestry,
   artifact_hex: String,
-  read_back: ReadBackReceipt,
-  closure: RealizedEmitterClosure,
-  build_path: BuildPathTreatment
-) -> NativeGeneration {
-  NativeGeneration {
+  read_back: v2.compiler.self_host.ancestry.ReadBackReceipt,
+  closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure,
+  build_path: v2.compiler.self_host.ancestry.BuildPathTreatment
+) -> v2.compiler.self_host.ancestry.NativeGeneration {
+  v2.compiler.self_host.ancestry.NativeGeneration {
     generation: generation,
     ancestry: ancestry,
     identity: anc_identity(artifact: anc_artifact(hex: artifact_hex)),
@@ -170,26 +91,26 @@ fn anc_generation(
   }
 }
 
-fn anc_read_back(hex: String) -> ReadBackReceipt {
+fn anc_read_back(hex: String) -> v2.compiler.self_host.ancestry.ReadBackReceipt {
   match anc_observed(hex: hex) {
-    Present { value: o } => ReadBackReported { reported_artifact: o }
-    Absent => ReadBackUnperformed
+    std.optional.Present { value: o } => v2.compiler.self_host.ancestry.ReadBackReported { reported_artifact: o }
+    std.optional.Absent => v2.compiler.self_host.ancestry.ReadBackUnperformed
   }
 }
 
 fn anc_genesis(
   artifact_hex: String,
-  read_back: ReadBackReceipt,
-  closure: RealizedEmitterClosure,
-  build_path: BuildPathTreatment
-) -> Optional<NativeGeneration> {
+  read_back: v2.compiler.self_host.ancestry.ReadBackReceipt,
+  closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure,
+  build_path: v2.compiler.self_host.ancestry.BuildPathTreatment
+) -> std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration> {
   match anc_digest(hex: anc_seed_hex) {
-    Absent => optional_absent()
-    Present { value: seed } =>
-      optional_present(
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: seed } =>
+      std.optional.optional_present(
         value: anc_generation(
           generation: 0,
-          ancestry: GenesisFromSeed { seed_binary: seed },
+          ancestry: v2.compiler.self_host.ancestry.GenesisFromSeed { seed_binary: seed },
           artifact_hex: artifact_hex,
           read_back: read_back,
           closure: closure,
@@ -205,20 +126,20 @@ fn anc_successor_ran(
   parent_hex: String,
   ran_hex: String,
   artifact_hex: String,
-  read_back: ReadBackReceipt,
-  closure: RealizedEmitterClosure,
-  build_path: BuildPathTreatment
-) -> Optional<NativeGeneration> {
+  read_back: v2.compiler.self_host.ancestry.ReadBackReceipt,
+  closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure,
+  build_path: v2.compiler.self_host.ancestry.BuildPathTreatment
+) -> std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration> {
   match anc_observed(hex: parent_hex) {
-    Absent => optional_absent()
-    Present { value: parent } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: parent } =>
       match anc_observed(hex: ran_hex) {
-        Absent => optional_absent()
-        Present { value: ran } =>
-      optional_present(
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: ran } =>
+      std.optional.optional_present(
         value: anc_generation(
           generation: generation,
-          ancestry: SucceedsNative {
+          ancestry: v2.compiler.self_host.ancestry.SucceedsNative {
             parent_generation: parent_generation,
             parent_artifact: parent,
             produced_by_execution_of: ran
@@ -238,10 +159,10 @@ fn anc_successor(
   parent_generation: Int,
   parent_hex: String,
   artifact_hex: String,
-  read_back: ReadBackReceipt,
-  closure: RealizedEmitterClosure,
-  build_path: BuildPathTreatment
-) -> Optional<NativeGeneration> {
+  read_back: v2.compiler.self_host.ancestry.ReadBackReceipt,
+  closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure,
+  build_path: v2.compiler.self_host.ancestry.BuildPathTreatment
+) -> std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration> {
   anc_successor_ran(
     generation: generation,
     parent_generation: parent_generation,
@@ -254,16 +175,16 @@ fn anc_successor(
   )
 }
 
-fn anc_good_genesis() -> Optional<NativeGeneration> {
+fn anc_good_genesis() -> std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration> {
   anc_genesis(
     artifact_hex: anc_built_hex,
     read_back: anc_read_back(hex: anc_built_hex),
     closure: anc_seed_closure,
-    build_path: BuildPathPinned { directory: "/build/genesis" }
+    build_path: v2.compiler.self_host.ancestry.BuildPathPinned { directory: "/build/genesis" }
   )
 }
 
-fn anc_good_successor() -> Optional<NativeGeneration> {
+fn anc_good_successor() -> std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration> {
   anc_successor(
     generation: 1,
     parent_generation: 0,
@@ -275,24 +196,24 @@ fn anc_good_successor() -> Optional<NativeGeneration> {
   )
 }
 
-fn anc_admitted(g: Optional<NativeGeneration>) -> Bool {
+fn anc_admitted(g: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>) -> Bool {
   match g {
-    Absent => false
-    Present { value: v } =>
-      match native_generation_mint_admission(g: v) {
-        NativeGenerationAdmitted => true
-        NativeGenerationRefused { cause: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
+      match v2.compiler.self_host.ancestry.native_generation_mint_admission(g: v) {
+        v2.compiler.self_host.ancestry.NativeGenerationAdmitted => true
+        v2.compiler.self_host.ancestry.NativeGenerationRefused { cause: _ } => false
       }
   }
 }
 
-fn anc_refused_with(g: Optional<NativeGeneration>, cause: Symbol) -> Bool {
+fn anc_refused_with(g: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>, cause: v2.std.node.Symbol) -> Bool {
   match g {
-    Absent => false
-    Present { value: v } =>
-      match native_generation_mint_admission(g: v) {
-        NativeGenerationAdmitted => false
-        NativeGenerationRefused { cause: c } => c == cause
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
+      match v2.compiler.self_host.ancestry.native_generation_mint_admission(g: v) {
+        v2.compiler.self_host.ancestry.NativeGenerationAdmitted => false
+        v2.compiler.self_host.ancestry.NativeGenerationRefused { cause: c } => c == cause
       }
   }
 }
@@ -305,29 +226,29 @@ test fn native_successor_is_admitted() -> Bool {
   anc_admitted(g: anc_good_successor())
 }
 
-fn anc_producer_is(g: Optional<NativeGeneration>, expected: EmitterProducer) -> Bool {
+fn anc_producer_is(g: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>, expected: v2.compiler.self_host.emitter_producer_provenance.EmitterProducer) -> Bool {
   match g {
-    Absent => false
-    Present { value: v } =>
-      emitter_producer_eq(
-        left: native_generation_producer(g: v),
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
+      v2.compiler.self_host.emitter_producer_provenance.emitter_producer_eq(
+        left: v2.compiler.self_host.ancestry.native_generation_producer(g: v),
         right: expected
       )
   }
 }
 
 test fn producer_projection_is_seed_for_genesis_and_native_for_successor() -> Bool {
-  anc_producer_is(g: anc_good_genesis(), expected: V1SeedEmitter)
+  anc_producer_is(g: anc_good_genesis(), expected: v2.compiler.self_host.emitter_producer_provenance.V1SeedEmitter)
     && anc_producer_is(
       g: anc_good_successor(),
-      expected: V2EmitterNative { generation: 0 }
+      expected: v2.compiler.self_host.emitter_producer_provenance.V2EmitterNative { generation: 0 }
     )
-    && !anc_producer_is(g: anc_good_successor(), expected: V1SeedEmitter)
-    && !anc_producer_is(g: anc_good_successor(), expected: V2EmitterInterpreted)
-    && !anc_producer_is(g: anc_good_genesis(), expected: V2EmitterInterpreted)
+    && !anc_producer_is(g: anc_good_successor(), expected: v2.compiler.self_host.emitter_producer_provenance.V1SeedEmitter)
+    && !anc_producer_is(g: anc_good_successor(), expected: v2.compiler.self_host.emitter_producer_provenance.V2EmitterInterpreted)
+    && !anc_producer_is(g: anc_good_genesis(), expected: v2.compiler.self_host.emitter_producer_provenance.V2EmitterInterpreted)
     && !anc_producer_is(
       g: anc_good_successor(),
-      expected: V2EmitterNative { generation: 1 }
+      expected: v2.compiler.self_host.emitter_producer_provenance.V2EmitterNative { generation: 1 }
     )
 }
 
@@ -418,7 +339,7 @@ test fn successor_without_a_read_back_is_refused() -> Bool {
       parent_generation: 0,
       parent_hex: anc_built_hex,
       artifact_hex: anc_other_hex,
-      read_back: ReadBackUnperformed,
+      read_back: v2.compiler.self_host.ancestry.ReadBackUnperformed,
       closure: anc_shared_route_closure(),
       build_path: anc_remap
     ),
@@ -480,7 +401,7 @@ test fn build_path_treatment_discriminates_genesis_from_recurrence() -> Bool {
       artifact_hex: anc_other_hex,
       read_back: anc_read_back(hex: anc_other_hex),
       closure: anc_shared_route_closure(),
-      build_path: BuildPathPinned { directory: "/build/successor" }
+      build_path: v2.compiler.self_host.ancestry.BuildPathPinned { directory: "/build/successor" }
     ),
     cause: ^ancestry_successor_build_path_pinned
   )
@@ -492,7 +413,7 @@ test fn build_path_treatment_discriminates_genesis_from_recurrence() -> Bool {
         artifact_hex: anc_other_hex,
         read_back: anc_read_back(hex: anc_other_hex),
         closure: anc_shared_route_closure(),
-        build_path: BuildPathUnresolved
+        build_path: v2.compiler.self_host.ancestry.BuildPathUnresolved
       ),
       cause: ^ancestry_build_path_unresolved
     )
@@ -501,7 +422,7 @@ test fn build_path_treatment_discriminates_genesis_from_recurrence() -> Bool {
         artifact_hex: anc_built_hex,
         read_back: anc_read_back(hex: anc_built_hex),
         closure: anc_seed_closure,
-        build_path: BuildPathUnresolved
+        build_path: v2.compiler.self_host.ancestry.BuildPathUnresolved
       ),
       cause: ^ancestry_build_path_unresolved
     )
@@ -513,7 +434,7 @@ test fn genesis_whose_closure_omits_the_seed_is_refused() -> Bool {
       artifact_hex: anc_built_hex,
       read_back: anc_read_back(hex: anc_built_hex),
       closure: anc_shared_route_closure(),
-      build_path: BuildPathPinned { directory: "/build/genesis" }
+      build_path: v2.compiler.self_host.ancestry.BuildPathPinned { directory: "/build/genesis" }
     ),
     cause: ^ancestry_genesis_closure_omits_seed
   )
@@ -536,17 +457,17 @@ test fn read_back_reported_against_an_unbuilt_artifact_is_refused() -> Bool {
 
 test fn a_genesis_numbered_other_than_zero_is_refused() -> Bool {
   match anc_digest(hex: anc_seed_hex) {
-    Absent => false
-    Present { value: seed } =>
+    std.optional.Absent => false
+    std.optional.Present { value: seed } =>
       anc_refused_with(
-        g: optional_present(
+        g: std.optional.optional_present(
           value: anc_generation(
             generation: 2,
-            ancestry: GenesisFromSeed { seed_binary: seed },
+            ancestry: v2.compiler.self_host.ancestry.GenesisFromSeed { seed_binary: seed },
             artifact_hex: anc_built_hex,
             read_back: anc_read_back(hex: anc_built_hex),
             closure: anc_seed_closure,
-            build_path: BuildPathPinned { directory: "/build/genesis" }
+            build_path: v2.compiler.self_host.ancestry.BuildPathPinned { directory: "/build/genesis" }
           )
         ),
         cause: ^ancestry_genesis_not_generation_zero
@@ -561,7 +482,7 @@ test fn joining_an_ancestor_that_was_never_built_is_refused_by_name() -> Bool {
       artifact_hex: "not-a-sha512-digest",
       read_back: anc_read_back(hex: anc_built_hex),
       closure: anc_seed_closure,
-      build_path: BuildPathPinned { directory: "/build/genesis" }
+      build_path: v2.compiler.self_host.ancestry.BuildPathPinned { directory: "/build/genesis" }
     ),
     cause: ^ancestry_succession_ancestor_artifact_not_materialized
   )
@@ -569,27 +490,27 @@ test fn joining_an_ancestor_that_was_never_built_is_refused_by_name() -> Bool {
 
 test fn genesis_is_admitted_once_and_refused_thereafter() -> Bool {
   match anc_good_genesis() {
-    Absent => false
-    Present { value: g } =>
-      match admit_genesis(standing: GenesisNotExecuted, candidate: g) {
-        GenesisRefused { cause: _ } => false
-        GenesisAdmitted =>
-          match admit_genesis(
-            standing: GenesisExecuted { genesis: g },
+    std.optional.Absent => false
+    std.optional.Present { value: g } =>
+      match v2.compiler.self_host.ancestry.admit_genesis(standing: v2.compiler.self_host.ancestry.GenesisNotExecuted, candidate: g) {
+        v2.compiler.self_host.ancestry.GenesisRefused { cause: _ } => false
+        v2.compiler.self_host.ancestry.GenesisAdmitted =>
+          match v2.compiler.self_host.ancestry.admit_genesis(
+            standing: (v2.compiler.self_host.ancestry.GenesisExecuted { genesis: g }),
             candidate: g
           ) {
-            GenesisAdmitted => false
-            GenesisRefused { cause: second } =>
+            v2.compiler.self_host.ancestry.GenesisAdmitted => false
+            v2.compiler.self_host.ancestry.GenesisRefused { cause: second } =>
               (second == ^genesis_already_executed)
                 && match anc_good_successor() {
-                  Absent => false
-                  Present { value: s } =>
-                    match admit_genesis(
-                      standing: GenesisNotExecuted,
+                  std.optional.Absent => false
+                  std.optional.Present { value: s } =>
+                    match v2.compiler.self_host.ancestry.admit_genesis(
+                      standing: v2.compiler.self_host.ancestry.GenesisNotExecuted,
                       candidate: s
                     ) {
-                      GenesisAdmitted => false
-                      GenesisRefused { cause: third } =>
+                      v2.compiler.self_host.ancestry.GenesisAdmitted => false
+                      v2.compiler.self_host.ancestry.GenesisRefused { cause: third } =>
                         third == ^genesis_candidate_is_not_a_genesis
                     }
                 }
@@ -599,101 +520,101 @@ test fn genesis_is_admitted_once_and_refused_thereafter() -> Bool {
 }
 
 test fn missing_ancestor_refuses_naming_the_generation_expected() -> Bool {
-  match acquire_native_ancestor(
+  match v2.compiler.self_host.ancestry.acquire_native_ancestor(
     expected_generation: 3,
-    available: optional_absent()
+    available: std.optional.optional_absent()
   ) {
-    NativeAncestorMissing { expected_generation: n } => n == 3
-    NativeAncestorAcquired { ancestor: _ } => false
-    NativeAncestorUnverified { expected_generation: _, cause: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorMissing { expected_generation: n } => n == 3
+    v2.compiler.self_host.ancestry.NativeAncestorAcquired { ancestor: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorUnverified { expected_generation: _, cause: _ } => false
   }
 }
 
 test fn ancestor_of_the_wrong_generation_is_unverified() -> Bool {
-  match acquire_native_ancestor(
+  match v2.compiler.self_host.ancestry.acquire_native_ancestor(
     expected_generation: 3,
     available: anc_good_successor()
   ) {
-    NativeAncestorUnverified { expected_generation: n, cause: c } =>
+    v2.compiler.self_host.ancestry.NativeAncestorUnverified { expected_generation: n, cause: c } =>
       (n == 3) && (c == ^ancestor_generation_is_not_the_one_expected)
-    NativeAncestorAcquired { ancestor: _ } => false
-    NativeAncestorMissing { expected_generation: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorAcquired { ancestor: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorMissing { expected_generation: _ } => false
   }
 }
 
 test fn unverified_ancestor_carries_the_mints_own_cause() -> Bool {
-  match acquire_native_ancestor(
+  match v2.compiler.self_host.ancestry.acquire_native_ancestor(
     expected_generation: 1,
     available: anc_successor(
       generation: 1,
       parent_generation: 0,
       parent_hex: anc_built_hex,
       artifact_hex: anc_other_hex,
-      read_back: ReadBackUnperformed,
+      read_back: v2.compiler.self_host.ancestry.ReadBackUnperformed,
       closure: anc_shared_route_closure(),
       build_path: anc_remap
     )
   ) {
-    NativeAncestorUnverified { expected_generation: n, cause: c } =>
+    v2.compiler.self_host.ancestry.NativeAncestorUnverified { expected_generation: n, cause: c } =>
       (n == 1) && (c == ^ancestry_read_back_unperformed)
-    NativeAncestorAcquired { ancestor: _ } => false
-    NativeAncestorMissing { expected_generation: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorAcquired { ancestor: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorMissing { expected_generation: _ } => false
   }
 }
 
 test fn admissible_ancestor_of_the_expected_generation_is_acquired() -> Bool {
-  match acquire_native_ancestor(
+  match v2.compiler.self_host.ancestry.acquire_native_ancestor(
     expected_generation: 1,
     available: anc_good_successor()
   ) {
-    NativeAncestorAcquired { ancestor: a } => a.generation == 1
-    NativeAncestorMissing { expected_generation: _ } => false
-    NativeAncestorUnverified { expected_generation: _, cause: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorAcquired { ancestor: a } => a.generation == 1
+    v2.compiler.self_host.ancestry.NativeAncestorMissing { expected_generation: _ } => false
+    v2.compiler.self_host.ancestry.NativeAncestorUnverified { expected_generation: _, cause: _ } => false
   }
 }
 
 fn anc_join_verdict(
-  successor: Optional<NativeGeneration>,
-  ancestor: Optional<NativeGeneration>
-) -> Optional<SuccessionJoin> {
+  successor: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>,
+  ancestor: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>
+) -> std.optional.Optional<SuccessionJoin> {
   match successor {
-    Absent => optional_absent()
-    Present { value: s } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: s } =>
       match ancestor {
-        Absent => optional_absent()
-        Present { value: a } =>
-          optional_present(
-            value: successor_names_its_ancestor(successor: s, ancestor: a)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: a } =>
+          std.optional.optional_present(
+            value: v2.compiler.self_host.ancestry.successor_names_its_ancestor(successor: s, ancestor: a)
           )
       }
   }
 }
 
 fn anc_joined(
-  successor: Optional<NativeGeneration>,
-  ancestor: Optional<NativeGeneration>
+  successor: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>,
+  ancestor: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>
 ) -> Bool {
   match anc_join_verdict(successor: successor, ancestor: ancestor) {
-    Absent => false
-    Present { value: v } =>
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
       match v {
-        SuccessionJoined => true
-        SuccessionRefused { cause: _ } => false
+        v2.compiler.self_host.ancestry.SuccessionJoined => true
+        v2.compiler.self_host.ancestry.SuccessionRefused { cause: _ } => false
       }
   }
 }
 
 fn anc_join_refused_with(
-  successor: Optional<NativeGeneration>,
-  ancestor: Optional<NativeGeneration>,
-  cause: Symbol
+  successor: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>,
+  ancestor: std.optional.Optional<v2.compiler.self_host.ancestry.NativeGeneration>,
+  cause: v2.std.node.Symbol
 ) -> Bool {
   match anc_join_verdict(successor: successor, ancestor: ancestor) {
-    Absent => false
-    Present { value: v } =>
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
       match v {
-        SuccessionJoined => false
-        SuccessionRefused { cause: c } => c == cause
+        v2.compiler.self_host.ancestry.SuccessionJoined => false
+        v2.compiler.self_host.ancestry.SuccessionRefused { cause: c } => c == cause
       }
   }
 }
@@ -706,7 +627,7 @@ test fn successor_joins_its_ancestor_by_artifact_identity() -> Bool {
         artifact_hex: anc_other_hex,
         read_back: anc_read_back(hex: anc_other_hex),
         closure: anc_seed_closure,
-        build_path: BuildPathPinned { directory: "/build/genesis" }
+        build_path: v2.compiler.self_host.ancestry.BuildPathPinned { directory: "/build/genesis" }
       ),
       cause: ^ancestry_succession_parent_artifact_mismatch
     )
@@ -738,10 +659,10 @@ test fn a_successor_naming_a_different_parent_generation_is_refused_by_name() ->
 
 test fn ancestor_identity_moving_on_an_axis_is_no_longer_current() -> Bool {
   match anc_good_genesis() {
-    Absent => false
-    Present { value: a } =>
-      generation_identity_agrees(left: a.identity, right: a.identity)
-        && !generation_identity_agrees(
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      v2.compiler.self_host.generation.generation_identity_agrees(left: a.identity, right: a.identity)
+        && !v2.compiler.self_host.generation.generation_identity_agrees(
           left: a.identity,
           right: anc_identity(artifact: anc_artifact(hex: anc_other_hex))
         )

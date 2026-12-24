@@ -6,14 +6,6 @@ use self::DocSourceKind::*;
 use self::FermiDepth::*;
 use self::TopologyNodeKind::*;
 use self::WherePredicateMarker::*;
-pub use crate::std_algebra::{
-    algebra_type_param_names, carrier_container_algebra_rows, carrier_container_alias_rows,
-    carrier_container_arity_rows, carrier_container_roster_map, collection_map_shape,
-    kernel_algebra_profile, list_head, map_lookup, FinitePowerSet, FinitelySupportedFunction,
-    FreeMonoid,
-};
-pub use crate::std_optional::{optional_absent, optional_present, Optional};
-pub use crate::std_unicode_types::unicode_scalar;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -70,7 +62,10 @@ pub fn container_param_names_for(kind_name: String) -> Rc<Vec<String>> {
     if (kind_name.clone() == "Witness".to_string()) {
         Rc::new(vec!["T".to_string()])
     } else {
-        match v1_rt::lookup(&kernel_algebra_profile(), kind_name.clone()) {
+        match v1_rt::lookup(
+            &crate::std_algebra::kernel_algebra_profile(),
+            kind_name.clone(),
+        ) {
             Some(p) => crate::std_algebra::algebra_type_param_names(p.clone()),
             std::option::Option::None => Rc::new(vec![]),
         }
@@ -387,7 +382,7 @@ pub fn path_segment_is_safe(raw: String) -> bool {
         || v1_rt::string_contains(&raw, "/".to_string()))
         || v1_rt::string_contains(&raw, "\\".to_string()))
         || v1_rt::string_contains(&raw, "\n".to_string()))
-        || v1_rt::string_contains(&raw, "\x0d".to_string()))
+        || v1_rt::string_contains(&raw, "\r".to_string()))
         || v1_rt::string_contains(&raw, "\x00".to_string()))
 }
 

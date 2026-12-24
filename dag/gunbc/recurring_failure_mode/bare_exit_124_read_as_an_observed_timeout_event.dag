@@ -1,12 +1,9 @@
 module gunbc.recurring_failure_mode.bare_exit_124_read_as_an_observed_timeout_event
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
 
-data bare_exit_124_read_as_an_observed_timeout_event: RecurringFailureMode = RecurringFailureMode {
-  identity: "bare_exit_124_read_as_an_observed_timeout_event" as NonEmptyStr,
-  rung: RungUnread { cause: BlockerClassUnstated },
+data bare_exit_124_read_as_an_observed_timeout_event: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "bare_exit_124_read_as_an_observed_timeout_event" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
 
   receipts: [
     "**A reported exit status of 124 does not establish that a wall-clock bound fired, and classifying it as an observed timeout kill asserts an observation the classifier does not hold** (INVALID STATE: GNU coreutils `timeout` returns 124 when it kills a command at its deadline AND otherwise returns the managed command's own status, so a child that simply exits 124 is indistinguishable from a deadline expiry. A classifier that receives only an exit code and a reason string has no timeout event to read, and rendering one is the fabricated-plausible-output failure gunbc.design_argument::fail_closed forbids.)",
@@ -22,13 +19,13 @@ data bare_exit_124_read_as_an_observed_timeout_event: RecurringFailureMode = Rec
     "NEXT-RUNG TRIGGER, A CAPABILITY AND NOT AN ARTIFACT: a typed, EXECUTION-BOUND observation emitted AT THE ACTUAL DEADLINE-ENFORCEMENT DECISION and carried to whatever classifies the outcome. CONSTRUCTING A GNU TIMEOUT INVOCATION DOES NOT ESTABLISH THAT ITS DEADLINE FIRED, and an earlier draft of this row said otherwise: the boot-probe route only BUILT an ArgvCommand through timeout_command, and boot_probe_verdict then received a ProcessObservation and inferred expiry from its exit code, so nothing in this corpus observed the enforcement decision at the time. Requesting a bound is not observing that it fired. THE GAP IS CLOSED AT THIS SITE by gunbc#17013: runner_microvm_boot_probe_run_bounded imposes the bound itself, signals the group it started itself, and mints the typed ExecutionBoundReceipt the classifier reads -- a fired bound is BoundFired carrying the deadline VALUE it imposed plus the kernel's own reap classification, and the four directions (a child's own 124, a child's own 137, a real expiry this layer caused, a forger printing upstream's diagnostic) are witnessed with real spawns in test.claim.runner.runner_microvm_boot_probe_lifecycle_witness. Where the observation cannot be read the classifier refuses; it never falls back to the bare status. For an Actions job bound the observation must IDENTIFY TIMEOUT AS THE CANCELLATION CAUSE, since a workflow can also be cancelled by hand and a generic cancellation event would readmit the same ambiguity one layer up. Exit status, elapsed duration and generic cancellation are NOT substitutes -- elapsed duration in particular is the arm gunbc.host.memory_stall_refusal memory_stall_signal_choice_note refuses, and the 6 ms versus 111 ms separation above is exactly the reading that would license it. The boot-probe route WAS an initial integration site with no producer of it; as of gunbc#17013 it is one, and the sentence above describes the state this row was written against. Until such an observation exists, the FLOOR classifier leaves a bare 124 Structural and fails CLOSED, which is the correct disposition there for an unidentified status; that statement is scoped to the floor and explicitly does not describe the boot-probe consumer, which this row recorded returning BootExceededHostDeadline off the same bare status until gunbc#17013. The floor classifier remains withdrawn and is NOT re-attempted here: the floor has no GNU timeout producer, so its only reachable 124 is a subject's own.",
   ],
   evidence: [
-    DeclarationRef { module_path: "extdeps.tools.gnu_coreutils", decl_name: "coreutils_timeout_expired_exit_code", field: WholeDeclaration },
-    DeclarationRef { module_path: "extdeps.tools.gnu_coreutils", decl_name: "timeout_command", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.ci.ci_failure_class", decl_name: "classify_failure_exit", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.ci.ci_failure_class", decl_name: "floor_attempt_receipt_write_stmts", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.runner.runner_microvm_boot_probe", decl_name: "boot_probe_verdict", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.runner.runner_microvm_boot_probe", decl_name: "runner_microvm_boot_probe_run_bounded", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.runner.runner_microvm_boot_probe", decl_name: "ExecutionBoundReceipt", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.host.memory_stall_refusal", decl_name: "memory_stall_verdict", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "extdeps.tools.gnu_coreutils", decl_name: "coreutils_timeout_expired_exit_code", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "extdeps.tools.gnu_coreutils", decl_name: "timeout_command", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.ci.ci_failure_class", decl_name: "classify_failure_exit", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.ci.ci_failure_class", decl_name: "floor_attempt_receipt_write_stmts", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.runner.runner_microvm_boot_probe", decl_name: "boot_probe_verdict", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.runner.runner_microvm_boot_probe", decl_name: "runner_microvm_boot_probe_run_bounded", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.runner.runner_microvm_boot_probe", decl_name: "ExecutionBoundReceipt", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.host.memory_stall_refusal", decl_name: "memory_stall_verdict", field: std.decl_ref.WholeDeclaration },
   ],
 }

@@ -1,13 +1,9 @@
 module gunbc.serving.home_serving_power_policy
 
-import std.optional { Optional, Present, Absent }
-import std.measure { Watt, measure_le }
-import std.decl_ref { decl_ref }
-import extdeps.external_authority { CitedFigureStanding }
 
 type HomeServingPowerReading {
-  limit: Watt
-  standing: CitedFigureStanding
+  limit: std.measure.Watt
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HomeServingPowerCause
@@ -15,7 +11,7 @@ type HomeServingPowerCause
   | TdpStandingUnstated
   | AppliedLimitUnread
   | AppliedStandingUnstated
-  | AppliedLimitExceedsTdp { applied_watts: Watt, tdp_watts: Watt }
+  | AppliedLimitExceedsTdp { applied_watts: std.measure.Watt, tdp_watts: std.measure.Watt }
 
 type HomeServingPowerPolicy
   = PowerPolicyUnread { cause: HomeServingPowerCause }
@@ -23,15 +19,15 @@ type HomeServingPowerPolicy
   | PowerPolicyAdmitted { admission: HomeServingPowerAdmission }
 
 type HomeServingPowerAdmission sole_constructor {
-  tdp_watts: Watt
-  tdp_standing: CitedFigureStanding
-  applied_watts: Watt
-  applied_standing: CitedFigureStanding
+  tdp_watts: std.measure.Watt
+  tdp_standing: extdeps.external_authority.CitedFigureStanding
+  applied_watts: std.measure.Watt
+  applied_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn home_serving_power_admission(tdp_watts: Watt, tdp_standing: CitedFigureStanding, applied_watts: Watt, applied_standing: CitedFigureStanding) -> HomeServingPowerAdmission
+fn home_serving_power_admission(tdp_watts: std.measure.Watt, tdp_standing: extdeps.external_authority.CitedFigureStanding, applied_watts: std.measure.Watt, applied_standing: extdeps.external_authority.CitedFigureStanding) -> HomeServingPowerAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.home_serving_power_policy", decl_name: "compare_applied_to_tdp"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.home_serving_power_policy", decl_name: "compare_applied_to_tdp"),
   ]
   = HomeServingPowerAdmission {
     tdp_watts: tdp_watts,
@@ -40,18 +36,18 @@ fn home_serving_power_admission(tdp_watts: Watt, tdp_standing: CitedFigureStandi
     applied_standing: applied_standing,
   }
 
-fn home_serving_power_admission_tdp(admission: HomeServingPowerAdmission) -> Watt {
+fn home_serving_power_admission_tdp(admission: HomeServingPowerAdmission) -> std.measure.Watt {
   admission.tdp_watts
 }
 
-fn home_serving_power_admission_applied(admission: HomeServingPowerAdmission) -> Watt {
+fn home_serving_power_admission_applied(admission: HomeServingPowerAdmission) -> std.measure.Watt {
   admission.applied_watts
 }
 
-fn home_serving_power_policy(tdp: Optional<HomeServingPowerReading>, applied: Optional<HomeServingPowerReading>) -> HomeServingPowerPolicy {
+fn home_serving_power_policy(tdp: std.optional.Optional<HomeServingPowerReading>, applied: std.optional.Optional<HomeServingPowerReading>) -> HomeServingPowerPolicy {
   match tdp {
-    Absent => PowerPolicyUnread { cause: TdpUnread }
-    Present { value: t } => match t.standing {
+    std.optional.Absent => PowerPolicyUnread { cause: TdpUnread }
+    std.optional.Present { value: t } => match t.standing {
       TranscribedUncited { read_obligation: _ } => PowerPolicyUnread { cause: TdpStandingUnstated }
       CitedToAuthority { authority: _ } => policy_under_grounded_tdp(t: t, applied: applied)
       ObservedByReceipt { observed: _ } => policy_under_grounded_tdp(t: t, applied: applied)
@@ -59,10 +55,10 @@ fn home_serving_power_policy(tdp: Optional<HomeServingPowerReading>, applied: Op
   }
 }
 
-fn policy_under_grounded_tdp(t: HomeServingPowerReading, applied: Optional<HomeServingPowerReading>) -> HomeServingPowerPolicy {
+fn policy_under_grounded_tdp(t: HomeServingPowerReading, applied: std.optional.Optional<HomeServingPowerReading>) -> HomeServingPowerPolicy {
   match applied {
-    Absent => PowerPolicyUnread { cause: AppliedLimitUnread }
-    Present { value: a } => match a.standing {
+    std.optional.Absent => PowerPolicyUnread { cause: AppliedLimitUnread }
+    std.optional.Present { value: a } => match a.standing {
       TranscribedUncited { read_obligation: _ } => PowerPolicyUnread { cause: AppliedStandingUnstated }
       CitedToAuthority { authority: _ } => compare_applied_to_tdp(t: t, a: a)
       ObservedByReceipt { observed: _ } => compare_applied_to_tdp(t: t, a: a)
@@ -71,7 +67,7 @@ fn policy_under_grounded_tdp(t: HomeServingPowerReading, applied: Optional<HomeS
 }
 
 fn compare_applied_to_tdp(t: HomeServingPowerReading, a: HomeServingPowerReading) -> HomeServingPowerPolicy {
-  if measure_le(a: a.limit, b: t.limit) {
+  if std.measure.measure_le(a: a.limit, b: t.limit) {
     PowerPolicyAdmitted {
       admission: home_serving_power_admission(
         tdp_watts: t.limit,

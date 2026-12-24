@@ -1,31 +1,12 @@
 module test.claim.auth.branch_run_grant_broker_workflow_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, CommitSha }
-import std.optional { Present, Absent }
-import v2.std.diagnostic { outcome_accepted_value }
-import extdeps.github.actions {
-  PermRead, PermWrite, workflow_run_display_title_at,
-  DisplayTitleIsWorkflowName, DisplayTitleIsRenderedRunName, DisplayTitleRenderingUncited,
-}
-import extdeps.github.github { GitHubUser, User }
-import extdeps.github.workflow_runs { WorkflowRun, InProgress, GitHubWorkflowRunId }
-import gunbc.auth.branch_dispatch_federation { BranchRunKey }
-import gunbc.fleet.branch_run_grant_broker_workflow {
-  BranchRunGrantBrokerWorkflowGenerated, BranchRunGrantBrokerWorkflowGenerationRefused,
-  expected_branch_run_grant_broker_workflow_yml, branch_run_grant_broker_job, branch_run_grant_broker_job_condition,
-  branch_run_grant_broker_activity, branch_run_grant_broker_requesting_workflow, branch_run_grant_broker_prefilter,
-  broker_prefilter_admits, BrokerPayloadReading,
-}
-import gunbc.auth.branch_run_grant_broker { broker_decision_for, BrokerDecision, BrokerDispatchesGrant, BrokerAsksForNothing, BrokerRefused }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_job }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn broker_yml() -> String {
-  match expected_branch_run_grant_broker_workflow_yml() {
-    BranchRunGrantBrokerWorkflowGenerated { content: c } => c
-    BranchRunGrantBrokerWorkflowGenerationRefused { reason: _ } => ""
+  match gunbc.fleet.branch_run_grant_broker_workflow.expected_branch_run_grant_broker_workflow_yml() {
+    gunbc.fleet.branch_run_grant_broker_workflow.BranchRunGrantBrokerWorkflowGenerated { content: c } => c
+    gunbc.fleet.branch_run_grant_broker_workflow.BranchRunGrantBrokerWorkflowGenerationRefused { reason: _ } => ""
   }
 }
 
@@ -35,83 +16,83 @@ test fn the_broker_is_triggered_by_a_requested_fleet_converge_run() -> Bool {
     && y.contains("workflows: [fleet-converge]")
     && y.contains("types: [requested]")
     && y.contains("runs-on: ubuntu-24.04-arm")
-    && branch_run_grant_broker_job_condition() == "github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository"
+    && gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_job_condition() == "github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository"
     && !y.contains("display_title")
     && y.contains("${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}")
 }
 
 fn requested_title(rendered_title: String) -> String {
-  match workflow_run_display_title_at(activity: branch_run_grant_broker_activity) {
-    DisplayTitleIsWorkflowName { ground: _ } => branch_run_grant_broker_requesting_workflow
-    DisplayTitleIsRenderedRunName { ground: _ } => rendered_title
-    DisplayTitleRenderingUncited => branch_run_grant_broker_requesting_workflow
+  match extdeps.github.actions.workflow_run_display_title_at(activity: gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_activity) {
+    extdeps.github.actions.DisplayTitleIsWorkflowName { ground: _ } => gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_requesting_workflow
+    extdeps.github.actions.DisplayTitleIsRenderedRunName { ground: _ } => rendered_title
+    extdeps.github.actions.DisplayTitleRenderingUncited => gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_requesting_workflow
   }
 }
 
-fn payload(event: String, same_repository: Bool) -> BrokerPayloadReading {
-  BrokerPayloadReading { originating_event: event, head_repository_is_this_repository: same_repository }
+fn payload(event: String, same_repository: Bool) -> gunbc.fleet.branch_run_grant_broker_workflow.BrokerPayloadReading {
+  gunbc.fleet.branch_run_grant_broker_workflow.BrokerPayloadReading { originating_event: event, head_repository_is_this_repository: same_repository }
 }
 
 test fn a_requested_mtcollins1_boot_dispatch_reaches_the_broker_job() -> Bool {
-  broker_prefilter_admits(p: payload(event: "workflow_dispatch", same_repository: true))
-    && !branch_run_grant_broker_job_condition().contains("display_title")
+  gunbc.fleet.branch_run_grant_broker_workflow.broker_prefilter_admits(p: payload(event: "workflow_dispatch", same_repository: true))
+    && !gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_job_condition().contains("display_title")
     && !requested_title(rendered_title: "fleet-converge mtcollins1_boot srv1 nonce=mc1boot-br-20261023033132").contains(" mtcollins1_boot ")
 }
 
 test fn the_broker_job_refuses_a_fork_and_an_undispatched_run() -> Bool {
-  !broker_prefilter_admits(p: payload(event: "workflow_dispatch", same_repository: false))
-    && !broker_prefilter_admits(p: payload(event: "push", same_repository: true))
+  !gunbc.fleet.branch_run_grant_broker_workflow.broker_prefilter_admits(p: payload(event: "workflow_dispatch", same_repository: false))
+    && !gunbc.fleet.branch_run_grant_broker_workflow.broker_prefilter_admits(p: payload(event: "push", same_repository: true))
 }
 
-fn a_run(title: String, branch: String) -> WorkflowRun {
+fn a_run(title: String, branch: String) -> extdeps.github.workflow_runs.WorkflowRun {
   a_run_of(title: title, branch: branch, path: ".github/workflows/fleet-converge.yml", event: "workflow_dispatch")
 }
 
-fn a_run_of(title: String, branch: String, path: String, event: String) -> WorkflowRun {
-  WorkflowRun {
-    id: 7, name: Present { value: title }, display_title: Present { value: title }, path: Present { value: path },
-    head_sha: "0123456789abcdef0123456789abcdef01234567" as CommitSha, head_branch: Present { value: branch },
-    event: event, status: InProgress, conclusion: none,
+fn a_run_of(title: String, branch: String, path: String, event: String) -> extdeps.github.workflow_runs.WorkflowRun {
+  extdeps.github.workflow_runs.WorkflowRun {
+    id: 7, name: std.optional.Present { value: title }, display_title: std.optional.Present { value: title }, path: std.optional.Present { value: path },
+    head_sha: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha, head_branch: std.optional.Present { value: branch },
+    event: event, status: extdeps.github.workflow_runs.InProgress, conclusion: none,
     workflow_id: 15, run_number: 900, run_attempt: 1,
-    actor: none, triggering_actor: Present { value: GitHubUser { login: "operator", id: 1, type: User } },
+    actor: none, triggering_actor: std.optional.Present { value: extdeps.github.github.GitHubUser { login: "operator", id: 1, type: extdeps.github.github.User } },
     html_url: "https://github.com/gunb-ai/gunbc/actions/runs/7", created_at: "2026-10-23T03:31:33Z",
     updated_at: "2026-10-23T03:31:33Z", pull_requests: [],
   }
 }
 
-fn decision_word(d: BrokerDecision) -> String {
+fn decision_word(d: gunbc.auth.branch_run_grant_broker.BrokerDecision) -> String {
   match d {
-    BrokerDispatchesGrant => "dispatch"
-    BrokerAsksForNothing => "nothing"
-    BrokerRefused { reason: _ } => "refused"
+    gunbc.auth.branch_run_grant_broker.BrokerDispatchesGrant => "dispatch"
+    gunbc.auth.branch_run_grant_broker.BrokerAsksForNothing => "nothing"
+    gunbc.auth.branch_run_grant_broker.BrokerRefused { reason: _ } => "refused"
   }
 }
 
-data the_key: BranchRunKey = BranchRunKey { run_id: GitHubWorkflowRunId { value: 7 }, run_attempt: 1 }
+data the_key: gunbc.auth.branch_dispatch_federation.BranchRunKey = gunbc.auth.branch_dispatch_federation.BranchRunKey { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 }, run_attempt: 1 }
 
 test fn the_broker_decides_from_the_runs_rendered_title() -> Bool {
-  decision_word(d: broker_decision_for(key: the_key, run: a_run(title: "fleet-converge apply srv3 nonce=", branch: "session/x"))) == "dispatch"
-    && decision_word(d: broker_decision_for(key: the_key, run: a_run(title: "fleet-converge apply srv3 nonce=", branch: "main"))) == "nothing"
-    && decision_word(d: broker_decision_for(key: the_key, run: a_run(title: "fleet-converge microvm_network_apply srv3 nonce=", branch: "session/x"))) == "nothing"
-    && decision_word(d: broker_decision_for(key: the_key, run: a_run(title: "fleet-converge", branch: "session/x"))) == "refused"
-    && match broker_decision_for(key: the_key, run: untitled(r: a_run(title: "fleet-converge apply srv3 nonce=", branch: "session/x"))) {
-      BrokerRefused { reason: r } => (r as String).contains("no display_title")
-      BrokerDispatchesGrant => false
-      BrokerAsksForNothing => false
+  decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: a_run(title: "fleet-converge apply srv3 nonce=", branch: "session/x"))) == "dispatch"
+    && decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: a_run(title: "fleet-converge apply srv3 nonce=", branch: "main"))) == "nothing"
+    && decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: a_run(title: "fleet-converge microvm_network_apply srv3 nonce=", branch: "session/x"))) == "nothing"
+    && decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: a_run(title: "fleet-converge", branch: "session/x"))) == "refused"
+    && match gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: untitled(r: a_run(title: "fleet-converge apply srv3 nonce=", branch: "session/x"))) {
+      gunbc.auth.branch_run_grant_broker.BrokerRefused { reason: r } => (r as String).contains("no display_title")
+      gunbc.auth.branch_run_grant_broker.BrokerDispatchesGrant => false
+      gunbc.auth.branch_run_grant_broker.BrokerAsksForNothing => false
     }
 }
 
 test fn the_broker_refuses_a_run_record_that_is_not_the_named_fleet_converge_dispatch() -> Bool {
   let granted = "fleet-converge apply srv3 nonce="
-  decision_word(d: broker_decision_for(key: the_key, run: a_run_of(title: granted, branch: "session/x", path: ".github/workflows/heal.yml", event: "workflow_dispatch"))) == "refused"
-    && decision_word(d: broker_decision_for(key: the_key, run: a_run_of(title: granted, branch: "session/x", path: ".github/workflows/fleet-converge.yml", event: "pull_request"))) == "refused"
-    && decision_word(d: broker_decision_for(key: BranchRunKey { run_id: GitHubWorkflowRunId { value: 8 }, run_attempt: 1 }, run: a_run(title: granted, branch: "session/x"))) == "refused"
-    && decision_word(d: broker_decision_for(key: BranchRunKey { run_id: GitHubWorkflowRunId { value: 7 }, run_attempt: 2 }, run: a_run(title: granted, branch: "session/x"))) == "refused"
-    && decision_word(d: broker_decision_for(key: the_key, run: a_run(title: granted, branch: "session/x"))) == "dispatch"
+  decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: a_run_of(title: granted, branch: "session/x", path: ".github/workflows/heal.yml", event: "workflow_dispatch"))) == "refused"
+    && decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: a_run_of(title: granted, branch: "session/x", path: ".github/workflows/fleet-converge.yml", event: "pull_request"))) == "refused"
+    && decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: gunbc.auth.branch_dispatch_federation.BranchRunKey { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 8 }, run_attempt: 1 }, run: a_run(title: granted, branch: "session/x"))) == "refused"
+    && decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: gunbc.auth.branch_dispatch_federation.BranchRunKey { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 }, run_attempt: 2 }, run: a_run(title: granted, branch: "session/x"))) == "refused"
+    && decision_word(d: gunbc.auth.branch_run_grant_broker.broker_decision_for(key: the_key, run: a_run(title: granted, branch: "session/x"))) == "dispatch"
 }
 
-fn untitled(r: WorkflowRun) -> WorkflowRun {
-  WorkflowRun {
+fn untitled(r: extdeps.github.workflow_runs.WorkflowRun) -> extdeps.github.workflow_runs.WorkflowRun {
+  extdeps.github.workflow_runs.WorkflowRun {
     id: r.id, name: r.name, display_title: none, path: r.path, head_sha: r.head_sha, head_branch: r.head_branch,
     event: r.event, status: r.status, conclusion: r.conclusion, workflow_id: r.workflow_id, run_number: r.run_number, run_attempt: r.run_attempt,
     actor: r.actor, triggering_actor: r.triggering_actor, html_url: r.html_url, created_at: r.created_at, updated_at: r.updated_at, pull_requests: r.pull_requests,
@@ -119,20 +100,20 @@ fn untitled(r: WorkflowRun) -> WorkflowRun {
 }
 
 test fn only_the_broker_holds_actions_write() -> Bool {
-  (match outcome_accepted_value(branch_run_grant_broker_job()) {
-    Absent => false
-    Present { value: bj } => match bj.permissions {
-      Present { value: p } =>
-        match p.actions { Present { value: PermWrite } => true  _ => false }
-          && match p.id_token { Present { value: _ } => false  Absent => true }
-      Absent => false
+  (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: bj } => match bj.permissions {
+      std.optional.Present { value: p } =>
+        match p.actions { std.optional.Present { value: extdeps.github.actions.PermWrite } => true  _ => false }
+          && match p.id_token { std.optional.Present { value: _ } => false  std.optional.Absent => true }
+      std.optional.Absent => false
     }
   })
-    && match outcome_accepted_value(fleet_converge_job()) {
-      Absent => false
-      Present { value: jj } => match jj.permissions {
-      Present { value: p } => match p.actions { Present { value: PermRead } => true  _ => false }
-      Absent => false
+    && match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job()) {
+      std.optional.Absent => false
+      std.optional.Present { value: jj } => match jj.permissions {
+      std.optional.Present { value: p } => match p.actions { std.optional.Present { value: extdeps.github.actions.PermRead } => true  _ => false }
+      std.optional.Absent => false
     }
     }
 }

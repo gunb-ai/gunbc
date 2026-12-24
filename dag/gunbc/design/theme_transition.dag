@@ -1,20 +1,5 @@
 module gunbc.design.theme_transition
 
-import gunbc.design.material {
-  BuildRule, StaticRule, ResponseRule, CssDecl, decl, css_block,
-  TimingToken, reframe_page, response_base_selector,
-}
-import extdeps.languages.css.properties { css_property_wire }
-import extdeps.languages.css.selectors { selector_subject_wire }
-import extdeps.languages.css.media_queries { css_media_rule_wire, media_condition_wire, MediaPrefersColorScheme, reduced_motion }
-import gunbc.design.theme {
-  night_theme, day_theme,
-}
-import extdeps.languages.typescript.program {
-  TsProgram, serialize_typescript_program,
-  ts_ident, ts_lit_str, ts_lit_num, ts_member, ts_call, ts_binop, ts_cond,
-  ts_arrow, ts_block, ts_const, ts_let, ts_expr_stmt,
-}
 
 data theme_transition_note: String = "The general-purpose theme reframe (operator, eighth pass 2026-07-20: universally nail dark->light and light->dark — everyone either gets it for free or has to implement it). Model: a theme flip is a TOUCH (OS toggle or in-page control), so the still-until-touched law grants it exactly one answer — a page-wide cross-fade of every themed property on ONE clock (tokens.reframe_page), never a per-element ripple. Construction: the reframe CSS is DERIVED from the same BuildRule rows that made the colors themed — route a color through a role var and the transition is free BY DERIVATION; bypass the role system and the literal shows up in unthemed_color_decls, a counted census row (opting out is visible, never silent). ORDERING (proven by probe, 2026-07-20): a raw prefers-color-scheme media block recolors in the same style pass as the flip, BEFORE any change event runs — a class added afterwards has nothing left to animate (single-frame snap, measured). So the watcher OWNS the applied theme: at load it pins :root[data-theme] to the current scheme (same values the media block was painting — no flash), which makes the :root:not([data-theme]) media block inert; every subsequent flip is recolored by OUR attribute mutation, set in the same turn as html.reframing, so the cross-fade is structural, not a race. CSS ms and JS ms share one authority (tokens.reframe_page). No JS = media block drives, instant recolor (degraded, never removed); prefers-reduced-motion collapses the reframe to instant by the same guard as every response."
 
@@ -53,15 +38,15 @@ fn color_transition_prop(prop: String) -> String {
   }
 }
 
-fn decl_is_color(d: CssDecl) -> Bool {
-  color_transition_prop(prop: css_property_wire(p: d.prop)).length() > 0
+fn decl_is_color(d: gunbc.design.material.CssDecl) -> Bool {
+  color_transition_prop(prop: extdeps.languages.css.properties.css_property_wire(p: d.prop)).length() > 0
 }
 
-fn decl_is_role_themed(d: CssDecl) -> Bool {
+fn decl_is_role_themed(d: gunbc.design.material.CssDecl) -> Bool {
   decl_is_color(d: d) && string_contains(s: d.value, pattern: "var(--")
 }
 
-fn decl_is_literal_color(d: CssDecl) -> Bool {
+fn decl_is_literal_color(d: gunbc.design.material.CssDecl) -> Bool {
   decl_is_color(d: d) && (string_contains(s: d.value, pattern: "#")
     || string_contains(s: d.value, pattern: "rgb(") || string_contains(s: d.value, pattern: "rgba(")
     || string_contains(s: d.value, pattern: "hsl(") || string_contains(s: d.value, pattern: "hsla(")
@@ -74,32 +59,32 @@ fn contains_prop(props: List<String>, prop: String) -> Bool {
   fold(props, init: false, f: (acc, p) => acc || p == prop)
 }
 
-fn themed_props_of(decls: List<CssDecl>) -> List<String> {
+fn themed_props_of(decls: List<gunbc.design.material.CssDecl>) -> List<String> {
   fold(decls, init: [], f: (acc, d) =>
     if decl_is_role_themed(d: d) {
-      let tp = color_transition_prop(prop: css_property_wire(p: d.prop))
+      let tp = color_transition_prop(prop: extdeps.languages.css.properties.css_property_wire(p: d.prop))
       if contains_prop(props: acc, prop: tp) { acc } else { concat(acc, [tp]) }
     } else {
       acc
     })
 }
 
-fn rule_selector(rule: BuildRule) -> String {
+fn rule_selector(rule: gunbc.design.material.BuildRule) -> String {
   match rule {
-    StaticRule { selector, decls: _ } => selector_subject_wire(s: selector)
-    AmbientRule { selector, cycle: _, timing: _, repeat: _ } => selector_subject_wire(s: selector)
-    MediaRule { condition: _, selector, decls: _ } => selector_subject_wire(s: selector)
-    ResponseRule { subject, shape, trigger: _, transition_props: _, timing: _, base_decls: _, response_decls: _ } =>
-      response_base_selector(subject: subject, shape: shape)
+    gunbc.design.material.StaticRule { selector, decls: _ } => extdeps.languages.css.selectors.selector_subject_wire(s: selector)
+    AmbientRule { selector, cycle: _, timing: _, repeat: _ } => extdeps.languages.css.selectors.selector_subject_wire(s: selector)
+    MediaRule { condition: _, selector, decls: _ } => extdeps.languages.css.selectors.selector_subject_wire(s: selector)
+    gunbc.design.material.ResponseRule { subject, shape, trigger: _, transition_props: _, timing: _, base_decls: _, response_decls: _ } =>
+      gunbc.design.material.response_base_selector(subject: subject, shape: shape)
   }
 }
 
-fn rule_decls(rule: BuildRule) -> List<CssDecl> {
+fn rule_decls(rule: gunbc.design.material.BuildRule) -> List<gunbc.design.material.CssDecl> {
   match rule {
-    StaticRule { selector: _, decls } => decls
+    gunbc.design.material.StaticRule { selector: _, decls } => decls
     AmbientRule { selector: _, cycle, timing: _, repeat: _ } => fold(cycle.frames, init: [], f: (acc, k) => concat(acc, k.decls))
     MediaRule { condition: _, selector: _, decls } => decls
-    ResponseRule { subject: _, shape: _, trigger: _, transition_props: _, timing: _, base_decls, response_decls } =>
+    gunbc.design.material.ResponseRule { subject: _, shape: _, trigger: _, transition_props: _, timing: _, base_decls, response_decls } =>
       concat(base_decls, response_decls)
   }
 }
@@ -122,7 +107,7 @@ fn merge_pair(pairs: List<ReframePair>, selector: String, props: List<String>) -
   }
 }
 
-fn reframe_pairs(rules: List<BuildRule>) -> List<ReframePair> {
+fn reframe_pairs(rules: List<gunbc.design.material.BuildRule>) -> List<ReframePair> {
   fold(rules, init: [], f: (acc, r) => {
     let props = themed_props_of(decls: rule_decls(rule: r))
     if props.length() == 0 {
@@ -133,11 +118,11 @@ fn reframe_pairs(rules: List<BuildRule>) -> List<ReframePair> {
   })
 }
 
-fn unthemed_color_decls(rules: List<BuildRule>) -> List<UnthemedColorDecl> {
+fn unthemed_color_decls(rules: List<gunbc.design.material.BuildRule>) -> List<UnthemedColorDecl> {
   fold(rules, init: [], f: (acc, r) =>
     fold(rule_decls(rule: r), init: acc, f: (inner, d) =>
       if decl_is_literal_color(d: d) {
-        concat(inner, [UnthemedColorDecl { selector: rule_selector(rule: r), prop: css_property_wire(p: d.prop), value: d.value }])
+        concat(inner, [UnthemedColorDecl { selector: rule_selector(rule: r), prop: extdeps.languages.css.properties.css_property_wire(p: d.prop), value: d.value }])
       } else {
         inner
       }))
@@ -153,17 +138,17 @@ fn value_has_raw_length(value: String) -> Bool {
   string_contains(s: value, pattern: "px") || string_contains(s: value, pattern: "'")
 }
 
-fn untokened_length_decls(rules: List<BuildRule>) -> List<UntokenedLengthDecl> {
+fn untokened_length_decls(rules: List<gunbc.design.material.BuildRule>) -> List<UntokenedLengthDecl> {
   fold(rules, init: [], f: (acc, r) =>
     fold(rule_decls(rule: r), init: acc, f: (inner, d) =>
       if value_has_raw_length(value: d.value) {
-        concat(inner, [UntokenedLengthDecl { selector: rule_selector(rule: r), prop: css_property_wire(p: d.prop), value: d.value }])
+        concat(inner, [UntokenedLengthDecl { selector: rule_selector(rule: r), prop: extdeps.languages.css.properties.css_property_wire(p: d.prop), value: d.value }])
       } else {
         inner
       }))
 }
 
-fn reframe_transition_value(props: List<String>, t: TimingToken) -> String {
+fn reframe_transition_value(props: List<String>, t: gunbc.design.material.TimingToken) -> String {
   join(map(props, p => join([p, " ", to_string(t.duration_ms), "ms ", t.easing], "")), ", ")
 }
 
@@ -171,32 +156,32 @@ fn reframe_selector(selector: String) -> String {
   concat("html.reframing ", selector)
 }
 
-fn reframe_css(rules: List<BuildRule>) -> String {
+fn reframe_css(rules: List<gunbc.design.material.BuildRule>) -> String {
   let pairs = reframe_pairs(rules: rules)
   if pairs.length() == 0 {
     ""
   } else {
     join([
       join(map(pairs, p =>
-        css_block(
+        gunbc.design.material.css_block(
           selector: reframe_selector(selector: p.selector),
-          decls: [decl(prop: Transition, value: reframe_transition_value(props: p.props, t: reframe_page))])), "\n"),
-      css_media_rule_wire(
-        condition: reduced_motion,
+          decls: [gunbc.design.material.decl(prop: Transition, value: reframe_transition_value(props: p.props, t: gunbc.design.material.reframe_page))])), "\n"),
+      extdeps.languages.css.media_queries.css_media_rule_wire(
+        condition: extdeps.languages.css.media_queries.reduced_motion,
         body: join(map(pairs, p =>
-          css_block(
+          gunbc.design.material.css_block(
             selector: reframe_selector(selector: p.selector),
-            decls: [decl(prop: Transition, value: "none")])), " ")),
+            decls: [gunbc.design.material.decl(prop: Transition, value: "none")])), " ")),
     ], "\n")
   }
 }
 
 fn alternate_scheme_query() -> String {
-  media_condition_wire(c: MediaPrefersColorScheme { preference: day_theme.scheme })
+  extdeps.languages.css.media_queries.media_condition_wire(c: extdeps.languages.css.media_queries.MediaPrefersColorScheme { preference: gunbc.design.theme.day_theme.scheme })
 }
 
-fn reframe_watcher_program() -> TsProgram {
-  TsProgram {
+fn reframe_watcher_program() -> extdeps.languages.typescript.program.TsProgram {
+  extdeps.languages.typescript.program.TsProgram {
     ts_nocheck: false,
     header_lines: [
       "gunb.ai theme reframe watcher — emitted from gunbc.design.theme_transition",
@@ -205,48 +190,48 @@ fn reframe_watcher_program() -> TsProgram {
       "so every flip is our mutation, set in the same turn as html.reframing (no race)",
     ],
     statements: [
-      ts_const(name: "mql", value: ts_call(
-        callee: ts_member(object: ts_ident(name: "window"), property: "matchMedia"),
-        args: [ts_lit_str(value: alternate_scheme_query())])),
-      ts_const(name: "root", value: ts_member(object: ts_ident(name: "document"), property: "documentElement")),
-      ts_const(name: "applyTheme", value: ts_arrow(params: [], body: ts_block(stmts: [
-        ts_expr_stmt(expr: ts_call(
-          callee: ts_member(object: ts_ident(name: "root"), property: "setAttribute"),
+      extdeps.languages.typescript.program.ts_const(name: "mql", value: extdeps.languages.typescript.program.ts_call(
+        callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "window"), property: "matchMedia"),
+        args: [extdeps.languages.typescript.program.ts_lit_str(value: alternate_scheme_query())])),
+      extdeps.languages.typescript.program.ts_const(name: "root", value: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "document"), property: "documentElement")),
+      extdeps.languages.typescript.program.ts_const(name: "applyTheme", value: extdeps.languages.typescript.program.ts_arrow(params: [], body: extdeps.languages.typescript.program.ts_block(stmts: [
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(
+          callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "root"), property: "setAttribute"),
           args: [
-            ts_lit_str(value: "data-theme"),
-            ts_cond(
-              test: ts_member(object: ts_ident(name: "mql"), property: "matches"),
-              consequent: ts_lit_str(value: day_theme.name),
-              alternate: ts_lit_str(value: night_theme.name)),
+            extdeps.languages.typescript.program.ts_lit_str(value: "data-theme"),
+            extdeps.languages.typescript.program.ts_cond(
+              test: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "mql"), property: "matches"),
+              consequent: extdeps.languages.typescript.program.ts_lit_str(value: gunbc.design.theme.day_theme.name),
+              alternate: extdeps.languages.typescript.program.ts_lit_str(value: gunbc.design.theme.night_theme.name)),
           ])),
       ]))),
-      ts_let(name: "reframeTimer", value: ts_lit_num(text: "0")),
-      ts_const(name: "pulse", value: ts_arrow(params: [], body: ts_block(stmts: [
-        ts_expr_stmt(expr: ts_call(
-          callee: ts_member(object: ts_member(object: ts_ident(name: "root"), property: "classList"), property: "add"),
-          args: [ts_lit_str(value: "reframing")])),
-        ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "applyTheme"), args: [])),
-        ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "clearTimeout"), args: [ts_ident(name: "reframeTimer")])),
-        ts_expr_stmt(expr: ts_binop(
-          left: ts_ident(name: "reframeTimer"),
+      extdeps.languages.typescript.program.ts_let(name: "reframeTimer", value: extdeps.languages.typescript.program.ts_lit_num(text: "0")),
+      extdeps.languages.typescript.program.ts_const(name: "pulse", value: extdeps.languages.typescript.program.ts_arrow(params: [], body: extdeps.languages.typescript.program.ts_block(stmts: [
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(
+          callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "root"), property: "classList"), property: "add"),
+          args: [extdeps.languages.typescript.program.ts_lit_str(value: "reframing")])),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "applyTheme"), args: [])),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "clearTimeout"), args: [extdeps.languages.typescript.program.ts_ident(name: "reframeTimer")])),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_binop(
+          left: extdeps.languages.typescript.program.ts_ident(name: "reframeTimer"),
           op: "=",
-          right: ts_call(callee: ts_ident(name: "setTimeout"), args: [
-            ts_arrow(params: [], body: ts_block(stmts: [
-              ts_expr_stmt(expr: ts_call(
-                callee: ts_member(object: ts_member(object: ts_ident(name: "root"), property: "classList"), property: "remove"),
-                args: [ts_lit_str(value: "reframing")])),
+          right: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "setTimeout"), args: [
+            extdeps.languages.typescript.program.ts_arrow(params: [], body: extdeps.languages.typescript.program.ts_block(stmts: [
+              extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(
+                callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "root"), property: "classList"), property: "remove"),
+                args: [extdeps.languages.typescript.program.ts_lit_str(value: "reframing")])),
             ])),
-            ts_lit_num(text: to_string(reframe_page.duration_ms)),
+            extdeps.languages.typescript.program.ts_lit_num(text: to_string(gunbc.design.material.reframe_page.duration_ms)),
           ]))),
       ]))),
-      ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "applyTheme"), args: [])),
-      ts_expr_stmt(expr: ts_call(
-        callee: ts_member(object: ts_ident(name: "mql"), property: "addEventListener"),
-        args: [ts_lit_str(value: "change"), ts_ident(name: "pulse")])),
+      extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "applyTheme"), args: [])),
+      extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(
+        callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "mql"), property: "addEventListener"),
+        args: [extdeps.languages.typescript.program.ts_lit_str(value: "change"), extdeps.languages.typescript.program.ts_ident(name: "pulse")])),
     ],
   }
 }
 
 fn reframe_watcher_js() -> String {
-  serialize_typescript_program(p: reframe_watcher_program())
+  extdeps.languages.typescript.program.serialize_typescript_program(p: reframe_watcher_program())
 }

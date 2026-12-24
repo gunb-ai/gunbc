@@ -1,170 +1,160 @@
 module test.claim.text_alphabet_membership_witness
 
-import std.algebra { Cons, Empty }
-import extdeps.posix.shell_command_language { posix_name_ok }
-import v2.extdeps.languages.bash_orch_if { bash_path_unquoted_ok }
-import v2.workflow.effect_plan_bash_materialize { effect_plan_bash_decimal_integer_ok, effect_plan_bash_operand_carries_shell_spelling }
-import v2.workflow.gunbc_invoke_step_emit { gunbc_invoke_sanitize_word }
-import v2.compiler.emit_orchestration { orch_emit_step, orch_shell_test_operand_ok, orch_shell_unquoted_path_ok }
-import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.orchestration { Comment, PipelineStep }
-import v2.std.text { string_all_chars_in, string_any_char_in, string_contains_char }
 
 data lower: String = "abcdefghijklmnopqrstuvwxyz"
 
 test fn empty_string_has_every_char_drawn_from_any_alphabet() -> Bool {
-  string_all_chars_in(s: "", alphabet: lower)
+  v2.std.text.string_all_chars_in(s: "", alphabet: lower)
 }
 
 test fn all_chars_in_admits_a_word_over_the_alphabet() -> Bool {
-  string_all_chars_in(s: "abc", alphabet: lower)
+  v2.std.text.string_all_chars_in(s: "abc", alphabet: lower)
 }
 
 test fn all_chars_in_refuses_a_character_outside_the_alphabet() -> Bool {
-  !string_all_chars_in(s: "ab1", alphabet: lower)
+  !v2.std.text.string_all_chars_in(s: "ab1", alphabet: lower)
 }
 
 test fn any_char_in_is_false_on_the_empty_string() -> Bool {
-  !string_any_char_in(s: "", alphabet: lower)
+  !v2.std.text.string_any_char_in(s: "", alphabet: lower)
 }
 
 test fn any_char_in_finds_one_admitted_character() -> Bool {
-  string_any_char_in(s: "1a1", alphabet: lower)
+  v2.std.text.string_any_char_in(s: "1a1", alphabet: lower)
 }
 
 test fn contains_char_is_membership_not_substring_search() -> Bool {
-  match "c" {
-    Empty => false
-    Cons { head: c, tail: _ } => string_contains_char(s: lower, c: c)
+  match v2.std.text.string_head(s: "c") {
+    v2.std.text.CharFound { value: c } => v2.std.text.string_contains_char(s: lower, c: c)
+    v2.std.text.CharAbsent => false
   }
 }
 
 test fn emitted_redirection_path_admits_an_alphabet_word() -> Bool {
-  orch_shell_unquoted_path_ok(path: "build/out-1.log")
+  v2.compiler.emit_orchestration.orch_shell_unquoted_path_ok(path: "build/out-1.log")
 }
 
 test fn emitted_redirection_path_refuses_a_space() -> Bool {
-  !orch_shell_unquoted_path_ok(path: "build/out 1.log")
+  !v2.compiler.emit_orchestration.orch_shell_unquoted_path_ok(path: "build/out 1.log")
 }
 
 test fn emitted_redirection_path_refuses_the_empty_path() -> Bool {
-  !orch_shell_unquoted_path_ok(path: "")
+  !v2.compiler.emit_orchestration.orch_shell_unquoted_path_ok(path: "")
 }
 
 test fn emitted_redirection_path_refuses_a_command_substitution() -> Bool {
-  !orch_shell_unquoted_path_ok(path: "out$(id).log")
+  !v2.compiler.emit_orchestration.orch_shell_unquoted_path_ok(path: "out$(id).log")
 }
 
 test fn posix_name_admits_an_identifier() -> Bool {
-  posix_name_ok(name: "status_1")
+  extdeps.posix.shell_command_language.posix_name_ok(name: "status_1")
 }
 
 test fn posix_name_refuses_a_leading_digit() -> Bool {
-  !posix_name_ok(name: "1status")
+  !extdeps.posix.shell_command_language.posix_name_ok(name: "1status")
 }
 
 test fn posix_name_refuses_the_empty_name() -> Bool {
-  !posix_name_ok(name: "")
+  !extdeps.posix.shell_command_language.posix_name_ok(name: "")
 }
 
 test fn posix_name_refuses_a_hyphen() -> Bool {
-  !posix_name_ok(name: "a-b")
+  !extdeps.posix.shell_command_language.posix_name_ok(name: "a-b")
 }
 
 test fn posix_name_refuses_a_trailing_hyphen() -> Bool {
-  !posix_name_ok(name: "ab-")
+  !extdeps.posix.shell_command_language.posix_name_ok(name: "ab-")
 }
 
 test fn posix_name_admits_a_digit_after_the_first_position() -> Bool {
-  posix_name_ok(name: "a1")
+  extdeps.posix.shell_command_language.posix_name_ok(name: "a1")
 }
 
 test fn bash_path_operand_admits_an_alphabet_word() -> Bool {
-  bash_path_unquoted_ok(path: "dag/std/text.dag")
+  v2.extdeps.languages.bash_orch_if.bash_path_unquoted_ok(path: "dag/std/text.dag")
 }
 
 test fn bash_path_operand_refuses_a_quote() -> Bool {
-  !bash_path_unquoted_ok(path: "a'b")
+  !v2.extdeps.languages.bash_orch_if.bash_path_unquoted_ok(path: "a'b")
 }
 
 test fn bash_path_operand_refuses_the_empty_operand() -> Bool {
-  !bash_path_unquoted_ok(path: "")
+  !v2.extdeps.languages.bash_orch_if.bash_path_unquoted_ok(path: "")
 }
 
 test fn bash_test_operand_admits_a_decimal_integer() -> Bool {
-  effect_plan_bash_decimal_integer_ok(s: "12")
+  v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "12")
 }
 
 test fn bash_test_operand_admits_a_negative_decimal_integer() -> Bool {
-  effect_plan_bash_decimal_integer_ok(s: "-12")
+  v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "-12")
 }
 
 test fn bash_test_operand_refuses_a_bare_sign() -> Bool {
-  !effect_plan_bash_decimal_integer_ok(s: "-")
+  !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "-")
 }
 
 test fn bash_test_operand_refuses_a_non_digit() -> Bool {
-  !effect_plan_bash_decimal_integer_ok(s: "1a")
+  !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "1a")
 }
 
 test fn bash_test_operand_refuses_the_empty_operand() -> Bool {
-  !effect_plan_bash_decimal_integer_ok(s: "")
+  !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_decimal_integer_ok(s: "")
 }
 
 test fn bash_predicate_operand_carries_no_shell_spelling_in_a_plain_word() -> Bool {
-  !effect_plan_bash_operand_carries_shell_spelling(operand: "plain")
+  !v2.workflow.effect_plan_bash_materialize.effect_plan_bash_operand_carries_shell_spelling(operand: "plain")
 }
 
 test fn bash_predicate_operand_carries_a_shell_spelling() -> Bool {
-  effect_plan_bash_operand_carries_shell_spelling(operand: "$HOME")
+  v2.workflow.effect_plan_bash_materialize.effect_plan_bash_operand_carries_shell_spelling(operand: "$HOME")
 }
 
 test fn invoke_sanitizer_returns_an_admitted_word_unchanged() -> Bool {
-  gunbc_invoke_sanitize_word(word: "build/out.log") == "build/out.log"
+  v2.workflow.gunbc_invoke_step_emit.gunbc_invoke_sanitize_word(word: "build/out.log") == "build/out.log"
 }
 
 test fn invoke_sanitizer_replaces_every_refused_character() -> Bool {
-  gunbc_invoke_sanitize_word(word: "a;b c") == "a_b_c"
+  v2.workflow.gunbc_invoke_step_emit.gunbc_invoke_sanitize_word(word: "a;b c") == "a_b_c"
 }
 
 test fn invoke_sanitizer_returns_the_empty_word_for_the_empty_word() -> Bool {
-  gunbc_invoke_sanitize_word(word: "") == ""
+  v2.workflow.gunbc_invoke_step_emit.gunbc_invoke_sanitize_word(word: "") == ""
 }
 
 test fn emitted_test_operand_admits_a_quoted_parameter() -> Bool {
-  orch_shell_test_operand_ok(operand: "\"$1\"")
+  v2.compiler.emit_orchestration.orch_shell_test_operand_ok(operand: "\"$1\"")
 }
 
 test fn emitted_test_operand_refuses_a_semicolon() -> Bool {
-  !orch_shell_test_operand_ok(operand: "a;b")
+  !v2.compiler.emit_orchestration.orch_shell_test_operand_ok(operand: "a;b")
 }
 
 test fn emitted_test_operand_refuses_the_empty_operand() -> Bool {
-  !orch_shell_test_operand_ok(operand: "")
+  !v2.compiler.emit_orchestration.orch_shell_test_operand_ok(operand: "")
 }
 
-fn text_alphabet_comment_step(text: String) -> PipelineStep {
-  Comment { text: text }
+fn text_alphabet_comment_step(text: String) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Comment { text: text }
 }
 
 test fn emitted_comment_admits_a_single_line() -> Bool {
-  match orch_emit_step(s: text_alphabet_comment_step(text: "build the seed"), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: _ } => source.carried == "# build the seed"
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.emit_orchestration.orch_emit_step(s: text_alphabet_comment_step(text: "build the seed"), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried == "# build the seed"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn emitted_comment_refuses_a_newline() -> Bool {
-  match orch_emit_step(s: text_alphabet_comment_step(text: "one\ntwo"), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match v2.compiler.emit_orchestration.orch_emit_step(s: text_alphabet_comment_step(text: "one\ntwo"), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn emitted_comment_refuses_a_carriage_return() -> Bool {
-  match orch_emit_step(s: text_alphabet_comment_step(text: "one\rtwo"), medium: bash_orchestration_emit_medium()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match v2.compiler.emit_orchestration.orch_emit_step(s: text_alphabet_comment_step(text: "one\rtwo"), medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }

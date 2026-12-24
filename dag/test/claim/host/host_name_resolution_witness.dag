@@ -1,142 +1,5 @@
 module test.claim.host.host_name_resolution_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra {
-  Cons,
-  Empty,
-  FreeSemigroup,
-  non_empty_singleton,
-  non_empty_append,
-  zip_eq,
-  non_empty_to_list,
-  list_head,
-  length
-}
-import extdeps.dns.domain_name { DnsLabel, dns_label_eq, host_name_label_count }
-import extdeps.network.endpoint {
-  parse_network_host,
-  host_by_name,
-  render_network_host,
-  NetworkHostParsed,
-  NetworkHostRefused,
-  HostByName,
-  HostByAddress,
-}
-import extdeps.bmc.capability { bmc_firmware_release_identity_eq }
-import extdeps.bmc.megarac {
-  megarac_redirection_status_of_wire,
-  RedirectionStatusKnown,
-  RedirectionStatusFirmwareUncatalogued,
-}
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address, ipv4_address_eq }
-import extdeps.network.address { IpV4, IpV6 }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import extdeps.uri { Uri, File }
-import extdeps.dns.resolver {
-  Resolver,
-  ResolvableName,
-  ResolverAnswer,
-  NameResolution,
-  ResolutionCause,
-  ServerGaveNoReply,
-  NameDoesNotExist,
-  NoAnswerOfThisType,
-  Addresses,
-  Resolved,
-  Unresolved,
-  ServerUnreachable,
-  NameUnknown,
-  AnswerEmpty,
-  resolver_admit,
-  resolver_first_server,
-  resolvable_name_admit,
-  resolvable_name_wire,
-  NotANameIsIpv4Literal,
-  resolvable_name_label_count,
-  resolve_name,
-  resolution_from_answer,
-}
-import gunbc.host.host_primary_network_observed {
-  lan_router_ipv4,
-  srv1_primary_network_receipt_2026_10_25,
-}
-import gunbc.host.bmc_release_capability_catalog { megarac_committed_hpm_check_identity }
-import gunbc.host.host_name_resolution {
-  MegaRacMediaAddressFieldProbe,
-  megarac_media_address_field_probe_set,
-  bmc_membership_receipt,
-  ObservationReceipt,
-  UdpQuery,
-  TcpQuery,
-  lan_probe_receipt,
-  Zone,
-  ZoneAdmitted,
-  ZoneRefused,
-  ConfiguredSpellingIsAnAddress,
-  SpellingIsNotAName,
-  zone_admit,
-  host_part_of,
-  lan_zone_wire,
-  lan_zone,
-  tailnet_zone,
-  NameSpace,
-  Lan,
-  lan_name_space,
-  lan_name_space_under,
-  tailnet_name_space,
-  ResolutionObservation,
-  HostNameResolution,
-  HostNameResolutionAdmitted,
-  HostNameResolutionRefused,
-  host_name_resolution_admit,
-  NameOffZone,
-  ReplyDoesNotResolve,
-  NoReaderForSpace,
-  ZoneUnconfigured,
-  TailnetDomainUnconfigured,
-  ConsumerReach,
-  same_space,
-  AnswerMovedUnderName,
-  MediaShareAddressStanding,
-  AddressIsNotAName,
-  NeedsLanNameSpace,
-  RefusedByConsumerFirmware,
-  ConsumerFirmwareUnevidenced,
-  MediaShareConsumerRule,
-  NamesAnotherHost,
-  ShareNameUnresolved,
-  Usable,
-  megarac_media_address_rule,
-  media_share_address_gate,
-  media_share_name_cutover,
-  NotOnTailnet,
-  TailnetMember,
-  megarac_bmc_tailnet_membership,
-  srv2_lan_name,
-  srv2_lan_name_under,
-  srv2_tailnet_name_refused,
-  srv2_tailnet_name_refused_under,
-}
-import gunbc.fleet.fleet_reach { srv2_lan_ipv4 }
-import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
-import gunbc.machine_intake.mtcollins1_boot_run { mtcollins1_media_share }
-import extdeps.network.ipv4 { render_ipv4_address }
-import product.host_identity { host_identity_eq }
-import gunbc.host.boot_medium { bmc_boot_image_export }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref, declaration_ref_eq }
-import std.dissolution {
-  DissolutionPending,
-  DissolutionFired,
-  DissolutionUnbound,
-  BoundDissolution,
-  UnboundDissolution,
-  DeclarationAppears,
-  DeclarationRetires,
-  dissolution_status,
-  dissolution_is_bound,
-}
 
 data srv2_lan_fqdn: String = "srv2.mynetworksettings.com"
 data srv2_lan_short: String = "srv2"
@@ -147,81 +10,81 @@ data srv3_lan_fqdn: String = "srv3.mynetworksettings.com"
 data lookalike_fqdn: String = "srv2.notevilsettings.com"
 data foreign_fqdn: String = "srv2.example.com"
 
-fn answered(addrs: FreeSemigroup<Ipv4Address>) -> ResolverAnswer {
-  Addresses { server: lan_router_ipv4, addresses: addrs }
+fn answered(addrs: std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address>) -> extdeps.dns.resolver.ResolverAnswer {
+  extdeps.dns.resolver.Addresses { server: gunbc.host.host_primary_network_observed.lan_router_ipv4, addresses: addrs }
 }
 
-fn name_unknown() -> ResolverAnswer {
-  NameDoesNotExist { server: lan_router_ipv4 }
+fn name_unknown() -> extdeps.dns.resolver.ResolverAnswer {
+  extdeps.dns.resolver.NameDoesNotExist { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 }
 }
 
-fn nodata() -> ResolverAnswer {
-  NoAnswerOfThisType { server: lan_router_ipv4 }
+fn nodata() -> extdeps.dns.resolver.ResolverAnswer {
+  extdeps.dns.resolver.NoAnswerOfThisType { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 }
 }
 
-fn unanswered() -> ResolverAnswer {
-  ServerGaveNoReply { server: lan_router_ipv4 }
+fn unanswered() -> extdeps.dns.resolver.ResolverAnswer {
+  extdeps.dns.resolver.ServerGaveNoReply { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 }
 }
 
-fn one_address() -> FreeSemigroup<Ipv4Address> {
-  non_empty_singleton(item: srv2_lan_ipv4)
+fn one_address() -> std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address> {
+  std.algebra.non_empty_singleton(item: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
 }
 
-fn civil_date_is(d: Iso8601CivilDate, y: Int, m: Int, day: Int) -> Bool {
+fn civil_date_is(d: extdeps.units.iso8601_calendar.Iso8601CivilDate, y: Int, m: Int, day: Int) -> Bool {
   d.year == y && d.month == m && d.day == day
 }
 
-fn citation_names_the_probe(uri: Uri) -> Bool {
-  uri.scheme == File
+fn citation_names_the_probe(uri: extdeps.uri.Uri) -> Bool {
+  uri.scheme == extdeps.uri.File
     && (uri.locator as String) == "docs/probes/bmc_media_share_naming_2026-10-27.md"
 }
 
 fn probe_date_is_the_recorded_one() -> Bool {
-  civil_date_is(lan_probe_receipt.on, 2026, 10, 27)
+  civil_date_is(gunbc.host.host_name_resolution.lan_probe_receipt.on, 2026, 10, 27)
 }
 
-fn two_addresses() -> FreeSemigroup<Ipv4Address> {
-  non_empty_append(left: one_address(), right: non_empty_singleton(item: lan_router_ipv4))
+fn two_addresses() -> std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address> {
+  std.algebra.non_empty_append(left: one_address(), right: std.algebra.non_empty_singleton(item: gunbc.host.host_primary_network_observed.lan_router_ipv4))
 }
 
-fn dead_address() -> FreeSemigroup<Ipv4Address> {
-  non_empty_singleton(item: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 188))
+fn dead_address() -> std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address> {
+  std.algebra.non_empty_singleton(item: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 188))
 }
 
-fn name_of(spelling: String) -> ResolvableName? {
-  match resolvable_name_admit(spelling: spelling) {
-    ResolvableNameAdmitted { name: n } => Present { value: n }
-    ResolvableNameRefused { refusal: _ } => Absent
+fn name_of(spelling: String) -> extdeps.dns.resolver.ResolvableName? {
+  match extdeps.dns.resolver.resolvable_name_admit(spelling: spelling) {
+    ResolvableNameAdmitted { name: n } => std.optional.Present { value: n }
+    ResolvableNameRefused { refusal: _ } => std.optional.Absent
   }
 }
 
-fn resolver_of(server: Ipv4Address) -> Resolver {
-  resolver_admit(servers: non_empty_singleton(item: server))
+fn resolver_of(server: extdeps.network.ipv4.Ipv4Address) -> extdeps.dns.resolver.Resolver {
+  extdeps.dns.resolver.resolver_admit(servers: std.algebra.non_empty_singleton(item: server))
 }
 
-fn lan_space() -> NameSpace? {
-  lan_name_space()
+fn lan_space() -> gunbc.host.host_name_resolution.NameSpace? {
+  gunbc.host.host_name_resolution.lan_name_space()
 }
 
-fn tailnet_space() -> NameSpace? {
-  tailnet_name_space()
+fn tailnet_space() -> gunbc.host.host_name_resolution.NameSpace? {
+  gunbc.host.host_name_resolution.tailnet_name_space()
 }
 
-fn filed_row(name: ResolvableName, space: NameSpace, answer: ResolverAnswer) -> HostNameResolution? {
-  match host_name_resolution_admit(
+fn filed_row(name: extdeps.dns.resolver.ResolvableName, space: gunbc.host.host_name_resolution.NameSpace, answer: extdeps.dns.resolver.ResolverAnswer) -> gunbc.host.host_name_resolution.HostNameResolution? {
+  match gunbc.host.host_name_resolution.host_name_resolution_admit(
     host: "srv2",
     space: space,
     name: name,
     answer: answer,
-    receipt: lan_probe_receipt,
+    receipt: gunbc.host.host_name_resolution.lan_probe_receipt,
   ) {
-    HostNameResolutionAdmitted { resolution: r } => Present { value: r }
-    HostNameResolutionRefused { host: _, refusal: _ } => Absent
+    gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: r } => std.optional.Present { value: r }
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => std.optional.Absent
   }
 }
 
-fn bmc_reach(reaches: List<NameSpace>, resolver: Resolver, observed: List<ResolutionObservation>) -> ConsumerReach {
-  ConsumerReach {
+fn bmc_reach(reaches: std.types.List<gunbc.host.host_name_resolution.NameSpace>, resolver: extdeps.dns.resolver.Resolver, observed: std.types.List<gunbc.host.host_name_resolution.ResolutionObservation>) -> gunbc.host.host_name_resolution.ConsumerReach {
+  gunbc.host.host_name_resolution.ConsumerReach {
     consumer: "mtcollins1 BMC (AMI MegaRAC) media/general cd_remote_server_address",
     reaches: reaches,
     resolver: resolver,
@@ -229,84 +92,84 @@ fn bmc_reach(reaches: List<NameSpace>, resolver: Resolver, observed: List<Resolu
   }
 }
 
-fn bmc_lan_reach(resolver: Resolver) -> ConsumerReach {
+fn bmc_lan_reach(resolver: extdeps.dns.resolver.Resolver) -> gunbc.host.host_name_resolution.ConsumerReach {
   match lan_space() {
-    Present { value: s } => bmc_reach(reaches: [s], resolver: resolver, observed: [])
-    Absent => bmc_reach(reaches: [], resolver: resolver, observed: [])
+    std.optional.Present { value: s } => bmc_reach(reaches: [s], resolver: resolver, observed: [])
+    std.optional.Absent => bmc_reach(reaches: [], resolver: resolver, observed: [])
   }
 }
 
 fn gate(
   share: String,
-  row: HostNameResolution,
-  reach: ConsumerReach,
-  answer: ResolverAnswer,
-) -> MediaShareAddressStanding {
-  media_share_address_gate(
-    share_server: share as NonEmptyStr,
+  row: gunbc.host.host_name_resolution.HostNameResolution,
+  reach: gunbc.host.host_name_resolution.ConsumerReach,
+  answer: extdeps.dns.resolver.ResolverAnswer,
+) -> gunbc.host.host_name_resolution.MediaShareAddressStanding {
+  gunbc.host.host_name_resolution.media_share_address_gate(
+    share_server: share as std.types.NonEmptyStr,
     row: row,
     reach: reach,
-    rule: megarac_media_address_rule,
+    rule: gunbc.host.host_name_resolution.megarac_media_address_rule,
     ask: fn(_s, _n) { answer },
   )
 }
 
-fn standing_is_usable(standing: MediaShareAddressStanding) -> Bool {
+fn standing_is_usable(standing: gunbc.host.host_name_resolution.MediaShareAddressStanding) -> Bool {
   match standing {
-    Usable { host: _, name: _, address: _ } => true
+    gunbc.host.host_name_resolution.Usable { host: _, name: _, address: _ } => true
     _ => false
   }
 }
 
-fn standing_cause(standing: MediaShareAddressStanding) -> ResolutionCause? {
+fn standing_cause(standing: gunbc.host.host_name_resolution.MediaShareAddressStanding) -> extdeps.dns.resolver.ResolutionCause? {
   match standing {
-    ShareNameUnresolved { host: _, cause: c } => Present { value: c }
-    _ => Absent
+    gunbc.host.host_name_resolution.ShareNameUnresolved { host: _, cause: c } => std.optional.Present { value: c }
+    _ => std.optional.Absent
   }
 }
 
 test fn an_ipv4_literal_is_refused_as_a_name() -> Bool {
-  match resolvable_name_admit(spelling: "192.168.1.201") {
+  match extdeps.dns.resolver.resolvable_name_admit(spelling: "192.168.1.201") {
     ResolvableNameRefused { refusal: _ } => true
     ResolvableNameAdmitted { name: _ } => false
   }
 }
 
 test fn the_dead_media_address_is_refused_by_the_same_arm_as_any_other_ip() -> Bool {
-  match resolvable_name_admit(spelling: "192.168.1.188") {
+  match extdeps.dns.resolver.resolvable_name_admit(spelling: "192.168.1.188") {
     ResolvableNameRefused { refusal: _ } => true
     ResolvableNameAdmitted { name: _ } => false
   }
 }
 
 test fn an_ipv6_literal_is_refused_as_a_name() -> Bool {
-  match resolvable_name_admit(spelling: "fe80::1") {
+  match extdeps.dns.resolver.resolvable_name_admit(spelling: "fe80::1") {
     ResolvableNameRefused { refusal: _ } => true
     ResolvableNameAdmitted { name: _ } => false
   }
 }
 
 test fn the_zone_by_itself_names_no_host_but_a_label_above_it_does() -> Bool {
-  match lan_zone() {
-    Absent => false
-    Present { value: zone } =>
-      match name_of(spelling: lan_zone_wire) {
-        Absent => false
-        Present { value: bare } =>
-          (match host_part_of(name: bare, zone: zone) {
-            Absent => true
-            Present { value: _ } => false
+  match gunbc.host.host_name_resolution.lan_zone() {
+    std.optional.Absent => false
+    std.optional.Present { value: zone } =>
+      match name_of(spelling: gunbc.host.host_name_resolution.lan_zone_wire) {
+        std.optional.Absent => false
+        std.optional.Present { value: bare } =>
+          (match gunbc.host.host_name_resolution.host_part_of(name: bare, zone: zone) {
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           })
             && (match name_of(spelling: srv2_lan_fqdn) {
-              Absent => false
-              Present { value: full } =>
-                match host_part_of(name: full, zone: zone) {
-                  Absent => false
-                  Present { value: hp } =>
-                    length(xs: hp) == 1
-                      && (match list_head(xs: hp) {
-                        Present { value: l } => dns_label_eq(a: l, b: "srv2" as DnsLabel)
-                        Absent => false
+              std.optional.Absent => false
+              std.optional.Present { value: full } =>
+                match gunbc.host.host_name_resolution.host_part_of(name: full, zone: zone) {
+                  std.optional.Absent => false
+                  std.optional.Present { value: hp } =>
+                    std.algebra.length(xs: hp) == 1
+                      && (match std.algebra.list_head(xs: hp) {
+                        std.optional.Present { value: l } => extdeps.dns.domain_name.dns_label_eq(a: l, b: "srv2" as extdeps.dns.domain_name.DnsLabel)
+                        std.optional.Absent => false
                       })
                 }
             })
@@ -316,26 +179,26 @@ test fn the_zone_by_itself_names_no_host_but_a_label_above_it_does() -> Bool {
 
 test fn the_observed_lan_spelling_is_admitted_as_a_name() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Present { value: n } => resolvable_name_wire(name: n) == srv2_lan_fqdn
-    Absent => false
+    std.optional.Present { value: n } => extdeps.dns.resolver.resolvable_name_wire(name: n) == srv2_lan_fqdn
+    std.optional.Absent => false
   }
 }
 
 test fn the_filed_name_is_joined_from_the_zone_it_was_filed_under() -> Bool {
-  match srv2_lan_name_under(zone_wire: "example.org") {
-    HostNameResolutionAdmitted { resolution: r } =>
-      resolvable_name_wire(name: r.name) == "srv2.example.org"
-        && resolvable_name_wire(name: r.name) != srv2_lan_fqdn
-    HostNameResolutionRefused { host: _, refusal: _ } => false
+  match gunbc.host.host_name_resolution.srv2_lan_name_under(zone_wire: "example.org") {
+    gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: r } =>
+      extdeps.dns.resolver.resolvable_name_wire(name: r.name) == "srv2.example.org"
+        && extdeps.dns.resolver.resolvable_name_wire(name: r.name) != srv2_lan_fqdn
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
   }
-    && (match srv2_lan_name() {
-      HostNameResolutionAdmitted { resolution: r } => resolvable_name_wire(name: r.name) == srv2_lan_fqdn
-      HostNameResolutionRefused { host: _, refusal: _ } => false
+    && (match gunbc.host.host_name_resolution.srv2_lan_name() {
+      gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: r } => extdeps.dns.resolver.resolvable_name_wire(name: r.name) == srv2_lan_fqdn
+      gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
     })
 }
 
 test fn a_malformed_name_is_refused_as_malformed_and_not_as_an_address() -> Bool {
-  match resolvable_name_admit(spelling: "srv_2.mynetworksettings.com") {
+  match extdeps.dns.resolver.resolvable_name_admit(spelling: "srv_2.mynetworksettings.com") {
     ResolvableNameRefused { refusal: _ } => true
     ResolvableNameAdmitted { name: _ } => false
   }
@@ -433,16 +296,16 @@ test data a_resolver_with_no_servers_is_not_a_type_at_all: gunbc.instruments.mul
 
 test fn a_share_whose_name_does_not_resolve_refuses_before_attach() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              match standing_cause(standing: gate(share: srv2_lan_fqdn, row: row, reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)), answer: name_unknown())) {
-                Present { value: NameUnknown { server: _ } } => true
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match standing_cause(standing: gate(share: srv2_lan_fqdn, row: row, reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)), answer: name_unknown())) {
+                std.optional.Present { value: extdeps.dns.resolver.NameUnknown { server: _ } } => true
                 _ => false
               }
           }
@@ -452,15 +315,15 @@ test fn a_share_whose_name_does_not_resolve_refuses_before_attach() -> Bool {
 
 test fn a_share_whose_name_resolves_is_usable() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              standing_is_usable(standing: gate(share: srv2_lan_fqdn, row: row, reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)), answer: answered(addrs: one_address())))
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              standing_is_usable(standing: gate(share: srv2_lan_fqdn, row: row, reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)), answer: answered(addrs: one_address())))
           }
       }
   }
@@ -468,22 +331,22 @@ test fn a_share_whose_name_resolves_is_usable() -> Bool {
 
 test fn a_share_naming_the_abandoned_address_refuses_even_though_the_ask_would_admit() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              match media_share_address_gate(
-                share_server: "192.168.1.188" as NonEmptyStr,
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gunbc.host.host_name_resolution.media_share_address_gate(
+                share_server: "192.168.1.188" as std.types.NonEmptyStr,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
-                rule: megarac_media_address_rule,
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
+                rule: gunbc.host.host_name_resolution.megarac_media_address_rule,
                 ask: fn(_s, _nm) { answered(addrs: one_address()) },
               ) {
-                AddressIsNotAName { raw: _, refusal: NotANameIsIpv4Literal { raw: lit, address: _ } } => lit == "192.168.1.188"
+                gunbc.host.host_name_resolution.AddressIsNotAName { raw: _, refusal: extdeps.dns.resolver.NotANameIsIpv4Literal { raw: lit, address: _ } } => lit == "192.168.1.188"
                 _ => false
               }
           }
@@ -493,26 +356,26 @@ test fn a_share_naming_the_abandoned_address_refuses_even_though_the_ask_would_a
 
 test fn a_single_label_share_refuses_because_the_consumer_would_reject_it() -> Bool {
   match name_of(spelling: srv2_lan_short) {
-    Absent => false
-    Present { value: short } =>
+    std.optional.Absent => false
+    std.optional.Present { value: short } =>
       match name_of(spelling: srv2_lan_fqdn) {
-        Absent => false
-        Present { value: full } =>
+        std.optional.Absent => false
+        std.optional.Present { value: full } =>
           match lan_space() {
-            Absent => false
-            Present { value: space } =>
+            std.optional.Absent => false
+            std.optional.Present { value: space } =>
               match filed_row(name: full, space: space, answer: answered(addrs: one_address())) {
-                Absent => false
-                Present { value: row } =>
-                  match media_share_address_gate(
-                    share_server: srv2_lan_short as NonEmptyStr,
+                std.optional.Absent => false
+                std.optional.Present { value: row } =>
+                  match gunbc.host.host_name_resolution.media_share_address_gate(
+                    share_server: srv2_lan_short as std.types.NonEmptyStr,
                     row: row,
-                    reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
-                    rule: megarac_media_address_rule,
+                    reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
+                    rule: gunbc.host.host_name_resolution.megarac_media_address_rule,
                     ask: fn(_s, _nm) { answered(addrs: one_address()) },
                   ) {
-                    RefusedByConsumerFirmware { host: _, name: refused_name, firmware: _, minimum_labels: k } =>
-                      k == 2 && resolvable_name_label_count(name: refused_name) == 1
+                    gunbc.host.host_name_resolution.RefusedByConsumerFirmware { host: _, name: refused_name, firmware: _, minimum_labels: k } =>
+                      k == 2 && extdeps.dns.resolver.resolvable_name_label_count(name: refused_name) == 1
                     _ => false
                   }
               }
@@ -522,26 +385,26 @@ test fn a_single_label_share_refuses_because_the_consumer_would_reject_it() -> B
 }
 
 fn probe_labels_if_a_name(raw: String) -> Int? {
-  match parse_network_host(raw: raw) {
-    NetworkHostParsed { host: h } =>
+  match extdeps.network.endpoint.parse_network_host(raw: raw) {
+    extdeps.network.endpoint.NetworkHostParsed { host: h } =>
       match h {
-        HostByName { name: n } => Present { value: host_name_label_count(host: n) }
-        HostByAddress { address: _ } => Absent
+        extdeps.network.endpoint.HostByName { name: n } => std.optional.Present { value: extdeps.dns.domain_name.host_name_label_count(host: n) }
+        extdeps.network.endpoint.HostByAddress { address: _ } => std.optional.Absent
       }
-    NetworkHostRefused { refusal: _ } => Absent
+    extdeps.network.endpoint.NetworkHostRefused { refusal: _ } => std.optional.Absent
   }
 }
 
-fn every_accepted_name_meets_the_floor(probes: List<MegaRacMediaAddressFieldProbe>, at_least: Int) -> Bool {
+fn every_accepted_name_meets_the_floor(probes: std.types.List<gunbc.host.host_name_resolution.MegaRacMediaAddressFieldProbe>, at_least: Int) -> Bool {
   match probes {
-    Empty => true
-    Cons { head: p, tail: rest } =>
+    std.algebra.Empty => true
+    std.algebra.Cons { head: p, tail: rest } =>
       if !p.accepted {
         every_accepted_name_meets_the_floor(probes: rest, at_least: at_least)
       } else {
         match probe_labels_if_a_name(raw: p.raw) {
-          Absent => every_accepted_name_meets_the_floor(probes: rest, at_least: at_least)
-          Present { value: labels } =>
+          std.optional.Absent => every_accepted_name_meets_the_floor(probes: rest, at_least: at_least)
+          std.optional.Present { value: labels } =>
             labels >= at_least && every_accepted_name_meets_the_floor(probes: rest, at_least: at_least)
         }
       }
@@ -550,21 +413,21 @@ fn every_accepted_name_meets_the_floor(probes: List<MegaRacMediaAddressFieldProb
 
 test fn the_floor_refuses_nothing_the_firmware_accepted() -> Bool {
   every_accepted_name_meets_the_floor(
-    probes: megarac_media_address_field_probe_set.probes,
-    at_least: megarac_media_address_rule.minimum_labels,
+    probes: gunbc.host.host_name_resolution.megarac_media_address_field_probe_set.probes,
+    at_least: gunbc.host.host_name_resolution.megarac_media_address_rule.minimum_labels,
   )
 }
 
-fn some_refused_name_falls_below_the_floor(probes: List<MegaRacMediaAddressFieldProbe>, at_least: Int) -> Bool {
+fn some_refused_name_falls_below_the_floor(probes: std.types.List<gunbc.host.host_name_resolution.MegaRacMediaAddressFieldProbe>, at_least: Int) -> Bool {
   match probes {
-    Empty => false
-    Cons { head: p, tail: rest } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: p, tail: rest } =>
       if p.accepted {
         some_refused_name_falls_below_the_floor(probes: rest, at_least: at_least)
       } else {
         match probe_labels_if_a_name(raw: p.raw) {
-          Absent => some_refused_name_falls_below_the_floor(probes: rest, at_least: at_least)
-          Present { value: labels } =>
+          std.optional.Absent => some_refused_name_falls_below_the_floor(probes: rest, at_least: at_least)
+          std.optional.Present { value: labels } =>
             labels < at_least || some_refused_name_falls_below_the_floor(probes: rest, at_least: at_least)
         }
       }
@@ -573,21 +436,21 @@ fn some_refused_name_falls_below_the_floor(probes: List<MegaRacMediaAddressField
 
 test fn the_floor_is_above_at_least_one_refused_name() -> Bool {
   some_refused_name_falls_below_the_floor(
-    probes: megarac_media_address_field_probe_set.probes,
-    at_least: megarac_media_address_rule.minimum_labels,
+    probes: gunbc.host.host_name_resolution.megarac_media_address_field_probe_set.probes,
+    at_least: gunbc.host.host_name_resolution.megarac_media_address_rule.minimum_labels,
   )
 }
 
-fn some_name_at_or_above_the_floor_was_refused(probes: List<MegaRacMediaAddressFieldProbe>, at_least: Int) -> Bool {
+fn some_name_at_or_above_the_floor_was_refused(probes: std.types.List<gunbc.host.host_name_resolution.MegaRacMediaAddressFieldProbe>, at_least: Int) -> Bool {
   match probes {
-    Empty => false
-    Cons { head: p, tail: rest } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: p, tail: rest } =>
       if p.accepted {
         some_name_at_or_above_the_floor_was_refused(probes: rest, at_least: at_least)
       } else {
         match probe_labels_if_a_name(raw: p.raw) {
-          Absent => some_name_at_or_above_the_floor_was_refused(probes: rest, at_least: at_least)
-          Present { value: labels } =>
+          std.optional.Absent => some_name_at_or_above_the_floor_was_refused(probes: rest, at_least: at_least)
+          std.optional.Present { value: labels } =>
             labels >= at_least || some_name_at_or_above_the_floor_was_refused(probes: rest, at_least: at_least)
         }
       }
@@ -596,87 +459,87 @@ fn some_name_at_or_above_the_floor_was_refused(probes: List<MegaRacMediaAddressF
 
 test fn the_floor_is_necessary_and_not_sufficient() -> Bool {
   some_name_at_or_above_the_floor_was_refused(
-    probes: megarac_media_address_field_probe_set.probes,
-    at_least: megarac_media_address_rule.minimum_labels,
+    probes: gunbc.host.host_name_resolution.megarac_media_address_field_probe_set.probes,
+    at_least: gunbc.host.host_name_resolution.megarac_media_address_rule.minimum_labels,
   )
 }
 
 test fn the_rule_is_keyed_to_a_release_the_committed_read_evidences() -> Bool {
-  match megarac_media_address_field_probe_set.firmware {
-    Absent => false
-    Present { value: key } =>
-      match megarac_committed_hpm_check_identity {
-        Absent => false
-        Present { value: read_release } => bmc_firmware_release_identity_eq(a: key, b: read_release)
+  match gunbc.host.host_name_resolution.megarac_media_address_field_probe_set.firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: key } =>
+      match gunbc.host.bmc_release_capability_catalog.megarac_committed_hpm_check_identity {
+        std.optional.Absent => false
+        std.optional.Present { value: read_release } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: key, b: read_release)
       }
   }
 }
 
 test fn the_rule_and_the_probe_rows_key_on_one_release() -> Bool {
-  match megarac_media_address_rule.firmware {
-    Absent => false
-    Present { value: rule_release } =>
-      match megarac_media_address_field_probe_set.firmware {
-        Absent => false
-        Present { value: probe_release } => bmc_firmware_release_identity_eq(a: rule_release, b: probe_release)
+  match gunbc.host.host_name_resolution.megarac_media_address_rule.firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: rule_release } =>
+      match gunbc.host.host_name_resolution.megarac_media_address_field_probe_set.firmware {
+        std.optional.Absent => false
+        std.optional.Present { value: probe_release } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: rule_release, b: probe_release)
       }
   }
 }
 
 test fn the_boot_image_export_leg_names_its_host_and_holds_no_number() -> Bool {
-  match bmc_boot_image_export.target.address.host {
-    HostByName { name: n } =>
-      (render_network_host(host: host_by_name(name: n)) as String) == (operator_host_srv2 as String)
-    HostByAddress { address: _ } => false
+  match gunbc.host.boot_medium.bmc_boot_image_export.target.address.host {
+    extdeps.network.endpoint.HostByName { name: n } =>
+      (extdeps.network.endpoint.render_network_host(host: extdeps.network.endpoint.host_by_name(name: n)) as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+    extdeps.network.endpoint.HostByAddress { address: _ } => false
   }
 }
 
 test fn the_cited_resolver_is_the_server_the_lease_named() -> Bool {
-  match list_head(xs: srv1_primary_network_receipt_2026_10_25.lease.dns) {
-    Absent => false
-    Present { value: server } =>
-      ipv4_address_eq(a: server, b: lan_probe_receipt.asked)
-        && ipv4_address_eq(a: server, b: bmc_membership_receipt.asked)
-        && ipv4_address_eq(a: server, b: lan_router_ipv4)
+  match std.algebra.list_head(xs: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.lease.dns) {
+    std.optional.Absent => false
+    std.optional.Present { value: server } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: server, b: gunbc.host.host_name_resolution.lan_probe_receipt.asked)
+        && extdeps.network.ipv4.ipv4_address_eq(a: server, b: gunbc.host.host_name_resolution.bmc_membership_receipt.asked)
+        && extdeps.network.ipv4.ipv4_address_eq(a: server, b: gunbc.host.host_primary_network_observed.lan_router_ipv4)
   }
 }
 
 test fn the_redirection_table_resolves_under_the_rule_key() -> Bool {
-  match megarac_media_address_field_probe_set.firmware {
-    Absent => false
-    Present { value: key } =>
-      match megarac_redirection_status_of_wire(firmware: key, wire: 1) {
-        RedirectionStatusKnown { firmware: f, status: _ } => bmc_firmware_release_identity_eq(a: f, b: key)
-        RedirectionStatusFirmwareUncatalogued { firmware: _, wire: _ } => false
+  match gunbc.host.host_name_resolution.megarac_media_address_field_probe_set.firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: key } =>
+      match extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: key, wire: 1) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: _ } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: key)
+        extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: _, wire: _ } => false
       }
   }
 }
 
 test fn a_rule_with_no_evidenced_release_refuses_before_the_floor_is_applied() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              match media_share_address_gate(
-                share_server: srv2_lan_fqdn as NonEmptyStr,
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gunbc.host.host_name_resolution.media_share_address_gate(
+                share_server: srv2_lan_fqdn as std.types.NonEmptyStr,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
-                rule: MediaShareConsumerRule {
-                  consumer: megarac_media_address_rule.consumer,
-                  member: megarac_media_address_rule.member,
-                  firmware: Absent,
-                  minimum_labels: megarac_media_address_rule.minimum_labels,
-                  evidence: megarac_media_address_rule.evidence,
-                },
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
+                rule: (gunbc.host.host_name_resolution.MediaShareConsumerRule {
+                  consumer: gunbc.host.host_name_resolution.megarac_media_address_rule.consumer,
+                  member: gunbc.host.host_name_resolution.megarac_media_address_rule.member,
+                  firmware: std.optional.Absent,
+                  minimum_labels: gunbc.host.host_name_resolution.megarac_media_address_rule.minimum_labels,
+                  evidence: gunbc.host.host_name_resolution.megarac_media_address_rule.evidence,
+                }),
                 ask: fn(_s, _nm) { answered(addrs: one_address()) },
               ) {
-                ConsumerFirmwareUnevidenced { consumer: c } =>
-                  declaration_ref_eq(a: c, b: megarac_media_address_rule.consumer)
+                gunbc.host.host_name_resolution.ConsumerFirmwareUnevidenced { consumer: c } =>
+                  std.decl_ref.declaration_ref_eq(a: c, b: gunbc.host.host_name_resolution.megarac_media_address_rule.consumer)
                 _ => false
               }
           }
@@ -686,22 +549,22 @@ test fn a_rule_with_no_evidenced_release_refuses_before_the_floor_is_applied() -
 
 test fn the_evidenced_rule_lets_the_same_name_through_to_the_live_answer() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              match media_share_address_gate(
-                share_server: srv2_lan_fqdn as NonEmptyStr,
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gunbc.host.host_name_resolution.media_share_address_gate(
+                share_server: srv2_lan_fqdn as std.types.NonEmptyStr,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
-                rule: megarac_media_address_rule,
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
+                rule: gunbc.host.host_name_resolution.megarac_media_address_rule,
                 ask: fn(_s, _nm) { answered(addrs: one_address()) },
               ) {
-                Usable { host: _, name: _, address: a } => ipv4_address_eq(a: a, b: srv2_lan_ipv4)
+                gunbc.host.host_name_resolution.Usable { host: _, name: _, address: a } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
                 _ => false
               }
           }
@@ -711,23 +574,23 @@ test fn the_evidenced_rule_lets_the_same_name_through_to_the_live_answer() -> Bo
 
 test fn the_gate_refuses_the_production_share_row_while_it_names_an_address() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              match media_share_address_gate(
-                share_server: mtcollins1_media_share.server_address,
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gunbc.host.host_name_resolution.media_share_address_gate(
+                share_server: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_media_share.server_address,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
-                rule: megarac_media_address_rule,
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
+                rule: gunbc.host.host_name_resolution.megarac_media_address_rule,
                 ask: fn(_s, _nm) { answered(addrs: one_address()) },
               ) {
-                AddressIsNotAName { raw: r, refusal: NotANameIsIpv4Literal { raw: lit, address: _ } } =>
-                  (r as String) == (render_ipv4_address(addr: srv2_lan_ipv4) as String) && lit == (r as String)
+                gunbc.host.host_name_resolution.AddressIsNotAName { raw: r, refusal: extdeps.dns.resolver.NotANameIsIpv4Literal { raw: lit, address: _ } } =>
+                  (r as String) == (extdeps.network.ipv4.render_ipv4_address(addr: gunbc.fleet.fleet_reach.srv2_lan_ipv4) as String) && lit == (r as String)
                 _ => false
               }
           }
@@ -736,74 +599,74 @@ test fn the_gate_refuses_the_production_share_row_while_it_names_an_address() ->
 }
 
 test fn the_media_share_cutover_frontier_names_its_row_its_write_its_caller_and_its_trigger() -> Bool {
-  declaration_ref_eq(a: media_share_name_cutover.row, b: expected_share_row_ref)
-    && declaration_ref_eq(a: media_share_name_cutover.paired_write, b: expected_paired_write_ref)
+  std.decl_ref.declaration_ref_eq(a: gunbc.host.host_name_resolution.media_share_name_cutover.row, b: expected_share_row_ref)
+    && std.decl_ref.declaration_ref_eq(a: gunbc.host.host_name_resolution.media_share_name_cutover.paired_write, b: expected_paired_write_ref)
     && the_caller_leg_names_the_gate_call()
-    && dissolution_is_bound(condition: media_share_name_cutover.fires_when)
+    && std.dissolution.dissolution_is_bound(condition: gunbc.host.host_name_resolution.media_share_name_cutover.fires_when)
 }
 
 fn the_caller_leg_names_the_gate_call() -> Bool {
-  match media_share_name_cutover.paired_caller {
-    BoundDissolution { trigger: t } =>
+  match gunbc.host.host_name_resolution.media_share_name_cutover.paired_caller {
+    std.dissolution.BoundDissolution { trigger: t } =>
       match t {
-        DeclarationAppears { ref: r } => declaration_ref_eq(a: r, b: expected_gate_caller_ref)
-        DeclarationRetires { ref: _ } => false
+        std.dissolution.DeclarationAppears { ref: r } => std.decl_ref.declaration_ref_eq(a: r, b: expected_gate_caller_ref)
+        std.dissolution.DeclarationRetires { ref: _ } => false
       }
-    UnboundDissolution { description: _ } => false
+    std.dissolution.UnboundDissolution { description: _ } => false
   }
 }
 
 test fn the_cutover_frontier_is_pending_rather_than_falsely_fired() -> Bool {
-  match dissolution_status(condition: media_share_name_cutover.fires_when, present_decls: [expected_share_row_ref]) {
-    DissolutionPending =>
-      match dissolution_status(
-        condition: media_share_name_cutover.paired_caller,
+  match std.dissolution.dissolution_status(condition: gunbc.host.host_name_resolution.media_share_name_cutover.fires_when, present_decls: [expected_share_row_ref]) {
+    std.dissolution.DissolutionPending =>
+      match std.dissolution.dissolution_status(
+        condition: gunbc.host.host_name_resolution.media_share_name_cutover.paired_caller,
         present_decls: [expected_share_row_ref, expected_paired_write_ref],
       ) {
-        DissolutionPending => true
-        DissolutionFired => false
-        DissolutionUnbound => false
+        std.dissolution.DissolutionPending => true
+        std.dissolution.DissolutionFired => false
+        std.dissolution.DissolutionUnbound => false
       }
-    DissolutionFired => false
-    DissolutionUnbound => false
+    std.dissolution.DissolutionFired => false
+    std.dissolution.DissolutionUnbound => false
   }
 }
 
-data expected_share_row_ref: DeclarationRef = decl_field_ref(
+data expected_share_row_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_field_ref(
   module_path: "gunbc.machine_intake.mtcollins1_boot_run",
   decl_name: "mtcollins1_media_share",
   field_name: "server_address",
 )
 
-data expected_paired_write_ref: DeclarationRef = decl_ref(
+data expected_paired_write_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.bmc.megarac",
   decl_name: "megarac_op_media_config",
 )
 
-data expected_gate_caller_ref: DeclarationRef = decl_ref(
+data expected_gate_caller_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.machine_intake.mtcollins1_boot_run",
   decl_name: "mtcollins1_media_share_address_standing",
 )
 
 test fn a_share_naming_a_different_host_than_its_row_grounds_refuses() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              match media_share_address_gate(
-                share_server: srv2_tailnet_fqdn as NonEmptyStr,
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gunbc.host.host_name_resolution.media_share_address_gate(
+                share_server: srv2_tailnet_fqdn as std.types.NonEmptyStr,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
-                rule: megarac_media_address_rule,
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
+                rule: gunbc.host.host_name_resolution.megarac_media_address_rule,
                 ask: fn(_s, _nm) { answered(addrs: one_address()) },
               ) {
-                NamesAnotherHost { host: _, share: s, row: r } =>
-                  (s as String) == srv2_tailnet_fqdn && resolvable_name_wire(name: r) == srv2_lan_fqdn
+                gunbc.host.host_name_resolution.NamesAnotherHost { host: _, share: s, row: r } =>
+                  (s as String) == srv2_tailnet_fqdn && extdeps.dns.resolver.resolvable_name_wire(name: r) == srv2_lan_fqdn
                 _ => false
               }
           }
@@ -813,22 +676,22 @@ test fn a_share_naming_a_different_host_than_its_row_grounds_refuses() -> Bool {
 
 test fn a_bmc_share_filed_under_the_tailnet_space_refuses_even_when_the_name_resolves() -> Bool {
   match name_of(spelling: srv2_tailnet_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match tailnet_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
-              match media_share_address_gate(
-                share_server: srv2_tailnet_fqdn as NonEmptyStr,
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gunbc.host.host_name_resolution.media_share_address_gate(
+                share_server: srv2_tailnet_fqdn as std.types.NonEmptyStr,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
-                rule: megarac_media_address_rule,
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
+                rule: gunbc.host.host_name_resolution.megarac_media_address_rule,
                 ask: fn(_s, _nm) { answered(addrs: one_address()) },
               ) {
-                NeedsLanNameSpace { host: _, space: _ } => true
+                gunbc.host.host_name_resolution.NeedsLanNameSpace { host: _, space: _ } => true
                 _ => false
               }
           }
@@ -838,18 +701,18 @@ test fn a_bmc_share_filed_under_the_tailnet_space_refuses_even_when_the_name_res
 
 test fn the_same_share_is_usable_once_the_consumer_is_given_that_space() -> Bool {
   match name_of(spelling: srv2_tailnet_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match tailnet_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
               standing_is_usable(standing: gate(
                 share: srv2_tailnet_fqdn,
                 row: row,
-                reach: bmc_reach(reaches: [space], resolver: resolver_of(server: lan_router_ipv4), observed: []),
+                reach: bmc_reach(reaches: [space], resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4), observed: []),
                 answer: answered(addrs: one_address()),
               ))
           }
@@ -859,10 +722,10 @@ test fn the_same_share_is_usable_once_the_consumer_is_given_that_space() -> Bool
 
 test fn no_reply_is_server_unreachable_and_not_name_unknown() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
-      match resolution_from_answer(name: n, answer: unanswered()) {
-        Unresolved { name: _, cause: ServerUnreachable { server: _ } } => true
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match extdeps.dns.resolver.resolution_from_answer(name: n, answer: unanswered()) {
+        extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.ServerUnreachable { server: _ } } => true
         _ => false
       }
   }
@@ -870,10 +733,10 @@ test fn no_reply_is_server_unreachable_and_not_name_unknown() -> Bool {
 
 test fn an_authoritative_negative_is_name_unknown() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
-      match resolution_from_answer(name: n, answer: name_unknown()) {
-        Unresolved { name: _, cause: NameUnknown { server: _ } } => true
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match extdeps.dns.resolver.resolution_from_answer(name: n, answer: name_unknown()) {
+        extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.NameUnknown { server: _ } } => true
         _ => false
       }
   }
@@ -881,10 +744,10 @@ test fn an_authoritative_negative_is_name_unknown() -> Bool {
 
 test fn nodata_is_answer_empty_and_not_name_unknown() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
-      match resolution_from_answer(name: n, answer: nodata()) {
-        Unresolved { name: _, cause: AnswerEmpty { server: _ } } => true
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match extdeps.dns.resolver.resolution_from_answer(name: n, answer: nodata()) {
+        extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.AnswerEmpty { server: _ } } => true
         _ => false
       }
   }
@@ -892,61 +755,61 @@ test fn nodata_is_answer_empty_and_not_name_unknown() -> Bool {
 
 test fn an_answer_with_addresses_is_resolved() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
-      match resolution_from_answer(name: n, answer: answered(addrs: one_address())) {
-        Resolved { name: _, addresses: a } => host_identity_eq(a: "srv2", b: "srv2") && ipv4_address_eq(a: a.head, b: srv2_lan_ipv4)
-        Unresolved { name: _, cause: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match extdeps.dns.resolver.resolution_from_answer(name: n, answer: answered(addrs: one_address())) {
+        extdeps.dns.resolver.Resolved { name: _, addresses: a } => product.host_identity.host_identity_eq(a: "srv2", b: "srv2") && extdeps.network.ipv4.ipv4_address_eq(a: a.head, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
+        extdeps.dns.resolver.Unresolved { name: _, cause: _ } => false
       }
   }
 }
 
 test fn the_four_reply_shapes_never_agree_with_each_other() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       all_distinct(xs: shape_conclusions(name: n))
   }
 }
 
-fn conclusion_text(conclusion: NameResolution) -> String {
+fn conclusion_text(conclusion: extdeps.dns.resolver.NameResolution) -> String {
   match conclusion {
-    Resolved { name: _, addresses: _ } => "resolved"
-    Unresolved { name: _, cause: ServerUnreachable { server: _ } } => "server-unreachable"
-    Unresolved { name: _, cause: NameUnknown { server: _ } } => "name-unknown"
-    Unresolved { name: _, cause: AnswerEmpty { server: _ } } => "answer-empty"
+    extdeps.dns.resolver.Resolved { name: _, addresses: _ } => "resolved"
+    extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.ServerUnreachable { server: _ } } => "server-unreachable"
+    extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.NameUnknown { server: _ } } => "name-unknown"
+    extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.AnswerEmpty { server: _ } } => "answer-empty"
   }
 }
 
-fn shape_conclusions(name: ResolvableName) -> List<String> {
+fn shape_conclusions(name: extdeps.dns.resolver.ResolvableName) -> std.types.List<String> {
   [
-    conclusion_text(conclusion: resolution_from_answer(name: name, answer: unanswered())),
-    conclusion_text(conclusion: resolution_from_answer(name: name, answer: name_unknown())),
-    conclusion_text(conclusion: resolution_from_answer(name: name, answer: nodata())),
-    conclusion_text(conclusion: resolution_from_answer(name: name, answer: answered(addrs: one_address()))),
+    conclusion_text(conclusion: extdeps.dns.resolver.resolution_from_answer(name: name, answer: unanswered())),
+    conclusion_text(conclusion: extdeps.dns.resolver.resolution_from_answer(name: name, answer: name_unknown())),
+    conclusion_text(conclusion: extdeps.dns.resolver.resolution_from_answer(name: name, answer: nodata())),
+    conclusion_text(conclusion: extdeps.dns.resolver.resolution_from_answer(name: name, answer: answered(addrs: one_address()))),
   ]
 }
 
-fn all_distinct(xs: List<String>) -> Bool {
+fn all_distinct(xs: std.types.List<String>) -> Bool {
   match xs {
-    Empty => true
-    Cons { head: h, tail: t } => !has_string(xs: t, item: h) && all_distinct(xs: t)
+    std.algebra.Empty => true
+    std.algebra.Cons { head: h, tail: t } => !has_string(xs: t, item: h) && all_distinct(xs: t)
   }
 }
 
-fn has_string(xs: List<String>, item: String) -> Bool {
+fn has_string(xs: std.types.List<String>, item: String) -> Bool {
   match xs {
-    Empty => false
-    Cons { head: h, tail: t } => if h == item { true } else { has_string(xs: t, item: item) }
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } => if h == item { true } else { has_string(xs: t, item: item) }
   }
 }
 
 test fn when_every_server_is_silent_the_first_server_is_the_one_reported() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
-      match resolve_name(name: n, resolver: two_server_resolver(), ask: fn(_s, _nm) { unanswered() }) {
-        Unresolved { name: _, cause: ServerUnreachable { server: s } } => ipv4_address_eq(a: s, b: lan_router_ipv4)
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match extdeps.dns.resolver.resolve_name(name: n, resolver: two_server_resolver(), ask: fn(_s, _nm) { unanswered() }) {
+        extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.ServerUnreachable { server: s } } => extdeps.network.ipv4.ipv4_address_eq(a: s, b: gunbc.host.host_primary_network_observed.lan_router_ipv4)
         _ => false
       }
   }
@@ -954,12 +817,12 @@ test fn when_every_server_is_silent_the_first_server_is_the_one_reported() -> Bo
 
 test fn an_earlier_authoritative_negative_is_not_overruled_by_a_later_answer() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
-      match resolve_name(name: n, resolver: resolver_of(server: lan_router_ipv4), ask: fn(s, _nm) {
-        if ipv4_address_eq(a: s, b: lan_router_ipv4) { name_unknown() } else { answered(addrs: one_address()) }
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match extdeps.dns.resolver.resolve_name(name: n, resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4), ask: fn(s, _nm) {
+        if extdeps.network.ipv4.ipv4_address_eq(a: s, b: gunbc.host.host_primary_network_observed.lan_router_ipv4) { name_unknown() } else { answered(addrs: one_address()) }
       }) {
-        Unresolved { name: _, cause: NameUnknown { server: _ } } => true
+        extdeps.dns.resolver.Unresolved { name: _, cause: extdeps.dns.resolver.NameUnknown { server: _ } } => true
         _ => false
       }
   }
@@ -967,16 +830,16 @@ test fn an_earlier_authoritative_negative_is_not_overruled_by_a_later_answer() -
 
 test fn a_usable_share_names_the_address_it_resolved_to() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: two_addresses())) {
-            Absent => false
-            Present { value: row } =>
-              match gate(share: srv2_lan_fqdn, row: row, reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)), answer: answered(addrs: two_addresses())) {
-                Usable { host: _, name: _, address: a } => ipv4_address_eq(a: a, b: srv2_lan_ipv4)
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
+              match gate(share: srv2_lan_fqdn, row: row, reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)), answer: answered(addrs: two_addresses())) {
+                gunbc.host.host_name_resolution.Usable { host: _, name: _, address: a } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
                 _ => false
               }
           }
@@ -986,21 +849,21 @@ test fn a_usable_share_names_the_address_it_resolved_to() -> Bool {
 
 test fn a_row_cannot_be_filed_against_a_refused_reply() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
-          match host_name_resolution_admit(
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
+          match gunbc.host.host_name_resolution.host_name_resolution_admit(
             host: "srv2",
             space: space,
             name: n,
             answer: name_unknown(),
-            receipt: lan_probe_receipt,
+            receipt: gunbc.host.host_name_resolution.lan_probe_receipt,
           ) {
-            HostNameResolutionRefused { host: _, refusal: ReplyDoesNotResolve { cause: NameUnknown { server: _ } } } => true
-            HostNameResolutionRefused { host: _, refusal: _ } => false
-            HostNameResolutionAdmitted { resolution: _ } => false
+            gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: gunbc.host.host_name_resolution.ReplyDoesNotResolve { cause: extdeps.dns.resolver.NameUnknown { server: _ } } } => true
+            gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
+            gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
           }
       }
   }
@@ -1008,24 +871,24 @@ test fn a_row_cannot_be_filed_against_a_refused_reply() -> Bool {
 
 test fn a_row_is_filed_when_its_reply_carries_an_address() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
-          match host_name_resolution_admit(
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
+          match gunbc.host.host_name_resolution.host_name_resolution_admit(
             host: "srv2",
             space: space,
             name: n,
             answer: answered(addrs: one_address()),
-            receipt: lan_probe_receipt,
+            receipt: gunbc.host.host_name_resolution.lan_probe_receipt,
           ) {
-            HostNameResolutionAdmitted { resolution: r } =>
-              ipv4_address_eq(a: r.grounded.receipt.asked, b: lan_router_ipv4)
+            gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: r } =>
+              extdeps.network.ipv4.ipv4_address_eq(a: r.grounded.receipt.asked, b: gunbc.host.host_primary_network_observed.lan_router_ipv4)
                 && civil_date_is(r.grounded.receipt.on, 2026, 10, 27)
-                && (match r.grounded.receipt.transport { UdpQuery => true TcpQuery => false })
+                && (match r.grounded.receipt.transport { gunbc.host.host_name_resolution.UdpQuery => true gunbc.host.host_name_resolution.TcpQuery => false })
                 && citation_names_the_probe(uri: r.grounded.receipt.citation.uri)
-            HostNameResolutionRefused { host: _, refusal: _ } => false
+            gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
           }
       }
   }
@@ -1033,21 +896,21 @@ test fn a_row_is_filed_when_its_reply_carries_an_address() -> Bool {
 
 test fn a_name_cannot_be_filed_under_a_space_it_does_not_belong_to() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match tailnet_space() {
-        Absent => false
-        Present { value: space } =>
-          match host_name_resolution_admit(
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
+          match gunbc.host.host_name_resolution.host_name_resolution_admit(
             host: "srv2",
             space: space,
             name: n,
             answer: answered(addrs: one_address()),
-            receipt: lan_probe_receipt,
+            receipt: gunbc.host.host_name_resolution.lan_probe_receipt,
           ) {
-            HostNameResolutionRefused { host: _, refusal: NameOffZone { name: _, filed_under: _ } } => true
-            HostNameResolutionRefused { host: _, refusal: _ } => false
-            HostNameResolutionAdmitted { resolution: _ } => false
+            gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: gunbc.host.host_name_resolution.NameOffZone { name: _, filed_under: _ } } => true
+            gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
+            gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
           }
       }
   }
@@ -1055,14 +918,14 @@ test fn a_name_cannot_be_filed_under_a_space_it_does_not_belong_to() -> Bool {
 
 test fn a_lookalike_suffix_is_not_the_zone() -> Bool {
   match name_of(spelling: lookalike_fqdn) {
-    Absent => false
-    Present { value: n } =>
-      match lan_zone() {
-        Absent => false
-        Present { value: z } =>
-          match host_part_of(name: n, zone: z) {
-            Absent => true
-            Present { value: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match gunbc.host.host_name_resolution.lan_zone() {
+        std.optional.Absent => false
+        std.optional.Present { value: z } =>
+          match gunbc.host.host_name_resolution.host_part_of(name: n, zone: z) {
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           }
       }
   }
@@ -1070,20 +933,20 @@ test fn a_lookalike_suffix_is_not_the_zone() -> Bool {
 
 test fn the_host_part_is_the_labels_beyond_the_zone_and_nothing_else() -> Bool {
   match name_of(spelling: foreign_fqdn) {
-    Absent => false
-    Present { value: foreign } =>
+    std.optional.Absent => false
+    std.optional.Present { value: foreign } =>
       match name_of(spelling: srv2_lan_fqdn) {
-        Absent => false
-        Present { value: good } =>
-          match lan_zone() {
-            Absent => false
-            Present { value: z } =>
-              match host_part_of(name: foreign, zone: z) {
-                Present { value: _ } => false
-                Absent =>
-                  match host_part_of(name: good, zone: z) {
-                    Absent => false
-                    Present { value: part } => length(xs: part) == 1
+        std.optional.Absent => false
+        std.optional.Present { value: good } =>
+          match gunbc.host.host_name_resolution.lan_zone() {
+            std.optional.Absent => false
+            std.optional.Present { value: z } =>
+              match gunbc.host.host_name_resolution.host_part_of(name: foreign, zone: z) {
+                std.optional.Present { value: _ } => false
+                std.optional.Absent =>
+                  match gunbc.host.host_name_resolution.host_part_of(name: good, zone: z) {
+                    std.optional.Absent => false
+                    std.optional.Present { value: part } => std.algebra.length(xs: part) == 1
                   }
               }
           }
@@ -1092,15 +955,15 @@ test fn the_host_part_is_the_labels_beyond_the_zone_and_nothing_else() -> Bool {
 }
 
 test fn the_bare_zone_is_not_a_host_name() -> Bool {
-  match name_of(spelling: lan_zone_wire) {
-    Absent => false
-    Present { value: n } =>
-      match lan_zone() {
-        Absent => false
-        Present { value: z } =>
-          match host_part_of(name: n, zone: z) {
-            Absent => true
-            Present { value: _ } => false
+  match name_of(spelling: gunbc.host.host_name_resolution.lan_zone_wire) {
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
+      match gunbc.host.host_name_resolution.lan_zone() {
+        std.optional.Absent => false
+        std.optional.Present { value: z } =>
+          match gunbc.host.host_name_resolution.host_part_of(name: n, zone: z) {
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           }
       }
   }
@@ -1108,39 +971,39 @@ test fn the_bare_zone_is_not_a_host_name() -> Bool {
 
 test fn two_lan_rows_with_different_zones_are_not_the_same_space() -> Bool {
   match lan_space() {
-    Absent => false
-    Present { value: real } =>
+    std.optional.Absent => false
+    std.optional.Present { value: real } =>
       match other_lan_space() {
-        Absent => false
-        Present { value: other } => !same_space(a: real, b: other) && !same_space(a: other, b: real)
+        std.optional.Absent => false
+        std.optional.Present { value: other } => !gunbc.host.host_name_resolution.same_space(a: real, b: other) && !gunbc.host.host_name_resolution.same_space(a: other, b: real)
       }
   }
 }
 
-fn other_lan_space() -> NameSpace? {
-  match zone_admit(raw: "otherlab.example") {
-    ZoneAdmitted { zone: z } => Present { value: Lan { zone: z } }
-    ZoneRefused { raw: _, cause: _ } => Absent
+fn other_lan_space() -> gunbc.host.host_name_resolution.NameSpace? {
+  match gunbc.host.host_name_resolution.zone_admit(raw: "otherlab.example") {
+    gunbc.host.host_name_resolution.ZoneAdmitted { zone: z } => std.optional.Present { value: gunbc.host.host_name_resolution.Lan { zone: z } }
+    gunbc.host.host_name_resolution.ZoneRefused { raw: _, cause: _ } => std.optional.Absent
   }
 }
 
 test fn a_consumer_with_no_configured_space_resolves_nothing() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
               match gate(
                 share: srv2_lan_fqdn,
                 row: row,
-                reach: bmc_reach(reaches: [], resolver: resolver_of(server: lan_router_ipv4), observed: []),
+                reach: bmc_reach(reaches: [], resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4), observed: []),
                 answer: answered(addrs: one_address()),
               ) {
-                NeedsLanNameSpace { host: _, space: _ } => true
+                gunbc.host.host_name_resolution.NeedsLanNameSpace { host: _, space: _ } => true
                 _ => false
               }
           }
@@ -1150,32 +1013,32 @@ test fn a_consumer_with_no_configured_space_resolves_nothing() -> Bool {
 
 test fn observations_for_another_name_neither_confirm_nor_block_the_share() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match name_of(spelling: srv3_lan_fqdn) {
-        Absent => false
-        Present { value: other } =>
+        std.optional.Absent => false
+        std.optional.Present { value: other } =>
           match lan_space() {
-            Absent => false
-            Present { value: space } =>
+            std.optional.Absent => false
+            std.optional.Present { value: space } =>
               match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-                Absent => false
-                Present { value: row } =>
+                std.optional.Absent => false
+                std.optional.Present { value: row } =>
                   match gate(
                     share: srv2_lan_fqdn,
                     row: row,
                     reach: bmc_reach(
                       reaches: [space],
-                      resolver: resolver_of(server: lan_router_ipv4),
-                      observed: [ResolutionObservation {
-                        outcome: Resolved { name: other, addresses: two_addresses() },
+                      resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4),
+                      observed: [(gunbc.host.host_name_resolution.ResolutionObservation {
+                        outcome: (extdeps.dns.resolver.Resolved { name: other, addresses: two_addresses() }),
                         answer: answered(addrs: two_addresses()),
-                        receipt: lan_probe_receipt,
-                      }],
+                        receipt: gunbc.host.host_name_resolution.lan_probe_receipt,
+                      })],
                     ),
                     answer: answered(addrs: one_address()),
                   ) {
-                    Usable { host: _, name: _, address: a } => ipv4_address_eq(a: a, b: srv2_lan_ipv4)
+                    gunbc.host.host_name_resolution.Usable { host: _, name: _, address: a } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
                     _ => false
                   }
               }
@@ -1186,25 +1049,25 @@ test fn observations_for_another_name_neither_confirm_nor_block_the_share() -> B
 
 test fn a_share_whose_name_now_answers_a_different_address_refuses_before_attach() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: dead_address())) {
-            Absent => false
-            Present { value: row } =>
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
               match gate(
                 share: srv2_lan_fqdn,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
                 answer: answered(addrs: one_address()),
               ) {
-                AnswerMovedUnderName { host: h, name: nm, cited: c, live: l } =>
-                  host_identity_eq(a: h, b: "srv2")
-                    && resolvable_name_wire(name: nm) == srv2_lan_fqdn
-                    && zip_eq(a: c, b: non_empty_to_list(xs: dead_address()), eq: ipv4_address_eq)
-                    && zip_eq(a: l, b: non_empty_to_list(xs: one_address()), eq: ipv4_address_eq)
+                gunbc.host.host_name_resolution.AnswerMovedUnderName { host: h, name: nm, cited: c, live: l } =>
+                  product.host_identity.host_identity_eq(a: h, b: "srv2")
+                    && extdeps.dns.resolver.resolvable_name_wire(name: nm) == srv2_lan_fqdn
+                    && std.algebra.zip_eq(a: c, b: std.algebra.non_empty_to_list(xs: dead_address()), eq: extdeps.network.ipv4.ipv4_address_eq)
+                    && std.algebra.zip_eq(a: l, b: std.algebra.non_empty_to_list(xs: one_address()), eq: extdeps.network.ipv4.ipv4_address_eq)
                 _ => false
               }
           }
@@ -1214,18 +1077,18 @@ test fn a_share_whose_name_now_answers_a_different_address_refuses_before_attach
 
 test fn a_share_whose_answer_still_matches_its_citation_is_usable() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: dead_address())) {
-            Absent => false
-            Present { value: row } =>
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
               standing_is_usable(standing: gate(
                 share: srv2_lan_fqdn,
                 row: row,
-                reach: bmc_lan_reach(resolver: resolver_of(server: lan_router_ipv4)),
+                reach: bmc_lan_reach(resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4)),
                 answer: answered(addrs: dead_address()),
               ))
           }
@@ -1235,31 +1098,31 @@ test fn a_share_whose_answer_still_matches_its_citation_is_usable() -> Bool {
 
 test fn a_consumer_receipt_that_disagrees_with_the_reply_refuses_the_attach() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match lan_space() {
-        Absent => false
-        Present { value: space } =>
+        std.optional.Absent => false
+        std.optional.Present { value: space } =>
           match filed_row(name: n, space: space, answer: answered(addrs: one_address())) {
-            Absent => false
-            Present { value: row } =>
+            std.optional.Absent => false
+            std.optional.Present { value: row } =>
               match gate(
                 share: srv2_lan_fqdn,
                 row: row,
                 reach: bmc_reach(
                   reaches: [space],
-                  resolver: resolver_of(server: lan_router_ipv4),
-                  observed: [ResolutionObservation {
-                    outcome: Resolved { name: n, addresses: dead_address() },
+                  resolver: resolver_of(server: gunbc.host.host_primary_network_observed.lan_router_ipv4),
+                  observed: [(gunbc.host.host_name_resolution.ResolutionObservation {
+                    outcome: (extdeps.dns.resolver.Resolved { name: n, addresses: dead_address() }),
                     answer: answered(addrs: dead_address()),
-                    receipt: lan_probe_receipt,
-                  }],
+                    receipt: gunbc.host.host_name_resolution.lan_probe_receipt,
+                  })],
                 ),
                 answer: answered(addrs: one_address()),
               ) {
-                AnswerMovedUnderName { host: _, name: _, cited: c, live: l } =>
-                  zip_eq(a: c, b: non_empty_to_list(xs: dead_address()), eq: ipv4_address_eq)
-                    && zip_eq(a: l, b: non_empty_to_list(xs: one_address()), eq: ipv4_address_eq)
+                gunbc.host.host_name_resolution.AnswerMovedUnderName { host: _, name: _, cited: c, live: l } =>
+                  std.algebra.zip_eq(a: c, b: std.algebra.non_empty_to_list(xs: dead_address()), eq: extdeps.network.ipv4.ipv4_address_eq)
+                    && std.algebra.zip_eq(a: l, b: std.algebra.non_empty_to_list(xs: one_address()), eq: extdeps.network.ipv4.ipv4_address_eq)
                 _ => false
               }
           }
@@ -1268,103 +1131,103 @@ test fn a_consumer_receipt_that_disagrees_with_the_reply_refuses_the_attach() ->
 }
 
 test fn srv2_has_an_admitted_grounded_lan_name() -> Bool {
-  match srv2_lan_name() {
-    HostNameResolutionAdmitted { resolution: r } =>
-      host_identity_eq(a: r.host, b: "srv2")
-        && resolvable_name_wire(name: r.name) == srv2_lan_fqdn
-        && resolvable_name_label_count(name: r.name) == 3
-    HostNameResolutionRefused { host: _, refusal: _ } => false
+  match gunbc.host.host_name_resolution.srv2_lan_name() {
+    gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: r } =>
+      product.host_identity.host_identity_eq(a: r.host, b: "srv2")
+        && extdeps.dns.resolver.resolvable_name_wire(name: r.name) == srv2_lan_fqdn
+        && extdeps.dns.resolver.resolvable_name_label_count(name: r.name) == 3
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
   }
 }
 
 test fn srv2_has_no_tailnet_row_and_the_refusal_names_the_missing_reader() -> Bool {
-  match srv2_tailnet_name_refused() {
-    HostNameResolutionRefused { host: h, refusal: NoReaderForSpace { space: _ } } => host_identity_eq(a: h, b: "srv2")
-    HostNameResolutionRefused { host: _, refusal: _ } => false
-    HostNameResolutionAdmitted { resolution: _ } => false
+  match gunbc.host.host_name_resolution.srv2_tailnet_name_refused() {
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.NoReaderForSpace { space: _ } } => product.host_identity.host_identity_eq(a: h, b: "srv2")
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
+    gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
   }
 }
 
 test fn a_zone_spelling_that_does_not_parse_refuses_with_the_spelling_it_failed() -> Bool {
-  match srv2_lan_name_under(zone_wire: "srv2_local.example") {
-    HostNameResolutionRefused { host: h, refusal: ZoneUnconfigured { zone_spelling: s } } =>
-      host_identity_eq(a: h, b: "srv2")
+  match gunbc.host.host_name_resolution.srv2_lan_name_under(zone_wire: "srv2_local.example") {
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.ZoneUnconfigured { zone_spelling: s } } =>
+      product.host_identity.host_identity_eq(a: h, b: "srv2")
         && s == "srv2_local.example"
-    HostNameResolutionRefused { host: _, refusal: _ } => false
-    HostNameResolutionAdmitted { resolution: _ } => false
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
+    gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
   }
-    && (match srv2_lan_name() {
-      HostNameResolutionAdmitted { resolution: _ } => true
-      HostNameResolutionRefused { host: _, refusal: _ } => false
+    && (match gunbc.host.host_name_resolution.srv2_lan_name() {
+      gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => true
+      gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
     })
-    && (match lan_name_space_under(zone_wire: lan_zone_wire) {
-      Present { value: _ } => true
-      Absent => false
+    && (match gunbc.host.host_name_resolution.lan_name_space_under(zone_wire: gunbc.host.host_name_resolution.lan_zone_wire) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     })
 }
 
 test fn an_unconfigured_tailnet_domain_refuses_with_no_spelling_to_misread() -> Bool {
-  match srv2_tailnet_name_refused_under(domain: Absent) {
-    HostNameResolutionRefused { host: h, refusal: TailnetDomainUnconfigured } => host_identity_eq(a: h, b: "srv2")
-    HostNameResolutionRefused { host: _, refusal: _ } => false
-    HostNameResolutionAdmitted { resolution: _ } => false
+  match gunbc.host.host_name_resolution.srv2_tailnet_name_refused_under(domain: std.optional.Absent) {
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.TailnetDomainUnconfigured } => product.host_identity.host_identity_eq(a: h, b: "srv2")
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
+    gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
   }
-    && (match srv2_tailnet_name_refused_under(domain: Present { value: "bad_domain" as NonEmptyStr }) {
-      HostNameResolutionRefused { host: _, refusal: ZoneUnconfigured { zone_spelling: s } } => s == "bad_domain"
-      HostNameResolutionAdmitted { resolution: _ } => false
+    && (match gunbc.host.host_name_resolution.srv2_tailnet_name_refused_under(domain: (std.optional.Present { value: "bad_domain" as std.types.NonEmptyStr })) {
+      gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: gunbc.host.host_name_resolution.ZoneUnconfigured { zone_spelling: s } } => s == "bad_domain"
+      gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
       _ => false
     })
-    && (match srv2_tailnet_name_refused() {
-      HostNameResolutionRefused { host: _, refusal: NoReaderForSpace { space: _ } } => true
+    && (match gunbc.host.host_name_resolution.srv2_tailnet_name_refused() {
+      gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: gunbc.host.host_name_resolution.NoReaderForSpace { space: _ } } => true
       _ => false
     })
 }
 
 test fn the_bmc_membership_row_records_the_observed_not_on_tailnet_receipt() -> Bool {
-  match megarac_bmc_tailnet_membership {
-    NotOnTailnet { receipt: rc } =>
-      ipv4_address_eq(a: rc.asked, b: lan_router_ipv4)
+  match gunbc.host.host_name_resolution.megarac_bmc_tailnet_membership {
+    gunbc.host.host_name_resolution.NotOnTailnet { receipt: rc } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: rc.asked, b: gunbc.host.host_primary_network_observed.lan_router_ipv4)
         && civil_date_is(rc.on, 2026, 10, 27)
-        && (match rc.transport { UdpQuery => true TcpQuery => false })
+        && (match rc.transport { gunbc.host.host_name_resolution.UdpQuery => true gunbc.host.host_name_resolution.TcpQuery => false })
         && citation_names_the_probe(uri: rc.citation.uri)
         && probe_date_is_the_recorded_one()
-    TailnetMember { receipt: rc2 } =>
-      ipv4_address_eq(a: rc2.asked, b: lan_router_ipv4) && (match rc2.transport { TcpQuery => true UdpQuery => false })
+    gunbc.host.host_name_resolution.TailnetMember { receipt: rc2 } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: rc2.asked, b: gunbc.host.host_primary_network_observed.lan_router_ipv4) && (match rc2.transport { gunbc.host.host_name_resolution.TcpQuery => true gunbc.host.host_name_resolution.UdpQuery => false })
   }
 
 }
 
 test fn both_configured_zones_parse() -> Bool {
-  match lan_zone() {
-    Present { value: _ } =>
-      match tailnet_zone() {
-        Present { value: _ } => true
-        Absent => false
+  match gunbc.host.host_name_resolution.lan_zone() {
+    std.optional.Present { value: _ } =>
+      match gunbc.host.host_name_resolution.tailnet_zone() {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn the_tailnet_space_answers_for_the_fleet_authority_s_domain() -> Bool {
-  match fleet_tailnet_domain {
-    Absent => false
-    Present { value: authority_domain } => match zone_admit(raw: authority_domain as String) {
-      ZoneRefused { raw: _, cause: _ } => false
-      ZoneAdmitted { zone: authority } =>
+  match gunbc.fleet.fleet_tailnet.fleet_tailnet_domain {
+    std.optional.Absent => false
+    std.optional.Present { value: authority_domain } => match gunbc.host.host_name_resolution.zone_admit(raw: authority_domain as String) {
+      gunbc.host.host_name_resolution.ZoneRefused { raw: _, cause: _ } => false
+      gunbc.host.host_name_resolution.ZoneAdmitted { zone: authority } =>
       match name_of(spelling: srv2_tailnet_fqdn) {
-        Absent => false
-        Present { value: n } =>
-          match host_part_of(name: n, zone: authority) {
-            Present { value: part } =>
-              match tailnet_zone() {
-                Present { value: ours } =>
-                  match host_part_of(name: n, zone: ours) {
-                    Present { value: ours_part } => length(xs: part) == 1 && length(xs: ours_part) == 1
-                    Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: n } =>
+          match gunbc.host.host_name_resolution.host_part_of(name: n, zone: authority) {
+            std.optional.Present { value: part } =>
+              match gunbc.host.host_name_resolution.tailnet_zone() {
+                std.optional.Present { value: ours } =>
+                  match gunbc.host.host_name_resolution.host_part_of(name: n, zone: ours) {
+                    std.optional.Present { value: ours_part } => std.algebra.length(xs: part) == 1 && std.algebra.length(xs: ours_part) == 1
+                    std.optional.Absent => false
                   }
-                Absent => false
+                std.optional.Absent => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
       }
     }
@@ -1372,83 +1235,83 @@ test fn the_tailnet_space_answers_for_the_fleet_authority_s_domain() -> Bool {
 }
 
 test fn the_lan_row_is_grounded_by_the_fleet_reach_address() -> Bool {
-  match srv2_lan_name() {
-    HostNameResolutionAdmitted { resolution: r } =>
+  match gunbc.host.host_name_resolution.srv2_lan_name() {
+    gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: r } =>
       match r.grounded.outcome {
-        Resolved { name: _, addresses: addrs } => ipv4_address_eq(a: addrs.head, b: srv2_lan_ipv4)
-        Unresolved { name: _, cause: _ } => false
+        extdeps.dns.resolver.Resolved { name: _, addresses: addrs } => extdeps.network.ipv4.ipv4_address_eq(a: addrs.head, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
+        extdeps.dns.resolver.Unresolved { name: _, cause: _ } => false
       }
-    HostNameResolutionRefused { host: _, refusal: _ } => false
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
   }
 }
 
 test fn a_zone_configured_as_an_ip_literal_is_refused_as_an_address() -> Bool {
-  match zone_admit(raw: "192.168.1.1") {
-    ZoneRefused {
+  match gunbc.host.host_name_resolution.zone_admit(raw: "192.168.1.1") {
+    gunbc.host.host_name_resolution.ZoneRefused {
       raw: r,
-      cause: ConfiguredSpellingIsAnAddress { raw: inner, address: a },
+      cause: gunbc.host.host_name_resolution.ConfiguredSpellingIsAnAddress { raw: inner, address: a },
     } =>
       r == "192.168.1.1" && inner == "192.168.1.1"
         && (match a {
-          IpV4 { v4: v } => ipv4_address_eq(a: v, b: lan_router_ipv4)
-          IpV6 { v6: _ } => false
+          extdeps.network.address.IpV4 { v4: v } => extdeps.network.ipv4.ipv4_address_eq(a: v, b: gunbc.host.host_primary_network_observed.lan_router_ipv4)
+          extdeps.network.address.IpV6 { v6: _ } => false
         })
-    ZoneRefused { raw: _, cause: _ } => false
-    ZoneAdmitted { zone: _ } => false
+    gunbc.host.host_name_resolution.ZoneRefused { raw: _, cause: _ } => false
+    gunbc.host.host_name_resolution.ZoneAdmitted { zone: _ } => false
   }
-    && (match zone_admit(raw: lan_zone_wire) {
-      ZoneAdmitted { zone: _ } => true
-      ZoneRefused { raw: _, cause: _ } => false
+    && (match gunbc.host.host_name_resolution.zone_admit(raw: gunbc.host.host_name_resolution.lan_zone_wire) {
+      gunbc.host.host_name_resolution.ZoneAdmitted { zone: _ } => true
+      gunbc.host.host_name_resolution.ZoneRefused { raw: _, cause: _ } => false
     })
-    && (match zone_admit(raw: "bad_zone!") {
-      ZoneRefused { raw: _, cause: SpellingIsNotAName { raw: r2, refusal: _ } } => r2 == "bad_zone!"
-      ZoneRefused { raw: _, cause: _ } => false
-      ZoneAdmitted { zone: _ } => false
+    && (match gunbc.host.host_name_resolution.zone_admit(raw: "bad_zone!") {
+      gunbc.host.host_name_resolution.ZoneRefused { raw: _, cause: gunbc.host.host_name_resolution.SpellingIsNotAName { raw: r2, refusal: _ } } => r2 == "bad_zone!"
+      gunbc.host.host_name_resolution.ZoneRefused { raw: _, cause: _ } => false
+      gunbc.host.host_name_resolution.ZoneAdmitted { zone: _ } => false
     })
 }
 
-fn two_server_resolver() -> Resolver {
-  resolver_admit(
-    servers: non_empty_append(
-      left: non_empty_singleton(item: lan_router_ipv4),
-      right: non_empty_singleton(item: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 53)),
+fn two_server_resolver() -> extdeps.dns.resolver.Resolver {
+  extdeps.dns.resolver.resolver_admit(
+    servers: std.algebra.non_empty_append(
+      left: std.algebra.non_empty_singleton(item: gunbc.host.host_primary_network_observed.lan_router_ipv4),
+      right: std.algebra.non_empty_singleton(item: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 53)),
     ),
   )
 }
 
 test fn the_first_server_reported_is_the_one_configured_first() -> Bool {
-  ipv4_address_eq(a: resolver_first_server(resolver: two_server_resolver()), b: lan_router_ipv4)
+  extdeps.network.ipv4.ipv4_address_eq(a: extdeps.dns.resolver.resolver_first_server(resolver: two_server_resolver()), b: gunbc.host.host_primary_network_observed.lan_router_ipv4)
 }
 
 test fn the_three_reply_causes_stay_three_distinct_arms() -> Bool {
-  is_server_unreachable(cause: ServerUnreachable { server: lan_router_ipv4 })
-    && is_name_unknown(cause: NameUnknown { server: lan_router_ipv4 })
-    && is_answer_empty(cause: AnswerEmpty { server: lan_router_ipv4 })
-    && !is_name_unknown(cause: ServerUnreachable { server: lan_router_ipv4 })
-    && !is_answer_empty(cause: NameUnknown { server: lan_router_ipv4 })
-    && !is_name_unknown(cause: AnswerEmpty { server: lan_router_ipv4 })
+  is_server_unreachable(cause: extdeps.dns.resolver.ServerUnreachable { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 })
+    && is_name_unknown(cause: extdeps.dns.resolver.NameUnknown { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 })
+    && is_answer_empty(cause: extdeps.dns.resolver.AnswerEmpty { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 })
+    && !is_name_unknown(cause: extdeps.dns.resolver.ServerUnreachable { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 })
+    && !is_answer_empty(cause: extdeps.dns.resolver.NameUnknown { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 })
+    && !is_name_unknown(cause: extdeps.dns.resolver.AnswerEmpty { server: gunbc.host.host_primary_network_observed.lan_router_ipv4 })
 }
 
-fn is_server_unreachable(cause: ResolutionCause) -> Bool {
+fn is_server_unreachable(cause: extdeps.dns.resolver.ResolutionCause) -> Bool {
   match cause {
-    ServerUnreachable { server: _ } => true
-    NameUnknown { server: _ } => false
-    AnswerEmpty { server: _ } => false
+    extdeps.dns.resolver.ServerUnreachable { server: _ } => true
+    extdeps.dns.resolver.NameUnknown { server: _ } => false
+    extdeps.dns.resolver.AnswerEmpty { server: _ } => false
   }
 }
 
-fn is_name_unknown(cause: ResolutionCause) -> Bool {
+fn is_name_unknown(cause: extdeps.dns.resolver.ResolutionCause) -> Bool {
   match cause {
-    ServerUnreachable { server: _ } => false
-    NameUnknown { server: _ } => true
-    AnswerEmpty { server: _ } => false
+    extdeps.dns.resolver.ServerUnreachable { server: _ } => false
+    extdeps.dns.resolver.NameUnknown { server: _ } => true
+    extdeps.dns.resolver.AnswerEmpty { server: _ } => false
   }
 }
 
-fn is_answer_empty(cause: ResolutionCause) -> Bool {
+fn is_answer_empty(cause: extdeps.dns.resolver.ResolutionCause) -> Bool {
   match cause {
-    ServerUnreachable { server: _ } => false
-    NameUnknown { server: _ } => false
-    AnswerEmpty { server: _ } => true
+    extdeps.dns.resolver.ServerUnreachable { server: _ } => false
+    extdeps.dns.resolver.NameUnknown { server: _ } => false
+    extdeps.dns.resolver.AnswerEmpty { server: _ } => true
   }
 }

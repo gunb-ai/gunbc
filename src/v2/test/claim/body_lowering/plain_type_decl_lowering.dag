@@ -1,32 +1,24 @@
 module v2.test.claim.body_lowering.plain_type_decl_lowering
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.symbol_index_fill { symbol_index_declared }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Conj, Disj, Edge, Authored, Node, Positional, Symbol, TypeNode, node_subtree_nodes, StructuralLabel }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.type_binder { GenericTypeDecl, NotATypeDecl, OpaqueTypeDecl, PlainTypeDecl, TypeAlias, type_decl_view }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ptd_declared_target(o: Outcome<ResolvedTree>, name: Symbol) -> Optional<Node> {
+fn ptd_declared_target(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: root, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: root.root), init: optional_absent(), f: fn(acc, n) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: root.root), init: std.optional.optional_absent(), f: fn(acc, n) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
-            fold(n.children, init: optional_absent(), f: fn(a, e) {
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
+            fold(n.children, init: std.optional.optional_absent(), f: fn(a, e) {
               match a {
-                Present { value: _ } => a
-                Absent =>
+                std.optional.Present { value: _ } => a
+                std.optional.Absent =>
                   match e.label {
-                    StructuralLabel { label: _ } => a
-                    Authored { name: l } => if l == name { optional_present(value: e.target) } else { a }
-                    Positional => a
+                    v2.std.node.StructuralLabel { label: _ } => a
+                    v2.std.node.Authored { name: l } => if l == name { std.optional.optional_present(value: e.target) } else { a }
+                    v2.std.node.Positional => a
                   }
               }
             })
@@ -35,83 +27,83 @@ fn ptd_declared_target(o: Outcome<ResolvedTree>, name: Symbol) -> Optional<Node>
   }
 }
 
-fn ptd_named_labels(n: Node) -> List<Symbol> {
+fn ptd_named_labels(n: v2.std.node.Node) -> List<v2.std.node.Symbol> {
   fold(n.children, init: [], f: fn(acc, e) {
     match e.label {
-      StructuralLabel { label: _ } => acc
-      Authored { name: l } => concat(acc, [l])
-      Positional => acc
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Authored { name: l } => concat(acc, [l])
+      v2.std.node.Positional => acc
     }
   })
 }
 
-fn ptd_atom_identity(n: Node) -> Optional<Symbol> {
+fn ptd_atom_identity(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-    _ => optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+    _ => std.optional.optional_absent()
   }
 }
 
 type PtdVerdict
-  = PtdDeclared { view: Symbol, member_kind: Symbol, labels: List<Symbol>, binders: Int, declares_members: Bool, aliased_atom: Bool }
+  = PtdDeclared { view: v2.std.node.Symbol, member_kind: v2.std.node.Symbol, labels: List<v2.std.node.Symbol>, binders: Int, declares_members: Bool, aliased_atom: Bool }
   | PtdNotDeclared
 
-fn ptd_kind_tag(n: Node) -> Symbol {
+fn ptd_kind_tag(n: v2.std.node.Node) -> v2.std.node.Symbol {
   match n.kind {
-    TypeNode { connective: Disj } => ^ptd_kind_disj
-    TypeNode { connective: Conj } => ^ptd_kind_conj
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => ^ptd_kind_disj
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => ^ptd_kind_conj
     _ => ^ptd_kind_other
   }
 }
 
-fn ptd_members_declared(t: Node) -> Bool {
-  match symbol_index_declared(target: t).members {
-    Present { value: _ } => true
-    Absent => false
+fn ptd_members_declared(t: v2.std.node.Node) -> Bool {
+  match v2.compiler.symbol_index_fill.symbol_index_declared(target: t).members {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn ptd_verdict_of(o: Outcome<ResolvedTree>, name: Symbol) -> PtdVerdict {
+fn ptd_verdict_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> PtdVerdict {
   match ptd_declared_target(o: o, name: name) {
-    Absent => PtdNotDeclared
-    Present { value: t } =>
-      match type_decl_view(target: t) {
-        PlainTypeDecl { member: m } =>
+    std.optional.Absent => PtdNotDeclared
+    std.optional.Present { value: t } =>
+      match v2.std.type_binder.type_decl_view(target: t) {
+        v2.std.type_binder.PlainTypeDecl { member: m } =>
           PtdDeclared { view: ^ptd_view_plain, member_kind: ptd_kind_tag(n: m), labels: ptd_named_labels(n: m), binders: 0, declares_members: ptd_members_declared(t: t), aliased_atom: false }
-        TypeAlias { binders: b, aliased: a } =>
+        v2.std.type_binder.TypeAlias { binders: b, aliased: a } =>
           PtdDeclared {
             view: ^ptd_view_alias, member_kind: ^ptd_kind_other, labels: [], binders: count(b.children),
             declares_members: ptd_members_declared(t: t),
-            aliased_atom: match ptd_atom_identity(n: a) { Present { value: _ } => true  Absent => false }
+            aliased_atom: match ptd_atom_identity(n: a) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
           }
-        OpaqueTypeDecl { binders: b } =>
+        v2.std.type_binder.OpaqueTypeDecl { binders: b } =>
           PtdDeclared { view: ^ptd_view_opaque, member_kind: ^ptd_kind_other, labels: [], binders: count(b.children), declares_members: ptd_members_declared(t: t), aliased_atom: false }
-        GenericTypeDecl { binders: b, member: m } =>
+        v2.std.type_binder.GenericTypeDecl { binders: b, member: m } =>
           PtdDeclared { view: ^ptd_view_generic_member, member_kind: ptd_kind_tag(n: m), labels: ptd_named_labels(n: m), binders: count(b.children), declares_members: ptd_members_declared(t: t), aliased_atom: false }
-        NotATypeDecl =>
+        v2.std.type_binder.NotATypeDecl =>
           PtdDeclared { view: ^ptd_view_plain, member_kind: ^ptd_kind_other, labels: [], binders: 0, declares_members: false, aliased_atom: false }
       }
   }
 }
 
 fn ptd_coproduct_verdict() -> PtdVerdict {
-  ptd_verdict_of(o: tpb_assemble(src: "module p\n\ntype Decision = Allowed | Blocked\n"), name: ^Decision)
+  ptd_verdict_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ntype Decision = Allowed | Blocked\n"), name: ^Decision)
 }
 
 fn ptd_alias_used_verdict() -> PtdVerdict {
-  ptd_verdict_of(o: tpb_assemble(src: "module p\n\ntype Id = Int\n\nfn keep(x: Id) -> Id { x }\n"), name: ^Id)
+  ptd_verdict_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ntype Id = Int\n\nfn keep(x: Id) -> Id { x }\n"), name: ^Id)
 }
 
 fn ptd_alias_of_alias_verdict() -> PtdVerdict {
-  ptd_verdict_of(o: tpb_assemble(src: "module p\n\ntype Id = Int\n\ntype Ref = Id\n"), name: ^Ref)
+  ptd_verdict_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ntype Id = Int\n\ntype Ref = Id\n"), name: ^Ref)
 }
 
 fn ptd_bodyless_verdict() -> PtdVerdict {
-  ptd_verdict_of(o: tpb_assemble(src: "module p\n\ntype PointerWidth\n"), name: ^PointerWidth)
+  ptd_verdict_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ntype PointerWidth\n"), name: ^PointerWidth)
 }
 
 fn ptd_payload_single_variant_verdict() -> PtdVerdict {
-  ptd_verdict_of(o: tpb_assemble(src: "module p\n\ntype Wrapped = Only { a: Int }\n"), name: ^Wrapped)
+  ptd_verdict_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ntype Wrapped = Only { a: Int }\n"), name: ^Wrapped)
 }
 
 test fn a_plain_coproduct_lowers_to_its_named_alternatives_holds() -> Bool {

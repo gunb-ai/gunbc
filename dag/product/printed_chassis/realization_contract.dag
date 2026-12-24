@@ -1,33 +1,14 @@
 module product.printed_chassis.realization_contract
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.algebra { zip_map }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import product.printed_chassis.coupon {
-  hole_ladder_specimen,
-  LengthLadder,
-  CouponSpecimen,
-  CouponOperation,
-  OpThroughHole,
-  PlateDimensions,
-  plate_dimensions,
-  HoleDiameterCouponGeometry,
-  hole_diameter_coupon_geometry,
-  ladder_rungs,
-  ladder_base,
-  ladder_step,
-  ladder_rung_count,
-}
 type RawOperationRow sole_constructor {
-  kind: NonEmptyStr
-  diameter_um: Micrometer
+  kind: std.types.NonEmptyStr
+  diameter_um: std.measure.Micrometer
   center_x_um: Int
   center_y_um: Int
 }
 
 fn raw_operation_row(
-  kind: NonEmptyStr,
-  diameter_um: Micrometer,
+  kind: std.types.NonEmptyStr,
+  diameter_um: std.measure.Micrometer,
   center_x_um: Int,
   center_y_um: Int,
 ) -> RawOperationRow {
@@ -40,21 +21,21 @@ fn raw_operation_row(
 }
 
 type RawRealizationEnvelope sole_constructor {
-  schema_version: NonEmptyStr
-  plate_x_um: Micrometer
-  plate_y_um: Micrometer
-  plate_z_um: Micrometer
+  schema_version: std.types.NonEmptyStr
+  plate_x_um: std.measure.Micrometer
+  plate_y_um: std.measure.Micrometer
+  plate_z_um: std.measure.Micrometer
   orientation_datum: RawOperationRow
-  ladder_holes: List<RawOperationRow>
+  ladder_holes: std.types.List<RawOperationRow>
 }
 
 fn raw_realization_envelope(
-  schema_version: NonEmptyStr,
-  plate_x_um: Micrometer,
-  plate_y_um: Micrometer,
-  plate_z_um: Micrometer,
+  schema_version: std.types.NonEmptyStr,
+  plate_x_um: std.measure.Micrometer,
+  plate_y_um: std.measure.Micrometer,
+  plate_z_um: std.measure.Micrometer,
   orientation_datum: RawOperationRow,
-  ladder_holes: List<RawOperationRow>,
+  ladder_holes: std.types.List<RawOperationRow>,
 ) -> RawRealizationEnvelope {
   RawRealizationEnvelope {
     schema_version: schema_version,
@@ -67,33 +48,33 @@ fn raw_realization_envelope(
 }
 
 type DecodedRealizationV0 sole_constructor {
-  geometry: HoleDiameterCouponGeometry
+  geometry: product.printed_chassis.coupon.HoleDiameterCouponGeometry
 }
 
 type EnvelopeRefusal
-  = EnvelopeSchemaUnsupported { received: NonEmptyStr, supported: NonEmptyStr }
-  | EnvelopeOperationUnknown { received: NonEmptyStr }
+  = EnvelopeSchemaUnsupported { received: std.types.NonEmptyStr, supported: std.types.NonEmptyStr }
+  | EnvelopeOperationUnknown { received: std.types.NonEmptyStr }
   | EnvelopeCarriesNoOperations
 
 type EnvelopeAdmission
   = EnvelopeDecodedV0 { decoded: DecodedRealizationV0 }
   | EnvelopeRefused { refusal: EnvelopeRefusal }
 
-data admitted_operation_kinds: List<NonEmptyStr> = ["through_hole"]
+data admitted_operation_kinds: std.types.List<std.types.NonEmptyStr> = ["through_hole"]
 
-fn operation_kind_admitted(kind: NonEmptyStr) -> Bool {
+fn operation_kind_admitted(kind: std.types.NonEmptyStr) -> Bool {
   fold(admitted_operation_kinds, init: false, f: fn(acc, k) { acc || k == kind })
 }
 
 type OperationScan sole_constructor {
-  unknown: List<NonEmptyStr>
+  unknown: std.types.List<std.types.NonEmptyStr>
 }
 
-fn decode_operation_row(row: RawOperationRow) -> CouponOperation {
-  OpThroughHole {
+fn decode_operation_row(row: RawOperationRow) -> product.printed_chassis.coupon.CouponOperation {
+  product.printed_chassis.coupon.OpThroughHole {
     diameter: row.diameter_um,
-    center_x: micrometer(count: row.center_x_um),
-    center_y: micrometer(count: row.center_y_um),
+    center_x: std.measure.micrometer(count: row.center_x_um),
+    center_y: std.measure.micrometer(count: row.center_y_um),
   }
 }
 
@@ -126,8 +107,8 @@ fn decode_envelope(envelope: RawRealizationEnvelope) -> EnvelopeAdmission {
         } else {
           EnvelopeDecodedV0 {
             decoded: DecodedRealizationV0 {
-              geometry: hole_diameter_coupon_geometry(
-                plate: plate_dimensions(
+              geometry: product.printed_chassis.coupon.hole_diameter_coupon_geometry(
+                plate: product.printed_chassis.coupon.plate_dimensions(
                   size_x: envelope.plate_x_um,
                   size_y: envelope.plate_y_um,
                   size_z: envelope.plate_z_um,
@@ -144,18 +125,18 @@ fn decode_envelope(envelope: RawRealizationEnvelope) -> EnvelopeAdmission {
   }
 }
 
-data contract_schema_version: NonEmptyStr = "v0"
+data contract_schema_version: std.types.NonEmptyStr = "v0"
 type RealizationContract sole_constructor {
-  schema_version: NonEmptyStr
-  declaration: LengthLadder
-  specimen: CouponSpecimen
+  schema_version: std.types.NonEmptyStr
+  declaration: product.printed_chassis.coupon.LengthLadder
+  specimen: product.printed_chassis.coupon.CouponSpecimen
 }
 
-fn realization_contract(declaration: LengthLadder) -> RealizationContract {
+fn realization_contract(declaration: product.printed_chassis.coupon.LengthLadder) -> RealizationContract {
   RealizationContract {
     schema_version: contract_schema_version,
     declaration: declaration,
-    specimen: hole_ladder_specimen(l: declaration),
+    specimen: product.printed_chassis.coupon.hole_ladder_specimen(l: declaration),
   }
 }
 
@@ -164,22 +145,22 @@ type PlateAxis = PlateAxisX | PlateAxisY | PlateAxisZ
 type OperationField = FieldDiameter | FieldCenterX | FieldCenterY
 
 type GeometryDivergence
-  = GeometryPlateDiverges { axis: PlateAxis, modeled: Micrometer, realized: Micrometer }
-  | GeometryDatumDiverges { field: OperationField, modeled: Micrometer, realized: Micrometer }
+  = GeometryPlateDiverges { axis: PlateAxis, modeled: std.measure.Micrometer, realized: std.measure.Micrometer }
+  | GeometryDatumDiverges { field: OperationField, modeled: std.measure.Micrometer, realized: std.measure.Micrometer }
   | GeometryOperationCountDiverges { modeled: Int, realized: Int }
   | GeometryOperationDiverges {
       index: Int,
       field: OperationField,
-      modeled: Micrometer,
-      realized: Micrometer,
+      modeled: std.measure.Micrometer,
+      realized: std.measure.Micrometer,
     }
 
 type GeometryConformance
   = GeometryConforms
   | GeometryDiverges { divergence: GeometryDivergence }
 type RungComparison sole_constructor {
-  modeled: CouponOperation
-  realized: CouponOperation
+  modeled: product.printed_chassis.coupon.CouponOperation
+  realized: product.printed_chassis.coupon.CouponOperation
 }
 
 type RungScan sole_constructor {
@@ -187,15 +168,15 @@ type RungScan sole_constructor {
   outcome: GeometryConformance
 }
 
-fn operation_divergence(index: Int, m: CouponOperation, r: CouponOperation) -> GeometryConformance {
+fn operation_divergence(index: Int, m: product.printed_chassis.coupon.CouponOperation, r: product.printed_chassis.coupon.CouponOperation) -> GeometryConformance {
   match m {
-    OpThroughHole { diameter: md, center_x: mx, center_y: my } => match r {
-      OpThroughHole { diameter: rd, center_x: rx, center_y: ry } =>
-        if micrometer_count(m: md) != micrometer_count(m: rd) {
+    product.printed_chassis.coupon.OpThroughHole { diameter: md, center_x: mx, center_y: my } => match r {
+      product.printed_chassis.coupon.OpThroughHole { diameter: rd, center_x: rx, center_y: ry } =>
+        if std.measure.micrometer_count(m: md) != std.measure.micrometer_count(m: rd) {
           GeometryDiverges { divergence: GeometryOperationDiverges { index: index, field: FieldDiameter, modeled: md, realized: rd } }
-        } else if micrometer_count(m: mx) != micrometer_count(m: rx) {
+        } else if std.measure.micrometer_count(m: mx) != std.measure.micrometer_count(m: rx) {
           GeometryDiverges { divergence: GeometryOperationDiverges { index: index, field: FieldCenterX, modeled: mx, realized: rx } }
-        } else if micrometer_count(m: my) != micrometer_count(m: ry) {
+        } else if std.measure.micrometer_count(m: my) != std.measure.micrometer_count(m: ry) {
           GeometryDiverges { divergence: GeometryOperationDiverges { index: index, field: FieldCenterY, modeled: my, realized: ry } }
         } else {
           GeometryConforms
@@ -204,15 +185,15 @@ fn operation_divergence(index: Int, m: CouponOperation, r: CouponOperation) -> G
   }
 }
 
-fn datum_divergence(m: CouponOperation, r: CouponOperation) -> GeometryConformance {
+fn datum_divergence(m: product.printed_chassis.coupon.CouponOperation, r: product.printed_chassis.coupon.CouponOperation) -> GeometryConformance {
   match m {
-    OpThroughHole { diameter: md, center_x: mx, center_y: my } => match r {
-      OpThroughHole { diameter: rd, center_x: rx, center_y: ry } =>
-        if micrometer_count(m: md) != micrometer_count(m: rd) {
+    product.printed_chassis.coupon.OpThroughHole { diameter: md, center_x: mx, center_y: my } => match r {
+      product.printed_chassis.coupon.OpThroughHole { diameter: rd, center_x: rx, center_y: ry } =>
+        if std.measure.micrometer_count(m: md) != std.measure.micrometer_count(m: rd) {
           GeometryDiverges { divergence: GeometryDatumDiverges { field: FieldDiameter, modeled: md, realized: rd } }
-        } else if micrometer_count(m: mx) != micrometer_count(m: rx) {
+        } else if std.measure.micrometer_count(m: mx) != std.measure.micrometer_count(m: rx) {
           GeometryDiverges { divergence: GeometryDatumDiverges { field: FieldCenterX, modeled: mx, realized: rx } }
-        } else if micrometer_count(m: my) != micrometer_count(m: ry) {
+        } else if std.measure.micrometer_count(m: my) != std.measure.micrometer_count(m: ry) {
           GeometryDiverges { divergence: GeometryDatumDiverges { field: FieldCenterY, modeled: my, realized: ry } }
         } else {
           GeometryConforms
@@ -234,8 +215,8 @@ fn rung_scan_step(acc: RungScan, pair: RungComparison) -> RungScan {
 }
 
 fn compare_operations(
-  modeled: List<CouponOperation>,
-  realized: List<CouponOperation>,
+  modeled: std.types.List<product.printed_chassis.coupon.CouponOperation>,
+  realized: std.types.List<product.printed_chassis.coupon.CouponOperation>,
 ) -> GeometryConformance {
   let modeled_count = modeled.length()
   let realized_count = realized.length()
@@ -243,7 +224,7 @@ fn compare_operations(
     GeometryDiverges { divergence: GeometryOperationCountDiverges { modeled: modeled_count, realized: realized_count } }
   } else {
     fold(
-      zip_map(a: modeled, b: realized, f: fn(m, r) {
+      std.algebra.zip_map(a: modeled, b: realized, f: fn(m, r) {
         RungComparison { modeled: m, realized: r }
       }),
       init: RungScan { index: 0, outcome: GeometryConforms },
@@ -252,12 +233,12 @@ fn compare_operations(
   }
 }
 
-fn compare_plate(modeled: PlateDimensions, realized: PlateDimensions) -> GeometryConformance {
-  if micrometer_count(m: modeled.size_x) != micrometer_count(m: realized.size_x) {
+fn compare_plate(modeled: product.printed_chassis.coupon.PlateDimensions, realized: product.printed_chassis.coupon.PlateDimensions) -> GeometryConformance {
+  if std.measure.micrometer_count(m: modeled.size_x) != std.measure.micrometer_count(m: realized.size_x) {
     GeometryDiverges { divergence: GeometryPlateDiverges { axis: PlateAxisX, modeled: modeled.size_x, realized: realized.size_x } }
-  } else if micrometer_count(m: modeled.size_y) != micrometer_count(m: realized.size_y) {
+  } else if std.measure.micrometer_count(m: modeled.size_y) != std.measure.micrometer_count(m: realized.size_y) {
     GeometryDiverges { divergence: GeometryPlateDiverges { axis: PlateAxisY, modeled: modeled.size_y, realized: realized.size_y } }
-  } else if micrometer_count(m: modeled.size_z) != micrometer_count(m: realized.size_z) {
+  } else if std.measure.micrometer_count(m: modeled.size_z) != std.measure.micrometer_count(m: realized.size_z) {
     GeometryDiverges { divergence: GeometryPlateDiverges { axis: PlateAxisZ, modeled: modeled.size_z, realized: realized.size_z } }
   } else {
     GeometryConforms
@@ -266,7 +247,7 @@ fn compare_plate(modeled: PlateDimensions, realized: PlateDimensions) -> Geometr
 
 fn judge_realized_geometry(
   contract: RealizationContract,
-  realized: HoleDiameterCouponGeometry,
+  realized: product.printed_chassis.coupon.HoleDiameterCouponGeometry,
 ) -> GeometryConformance {
   let modeled = contract.specimen.geometry
   let plate_outcome = compare_plate(modeled: modeled.plate, realized: realized.plate)
@@ -287,14 +268,14 @@ fn judge_realized_geometry(
 }
 
 type AdmittedRealizationV0 sole_constructor {
-  specimen: CouponSpecimen
+  specimen: product.printed_chassis.coupon.CouponSpecimen
 }
 
-fn admitted_realization_geometry(a: AdmittedRealizationV0) -> HoleDiameterCouponGeometry {
+fn admitted_realization_geometry(a: AdmittedRealizationV0) -> product.printed_chassis.coupon.HoleDiameterCouponGeometry {
   a.specimen.geometry
 }
 
-fn admitted_realization_identity(a: AdmittedRealizationV0) -> CouponSpecimenIdentity {
+fn admitted_realization_identity(a: AdmittedRealizationV0) -> product.printed_chassis.coupon.CouponSpecimenIdentity {
   a.specimen.identity
 }
 

@@ -1,44 +1,36 @@
 module extdeps.bmc.serial_console
 
-import std.dissolution { DissolutionCondition, dissolution_description, retires_dissolution }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import std.disposition { Disposition, RealizationDispatch, Scaffold }
-import std.measure { ByteSize }
-import std.types { Milliseconds, NonEmptyStr, Seconds, String }
-import extdeps.bmc.ipmi { IpmiCipherSuite, IpmiRetryBound, ipmi_authenticated_lanplus_options }
 
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openbmc/obmc-console"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.serial_console",
       decl_name: "SolConsoleTransport",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data redfish_serial_interface_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data redfish_serial_interface_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/SerialInterface.json"
   }
 }
 
-data ipmi_sol_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ipmi_sol_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf"
   }
 }
@@ -49,26 +41,26 @@ type SolConsoleTransport
   | IpmiSol
 
 type SolConsoleCaptureIntent {
-  bmc_host: NonEmptyStr
+  bmc_host: std.types.NonEmptyStr
   transport: SolConsoleTransport
-  output_path: NonEmptyStr
+  output_path: std.types.NonEmptyStr
 }
 
 type SolConsoleCaptureOutcome
   = CaptureRunning
   | CaptureCompleted
-  | CaptureRefused { reason: NonEmptyStr }
+  | CaptureRefused { reason: std.types.NonEmptyStr }
 
 type SolConsoleCaptureReceipt {
-  bmc_host: NonEmptyStr
+  bmc_host: std.types.NonEmptyStr
   transport: SolConsoleTransport
-  log_path: NonEmptyStr
-  bytes_captured: ByteSize
-  duration_ms: Milliseconds
+  log_path: std.types.NonEmptyStr
+  bytes_captured: std.measure.ByteSize
+  duration_ms: std.types.Milliseconds
   outcome: SolConsoleCaptureOutcome
 }
 
-fn sol_console_transport_wire(transport: SolConsoleTransport) -> NonEmptyStr {
+fn sol_console_transport_wire(transport: SolConsoleTransport) -> std.types.NonEmptyStr {
   match transport {
     ObmcConsoleCli => "obmc-console"
     RedfishSerialInterface => "redfish-serial-interface"
@@ -76,7 +68,7 @@ fn sol_console_transport_wire(transport: SolConsoleTransport) -> NonEmptyStr {
   }
 }
 
-fn sol_console_transport_authority_for(transport: SolConsoleTransport) -> ExternalAuthority {
+fn sol_console_transport_authority_for(transport: SolConsoleTransport) -> extdeps.external_authority.ExternalAuthority {
   match transport {
     ObmcConsoleCli => extdeps_external_authority_anchor
     RedfishSerialInterface => redfish_serial_interface_authority
@@ -84,28 +76,28 @@ fn sol_console_transport_authority_for(transport: SolConsoleTransport) -> Extern
   }
 }
 
-data sol_console_capture_bash_emit_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data sol_console_capture_bash_emit_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.bmc.serial_console",
     decl_name: "sol_console_capture_script",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 type SolConsoleSendIntent {
-  bmc_host: NonEmptyStr
+  bmc_host: std.types.NonEmptyStr
   transport: SolConsoleTransport
-  username: NonEmptyStr
-  retry_bound: IpmiRetryBound
-  cipher_suite: IpmiCipherSuite?
+  username: std.types.NonEmptyStr
+  retry_bound: extdeps.bmc.ipmi.IpmiRetryBound
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?
   input: String
-  settle_seconds: Seconds
-  read_timeout_seconds: Seconds
+  settle_seconds: std.types.Seconds
+  read_timeout_seconds: std.types.Seconds
 }
 
-data sol_console_send_bash_emit_dissolution_trigger: DissolutionCondition = retires_dissolution(
-  ref: decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script")
+data sol_console_send_bash_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.retires_dissolution(
+  ref: std.decl_ref.decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script")
 )
 
 fn sol_console_send_script(intent: SolConsoleSendIntent) -> String {
@@ -113,7 +105,7 @@ fn sol_console_send_script(intent: SolConsoleSendIntent) -> String {
   let u = intent.username as String
   let settle = to_string(intent.settle_seconds)
   let read = to_string(intent.read_timeout_seconds)
-  let options = ipmi_authenticated_lanplus_options(suite: intent.cipher_suite, bound: intent.retry_bound)
+  let options = extdeps.bmc.ipmi.ipmi_authenticated_lanplus_options(suite: intent.cipher_suite, bound: intent.retry_bound)
   let ipmi = join(["ipmitool -I lanplus ", join(options, " "), " -H \"", h, "\" -U \"", u, "\" -E"], "")
   let feed = concat(
     concat(concat("{ sleep ", settle), concat("; printf '%b' '", intent.input)),

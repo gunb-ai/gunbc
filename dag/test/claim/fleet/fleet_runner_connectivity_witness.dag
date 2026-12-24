@@ -1,186 +1,125 @@
 module test.claim.fleet.fleet_runner_connectivity_witness
 
-import gunbc.runner.runner_user_session_receipt {
-  RunnerUserSessionReceiptInput, ReceiptAbsent, ReceiptUnreadable,
-  RunnerUserSessionConvergeReceipt, runner_user_session_converge_receipt_document_text, runner_user_session_receipt_input_of_text,
-  parse_user_session_linger_enable, parse_loginctl_linger_reading, parse_user_session_answer,
-}
 
-import std.types { String, NonEmptyStr, List }
-import product.host_identity { HostIdentity }
-import std.nat { Nat, nat_range_inclusive }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, ProcessIdentity }
-import gunbc.runner.runner_local_state { RunnerUnitMainProcess, MainProcess, StartObserved, StartUnread, ProcessAbsoluteStart }
-import gunbc.runner.runner_incarnation { parse_jit_registration_name }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_runner_connectivity {
-  runner_connectivity_observation_lines,
-  incident_2026_08_06_roster_fixture,
-  runner_slot_connectivity_verdict,
-  runner_slot_connectivity_verdict_for_incarnation,
-  committed_incarnation_main_process_unread,
-  connectivity_verdicts_for_active_incarnations,
-  connectivity_verdict_is_healthy,
-  connectivity_verdict_is_detached,
-  connectivity_verdict_is_orphaned,
-  connectivity_verdict_is_unknown,
-  connectivity_verdict_labels_diverge,
-  RunnerSlotConnectivityVerdict,
-  roster_unavailable_yields_unknown_not_detached,
-  fleet_runner_capacity_width_snapshot,
-  fleet_runner_capacity_width_snapshot_from_roster,
-  fleet_achieved_runner_widths_from_roster,
-  local_runner_slot_incarnations,
-  runner_slot_incarnation,
-  incident_2026_08_06_registrations,
-  RosterObserved,
-  RosterObservedPartial,
-  RosterReadUnavailable,
-  OrganizationRunnerRosterEvidence,
-  organization_runner_roster_from_page,
-  AchievedWidthsObserved,
-  AchievedWidthsUnobserved,
-  SlotConnectivityHealthy,
-  SlotConnectivityDetached,
-  SlotConnectivityLabelsDiverge,
-  SlotConnectivityOrphaned,
-  SlotConnectivityUnknown,
-  FleetRunnerCapacityWidthSnapshot,
-  decode_registration_slot,
-  observe_slot_registrations,
-  slot_registration_observation_wire,
-  slot_registration_observation_settled,
-  SlotRegistrationsObserved,
-  SlotRegistrationsUnobserved,
-  RegistrationNamesCommittedSlot,
-  RegistrationNamesDeadIncarnation,
-  RegistrationNamesNoCommittedSlot,
-}
-import extdeps.github.ci_runner {
-  GitHubSelfHostedRunnerRegistration,
-  GitHubRunnerOnline,
-  GitHubRunnerOffline,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn srv1_01_is_healthy_while_busy() -> Bool {
-  match runner_slot_connectivity_verdict(receipt: ReceiptAbsent, 
-    slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
+  match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 })
   ) {
-    SlotConnectivityHealthy { slot: _, registration_id: id } => id == 1
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityHealthy { slot: _, registration_id: id } => id == 1
     _ => false
   }
 }
 
 test fn active_offline_registration_is_detached_not_healthy() -> Bool {
-  match runner_slot_connectivity_verdict(receipt: ReceiptAbsent, 
-    slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 2 }
+  match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 2 })
   ) {
-    SlotConnectivityDetached { slot: _, registration_id: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityDetached { slot: _, registration_id: _ } => true
     _ => false
   }
 }
 
 test fn active_without_registration_is_orphaned() -> Bool {
-  match runner_slot_connectivity_verdict(receipt: ReceiptAbsent, 
-    slot: RunnerSlotIdentity { host: operator_host_srv2, slot_index: 3 }
+  match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: 3 })
   ) {
-    SlotConnectivityOrphaned { slot: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: _ } => true
     _ => false
   }
-    && match runner_slot_connectivity_verdict(receipt: ReceiptAbsent, 
-      slot: RunnerSlotIdentity { host: operator_host_srv3, slot_index: 3 }
+    && match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
+      slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 3 })
     ) {
-      SlotConnectivityOrphaned { slot: _ } => true
+      gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: _ } => true
       _ => false
     }
 }
 
 test fn roster_unavailable_yields_unknown_on_every_active_slot() -> Bool {
-  let roster = RosterReadUnavailable { reason: "GitHub org runners API returned 503" }
-  roster_unavailable_yields_unknown_not_detached(receipt: ReceiptAbsent, roster: roster)
+  let roster = gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "GitHub org runners API returned 503" }
+  gunbc.fleet.fleet_runner_connectivity.roster_unavailable_yields_unknown_not_detached(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, roster: roster)
     && all(
-      connectivity_verdicts_for_active_incarnations(receipt: ReceiptAbsent, roster: roster),
-      v => connectivity_verdict_is_unknown(v: v)
+      gunbc.fleet.fleet_runner_connectivity.connectivity_verdicts_for_active_incarnations(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, roster: roster),
+      v => gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: v)
     )
 }
 
 test fn roster_unavailable_does_not_fabricate_zero_achieved_widths() -> Bool {
-  let snapshot = fleet_runner_capacity_width_snapshot_from_roster(
-    roster: RosterReadUnavailable { reason: "GitHub org runners API returned 503" }
+  let snapshot = gunbc.fleet.fleet_runner_connectivity.fleet_runner_capacity_width_snapshot_from_roster(
+    roster: gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "GitHub org runners API returned 503" }
   )
   match snapshot.achieved {
-    AchievedWidthsUnobserved { reason: _ } => true
-    AchievedWidthsObserved { registered_width: _, connected_width: _, schedulable_width: _, executing_width: _ } => false
+    gunbc.fleet.fleet_runner_connectivity.AchievedWidthsUnobserved { reason: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.AchievedWidthsObserved { registered_width: _, connected_width: _, schedulable_width: _, executing_width: _ } => false
   }
 }
 
 test fn incident_registered_sixteen_does_not_imply_connected_sixteen() -> Bool {
-  let snapshot = fleet_runner_capacity_width_snapshot()
+  let snapshot = gunbc.fleet.fleet_runner_connectivity.fleet_runner_capacity_width_snapshot()
   match snapshot.achieved {
-    AchievedWidthsObserved {
+    gunbc.fleet.fleet_runner_connectivity.AchievedWidthsObserved {
       registered_width: r,
       connected_width: c,
       schedulable_width: s,
       executing_width: e,
     } => r == 16 && c == 1 && s == 0 && e == 1 && r != c
-    AchievedWidthsUnobserved { reason: _ } => false
+    gunbc.fleet.fleet_runner_connectivity.AchievedWidthsUnobserved { reason: _ } => false
   }
 }
 
 test fn desired_width_stays_twenty_two_while_connected_is_one() -> Bool {
-  let snapshot = fleet_runner_capacity_width_snapshot()
+  let snapshot = gunbc.fleet.fleet_runner_connectivity.fleet_runner_capacity_width_snapshot()
   snapshot.desired_width == 22
     && match snapshot.achieved {
-      AchievedWidthsObserved { registered_width: _, connected_width: c, schedulable_width: _, executing_width: _ } =>
+      gunbc.fleet.fleet_runner_connectivity.AchievedWidthsObserved { registered_width: _, connected_width: c, schedulable_width: _, executing_width: _ } =>
         c == 1
-      AchievedWidthsUnobserved { reason: _ } => false
+      gunbc.fleet.fleet_runner_connectivity.AchievedWidthsUnobserved { reason: _ } => false
     }
 }
 
 test fn materialized_and_unit_active_widths_are_twenty_not_desired() -> Bool {
-  let snapshot = fleet_runner_capacity_width_snapshot()
+  let snapshot = gunbc.fleet.fleet_runner_connectivity.fleet_runner_capacity_width_snapshot()
   snapshot.materialized_width == 20
     && snapshot.unit_active_width == 20
     && snapshot.desired_width > snapshot.materialized_width
 }
 
 test fn detached_count_matches_offline_registrations_on_active_slots() -> Bool {
-  let roster = incident_2026_08_06_roster_fixture()
-  let verdicts = connectivity_verdicts_for_active_incarnations(receipt: ReceiptAbsent, roster: roster)
-  count_matching(verdicts: verdicts, matched: v => connectivity_verdict_is_detached(v: v)) == 15
+  let roster = gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_roster_fixture()
+  let verdicts = gunbc.fleet.fleet_runner_connectivity.connectivity_verdicts_for_active_incarnations(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, roster: roster)
+  count_matching(verdicts: verdicts, matched: v => gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_detached(v: v)) == 15
 }
 
 test fn healthy_count_is_one_and_orphaned_count_is_four() -> Bool {
-  let roster = incident_2026_08_06_roster_fixture()
-  let verdicts = connectivity_verdicts_for_active_incarnations(receipt: ReceiptAbsent, roster: roster)
-  count_matching(verdicts: verdicts, matched: v => connectivity_verdict_is_healthy(v: v)) == 1
-    && count_matching(verdicts: verdicts, matched: v => connectivity_verdict_is_orphaned(v: v)) == 4
+  let roster = gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_roster_fixture()
+  let verdicts = gunbc.fleet.fleet_runner_connectivity.connectivity_verdicts_for_active_incarnations(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, roster: roster)
+  count_matching(verdicts: verdicts, matched: v => gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(v: v)) == 1
+    && count_matching(verdicts: verdicts, matched: v => gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_orphaned(v: v)) == 4
 }
 
 test fn local_incarnation_observation_covers_twenty_active_units() -> Bool {
-  local_runner_slot_incarnations().length() == 20
+  gunbc.fleet.fleet_runner_connectivity.local_runner_slot_incarnations().length() == 20
     && all(
-      local_runner_slot_incarnations(),
+      gunbc.fleet.fleet_runner_connectivity.local_runner_slot_incarnations(),
       inc => inc.unit_active
     )
 }
 
 test fn fleet_runner_connectivity_RED_orphaned_slot_must_not_read_detached() -> Bool {
-  match runner_slot_connectivity_verdict(receipt: ReceiptAbsent, 
-    slot: RunnerSlotIdentity { host: operator_host_srv4, slot_index: 3 }
+  match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 3 })
   ) {
-    SlotConnectivityOrphaned { slot: _ } => true
-    SlotConnectivityDetached { slot: _, registration_id: _ } => false
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityDetached { slot: _, registration_id: _ } => false
     _ => false
   }
 }
 
 fn count_matching(
-  verdicts: List<RunnerSlotConnectivityVerdict>,
-  matched: fn(RunnerSlotConnectivityVerdict) -> Bool,
+  verdicts: std.types.List<gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict>,
+  matched: fn(gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict) -> Bool,
 ) -> Int {
   fold(
     verdicts,
@@ -189,25 +128,25 @@ fn count_matching(
   )
 }
 
-fn truncated_incident_roster() -> OrganizationRunnerRosterEvidence {
-  organization_runner_roster_from_page(
-    observed_on: "2026-08-27" as NonEmptyStr,
-    registrations: incident_2026_08_06_registrations,
-    authority_total: incident_2026_08_06_registrations.length() + 1,
+fn truncated_incident_roster() -> gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence {
+  gunbc.fleet.fleet_runner_connectivity.organization_runner_roster_from_page(
+    observed_on: "2026-08-27" as std.types.NonEmptyStr,
+    registrations: gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_registrations,
+    authority_total: gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_registrations.length() + 1,
   )
 }
 
-fn complete_incident_roster() -> OrganizationRunnerRosterEvidence {
-  organization_runner_roster_from_page(
-    observed_on: "2026-08-27" as NonEmptyStr,
-    registrations: incident_2026_08_06_registrations,
-    authority_total: incident_2026_08_06_registrations.length(),
+fn complete_incident_roster() -> gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence {
+  gunbc.fleet.fleet_runner_connectivity.organization_runner_roster_from_page(
+    observed_on: "2026-08-27" as std.types.NonEmptyStr,
+    registrations: gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_registrations,
+    authority_total: gunbc.fleet.fleet_runner_connectivity.incident_2026_08_06_registrations.length(),
   )
 }
 
 test fn prefix_below_authority_total_is_partial() -> Bool {
   match truncated_incident_roster() {
-    RosterObservedPartial { observed_on: _, registrations: _, observed_count: seen, authority_total: total } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: _, observed_count: seen, authority_total: total } =>
       seen < total
     _ => false
   }
@@ -215,50 +154,50 @@ test fn prefix_below_authority_total_is_partial() -> Bool {
 
 test fn page_equal_to_authority_total_is_complete() -> Bool {
   match complete_incident_roster() {
-    RosterObserved { observed_on: _, registrations: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: _ } => true
     _ => false
   }
 }
 
 test fn truncated_roster_never_orphans_an_unseen_slot() -> Bool {
   all(
-    connectivity_verdicts_for_active_incarnations(receipt: ReceiptAbsent, roster: truncated_incident_roster()),
-    v => !connectivity_verdict_is_orphaned(v: v)
+    gunbc.fleet.fleet_runner_connectivity.connectivity_verdicts_for_active_incarnations(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, roster: truncated_incident_roster()),
+    v => !gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_orphaned(v: v)
   )
 }
 
 test fn complete_roster_still_orphans_an_unseen_slot() -> Bool {
   !all(
-    connectivity_verdicts_for_active_incarnations(receipt: ReceiptAbsent, roster: complete_incident_roster()),
-    v => !connectivity_verdict_is_orphaned(v: v)
+    gunbc.fleet.fleet_runner_connectivity.connectivity_verdicts_for_active_incarnations(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, roster: complete_incident_roster()),
+    v => !gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_orphaned(v: v)
   )
 }
 
 test fn truncated_roster_still_answers_slots_inside_the_prefix() -> Bool {
   !all(
-    connectivity_verdicts_for_active_incarnations(receipt: ReceiptAbsent, roster: truncated_incident_roster()),
-    v => connectivity_verdict_is_unknown(v: v)
+    gunbc.fleet.fleet_runner_connectivity.connectivity_verdicts_for_active_incarnations(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent, roster: truncated_incident_roster()),
+    v => gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: v)
   )
 }
 
-fn online_srv4_01_under(labels: List<NonEmptyStr>, receipt: RunnerUserSessionReceiptInput) -> RunnerSlotConnectivityVerdict {
-  online_01_under(host: operator_host_srv4, name: "srv4-01", labels: labels, receipt: receipt)
+fn online_srv4_01_under(labels: std.types.List<std.types.NonEmptyStr>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict {
+  online_01_under(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4-01", labels: labels, receipt: receipt)
 }
 
-fn online_01_under(host: HostIdentity, name: String, labels: List<NonEmptyStr>, receipt: RunnerUserSessionReceiptInput) -> RunnerSlotConnectivityVerdict {
-  runner_slot_connectivity_verdict_for_incarnation(receipt: receipt, main: committed_incarnation_main_process_unread,
-    incarnation: runner_slot_incarnation(host: host, slot_index: 1, unit_active: true),
-    roster: organization_runner_roster_from_page(
-      observed_on: "2026-09-19" as NonEmptyStr,
+fn online_01_under(host: product.host_identity.HostIdentity, name: String, labels: std.types.List<std.types.NonEmptyStr>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict {
+  gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict_for_incarnation(receipt: receipt, main: gunbc.fleet.fleet_runner_connectivity.committed_incarnation_main_process_unread,
+    incarnation: gunbc.runner.runner_incarnation.runner_slot_incarnation(host: host, slot_index: 1, unit_active: true),
+    roster: gunbc.fleet.fleet_runner_connectivity.organization_runner_roster_from_page(
+      observed_on: "2026-09-19" as std.types.NonEmptyStr,
       registrations: [
-        GitHubSelfHostedRunnerRegistration {
+        extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
           id: 9401,
-          name: name as NonEmptyStr,
-          status: GitHubRunnerOnline,
+          name: name as std.types.NonEmptyStr,
+          status: extdeps.github.ci_runner.GitHubRunnerOnline,
           busy: false,
           ephemeral: Present { value: true },
-          version: Present { value: "2.334.0" as NonEmptyStr },
-          os: "Linux" as NonEmptyStr,
+          version: Present { value: "2.334.0" as std.types.NonEmptyStr },
+          os: "Linux" as std.types.NonEmptyStr,
           labels: labels,
         },
       ],
@@ -268,144 +207,152 @@ fn online_01_under(host: HostIdentity, name: String, labels: List<NonEmptyStr>, 
 }
 
 test fn online_registration_under_its_own_class_and_host_labels_is_healthy() -> Bool {
-  connectivity_verdict_is_healthy(
-    v: online_srv4_01_under(labels: ["srv4" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "linux" as NonEmptyStr, "self-hosted" as NonEmptyStr], receipt: ReceiptAbsent),
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(
+    v: online_srv4_01_under(labels: ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
   )
 }
 
 test fn the_user_session_label_is_healthy_only_under_a_receipt_that_grants_it() -> Bool {
-  connectivity_verdict_is_healthy(
-    v: online_srv4_01_under(labels: ["srv4" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "linux" as NonEmptyStr, "self-hosted" as NonEmptyStr, "gunbc-user-session" as NonEmptyStr], receipt: srv4_holding_input()),
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(
+    v: online_srv4_01_under(labels: ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: srv4_holding_input()),
   )
-    && connectivity_verdict_labels_diverge(
-      v: online_srv4_01_under(labels: ["srv4" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "linux" as NonEmptyStr, "self-hosted" as NonEmptyStr, "gunbc-user-session" as NonEmptyStr], receipt: ReceiptAbsent),
+    && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_labels_diverge(
+      v: online_srv4_01_under(labels: ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
     )
-    && connectivity_verdict_labels_diverge(
-      v: online_01_under(host: operator_host_srv3, name: "srv3-01", labels: ["srv3" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "linux" as NonEmptyStr, "self-hosted" as NonEmptyStr, "gunbc-user-session" as NonEmptyStr], receipt: srv4_holding_input()),
+    && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_labels_diverge(
+      v: online_01_under(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, name: "srv3-01", labels: ["srv3" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: srv4_holding_input()),
     )
-    && connectivity_verdict_is_unknown(
-      v: online_srv4_01_under(labels: ["srv4" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "linux" as NonEmptyStr, "self-hosted" as NonEmptyStr, "gunbc-user-session" as NonEmptyStr], receipt: ReceiptUnreadable { why: "converge receipt read, run listing: absence not established" }),
+    && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(
+      v: online_srv4_01_under(labels: ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: "converge receipt read, run listing: absence not established" }),
     )
-    && connectivity_verdict_is_unknown(
-      v: online_srv4_01_under(labels: ["srv4" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "linux" as NonEmptyStr, "self-hosted" as NonEmptyStr], receipt: ReceiptUnreadable { why: "converge receipt read, run listing: absence not established" }),
+    && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(
+      v: online_srv4_01_under(labels: ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: "converge receipt read, run listing: absence not established" }),
     )
 }
 
 test fn online_registration_missing_the_class_label_is_not_healthy() -> Bool {
-  connectivity_verdict_labels_diverge(
-    v: online_srv4_01_under(labels: ["self-hosted" as NonEmptyStr, "linux" as NonEmptyStr, "arm64" as NonEmptyStr, "srv4" as NonEmptyStr], receipt: ReceiptAbsent),
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_labels_diverge(
+    v: online_srv4_01_under(labels: ["self-hosted" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "srv4" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
   )
 }
 
 test fn online_registration_missing_the_host_label_is_not_healthy() -> Bool {
-  connectivity_verdict_labels_diverge(
-    v: online_srv4_01_under(labels: ["self-hosted" as NonEmptyStr, "linux" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr], receipt: ReceiptAbsent),
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_labels_diverge(
+    v: online_srv4_01_under(labels: ["self-hosted" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
   )
 }
 
 test fn online_registration_under_another_hosts_label_is_not_healthy() -> Bool {
-  connectivity_verdict_labels_diverge(
-    v: online_srv4_01_under(labels: ["self-hosted" as NonEmptyStr, "linux" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "srv3" as NonEmptyStr], receipt: ReceiptAbsent),
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_labels_diverge(
+    v: online_srv4_01_under(labels: ["self-hosted" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "srv3" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
   )
 }
 
 test fn online_registration_under_a_case_variant_of_its_labels_is_healthy() -> Bool {
-  connectivity_verdict_is_healthy(
-    v: online_srv4_01_under(labels: ["Self-Hosted" as NonEmptyStr, "Linux" as NonEmptyStr, "ARM64" as NonEmptyStr, "GUNBC-HEAVY" as NonEmptyStr, "SRV4" as NonEmptyStr], receipt: ReceiptAbsent),
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(
+    v: online_srv4_01_under(labels: ["Self-Hosted" as std.types.NonEmptyStr, "Linux" as std.types.NonEmptyStr, "ARM64" as std.types.NonEmptyStr, "GUNBC-HEAVY" as std.types.NonEmptyStr, "SRV4" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
   )
 }
 
 test fn online_registration_under_a_mixed_case_wrong_host_label_is_not_healthy() -> Bool {
-  connectivity_verdict_labels_diverge(
-    v: online_srv4_01_under(labels: ["self-hosted" as NonEmptyStr, "Linux" as NonEmptyStr, "ARM64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "SRV3" as NonEmptyStr], receipt: ReceiptAbsent),
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_labels_diverge(
+    v: online_srv4_01_under(labels: ["self-hosted" as std.types.NonEmptyStr, "Linux" as std.types.NonEmptyStr, "ARM64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "SRV3" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
   )
 }
 
 test fn a_jit_name_parses_only_under_its_own_slot_with_two_numeric_tokens() -> Bool {
-  (match parse_jit_registration_name(name: "srv1-02-1793731396-1395494", slot_instance: "srv1-02") {
+  (match gunbc.runner.runner_incarnation.parse_jit_registration_name(name: "srv1-02-1793731396-1395494", slot_instance: "srv1-02") {
     Present { value: n } => n.minted_epoch == 1793731396 && n.wrapper_pid == 1395494
     Absent => false
   })
-    && (match parse_jit_registration_name(name: "srv1-02-1793731396-1395494", slot_instance: "srv1-0") { Present { value: _ } => false Absent => true })
-    && (match parse_jit_registration_name(name: "srv1-02", slot_instance: "srv1-02") { Present { value: _ } => false Absent => true })
-    && (match parse_jit_registration_name(name: "srv1-02-x-1395494", slot_instance: "srv1-02") { Present { value: _ } => false Absent => true })
-    && (match parse_jit_registration_name(name: "srv1-02-1-2-3", slot_instance: "srv1-02") { Present { value: _ } => false Absent => true })
+    && (match gunbc.runner.runner_incarnation.parse_jit_registration_name(name: "srv1-02-1793731396-1395494", slot_instance: "srv1-0") { Present { value: _ } => false Absent => true })
+    && (match gunbc.runner.runner_incarnation.parse_jit_registration_name(name: "srv1-02", slot_instance: "srv1-02") { Present { value: _ } => false Absent => true })
+    && (match gunbc.runner.runner_incarnation.parse_jit_registration_name(name: "srv1-02-x-1395494", slot_instance: "srv1-02") { Present { value: _ } => false Absent => true })
+    && (match gunbc.runner.runner_incarnation.parse_jit_registration_name(name: "srv1-02-1-2-3", slot_instance: "srv1-02") { Present { value: _ } => false Absent => true })
 }
 
-data srv4_healthy_labels: List<NonEmptyStr> = ["srv4" as NonEmptyStr, "arm64" as NonEmptyStr, "gunbc-heavy" as NonEmptyStr, "linux" as NonEmptyStr, "self-hosted" as NonEmptyStr]
+data srv4_healthy_labels: std.types.List<std.types.NonEmptyStr> = ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr]
 
-fn jit_row(id: Nat, name: String, online: Bool) -> GitHubSelfHostedRunnerRegistration {
-  GitHubSelfHostedRunnerRegistration {
+fn jit_row(id: std.nat.Nat, name: String, online: Bool) -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
+  extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
     id: id,
-    name: name as NonEmptyStr,
-    status: if online { GitHubRunnerOnline } else { GitHubRunnerOffline },
+    name: name as std.types.NonEmptyStr,
+    status: if online { extdeps.github.ci_runner.GitHubRunnerOnline } else { extdeps.github.ci_runner.GitHubRunnerOffline },
     busy: false,
     ephemeral: Present { value: true },
-    version: Present { value: "2.334.0" as NonEmptyStr },
-    os: "Linux" as NonEmptyStr,
+    version: Present { value: "2.334.0" as std.types.NonEmptyStr },
+    os: "Linux" as std.types.NonEmptyStr,
     labels: srv4_healthy_labels,
   }
 }
 
-data jit_other_slot_rows: List<GitHubSelfHostedRunnerRegistration> = map(nat_range_inclusive(lo: 1, hi: 100), i => jit_row(id: 7000 + i, name: concat("srv4-02-1793600000-", to_string(i)), online: false))
+data jit_other_slot_rows: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = map(std.nat.nat_range_inclusive(lo: 1, hi: 100), i => jit_row(id: 7000 + i, name: concat("srv4-02-1793600000-", to_string(i)), online: false))
 
-data jit_ghost_rows: List<GitHubSelfHostedRunnerRegistration> = [
+data jit_ghost_rows: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = [
   jit_row(id: 8101, name: "srv4-01-1793700000-111", online: false),
   jit_row(id: 8102, name: "srv4-01-1793700660-222", online: false),
 ]
 
-fn jit_main(pid: Nat) -> RunnerUnitMainProcess {
-  MainProcess { process: ProcessIdentity { boot_id: "b" as NonEmptyStr, pid: pid, start_time: "t" as NonEmptyStr }, absolute_start: StartObserved { started_at: 1793701321 } }
+fn jit_main(pid: std.nat.Nat) -> gunbc.runner.runner_local_state.RunnerUnitMainProcess {
+  gunbc.runner.runner_local_state.MainProcess { process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: "b" as std.types.NonEmptyStr, pid: pid, start_time: "t" as std.types.NonEmptyStr }, absolute_start: gunbc.runner.runner_local_state.StartObserved { started_at: 1793701321 } }
 }
 
-fn jit_complete_roster(rows: List<GitHubSelfHostedRunnerRegistration>) -> OrganizationRunnerRosterEvidence {
-  RosterObserved { observed_on: "2026-11-04" as NonEmptyStr, registrations: rows }
+fn jit_complete_roster(rows: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>) -> gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence {
+  gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "2026-11-04" as std.types.NonEmptyStr, registrations: rows }
 }
 
-fn srv4_01_verdict(main: RunnerUnitMainProcess, roster: OrganizationRunnerRosterEvidence) -> RunnerSlotConnectivityVerdict {
-  runner_slot_connectivity_verdict_for_incarnation(
-    incarnation: runner_slot_incarnation(host: operator_host_srv4, slot_index: 1, unit_active: true),
+fn srv4_01_verdict(main: gunbc.runner.runner_local_state.RunnerUnitMainProcess, roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence) -> gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict {
+  gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict_for_incarnation(
+    incarnation: gunbc.runner.runner_incarnation.runner_slot_incarnation(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 1, unit_active: true),
     main: main,
     roster: roster,
-    receipt: ReceiptAbsent,
+    receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
   )
 }
 
 test fn the_current_jit_incarnation_is_found_by_its_pid_past_the_first_hundred_rows() -> Bool {
-  connectivity_verdict_is_healthy(v: srv4_01_verdict(main: jit_main(pid: 333), roster: jit_complete_roster(rows: concat(jit_other_slot_rows, concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)])))))
-    && connectivity_verdict_is_detached(v: srv4_01_verdict(main: jit_main(pid: 333), roster: jit_complete_roster(rows: concat(jit_other_slot_rows, concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: false)])))))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(v: srv4_01_verdict(main: jit_main(pid: 333), roster: jit_complete_roster(rows: concat(jit_other_slot_rows, concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)])))))
+    && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_detached(v: srv4_01_verdict(main: jit_main(pid: 333), roster: jit_complete_roster(rows: concat(jit_other_slot_rows, concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: false)])))))
 }
 
 test fn dead_incarnations_never_stand_in_for_the_current_one() -> Bool {
-  connectivity_verdict_is_orphaned(v: srv4_01_verdict(main: jit_main(pid: 333), roster: jit_complete_roster(rows: concat(jit_other_slot_rows, jit_ghost_rows))))
-    && connectivity_verdict_is_unknown(v: srv4_01_verdict(main: committed_incarnation_main_process_unread, roster: jit_complete_roster(rows: concat(jit_other_slot_rows, jit_ghost_rows))))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_orphaned(v: srv4_01_verdict(main: jit_main(pid: 333), roster: jit_complete_roster(rows: concat(jit_other_slot_rows, jit_ghost_rows))))
+    && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: gunbc.fleet.fleet_runner_connectivity.committed_incarnation_main_process_unread, roster: jit_complete_roster(rows: concat(jit_other_slot_rows, jit_ghost_rows))))
+}
+
+test fn an_ungrounded_main_pid_leaves_the_incarnation_unknown_not_a_lucky_single_row() -> Bool {
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: gunbc.runner.runner_local_state.MainProcessUngrounded { pid: 444, cause: "the start time read failed" as std.types.NonEmptyStr }, roster: jit_complete_roster(rows: concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)]))))
+    && match srv4_01_verdict(main: gunbc.runner.runner_local_state.MainProcessUnread { cause: "the start time read failed" as std.types.NonEmptyStr }, roster: jit_complete_roster(rows: concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)]))) {
+      gunbc.fleet.fleet_runner_connectivity.SlotConnectivityHealthy { slot: _, registration_id: _ } => true
+      _ => false
+    }
 }
 
 test fn with_no_pid_the_single_online_jit_row_is_the_current_incarnation() -> Bool {
-  connectivity_verdict_is_healthy(v: srv4_01_verdict(main: committed_incarnation_main_process_unread, roster: jit_complete_roster(rows: concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)]))))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(v: srv4_01_verdict(main: gunbc.fleet.fleet_runner_connectivity.committed_incarnation_main_process_unread, roster: jit_complete_roster(rows: concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)]))))
 }
 
 test fn a_partial_roster_without_the_current_row_is_unknown() -> Bool {
-  connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main(pid: 333), roster: RosterObservedPartial { observed_on: "2026-11-04" as NonEmptyStr, registrations: concat(jit_other_slot_rows, jit_ghost_rows), observed_count: 102, authority_total: 2028 }))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main(pid: 333), roster: gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: "2026-11-04" as std.types.NonEmptyStr, registrations: concat(jit_other_slot_rows, jit_ghost_rows), observed_count: 102, authority_total: 2028 }))
 }
 
-fn decodes_as_live_slot(reg: GitHubSelfHostedRunnerRegistration) -> Bool {
-  match decode_registration_slot(reg: reg) {
-    RegistrationNamesCommittedSlot { slot: _ } => true
+fn decodes_as_live_slot(reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration) -> Bool {
+  match gunbc.fleet.fleet_runner_connectivity.decode_registration_slot(reg: reg) {
+    gunbc.fleet.fleet_runner_connectivity.RegistrationNamesCommittedSlot { slot: _ } => true
     _ => false
   }
 }
 
-fn decodes_as_dead_incarnation(reg: GitHubSelfHostedRunnerRegistration) -> Bool {
-  match decode_registration_slot(reg: reg) {
-    RegistrationNamesDeadIncarnation { slot: _ } => true
+fn decodes_as_dead_incarnation(reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration) -> Bool {
+  match gunbc.fleet.fleet_runner_connectivity.decode_registration_slot(reg: reg) {
+    gunbc.fleet.fleet_runner_connectivity.RegistrationNamesDeadIncarnation { slot: _ } => true
     _ => false
   }
 }
 
-fn decodes_as_foreign(reg: GitHubSelfHostedRunnerRegistration) -> Bool {
-  match decode_registration_slot(reg: reg) {
-    RegistrationNamesNoCommittedSlot { registration_name: _ } => true
+fn decodes_as_foreign(reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration) -> Bool {
+  match gunbc.fleet.fleet_runner_connectivity.decode_registration_slot(reg: reg) {
+    gunbc.fleet.fleet_runner_connectivity.RegistrationNamesNoCommittedSlot { registration_name: _ } => true
     _ => false
   }
 }
@@ -417,19 +364,19 @@ test fn a_jit_registration_decodes_to_its_slot_live_or_dead_and_a_stranger_stays
     && decodes_as_foreign(reg: jit_row(id: 4, name: "elsewhere-01-1793701320-333", online: false))
 }
 
-data srv4_01_slot: RunnerSlotIdentity = RunnerSlotIdentity { host: operator_host_srv4, slot_index: 1 }
+data srv4_01_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 1 }
 
-fn srv4_01_registrations_are(roster: OrganizationRunnerRosterEvidence, live: Int, dead: Int) -> Bool {
-  match observe_slot_registrations(slot: srv4_01_slot, roster: roster) {
-    SlotRegistrationsObserved { slot: _, live: l, dead: d } => l == live && d == dead
-    SlotRegistrationsUnobserved { slot: _, reason: _ } => false
+fn srv4_01_registrations_are(roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence, live: Int, dead: Int) -> Bool {
+  match gunbc.fleet.fleet_runner_connectivity.observe_slot_registrations(slot: srv4_01_slot, roster: roster) {
+    gunbc.fleet.fleet_runner_connectivity.SlotRegistrationsObserved { slot: _, live: l, dead: d } => l == live && d == dead
+    gunbc.fleet.fleet_runner_connectivity.SlotRegistrationsUnobserved { slot: _, reason: _ } => false
   }
 }
 
-fn srv4_01_registrations_unobserved(roster: OrganizationRunnerRosterEvidence) -> Bool {
-  match observe_slot_registrations(slot: srv4_01_slot, roster: roster) {
-    SlotRegistrationsObserved { slot: _, live: _, dead: _ } => false
-    SlotRegistrationsUnobserved { slot: _, reason: _ } => true
+fn srv4_01_registrations_unobserved(roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence) -> Bool {
+  match gunbc.fleet.fleet_runner_connectivity.observe_slot_registrations(slot: srv4_01_slot, roster: roster) {
+    gunbc.fleet.fleet_runner_connectivity.SlotRegistrationsObserved { slot: _, live: _, dead: _ } => false
+    gunbc.fleet.fleet_runner_connectivity.SlotRegistrationsUnobserved { slot: _, reason: _ } => true
   }
 }
 
@@ -446,52 +393,52 @@ test fn a_complete_roster_without_the_slots_rows_observes_zero_and_zero() -> Boo
 }
 
 test fn a_partial_or_unavailable_roster_never_observes_a_zero() -> Bool {
-  srv4_01_registrations_unobserved(roster: RosterObservedPartial { observed_on: "2026-11-04" as NonEmptyStr, registrations: jit_other_slot_rows, observed_count: 100, authority_total: 233 })
-    && srv4_01_registrations_unobserved(roster: RosterReadUnavailable { reason: "no token" })
-    && !slot_registration_observation_settled(o: observe_slot_registrations(slot: srv4_01_slot, roster: RosterReadUnavailable { reason: "no token" }))
+  srv4_01_registrations_unobserved(roster: gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: "2026-11-04" as std.types.NonEmptyStr, registrations: jit_other_slot_rows, observed_count: 100, authority_total: 233 })
+    && srv4_01_registrations_unobserved(roster: gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "no token" })
+    && !gunbc.fleet.fleet_runner_connectivity.slot_registration_observation_settled(o: gunbc.fleet.fleet_runner_connectivity.observe_slot_registrations(slot: srv4_01_slot, roster: gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "no token" }))
 }
 
-fn current_333_online_roster() -> OrganizationRunnerRosterEvidence {
+fn current_333_online_roster() -> gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence {
   jit_complete_roster(rows: concat(jit_other_slot_rows, concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)])))
 }
 
-fn jit_main_at(pid: Nat, abs: ProcessAbsoluteStart) -> RunnerUnitMainProcess {
-  MainProcess { process: ProcessIdentity { boot_id: "b" as NonEmptyStr, pid: pid, start_time: "t" as NonEmptyStr }, absolute_start: abs }
+fn jit_main_at(pid: std.nat.Nat, abs: gunbc.runner.runner_local_state.ProcessAbsoluteStart) -> gunbc.runner.runner_local_state.RunnerUnitMainProcess {
+  gunbc.runner.runner_local_state.MainProcess { process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: "b" as std.types.NonEmptyStr, pid: pid, start_time: "t" as std.types.NonEmptyStr }, absolute_start: abs }
 }
 
 test fn a_same_boot_pid_match_is_the_current_incarnation() -> Bool {
-  connectivity_verdict_is_healthy(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: StartObserved { started_at: 1793701321 }), roster: current_333_online_roster()))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: gunbc.runner.runner_local_state.StartObserved { started_at: 1793701321 }), roster: current_333_online_roster()))
 }
 
 test fn a_pid_recycled_across_a_reboot_is_unknown_not_healthy() -> Bool {
-  connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: StartObserved { started_at: 1793701720 }), roster: current_333_online_roster()))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: gunbc.runner.runner_local_state.StartObserved { started_at: 1793701720 }), roster: current_333_online_roster()))
 }
 
 test fn a_row_minted_after_the_process_started_is_unknown() -> Bool {
-  connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: StartObserved { started_at: 1793701220 }), roster: current_333_online_roster()))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: gunbc.runner.runner_local_state.StartObserved { started_at: 1793701220 }), roster: current_333_online_roster()))
 }
 
 test fn an_unread_absolute_start_is_unknown_not_a_guess() -> Bool {
-  connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: StartUnread { cause: "btime unread" as NonEmptyStr }), roster: current_333_online_roster()))
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: jit_main_at(pid: 333, abs: gunbc.runner.runner_local_state.StartUnread { cause: "btime unread" as std.types.NonEmptyStr }), roster: current_333_online_roster()))
 }
 
 test fn the_wet_entrys_lines_for_an_unavailable_roster_are_unobserved_per_slot() -> Bool {
-  runner_connectivity_observation_lines(roster: RosterReadUnavailable { reason: "no token" })
-    == map(local_runner_slot_incarnations(), inc => slot_registration_observation_wire(o: SlotRegistrationsUnobserved { slot: inc.slot, reason: "roster unavailable: no token" }))
+  gunbc.fleet.fleet_runner_connectivity.runner_connectivity_observation_lines(roster: gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "no token" })
+    == map(gunbc.fleet.fleet_runner_connectivity.local_runner_slot_incarnations(), inc => gunbc.fleet.fleet_runner_connectivity.slot_registration_observation_wire(o: gunbc.fleet.fleet_runner_connectivity.SlotRegistrationsUnobserved { slot: inc.slot, reason: "roster unavailable: no token" }))
 }
 
-fn srv4_holding_input() -> RunnerUserSessionReceiptInput {
-  runner_user_session_receipt_input_of_text(
+fn srv4_holding_input() -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
+  gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(
     text: join(
       [
         "context_receipt: agent accepted\n",
-        runner_user_session_converge_receipt_document_text(
-          receipt: RunnerUserSessionConvergeReceipt {
+        gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_document_text(
+          receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceipt {
             host: "srv4",
             probed_at: "2026-10-28T00:00:00Z",
-            enable_linger: parse_user_session_linger_enable(rest: "ok"),
-            linger: parse_loginctl_linger_reading(rest: "yes"),
-            bus: parse_user_session_answer(rest: "answered"),
+            enable_linger: gunbc.runner.runner_user_session_receipt.parse_user_session_linger_enable(rest: "ok"),
+            linger: gunbc.runner.runner_user_session_receipt.parse_loginctl_linger_reading(rest: "yes"),
+            bus: gunbc.runner.runner_user_session_receipt.parse_user_session_answer(rest: "answered"),
           },
           job_user: "ghrunner",
         ),

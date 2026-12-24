@@ -1,82 +1,30 @@
 module gunbc.codex_supervised_turn_run
 
-import std.types { String, NonEmptyStr, Int, Bool, FilePath, List }
-import std.realization_reconcile { Converged, NotConverged }
-import gunbc.codex_app_server_press {
-  AmbientCodexCredentialContext,
-  CodexAccountStandingReceipt,
-  ProviderProcessReceipt,
-  ProviderProcessObservationFailed,
-  retain_provider_wire_capture,
-  ProviderWireCaptureOk,
-  ProviderWireCaptureRefused,
-}
-import gunbc.provider_interface_binding {
-  project_codex_app_server_stdio_binding,
-  ProviderInterfaceResolved,
-  RequiredProviderInterfaceUnavailable,
-}
-import gunbc.package_delivery { CodexRuntimeBundle }
-import extdeps.shell
-import gunbc.fleet.fleet_intent { srv1_host, ComputeHost }
-import gunbc.host.host_effect {
-  CodexSupervisedWorkerTurn,
-  HostOs,
-  LocalShell,
-  host_effect_identity_evidence,
-  ShellEffectApplied,
-  ConvergePlanApplied,
-}
-import std.temporal_effect { HeldSessionLease, LeaseRunningExpected }
-import gunbc.host.host_effect_realize { host_effect_apply }
-import extdeps.llm.codex_app_server_stdio_session { CodexAppServerStdioSessionIntent }
-import extdeps.llm.codex_app_server {
-  codex_app_server_initialize_request_line,
-  codex_app_server_initialized_notification_line,
-  codex_app_server_account_read_request_line,
-  codex_app_server_rate_limits_read_request_line,
-  codex_app_server_thread_start_request_line,
-  codex_supervised_thread_start_id,
-  codex_supervised_turn_start_wire_id,
-}
-import gunbc.roadmap.roadmap_workflow_command { WorkerTurn }
-import gunbc.codex_supervised_turn {
-  CodexSupervisedTurnBinding,
-  CodexSupervisedTurnOutcome,
-  CodexSupervisedTurnOk,
-  CodexSupervisedTurnRefused,
-  CodexSupervisedTurnUnavailable,
-  codex_supervised_turn_binding_with_observed,
-  codex_supervised_turn_client_command_id,
-  codex_supervised_turn_client_command_id_store_path,
-  codex_supervised_turn_outcome_from_capture,
-  persist_codex_supervised_turn_client_command_id,
-}
 
 type CodexSupervisedWorkerTurnApplyOutcome
-  = CodexSupervisedWorkerTurnApplyRefused { reason: NonEmptyStr }
+  = CodexSupervisedWorkerTurnApplyRefused { reason: std.types.NonEmptyStr }
 
 fn codex_supervised_worker_turn_apply(
-  executor_host: ComputeHost,
-  intent: CodexAppServerStdioSessionIntent,
-  lease_key: NonEmptyStr,
-  running_binding: CodexSupervisedTurnBinding,
-  evidence_root: FilePath,
-) -> CodexSupervisedTurnOutcome {
-  let r = host_effect_apply(
-    target: HostOs { node: executor_host },
-    effect: CodexSupervisedWorkerTurn {
+  executor_host: gunbc.fleet.fleet_intent.ComputeHost,
+  intent: extdeps.llm.codex_app_server_stdio_session.CodexAppServerStdioSessionIntent,
+  lease_key: std.types.NonEmptyStr,
+  running_binding: gunbc.codex_supervised_turn.CodexSupervisedTurnBinding,
+  evidence_root: std.types.FilePath,
+) -> gunbc.codex_supervised_turn.CodexSupervisedTurnOutcome {
+  let r = gunbc.host.host_effect_realize.host_effect_apply(
+    target: gunbc.host.host_effect.HostOs { node: executor_host },
+    effect: gunbc.host.host_effect.CodexSupervisedWorkerTurn {
       intent: intent,
       lease_key: lease_key,
     },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
   )
   match r {
-    Converged { evidence: e, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: e, applied: _ } =>
       match e {
-        ShellEffectApplied { stdout: stdout, stderr: stderr, exit_code: code } => {
-          let wire_capture = retain_provider_wire_capture(
+        gunbc.host.host_effect.ShellEffectApplied { stdout: stdout, stderr: stderr, exit_code: code } => {
+          let wire_capture = gunbc.provider_wire_evidence.retain_provider_wire_capture(
             evidence_root: evidence_root,
             stdout: stdout,
             stderr: stderr,
@@ -84,10 +32,10 @@ fn codex_supervised_worker_turn_apply(
             exit_code: Present { value: code },
           )
           let wire = match wire_capture {
-            ProviderWireCaptureOk { receipt: w } => Present { value: w }
-            ProviderWireCaptureRefused { cause: _ } => none
+            gunbc.provider_wire_evidence.ProviderWireCaptureOk { receipt: w } => Present { value: w }
+            gunbc.provider_wire_evidence.ProviderWireCaptureRefused { cause: _ } => none
           }
-          codex_supervised_turn_outcome_from_capture(
+          gunbc.codex_supervised_turn.codex_supervised_turn_outcome_from_capture(
             running_binding: running_binding,
             stdout: stdout,
             stderr: stderr,
@@ -96,62 +44,62 @@ fn codex_supervised_worker_turn_apply(
             evidence_root: evidence_root,
           )
         }
-        ConvergePlanApplied { stdout: _, exit_code: _ } =>
-          CodexSupervisedTurnRefused {
-            reason: "Codex supervised worker turn returned unexpected ConvergePlanApplied evidence" as NonEmptyStr,
+        gunbc.host.host_effect.ConvergePlanApplied { stdout: _, exit_code: _ } =>
+          gunbc.codex_supervised_turn.CodexSupervisedTurnRefused {
+            reason: "Codex supervised worker turn returned unexpected ConvergePlanApplied evidence" as std.types.NonEmptyStr,
           }
         ToolchainHomeInterferenceDiscriminated =>
-          CodexSupervisedTurnRefused {
-            reason: "Codex supervised worker turn returned unexpected ToolchainHomeInterferenceDiscriminated evidence" as NonEmptyStr,
+          gunbc.codex_supervised_turn.CodexSupervisedTurnRefused {
+            reason: "Codex supervised worker turn returned unexpected ToolchainHomeInterferenceDiscriminated evidence" as std.types.NonEmptyStr,
           }
       }
-    NotConverged { reason: why, applied: _ } =>
-      CodexSupervisedTurnRefused { reason: why as NonEmptyStr }
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
+      gunbc.codex_supervised_turn.CodexSupervisedTurnRefused { reason: why as std.types.NonEmptyStr }
   }
 }
 
-fn codex_supervised_stdio_session_preamble_lines(cwd: FilePath) -> List<NonEmptyStr> {
+fn codex_supervised_stdio_session_preamble_lines(cwd: std.types.FilePath) -> std.types.List<std.types.NonEmptyStr> {
   [
-    codex_app_server_initialize_request_line(),
-    codex_app_server_initialized_notification_line(),
-    codex_app_server_account_read_request_line(),
-    codex_app_server_rate_limits_read_request_line(),
-    codex_app_server_thread_start_request_line(cwd: cwd),
+    extdeps.llm.codex_app_server.codex_app_server_initialize_request_line(),
+    extdeps.llm.codex_app_server.codex_app_server_initialized_notification_line(),
+    extdeps.llm.codex_app_server.codex_app_server_account_read_request_line(),
+    extdeps.llm.codex_app_server.codex_app_server_rate_limits_read_request_line(),
+    extdeps.llm.codex_app_server.codex_app_server_thread_start_request_line(cwd: cwd),
   ]
 }
 
 fn codex_supervised_stdio_session_intent(
-  executable: FilePath,
-  codex_home: FilePath,
-  cwd: FilePath,
+  executable: std.types.FilePath,
+  codex_home: std.types.FilePath,
+  cwd: std.types.FilePath,
   user_input: String,
-  evidence_root: FilePath,
-) -> CodexAppServerStdioSessionIntent {
-  CodexAppServerStdioSessionIntent {
+  evidence_root: std.types.FilePath,
+) -> extdeps.llm.codex_app_server_stdio_session.CodexAppServerStdioSessionIntent {
+  extdeps.llm.codex_app_server_stdio_session.CodexAppServerStdioSessionIntent {
     executable: executable,
     codex_home: codex_home,
     cwd: cwd,
     preamble_lines: codex_supervised_stdio_session_preamble_lines(cwd: cwd),
     user_input: user_input,
-    client_command_id_path: codex_supervised_turn_client_command_id_store_path(
+    client_command_id_path: gunbc.codex_supervised_turn.codex_supervised_turn_client_command_id_store_path(
       evidence_root: evidence_root,
     ),
-    thread_start_rpc_id: codex_supervised_thread_start_id,
-    turn_start_wire_id: codex_supervised_turn_start_wire_id,
+    thread_start_rpc_id: extdeps.llm.codex_app_server.codex_supervised_thread_start_id,
+    turn_start_wire_id: extdeps.llm.codex_app_server.codex_supervised_turn_start_wire_id,
   }
 }
 
 fn codex_supervised_turn_codex_home(
-  credential: AmbientCodexCredentialContext,
-  standing_receipt: CodexAccountStandingReceipt?,
-) -> FilePath {
+  credential: gunbc.codex_app_server_press.AmbientCodexCredentialContext,
+  standing_receipt: gunbc.codex_app_server_press.CodexAccountStandingReceipt?,
+) -> std.types.FilePath {
   match standing_receipt {
     Present { value: receipt } => receipt.subject.credential.codex_home
     Absent => credential.codex_home
   }
 }
 
-fn codex_supervised_turn_user_input(turn: WorkerTurn) -> String {
+fn codex_supervised_turn_user_input(turn: gunbc.roadmap.roadmap_workflow_command.WorkerTurn) -> String {
   if turn.consumed_feedback == "" {
     "continue" as String
   } else {
@@ -160,47 +108,47 @@ fn codex_supervised_turn_user_input(turn: WorkerTurn) -> String {
 }
 
 fn run_codex_supervised_turn(
-  bundle: CodexRuntimeBundle,
-  credential: AmbientCodexCredentialContext,
-  binding: CodexSupervisedTurnBinding,
-  cwd: FilePath,
-  evidence_root: FilePath,
-) -> CodexSupervisedTurnOutcome {
-  match project_codex_app_server_stdio_binding(bundle: bundle) {
-    RequiredProviderInterfaceUnavailable { interface: _, reason } =>
-      CodexSupervisedTurnUnavailable {
+  bundle: gunbc.package_delivery.CodexRuntimeBundle,
+  credential: gunbc.codex_app_server_press.AmbientCodexCredentialContext,
+  binding: gunbc.codex_supervised_turn.CodexSupervisedTurnBinding,
+  cwd: std.types.FilePath,
+  evidence_root: std.types.FilePath,
+) -> gunbc.codex_supervised_turn.CodexSupervisedTurnOutcome {
+  match gunbc.provider_interface_binding.project_codex_app_server_stdio_binding(bundle: bundle) {
+    gunbc.provider_interface_binding.RequiredProviderInterfaceUnavailable { interface: _, reason } =>
+      gunbc.codex_supervised_turn.CodexSupervisedTurnUnavailable {
         reason: reason,
-        process: ProviderProcessReceipt {
-          exit: ProviderProcessObservationFailed,
+        process: gunbc.codex_app_server_press.ProviderProcessReceipt {
+          exit: gunbc.codex_app_server_press.ProviderProcessObservationFailed,
           wire: none,
         },
       }
-    ProviderInterfaceResolved { binding: projected } => {
-      let present = shell.Test.IsFile(path: projected.executable.path)
+    gunbc.provider_interface_binding.ProviderInterfaceResolved { binding: projected } => {
+      let present = extdeps.shell.shell.Test.IsFile(path: projected.executable.path)
       if present.is_file == false {
-        CodexSupervisedTurnUnavailable {
-          reason: "bundled Codex native executable absent at binding path" as NonEmptyStr,
-          process: ProviderProcessReceipt {
-            exit: ProviderProcessObservationFailed,
+        gunbc.codex_supervised_turn.CodexSupervisedTurnUnavailable {
+          reason: "bundled Codex native executable absent at binding path" as std.types.NonEmptyStr,
+          process: gunbc.codex_app_server_press.ProviderProcessReceipt {
+            exit: gunbc.codex_app_server_press.ProviderProcessObservationFailed,
             wire: none,
           },
         }
       } else {
-        let cmd_id = codex_supervised_turn_client_command_id(turn: binding.turn)
-        if persist_codex_supervised_turn_client_command_id(
+        let cmd_id = gunbc.codex_supervised_turn.codex_supervised_turn_client_command_id(turn: binding.turn)
+        if gunbc.codex_supervised_turn.persist_codex_supervised_turn_client_command_id(
           evidence_root: evidence_root,
           client_command_id: cmd_id,
         ) == false {
-          CodexSupervisedTurnRefused {
-            reason: "failed to persist client_command_id before turn/start" as NonEmptyStr,
+          gunbc.codex_supervised_turn.CodexSupervisedTurnRefused {
+            reason: "failed to persist client_command_id before turn/start" as std.types.NonEmptyStr,
           }
         } else {
-          let running_binding = codex_supervised_turn_binding_with_observed(
+          let running_binding = gunbc.codex_supervised_turn.codex_supervised_turn_binding_with_observed(
             binding: binding,
-            observed: LeaseRunningExpected,
+            observed: std.temporal_effect.LeaseRunningExpected,
           )
           match running_binding.execution_policy {
-            HeldSessionLease { lease_key: lease_key } => {
+            std.temporal_effect.HeldSessionLease { lease_key: lease_key } => {
               let session_intent = codex_supervised_stdio_session_intent(
                 executable: projected.executable.path,
                 codex_home: codex_supervised_turn_codex_home(
@@ -212,18 +160,18 @@ fn run_codex_supervised_turn(
                 evidence_root: evidence_root,
               )
               codex_supervised_worker_turn_apply(
-                executor_host: srv1_host,
+                executor_host: gunbc.fleet.fleet_intent.srv1_host,
                 intent: session_intent,
                 lease_key: lease_key,
                 running_binding: running_binding,
                 evidence_root: evidence_root,
               )
             }
-            PureRead => CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as NonEmptyStr }
-            CreateIfAbsent { content_key: _ } => CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as NonEmptyStr }
-            ReplaceIfStale { content_key: _ } => CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as NonEmptyStr }
-            UpsertScope { scope_key: _ } => CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as NonEmptyStr }
-            DestructiveOnce { approval_id: _, idempotency_key: _ } => CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as NonEmptyStr }
+            PureRead => gunbc.codex_supervised_turn.CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as std.types.NonEmptyStr }
+            CreateIfAbsent { content_key: _ } => gunbc.codex_supervised_turn.CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as std.types.NonEmptyStr }
+            ReplaceIfStale { content_key: _ } => gunbc.codex_supervised_turn.CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as std.types.NonEmptyStr }
+            UpsertScope { scope_key: _ } => gunbc.codex_supervised_turn.CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as std.types.NonEmptyStr }
+            DestructiveOnce { approval_id: _, idempotency_key: _ } => gunbc.codex_supervised_turn.CodexSupervisedTurnRefused { reason: "supervised turn requires HeldSessionLease execution policy" as std.types.NonEmptyStr }
           }
         }
       }

@@ -1,57 +1,8 @@
 module test.claim.measurement_provenance_witness
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.measure { byte_size }
-import std.content_hash { content_hash_of_value, sha256_hex_digest }
 
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import extdeps.toolchain.types {
-  TargetTriple,
-  ToolchainRequirement,
-  X86_64,
-  UnknownVendor,
-  Linux,
-  Gnu,
-}
-import extdeps.gnu.libc { GnuLibc }
-import extdeps.rust.cargo { Bin }
 
-import gunbc.devboot.subject {
-  BuildSubject,
-  admit_build_subject,
-  build_subject_equal,
-  SubjectAdmitted,
-  SubjectRefused,
-}
-import gunbc.devboot.outcome {
-  BuildExecutionOutcome,
-  ExecutionProduced,
-  ExecutionFailed,
-  ExecutionRefused,
-  BuildFailureCause,
-  CompilationFailed,
-  InfrastructureRefusalCause,
-  SubjectNotFetchable,
-  ArtifactAvailability,
-  ArtifactAvailable,
-  ArtifactMissing,
-  ArtifactUnreadable,
-  StoredArtifact,
-  StoredArtifactRecord,
-  DevbootWorkStatus,
-  DevbootWorkId,
-  availability_permits_retrieval,
-}
-import gunbc.devboot.produce { corrupt_artifact_observation }
 
-import gunbc.measurement_provenance {
-  Observation,
-  Observed,
-  InstrumentNotHeld,
-  SubjectNotHeld,
-  observe,
-  observation_is_bound,
-}
 
 data current_tree_hex: String = "4a712980497e1d0a45374185b2184a094cca4c8f"
 
@@ -65,52 +16,52 @@ data instrument_sha_hex: String = "1f2e3d4c5b6a798807162534435261708f9e0d1c2b3a4
 
 data subject_sha_hex: String = "0a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff0"
 
-fn a_subject(tree_hex: String) -> BuildSubject? {
-  match git_object_id_from_untagged_hex(hex: tree_hex) {
+fn a_subject(tree_hex: String) -> gunbc.devboot.subject.BuildSubject? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: tree_hex) {
     Absent => none
     Present { value: oid } =>
-      match admit_build_subject(
+      match gunbc.devboot.subject.admit_build_subject(
         tree_oid: oid,
         package: "gunbc",
-        cargo_target: Bin { name: "gunbc" },
-        toolchain: ToolchainRequirement {
-          name: "rustup" as NonEmptyStr,
-          version: "1.89.0" as NonEmptyStr,
-        },
-        target: TargetTriple {
-          arch: X86_64,
-          vendor: UnknownVendor,
-          os: Linux,
-          env: Present { value: Gnu },
-        },
+        cargo_target: (extdeps.rust.cargo.Bin { name: "gunbc" }),
+        toolchain: (extdeps.toolchain.types.ToolchainRequirement {
+          name: "rustup" as std.types.NonEmptyStr,
+          version: "1.89.0" as std.types.NonEmptyStr,
+        }),
+        target: (extdeps.toolchain.types.TargetTriple {
+          arch: extdeps.toolchain.types.X86_64,
+          vendor: extdeps.toolchain.types.UnknownVendor,
+          os: extdeps.toolchain.types.Linux,
+          env: Present { value: extdeps.toolchain.types.Gnu },
+        }),
         profile: "release",
         features: [],
         rustflags: [],
         linker: none,
         sysroot: none,
         cargo_config: [],
-        platform_c_library: GnuLibc { version: "2.36" as NonEmptyStr },
+        platform_c_library: (extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr }),
       ) {
-        SubjectRefused { cause } => none
-        SubjectAdmitted { subject } => Present { value: subject }
+        gunbc.devboot.subject.SubjectRefused { cause } => none
+        gunbc.devboot.subject.SubjectAdmitted { subject } => Present { value: subject }
       }
   }
 }
 
-fn an_available_artifact(tag: NonEmptyStr, blob_hex: String, sha_hex: String) -> ArtifactAvailability? {
-  match git_object_id_from_untagged_hex(hex: blob_hex) {
+fn an_available_artifact(tag: std.types.NonEmptyStr, blob_hex: String, sha_hex: String) -> gunbc.devboot.outcome.ArtifactAvailability? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: blob_hex) {
     Absent => none
     Present { value: blob } =>
-      match sha256_hex_digest(hex: sha_hex) {
+      match std.content_hash.sha256_hex_digest(hex: sha_hex) {
         Absent => none
         Present { value: digest } =>
           Present {
-            value: ArtifactAvailable {
-              artifact: StoredArtifact {
-                subject_digest: content_hash_of_value(value: tag),
+            value: gunbc.devboot.outcome.ArtifactAvailable {
+              artifact: gunbc.devboot.outcome.StoredArtifact {
+                subject_digest: std.content_hash.content_hash_of_value(value: tag),
                 blob_oid: blob,
                 sha256: digest,
-                bytes: byte_size(count: 4096),
+                bytes: std.measure.byte_size(count: 4096),
               },
             },
           }
@@ -118,7 +69,7 @@ fn an_available_artifact(tag: NonEmptyStr, blob_hex: String, sha_hex: String) ->
   }
 }
 
-fn an_available_instrument() -> ArtifactAvailability? {
+fn an_available_instrument() -> gunbc.devboot.outcome.ArtifactAvailability? {
   an_available_artifact(
     tag: "instrument-bytes-fixture",
     blob_hex: instrument_blob_hex,
@@ -126,7 +77,7 @@ fn an_available_instrument() -> ArtifactAvailability? {
   )
 }
 
-fn an_available_subject() -> ArtifactAvailability? {
+fn an_available_subject() -> gunbc.devboot.outcome.ArtifactAvailability? {
   an_available_artifact(
     tag: "subject-tree-fixture",
     blob_hex: subject_blob_hex,
@@ -136,41 +87,41 @@ fn an_available_subject() -> ArtifactAvailability? {
 
 fn a_status(
   id: String,
-  subject: BuildSubject,
-  execution: BuildExecutionOutcome,
-  availability: ArtifactAvailability,
-) -> DevbootWorkStatus {
-  DevbootWorkStatus {
-    work_id: id as NonEmptyStr as DevbootWorkId,
+  subject: gunbc.devboot.subject.BuildSubject,
+  execution: gunbc.devboot.outcome.BuildExecutionOutcome,
+  availability: gunbc.devboot.outcome.ArtifactAvailability,
+) -> gunbc.devboot.outcome.DevbootWorkStatus {
+  gunbc.devboot.outcome.DevbootWorkStatus {
+    work_id: id as std.types.NonEmptyStr as gunbc.devboot.outcome.DevbootWorkId,
     subject: subject,
     execution: execution,
     availability: availability,
   }
 }
 
-fn a_failed_build() -> BuildExecutionOutcome {
-  ExecutionFailed {
-    cause: CompilationFailed {
+fn a_failed_build() -> gunbc.devboot.outcome.BuildExecutionOutcome {
+  gunbc.devboot.outcome.ExecutionFailed {
+    cause: gunbc.devboot.outcome.CompilationFailed {
       detail: "cargo build exited nonzero; the pipe to `tail -4` swallowed the exit code",
     },
   }
 }
 
-fn an_unfetchable_subject() -> BuildExecutionOutcome {
-  ExecutionRefused {
-    cause: SubjectNotFetchable { detail: "refusing to merge unrelated histories" },
+fn an_unfetchable_subject() -> gunbc.devboot.outcome.BuildExecutionOutcome {
+  gunbc.devboot.outcome.ExecutionRefused {
+    cause: gunbc.devboot.outcome.SubjectNotFetchable { detail: "refusing to merge unrelated histories" },
   }
 }
 
-fn bound(instrument: DevbootWorkStatus, subject: DevbootWorkStatus) -> Bool {
-  observation_is_bound(o: observe(instrument: instrument, subject: subject, value: 42))
+fn bound(instrument: gunbc.devboot.outcome.DevbootWorkStatus, subject: gunbc.devboot.outcome.DevbootWorkStatus) -> Bool {
+  gunbc.measurement_provenance.observation_is_bound(o: gunbc.measurement_provenance.observe(instrument: instrument, subject: subject, value: 42))
 }
 
 fn an_instrument_status(
   tree_hex: String,
-  execution: BuildExecutionOutcome,
-  availability: ArtifactAvailability,
-) -> DevbootWorkStatus? {
+  execution: gunbc.devboot.outcome.BuildExecutionOutcome,
+  availability: gunbc.devboot.outcome.ArtifactAvailability,
+) -> gunbc.devboot.outcome.DevbootWorkStatus? {
   match a_subject(tree_hex: tree_hex) {
     Absent => none
     Present { value: subject } =>
@@ -186,9 +137,9 @@ fn an_instrument_status(
 }
 
 fn a_subject_status(
-  execution: BuildExecutionOutcome,
-  availability: ArtifactAvailability,
-) -> DevbootWorkStatus? {
+  execution: gunbc.devboot.outcome.BuildExecutionOutcome,
+  availability: gunbc.devboot.outcome.ArtifactAvailability,
+) -> gunbc.devboot.outcome.DevbootWorkStatus? {
   match a_subject(tree_hex: current_tree_hex) {
     Absent => none
     Present { value: subject } =>
@@ -203,21 +154,21 @@ fn a_subject_status(
   }
 }
 
-fn an_available_subject_status() -> DevbootWorkStatus? {
+fn an_available_subject_status() -> gunbc.devboot.outcome.DevbootWorkStatus? {
   match an_available_subject() {
     Absent => none
     Present { value: availability } =>
-      a_subject_status(execution: ExecutionProduced, availability: availability)
+      a_subject_status(execution: gunbc.devboot.outcome.ExecutionProduced, availability: availability)
   }
 }
 
-fn a_current_available_instrument_status() -> DevbootWorkStatus? {
+fn a_current_available_instrument_status() -> gunbc.devboot.outcome.DevbootWorkStatus? {
   match an_available_instrument() {
     Absent => none
     Present { value: availability } =>
       an_instrument_status(
         tree_hex: current_tree_hex,
-        execution: ExecutionProduced,
+        execution: gunbc.devboot.outcome.ExecutionProduced,
         availability: availability,
       )
   }
@@ -238,7 +189,7 @@ test fn w_RED_a_failed_instrument_build_never_yields_a_bound_observation() -> Bo
   match an_instrument_status(
     tree_hex: current_tree_hex,
     execution: a_failed_build(),
-    availability: ArtifactMissing,
+    availability: gunbc.devboot.outcome.ArtifactMissing,
   ) {
     Absent => false
     Present { value: instrument } =>
@@ -255,7 +206,7 @@ test fn w_RED_an_unfetchable_subject_never_yields_a_bound_observation() -> Bool 
     Present { value: instrument } =>
       match a_subject_status(
         execution: an_unfetchable_subject(),
-        availability: ArtifactMissing,
+        availability: gunbc.devboot.outcome.ArtifactMissing,
       ) {
         Absent => false
         Present { value: subject } => !bound(instrument: instrument, subject: subject)
@@ -266,8 +217,8 @@ test fn w_RED_an_unfetchable_subject_never_yields_a_bound_observation() -> Bool 
 test fn w_RED_a_past_build_success_does_not_bind_when_the_artifact_is_corrupt_now() -> Bool {
   match an_instrument_status(
     tree_hex: current_tree_hex,
-    execution: ExecutionProduced,
-    availability: corrupt_artifact_observation(
+    execution: gunbc.devboot.outcome.ExecutionProduced,
+    availability: gunbc.devboot.produce.corrupt_artifact_observation(
       expected_hex: instrument_sha_hex,
       observed_hex: subject_sha_hex,
     ),
@@ -281,12 +232,12 @@ test fn w_RED_a_past_build_success_does_not_bind_when_the_artifact_is_corrupt_no
   }
 }
 
-fn observed_instrument_matches(o: Observation<Int>, expected: BuildSubject) -> Bool {
+fn observed_instrument_matches(o: gunbc.measurement_provenance.Observation<Int>, expected: gunbc.devboot.subject.BuildSubject) -> Bool {
   match o {
-    Observed { instrument, subject, value } =>
-      build_subject_equal(left: instrument.subject, right: expected)
-    InstrumentNotHeld { execution, availability } => false
-    SubjectNotHeld { execution, availability } => false
+    gunbc.measurement_provenance.Observed { instrument, subject, value } =>
+      gunbc.devboot.subject.build_subject_equal(left: instrument.subject, right: expected)
+    gunbc.measurement_provenance.InstrumentNotHeld { execution, availability } => false
+    gunbc.measurement_provenance.SubjectNotHeld { execution, availability } => false
   }
 }
 
@@ -302,20 +253,20 @@ test fn a_bound_observation_carries_the_instrument_source_vintage() -> Bool {
             Present { value: measured } =>
               match an_instrument_status(
                 tree_hex: current_tree_hex,
-                execution: ExecutionProduced,
+                execution: gunbc.devboot.outcome.ExecutionProduced,
                 availability: availability,
               ) {
                 Absent => false
                 Present { value: current_instrument } =>
                   match an_instrument_status(
                     tree_hex: stale_tree_hex,
-                    execution: ExecutionProduced,
+                    execution: gunbc.devboot.outcome.ExecutionProduced,
                     availability: availability,
                   ) {
                     Absent => false
                     Present { value: stale_instrument } =>
                       observed_instrument_matches(
-                        o: observe(
+                        o: gunbc.measurement_provenance.observe(
                           instrument: current_instrument,
                           subject: measured,
                           value: 42,
@@ -323,7 +274,7 @@ test fn a_bound_observation_carries_the_instrument_source_vintage() -> Bool {
                         expected: current_subject,
                       )
                       && !observed_instrument_matches(
-                        o: observe(
+                        o: gunbc.measurement_provenance.observe(
                           instrument: stale_instrument,
                           subject: measured,
                           value: 42,
@@ -341,29 +292,29 @@ test fn a_doubly_unavailable_fold_reports_the_instrument_refusal() -> Bool {
   match an_instrument_status(
     tree_hex: current_tree_hex,
     execution: a_failed_build(),
-    availability: ArtifactMissing,
+    availability: gunbc.devboot.outcome.ArtifactMissing,
   ) {
     Absent => false
     Present { value: instrument } =>
       match a_subject_status(
         execution: an_unfetchable_subject(),
-        availability: ArtifactMissing,
+        availability: gunbc.devboot.outcome.ArtifactMissing,
       ) {
         Absent => false
         Present { value: subject } =>
-          match observe(instrument: instrument, subject: subject, value: 42) {
-            InstrumentNotHeld { execution, availability } => true
-            SubjectNotHeld { execution, availability } => false
-            Observed { instrument, subject, value } => false
+          match gunbc.measurement_provenance.observe(instrument: instrument, subject: subject, value: 42) {
+            gunbc.measurement_provenance.InstrumentNotHeld { execution, availability } => true
+            gunbc.measurement_provenance.SubjectNotHeld { execution, availability } => false
+            gunbc.measurement_provenance.Observed { instrument, subject, value } => false
           }
       }
   }
 }
 
-fn bound_with_instrument_availability(availability: ArtifactAvailability) -> Bool {
+fn bound_with_instrument_availability(availability: gunbc.devboot.outcome.ArtifactAvailability) -> Bool {
   match an_instrument_status(
     tree_hex: current_tree_hex,
-    execution: ExecutionProduced,
+    execution: gunbc.devboot.outcome.ExecutionProduced,
     availability: availability,
   ) {
     Absent => false
@@ -380,21 +331,21 @@ test fn binding_agrees_with_devboot_availability_authority_on_every_arm() -> Boo
     Absent => false
     Present { value: available } =>
       (bound_with_instrument_availability(availability: available)
-        == availability_permits_retrieval(availability: available))
-      && (bound_with_instrument_availability(availability: ArtifactMissing)
-        == availability_permits_retrieval(availability: ArtifactMissing))
+        == gunbc.devboot.outcome.availability_permits_retrieval(availability: available))
+      && (bound_with_instrument_availability(availability: gunbc.devboot.outcome.ArtifactMissing)
+        == gunbc.devboot.outcome.availability_permits_retrieval(availability: gunbc.devboot.outcome.ArtifactMissing))
       && (bound_with_instrument_availability(
-        availability: ArtifactUnreadable { detail: "store read returned EIO" }
-      ) == availability_permits_retrieval(
-        availability: ArtifactUnreadable { detail: "store read returned EIO" }
+        availability: gunbc.devboot.outcome.ArtifactUnreadable { detail: "store read returned EIO" }
+      ) == gunbc.devboot.outcome.availability_permits_retrieval(
+        availability: gunbc.devboot.outcome.ArtifactUnreadable { detail: "store read returned EIO" }
       ))
       && (bound_with_instrument_availability(
-        availability: corrupt_artifact_observation(
+        availability: gunbc.devboot.produce.corrupt_artifact_observation(
           expected_hex: instrument_sha_hex,
           observed_hex: subject_sha_hex,
         )
-      ) == availability_permits_retrieval(
-        availability: corrupt_artifact_observation(
+      ) == gunbc.devboot.outcome.availability_permits_retrieval(
+        availability: gunbc.devboot.produce.corrupt_artifact_observation(
           expected_hex: instrument_sha_hex,
           observed_hex: subject_sha_hex,
         )

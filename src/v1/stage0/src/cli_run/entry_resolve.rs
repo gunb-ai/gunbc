@@ -2750,6 +2750,44 @@ pub(crate) struct ParsedFileReferences {
     /// one is bound by that declaration and is never a reference out.
     pub(crate) self_declared: BTreeSet<String>,
     pub(crate) module_declared: BTreeSet<String>,
+    /// The full paths a runtime key row this module declares lists (`declared_key_row_chains`),
+    /// split into segments: dependency edges no expression in the file spells.
+    pub(crate) declared_key_chains: Vec<Vec<String>>,
+}
+
+#[test]
+fn raw_type_positions_reach_their_own_providers() {
+    let body = r#"module client
+fn tag(s: String) -> String { s as cast.home.Tag as String }
+type Dispatch { invoke: fn(String) -> callback.home.Result }
+service client.Reader {
+  operation Read {
+    requires authority.home.Network
+    input { name: String }
+    output { success: Bool from "exit_success" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit { 0 => Unit nonzero => String "failed" }
+  }
+}
+"#;
+    let names = HashSet::from([
+        "cast.home".to_owned(),
+        "callback.home".to_owned(),
+        "authority.home".to_owned(),
+    ]);
+    let refs = parsed_file_references("client.dag", body, "client", &names).unwrap();
+    for key in [
+        "cast.home.Tag",
+        "callback.home.Result",
+        "authority.home.Network",
+    ] {
+        assert!(
+            refs.authored_types.contains(key),
+            "missing {key} in {:?}",
+            refs.authored_types
+        );
+    }
 }
 
 /// The authored type positions of a RAW parse (see `ParsedFileReferences::authored_types`),
@@ -2758,6 +2796,18 @@ fn raw_parse_authored_type_names(
     node: &Rc<crate::v1_std_core::Node>,
     out: &mut std::collections::HashSet<String>,
 ) {
+    if matches!(&*node.expr_data, crate::v1_std_core::ExprData::ExprCast) {
+        for ty in node.children.iter().skip(1) {
+            raw_type_names(ty, out);
+        }
+    }
+    if node.name == "requires"
+        && matches!(&*node.expr_data, crate::v1_std_core::ExprData::NoExprData)
+    {
+        for ty in node.children.iter() {
+            raw_type_names(ty, out);
+        }
+    }
     if let Some(ty) = raw_declared_type(node) {
         raw_type_names(&ty, out);
     }
@@ -2809,6 +2859,11 @@ fn raw_type_names(ty: &Rc<crate::v1_std_core::Node>, out: &mut std::collections:
         match raw_declared_type(child) {
             Some(field_type) => raw_type_names(&field_type, out),
             None => raw_type_names(child, out),
+        }
+    }
+    if ty.connective == crate::v1_std_core::Connective::Arrow {
+        if let Some(result) = raw_declared_type(ty) {
+            raw_type_names(&result, out);
         }
     }
     if let Some(annotation) = &ty.type_annotation {
@@ -2907,7 +2962,58 @@ pub(super) fn parsed_file_references_in_tree(
         imports,
         self_declared: module_self_bound_names(tree),
         module_declared: super::collect_module_decl_names(tree).into_iter().collect(),
+        declared_key_chains: declared_key_row_chains(tree, self_module),
     })
+}
+
+/// A RUNTIME KEY ROW IS A REFERENCE SITE. `v1.compiler.infer` `runtime_key_readers` names the rows
+/// (`DeclaredKeyRow`) whose string elements a host reads BY NAME at execution -- an ingress entry's
+/// `*_served_handlers`, the witness frame's host reads -- and `runtime_key_reader_designates`
+/// decides which elements name a declaration: a key spelled by its full path. Such a key is a
+/// dependency edge exactly like a qualified reference, and nothing else in the file carries it:
+/// when an entry's only mention of its handler module is the key, a closure built from references
+/// alone omits the module, and the host refuses its own launch (the fabric storage unit after
+/// #18431 removed the import that had carried the edge). Both predicates are the realization
+/// audit's own, so the module this edge loads is the one that audit then requires to declare the
+/// key, and a key whose module no root holds is still refused there, by name.
+fn declared_key_row_chains(
+    tree: &Rc<crate::v1_std_core::Node>,
+    self_module: &str,
+) -> Vec<Vec<String>> {
+    let mut chains = Vec::new();
+    for reader in crate::v1_compiler_infer::runtime_key_readers().iter() {
+        let crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
+            name,
+            reader_module,
+            row_name,
+        } = &**reader
+        else {
+            continue;
+        };
+        if reader_module != self_module {
+            continue;
+        }
+        for item in tree.children.iter() {
+            if item.module_item_kind
+                != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
+                || &item.name != row_name
+            {
+                continue;
+            }
+            for key in crate::v1_compiler_infer::runtime_key_declared_row_keys(item.clone()).iter()
+            {
+                let edge = Rc::new(crate::v1_compiler_infer::RealizationEdge {
+                    reader: name.clone(),
+                    name: key.clone(),
+                    span: item.span.clone(),
+                });
+                if crate::v1_compiler_infer::runtime_key_reader_designates(edge) {
+                    chains.push(key.split('.').map(str::to_string).collect());
+                }
+            }
+        }
+    }
+    chains
 }
 
 /// THE PER-FILE HALF: one file's reference edges, from that file's own full parse and the pool
@@ -2952,6 +3058,7 @@ pub(crate) fn reference_edges_for_file_on_demand<
         chains,
         imports,
         authored_types,
+        declared_key_chains,
         ..
     } = refs;
     // TYPE POSITIONS ARE REFERENCES TOO -- ONE RULE PER SPELLING (roadmap node
@@ -2983,7 +3090,11 @@ pub(crate) fn reference_edges_for_file_on_demand<
             *entry = res;
         }
     };
-    for chain in chains.iter().chain(type_chain_paths.iter()) {
+    for chain in chains
+        .iter()
+        .chain(type_chain_paths.iter())
+        .chain(declared_key_chains.iter())
+    {
         if let Some(m) =
             longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
         {

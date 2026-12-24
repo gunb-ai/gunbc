@@ -1,10 +1,5 @@
 module test.claim.fold_carrier_copies_disagree_witness
 
-import std.types { Bool, Int, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, rows_all, row_count, selector_classes, severity_either, cmp_eq, cmp_at_least,
-  selector_all_blocking, single_module_fixture, inline_fixture_module, measure_occurrences,
-}
 
 data call_form_source: String = "module test.claim.fold_copies_call_probe\nimport std.types { List, Int }\nimport std.algebra { FreeMonoid, Empty, list_snoc_item }\ntype FcciItem { v: Int }\nfn probe(xs: List<FcciItem>) -> Int {\n  let carried = fold(xs, init: Empty, f: fn(acc, e) { list_snoc_item(xs: acc, item: e) })\n  fold(carried, init: 0, f: fn(acc, t) { acc + t.v })\n}\n"
 
@@ -12,20 +7,20 @@ data method_form_source: String = "module test.claim.fold_copies_method_probe\ni
 
 data method_form_annotated_source: String = "module test.claim.fold_copies_method_annotated_probe\nimport std.types { List, Int }\nimport std.algebra { FreeMonoid, Empty, list_snoc_item }\ntype FcciItem { v: Int }\nfn probe(xs: List<FcciItem>) -> Int {\n  let carried: List<FcciItem> = xs.fold(init: Empty, f: fn(acc, e) { list_snoc_item(xs: acc, item: e) })\n  fold(carried, init: 0, f: fn(acc, t) { acc + t.v })\n}\n"
 
-test data method_form_generic_carrier_is_refined_from_the_step_return: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+test data method_form_generic_carrier_is_refined_from_the_step_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: method_form_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: method_form_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 
-test data call_form_twin_stays_clean: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: call_form_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: call_form_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+test data call_form_twin_stays_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: call_form_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: call_form_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 
-test data annotated_method_form_twin_stays_clean: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_annotated_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: method_form_annotated_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+test data annotated_method_form_twin_stays_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: method_form_annotated_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: method_form_annotated_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])

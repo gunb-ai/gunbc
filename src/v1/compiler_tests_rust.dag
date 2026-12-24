@@ -1,10 +1,5 @@
 module v1.compiler.compiler_tests_rust
 
-import v1.compiler.artifact { RenderTarget, Rust, Python, Go }
-import v1.compiler.coercion {
-  extract_coercion_tests, CoercionTestEntry, CoercionAssertion,
-  CheckpointAssertion, ContainerAssertion, CopyAssertion, TemplateAssertion
-}
 
 fn ct_module_header() -> String {
   concat(
@@ -3109,7 +3104,7 @@ fn ct_type_reference_identity_split_test() -> String {
 }
 
 fn ct_coercion_tests() -> String {
-  let entries = extract_coercion_tests()
+  let entries = v1.compiler.coercion.extract_coercion_tests()
   let test_fns = entries |> map(e => render_coercion_test_rust(entry: e))
   concat(
     "    // =========================================================================\n",
@@ -3794,16 +3789,16 @@ fn ct_rust_btree_set_ord_eligibility_test() -> String {
     "    }\n\n")
 }
 
-fn render_target_rust_enum(target: RenderTarget) -> String {
+fn render_target_rust_enum(target: v1.compiler.artifact.RenderTarget) -> String {
   match target {
-    Rust => "RenderTarget::Rust"
-    Python => "RenderTarget::Python"
-    Go => "RenderTarget::Go"
+    v1.compiler.artifact.Rust => "RenderTarget::Rust"
+    v1.compiler.artifact.Python => "RenderTarget::Python"
+    v1.compiler.artifact.Go => "RenderTarget::Go"
     Dag => "RenderTarget::Dag"
   }
 }
 
-fn render_coercion_test_rust(entry: CoercionTestEntry) -> String {
+fn render_coercion_test_rust(entry: v1.compiler.coercion.CoercionTestEntry) -> String {
   let assertions = entry.assertions |> map(a => render_coercion_assertion_rust(a: a))
   concat(
     "    #[test]\n",
@@ -3827,20 +3822,20 @@ fn second_or_empty(items: List<String>) -> String {
   }
 }
 
-fn render_coercion_assertion_rust(a: CoercionAssertion) -> String {
+fn render_coercion_assertion_rust(a: v1.compiler.coercion.CoercionAssertion) -> String {
   match a {
-    CheckpointAssertion { target: t, dag_name: name, expected_type: expected } =>
+    v1.compiler.coercion.CheckpointAssertion { target: t, dag_name: name, expected_type: expected } =>
       concat("        assert_eq!(coerce_primitive_type(type_realization_decision(", render_target_rust_enum(target: t),
         ", \"", name, "\".into(), std::rc::Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent)), \"",
         name, "\".into()), \"", expected, "\");\n")
-    ContainerAssertion { target: t, container_name: name, expected_template: expected } =>
+    v1.compiler.coercion.ContainerAssertion { target: t, container_name: name, expected_template: expected } =>
       concat("        assert_eq!(coerce_container_template(", render_target_rust_enum(target: t),
         ", \"", name, "\".into()), Some(\"", expected, "\".to_string()));\n")
-    CopyAssertion { target: t, dag_name: name, expected_copy: expected } =>
+    v1.compiler.coercion.CopyAssertion { target: t, dag_name: name, expected_copy: expected } =>
       concat("        assert_eq!(is_copy(type_realization_decision(", render_target_rust_enum(target: t),
         ", \"", name, "\".into(), std::rc::Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent))), Some(",
         if expected { "true" } else { "false" }, "));\n")
-    TemplateAssertion { template: tmpl, args: arg_list, expected: expected } =>
+    v1.compiler.coercion.TemplateAssertion { template: tmpl, args: arg_list, expected: expected } =>
       if arg_list |> count == 1 {
         let arg0 = first_or_empty(items: arg_list)
         concat("        assert_eq!(apply_inhabitant_template1(\"", tmpl, "\".into(), \"",
@@ -4206,7 +4201,7 @@ fn ct_profile_full_pipeline_test() -> String {
     "                let ownership_elapsed = t.elapsed();\n",
     "                eprintln!(\"  Ownership:                    {:>8.2?}  ({} proofs)\", ownership_elapsed, ownership.len());\n\n",
     "                // 6. Emit\n",
-    "                let artifact_plan = crate::v1_compiler_compile::default_artifact_plan(\n",
+    "                let artifact_plan = crate::v1_compiler_artifact::default_artifact_plan(\n",
     "                    std::rc::Rc::new(typed.modules.iter().map(|m| m.module.clone().name.clone()).collect()),\n",
     "                    crate::v1_compiler_artifact::RenderTarget::Rust,\n",
     "                );\n",

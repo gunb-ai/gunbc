@@ -1,76 +1,5 @@
 module gunbc.instruments.emission_entry_instrument
 
-import std.types { Bool, Int, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.gunbc
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.rust.cargo { cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import extdeps.rust.rustc
-import extdeps.rust.rustc { rustc_version_verbose_field }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.crypto.hash { Digest }
-import extdeps.tools.rustfmt
-import std.measure { byte_size }
-import std.shell_stream_capture { Complete }
-import extdeps.tools.sha256sum {
-  Sha256FileDigest,
-  Sha256FileDigestUnavailable,
-  sha256sum_file_digest_via_shell
-}
-import gunbc.whole_corpus_compile_admission { whole_corpus_compile_repository }
-import gunbc.generated_artifact { artifact_path, WholeCorpusCompileMeasuredRootDemandsArtifact }
-import gunbc.instruments.host_prelude {
-  witness_bin,
-  witness_bin_program_readiness,
-  witness_bin_refusal_cause,
-  witness_bin_release_path,
-  WitnessBinReady,
-  WitnessBinRefused,
-  WitnessBinRefusalReason
-}
-import gunbc.instruments.emitted_crate_harness_manifest {
-  derive_harness_manifest_in_place,
-  harness_manifest_derived,
-  ProbeLibTarget,
-  SeedLinked
-}
-import gunbc.emit_diagnostic_observation {
-  GunbcDiagnostic,
-  EmitDiagnosticRead,
-  EmitDiagnosticsRead,
-  EmitSummaryAbsent,
-  EmitSummaryUnreadable,
-  EmitPopulationMismatch,
-  EmitSummaryDisagreement,
-  EmittedFileCount,
-  EmitAnchorDuplicated,
-  EmitScopeUnconfirmed,
-  EmitOutputTruncated,
-  CaptureExtent,
-  EmitPopulationExtent,
-  emit_population_extent_of,
-  emit_population_extent_text,
-  FilesEmitted,
-  FilesNotWritten,
-  emitted_file_count_text,
-  read_emit_diagnostics,
-  emit_blocking_count,
-  emit_diagnostic_read_refusal_reason,
-  gunbc_diagnostic_row
-}
-import extdeps.rust.cargo_diagnostic {
-  RustcCodedDiagnostic,
-  RustcCoded,
-  RustcUncoded,
-  CargoDiagnosticScan,
-  CargoDiagnosticsRead,
-  cargo_scan_diagnostics,
-  cargo_diagnostic_scan_refusal_reason,
-  rustc_diagnostic_row
-}
 
 type WorkingTreeStanding
   = WorkingTreeClean
@@ -113,10 +42,10 @@ type EmissionSubjectRead
 type EmissionMeasurementSubject {
   scope: EmissionScope
   render_target: EmissionRenderTarget
-  source_revision: CommitSha
+  source_revision: std.types.CommitSha
   working_tree: WorkingTreeStanding
-  compiler: Digest
-  assembler: Digest
+  compiler: extdeps.crypto.hash.Digest
+  assembler: extdeps.crypto.hash.Digest
   assembly_mode: EmissionAssemblyMode
 }
 
@@ -133,13 +62,13 @@ fn emission_assembly_mode_text(mode: EmissionAssemblyMode) -> String {
   }
 }
 
-fn emit_population_rows(ds: List<GunbcDiagnostic>, files: EmittedFileCount) -> List<String> {
+fn emit_population_rows(ds: List<gunbc.emit_diagnostic_observation.GunbcDiagnostic>, files: gunbc.emit_diagnostic_observation.EmittedFileCount) -> List<String> {
   [
     concat(
       concat("emit_population\t", to_string(count(ds))),
-      concat("\tblocking\t", to_string(emit_blocking_count(ds: ds)))
+      concat("\tblocking\t", to_string(gunbc.emit_diagnostic_observation.emit_blocking_count(ds: ds)))
     ),
-    concat("emit_population_extent\t", emit_population_extent_text(extent: emit_population_extent_of(files: files)))
+    concat("emit_population_extent\t", gunbc.emit_diagnostic_observation.emit_population_extent_text(extent: gunbc.emit_diagnostic_observation.emit_population_extent_of(files: files)))
   ]
 }
 
@@ -149,31 +78,31 @@ fn unique_diagnostic_rows(rows: List<String>) -> List<String> {
   )
 }
 
-fn cargo_error_identity_rows(ds: List<RustcCodedDiagnostic>) -> List<String> {
+fn cargo_error_identity_rows(ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>) -> List<String> {
   unique_diagnostic_rows(
-    rows: ds |> filter(d => d.level == "error") |> map(d => rustc_diagnostic_row(d: d))
+    rows: ds |> filter(d => d.level == "error") |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d))
   )
 }
 
-fn cargo_coded_error_identity_rows(ds: List<RustcCodedDiagnostic>) -> List<String> {
+fn cargo_coded_error_identity_rows(ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>) -> List<String> {
   unique_diagnostic_rows(
     rows: ds
       |> filter(d => d.level == "error" && match d.identity {
-        RustcCoded { code: _ } => true
-        RustcUncoded => false
+        extdeps.rust.cargo_diagnostic.RustcCoded { code: _ } => true
+        extdeps.rust.cargo_diagnostic.RustcUncoded => false
       })
-      |> map(d => rustc_diagnostic_row(d: d))
+      |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d))
   )
 }
 
-fn cargo_codeless_error_identity_rows(ds: List<RustcCodedDiagnostic>) -> List<String> {
+fn cargo_codeless_error_identity_rows(ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>) -> List<String> {
   unique_diagnostic_rows(
     rows: ds
       |> filter(d => d.level == "error" && match d.identity {
-        RustcCoded { code: _ } => false
-        RustcUncoded => true
+        extdeps.rust.cargo_diagnostic.RustcCoded { code: _ } => false
+        extdeps.rust.cargo_diagnostic.RustcUncoded => true
       })
-      |> map(d => rustc_diagnostic_row(d: d))
+      |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d))
   )
 }
 
@@ -232,24 +161,24 @@ type EmissionMeasurement
   | EmissionEmitRefused {
       subject: EmissionMeasurementSubject
       exit_code: Int
-      emit_diagnostics: List<GunbcDiagnostic>
-      emitted_files: EmittedFileCount
+      emit_diagnostics: List<gunbc.emit_diagnostic_observation.GunbcDiagnostic>
+      emitted_files: gunbc.emit_diagnostic_observation.EmittedFileCount
     }
   | EmissionCargoUnreached {
       subject: EmissionMeasurementSubject
       stage: EmissionStage
       cause: String
-      emit_diagnostics: List<GunbcDiagnostic>
-      emitted_files: EmittedFileCount
+      emit_diagnostics: List<gunbc.emit_diagnostic_observation.GunbcDiagnostic>
+      emitted_files: gunbc.emit_diagnostic_observation.EmittedFileCount
     }
   | EmissionMeasured {
       subject: EmissionMeasurementSubject
-      emitted_files: EmittedFileCount
-      emit_diagnostics: List<GunbcDiagnostic>
-      emitted_artifact_identity: Digest
+      emitted_files: gunbc.emit_diagnostic_observation.EmittedFileCount
+      emit_diagnostics: List<gunbc.emit_diagnostic_observation.GunbcDiagnostic>
+      emitted_artifact_identity: extdeps.crypto.hash.Digest
       rustfmt_parse_observation: RustfmtParseObservation
       cargo_clean: Bool
-      cargo_diagnostics: List<RustcCodedDiagnostic>
+      cargo_diagnostics: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>
       cargo_lines_scanned: Int
     }
 
@@ -263,14 +192,14 @@ type EmittedArtifactContentFold
   = ArtifactContentHeld { bytes: String }
   | ArtifactContentRefused { path: String, reason: String }
 
-fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> Sha256FileDigest {
+fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> extdeps.tools.sha256sum.Sha256FileDigest {
   let content = fold(
     paths,
     init: ArtifactContentHeld { bytes: "" },
     f: (state, path) => match state {
       ArtifactContentRefused { path: p, reason: why } => ArtifactContentRefused { path: p, reason: why }
       ArtifactContentHeld { bytes: prior } => {
-        let read = Filesystem.Read(path: path)
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         if read.success {
           ArtifactContentHeld { bytes: concat(prior, read.content) }
         } else {
@@ -280,13 +209,13 @@ fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> Sha256Fi
     }
   )
   match content {
-    ArtifactContentRefused { path: p, reason: why } => Sha256FileDigestUnavailable { path: p as NonEmptyStr, reason: why }
+    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as std.types.NonEmptyStr, reason: why }
     ArtifactContentHeld { bytes: observed } => {
-      let written = Filesystem.Write(path: digest_path, content: observed)
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: digest_path, content: observed)
       if !written.success {
-        Sha256FileDigestUnavailable { path: digest_path as NonEmptyStr, reason: written.error }
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as std.types.NonEmptyStr, reason: written.error }
       } else {
-        sha256sum_file_digest_via_shell(path: digest_path as NonEmptyStr)
+        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as std.types.NonEmptyStr)
       }
     }
   }
@@ -327,11 +256,11 @@ fn emission_measurement_completed(m: EmissionMeasurement) -> Bool {
   }
 }
 
-fn emit_decode_unreached(subject: EmissionMeasurementSubject, read: EmitDiagnosticRead) -> EmissionMeasurement {
+fn emit_decode_unreached(subject: EmissionMeasurementSubject, read: gunbc.emit_diagnostic_observation.EmitDiagnosticRead) -> EmissionMeasurement {
   EmissionUnreached {
     subject: subject,
     stage: StageEmitDecode,
-    cause: emit_diagnostic_read_refusal_reason(read: read)
+    cause: gunbc.emit_diagnostic_observation.emit_diagnostic_read_refusal_reason(read: read)
   }
 }
 
@@ -353,8 +282,8 @@ fn emission_compile_args(scope: EmissionScope, render_target: EmissionRenderTarg
 
 fn emission_primary_root_demand_args() -> List<String> {
   [
-    "--repository", whole_corpus_compile_repository as String,
-    "--measured-root-demands", artifact_path(a: WholeCorpusCompileMeasuredRootDemandsArtifact),
+    "--repository", gunbc.whole_corpus_compile_admission.whole_corpus_compile_repository as String,
+    "--measured-root-demands", gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WholeCorpusCompileMeasuredRootDemandsArtifact),
   ]
 }
 
@@ -384,10 +313,10 @@ fn measure_cargo_half(
   root: String,
   out_dir: String,
   cssl_assemble_bin: String,
-  emit_diagnostics: List<GunbcDiagnostic>,
-  emitted_files: EmittedFileCount
+  emit_diagnostics: List<gunbc.emit_diagnostic_observation.GunbcDiagnostic>,
+  emitted_files: gunbc.emit_diagnostic_observation.EmittedFileCount
 ) -> EmissionMeasurement {
-  let src_dir = shell.Mkdir.Parents(path: concat(out_dir, "/src"))
+  let src_dir = extdeps.shell.shell.Mkdir.Parents(path: concat(out_dir, "/src"))
   if !src_dir.success {
     EmissionCargoUnreached {
       subject: subject,
@@ -407,7 +336,7 @@ fn measure_cargo_half(
           emitted_files: emitted_files
         }
       ScopeEntry { entry: assembly_entry } => {
-    let assemble = gunbc.WitnessBin.Run(
+    let assemble = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: root,
       bin_path: cssl_assemble_bin,
       args: [
@@ -425,16 +354,16 @@ fn measure_cargo_half(
         emitted_files: emitted_files
       }
     } else {
-      let manifest = harness_manifest_derived(
-        derivation: derive_harness_manifest_in_place(
+      let manifest = gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_derived(
+        derivation: gunbc.instruments.emitted_crate_harness_manifest.derive_harness_manifest_in_place(
           crate_dir: out_dir,
-          target: ProbeLibTarget,
-          linkage: SeedLinked { root: root }
+          target: gunbc.instruments.emitted_crate_harness_manifest.ProbeLibTarget,
+          linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: root }
         )
       )
-      let channel = Filesystem.Read(path: concat(root, "/rust-toolchain.toml"))
+      let channel = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(root, "/rust-toolchain.toml"))
       let channel_pin = if channel.success {
-        Filesystem.Write(path: concat(out_dir, "/rust-toolchain.toml"), content: channel.content).success
+        extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(out_dir, "/rust-toolchain.toml"), content: channel.content).success
       } else {
         false
       }
@@ -448,7 +377,7 @@ fn measure_cargo_half(
           emitted_files: emitted_files
         }
       } else {
-        let listed_rust = shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as NonEmptyStr)
+        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as std.types.NonEmptyStr)
         if !listed_rust.success {
           EmissionCargoUnreached {
             subject: subject,
@@ -463,19 +392,19 @@ fn measure_cargo_half(
           paths: concat([concat(out_dir, "/Cargo.toml")], rust_files),
           digest_path: concat(out_dir, "/.gunbc-emitted-artifact-bytes")
         ) {
-          Sha256FileDigestUnavailable { path: p, reason: why } => EmissionCargoUnreached {
+          extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: why } => EmissionCargoUnreached {
             subject: subject,
             stage: StageArtifactIdentity,
             cause: concat(concat("could not digest emitted artifact bytes at ", p as String), concat(": ", why)),
             emit_diagnostics: emit_diagnostics,
             emitted_files: emitted_files
           }
-          Sha256FileDigest { digest: artifact_identity } => {
+          extdeps.tools.sha256sum.Sha256FileDigest { digest: artifact_identity } => {
         let parse_observation = fold(
           rust_files,
           init: RustfmtParseObservation { producer: "rustfmt --emit stdout --edition 2021" , files_observed: 0, refused_files: [] },
           f: (observation, path) => {
-            let parsed = rustfmt.Parse.Files(workdir: out_dir, edition: "2021", files: [path])
+            let parsed = extdeps.tools.rustfmt.rustfmt.Parse.Files(workdir: out_dir, edition: "2021", files: [path])
             RustfmtParseObservation {
               producer: observation.producer,
               files_observed: observation.files_observed + 1,
@@ -483,7 +412,7 @@ fn measure_cargo_half(
             }
           }
         )
-        match rustc_version_verbose_field(stdout: rustc.Identity.VersionVerbose().stdout, key: "host") {
+        match extdeps.rust.rustc.rustc_version_verbose_field(stdout: extdeps.rust.rustc.rustc.Identity.VersionVerbose().stdout, key: "host") {
           Absent => EmissionCargoUnreached {
             subject: subject,
             stage: StageCargo,
@@ -492,14 +421,14 @@ fn measure_cargo_half(
             emitted_files: emitted_files
           }
           Present { value: measured_target } => {
-          let build = cargo.Build.CheckManifestMessages(
+          let build = extdeps.rust.cargo_build.cargo.Build.CheckManifestMessages(
             workdir: out_dir,
             manifest_path: concat(out_dir, "/Cargo.toml"),
-            target_dir: cargo_default_target_dir(build_root: out_dir),
+            target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: out_dir),
             extra_args: ["--lib", "--target", measured_target]
           )
-          match cargo_scan_diagnostics(stdout: build.stdout) {
-            CargoDiagnosticsRead { diagnostics: ds, lines_scanned: n, build_succeeded: ok, terminal_seen: _ } =>
+          match extdeps.rust.cargo_diagnostic.cargo_scan_diagnostics(stdout: build.stdout) {
+            extdeps.rust.cargo_diagnostic.CargoDiagnosticsRead { diagnostics: ds, lines_scanned: n, build_succeeded: ok, terminal_seen: _ } =>
               if !ok && count(cargo_error_identity_rows(ds: ds)) == 0 {
                 EmissionCargoUnreached {
                   subject: subject,
@@ -531,7 +460,7 @@ fn measure_cargo_half(
                 subject: subject,
                 stage: StageCargoDecode,
                 cause: concat(
-                  cargo_diagnostic_scan_refusal_reason(scan: scan),
+                  extdeps.rust.cargo_diagnostic.cargo_diagnostic_scan_refusal_reason(scan: scan),
                   concat(" — cargo stderr: ", build.stderr)
                 ),
                 emit_diagnostics: emit_diagnostics,
@@ -551,22 +480,22 @@ fn measure_cargo_half(
 }
 
 fn establish_subject(scope: EmissionScope, render_target: EmissionRenderTarget, root: String, gunbc_bin: String, cssl_assemble_bin: String) -> EmissionSubjectRead {
-  let head = git.Inspect.HeadCommit()
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit()
   if !head.success {
     SubjectUnreadable { cause: "could not read the source revision (git rev-parse HEAD)" }
   } else {
-    let status = git.Inspect.WorkingTreeStatus(repository_path: git.Inspect.Toplevel().path as String)
+    let status = extdeps.git.inspect.git.Inspect.WorkingTreeStatus(repository_path: extdeps.git.inspect.git.Inspect.Toplevel().path as String)
     if !status.success {
       SubjectUnreadable { cause: "could not read the working-tree standing (git status --porcelain)" }
     } else {
-      match sha256sum_file_digest_via_shell(path: gunbc_bin as NonEmptyStr) {
-        Sha256FileDigestUnavailable { path: p, reason: r } =>
+      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as std.types.NonEmptyStr) {
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
           SubjectUnreadable { cause: concat(concat("could not digest the compiler at ", p as String), concat(": ", r)) }
-        Sha256FileDigest { digest: compiler } =>
-          match sha256sum_file_digest_via_shell(path: cssl_assemble_bin as NonEmptyStr) {
-            Sha256FileDigestUnavailable { path: p, reason: r } =>
+        extdeps.tools.sha256sum.Sha256FileDigest { digest: compiler } =>
+          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as std.types.NonEmptyStr) {
+            extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
               SubjectUnreadable { cause: concat(concat("could not digest the assembler at ", p as String), concat(": ", r)) }
-            Sha256FileDigest { digest: assembler } =>
+            extdeps.tools.sha256sum.Sha256FileDigest { digest: assembler } =>
               SubjectRead {
                 subject: EmissionMeasurementSubject {
                   scope: scope,
@@ -592,19 +521,19 @@ fn emission_binaries_unestablished(
   entry: String,
   bin_name: String,
   path: String,
-  reason: WitnessBinRefusalReason
+  reason: gunbc.instruments.host_prelude.WitnessBinRefusalReason
 ) -> EmissionMeasurement {
   EmissionSubjectUnestablished {
     entry: entry,
     stage: StageBinaries,
-    cause: witness_bin_refusal_cause(bin_name: bin_name, path: path, reason: reason)
+    cause: gunbc.instruments.host_prelude.witness_bin_refusal_cause(bin_name: bin_name, path: path, reason: reason)
   }
 }
 
 fn measure_scope_emission(scope: EmissionScope, render_target: EmissionRenderTarget) -> EmissionMeasurement {
   let entry = emission_scope_join_key(sc: scope)
-  let root = git.Inspect.Toplevel()
-  let out_dir = shell.Mktemp.Dir()
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  let out_dir = extdeps.shell.shell.Mktemp.Dir()
   if !out_dir.success {
     EmissionSubjectUnestablished {
       entry: entry,
@@ -612,17 +541,17 @@ fn measure_scope_emission(scope: EmissionScope, render_target: EmissionRenderTar
       cause: "could not create a temporary directory for the emitted crate"
     }
   } else {
-    let binaries = witness_bin_program_readiness(
+    let binaries = gunbc.instruments.host_prelude.witness_bin_program_readiness(
       root: root.path,
-      prereqs: [witness_bin(var_name: "GUNBC", bin_name: "gunbc")],
-      invoke: witness_bin(var_name: "CSSL_ASSEMBLE", bin_name: "cssl_assemble")
+      prereqs: [gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: "gunbc")],
+      invoke: gunbc.instruments.host_prelude.witness_bin(var_name: "CSSL_ASSEMBLE", bin_name: "cssl_assemble")
     )
     match binaries {
-      WitnessBinRefused { bin_name: b, path: p, reason: r } =>
+      gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: b, path: p, reason: r } =>
         emission_binaries_unestablished(entry: entry, bin_name: b, path: p, reason: r)
-      WitnessBinReady { path: _ } => {
-        let gunbc_bin = witness_bin_release_path(root: root.path, bin_name: "gunbc")
-        let cssl_assemble_bin = witness_bin_release_path(root: root.path, bin_name: "cssl_assemble")
+      gunbc.instruments.host_prelude.WitnessBinReady { path: _ } => {
+        let gunbc_bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path, bin_name: "gunbc")
+        let cssl_assemble_bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path, bin_name: "cssl_assemble")
         match establish_subject(scope: scope, render_target: render_target, root: root.path, gunbc_bin: gunbc_bin, cssl_assemble_bin: cssl_assemble_bin) {
           SubjectUnreadable { cause: c } =>
             EmissionSubjectUnestablished { entry: entry, stage: StageSubject, cause: c }
@@ -647,26 +576,52 @@ fn measure_with_subject(
   gunbc_bin: String,
   cssl_assemble_bin: String
 ) -> EmissionMeasurement {
-  let emit = gunbc.WitnessBin.Run(
+  let emit = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: gunbc_bin,
     args: emission_compile_args(scope: subject.scope, render_target: subject.render_target, out_dir: out_dir),
-    stderr_capture: Complete
+    stderr_capture: std.shell_stream_capture.Complete
   )
-  let read = read_emit_diagnostics(
-    stderr: emit.stderr,
-    capture: CaptureExtent {
-      truncated: emit.stderr_truncated,
-      total: byte_size(count: emit.stderr_total_bytes),
-      retained: byte_size(count: emit.stderr_retained_bytes)
+  match gunbc.emit_diagnostic_observation.stderr_capture_extent(
+    truncated: emit.stderr_truncated,
+    total_bytes: emit.stderr_total_bytes,
+    retained_bytes: emit.stderr_retained_bytes
+  ) {
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: f, value: v } => EmissionUnreached {
+      subject: subject,
+      stage: StageEmitDecode,
+      cause: join(["the witness reported ", f as String, " = ", to_string(value: v), ", and a byte count below zero is not a capture extent"], "")
     }
-  )
+    gunbc.emit_diagnostic_observation.StderrCaptureExtentObserved { extent: capture } => measure_emit_half(
+      subject: subject,
+      root: root,
+      out_dir: out_dir,
+      cssl_assemble_bin: cssl_assemble_bin,
+      success: emit.success,
+      exit_code: emit.exit_code,
+      stderr_text: emit.stderr,
+      capture: capture
+    )
+  }
+}
+
+fn measure_emit_half(
+  subject: EmissionMeasurementSubject,
+  root: String,
+  out_dir: String,
+  cssl_assemble_bin: String,
+  success: Bool,
+  exit_code: Int,
+  stderr_text: String,
+  capture: gunbc.emit_diagnostic_observation.CaptureExtent
+) -> EmissionMeasurement {
+  let read = gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: stderr_text, capture: capture)
   match read {
-    EmitDiagnosticsRead { diagnostics: ds, emitted_files: files, declared_total: _ } =>
-      if !emit.success {
+    gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: files, declared_total: _ } =>
+      if !success {
         EmissionEmitRefused {
           subject: subject,
-          exit_code: emit.exit_code,
+          exit_code: exit_code,
           emit_diagnostics: ds,
           emitted_files: files
         }
@@ -680,13 +635,13 @@ fn measure_with_subject(
           emitted_files: files
         )
       }
-    EmitSummaryAbsent => emit_decode_unreached(subject: subject, read: read)
-    EmitSummaryUnreadable { line: _ } => emit_decode_unreached(subject: subject, read: read)
-    EmitPopulationMismatch { decoded: _, declared: _ } => emit_decode_unreached(subject: subject, read: read)
-    EmitSummaryDisagreement { compiled_total: _, severity_total: _ } => emit_decode_unreached(subject: subject, read: read)
-    EmitAnchorDuplicated { anchor: _, count: _ } => emit_decode_unreached(subject: subject, read: read)
-    EmitScopeUnconfirmed => emit_decode_unreached(subject: subject, read: read)
-    EmitOutputTruncated { extent: _ } => emit_decode_unreached(subject: subject, read: read)
+    gunbc.emit_diagnostic_observation.EmitSummaryAbsent => emit_decode_unreached(subject: subject, read: read)
+    gunbc.emit_diagnostic_observation.EmitSummaryUnreadable { line: _ } => emit_decode_unreached(subject: subject, read: read)
+    gunbc.emit_diagnostic_observation.EmitPopulationMismatch { decoded: _, declared: _ } => emit_decode_unreached(subject: subject, read: read)
+    gunbc.emit_diagnostic_observation.EmitSummaryDisagreement { compiled_total: _, severity_total: _ } => emit_decode_unreached(subject: subject, read: read)
+    gunbc.emit_diagnostic_observation.EmitAnchorDuplicated { anchor: _, count: _ } => emit_decode_unreached(subject: subject, read: read)
+    gunbc.emit_diagnostic_observation.EmitScopeUnconfirmed => emit_decode_unreached(subject: subject, read: read)
+    gunbc.emit_diagnostic_observation.EmitOutputTruncated { extent: _ } => emit_decode_unreached(subject: subject, read: read)
   }
 }
 
@@ -712,7 +667,7 @@ fn emission_report_rows(m: EmissionMeasurement) -> List<String> {
           emission_subject_rows(subject: subject),
           [
             concat("outcome\temit-refused\texit_code\t", to_string(code)),
-            concat("emitted_files\t", emitted_file_count_text(files: files))
+            concat("emitted_files\t", gunbc.emit_diagnostic_observation.emitted_file_count_text(files: files))
           ]
         ),
         concat(
@@ -720,7 +675,7 @@ fn emission_report_rows(m: EmissionMeasurement) -> List<String> {
             emit_population_rows(ds: ds, files: files),
             ["cargo_population\t(not produced — the emitter refused, so no crate was assembled)"]
           ),
-          map(ds, d => concat("emit\t", gunbc_diagnostic_row(d: d)))
+          map(ds, d => concat("emit\t", gunbc.emit_diagnostic_observation.gunbc_diagnostic_row(d: d)))
         )
       )
     EmissionCargoUnreached { subject: subject, stage: s, cause: c, emit_diagnostics: ds, emitted_files: files } =>
@@ -730,7 +685,7 @@ fn emission_report_rows(m: EmissionMeasurement) -> List<String> {
           [
             concat("outcome\tcargo-unreached\tstage\t", emission_stage_name(stage: s)),
             concat("cause\t", c),
-            concat("emitted_files\t", emitted_file_count_text(files: files))
+            concat("emitted_files\t", gunbc.emit_diagnostic_observation.emitted_file_count_text(files: files))
           ]
         ),
         concat(
@@ -738,7 +693,7 @@ fn emission_report_rows(m: EmissionMeasurement) -> List<String> {
             emit_population_rows(ds: ds, files: files),
             ["cargo_population\t(not produced)"]
           ),
-          map(ds, d => concat("emit\t", gunbc_diagnostic_row(d: d)))
+          map(ds, d => concat("emit\t", gunbc.emit_diagnostic_observation.gunbc_diagnostic_row(d: d)))
         )
       )
     EmissionMeasured {
@@ -760,7 +715,7 @@ fn emission_report_rows(m: EmissionMeasurement) -> List<String> {
             emission_subject_rows(subject: subject),
             [
               concat("outcome\tmeasured\tcargo_clean\t", to_string(clean)),
-              concat("emitted_files\t", emitted_file_count_text(files: files)),
+              concat("emitted_files\t", gunbc.emit_diagnostic_observation.emitted_file_count_text(files: files)),
               concat("emitted_artifact_sha256\t", artifact_identity.hex as String),
               concat("rustfmt_parse_producer\t", parse.producer),
               concat("rustfmt_parse_files\t", to_string(parse.files_observed)),
@@ -788,8 +743,8 @@ fn emission_report_rows(m: EmissionMeasurement) -> List<String> {
           )
         ),
         concat(
-          map(ds, d => concat("emit\t", gunbc_diagnostic_row(d: d))),
-          map(rs, r => concat("cargo\t", rustc_diagnostic_row(d: r)))
+          map(ds, d => concat("emit\t", gunbc.emit_diagnostic_observation.gunbc_diagnostic_row(d: d))),
+          map(rs, r => concat("cargo\t", extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: r)))
         )
       )
   }
@@ -799,15 +754,15 @@ fn emission_report_text(m: EmissionMeasurement) -> String {
   concat(join(emission_report_rows(m: m), "\n"), "\n")
 }
 
-fn persist_measurement(m: EmissionMeasurement, entry: String, report: String) -> ProcessExit {
-  let write = Filesystem.Write(path: report, content: emission_report_text(m: m))
+fn persist_measurement(m: EmissionMeasurement, entry: String, report: String) -> std.process.ProcessExit {
+  let write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: report, content: emission_report_text(m: m))
   if !write.success {
-    exit_failure(reason: concat("measure: could not write the report to ", report))
+    std.process.exit_failure(reason: concat("measure: could not write the report to ", report))
   } else {
     if emission_measurement_completed(m: m) {
-      ExitSuccess
+      std.process.ExitSuccess
     } else {
-      exit_failure(
+      std.process.exit_failure(
         reason: concat(
           concat("measure: the instrument did not complete for ", entry),
           concat(" — the report at ", concat(report, " names the stage that stopped it"))
@@ -817,12 +772,12 @@ fn persist_measurement(m: EmissionMeasurement, entry: String, report: String) ->
   }
 }
 
-fn measure(entry: String, report: String) -> ProcessExit {
+fn measure(entry: String, report: String) -> std.process.ProcessExit {
   if entry == "" {
-    exit_failure(reason: "measure: --arg entry=<repo-relative .dag path> is required")
+    std.process.exit_failure(reason: "measure: --arg entry=<repo-relative .dag path> is required")
   } else {
     if report == "" {
-      exit_failure(reason: "measure: --arg report=<path> is required — the measurement is written, not printed")
+      std.process.exit_failure(reason: "measure: --arg report=<path> is required — the measurement is written, not printed")
     } else {
       persist_measurement(m: measure_entry_emission(entry: entry), entry: entry, report: report)
     }

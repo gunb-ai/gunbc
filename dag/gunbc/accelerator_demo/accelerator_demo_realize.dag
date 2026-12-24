@@ -1,8 +1,4 @@
 module gunbc.accelerator_demo.accelerator_demo_realize
-import extdeps.languages.simd.kernel { contiguous_loop_elementwise_float_kernel, contiguous_loop_elementwise_kernel }
-import gunbc.accelerator_demo.accelerator_demo_program { AcceleratorDemoProgram, relu_mul_add_effectful_program, relu_mul_add_gather_program, relu_mul_add_incomplete_pure_program, relu_mul_add_pure_program }
-import gunbc.accelerator_demo.accelerator_demo_recognizer { witness_pure_program_structurally_recognized }
-import gunbc.accelerator_demo.accelerator_demo_plan { AcceleratorRefusalReason }
 
 
 type DifferentialVerdict
@@ -11,7 +7,7 @@ type DifferentialVerdict
 
 type ExecutionOutcome
   = Executed { verdict: DifferentialVerdict }
-  | ExecutionRefused { reason: AcceleratorRefusalReason }
+  | ExecutionRefused { reason: gunbc.accelerator_demo.accelerator_demo_plan.AcceleratorRefusalReason }
 
 fn demo_fixture_a() -> List<Int> {
   [2, -1, 0, 5]
@@ -56,14 +52,14 @@ fn int_list_eq(left: List<Int>, right: List<Int>) -> Bool {
 }
 
 fn eval_program_via_kernel(
-  program: AcceleratorDemoProgram,
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram,
   a: List<Int>,
   b: List<Int>,
   c: List<Int>
 ) -> List<Int> {
   match program {
     PureElementwiseMap { ops: _ } =>
-      contiguous_loop_elementwise_kernel(
+      extdeps.languages.simd.kernel.contiguous_loop_elementwise_kernel(
         op_codes: gunbc.accelerator_demo.accelerator_demo_program.program_op_codes(program: program),
         a: a,
         b: b,
@@ -75,7 +71,7 @@ fn eval_program_via_kernel(
 }
 
 fn differential_harness_for_program(
-  program: AcceleratorDemoProgram,
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram,
   a: List<Int>,
   b: List<Int>,
   c: List<Int>
@@ -90,7 +86,7 @@ fn differential_harness_for_program(
 }
 
 fn execute_accelerator_program(
-  program: AcceleratorDemoProgram,
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram,
   a: List<Int>,
   b: List<Int>,
   c: List<Int>
@@ -106,13 +102,13 @@ fn execute_accelerator_program(
 }
 
 fn witness_single_source_program_fixture_authority() -> Bool {
-  witness_pure_program_structurally_recognized()
+  gunbc.accelerator_demo.accelerator_demo_recognizer.witness_pure_program_structurally_recognized()
     && witness_integer_differential_bit_exact_on_fixture()
 }
 
 fn witness_integer_differential_bit_exact_on_fixture() -> Bool {
   match differential_harness_for_program(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     a: demo_fixture_a(),
     b: demo_fixture_b(),
     c: demo_fixture_c()
@@ -125,7 +121,7 @@ fn witness_integer_differential_bit_exact_on_fixture() -> Bool {
 fn witness_oracle_matches_expected_fixture() -> Bool {
   int_list_eq(
     left: gunbc.accelerator_demo.accelerator_demo_eval.eval_accelerator_program(
-      program: relu_mul_add_pure_program,
+      program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
       a: demo_fixture_a(),
       b: demo_fixture_b(),
       c: demo_fixture_c()
@@ -136,7 +132,7 @@ fn witness_oracle_matches_expected_fixture() -> Bool {
 
 fn witness_kernel_matches_expected_fixture() -> Bool {
   let kernel = eval_program_via_kernel(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     a: demo_fixture_a(),
     b: demo_fixture_b(),
     c: demo_fixture_c()
@@ -147,7 +143,7 @@ fn witness_kernel_matches_expected_fixture() -> Bool {
 fn witness_differential_would_red_on_wrong_golden() -> Bool {
   !int_list_eq(
     left: gunbc.accelerator_demo.accelerator_demo_eval.eval_accelerator_program(
-      program: relu_mul_add_pure_program,
+      program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
       a: demo_fixture_a(),
       b: demo_fixture_b(),
       c: demo_fixture_c()
@@ -158,7 +154,7 @@ fn witness_differential_would_red_on_wrong_golden() -> Bool {
 
 fn witness_oracle_empty_on_noncanonical_ops_shape() -> Bool {
   gunbc.accelerator_demo.accelerator_demo_eval.eval_accelerator_program(
-    program: relu_mul_add_incomplete_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_incomplete_pure_program,
     a: [1],
     b: [2],
     c: [3]
@@ -167,7 +163,7 @@ fn witness_oracle_empty_on_noncanonical_ops_shape() -> Bool {
 
 fn witness_float_oracle_empty_on_noncanonical_ops_shape() -> Bool {
   gunbc.accelerator_demo.accelerator_demo_float_eval.eval_accelerator_program_float(
-    program: relu_mul_add_incomplete_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_incomplete_pure_program,
     a: [1.0],
     b: [2.0],
     c: [3.0]
@@ -176,14 +172,14 @@ fn witness_float_oracle_empty_on_noncanonical_ops_shape() -> Bool {
 
 fn witness_program_and_simd_wire_op_codes_single_authority() -> Bool {
   int_list_eq(
-    left: gunbc.accelerator_demo.accelerator_demo_program.program_op_codes(program: relu_mul_add_pure_program),
+    left: gunbc.accelerator_demo.accelerator_demo_program.program_op_codes(program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program),
     right: extdeps.languages.simd.kernel.relu_mul_add_wire_op_codes
   )
 }
 
 fn witness_pure_program_executes_bit_exact() -> Bool {
   match execute_accelerator_program(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     a: demo_fixture_a(),
     b: demo_fixture_b(),
     c: demo_fixture_c()
@@ -198,7 +194,7 @@ fn witness_pure_program_executes_bit_exact() -> Bool {
 
 fn witness_effectful_program_execution_refused() -> Bool {
   match execute_accelerator_program(
-    program: relu_mul_add_effectful_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_effectful_program,
     a: demo_fixture_a(),
     b: demo_fixture_b(),
     c: demo_fixture_c()
@@ -215,7 +211,7 @@ fn witness_effectful_program_execution_refused() -> Bool {
 
 fn witness_gather_program_execution_refused() -> Bool {
   match execute_accelerator_program(
-    program: relu_mul_add_gather_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_gather_program,
     a: demo_fixture_a(),
     b: demo_fixture_b(),
     c: demo_fixture_c()
@@ -278,7 +274,7 @@ fn float_list_eq(left: List<Float>, right: List<Float>) -> Bool {
 }
 
 fn eval_float_program_via_kernel(
-  program: AcceleratorDemoProgram,
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram,
   fma_contraction_policy: FmaContractionPolicy,
   a: List<Float>,
   b: List<Float>,
@@ -286,7 +282,7 @@ fn eval_float_program_via_kernel(
 ) -> List<Float> {
   match program {
     PureElementwiseMap { ops: _ } =>
-      contiguous_loop_elementwise_float_kernel(
+      extdeps.languages.simd.kernel.contiguous_loop_elementwise_float_kernel(
         op_codes: gunbc.accelerator_demo.accelerator_demo_program.program_op_codes(program: program),
         fma_contraction_policy: fma_contraction_policy,
         a: a,
@@ -299,7 +295,7 @@ fn eval_float_program_via_kernel(
 }
 
 fn float_differential_harness_for_program(
-  program: AcceleratorDemoProgram,
+  program: gunbc.accelerator_demo.accelerator_demo_program.AcceleratorDemoProgram,
   fma_contraction_policy: FmaContractionPolicy,
   a: List<Float>,
   b: List<Float>,
@@ -322,7 +318,7 @@ fn float_differential_harness_for_program(
 
 fn witness_float_fma_refused_bit_exact_on_fixture() -> Bool {
   match float_differential_harness_for_program(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     fma_contraction_policy: FmaContractionRefused,
     a: float_fma_discriminating_a(),
     b: float_fma_discriminating_b(),
@@ -335,7 +331,7 @@ fn witness_float_fma_refused_bit_exact_on_fixture() -> Bool {
 
 fn witness_float_fma_refused_recognition_is_lossless() -> Bool {
   match gunbc.accelerator_demo.accelerator_demo_recognizer.recognize_accelerator_program_with_contract(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     contract: float_contract_refused(),
     insist_on_fma_fused_kernel: false
   ) {
@@ -350,20 +346,20 @@ fn witness_float_fma_refused_recognition_is_lossless() -> Bool {
 
 fn witness_float_fma_permitted_is_declared_lossy_not_bit_exact() -> Bool {
   let oracle = gunbc.accelerator_demo.accelerator_demo_float_eval.eval_accelerator_program_float(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     a: float_fma_discriminating_a(),
     b: float_fma_discriminating_b(),
     c: float_fma_discriminating_c()
   )
   let kernel = eval_float_program_via_kernel(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     fma_contraction_policy: FmaContractionPermitted,
     a: float_fma_discriminating_a(),
     b: float_fma_discriminating_b(),
     c: float_fma_discriminating_c()
   )
   match gunbc.accelerator_demo.accelerator_demo_recognizer.recognize_accelerator_program_with_contract(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     contract: float_contract_permitted(),
     insist_on_fma_fused_kernel: false
   ) {
@@ -378,7 +374,7 @@ fn witness_float_fma_permitted_is_declared_lossy_not_bit_exact() -> Bool {
 
 fn witness_float_fma_fused_kernel_refused_when_contract_refuses() -> Bool {
   match gunbc.accelerator_demo.accelerator_demo_recognizer.recognize_accelerator_program_with_contract(
-    program: relu_mul_add_pure_program,
+    program: gunbc.accelerator_demo.accelerator_demo_program.relu_mul_add_pure_program,
     contract: float_contract_refused(),
     insist_on_fma_fused_kernel: true
   ) {

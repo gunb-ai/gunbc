@@ -1,32 +1,26 @@
 module extdeps.nvidia.nccl
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.nat { Nat }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/NVIDIA/nccl/blob/v2.30.4-1/src/transport/net_ib/connect.cc"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.nvidia.nccl",
       decl_name: "NcclRoceGidSelection",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data nccl_semantics_release: NonEmptyStr = "v2.30.4-1" as NonEmptyStr
+data nccl_semantics_release: std.types.NonEmptyStr = "v2.30.4-1" as std.types.NonEmptyStr
 
 type NcclAddressFamily = NcclAfInet | NcclAfInet6
 
@@ -36,9 +30,9 @@ type NcclRoceGidSelection
   = NcclGidByAddressFamily { family: NcclAddressFamily, version: NcclRoceVersion }
   | NcclGidFixedIndex { index: String }
 
-data nccl_ib_gid_index_env: NonEmptyStr = "NCCL_IB_GID_INDEX" as NonEmptyStr
-data nccl_ib_addr_family_env: NonEmptyStr = "NCCL_IB_ADDR_FAMILY" as NonEmptyStr
-data nccl_ib_roce_version_num_env: NonEmptyStr = "NCCL_IB_ROCE_VERSION_NUM" as NonEmptyStr
+data nccl_ib_gid_index_env: std.types.NonEmptyStr = "NCCL_IB_GID_INDEX" as std.types.NonEmptyStr
+data nccl_ib_addr_family_env: std.types.NonEmptyStr = "NCCL_IB_ADDR_FAMILY" as std.types.NonEmptyStr
+data nccl_ib_roce_version_num_env: std.types.NonEmptyStr = "NCCL_IB_ROCE_VERSION_NUM" as std.types.NonEmptyStr
 
 data nccl_ib_gid_index_select_by_attributes: String = "-1"
 
@@ -57,11 +51,11 @@ fn nccl_roce_version_wire(v: NcclRoceVersion) -> String {
 }
 
 type NcclEnvAssignment {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   value: String
 }
 
-fn nccl_roce_gid_selection_env(s: NcclRoceGidSelection) -> List<NcclEnvAssignment> {
+fn nccl_roce_gid_selection_env(s: NcclRoceGidSelection) -> std.types.List<NcclEnvAssignment> {
   match s {
     NcclGidByAddressFamily { family: f, version: v } => [
       NcclEnvAssignment { name: nccl_ib_gid_index_env, value: nccl_ib_gid_index_select_by_attributes },
@@ -75,30 +69,30 @@ fn nccl_roce_gid_selection_env(s: NcclRoceGidSelection) -> List<NcclEnvAssignmen
 }
 
 type NcclRealizedTransport
-  = NcclTransportIbVerbs { read_from: NonEmptyStr }
-  | NcclTransportSocket { read_from: NonEmptyStr }
+  = NcclTransportIbVerbs { read_from: std.types.NonEmptyStr }
+  | NcclTransportSocket { read_from: std.types.NonEmptyStr }
 
-fn nccl_realized_transport_wire(t: NcclRealizedTransport) -> NonEmptyStr {
+fn nccl_realized_transport_wire(t: NcclRealizedTransport) -> std.types.NonEmptyStr {
   match t {
     NcclTransportIbVerbs { read_from: _ } => nccl_network_name_ib
     NcclTransportSocket { read_from: _ } => nccl_network_name_socket
   }
 }
 
-data nccl_network_name_socket: NonEmptyStr = "Socket" as NonEmptyStr
-data nccl_network_name_ib: NonEmptyStr = "IB" as NonEmptyStr
+data nccl_network_name_socket: std.types.NonEmptyStr = "Socket" as std.types.NonEmptyStr
+data nccl_network_name_ib: std.types.NonEmptyStr = "IB" as std.types.NonEmptyStr
 
 type NcclLogEmitter sole_constructor {
-  host_tag: NonEmptyStr
-  pid: Nat
-  tid: Nat
-  local_device: Nat
+  host_tag: std.types.NonEmptyStr
+  pid: std.nat.Nat
+  tid: std.nat.Nat
+  local_device: std.nat.Nat
 }
 
 type NcclLogLine sole_constructor {
   emitter: NcclLogEmitter
-  body: NonEmptyStr
-  raw: NonEmptyStr
+  body: std.types.NonEmptyStr
+  raw: std.types.NonEmptyStr
 }
 
 data nccl_info_marker: String = " NCCL INFO "
@@ -135,7 +129,7 @@ fn nccl_parse_emitter(prefix: String) -> NcclLogEmitter? {
   }
 }
 
-fn nccl_parse_tid_and_device(host: String, pid: Nat, text: String) -> NcclLogEmitter? {
+fn nccl_parse_tid_and_device(host: String, pid: std.nat.Nat, text: String) -> NcclLogEmitter? {
   let halves = split(s: text, delimiter: " [")
   if count(halves) != 2 {
     none
@@ -160,7 +154,7 @@ fn nccl_parse_tid_and_device(host: String, pid: Nat, text: String) -> NcclLogEmi
                         none
                       } else {
                         Present { value: NcclLogEmitter {
-                          host_tag: host as NonEmptyStr,
+                          host_tag: host as std.types.NonEmptyStr,
                           pid: pid,
                           tid: tid,
                           local_device: device,
@@ -186,11 +180,11 @@ fn nccl_parse_log_line(raw: String) -> NcclLogLine? {
         match nccl_parse_emitter(prefix: prefix) {
           Absent => none
           Present { value: emitter } => {
-            let body = trim(s: substring(s: raw, start: string_length(s: prefix) + string_length(s: nccl_info_marker), end: string_length(s: raw)))
+            let body = std.algebra.trim(s: substring(s: raw, start: string_length(s: prefix) + string_length(s: nccl_info_marker), end: string_length(s: raw)))
             if body == "" {
               none
             } else {
-              Present { value: NcclLogLine { emitter: emitter, body: body as NonEmptyStr, raw: trim(s: raw) as NonEmptyStr } }
+              Present { value: NcclLogLine { emitter: emitter, body: body as std.types.NonEmptyStr, raw: std.algebra.trim(s: raw) as std.types.NonEmptyStr } }
             }
           }
         }
@@ -198,7 +192,7 @@ fn nccl_parse_log_line(raw: String) -> NcclLogLine? {
   }
 }
 
-fn nccl_log_lines(text: String) -> List<NcclLogLine> {
+fn nccl_log_lines(text: String) -> std.types.List<NcclLogLine> {
   fold(split(s: text, delimiter: "\n"), init: [], f: (acc, raw) =>
     match nccl_parse_log_line(raw: raw) {
       Absent => acc
@@ -208,7 +202,7 @@ fn nccl_log_lines(text: String) -> List<NcclLogLine> {
 
 type NcclCommInitOccurrence sole_constructor {
   emitter: NcclLogEmitter
-  ordinal: Nat
+  ordinal: std.nat.Nat
 }
 
 type NcclNetworkAnnouncement sole_constructor {
@@ -222,7 +216,7 @@ type NcclNetworkNameRead
   = NcclNetworkNamed { transport: NcclRealizedTransport }
   | NcclNetworkNameUnknown { name: String }
 
-fn nccl_network_name_read(name: String, read_from: NonEmptyStr) -> NcclNetworkNameRead {
+fn nccl_network_name_read(name: String, read_from: std.types.NonEmptyStr) -> NcclNetworkNameRead {
   if name == (nccl_network_name_ib as String) {
     NcclNetworkNamed { transport: NcclTransportIbVerbs { read_from: read_from } }
   } else if name == (nccl_network_name_socket as String) {
@@ -236,9 +230,9 @@ type NcclChannelDirection = NcclChannelSend | NcclChannelReceive
 
 type NcclChannelTransport sole_constructor {
   emitter: NcclLogEmitter
-  channel: Nat
+  channel: std.nat.Nat
   direction: NcclChannelDirection
-  net_device: Nat
+  net_device: std.nat.Nat
   transport: NcclRealizedTransport
 }
 
@@ -250,7 +244,7 @@ data nccl_channel_receive_marker: String = "[receive]"
 type NcclChannelRead
   = NcclChannelNotAChannelLine
   | NcclChannelReadTransport { channel: NcclChannelTransport }
-  | NcclChannelUnreadable { line: NonEmptyStr, cause: NonEmptyStr }
+  | NcclChannelUnreadable { line: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn nccl_channel_transport(line: NcclLogLine) -> NcclChannelRead {
   let body = line.body as String
@@ -264,7 +258,7 @@ fn nccl_channel_transport(line: NcclLogLine) -> NcclChannelRead {
 }
 
 fn nccl_channel_unreadable(line: NcclLogLine, cause: String) -> NcclChannelRead {
-  NcclChannelUnreadable { line: line.raw, cause: cause as NonEmptyStr }
+  NcclChannelUnreadable { line: line.raw, cause: cause as std.types.NonEmptyStr }
 }
 
 fn nccl_channel_after_marker(line: NcclLogLine, body: String) -> NcclChannelRead {
@@ -285,8 +279,8 @@ fn nccl_channel_after_marker(line: NcclLogLine, body: String) -> NcclChannelRead
               match net_parts |> skip(1) |> first {
                 Absent => nccl_channel_unreadable(line: line, cause: "the text after `via NET/` names no device index")
                 Present { value: device_text } =>
-                  match parse_int(s: trim(s: device_text)) {
-                    Absent => nccl_channel_unreadable(line: line, cause: join(["the device index `", trim(s: device_text), "` is not an integer"], ""))
+                  match parse_int(s: std.algebra.trim(s: device_text)) {
+                    Absent => nccl_channel_unreadable(line: line, cause: join(["the device index `", std.algebra.trim(s: device_text), "` is not an integer"], ""))
                     Present { value: device } =>
                       if device < 0 {
                         nccl_channel_unreadable(line: line, cause: "the device index is negative")
@@ -324,12 +318,12 @@ fn nccl_channel_after_marker(line: NcclLogLine, body: String) -> NcclChannelRead
   }
 }
 
-fn nccl_channel_number(body: String) -> Nat? {
+fn nccl_channel_number(body: String) -> std.nat.Nat? {
   let after = substring(s: body, start: string_length(s: nccl_channel_marker), end: string_length(s: body))
   match split(s: after, delimiter: "/") |> first {
     Absent => none
     Present { value: digits } =>
-      match parse_int(s: trim(s: digits)) {
+      match parse_int(s: std.algebra.trim(s: digits)) {
         Absent => none
         Present { value: n } => if n < 0 { none } else { Present { value: n } }
       }
@@ -347,9 +341,9 @@ fn nccl_channel_direction(body: String) -> NcclChannelDirection? {
 }
 
 type NcclChannelAcc {
-  channels: List<NcclChannelTransport>
-  unreadable: List<NonEmptyStr>
-  causes: List<NonEmptyStr>
+  channels: std.types.List<NcclChannelTransport>
+  unreadable: std.types.List<std.types.NonEmptyStr>
+  causes: std.types.List<std.types.NonEmptyStr>
 }
 
 fn nccl_channel_step(acc: NcclChannelAcc, line: NcclLogLine) -> NcclChannelAcc {
@@ -367,9 +361,9 @@ fn nccl_channel_step(acc: NcclChannelAcc, line: NcclLogLine) -> NcclChannelAcc {
 }
 
 type NcclAnnouncementAcc {
-  announcements: List<NcclNetworkAnnouncement>
-  unknown_names: List<String>
-  seen: Nat
+  announcements: std.types.List<NcclNetworkAnnouncement>
+  unknown_names: std.types.List<String>
+  seen: std.nat.Nat
 }
 
 fn nccl_announcement_step(acc: NcclAnnouncementAcc, line: NcclLogLine) -> NcclAnnouncementAcc {
@@ -377,7 +371,7 @@ fn nccl_announcement_step(acc: NcclAnnouncementAcc, line: NcclLogLine) -> NcclAn
   if !starts_with(s: body, prefix: nccl_using_network_marker) {
     acc
   } else {
-    let name = trim(s: substring(s: body, start: string_length(s: nccl_using_network_marker), end: string_length(s: body)))
+    let name = std.algebra.trim(s: substring(s: body, start: string_length(s: nccl_using_network_marker), end: string_length(s: body)))
     match nccl_network_name_read(name: name, read_from: line.raw) {
       NcclNetworkNameUnknown { name: n } => NcclAnnouncementAcc {
         announcements: acc.announcements,
@@ -398,16 +392,16 @@ fn nccl_announcement_step(acc: NcclAnnouncementAcc, line: NcclLogLine) -> NcclAn
 
 type NcclTransportRefusal
   = NcclNoAnnouncement
-  | NcclAnnouncementsDisagree { names: List<String> }
-  | NcclUnknownNetworkName { names: List<String> }
-  | NcclChannelDisagreesWithAnnouncement { announced: NonEmptyStr, channel_lines: List<NonEmptyStr> }
-  | NcclChannelUnreadableLines { lines: List<NonEmptyStr>, causes: List<NonEmptyStr> }
-  | NcclAnnouncedWithoutChannels { announced: NonEmptyStr, read_from: NonEmptyStr }
+  | NcclAnnouncementsDisagree { names: std.types.List<String> }
+  | NcclUnknownNetworkName { names: std.types.List<String> }
+  | NcclChannelDisagreesWithAnnouncement { announced: std.types.NonEmptyStr, channel_lines: std.types.List<std.types.NonEmptyStr> }
+  | NcclChannelUnreadableLines { lines: std.types.List<std.types.NonEmptyStr>, causes: std.types.List<std.types.NonEmptyStr> }
+  | NcclAnnouncedWithoutChannels { announced: std.types.NonEmptyStr, read_from: std.types.NonEmptyStr }
 
 type NcclTransportReading sole_constructor {
   transport: NcclRealizedTransport
-  announcements: List<NcclNetworkAnnouncement>
-  channels: List<NcclChannelTransport>
+  announcements: std.types.List<NcclNetworkAnnouncement>
+  channels: std.types.List<NcclChannelTransport>
 }
 
 type NcclTransportVerdict
@@ -463,19 +457,19 @@ fn nccl_transport_verdict(captured_text: String) -> NcclTransportVerdict {
   }
 }
 
-fn nccl_transport_read_from_line(t: NcclRealizedTransport) -> NonEmptyStr {
+fn nccl_transport_read_from_line(t: NcclRealizedTransport) -> std.types.NonEmptyStr {
   match t {
     NcclTransportIbVerbs { read_from: l } => l
     NcclTransportSocket { read_from: l } => l
   }
 }
 
-fn nccl_channel_line_text(c: NcclChannelTransport) -> NonEmptyStr {
+fn nccl_channel_line_text(c: NcclChannelTransport) -> std.types.NonEmptyStr {
   join([
     "channel ", to_string(c.channel), " ", nccl_channel_direction_wire(d: c.direction),
     " via NET/", nccl_realized_transport_wire(t: c.transport) as String, "/", to_string(c.net_device),
     " on ", c.emitter.host_tag as String, ":", to_string(c.emitter.pid),
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 fn nccl_channel_direction_wire(d: NcclChannelDirection) -> String {
@@ -485,42 +479,42 @@ fn nccl_channel_direction_wire(d: NcclChannelDirection) -> String {
   }
 }
 
-fn nccl_transport_refusal_text(c: NcclTransportRefusal) -> NonEmptyStr {
+fn nccl_transport_refusal_text(c: NcclTransportRefusal) -> std.types.NonEmptyStr {
   match c {
     NcclNoAnnouncement =>
-      "the captured text carries no `NCCL INFO ... Using network <name>` line, so no communicator announced a transport; that is an absent reading and not a socket run" as NonEmptyStr
+      "the captured text carries no `NCCL INFO ... Using network <name>` line, so no communicator announced a transport; that is an absent reading and not a socket run" as std.types.NonEmptyStr
     NcclAnnouncementsDisagree { names: ns } =>
-      join(["the captured text announces more than one network -- ", join(ns, ", "), " -- so it is not one verdict about one incarnation"], "") as NonEmptyStr
+      join(["the captured text announces more than one network -- ", join(ns, ", "), " -- so it is not one verdict about one incarnation"], "") as std.types.NonEmptyStr
     NcclUnknownNetworkName { names: ns } =>
-      join(["NCCL announced the network(s) ", join(ns, ", "), ", which extdeps.nvidia.nccl does not model; a name this module cannot read is refused rather than defaulted"], "") as NonEmptyStr
+      join(["NCCL announced the network(s) ", join(ns, ", "), ", which extdeps.nvidia.nccl does not model; a name this module cannot read is refused rather than defaulted"], "") as std.types.NonEmptyStr
     NcclChannelDisagreesWithAnnouncement { announced: a, channel_lines: ls } =>
-      join(["the communicator announced ", a as String, " and ", to_string(count(ls)), " channel(s) were wired over a different network: ", join(map(ls, l => l as String), "; ")], "") as NonEmptyStr
+      join(["the communicator announced ", a as String, " and ", to_string(count(ls)), " channel(s) were wired over a different network: ", join(map(ls, l => l as String), "; ")], "") as std.types.NonEmptyStr
     NcclAnnouncedWithoutChannels { announced: a, read_from: l } =>
       join([
         "a communicator announced ", a as String, " and no data channel had been wired over any network yet, so the announcement is not cross-checked against a data path: ",
         l as String,
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     NcclChannelUnreadableLines { lines: ls, causes: cs } =>
       join([
         to_string(count(ls)), " channel line(s) could not be read, so the cross-check between the announcement and the data path was not made: ",
         join(map(cs, c => c as String), "; "), " -- on: ", join(map(ls, l => l as String), " | "),
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
   }
 }
 
 type NcclGpuMemoryPath
-  = NcclGpuDirectEnabled { read_from: NonEmptyStr }
-  | NcclGpuDirectDisabled { read_from: NonEmptyStr }
+  = NcclGpuDirectEnabled { read_from: std.types.NonEmptyStr }
+  | NcclGpuDirectDisabled { read_from: std.types.NonEmptyStr }
 
 data nccl_gdr_marker: String = "GPU Direct RDMA "
 data nccl_gdr_state_disabled: String = "Disabled for "
 data nccl_gdr_state_enabled: String = "Enabled for "
 
 type NcclGpuDirectLineReading
-  = NcclGpuDirectLineEnabled { read_from: NonEmptyStr }
-  | NcclGpuDirectLineDisabled { read_from: NonEmptyStr }
+  = NcclGpuDirectLineEnabled { read_from: std.types.NonEmptyStr }
+  | NcclGpuDirectLineDisabled { read_from: std.types.NonEmptyStr }
   | NcclNotAGpuDirectLine
-  | NcclGpuDirectLineUnreadable { cause: NonEmptyStr }
+  | NcclGpuDirectLineUnreadable { cause: std.types.NonEmptyStr }
 
 fn nccl_gpu_memory_path_of_line(line: NcclLogLine) -> NcclGpuDirectLineReading {
   let body = line.body as String
@@ -529,7 +523,7 @@ fn nccl_gpu_memory_path_of_line(line: NcclLogLine) -> NcclGpuDirectLineReading {
     NcclNotAGpuDirectLine
   } else {
     match halves.last() {
-      Absent => NcclGpuDirectLineUnreadable { cause: join(["the ", nccl_gdr_marker, " marker is present with nothing after it: ", line.raw as String], "") as NonEmptyStr }
+      Absent => NcclGpuDirectLineUnreadable { cause: join(["the ", nccl_gdr_marker, " marker is present with nothing after it: ", line.raw as String], "") as std.types.NonEmptyStr }
       Present { value: rest } =>
         if starts_with(s: rest, prefix: nccl_gdr_state_disabled) {
           NcclGpuDirectLineDisabled { read_from: line.raw }
@@ -541,17 +535,17 @@ fn nccl_gpu_memory_path_of_line(line: NcclLogLine) -> NcclGpuDirectLineReading {
               "the ", nccl_gdr_marker, " marker is followed by neither ", nccl_gdr_state_enabled,
               " nor ", nccl_gdr_state_disabled, ", so the memory path stays unread rather than assumed: ",
               line.raw as String,
-            ], "") as NonEmptyStr }
+            ], "") as std.types.NonEmptyStr }
           }
         }
     }
   }
 }
 
-fn nccl_gpu_direct_line_devices(captured_text: String) -> List<Nat> {
+fn nccl_gpu_direct_line_devices(captured_text: String) -> std.types.List<std.nat.Nat> {
   flat_map(nccl_log_lines(text: captured_text), l =>
     match nccl_gpu_memory_path_of_line(line: l) {
-      NcclNotAGpuDirectLine => [] as List<Nat>
+      NcclNotAGpuDirectLine => [] as std.types.List<std.nat.Nat>
       NcclGpuDirectLineUnreadable { cause: _ } => [l.emitter.local_device]
       NcclGpuDirectLineEnabled { read_from: _ } => [l.emitter.local_device]
       NcclGpuDirectLineDisabled { read_from: _ } => [l.emitter.local_device]
@@ -559,15 +553,15 @@ fn nccl_gpu_direct_line_devices(captured_text: String) -> List<Nat> {
 }
 
 type NcclGpuMemoryPathReading
-  = NcclMemoryPathAgreed { path: NcclGpuMemoryPath, readings: Nat }
-  | NcclMemoryPathDisagrees { causes: List<NonEmptyStr> }
-  | NcclMemoryPathUnreadable { causes: List<NonEmptyStr> }
+  = NcclMemoryPathAgreed { path: NcclGpuMemoryPath, readings: std.nat.Nat }
+  | NcclMemoryPathDisagrees { causes: std.types.List<std.types.NonEmptyStr> }
+  | NcclMemoryPathUnreadable { causes: std.types.List<std.types.NonEmptyStr> }
   | NcclMemoryPathAbsent
 
 type NcclMemoryPathAcc sole_constructor {
-  enabled: List<NonEmptyStr>
-  disabled: List<NonEmptyStr>
-  unreadable: List<NonEmptyStr>
+  enabled: std.types.List<std.types.NonEmptyStr>
+  disabled: std.types.List<std.types.NonEmptyStr>
+  unreadable: std.types.List<std.types.NonEmptyStr>
 }
 
 fn nccl_memory_path_step(acc: NcclMemoryPathAcc, line: NcclLogLine) -> NcclMemoryPathAcc {
@@ -591,7 +585,7 @@ fn nccl_gpu_memory_path_of_text(captured_text: String) -> NcclGpuMemoryPathReadi
   } else {
     if count(acc.enabled) > 0 && count(acc.disabled) > 0 {
       NcclMemoryPathDisagrees { causes: [
-        join([to_string(count(acc.enabled)), " line(s) report GPU Direct RDMA enabled and ", to_string(count(acc.disabled)), " report it disabled in one capture"], "") as NonEmptyStr,
+        join([to_string(count(acc.enabled)), " line(s) report GPU Direct RDMA enabled and ", to_string(count(acc.disabled)), " report it disabled in one capture"], "") as std.types.NonEmptyStr,
       ] }
     } else {
       match acc.enabled.first() {

@@ -1,43 +1,35 @@
 module extdeps.standards.nic_attachment
 
-import std.types { NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { Bandwidth }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.standards.ocp_nic_2_0 { OcpNic2PhysicalVariant }
-import extdeps.standards.ocp_nic_3_0 { OcpNic3PhysicalVariant }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority { uri: Uri {
-  scheme: Https, locator: "pcisig.com/specifications?order=title&sort=asc",
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri {
+  scheme: extdeps.uri.Https, locator: "pcisig.com/specifications?order=title&sort=asc",
 } }
 
 type NicAttachmentClass
-  = OcpNic2 { physical_variant: OcpNic2PhysicalVariant }
-  | OcpNic3 { physical_variant: OcpNic3PhysicalVariant }
+  = OcpNic2 { physical_variant: extdeps.standards.ocp_nic_2_0.OcpNic2PhysicalVariant }
+  | OcpNic3 { physical_variant: extdeps.standards.ocp_nic_3_0.OcpNic3PhysicalVariant }
   | PcieCem
-  | VendorDaughterCard { form_authority: ExternalAuthority, form_name: NonEmptyStr }
+  | VendorDaughterCard { form_authority: extdeps.external_authority.ExternalAuthority, form_name: std.types.NonEmptyStr }
 
 type OnboardControllerIdentity
-  = NamedOnboardController { part: NonEmptyStr }
-  | OnboardControllerUnstated { read_obligation: NonEmptyStr }
+  = NamedOnboardController { part: std.types.NonEmptyStr }
+  | OnboardControllerUnstated { read_obligation: std.types.NonEmptyStr }
 
 type OnboardPhyIdentity
-  = NamedOnboardPhy { part: NonEmptyStr }
-  | OnboardPhyUnstated { read_obligation: NonEmptyStr }
+  = NamedOnboardPhy { part: std.types.NonEmptyStr }
+  | OnboardPhyUnstated { read_obligation: std.types.NonEmptyStr }
 
 type OnboardNetworkController {
   controller: OnboardControllerIdentity
   phy: OnboardPhyIdentity
-  port_count: Nat
-  per_port_bandwidth: Bandwidth
-  purpose: NonEmptyStr
+  port_count: std.nat.Nat
+  per_port_bandwidth: std.measure.Bandwidth
+  purpose: std.types.NonEmptyStr
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.standards.nic_attachment", decl_name: "NicAttachmentClass", field: WholeDeclaration,
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.standards.nic_attachment", decl_name: "NicAttachmentClass", field: std.decl_ref.WholeDeclaration,
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
@@ -46,7 +38,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ],
 }
 
-fn attachment_class_authority(attachment: NicAttachmentClass) -> ExternalAuthority {
+fn attachment_class_authority(attachment: NicAttachmentClass) -> extdeps.external_authority.ExternalAuthority {
   match attachment {
     OcpNic2 { physical_variant: _ } => extdeps.standards.ocp_nic_2_0.extdeps_model_scope.first_citation
     OcpNic3 { physical_variant: _ } => extdeps.standards.ocp_nic_3_0.extdeps_model_scope.first_citation

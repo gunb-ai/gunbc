@@ -1,55 +1,23 @@
 module gunbc.fleet.fleet_runner_connectivity
 
-import std.types { String, NonEmptyStr, Bool, Int, List, EpochSecs }
-import std.measure { Second, second, second_count }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.nat { Nat, nat_range_inclusive }
-import std.disposition { Disposition, Terminal }
-import product.host_identity { HostIdentity }
-import extdeps.github.ci_runner {
-  GitHubSelfHostedRunnerRegistration,
-  GitHubRunnerRegistrationStatus,
-  GitHubRunnerOnline,
-  GitHubRunnerOffline,
-  github_runner_registration_is_online,
-  github_runner_registration_is_schedulable,
-}
-import extdeps.github.effect { GitHubOrganizationRef }
-import gunbc.auth.github_apps { gunbai_ci_declared }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal, runner_slot_instance_name_prefix, slot_name_could_belong_to_host }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_enrollment { runner_executor_hosts }
-import gunbc.runner.runner_slot_allocation {
-  committed_slot_identities,
-  CommittedSlotPopulation, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
-  RunnerWidthUnresolvedCause, runner_width_unresolved_cause_text,
-  runner_label_sets_equal,
-}
-import gunbc.runner.runner_registration_labels {
-  runner_slot_labels_conform, RegistrationLabelsConform, RegistrationLabelsDiverge, RegistrationLabelsUnjudged,
-}
-import gunbc.runner.runner_lifecycle { runner_slot_instance_name }
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_incarnation { LocalRunnerSlotIncarnation, runner_slot_incarnation, JitRegistrationName, parse_jit_registration_name }
-import gunbc.runner.runner_local_state { RunnerUnitMainProcess, MainProcessUnread, NoMainProcess, MainProcessUngrounded, MainProcess, ProcessAbsoluteStart, StartObserved, StartUnread }
 
-data fleet_runner_connectivity_authority_disposition: Disposition = Terminal {
+data fleet_runner_connectivity_authority_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Single authority for GITHUB REGISTRATION CONNECTIVITY versus LOCAL RUNNER INCARNATIONS. It joins one org-level registration roster (remote ground truth from the GitHub Actions runners API) to per-slot stable identities (host, index) and their local systemd incarnations. It does NOT repair wedged runners — that is PR B. It refuses to fold connected width into desired width, and it refuses to treat a roster read failure as 'everything detached' (empty-observation narrow)."
 }
 
 type OrganizationRunnerRosterEvidence
-  = RosterObserved { observed_on: NonEmptyStr, registrations: List<GitHubSelfHostedRunnerRegistration> }
+  = RosterObserved { observed_on: std.types.NonEmptyStr, registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> }
   | RosterObservedPartial {
-      observed_on: NonEmptyStr
-      registrations: List<GitHubSelfHostedRunnerRegistration>
+      observed_on: std.types.NonEmptyStr
+      registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>
       observed_count: Int
       authority_total: Int
     }
   | RosterReadUnavailable { reason: String }
 
 fn organization_runner_roster_from_page(
-  observed_on: NonEmptyStr,
-  registrations: List<GitHubSelfHostedRunnerRegistration>,
+  observed_on: std.types.NonEmptyStr,
+  registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>,
   authority_total: Int,
 ) -> OrganizationRunnerRosterEvidence {
   let observed = registrations.length()
@@ -75,36 +43,36 @@ type FleetAchievedRunnerWidths
   | AchievedWidthsUnobserved { reason: String }
 
 type RegistrationSlotDecoding
-  = RegistrationNamesCommittedSlot { slot: RunnerSlotIdentity }
-  | RegistrationNamesDeadIncarnation { slot: RunnerSlotIdentity }
-  | RegistrationNamesNoCommittedSlot { registration_name: NonEmptyStr }
+  = RegistrationNamesCommittedSlot { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | RegistrationNamesDeadIncarnation { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | RegistrationNamesNoCommittedSlot { registration_name: std.types.NonEmptyStr }
   | RegistrationHostWidthUnresolved {
-      registration_name: NonEmptyStr
-      host: HostIdentity
-      cause: RunnerWidthUnresolvedCause
+      registration_name: std.types.NonEmptyStr
+      host: product.host_identity.HostIdentity
+      cause: gunbc.runner.runner_slot_allocation.RunnerWidthUnresolvedCause
     }
 
 type FleetHostWidthUnresolved {
-  host: HostIdentity
-  cause: RunnerWidthUnresolvedCause
+  host: product.host_identity.HostIdentity
+  cause: gunbc.runner.runner_slot_allocation.RunnerWidthUnresolvedCause
 }
 
 type FleetCommittedSlotPopulation {
-  members: List<RunnerSlotIdentity>
-  unresolved_hosts: List<FleetHostWidthUnresolved>
+  members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>
+  unresolved_hosts: std.types.List<FleetHostWidthUnresolved>
 }
 
 fn accumulate_fleet_committed_population(
   acc: FleetCommittedSlotPopulation,
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
 ) -> FleetCommittedSlotPopulation {
-  match committed_slot_identities(host: host) {
-    CommittedPopulationDerived { members: m } =>
+  match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: host) {
+    gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: m } =>
       FleetCommittedSlotPopulation {
         members: concat(acc.members, m),
         unresolved_hosts: acc.unresolved_hosts,
       }
-    CommittedPopulationWidthUnresolved { host: h, cause: c } =>
+    gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: h, cause: c } =>
       FleetCommittedSlotPopulation {
         members: acc.members,
         unresolved_hosts: concat(acc.unresolved_hosts, [FleetHostWidthUnresolved { host: h, cause: c }]),
@@ -121,8 +89,8 @@ fn fleet_committed_slot_identities() -> FleetCommittedSlotPopulation {
 }
 
 fn registration_names_unresolved_host(
-  reg: GitHubSelfHostedRunnerRegistration,
-  unresolved: List<FleetHostWidthUnresolved>,
+  reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration,
+  unresolved: std.types.List<FleetHostWidthUnresolved>,
 ) -> FleetHostWidthUnresolved? {
   fold(
     unresolved,
@@ -131,9 +99,9 @@ fn registration_names_unresolved_host(
       match acc {
         Present { value: v } => Present { value: v }
         Absent =>
-          if slot_name_could_belong_to_host(
+          if gunbc.build_cache.build_cache_instance.slot_name_could_belong_to_host(
             observed_name: reg.name as String,
-            host_name_prefix: runner_slot_instance_name_prefix(host: u.host),
+            host_name_prefix: gunbc.build_cache.build_cache_instance.runner_slot_instance_name_prefix(host: u.host),
           ) {
             Present { value: u }
           } else {
@@ -143,7 +111,7 @@ fn registration_names_unresolved_host(
   )
 }
 
-fn decode_registration_slot(reg: GitHubSelfHostedRunnerRegistration) -> RegistrationSlotDecoding {
+fn decode_registration_slot(reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration) -> RegistrationSlotDecoding {
   let population = fleet_committed_slot_identities()
   match fold(
     population.members,
@@ -152,7 +120,7 @@ fn decode_registration_slot(reg: GitHubSelfHostedRunnerRegistration) -> Registra
       match acc {
         Present { value: v } => Present { value: v }
         Absent =>
-          if runner_slot_instance_name(slot: id) == (reg.name as String) {
+          if gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: id) == (reg.name as String) {
             Present { value: id }
           } else {
             none
@@ -163,7 +131,7 @@ fn decode_registration_slot(reg: GitHubSelfHostedRunnerRegistration) -> Registra
     Absent =>
       match registration_jit_slot(reg: reg, members: population.members) {
         Present { value: id } =>
-          if github_runner_registration_is_online(reg: reg) {
+          if extdeps.github.ci_runner.github_runner_registration_is_online(reg: reg) {
             RegistrationNamesCommittedSlot { slot: id }
           } else {
             RegistrationNamesDeadIncarnation { slot: id }
@@ -174,9 +142,9 @@ fn decode_registration_slot(reg: GitHubSelfHostedRunnerRegistration) -> Registra
 }
 
 fn registration_jit_slot(
-  reg: GitHubSelfHostedRunnerRegistration,
-  members: List<RunnerSlotIdentity>,
-) -> RunnerSlotIdentity? {
+  reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration,
+  members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
+) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity? {
   fold(
     members,
     init: none,
@@ -184,7 +152,7 @@ fn registration_jit_slot(
       match acc {
         Present { value: v } => Present { value: v }
         Absent =>
-          match parse_jit_registration_name(name: reg.name as String, slot_instance: runner_slot_instance_name(slot: id)) {
+          match gunbc.runner.runner_incarnation.parse_jit_registration_name(name: reg.name as String, slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: id)) {
             Present { value: _ } => Present { value: id }
             Absent => none
           }
@@ -193,7 +161,7 @@ fn registration_jit_slot(
 }
 
 fn decode_registration_slot_unresolved(
-  reg: GitHubSelfHostedRunnerRegistration,
+  reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration,
   population: FleetCommittedSlotPopulation,
 ) -> RegistrationSlotDecoding {
   match registration_names_unresolved_host(reg: reg, unresolved: population.unresolved_hosts) {
@@ -208,14 +176,14 @@ fn decode_registration_slot_unresolved(
 }
 
 type RunnerSlotConnectivityVerdict
-  = SlotConnectivityHealthy { slot: RunnerSlotIdentity, registration_id: Nat }
-  | SlotConnectivityDetached { slot: RunnerSlotIdentity, registration_id: Nat }
-  | SlotConnectivityLabelsDiverge { slot: RunnerSlotIdentity, registration_id: Nat }
-  | SlotConnectivityOrphaned { slot: RunnerSlotIdentity }
-  | SlotConnectivityUnknown { slot: RunnerSlotIdentity, reason: String }
+  = SlotConnectivityHealthy { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, registration_id: std.nat.Nat }
+  | SlotConnectivityDetached { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, registration_id: std.nat.Nat }
+  | SlotConnectivityLabelsDiverge { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, registration_id: std.nat.Nat }
+  | SlotConnectivityOrphaned { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | SlotConnectivityUnknown { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: String }
   | SlotConnectivityUnexpectedRegistration {
-      registration_id: Nat
-      registration_name: NonEmptyStr
+      registration_id: std.nat.Nat
+      registration_name: std.types.NonEmptyStr
       decoded: RegistrationSlotDecoding
     }
 
@@ -228,105 +196,105 @@ type FleetRunnerCapacityWidthSnapshot {
 
 data incident_srv4_committed_width_at_outage: Int = 5
 
-data incident_runner_version: NonEmptyStr = "2.334.0"
+data incident_runner_version: std.types.NonEmptyStr = "2.334.0"
 
-data incident_runner_class_labels: List<NonEmptyStr> = [
-  "self-hosted" as NonEmptyStr,
-  "linux" as NonEmptyStr,
-  "arm64" as NonEmptyStr,
-  "gunbc-heavy" as NonEmptyStr,
+data incident_runner_class_labels: std.types.List<std.types.NonEmptyStr> = [
+  "self-hosted" as std.types.NonEmptyStr,
+  "linux" as std.types.NonEmptyStr,
+  "arm64" as std.types.NonEmptyStr,
+  "gunbc-heavy" as std.types.NonEmptyStr,
 ]
 
-fn incident_runner_labels(host: HostIdentity) -> List<NonEmptyStr> {
-  concat(incident_runner_class_labels, [host as NonEmptyStr])
+fn incident_runner_labels(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  concat(incident_runner_class_labels, [host as std.types.NonEmptyStr])
 }
 
-fn github_organization_ref() -> GitHubOrganizationRef {
-  GitHubOrganizationRef { login: gunbai_ci_declared.owner_login }
+fn github_organization_ref() -> extdeps.github.effect.GitHubOrganizationRef {
+  extdeps.github.effect.GitHubOrganizationRef { login: gunbc.auth.github_apps.gunbai_ci_declared.owner_login }
 }
 
 fn incident_registration(
-  host: HostIdentity,
-  id: Nat,
-  name: NonEmptyStr,
-  status: GitHubRunnerRegistrationStatus,
+  host: product.host_identity.HostIdentity,
+  id: std.nat.Nat,
+  name: std.types.NonEmptyStr,
+  status: extdeps.github.ci_runner.GitHubRunnerRegistrationStatus,
   busy: Bool,
-) -> GitHubSelfHostedRunnerRegistration {
-  GitHubSelfHostedRunnerRegistration {
+) -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
+  extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
     id: id,
     name: name,
     status: status,
     busy: busy,
     ephemeral: Present { value: true },
     version: Present { value: incident_runner_version },
-    os: "Linux" as NonEmptyStr,
+    os: "Linux" as std.types.NonEmptyStr,
     labels: incident_runner_labels(host: host),
   }
 }
 
-data incident_2026_08_06_srv1_registrations: List<GitHubSelfHostedRunnerRegistration> = [
-  incident_registration(host: operator_host_srv1, id: 1, name: "srv1-01", status: GitHubRunnerOnline, busy: true),
-  incident_registration(host: operator_host_srv1, id: 2, name: "srv1-02", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv1, id: 3, name: "srv1-03", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv1, id: 4, name: "srv1-04", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv1, id: 5, name: "srv1-05", status: GitHubRunnerOffline, busy: false),
+data incident_2026_08_06_srv1_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = [
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, id: 1, name: "srv1-01", status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: true),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, id: 2, name: "srv1-02", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, id: 3, name: "srv1-03", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, id: 4, name: "srv1-04", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, id: 5, name: "srv1-05", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
 ]
 
-data incident_2026_08_06_srv2_registrations: List<GitHubSelfHostedRunnerRegistration> = [
-  incident_registration(host: operator_host_srv2, id: 6, name: "srv2-01", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv2, id: 7, name: "srv2-02", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv2, id: 8, name: "srv2-05", status: GitHubRunnerOffline, busy: false),
+data incident_2026_08_06_srv2_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = [
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, id: 6, name: "srv2-01", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, id: 7, name: "srv2-02", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, id: 8, name: "srv2-05", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
 ]
 
-data incident_2026_08_06_srv3_registrations: List<GitHubSelfHostedRunnerRegistration> = [
-  incident_registration(host: operator_host_srv3, id: 9, name: "srv3-01", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv3, id: 10, name: "srv3-02", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv3, id: 11, name: "srv3-04", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv3, id: 12, name: "srv3-05", status: GitHubRunnerOffline, busy: false),
+data incident_2026_08_06_srv3_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = [
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 9, name: "srv3-01", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 10, name: "srv3-02", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 11, name: "srv3-04", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 12, name: "srv3-05", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
 ]
 
-data incident_2026_08_06_srv4_registrations: List<GitHubSelfHostedRunnerRegistration> = [
-  incident_registration(host: operator_host_srv4, id: 13, name: "srv4-01", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv4, id: 14, name: "srv4-02", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv4, id: 15, name: "srv4-04", status: GitHubRunnerOffline, busy: false),
-  incident_registration(host: operator_host_srv4, id: 16, name: "srv4-05", status: GitHubRunnerOffline, busy: false),
+data incident_2026_08_06_srv4_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = [
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 13, name: "srv4-01", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 14, name: "srv4-02", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 15, name: "srv4-04", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 16, name: "srv4-05", status: extdeps.github.ci_runner.GitHubRunnerOffline, busy: false),
 ]
 
-data incident_2026_08_06_registrations: List<GitHubSelfHostedRunnerRegistration> = concat(
+data incident_2026_08_06_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = concat(
   concat(incident_2026_08_06_srv1_registrations, incident_2026_08_06_srv2_registrations),
   concat(incident_2026_08_06_srv3_registrations, incident_2026_08_06_srv4_registrations),
 )
 
-data incident_2026_08_06_managed_registrations: List<GitHubSelfHostedRunnerRegistration> = concat(
+data incident_2026_08_06_managed_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = concat(
   incident_2026_08_06_srv3_registrations,
   incident_2026_08_06_srv4_registrations,
 )
 
 fn incident_2026_08_06_managed_roster_fixture() -> OrganizationRunnerRosterEvidence {
   RosterObserved {
-    observed_on: "2026-08-06" as NonEmptyStr,
+    observed_on: "2026-08-06" as std.types.NonEmptyStr,
     registrations: incident_2026_08_06_managed_registrations,
   }
 }
 
 fn incident_2026_08_06_roster_fixture() -> OrganizationRunnerRosterEvidence {
   RosterObserved {
-    observed_on: "2026-08-06" as NonEmptyStr,
+    observed_on: "2026-08-06" as std.types.NonEmptyStr,
     registrations: incident_2026_08_06_registrations,
   }
 }
 
 fn registration_matches_name(
-  reg: GitHubSelfHostedRunnerRegistration,
-  name: NonEmptyStr,
+  reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration,
+  name: std.types.NonEmptyStr,
 ) -> Bool {
   (reg.name as String) == (name as String)
 }
 
 fn find_registration_by_name(
-  registrations: List<GitHubSelfHostedRunnerRegistration>,
-  name: NonEmptyStr,
-) -> GitHubSelfHostedRunnerRegistration? {
+  registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>,
+  name: std.types.NonEmptyStr,
+) -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration? {
   fold(
     registrations,
     init: none,
@@ -340,42 +308,42 @@ fn find_registration_by_name(
 }
 
 type MaterializedWidthRow {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   width: Int
 }
 
-fn materialized_width_rows() -> List<MaterializedWidthRow> {
+fn materialized_width_rows() -> std.types.List<MaterializedWidthRow> {
   [
-    MaterializedWidthRow { host: operator_host_srv1, width: 5 },
-    MaterializedWidthRow { host: operator_host_srv2, width: 5 },
-    MaterializedWidthRow { host: operator_host_srv3, width: 5 },
-    MaterializedWidthRow { host: operator_host_srv4, width: 5 },
+    MaterializedWidthRow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, width: 5 },
+    MaterializedWidthRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, width: 5 },
+    MaterializedWidthRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, width: 5 },
+    MaterializedWidthRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, width: 5 },
   ]
 }
 
-fn materialized_width_for_host(host: HostIdentity) -> Int {
+fn materialized_width_for_host(host: product.host_identity.HostIdentity) -> Int {
   match filter(materialized_width_rows(), r => (r.host as String) == (host as String)).first() {
     Present { value: r } => r.width
     Absent => 0
   }
 }
 
-fn unit_active_width_for_host(host: HostIdentity) -> Int {
+fn unit_active_width_for_host(host: product.host_identity.HostIdentity) -> Int {
   materialized_width_for_host(host: host)
 }
 
-fn host_registration_name_for_slot(host: HostIdentity, slot_index: Nat) -> NonEmptyStr {
-  runner_slot_instance_name(slot: RunnerSlotIdentity { host: host, slot_index: slot_index }) as NonEmptyStr
+fn host_registration_name_for_slot(host: product.host_identity.HostIdentity, slot_index: std.nat.Nat) -> std.types.NonEmptyStr {
+  gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: slot_index }) as std.types.NonEmptyStr
 }
 
-fn slot_indices_for_managed_width(width: Int) -> List<Nat> {
-  nat_range_inclusive(lo: 1, hi: width)
+fn slot_indices_for_managed_width(width: Int) -> std.types.List<std.nat.Nat> {
+  std.nat.nat_range_inclusive(lo: 1, hi: width)
 }
 
 fn count_host_registrations_at_width(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   width: Int,
-  registrations: List<GitHubSelfHostedRunnerRegistration>,
+  registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>,
 ) -> Int {
   fold(
     slot_indices_for_managed_width(width: width),
@@ -392,9 +360,9 @@ fn count_host_registrations_at_width(
 }
 
 fn count_host_online_at_width(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   width: Int,
-  registrations: List<GitHubSelfHostedRunnerRegistration>,
+  registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>,
 ) -> Int {
   fold(
     slot_indices_for_managed_width(width: width),
@@ -405,7 +373,7 @@ fn count_host_online_at_width(
         name: host_registration_name_for_slot(host: host, slot_index: slot_index),
       ) {
         Present { value: reg } =>
-          if github_runner_registration_is_online(reg: reg) {
+          if extdeps.github.ci_runner.github_runner_registration_is_online(reg: reg) {
             n + 1
           } else {
             n
@@ -415,42 +383,42 @@ fn count_host_online_at_width(
   )
 }
 
-data width_five_online_srv3_registrations: List<GitHubSelfHostedRunnerRegistration> = [
-  incident_registration(host: operator_host_srv3, id: 301, name: "srv3-01" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv3, id: 302, name: "srv3-02" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv3, id: 303, name: "srv3-03" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv3, id: 304, name: "srv3-04" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv3, id: 305, name: "srv3-05" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
+data width_five_online_srv3_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = [
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 301, name: "srv3-01" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 302, name: "srv3-02" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 303, name: "srv3-03" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 304, name: "srv3-04" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: 305, name: "srv3-05" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
 ]
 
-data width_five_online_srv4_registrations: List<GitHubSelfHostedRunnerRegistration> = [
-  incident_registration(host: operator_host_srv4, id: 401, name: "srv4-01" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv4, id: 402, name: "srv4-02" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv4, id: 403, name: "srv4-03" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv4, id: 404, name: "srv4-04" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
-  incident_registration(host: operator_host_srv4, id: 405, name: "srv4-05" as NonEmptyStr, status: GitHubRunnerOnline, busy: false),
+data width_five_online_srv4_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = [
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 401, name: "srv4-01" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 402, name: "srv4-02" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 403, name: "srv4-03" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 404, name: "srv4-04" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
+  incident_registration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: 405, name: "srv4-05" as std.types.NonEmptyStr, status: extdeps.github.ci_runner.GitHubRunnerOnline, busy: false),
 ]
 
-data width_five_online_managed_registrations: List<GitHubSelfHostedRunnerRegistration> = concat(
+data width_five_online_managed_registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration> = concat(
   width_five_online_srv3_registrations,
   width_five_online_srv4_registrations,
 )
 
 fn organization_runner_roster_materialized_slots_online_evidence() -> OrganizationRunnerRosterEvidence {
   RosterObserved {
-    observed_on: "2026-08-07" as NonEmptyStr,
+    observed_on: "2026-08-07" as std.types.NonEmptyStr,
     registrations: width_five_online_managed_registrations,
   }
 }
 
-fn local_incarnations_for_host(host: HostIdentity, width: Int) -> List<LocalRunnerSlotIncarnation> {
+fn local_incarnations_for_host(host: product.host_identity.HostIdentity, width: Int) -> std.types.List<gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation> {
   map(
     slot_indices_for_managed_width(width: width),
-    i => runner_slot_incarnation(host: host, slot_index: i, unit_active: true),
+    i => gunbc.runner.runner_incarnation.runner_slot_incarnation(host: host, slot_index: i, unit_active: true),
   )
 }
 
-fn local_runner_slot_incarnations() -> List<LocalRunnerSlotIncarnation> {
+fn local_runner_slot_incarnations() -> std.types.List<gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation> {
   flat_map(fleet_hosts(), h => local_incarnations_for_host(host: h, width: materialized_width_for_host(host: h)))
 }
 
@@ -465,46 +433,46 @@ fn partial_roster_unseen_reason(observed_count: Int, authority_total: Int) -> St
 }
 
 fn registration_verdict_or(
-  registrations: List<GitHubSelfHostedRunnerRegistration>,
-  incarnation: LocalRunnerSlotIncarnation,
-  main: RunnerUnitMainProcess,
+  registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>,
+  incarnation: gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation,
+  main: gunbc.runner.runner_local_state.RunnerUnitMainProcess,
   unseen: RunnerSlotConnectivityVerdict,
-  receipt: RunnerUserSessionReceiptInput,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> RunnerSlotConnectivityVerdict {
   match slot_incarnation_registration(registrations: registrations, incarnation: incarnation, main: main) {
     IncarnationRegistrationNone => unseen
     IncarnationRegistrationUnresolved { reason: r } => SlotConnectivityUnknown { slot: incarnation.slot, reason: r }
     IncarnationRegistrationFound { registration: reg } =>
       match reg.status {
-        GitHubRunnerOnline =>
-          match runner_slot_labels_conform(slot: incarnation.slot, observed: map(reg.labels, l => l as String), receipt: receipt) {
-            RegistrationLabelsUnjudged { host: _, cause: c } =>
+        extdeps.github.ci_runner.GitHubRunnerOnline =>
+          match gunbc.runner.runner_registration_labels.runner_slot_labels_conform(slot: incarnation.slot, observed: map(reg.labels, l => l as String), receipt: receipt) {
+            gunbc.runner.runner_registration_labels.RegistrationLabelsUnjudged { host: _, cause: c } =>
               SlotConnectivityUnknown { slot: incarnation.slot, reason: c as String }
-            RegistrationLabelsConform =>
+            gunbc.runner.runner_registration_labels.RegistrationLabelsConform =>
               SlotConnectivityHealthy { slot: incarnation.slot, registration_id: reg.id }
-            RegistrationLabelsDiverge =>
+            gunbc.runner.runner_registration_labels.RegistrationLabelsDiverge =>
               SlotConnectivityLabelsDiverge { slot: incarnation.slot, registration_id: reg.id }
           }
-        GitHubRunnerOffline =>
+        extdeps.github.ci_runner.GitHubRunnerOffline =>
           SlotConnectivityDetached { slot: incarnation.slot, registration_id: reg.id }
       }
   }
 }
 
-data committed_incarnation_main_process_unread: RunnerUnitMainProcess = MainProcessUnread {
-  cause: "the incarnation is the committed width, not a unit read on the host" as NonEmptyStr,
+data committed_incarnation_main_process_unread: gunbc.runner.runner_local_state.RunnerUnitMainProcess = gunbc.runner.runner_local_state.MainProcessUnread {
+  cause: "the incarnation is the committed width, not a unit read on the host" as std.types.NonEmptyStr,
 }
 
 type SlotIncarnationRegistration
-  = IncarnationRegistrationFound { registration: GitHubSelfHostedRunnerRegistration }
+  = IncarnationRegistrationFound { registration: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration }
   | IncarnationRegistrationNone
   | IncarnationRegistrationUnresolved { reason: String }
 
-fn registration_jit_name(reg: GitHubSelfHostedRunnerRegistration, incarnation: LocalRunnerSlotIncarnation) -> JitRegistrationName? {
-  parse_jit_registration_name(name: reg.name as String, slot_instance: incarnation.registration_name as String)
+fn registration_jit_name(reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration, incarnation: gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation) -> gunbc.runner.runner_incarnation.JitRegistrationName? {
+  gunbc.runner.runner_incarnation.parse_jit_registration_name(name: reg.name as String, slot_instance: incarnation.registration_name as String)
 }
 
-fn newest_registration(regs: List<GitHubSelfHostedRunnerRegistration>, incarnation: LocalRunnerSlotIncarnation) -> GitHubSelfHostedRunnerRegistration? {
+fn newest_registration(regs: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>, incarnation: gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation) -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration? {
   fold(regs, init: none, f: (acc, r) =>
     match acc {
       Absent => Present { value: r }
@@ -520,26 +488,26 @@ fn newest_registration(regs: List<GitHubSelfHostedRunnerRegistration>, incarnati
     })
 }
 
-data jit_wrapper_mint_to_exec_bound: Second = second(count: 120)
+data jit_wrapper_mint_to_exec_bound: std.measure.Second = std.measure.second(count: 120)
 
-fn mint_to_exec_gap(started_at: EpochSecs, minted_epoch: EpochSecs) -> Second? {
-  match checked_int_to_nat(n: started_at - minted_epoch) {
+fn mint_to_exec_gap(started_at: std.types.EpochSecs, minted_epoch: std.types.EpochSecs) -> std.measure.Second? {
+  match std.checked_arithmetic.checked_int_to_nat(n: started_at - minted_epoch) {
     Absent => none
-    Present { value: g } => Present { value: second(count: g) }
+    Present { value: g } => Present { value: std.measure.second(count: g) }
   }
 }
 
-fn jit_registration_for_pid(jit: List<GitHubSelfHostedRunnerRegistration>, incarnation: LocalRunnerSlotIncarnation, pid: Int, abs: ProcessAbsoluteStart) -> SlotIncarnationRegistration {
+fn jit_registration_for_pid(jit: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>, incarnation: gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation, pid: Int, abs: gunbc.runner.runner_local_state.ProcessAbsoluteStart) -> SlotIncarnationRegistration {
   match newest_registration(regs: filter(jit, r => match registration_jit_name(reg: r, incarnation: incarnation) {
       Present { value: n } => n.wrapper_pid == pid
       Absent => false
     }), incarnation: incarnation) {
     Present { value: reg } =>
       match abs {
-        StartUnread { cause: c } => IncarnationRegistrationUnresolved {
+        gunbc.runner.runner_local_state.StartUnread { cause: c } => IncarnationRegistrationUnresolved {
           reason: concat("the pid-matched registration cannot be trusted against the running process because its absolute start is unread: ", c as String)
         }
-        StartObserved { started_at: s } =>
+        gunbc.runner.runner_local_state.StartObserved { started_at: s } =>
           match registration_jit_name(reg: reg, incarnation: incarnation) {
             Absent => IncarnationRegistrationUnresolved { reason: "the pid-matched registration does not carry this incarnation's name" }
             Present { value: n } =>
@@ -547,7 +515,7 @@ fn jit_registration_for_pid(jit: List<GitHubSelfHostedRunnerRegistration>, incar
                 IncarnationRegistrationUnresolved { reason: "the pid-matched registration was minted AFTER the running process started: a recycled pid, not this incarnation" }
               } else if match mint_to_exec_gap(started_at: s, minted_epoch: n.minted_epoch) {
                   Absent => false
-                  Present { value: gap } => second_count(s: gap) > second_count(s: jit_wrapper_mint_to_exec_bound)
+                  Present { value: gap } => std.measure.second_count(s: gap) > std.measure.second_count(s: jit_wrapper_mint_to_exec_bound)
                 } {
                 IncarnationRegistrationUnresolved { reason: "the pid-matched registration was minted far BEFORE the running process started: a pid recycled across a reboot, not this incarnation" }
               } else {
@@ -559,8 +527,8 @@ fn jit_registration_for_pid(jit: List<GitHubSelfHostedRunnerRegistration>, incar
   }
 }
 
-fn jit_registration_without_pid(jit: List<GitHubSelfHostedRunnerRegistration>, why: String) -> SlotIncarnationRegistration {
-  let online = filter(jit, r => github_runner_registration_is_online(reg: r))
+fn jit_registration_without_pid(jit: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>, why: String) -> SlotIncarnationRegistration {
+  let online = filter(jit, r => extdeps.github.ci_runner.github_runner_registration_is_online(reg: r))
   match online {
     Cons { head: reg, tail: Empty } => IncarnationRegistrationFound { registration: reg }
     Empty => IncarnationRegistrationUnresolved {
@@ -573,9 +541,9 @@ fn jit_registration_without_pid(jit: List<GitHubSelfHostedRunnerRegistration>, w
 }
 
 fn slot_incarnation_registration(
-  registrations: List<GitHubSelfHostedRunnerRegistration>,
-  incarnation: LocalRunnerSlotIncarnation,
-  main: RunnerUnitMainProcess,
+  registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>,
+  incarnation: gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation,
+  main: gunbc.runner.runner_local_state.RunnerUnitMainProcess,
 ) -> SlotIncarnationRegistration {
   match find_registration_by_name(registrations: registrations, name: incarnation.registration_name) {
     Present { value: reg } => IncarnationRegistrationFound { registration: reg }
@@ -588,10 +556,12 @@ fn slot_incarnation_registration(
         Empty => IncarnationRegistrationNone
         Cons { head: _, tail: _ } =>
           match main {
-            MainProcess { process: p, absolute_start: a } => jit_registration_for_pid(jit: jit, incarnation: incarnation, pid: p.pid as Int, abs: a)
-            MainProcessUnread { cause: c } => jit_registration_without_pid(jit: jit, why: concat("the unit's main process was not read: ", c as String))
-            NoMainProcess => jit_registration_without_pid(jit: jit, why: "the unit has no main process")
-            MainProcessUngrounded { pid: _, cause: c } => jit_registration_without_pid(jit: jit, why: concat("the unit's main pid is ungrounded: ", c as String))
+            gunbc.runner.runner_local_state.MainProcess { process: p, absolute_start: a } => jit_registration_for_pid(jit: jit, incarnation: incarnation, pid: p.pid as Int, abs: a)
+            gunbc.runner.runner_local_state.MainProcessUnread { cause: c } => jit_registration_without_pid(jit: jit, why: concat("the unit's main process was not read: ", c as String))
+            gunbc.runner.runner_local_state.NoMainProcess => jit_registration_without_pid(jit: jit, why: "the unit has no main process")
+            gunbc.runner.runner_local_state.MainProcessUngrounded { pid: p, cause: c } => IncarnationRegistrationUnresolved {
+              reason: join(["the unit's main process under pid ", to_string(p), " is ungrounded: ", c as String, ", so this incarnation's registration cannot be picked out"], "")
+            }
           }
       }
     }
@@ -599,10 +569,10 @@ fn slot_incarnation_registration(
 }
 
 fn runner_slot_connectivity_verdict_for_incarnation(
-  incarnation: LocalRunnerSlotIncarnation,
-  main: RunnerUnitMainProcess,
+  incarnation: gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation,
+  main: gunbc.runner.runner_local_state.RunnerUnitMainProcess,
   roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> RunnerSlotConnectivityVerdict {
   if !incarnation.unit_active {
     SlotConnectivityUnknown {
@@ -641,7 +611,7 @@ fn runner_slot_connectivity_verdict_for_incarnation(
   }
 }
 
-fn runner_slot_connectivity_verdict(slot: RunnerSlotIdentity, receipt: RunnerUserSessionReceiptInput) -> RunnerSlotConnectivityVerdict {
+fn runner_slot_connectivity_verdict(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> RunnerSlotConnectivityVerdict {
   let roster = incident_2026_08_06_roster_fixture()
   let incarnations = local_runner_slot_incarnations()
   match fold(
@@ -665,32 +635,32 @@ fn runner_slot_connectivity_verdict(slot: RunnerSlotIdentity, receipt: RunnerUse
   }
 }
 
-fn count_online_registrations(registrations: List<GitHubSelfHostedRunnerRegistration>) -> Int {
+fn count_online_registrations(registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>) -> Int {
   fold(
     registrations,
     init: 0,
-    f: (n, reg) => if github_runner_registration_is_online(reg: reg) { n + 1 } else { n }
+    f: (n, reg) => if extdeps.github.ci_runner.github_runner_registration_is_online(reg: reg) { n + 1 } else { n }
   )
 }
 
-fn count_schedulable_registrations(registrations: List<GitHubSelfHostedRunnerRegistration>) -> Int {
+fn count_schedulable_registrations(registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>) -> Int {
   fold(
     registrations,
     init: 0,
-    f: (n, reg) => if github_runner_registration_is_schedulable(reg: reg) { n + 1 } else { n }
+    f: (n, reg) => if extdeps.github.ci_runner.github_runner_registration_is_schedulable(reg: reg) { n + 1 } else { n }
   )
 }
 
-fn count_executing_registrations(registrations: List<GitHubSelfHostedRunnerRegistration>) -> Int {
+fn count_executing_registrations(registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>) -> Int {
   fold(
     registrations,
     init: 0,
-    f: (n, reg) => if github_runner_registration_is_online(reg: reg) && reg.busy { n + 1 } else { n }
+    f: (n, reg) => if extdeps.github.ci_runner.github_runner_registration_is_online(reg: reg) && reg.busy { n + 1 } else { n }
   )
 }
 
-fn fleet_hosts() -> List<HostIdentity> {
-  runner_executor_hosts()
+fn fleet_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  gunbc.fleet.fleet_enrollment.runner_executor_hosts()
 }
 
 data incident_srv1_committed_width_at_outage: Int = 5
@@ -700,20 +670,20 @@ data incident_srv2_committed_width_at_outage: Int = 5
 data incident_srv3_committed_width_at_outage: Int = 7
 
 type IncidentCommittedWidthAtOutageRow {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   width: Int
 }
 
-fn incident_committed_width_at_outage_rows() -> List<IncidentCommittedWidthAtOutageRow> {
+fn incident_committed_width_at_outage_rows() -> std.types.List<IncidentCommittedWidthAtOutageRow> {
   [
-    IncidentCommittedWidthAtOutageRow { host: operator_host_srv1, width: incident_srv1_committed_width_at_outage },
-    IncidentCommittedWidthAtOutageRow { host: operator_host_srv2, width: incident_srv2_committed_width_at_outage },
-    IncidentCommittedWidthAtOutageRow { host: operator_host_srv3, width: incident_srv3_committed_width_at_outage },
-    IncidentCommittedWidthAtOutageRow { host: operator_host_srv4, width: incident_srv4_committed_width_at_outage },
+    IncidentCommittedWidthAtOutageRow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, width: incident_srv1_committed_width_at_outage },
+    IncidentCommittedWidthAtOutageRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, width: incident_srv2_committed_width_at_outage },
+    IncidentCommittedWidthAtOutageRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, width: incident_srv3_committed_width_at_outage },
+    IncidentCommittedWidthAtOutageRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, width: incident_srv4_committed_width_at_outage },
   ]
 }
 
-fn incident_committed_width_at_outage_for(host: HostIdentity) -> Int {
+fn incident_committed_width_at_outage_for(host: product.host_identity.HostIdentity) -> Int {
   match filter(incident_committed_width_at_outage_rows(), r => (r.host as String) == (host as String)).first() {
     Present { value: r } => r.width
     Absent => 0
@@ -783,8 +753,8 @@ fn fleet_runner_capacity_width_snapshot() -> FleetRunnerCapacityWidthSnapshot {
 
 fn connectivity_verdicts_for_active_incarnations(
   roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
-) -> List<RunnerSlotConnectivityVerdict> {
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
+) -> std.types.List<RunnerSlotConnectivityVerdict> {
   map(
     local_runner_slot_incarnations(),
     inc => runner_slot_connectivity_verdict_for_incarnation(incarnation: inc, main: committed_incarnation_main_process_unread, roster: roster, receipt: receipt)
@@ -864,7 +834,7 @@ fn connectivity_verdict_is_unknown(v: RunnerSlotConnectivityVerdict) -> Bool {
 
 fn roster_unavailable_yields_unknown_not_detached(
   roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> Bool {
   match roster {
     RosterReadUnavailable { reason: _ } =>
@@ -878,22 +848,22 @@ fn roster_unavailable_yields_unknown_not_detached(
 }
 
 type SlotRegistrationObservation
-  = SlotRegistrationsObserved { slot: RunnerSlotIdentity, live: Int, dead: Int }
-  | SlotRegistrationsUnobserved { slot: RunnerSlotIdentity, reason: String }
+  = SlotRegistrationsObserved { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, live: Int, dead: Int }
+  | SlotRegistrationsUnobserved { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: String }
 
-fn slot_registration_count(slot: RunnerSlotIdentity, registrations: List<GitHubSelfHostedRunnerRegistration>, want_live: Bool) -> Int {
+fn slot_registration_count(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, registrations: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>, want_live: Bool) -> Int {
   fold(registrations, init: 0, f: (acc, reg) =>
     match decode_registration_slot(reg: reg) {
       RegistrationNamesCommittedSlot { slot: s } =>
-        if want_live && runner_slot_identity_equal(a: s, b: slot) { acc + 1 } else { acc }
+        if want_live && gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: s, b: slot) { acc + 1 } else { acc }
       RegistrationNamesDeadIncarnation { slot: s } =>
-        if !want_live && runner_slot_identity_equal(a: s, b: slot) { acc + 1 } else { acc }
+        if !want_live && gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: s, b: slot) { acc + 1 } else { acc }
       RegistrationNamesNoCommittedSlot { registration_name: _ } => acc
       RegistrationHostWidthUnresolved { registration_name: _, host: _, cause: _ } => acc
     })
 }
 
-fn observe_slot_registrations(slot: RunnerSlotIdentity, roster: OrganizationRunnerRosterEvidence) -> SlotRegistrationObservation {
+fn observe_slot_registrations(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, roster: OrganizationRunnerRosterEvidence) -> SlotRegistrationObservation {
   match roster {
     RosterObserved { observed_on: _, registrations: regs } =>
       SlotRegistrationsObserved { slot: slot, live: slot_registration_count(slot: slot, registrations: regs, want_live: true), dead: slot_registration_count(slot: slot, registrations: regs, want_live: false) }
@@ -905,8 +875,8 @@ fn observe_slot_registrations(slot: RunnerSlotIdentity, roster: OrganizationRunn
 
 fn slot_registration_observation_wire(o: SlotRegistrationObservation) -> String {
   match o {
-    SlotRegistrationsObserved { slot: s, live: l, dead: d } => join(["observe-registration ", runner_slot_instance_name(slot: s), " live=", to_string(l), " dead=", to_string(d)], "")
-    SlotRegistrationsUnobserved { slot: s, reason: r } => join(["observe-registration ", runner_slot_instance_name(slot: s), " UNOBSERVED ", r], "")
+    SlotRegistrationsObserved { slot: s, live: l, dead: d } => join(["observe-registration ", gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: s), " live=", to_string(l), " dead=", to_string(d)], "")
+    SlotRegistrationsUnobserved { slot: s, reason: r } => join(["observe-registration ", gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: s), " UNOBSERVED ", r], "")
   }
 }
 
@@ -914,6 +884,6 @@ fn slot_registration_observation_settled(o: SlotRegistrationObservation) -> Bool
   match o { SlotRegistrationsObserved { slot: _, live: _, dead: _ } => true SlotRegistrationsUnobserved { slot: _, reason: _ } => false }
 }
 
-fn runner_connectivity_observation_lines(roster: OrganizationRunnerRosterEvidence) -> List<String> {
+fn runner_connectivity_observation_lines(roster: OrganizationRunnerRosterEvidence) -> std.types.List<String> {
   map(local_runner_slot_incarnations(), inc => slot_registration_observation_wire(o: observe_slot_registrations(slot: inc.slot, roster: roster)))
 }

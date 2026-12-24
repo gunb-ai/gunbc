@@ -1,31 +1,22 @@
 module test.claim.machine_intake.ipmi_lan_print_channel_construction_witness
 
-import std.types { Bool, Int, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.machine_intake.ethernet {
-  BootpPacketCapture,
-  HostInterfaceListing,
-  IpmiLanPrint,
-  InterfaceReadingProvenance
-}
-import gunbc.machine_intake.host_interface_inventory { mtjade1_bmc_link_reading }
-import gunbc.machine_intake.mtcollins1_platform_observation { mtcollins1_dedicated_bmc_lan_reading }
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn reading_channel(provenance: InterfaceReadingProvenance) -> Int {
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn reading_channel(provenance: gunbc.machine_intake.ethernet.InterfaceReadingProvenance) -> Int {
   match provenance.instrument {
-    IpmiLanPrint { channel: channel, output_field: _ } => channel as Int
-    BootpPacketCapture { fields: _ } => 0 - 1
-    HostInterfaceListing { commands: _ } => 0 - 1
+    gunbc.machine_intake.ethernet.IpmiLanPrint { channel: channel, output_field: _ } => channel as Int
+    gunbc.machine_intake.ethernet.BootpPacketCapture { fields: _ } => 0 - 1
+    gunbc.machine_intake.ethernet.HostInterfaceListing { commands: _ } => 0 - 1
   }
 }
 
 test fn mtjade1_bmc_link_reading_names_the_controller_channel() -> Bool {
-  reading_channel(provenance: mtjade1_bmc_link_reading) == 1
+  reading_channel(provenance: gunbc.machine_intake.host_interface_inventory.mtjade1_bmc_link_reading) == 1
 }
 
 test fn mtcollins1_dedicated_bmc_lan_reading_names_the_controller_channel() -> Bool {
-  reading_channel(provenance: mtcollins1_dedicated_bmc_lan_reading) == 1
+  reading_channel(provenance: gunbc.machine_intake.mtcollins1_platform_observation.mtcollins1_dedicated_bmc_lan_reading) == 1
 }
 
 data ipmi_probe_header: String = "module ipmi_channel_construction_probe\nimport extdeps.bmc.ipmi_channel { IpmiChannelNumber }\n"

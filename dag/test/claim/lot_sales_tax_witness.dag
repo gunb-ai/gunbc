@@ -1,283 +1,232 @@
 module test.claim.lot_sales_tax_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import product.inventory {
-  InventoryLotAllocator,
-  InventoryLotIdentity,
-  inventory_lot_allocator_initial,
-  mint_inventory_lot_identity,
-  inventory_lot_identity_eq,
-}
-import product.lot_sales_tax {
-  LotTaxEvidence,
-  LotTaxPopulationComplete,
-  LotTaxPopulationRepeatedLot,
-  SalesTaxCollected,
-  SalesTaxAttestedIncluded,
-  AttestedJurisdictionStanding,
-  AttestedAtCitedJurisdiction,
-  AttestedJurisdictionGrainUnread,
-  SalesTaxIncludedJurisdictionUnread,
-  SalesTaxTreatmentUnrecorded,
-  RateTranscribedFromNamedReceiptLine,
-  RateDerivedFromReceiptBaseAndTax,
-  ResidualUseTaxOwed,
-  ResidualUseTaxNone,
-  ResidualUseTaxUnread,
-  UseTaxResidualStanding,
-  admit_lot_tax_population,
-  attested_lots,
-  residual_owed_lots,
-  unread_or_unrecorded_lots,
-  residual_destination_jurisdiction,
-  DestinationCitedByRate,
-  DestinationNotApplicableNoResidual,
-  DestinationUnreadWithResidualStanding,
-  ResidualDestinationReading,
-  lot_tax_covers_ledgers,
-  LotTaxJoinCovered,
-  LedgerMissingTax,
-  TaxWithoutLedger,
-  LotTaxJoinRepeatedLot,
-}
-import std.decl_ref { decl_ref, DeclarationRef, declaration_ref_eq }
-import std.measure { parts_per_million, parts_per_million_count, parts_per_million_scale_million }
-import extdeps.tax.statutory_rate { statutory_rate_value, EffectiveFrom, EffectiveDateUnread }
-import extdeps.tax.new_jersey_sales_and_use {
-  nj_statewide_sales_tax,
-  nj_uez_reduced_sales_tax,
-}
-import extdeps.tax.new_york_city_sales_and_use {
-  nyc_combined_sales_tax,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data tax_fixture_seed: InventoryLotAllocator = inventory_lot_allocator_initial()
-data lot_mt_collins: InventoryLotIdentity = mint_inventory_lot_identity(alloc: tax_fixture_seed).id
-data tax_alloc_after_mt_collins: InventoryLotAllocator = mint_inventory_lot_identity(alloc: tax_fixture_seed).alloc
-data lot_spark_uez: InventoryLotIdentity = mint_inventory_lot_identity(alloc: tax_alloc_after_mt_collins).id
-data tax_alloc_after_uez: InventoryLotAllocator = mint_inventory_lot_identity(alloc: tax_alloc_after_mt_collins).alloc
-data lot_marketplace: InventoryLotIdentity = mint_inventory_lot_identity(alloc: tax_alloc_after_uez).id
-data tax_alloc_after_marketplace: InventoryLotAllocator = mint_inventory_lot_identity(alloc: tax_alloc_after_uez).alloc
-data lot_attested_ny: InventoryLotIdentity = mint_inventory_lot_identity(alloc: tax_alloc_after_marketplace).id
-data tax_alloc_after_attested: InventoryLotAllocator = mint_inventory_lot_identity(alloc: tax_alloc_after_marketplace).alloc
-data lot_unrecorded: InventoryLotIdentity = mint_inventory_lot_identity(alloc: tax_alloc_after_attested).id
+data tax_fixture_seed: product.inventory.InventoryLotAllocator = product.inventory.inventory_lot_allocator_initial()
+data lot_mt_collins: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: tax_fixture_seed).id
+data tax_alloc_after_mt_collins: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: tax_fixture_seed).alloc
+data lot_spark_uez: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: tax_alloc_after_mt_collins).id
+data tax_alloc_after_uez: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: tax_alloc_after_mt_collins).alloc
+data lot_marketplace: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: tax_alloc_after_uez).id
+data tax_alloc_after_marketplace: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: tax_alloc_after_uez).alloc
+data lot_attested_ny: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: tax_alloc_after_marketplace).id
+data tax_alloc_after_attested: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: tax_alloc_after_marketplace).alloc
+data lot_unrecorded: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: tax_alloc_after_attested).id
 
-data nyc_residual: UseTaxResidualStanding = ResidualUseTaxOwed {
-  destination_combined_rate: nyc_combined_sales_tax,
+data nyc_residual: product.lot_sales_tax.UseTaxResidualStanding = product.lot_sales_tax.ResidualUseTaxOwed {
+  destination_combined_rate: extdeps.tax.new_york_city_sales_and_use.nyc_combined_sales_tax,
 }
 
-data fixture_population: List<LotTaxEvidence> = [
-  LotTaxEvidence {
+data fixture_population: std.types.List<product.lot_sales_tax.LotTaxEvidence> = [
+  product.lot_sales_tax.LotTaxEvidence {
     lot: lot_mt_collins,
-    standing: SalesTaxCollected {
-      collection: RateDerivedFromReceiptBaseAndTax {
-        jurisdiction: decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
-        rate: statutory_rate_value(r: nj_statewide_sales_tax),
+    standing: product.lot_sales_tax.SalesTaxCollected {
+      collection: product.lot_sales_tax.RateDerivedFromReceiptBaseAndTax {
+        jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
+        rate: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_jersey_sales_and_use.nj_statewide_sales_tax),
       },
       residual: nyc_residual,
     },
   },
-  LotTaxEvidence {
+  product.lot_sales_tax.LotTaxEvidence {
     lot: lot_spark_uez,
-    standing: SalesTaxCollected {
-      collection: RateTranscribedFromNamedReceiptLine {
-        jurisdiction: decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
-        rate: statutory_rate_value(r: nj_uez_reduced_sales_tax),
-        receipt_line_label: "New Jersey UEZ Tax" as NonEmptyStr,
+    standing: product.lot_sales_tax.SalesTaxCollected {
+      collection: product.lot_sales_tax.RateTranscribedFromNamedReceiptLine {
+        jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
+        rate: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_jersey_sales_and_use.nj_uez_reduced_sales_tax),
+        receipt_line_label: "New Jersey UEZ Tax" as std.types.NonEmptyStr,
       },
       residual: nyc_residual,
     },
   },
-  LotTaxEvidence {
+  product.lot_sales_tax.LotTaxEvidence {
     lot: lot_marketplace,
-    standing: SalesTaxIncludedJurisdictionUnread {
-      read_obligation: "marketplace-collected tax; jurisdiction and rate unverified" as NonEmptyStr,
+    standing: product.lot_sales_tax.SalesTaxIncludedJurisdictionUnread {
+      read_obligation: "marketplace-collected tax; jurisdiction and rate unverified" as std.types.NonEmptyStr,
     },
   },
-  LotTaxEvidence {
+  product.lot_sales_tax.LotTaxEvidence {
     lot: lot_attested_ny,
-    standing: SalesTaxAttestedIncluded {
-      jurisdiction: AttestedJurisdictionGrainUnread {
-        named_as_attested: "New York" as NonEmptyStr,
-        read_obligation: "read the tax line and establish which New York rate was charged" as NonEmptyStr,
+    standing: product.lot_sales_tax.SalesTaxAttestedIncluded {
+      jurisdiction: product.lot_sales_tax.AttestedJurisdictionGrainUnread {
+        named_as_attested: "New York" as std.types.NonEmptyStr,
+        read_obligation: "read the tax line and establish which New York rate was charged" as std.types.NonEmptyStr,
       },
-      residual: ResidualUseTaxUnread {
-        read_obligation: "unsettled until the grain above is read" as NonEmptyStr,
+      residual: product.lot_sales_tax.ResidualUseTaxUnread {
+        read_obligation: "unsettled until the grain above is read" as std.types.NonEmptyStr,
       },
-      attestation: "operator attests New York tax was paid; no tax line has been read" as NonEmptyStr,
+      attestation: "operator attests New York tax was paid; no tax line has been read" as std.types.NonEmptyStr,
     },
   },
-  LotTaxEvidence {
+  product.lot_sales_tax.LotTaxEvidence {
     lot: lot_unrecorded,
-    standing: SalesTaxTreatmentUnrecorded {
-      read_obligation: "no acquisition record; tax standing unknown" as NonEmptyStr,
+    standing: product.lot_sales_tax.SalesTaxTreatmentUnrecorded {
+      read_obligation: "no acquisition record; tax standing unknown" as std.types.NonEmptyStr,
     },
   },
 ]
 
 test fn w_statutory_rate_versions_are_read_where_claimed() -> Bool {
-  match nj_statewide_sales_tax.effective {
-    EffectiveFrom { date: _, instrument: _ } => true
-    EffectiveDateUnread { obligation: _ } => false
+  match extdeps.tax.new_jersey_sales_and_use.nj_statewide_sales_tax.effective {
+    extdeps.tax.statutory_rate.EffectiveFrom { date: _, instrument: _ } => true
+    extdeps.tax.statutory_rate.EffectiveDateUnread { obligation: _ } => false
   }
-    && match nj_uez_reduced_sales_tax.effective {
-      EffectiveFrom { date: _, instrument: _ } => false
-      EffectiveDateUnread { obligation: _ } => true
+    && match extdeps.tax.new_jersey_sales_and_use.nj_uez_reduced_sales_tax.effective {
+      extdeps.tax.statutory_rate.EffectiveFrom { date: _, instrument: _ } => false
+      extdeps.tax.statutory_rate.EffectiveDateUnread { obligation: _ } => true
     }
-    && match nyc_combined_sales_tax.effective {
-      EffectiveFrom { date: _, instrument: _ } => false
-      EffectiveDateUnread { obligation: _ } => true
+    && match extdeps.tax.new_york_city_sales_and_use.nyc_combined_sales_tax.effective {
+      extdeps.tax.statutory_rate.EffectiveFrom { date: _, instrument: _ } => false
+      extdeps.tax.statutory_rate.EffectiveDateUnread { obligation: _ } => true
     }
 }
 
 test fn w_state_grain_attestation_does_not_establish_a_city() -> Bool {
-  let selected = fixture_population.filter(row => inventory_lot_identity_eq(left: row.lot, right: lot_attested_ny))
+  let selected = fixture_population.filter(row => product.inventory.inventory_lot_identity_eq(left: row.lot, right: lot_attested_ny))
   selected.length() == 1 && match selected.first() {
     Absent => false
     Present { value: row } => match row.standing {
-      SalesTaxAttestedIncluded { jurisdiction: j, residual: r, attestation: _ } =>
+      product.lot_sales_tax.SalesTaxAttestedIncluded { jurisdiction: j, residual: r, attestation: _ } =>
         match j {
-          AttestedAtCitedJurisdiction { jurisdiction: _ } => false
-          AttestedJurisdictionGrainUnread { named_as_attested: n, read_obligation: _ } =>
-            n == ("New York" as NonEmptyStr)
+          product.lot_sales_tax.AttestedAtCitedJurisdiction { jurisdiction: _ } => false
+          product.lot_sales_tax.AttestedJurisdictionGrainUnread { named_as_attested: n, read_obligation: _ } =>
+            n == ("New York" as std.types.NonEmptyStr)
         }
         && match r {
-          ResidualUseTaxOwed { destination_combined_rate: _ } => false
-          ResidualUseTaxNone => false
-          ResidualUseTaxUnread { read_obligation: _ } => true
+          product.lot_sales_tax.ResidualUseTaxOwed { destination_combined_rate: _ } => false
+          product.lot_sales_tax.ResidualUseTaxNone => false
+          product.lot_sales_tax.ResidualUseTaxUnread { read_obligation: _ } => true
         }
-      SalesTaxCollected { collection: _, residual: _ } => false
-      SalesTaxIncludedJurisdictionUnread { read_obligation: _ } => false
-      SalesTaxTreatmentUnrecorded { read_obligation: _ } => false
+      product.lot_sales_tax.SalesTaxCollected { collection: _, residual: _ } => false
+      product.lot_sales_tax.SalesTaxIncludedJurisdictionUnread { read_obligation: _ } => false
+      product.lot_sales_tax.SalesTaxTreatmentUnrecorded { read_obligation: _ } => false
     }
   }
 }
 
 test fn w_collected_origin_joins_projected_destination() -> Bool {
-  match residual_destination_jurisdiction(residual: nyc_residual) {
-    DestinationCitedByRate { jurisdiction: dest } =>
-      declaration_ref_eq(
+  match product.lot_sales_tax.residual_destination_jurisdiction(residual: nyc_residual) {
+    product.lot_sales_tax.DestinationCitedByRate { jurisdiction: dest } =>
+      std.decl_ref.declaration_ref_eq(
         a: dest,
-        b: decl_ref(
+        b: std.decl_ref.decl_ref(
           module_path: "extdeps.tax.new_york_city_sales_and_use",
           decl_name: "new_york_city",
         ),
       )
-      && !declaration_ref_eq(
+      && !std.decl_ref.declaration_ref_eq(
         a: dest,
-        b: decl_ref(
+        b: std.decl_ref.decl_ref(
           module_path: "extdeps.tax.new_jersey_sales_and_use",
           decl_name: "new_jersey",
         ),
       )
-    DestinationNotApplicableNoResidual => false
-    DestinationUnreadWithResidualStanding => false
+    product.lot_sales_tax.DestinationNotApplicableNoResidual => false
+    product.lot_sales_tax.DestinationUnreadWithResidualStanding => false
   }
 }
 
 test fn w_residual_destination_is_projected_from_its_rate() -> Bool {
-  match residual_destination_jurisdiction(residual: nyc_residual) {
-    DestinationCitedByRate { jurisdiction: j } =>
-      declaration_ref_eq(
+  match product.lot_sales_tax.residual_destination_jurisdiction(residual: nyc_residual) {
+    product.lot_sales_tax.DestinationCitedByRate { jurisdiction: j } =>
+      std.decl_ref.declaration_ref_eq(
         a: j,
-        b: decl_ref(
+        b: std.decl_ref.decl_ref(
           module_path: "extdeps.tax.new_york_city_sales_and_use",
           decl_name: "new_york_city",
         ),
       )
-    DestinationNotApplicableNoResidual => false
-    DestinationUnreadWithResidualStanding => false
+    product.lot_sales_tax.DestinationNotApplicableNoResidual => false
+    product.lot_sales_tax.DestinationUnreadWithResidualStanding => false
   }
-  && match residual_destination_jurisdiction(residual: ResidualUseTaxNone) {
-    DestinationCitedByRate { jurisdiction: _ } => false
-    DestinationNotApplicableNoResidual => true
-    DestinationUnreadWithResidualStanding => false
+  && match product.lot_sales_tax.residual_destination_jurisdiction(residual: product.lot_sales_tax.ResidualUseTaxNone) {
+    product.lot_sales_tax.DestinationCitedByRate { jurisdiction: _ } => false
+    product.lot_sales_tax.DestinationNotApplicableNoResidual => true
+    product.lot_sales_tax.DestinationUnreadWithResidualStanding => false
   }
-  && match residual_destination_jurisdiction(
-    residual: ResidualUseTaxUnread {
-      read_obligation: "probe arm; no destination to project" as NonEmptyStr,
-    },
+  && match product.lot_sales_tax.residual_destination_jurisdiction(
+    residual: (product.lot_sales_tax.ResidualUseTaxUnread {
+      read_obligation: "probe arm; no destination to project" as std.types.NonEmptyStr,
+    }),
   ) {
-    DestinationCitedByRate { jurisdiction: _ } => false
-    DestinationNotApplicableNoResidual => false
-    DestinationUnreadWithResidualStanding => true
+    product.lot_sales_tax.DestinationCitedByRate { jurisdiction: _ } => false
+    product.lot_sales_tax.DestinationNotApplicableNoResidual => false
+    product.lot_sales_tax.DestinationUnreadWithResidualStanding => true
   }
 }
 
 test fn w_derived_and_transcribed_rates_are_exact_millionths() -> Bool {
-  parts_per_million_count(m: statutory_rate_value(r: nj_statewide_sales_tax)) == 66250
-    && parts_per_million_count(m: statutory_rate_value(r: nj_uez_reduced_sales_tax)) == 33125
-    && parts_per_million_count(m: statutory_rate_value(r: nyc_combined_sales_tax)) == 88750
-    && parts_per_million_count(m: statutory_rate_value(r: nj_uez_reduced_sales_tax)) * 2
-      == parts_per_million_count(m: statutory_rate_value(r: nj_statewide_sales_tax))
-    && parts_per_million_count(m: statutory_rate_value(r: nj_statewide_sales_tax)) < parts_per_million_scale_million()
+  std.measure.parts_per_million_count(m: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_jersey_sales_and_use.nj_statewide_sales_tax)) == 66250
+    && std.measure.parts_per_million_count(m: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_jersey_sales_and_use.nj_uez_reduced_sales_tax)) == 33125
+    && std.measure.parts_per_million_count(m: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_york_city_sales_and_use.nyc_combined_sales_tax)) == 88750
+    && std.measure.parts_per_million_count(m: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_jersey_sales_and_use.nj_uez_reduced_sales_tax)) * 2
+      == std.measure.parts_per_million_count(m: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_jersey_sales_and_use.nj_statewide_sales_tax))
+    && std.measure.parts_per_million_count(m: extdeps.tax.statutory_rate.statutory_rate_value(r: extdeps.tax.new_jersey_sales_and_use.nj_statewide_sales_tax)) < std.measure.parts_per_million_scale_million()
 }
 
 test fn w_population_fold_refuses_a_repeated_lot() -> Bool {
-  match admit_lot_tax_population(rows: fixture_population) {
-    LotTaxPopulationComplete { rows: admitted } =>
+  match product.lot_sales_tax.admit_lot_tax_population(rows: fixture_population) {
+    product.lot_sales_tax.LotTaxPopulationComplete { rows: admitted } =>
       admitted.length() == 5
-        && residual_owed_lots(rows: admitted).length() == 2
-        && attested_lots(rows: admitted).length() == 1
-        && unread_or_unrecorded_lots(rows: admitted).length() == 2
-    LotTaxPopulationRepeatedLot { lot: _, first_ordinal: _, ledger_ordinal: _ } => false
+        && product.lot_sales_tax.residual_owed_lots(rows: admitted).length() == 2
+        && product.lot_sales_tax.attested_lots(rows: admitted).length() == 1
+        && product.lot_sales_tax.unread_or_unrecorded_lots(rows: admitted).length() == 2
+    product.lot_sales_tax.LotTaxPopulationRepeatedLot { lot: _, first_ordinal: _, ledger_ordinal: _ } => false
   }
-    && match admit_lot_tax_population(rows: concat(fixture_population, [
-      LotTaxEvidence {
+    && match product.lot_sales_tax.admit_lot_tax_population(rows: concat(fixture_population, [
+      (product.lot_sales_tax.LotTaxEvidence {
         lot: lot_mt_collins,
-        standing: SalesTaxTreatmentUnrecorded { read_obligation: "duplicate" as NonEmptyStr },
-      },
+        standing: (product.lot_sales_tax.SalesTaxTreatmentUnrecorded { read_obligation: "duplicate" as std.types.NonEmptyStr }),
+      }),
     ])) {
-      LotTaxPopulationComplete { rows: _ } => false
-      LotTaxPopulationRepeatedLot { lot: l, first_ordinal: first, ledger_ordinal: later } =>
-        inventory_lot_identity_eq(left: l, right: lot_mt_collins)
+      product.lot_sales_tax.LotTaxPopulationComplete { rows: _ } => false
+      product.lot_sales_tax.LotTaxPopulationRepeatedLot { lot: l, first_ordinal: first, ledger_ordinal: later } =>
+        product.inventory.inventory_lot_identity_eq(left: l, right: lot_mt_collins)
           && first == 0
           && later == 5
     }
 }
 
 test fn w_nonadjacent_repetition_preserves_first_refusal_ordinals() -> Bool {
-  match admit_lot_tax_population(rows: concat(fixture_population.take(n: 3), [
-    LotTaxEvidence {
+  match product.lot_sales_tax.admit_lot_tax_population(rows: concat(fixture_population.take(n: 3), [
+    (product.lot_sales_tax.LotTaxEvidence {
       lot: lot_spark_uez,
-      standing: SalesTaxTreatmentUnrecorded { read_obligation: "first repeated identity" as NonEmptyStr },
-    },
-    LotTaxEvidence {
+      standing: (product.lot_sales_tax.SalesTaxTreatmentUnrecorded { read_obligation: "first repeated identity" as std.types.NonEmptyStr }),
+    }),
+    (product.lot_sales_tax.LotTaxEvidence {
       lot: lot_mt_collins,
-      standing: SalesTaxTreatmentUnrecorded { read_obligation: "later repeated identity" as NonEmptyStr },
-    },
+      standing: (product.lot_sales_tax.SalesTaxTreatmentUnrecorded { read_obligation: "later repeated identity" as std.types.NonEmptyStr }),
+    }),
   ])) {
-    LotTaxPopulationComplete { rows: _ } => false
-    LotTaxPopulationRepeatedLot { lot: l, first_ordinal: first, ledger_ordinal: later } =>
-      inventory_lot_identity_eq(left: l, right: lot_spark_uez)
+    product.lot_sales_tax.LotTaxPopulationComplete { rows: _ } => false
+    product.lot_sales_tax.LotTaxPopulationRepeatedLot { lot: l, first_ordinal: first, ledger_ordinal: later } =>
+      product.inventory.inventory_lot_identity_eq(left: l, right: lot_spark_uez)
         && first == 1 && later == 3
   }
 }
 
 test fn w_omitting_a_residual_lot_changes_the_derived_count() -> Bool {
-  residual_owed_lots(rows: fixture_population).length() == 2
-    && residual_owed_lots(rows: fixture_population.skip(n: 1)).length() == 1
+  product.lot_sales_tax.residual_owed_lots(rows: fixture_population).length() == 2
+    && product.lot_sales_tax.residual_owed_lots(rows: fixture_population.skip(n: 1)).length() == 1
     && match fixture_population.first() {
       Absent => false
       Present { value: row } =>
-        attested_lots(rows: [row]).length() == 0
-          && residual_owed_lots(rows: [row]).length() == 1
+        product.lot_sales_tax.attested_lots(rows: [row]).length() == 0
+          && product.lot_sales_tax.residual_owed_lots(rows: [row]).length() == 1
     }
 }
 
 test fn w_unread_residual_is_not_a_known_owe() -> Bool {
-  residual_owed_lots(rows: [LotTaxEvidence {
+  product.lot_sales_tax.residual_owed_lots(rows: [product.lot_sales_tax.LotTaxEvidence {
     lot: lot_mt_collins,
-    standing: SalesTaxCollected {
-      collection: RateTranscribedFromNamedReceiptLine {
-        jurisdiction: decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
-        rate: parts_per_million(count: 1),
-        receipt_line_label: "tax" as NonEmptyStr,
+    standing: product.lot_sales_tax.SalesTaxCollected {
+      collection: product.lot_sales_tax.RateTranscribedFromNamedReceiptLine {
+        jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
+        rate: std.measure.parts_per_million(count: 1),
+        receipt_line_label: "tax" as std.types.NonEmptyStr,
       },
-      residual: ResidualUseTaxUnread { read_obligation: "destination rate unread" as NonEmptyStr },
+      residual: product.lot_sales_tax.ResidualUseTaxUnread { read_obligation: "destination rate unread" as std.types.NonEmptyStr },
     },
   }]).length() == 0
 }
@@ -285,24 +234,24 @@ test fn w_unread_residual_is_not_a_known_owe() -> Bool {
 test fn w_equal_length_is_not_tax_coverage() -> Bool {
   let lots = [lot_mt_collins, lot_spark_uez, lot_marketplace]
   let tax = [
-    LotTaxEvidence {
+    product.lot_sales_tax.LotTaxEvidence {
       lot: lot_mt_collins,
-      standing: SalesTaxTreatmentUnrecorded { read_obligation: "a" as NonEmptyStr },
+      standing: product.lot_sales_tax.SalesTaxTreatmentUnrecorded { read_obligation: "a" as std.types.NonEmptyStr },
     },
-    LotTaxEvidence {
+    product.lot_sales_tax.LotTaxEvidence {
       lot: lot_spark_uez,
-      standing: SalesTaxTreatmentUnrecorded { read_obligation: "b" as NonEmptyStr },
+      standing: product.lot_sales_tax.SalesTaxTreatmentUnrecorded { read_obligation: "b" as std.types.NonEmptyStr },
     },
-    LotTaxEvidence {
+    product.lot_sales_tax.LotTaxEvidence {
       lot: lot_unrecorded,
-      standing: SalesTaxTreatmentUnrecorded { read_obligation: "orphan" as NonEmptyStr },
+      standing: product.lot_sales_tax.SalesTaxTreatmentUnrecorded { read_obligation: "orphan" as std.types.NonEmptyStr },
     },
   ]
   lots.length() == tax.length()
-    && match lot_tax_covers_ledgers(lots: lots, tax: tax) {
-      LotTaxJoinCovered { rows: _ } => false
-      LedgerMissingTax { lot: l } => inventory_lot_identity_eq(left: l, right: lot_marketplace)
-      TaxWithoutLedger { lot: _ } => false
-      LotTaxJoinRepeatedLot { lot: _, first_ordinal: _, ledger_ordinal: _ } => false
+    && match product.lot_sales_tax.lot_tax_covers_ledgers(lots: lots, tax: tax) {
+      product.lot_sales_tax.LotTaxJoinCovered { rows: _ } => false
+      product.lot_sales_tax.LedgerMissingTax { lot: l } => product.inventory.inventory_lot_identity_eq(left: l, right: lot_marketplace)
+      product.lot_sales_tax.TaxWithoutLedger { lot: _ } => false
+      product.lot_sales_tax.LotTaxJoinRepeatedLot { lot: _, first_ordinal: _, ledger_ordinal: _ } => false
     }
 }

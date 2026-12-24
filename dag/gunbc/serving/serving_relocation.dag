@@ -1,34 +1,7 @@
 module gunbc.serving.serving_relocation
 
-import std.types { Int, Bool, NonEmptyStr, List, String, brand }
-import std.nat { Nat }
-import std.integer { nat_to_int }
-import extdeps.languages.json.emit { JsonValue, json_kv, json_int, json_string, json_object, serialize_json }
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq, declaration_ref_display_key }
-import std.interval { degenerate_interval }
-import std.pareto { AxisGap, AxisReading, HigherIsBetter, LowerIsBetter, ParetoEntry, SelectionAxis }
-import std.decision {
-  HardConstraint, NonMoneyConstraint, UniqueSurvivorElsePrefer, SelectionPolicy, SelectionReceipt,
-  SelectedWithin, SelectionNeedsEvidence, SelectionNeedsPolicy, RealizationSelectionRefused,
-  NoFeasibleRealization, CandidateFieldUnestablished, DecisionVariable, ContextParameter,
-  DecisionConstraint, ObjectiveTerm, ObjectiveMeasure, ChoiceDomain, DecisionSubject, DecisionRegion,
-  DecisionAssessment, PhysicalModelUnestablished, CausalModelUnestablished,
-  select_realization, policy_identity_of,
-}
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import gunbc.serving.turn_admission {
-  ServingSessionRecord, ServingSessionResidency, ServingSessionPlacement, ServingHostTierStanding,
-  ServingGpuPrefixStanding, serving_session_standing, serving_session_placement,
-  serving_unread_when_owner_unprobed,
-  ServingCoTenancy, GroupIdle, GroupOccupied, CoTenancyUnread,
-}
-import gunbc.serving.caller_backlog {
-  CallerBacklogSnapshot, CallerWorkRecord, CallerWorkPhase, RecoveryEvent, SeatRef, PartitionId,
-  ReservationRef, LogicalWorkId, rebind_reservation, logical_work_eq,
-}
 
-type ConversationId = NonEmptyStr where brand("ConversationId")
+type ConversationId = std.types.NonEmptyStr where brand("ConversationId")
 type PlacementRevision = Int
 
 type DemandStanding = NextTurnReady | AwaitingTool | AwaitingPerson | Finished
@@ -51,134 +24,134 @@ fn reconstruction_is_complete(e: ReconstructionEvidence) -> Bool {
     && e.destination_meets_model_contract && e.destination_meets_quality_contract
 }
 
-type MethodAdmission = MethodAdmitted { method: StateEstablishmentMethod } | MethodNotAdmitted { reason: NonEmptyStr }
+type MethodAdmission = MethodAdmitted { method: StateEstablishmentMethod } | MethodNotAdmitted { reason: std.types.NonEmptyStr }
 
 fn admit_state_method(method: StateEstablishmentMethod, evidence: ReconstructionEvidence) -> MethodAdmission {
   match method {
     RestoreCompatibleSavedState =>
-      MethodNotAdmitted { reason: "no cross-engine KV transfer is established; restore is a declared method with no admitted case" as NonEmptyStr }
+      MethodNotAdmitted { reason: "no cross-engine KV transfer is established; restore is a declared method with no admitted case" as std.types.NonEmptyStr }
     ReconstructFromCompleteRequest =>
       if reconstruction_is_complete(e: evidence) {
         MethodAdmitted { method: ReconstructFromCompleteRequest }
       } else {
-        MethodNotAdmitted { reason: "the request does not carry everything needed to continue, or the destination is not established against the model and quality contract" as NonEmptyStr }
+        MethodNotAdmitted { reason: "the request does not carry everything needed to continue, or the destination is not established against the model and quality contract" as std.types.NonEmptyStr }
       }
   }
 }
 
-data ax_net: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "ax_net")
-data ax_service_class: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "ax_service_class")
-data id_subject: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_subject")
-data id_field: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_field")
-data id_constraints: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_constraints")
-data id_evidence: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_evidence")
-data id_objective: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_objective")
-data id_domain: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_domain")
-data id_parameter: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_parameter")
-data id_policy_stay: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_policy_stay")
-data id_term: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_term")
-data id_var: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_var")
-data id_region: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_region")
-data id_stay: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_candidate_stay")
+data ax_net: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "ax_net")
+data ax_service_class: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "ax_service_class")
+data id_subject: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_subject")
+data id_field: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_field")
+data id_constraints: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_constraints")
+data id_evidence: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_evidence")
+data id_objective: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_objective")
+data id_domain: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_domain")
+data id_parameter: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_parameter")
+data id_policy_stay: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_policy_stay")
+data id_term: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_term")
+data id_var: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_var")
+data id_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_region")
+data id_stay: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_relocation", decl_name: "rloc_candidate_stay")
 
-data rloc_variable: DecisionVariable = DecisionVariable { identity: id_var }
-data rloc_constraint: DecisionConstraint = DecisionConstraint { identity: id_constraints }
-data rloc_parameter: ContextParameter = ContextParameter { identity: id_parameter }
-data rloc_decision_region: DecisionRegion = DecisionRegion { identity: id_region }
-data rloc_domain: ChoiceDomain = ChoiceDomain { identity: id_domain, variables: [rloc_variable] }
+data rloc_variable: std.decision.DecisionVariable = std.decision.DecisionVariable { identity: id_var }
+data rloc_constraint: std.decision.DecisionConstraint = std.decision.DecisionConstraint { identity: id_constraints }
+data rloc_parameter: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_parameter }
+data rloc_decision_region: std.decision.DecisionRegion = std.decision.DecisionRegion { identity: id_region }
+data rloc_domain: std.decision.ChoiceDomain = std.decision.ChoiceDomain { identity: id_domain, variables: [rloc_variable] }
 
-fn rloc_subject(term_ground: CitedFigureStanding) -> DecisionSubject {
-  DecisionSubject {
+fn rloc_subject(term_ground: extdeps.external_authority.CitedFigureStanding) -> std.decision.DecisionSubject {
+  std.decision.DecisionSubject {
     identity: id_subject,
-    question: "relocate this conversation's continuation to the most admissible placement, or stay" as NonEmptyStr,
+    question: "relocate this conversation's continuation to the most admissible placement, or stay" as std.types.NonEmptyStr,
     parameters: [rloc_parameter], constraints: [rloc_constraint],
-    objective: ObjectiveMeasure { identity: id_objective, goal: HigherIsBetter, terms: [ObjectiveTerm { identity: id_term, ground: term_ground }] },
+    objective: std.decision.ObjectiveMeasure { identity: id_objective, goal: std.pareto.HigherIsBetter, terms: [std.decision.ObjectiveTerm { identity: id_term, ground: term_ground }] },
     choice_domain: rloc_domain,
   }
 }
 
-fn rloc_unread_assessment() -> DecisionAssessment {
-  DecisionAssessment {
-    subject: rloc_subject(term_ground: TranscribedUncited { read_obligation: "relocation net benefit (throughput gain minus transition, destination harm and starvation cost) is unread on the fleet" as NonEmptyStr }),
+fn rloc_unread_assessment() -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
+    subject: rloc_subject(term_ground: extdeps.external_authority.TranscribedUncited { read_obligation: "relocation net benefit (throughput gain minus transition, destination harm and starvation cost) is unread on the fleet" as std.types.NonEmptyStr }),
     sensitivities: [], constraints: [], parameters: [],
-    selected_candidate: Absent, term_drops: [],
-    physical_model: PhysicalModelUnestablished { subject: id_subject, read_obligation: "fleet performance for this move is unread" as NonEmptyStr },
-    causal_model: CausalModelUnestablished { subject: id_subject, read_obligation: "how relocation net benefit varies with placement is unread" as NonEmptyStr },
+    selected_candidate: std.optional.Absent, term_drops: [],
+    physical_model: std.decision.PhysicalModelUnestablished { subject: id_subject, read_obligation: "fleet performance for this move is unread" as std.types.NonEmptyStr },
+    causal_model: std.decision.CausalModelUnestablished { subject: id_subject, read_obligation: "how relocation net benefit varies with placement is unread" as std.types.NonEmptyStr },
   }
 }
 
-fn ax_reading(axis: DeclarationRef, v: Int) -> AxisReading { AxisReading { axis: axis, interval_micro: degenerate_interval(point: v) } }
+fn ax_reading(axis: std.decl_ref.DeclarationRef, v: Int) -> std.pareto.AxisReading { std.pareto.AxisReading { axis: axis, interval_micro: std.interval.degenerate_interval(point: v) } }
 
-fn rloc_axes() -> List<SelectionAxis> {
+fn rloc_axes() -> std.types.List<std.pareto.SelectionAxis> {
   [
-    SelectionAxis { identity: ax_net, goal: HigherIsBetter },
-    SelectionAxis { identity: ax_service_class, goal: LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ax_net, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: ax_service_class, goal: std.pareto.LowerIsBetter },
   ]
 }
 
-fn stay_candidate(net: Int) -> ParetoEntry {
-  ParetoEntry {
-    identity: id_stay, display_label: "stay" as NonEmptyStr,
+fn stay_candidate(net: Int) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
+    identity: id_stay, display_label: "stay" as std.types.NonEmptyStr,
     readings: [ax_reading(axis: ax_net, v: net), ax_reading(axis: ax_service_class, v: 0)],
     missing_inputs: [],
   }
 }
 
-fn move_candidate(id: DeclarationRef, label: NonEmptyStr, net: Int, service_class: Int) -> ParetoEntry {
-  ParetoEntry {
+fn move_candidate(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, net: Int, service_class: Int) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: id, display_label: label,
     readings: [ax_reading(axis: ax_net, v: net), ax_reading(axis: ax_service_class, v: service_class)],
     missing_inputs: [],
   }
 }
 
-fn move_candidate_unknown_gain(id: DeclarationRef, label: NonEmptyStr, service_class: Int) -> ParetoEntry {
-  ParetoEntry {
+fn move_candidate_unknown_gain(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, service_class: Int) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: id, display_label: label,
     readings: [ax_reading(axis: ax_service_class, v: service_class)],
-    missing_inputs: [AxisGap { axis: ax_net, cause: "expected improvement for this move is not established" as NonEmptyStr }],
+    missing_inputs: [std.pareto.AxisGap { axis: ax_net, cause: "expected improvement for this move is not established" as std.types.NonEmptyStr }],
   }
 }
 
-fn capacity_bound() -> HardConstraint {
-  HardConstraint { identity: id_constraints, axis: ax_service_class, bound_micro: 1000, denomination: NonMoneyConstraint }
+fn capacity_bound() -> std.decision.HardConstraint {
+  std.decision.HardConstraint { identity: id_constraints, axis: ax_service_class, bound_micro: 1000, denomination: std.decision.NonMoneyConstraint }
 }
 
 type RelocationDecision
-  = Move { destination_label: NonEmptyStr, receipt: SelectionReceipt }
+  = Move { destination_label: std.types.NonEmptyStr, receipt: std.decision.SelectionReceipt }
   | Stay
-  | NotEstablished { reason: NonEmptyStr }
+  | NotEstablished { reason: std.types.NonEmptyStr }
   | CompetingMovesNeedPolicy
   | DeferredDemandNotReady { demand: DemandStanding }
   | NoAdmissibleTransition
-  | Evacuate { destination_label: NonEmptyStr, receipt: SelectionReceipt }
-  | ReconciliationRequired { obligation: NonEmptyStr }
-  | NoImbalanceToRelieve { source_load: Nat, destination_load: Nat }
-  | ImbalanceUnread { obligation: NonEmptyStr }
+  | Evacuate { destination_label: std.types.NonEmptyStr, receipt: std.decision.SelectionReceipt }
+  | ReconciliationRequired { obligation: std.types.NonEmptyStr }
+  | NoImbalanceToRelieve { source_load: std.nat.Nat, destination_load: std.nat.Nat }
+  | ImbalanceUnread { obligation: std.types.NonEmptyStr }
 
-fn decide_relocation(field: List<ParetoEntry>, assessment: DecisionAssessment) -> RelocationDecision {
-  match select_realization(
+fn decide_relocation(field: std.types.List<std.pareto.ParetoEntry>, assessment: std.decision.DecisionAssessment) -> RelocationDecision {
+  match std.decision.select_realization(
     assessment: assessment,
     candidate_field_identity: id_field,
     field: field,
     axes: rloc_axes(),
     constraints: [capacity_bound()],
     constraint_authority: id_constraints,
-    policy: UniqueSurvivorElsePrefer { identity: id_policy_stay, preferred: id_stay },
+    policy: (std.decision.UniqueSurvivorElsePrefer { identity: id_policy_stay, preferred: id_stay }),
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: r } =>
-      if declaration_ref_eq(a: c.identity, b: id_stay) { Stay } else { Move { destination_label: c.display_label, receipt: r } }
-    SelectionNeedsEvidence { needs: _ } => NotEstablished { reason: "economic move not established: a funded axis has no reading" as NonEmptyStr }
-    SelectionNeedsPolicy { survivors: _ } => CompetingMovesNeedPolicy
-    RealizationSelectionRefused { defects: _ } => NoAdmissibleTransition
-    NoFeasibleRealization { causes: _, scope: _ } => NoAdmissibleTransition
-    CandidateFieldUnestablished { causes: _ } => NotEstablished { reason: "candidate field unestablished" as NonEmptyStr }
+    std.decision.SelectedWithin { candidate: c, receipt: r } =>
+      if std.decl_ref.declaration_ref_eq(a: c.identity, b: id_stay) { Stay } else { Move { destination_label: c.display_label, receipt: r } }
+    std.decision.SelectionNeedsEvidence { needs: _ } => NotEstablished { reason: "economic move not established: a funded axis has no reading" as std.types.NonEmptyStr }
+    std.decision.SelectionNeedsPolicy { survivors: _ } => CompetingMovesNeedPolicy
+    std.decision.RealizationSelectionRefused { defects: _ } => NoAdmissibleTransition
+    std.decision.NoFeasibleRealization { causes: _, scope: _ } => NoAdmissibleTransition
+    std.decision.CandidateFieldUnestablished { causes: _ } => NotEstablished { reason: "candidate field unestablished" as std.types.NonEmptyStr }
   }
 }
 
-fn decide_evacuation(field: List<ParetoEntry>, assessment: DecisionAssessment) -> RelocationDecision {
-  match decide_relocation(field: filter(field, e => !declaration_ref_eq(a: e.identity, b: id_stay)), assessment: assessment) {
+fn decide_evacuation(field: std.types.List<std.pareto.ParetoEntry>, assessment: std.decision.DecisionAssessment) -> RelocationDecision {
+  match decide_relocation(field: filter(field, e => !std.decl_ref.declaration_ref_eq(a: e.identity, b: id_stay)), assessment: assessment) {
     Move { destination_label: d, receipt: r } => Evacuate { destination_label: d, receipt: r }
     Stay => NoAdmissibleTransition
     NotEstablished { reason: why } => NotEstablished { reason: why }
@@ -192,80 +165,80 @@ fn decide_evacuation(field: List<ParetoEntry>, assessment: DecisionAssessment) -
   }
 }
 
-fn defer_when_demand_not_ready(demand: DemandStanding, field: List<ParetoEntry>, assessment: DecisionAssessment) -> RelocationDecision {
+fn defer_when_demand_not_ready(demand: DemandStanding, field: std.types.List<std.pareto.ParetoEntry>, assessment: std.decision.DecisionAssessment) -> RelocationDecision {
   match demand {
     NextTurnReady => decide_relocation(field: field, assessment: assessment)
     _ => DeferredDemandNotReady { demand: demand }
   }
 }
 
-fn demand_not_ready_reason(demand: DemandStanding) -> NonEmptyStr {
+fn demand_not_ready_reason(demand: DemandStanding) -> std.types.NonEmptyStr {
   match demand {
-    NextTurnReady => "deferred: the next turn is ready (not a dormancy deferral)" as NonEmptyStr
-    AwaitingTool => "deferred: awaiting a tool return; re-evaluate when it arrives" as NonEmptyStr
-    AwaitingPerson => "deferred: awaiting the person; re-evaluate at their next turn" as NonEmptyStr
-    Finished => "deferred: the conversation is finished; there is no next turn to place" as NonEmptyStr
+    NextTurnReady => "deferred: the next turn is ready (not a dormancy deferral)" as std.types.NonEmptyStr
+    AwaitingTool => "deferred: awaiting a tool return; re-evaluate when it arrives" as std.types.NonEmptyStr
+    AwaitingPerson => "deferred: awaiting the person; re-evaluate at their next turn" as std.types.NonEmptyStr
+    Finished => "deferred: the conversation is finished; there is no next turn to place" as std.types.NonEmptyStr
   }
 }
 
-fn decide_with_retain_promise(source_over_promise: Bool, field: List<ParetoEntry>, assessment: DecisionAssessment) -> RelocationDecision {
+fn decide_with_retain_promise(source_over_promise: Bool, field: std.types.List<std.pareto.ParetoEntry>, assessment: std.decision.DecisionAssessment) -> RelocationDecision {
   if source_over_promise {
-    ReconciliationRequired { obligation: "the source is over its retained-capacity promise; reconcile the obligation, do not treat relocation as free" as NonEmptyStr }
+    ReconciliationRequired { obligation: "the source is over its retained-capacity promise; reconcile the obligation, do not treat relocation as free" as std.types.NonEmptyStr }
   } else {
     decide_relocation(field: field, assessment: assessment)
   }
 }
 
 type LoadImbalance
-  = RebalancingMove { source_load: Nat, destination_load: Nat }
-  | BalancedOrDestinationBusier { source_load: Nat, destination_load: Nat }
-  | LoadComparisonUnread { obligation: NonEmptyStr }
+  = RebalancingMove { source_load: std.nat.Nat, destination_load: std.nat.Nat }
+  | BalancedOrDestinationBusier { source_load: std.nat.Nat, destination_load: std.nat.Nat }
+  | LoadComparisonUnread { obligation: std.types.NonEmptyStr }
 
-data rloc_host_observation_standing: NonEmptyStr = "operator-observed from srv1 router log lines (ad-hoc attribution), not a standing instrument (gunbc.design_argument::epistemic_humility)" as NonEmptyStr
+data rloc_host_observation_standing: std.types.NonEmptyStr = "operator-observed from srv1 router log lines (ad-hoc attribution), not a standing instrument (gunbc.design_argument::epistemic_humility)" as std.types.NonEmptyStr
 
-fn load_imbalance(source: ServingCoTenancy, destination: ServingCoTenancy) -> LoadImbalance {
+fn load_imbalance(source: gunbc.serving.turn_admission.ServingCoTenancy, destination: gunbc.serving.turn_admission.ServingCoTenancy) -> LoadImbalance {
   match source {
-    CoTenancyUnread { obligation: o } => LoadComparisonUnread { obligation: o }
-    GroupIdle => match destination {
-      CoTenancyUnread { obligation: o } => LoadComparisonUnread { obligation: o }
-      GroupIdle => compare_load(source: 0, destination: 0)
-      GroupOccupied { occupants: d } => compare_load(source: 0, destination: d)
+    gunbc.serving.turn_admission.CoTenancyUnread { obligation: o } => LoadComparisonUnread { obligation: o }
+    gunbc.serving.turn_admission.GroupIdle => match destination {
+      gunbc.serving.turn_admission.CoTenancyUnread { obligation: o } => LoadComparisonUnread { obligation: o }
+      gunbc.serving.turn_admission.GroupIdle => compare_load(source: 0, destination: 0)
+      gunbc.serving.turn_admission.GroupOccupied { occupants: d } => compare_load(source: 0, destination: d)
     }
-    GroupOccupied { occupants: s } => match destination {
-      CoTenancyUnread { obligation: o } => LoadComparisonUnread { obligation: o }
-      GroupIdle => compare_load(source: s, destination: 0)
-      GroupOccupied { occupants: d } => compare_load(source: s, destination: d)
+    gunbc.serving.turn_admission.GroupOccupied { occupants: s } => match destination {
+      gunbc.serving.turn_admission.CoTenancyUnread { obligation: o } => LoadComparisonUnread { obligation: o }
+      gunbc.serving.turn_admission.GroupIdle => compare_load(source: s, destination: 0)
+      gunbc.serving.turn_admission.GroupOccupied { occupants: d } => compare_load(source: s, destination: d)
     }
   }
 }
 
-fn compare_load(source: Nat, destination: Nat) -> LoadImbalance {
-  if nat_to_int(destination) + 1 < nat_to_int(source) {
+fn compare_load(source: std.nat.Nat, destination: std.nat.Nat) -> LoadImbalance {
+  if std.integer.nat_to_int(destination) + 1 < std.integer.nat_to_int(source) {
     RebalancingMove { source_load: source, destination_load: destination }
   } else {
     BalancedOrDestinationBusier { source_load: source, destination_load: destination }
   }
 }
 
-type CandidateDestination { candidate: DeclarationRef, destination: ServingCoTenancy }
+type CandidateDestination { candidate: std.decl_ref.DeclarationRef, destination: gunbc.serving.turn_admission.ServingCoTenancy }
 
-fn destination_load_for(loadings: List<CandidateDestination>, candidate: DeclarationRef) -> ServingCoTenancy {
+fn destination_load_for(loadings: std.types.List<CandidateDestination>, candidate: std.decl_ref.DeclarationRef) -> gunbc.serving.turn_admission.ServingCoTenancy {
   let observed = fold(loadings, init: [], f: fn(acc, cd) {
-    if declaration_ref_eq(a: cd.candidate, b: candidate) { concat(acc, [cd.destination]) } else { acc }
+    if std.decl_ref.declaration_ref_eq(a: cd.candidate, b: candidate) { concat(acc, [cd.destination]) } else { acc }
   })
   if any(observed, _ => true) {
     match all_agree(xs: observed) {
-      Present { value: d } => d
-      Absent => CoTenancyUnread { obligation: "conflicting destination co-tenancy readings were supplied for one move candidate; the move is refused rather than decided by which reading the fold met first (one authoritative reading per destination)" as NonEmptyStr }
+      std.optional.Present { value: d } => d
+      std.optional.Absent => gunbc.serving.turn_admission.CoTenancyUnread { obligation: "conflicting destination co-tenancy readings were supplied for one move candidate; the move is refused rather than decided by which reading the fold met first (one authoritative reading per destination)" as std.types.NonEmptyStr }
     }
   } else {
-    CoTenancyUnread { obligation: "no destination co-tenancy was supplied for this move candidate; its destination load is never assumed free" as NonEmptyStr }
+    gunbc.serving.turn_admission.CoTenancyUnread { obligation: "no destination co-tenancy was supplied for this move candidate; its destination load is never assumed free" as std.types.NonEmptyStr }
   }
 }
 
-type AgreementScan = SeenNothing | Agreed { value: ServingCoTenancy } | Conflict
+type AgreementScan = SeenNothing | Agreed { value: gunbc.serving.turn_admission.ServingCoTenancy } | Conflict
 
-fn all_agree(xs: List<ServingCoTenancy>) -> Optional<ServingCoTenancy> {
+fn all_agree(xs: std.types.List<gunbc.serving.turn_admission.ServingCoTenancy>) -> std.optional.Optional<gunbc.serving.turn_admission.ServingCoTenancy> {
   match fold(xs, init: SeenNothing, f: fn(acc, x) {
     match acc {
       SeenNothing => Agreed { value: x }
@@ -273,62 +246,62 @@ fn all_agree(xs: List<ServingCoTenancy>) -> Optional<ServingCoTenancy> {
       Agreed { value: v } => if co_tenancy_eq(a: v, b: x) { acc } else { Conflict }
     }
   }) {
-    Agreed { value: v } => Present { value: v }
-    _ => Absent
+    Agreed { value: v } => std.optional.Present { value: v }
+    _ => std.optional.Absent
   }
 }
 
-fn co_tenancy_eq(a: ServingCoTenancy, b: ServingCoTenancy) -> Bool {
+fn co_tenancy_eq(a: gunbc.serving.turn_admission.ServingCoTenancy, b: gunbc.serving.turn_admission.ServingCoTenancy) -> Bool {
   match a {
-    GroupIdle => match b { GroupIdle => true _ => false }
-    GroupOccupied { occupants: s } => match b { GroupOccupied { occupants: d } => s == d _ => false }
-    CoTenancyUnread { obligation: o1 } => match b { CoTenancyUnread { obligation: o2 } => (o1 as String) == (o2 as String) _ => false }
+    gunbc.serving.turn_admission.GroupIdle => match b { gunbc.serving.turn_admission.GroupIdle => true _ => false }
+    gunbc.serving.turn_admission.GroupOccupied { occupants: s } => match b { gunbc.serving.turn_admission.GroupOccupied { occupants: d } => s == d _ => false }
+    gunbc.serving.turn_admission.CoTenancyUnread { obligation: o1 } => match b { gunbc.serving.turn_admission.CoTenancyUnread { obligation: o2 } => (o1 as String) == (o2 as String) _ => false }
   }
 }
 
-type BalancedLoad { source: Nat, destination: Nat }
+type BalancedLoad { source: std.nat.Nat, destination: std.nat.Nat }
 
 type ImbalanceScreen {
-  survivors: List<ParetoEntry>
-  balanced: Optional<BalancedLoad>
-  unread_obligation: Optional<NonEmptyStr>
+  survivors: std.types.List<std.pareto.ParetoEntry>
+  balanced: std.optional.Optional<BalancedLoad>
+  unread_obligation: std.optional.Optional<std.types.NonEmptyStr>
 }
 
-fn screen_relocation(source: ServingCoTenancy, destinations: List<CandidateDestination>, field: List<ParetoEntry>) -> ImbalanceScreen {
+fn screen_relocation(source: gunbc.serving.turn_admission.ServingCoTenancy, destinations: std.types.List<CandidateDestination>, field: std.types.List<std.pareto.ParetoEntry>) -> ImbalanceScreen {
   fold(field,
-    init: ImbalanceScreen { survivors: [], balanced: Absent, unread_obligation: Absent },
+    init: ImbalanceScreen { survivors: [], balanced: std.optional.Absent, unread_obligation: std.optional.Absent },
     f: fn(acc, e) {
-      if declaration_ref_eq(a: e.identity, b: id_stay) {
+      if std.decl_ref.declaration_ref_eq(a: e.identity, b: id_stay) {
         ImbalanceScreen { survivors: concat(acc.survivors, [e]), balanced: acc.balanced, unread_obligation: acc.unread_obligation }
       } else {
         match load_imbalance(source: source, destination: destination_load_for(loadings: destinations, candidate: e.identity)) {
           RebalancingMove { source_load: _, destination_load: _ } =>
             ImbalanceScreen { survivors: concat(acc.survivors, [e]), balanced: acc.balanced, unread_obligation: acc.unread_obligation }
           BalancedOrDestinationBusier { source_load: s, destination_load: d } =>
-            ImbalanceScreen { survivors: acc.survivors, balanced: match acc.balanced { Present { value: _ } => acc.balanced Absent => Present { value: BalancedLoad { source: s, destination: d } } }, unread_obligation: acc.unread_obligation }
+            ImbalanceScreen { survivors: acc.survivors, balanced: match acc.balanced { std.optional.Present { value: _ } => acc.balanced std.optional.Absent => std.optional.Present { value: BalancedLoad { source: s, destination: d } } }, unread_obligation: acc.unread_obligation }
           LoadComparisonUnread { obligation: o } =>
-            ImbalanceScreen { survivors: acc.survivors, balanced: acc.balanced, unread_obligation: match acc.unread_obligation { Present { value: _ } => acc.unread_obligation Absent => Present { value: o } } }
+            ImbalanceScreen { survivors: acc.survivors, balanced: acc.balanced, unread_obligation: match acc.unread_obligation { std.optional.Present { value: _ } => acc.unread_obligation std.optional.Absent => std.optional.Present { value: o } } }
         }
       }
     })
 }
 
 fn decide_with_imbalance_precondition(
-  source: ServingCoTenancy,
-  destinations: List<CandidateDestination>,
-  field: List<ParetoEntry>,
-  assessment: DecisionAssessment,
+  source: gunbc.serving.turn_admission.ServingCoTenancy,
+  destinations: std.types.List<CandidateDestination>,
+  field: std.types.List<std.pareto.ParetoEntry>,
+  assessment: std.decision.DecisionAssessment,
 ) -> RelocationDecision {
   match screen_relocation(source: source, destinations: destinations, field: field) {
     ImbalanceScreen { survivors: surv, balanced: bal, unread_obligation: unread } =>
-      if any(surv, e => !declaration_ref_eq(a: e.identity, b: id_stay)) {
+      if any(surv, e => !std.decl_ref.declaration_ref_eq(a: e.identity, b: id_stay)) {
         decide_relocation(field: surv, assessment: assessment)
       } else {
         match unread {
-          Present { value: o } => ImbalanceUnread { obligation: o }
-          Absent => match bal {
-            Present { value: b } => NoImbalanceToRelieve { source_load: b.source, destination_load: b.destination }
-            Absent => decide_relocation(field: surv, assessment: assessment)
+          std.optional.Present { value: o } => ImbalanceUnread { obligation: o }
+          std.optional.Absent => match bal {
+            std.optional.Present { value: b } => NoImbalanceToRelieve { source_load: b.source, destination_load: b.destination }
+            std.optional.Absent => decide_relocation(field: surv, assessment: assessment)
           }
         }
       }
@@ -336,35 +309,35 @@ fn decide_with_imbalance_precondition(
 }
 
 type TransitionAllowance {
-  reconstructions: Nat
-  overlapping_handoffs: Nat
+  reconstructions: std.nat.Nat
+  overlapping_handoffs: std.nat.Nat
 }
 
-type RenderedIntent = IntentPayload { intent: MoveIntent, payload: String } | NoIntent { reason: NonEmptyStr }
+type RenderedIntent = IntentPayload { intent: MoveIntent, payload: String } | NoIntent { reason: std.types.NonEmptyStr }
 
-fn method_name(method: StateEstablishmentMethod) -> NonEmptyStr {
+fn method_name(method: StateEstablishmentMethod) -> std.types.NonEmptyStr {
   match method {
-    RestoreCompatibleSavedState => "restore" as NonEmptyStr
-    ReconstructFromCompleteRequest => "reconstruct" as NonEmptyStr
+    RestoreCompatibleSavedState => "restore" as std.types.NonEmptyStr
+    ReconstructFromCompleteRequest => "reconstruct" as std.types.NonEmptyStr
   }
 }
 
 fn intent_payload(i: MoveIntent) -> RenderedIntent {
-  IntentPayload { intent: i, payload: serialize_json(v: move_intent_json(i: i)) }
+  IntentPayload { intent: i, payload: extdeps.languages.json.emit.serialize_json(v: move_intent_json(i: i)) }
 }
 
 fn render_move_intent(
   conversation: ConversationId,
-  from_launch: NonEmptyStr,
+  from_launch: std.types.NonEmptyStr,
   current_revision: PlacementRevision,
-  authorization: NonEmptyStr,
+  authorization: std.types.NonEmptyStr,
   allowance: TransitionAllowance,
   method: StateEstablishmentMethod,
   evidence: ReconstructionEvidence,
-  source: ServingCoTenancy,
-  destinations: List<CandidateDestination>,
-  field: List<ParetoEntry>,
-  assessment: DecisionAssessment,
+  source: gunbc.serving.turn_admission.ServingCoTenancy,
+  destinations: std.types.List<CandidateDestination>,
+  field: std.types.List<std.pareto.ParetoEntry>,
+  assessment: std.decision.DecisionAssessment,
 ) -> RenderedIntent {
   match admit_state_method(method: method, evidence: evidence) {
     MethodNotAdmitted { reason: why } => NoIntent { reason: why }
@@ -378,15 +351,15 @@ fn render_move_intent(
 
 fn render_admitted_move_intent(
   conversation: ConversationId,
-  from_launch: NonEmptyStr,
+  from_launch: std.types.NonEmptyStr,
   current_revision: PlacementRevision,
-  authorization: NonEmptyStr,
+  authorization: std.types.NonEmptyStr,
   allowance: TransitionAllowance,
   method: StateEstablishmentMethod,
-  source: ServingCoTenancy,
-  destinations: List<CandidateDestination>,
-  field: List<ParetoEntry>,
-  assessment: DecisionAssessment,
+  source: gunbc.serving.turn_admission.ServingCoTenancy,
+  destinations: std.types.List<CandidateDestination>,
+  field: std.types.List<std.pareto.ParetoEntry>,
+  assessment: std.decision.DecisionAssessment,
 ) -> RenderedIntent {
   match decide_with_imbalance_precondition(source: source, destinations: destinations, field: field, assessment: assessment) {
     Move { destination_label: dest, receipt: r } =>
@@ -400,15 +373,15 @@ fn render_admitted_move_intent(
         allowance: allowance,
         receipt: r,
       })
-    Stay => NoIntent { reason: "stay preferred: no move intent" as NonEmptyStr }
+    Stay => NoIntent { reason: "stay preferred: no move intent" as std.types.NonEmptyStr }
     NotEstablished { reason: reason } => NoIntent { reason: reason }
-    CompetingMovesNeedPolicy => NoIntent { reason: "several moves survive and stay is not among them; a policy must choose" as NonEmptyStr }
+    CompetingMovesNeedPolicy => NoIntent { reason: "several moves survive and stay is not among them; a policy must choose" as std.types.NonEmptyStr }
     DeferredDemandNotReady { demand: d } => NoIntent { reason: demand_not_ready_reason(demand: d) }
-    NoAdmissibleTransition => NoIntent { reason: "no admissible transition" as NonEmptyStr }
-    Evacuate { destination_label: _, receipt: _ } => NoIntent { reason: "evacuation is a separate mandatory-drain path, not an economic move intent" as NonEmptyStr }
+    NoAdmissibleTransition => NoIntent { reason: "no admissible transition" as std.types.NonEmptyStr }
+    Evacuate { destination_label: _, receipt: _ } => NoIntent { reason: "evacuation is a separate mandatory-drain path, not an economic move intent" as std.types.NonEmptyStr }
     ReconciliationRequired { obligation: o } => NoIntent { reason: o }
     NoImbalanceToRelieve { source_load: _, destination_load: _ } =>
-      NoIntent { reason: "no imbalance to relieve: the destination is not established lighter than the source; a sideways move here is churn, not relief" as NonEmptyStr }
+      NoIntent { reason: "no imbalance to relieve: the destination is not established lighter than the source; a sideways move here is churn, not relief" as std.types.NonEmptyStr }
     ImbalanceUnread { obligation: o } => NoIntent { reason: o }
   }
 }
@@ -417,50 +390,50 @@ type HandoffPhase = Selecting | Prepared | Dispatched | Committed | Retired | In
 
 type MoveIntent {
   conversation: ConversationId
-  from_launch: NonEmptyStr
+  from_launch: std.types.NonEmptyStr
   current_revision: PlacementRevision
-  destination_label: NonEmptyStr
+  destination_label: std.types.NonEmptyStr
   method: StateEstablishmentMethod
-  authorization: NonEmptyStr
+  authorization: std.types.NonEmptyStr
   allowance: TransitionAllowance
-  receipt: SelectionReceipt
+  receipt: std.decision.SelectionReceipt
 }
 
-fn move_intent_json(i: MoveIntent) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "conversation", value: json_string(s: i.conversation)),
-    json_kv(key: "from", value: json_string(s: i.from_launch)),
-    json_kv(key: "revision", value: json_int(n: i.current_revision)),
-    json_kv(key: "destination", value: json_string(s: i.destination_label)),
-    json_kv(key: "method", value: json_string(s: method_name(method: i.method))),
-    json_kv(key: "authorization", value: json_string(s: i.authorization)),
-    json_kv(key: "allowance", value: json_object(members: [
-      json_kv(key: "reconstructions", value: json_int(n: nat_to_int(n: i.allowance.reconstructions))),
-      json_kv(key: "overlapping_handoffs", value: json_int(n: nat_to_int(n: i.allowance.overlapping_handoffs))),
+fn move_intent_json(i: MoveIntent) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "conversation", value: extdeps.languages.json.emit.json_string(s: i.conversation)),
+    extdeps.languages.json.emit.json_kv(key: "from", value: extdeps.languages.json.emit.json_string(s: i.from_launch)),
+    extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_int(n: i.current_revision)),
+    extdeps.languages.json.emit.json_kv(key: "destination", value: extdeps.languages.json.emit.json_string(s: i.destination_label)),
+    extdeps.languages.json.emit.json_kv(key: "method", value: extdeps.languages.json.emit.json_string(s: method_name(method: i.method))),
+    extdeps.languages.json.emit.json_kv(key: "authorization", value: extdeps.languages.json.emit.json_string(s: i.authorization)),
+    extdeps.languages.json.emit.json_kv(key: "allowance", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "reconstructions", value: extdeps.languages.json.emit.json_int(n: std.integer.nat_to_int(n: i.allowance.reconstructions))),
+      extdeps.languages.json.emit.json_kv(key: "overlapping_handoffs", value: extdeps.languages.json.emit.json_int(n: std.integer.nat_to_int(n: i.allowance.overlapping_handoffs))),
     ])),
-    json_kv(key: "receipt_selected", value: json_string(s: declaration_ref_display_key(ref: i.receipt.selected_identity))),
-    json_kv(key: "receipt_policy", value: json_string(s: declaration_ref_display_key(ref: policy_identity_of(policy: i.receipt.applied_policy)))),
+    extdeps.languages.json.emit.json_kv(key: "receipt_selected", value: extdeps.languages.json.emit.json_string(s: std.decl_ref.declaration_ref_display_key(ref: i.receipt.selected_identity))),
+    extdeps.languages.json.emit.json_kv(key: "receipt_policy", value: extdeps.languages.json.emit.json_string(s: std.decl_ref.declaration_ref_display_key(ref: std.decision.policy_identity_of(policy: i.receipt.applied_policy)))),
   ])
 }
 
 type HandoffRecord {
   conversation: ConversationId
   revision: PlacementRevision
-  source_seat: SeatRef
-  destination_seat: SeatRef
+  source_seat: gunbc.serving.caller_backlog.SeatRef
+  destination_seat: gunbc.serving.caller_backlog.SeatRef
   phase: HandoffPhase
   method: StateEstablishmentMethod
 }
 
 type MoveClaim
   = MoveClaimed
-  | MoveAlreadyClaimed { held: SeatRef? }
+  | MoveAlreadyClaimed { held: gunbc.serving.caller_backlog.SeatRef? }
   | MoveClaimUnknown
   | MoveClaimDuplicate
   | MoveClaimRefusedTerminal
 
-fn claim_move(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, from_seat: SeatRef, to_seat: SeatRef) -> MoveClaim {
-  match rebind_reservation(snapshot: snapshot, work: work, expected: Present { value: from_seat }, next: to_seat) {
+fn claim_move(snapshot: gunbc.serving.caller_backlog.CallerBacklogSnapshot, work: gunbc.serving.caller_backlog.LogicalWorkId, from_seat: gunbc.serving.caller_backlog.SeatRef, to_seat: gunbc.serving.caller_backlog.SeatRef) -> MoveClaim {
+  match gunbc.serving.caller_backlog.rebind_reservation(snapshot: snapshot, work: work, expected: (std.optional.Present { value: from_seat }), next: to_seat) {
     ReservationRebound { record: _ } => MoveClaimed
     RebindPredecessorMismatch { held: h } => MoveAlreadyClaimed { held: h }
     RebindUnknownWork => MoveClaimUnknown
@@ -469,14 +442,14 @@ fn claim_move(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, from_seat: S
   }
 }
 
-type PrepareOutcome = HandoffPrepared { residency: ServingSessionResidency } | PinnedNotRelocated { reason: NonEmptyStr } | DestinationHeld { owner: NonEmptyStr }
+type PrepareOutcome = HandoffPrepared { residency: gunbc.serving.turn_admission.ServingSessionResidency } | PinnedNotRelocated { reason: std.types.NonEmptyStr } | DestinationHeld { owner: std.types.NonEmptyStr }
 
-fn prepare_handoff(record: ServingSessionRecord, current_launch: NonEmptyStr, host: ServingHostTierStanding, gpu: ServingGpuPrefixStanding, destination_launch: NonEmptyStr) -> PrepareOutcome {
-  let residency = serving_session_standing(record: record, current_launch: current_launch, host: host, gpu: gpu)
+fn prepare_handoff(record: gunbc.serving.turn_admission.ServingSessionRecord, current_launch: std.types.NonEmptyStr, host: gunbc.serving.turn_admission.ServingHostTierStanding, gpu: gunbc.serving.turn_admission.ServingGpuPrefixStanding, destination_launch: std.types.NonEmptyStr) -> PrepareOutcome {
+  let residency = gunbc.serving.turn_admission.serving_session_standing(record: record, current_launch: current_launch, host: host, gpu: gpu)
   match residency {
     ResidencyUnread { obligation: o } => PinnedNotRelocated { reason: o }
     _ =>
-      match serving_session_placement(residency: residency, record: record, candidate_launch: destination_launch) {
+      match gunbc.serving.turn_admission.serving_session_placement(residency: residency, record: record, candidate_launch: destination_launch) {
         PlacementFree => HandoffPrepared { residency: residency }
         OwnedByAnotherReplica { owner: owner } => DestinationHeld { owner: owner }
       }
@@ -499,11 +472,11 @@ fn attempt_dispatch(record: HandoffRecord) -> DispatchOutcome {
 
 type ReconcileOutcome = Reconciled { record: HandoffRecord } | RefusedUnreconcilable | NewConversationDenied
 
-fn reconcile_after_restart(durable: HandoffRecord?, in_memory_binding_present: Bool, work: LogicalWorkId, durable_work: LogicalWorkId) -> ReconcileOutcome {
+fn reconcile_after_restart(durable: HandoffRecord?, in_memory_binding_present: Bool, work: gunbc.serving.caller_backlog.LogicalWorkId, durable_work: gunbc.serving.caller_backlog.LogicalWorkId) -> ReconcileOutcome {
   match durable {
-    Present { value: rec } =>
-      if logical_work_eq(a: work, b: durable_work) { Reconciled { record: rec } } else { RefusedUnreconcilable }
-    Absent =>
+    std.optional.Present { value: rec } =>
+      if gunbc.serving.caller_backlog.logical_work_eq(a: work, b: durable_work) { Reconciled { record: rec } } else { RefusedUnreconcilable }
+    std.optional.Absent =>
       if in_memory_binding_present { RefusedUnreconcilable } else { NewConversationDenied }
   }
 }

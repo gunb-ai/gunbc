@@ -1,70 +1,54 @@
 module v2.test.claim.emit.rust_primitive_seed_differential
 
-import std.algebra { fold_list, string_contains }
-import std.optional { Optional, Present, Absent }
-import extdeps.languages.rust.emit { rust_host_bridge_shapes, rust_simple_method_specs }
-import std.primitive_projection { primitive_identity_runtime_name }
-import v2.extdeps.languages.rust { rust_primitive_realization_rows }
-import v2.std.compilers.target_model {
-  PrimitiveFreeCall,
-  PrimitiveMethodCall,
-  PrimitivePassBySharedReference,
-  PrimitivePassByValue,
-  PrimitiveResultAsReturned,
-  PrimitiveResultInSharedHandle,
-  TargetPrimitiveRealization
-}
-import v2.std.node { symbol_lexeme }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rust_primitive_seed_row_named(name: String) -> Optional<TargetPrimitiveRealization> {
-  fold_list(
-    xs: rust_primitive_realization_rows(),
-    empty: Absent,
+fn rust_primitive_seed_row_named(name: String) -> std.optional.Optional<v2.std.compilers.target_model.TargetPrimitiveRealization> {
+  std.algebra.fold_list(
+    xs: v2.extdeps.languages.rust.rust_primitive_realization_rows(),
+    empty: std.optional.Absent,
     cons: fn(acc, row) {
-      if row.primitive.decl_name == concat(name, "_contract", "") { Present { value: row } } else { acc }
+      if row.primitive.decl_name == concat(name, "_contract", "") { std.optional.Present { value: row } } else { acc }
     }
   )
 }
 
-fn rust_primitive_first_arg_by_shared_reference(row: TargetPrimitiveRealization) -> Bool {
-  fold_list(
+fn rust_primitive_first_arg_by_shared_reference(row: v2.std.compilers.target_model.TargetPrimitiveRealization) -> Bool {
+  std.algebra.fold_list(
     xs: row.arguments,
     empty: false,
     cons: fn(acc, a) {
       acc || match a.passing {
-        PrimitivePassBySharedReference { prefix_token: _ } => true
-        PrimitivePassByValue => false
+        v2.std.compilers.target_model.PrimitivePassBySharedReference { prefix_token: _ } => true
+        v2.std.compilers.target_model.PrimitivePassByValue => false
       }
     }
   )
 }
 
-fn rust_primitive_result_wraps(row: TargetPrimitiveRealization) -> Bool {
+fn rust_primitive_result_wraps(row: v2.std.compilers.target_model.TargetPrimitiveRealization) -> Bool {
   match row.result {
-    PrimitiveResultAsReturned => false
-    PrimitiveResultInSharedHandle { constructor: _ } => true
+    v2.std.compilers.target_model.PrimitiveResultAsReturned => false
+    v2.std.compilers.target_model.PrimitiveResultInSharedHandle { constructor: _ } => true
   }
 }
 
 fn rust_primitive_agrees_with_registry(name: String) -> Bool {
-  fold_list(
-    xs: rust_host_bridge_shapes,
+  std.algebra.fold_list(
+    xs: extdeps.languages.rust.emit.rust_host_bridge_shapes,
     empty: false,
     cons: fn(acc, entry) {
-      if primitive_identity_runtime_name(identity: entry.primitive) == name {
+      if std.primitive_projection.primitive_identity_runtime_name(identity: entry.primitive) == name {
         match rust_primitive_seed_row_named(name: name) {
-          Present { value: row } =>
+          std.optional.Present { value: row } =>
             match row.form {
-              PrimitiveFreeCall { callee: c } =>
-                (symbol_lexeme(sym: c) == entry.bridge_name)
+              v2.std.compilers.target_model.PrimitiveFreeCall { callee: c } =>
+                (v2.std.node.symbol_lexeme(sym: c) == entry.bridge_name)
                 && (rust_primitive_first_arg_by_shared_reference(row: row) == entry.passes_by_ref)
                 && (rust_primitive_result_wraps(row: row) == entry.wraps_result)
-              PrimitiveMethodCall { method: _ } => false
+              v2.std.compilers.target_model.PrimitiveMethodCall { method: _ } => false
             }
-          Absent => false
+          std.optional.Absent => false
         }
       } else { acc }
     }
@@ -72,21 +56,21 @@ fn rust_primitive_agrees_with_registry(name: String) -> Bool {
 }
 
 fn rust_primitive_agrees_with_method_spec(name: String) -> Bool {
-  fold_list(
-    xs: rust_simple_method_specs,
+  std.algebra.fold_list(
+    xs: extdeps.languages.rust.emit.rust_simple_method_specs,
     empty: false,
     cons: fn(acc, spec) {
       if spec.method_name == name {
         match rust_primitive_seed_row_named(name: name) {
-          Present { value: row } =>
+          std.optional.Present { value: row } =>
             match row.form {
-              PrimitiveMethodCall { method: m } =>
-                (symbol_lexeme(sym: m) == spec.method_name)
-                && (string_contains(s: spec.template, pattern: "&\{arg\}") == rust_primitive_first_arg_by_shared_reference(row: row))
+              v2.std.compilers.target_model.PrimitiveMethodCall { method: m } =>
+                (v2.std.node.symbol_lexeme(sym: m) == spec.method_name)
+                && (std.algebra.string_contains(s: spec.template, pattern: "&\{arg\}") == rust_primitive_first_arg_by_shared_reference(row: row))
                 && (rust_primitive_result_wraps(row: row) == spec.wraps_result)
-              PrimitiveFreeCall { callee: _ } => false
+              v2.std.compilers.target_model.PrimitiveFreeCall { callee: _ } => false
             }
-          Absent => false
+          std.optional.Absent => false
         }
       } else { acc }
     }
