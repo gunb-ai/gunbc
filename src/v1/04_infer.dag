@@ -3946,8 +3946,6 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation, scope: InferSco
       scope: scope)
   } else { none }
   let either_optional = declared.return_cardinality == v1.std.core.CardOptional || produced.return_cardinality == v1.std.core.CardOptional
-  let declared_coproduct_head = nominal_coproduct_head_name(n: declared, scope: scope)
-  let produced_coproduct_head = nominal_coproduct_head_name(n: produced, scope: scope)
   let declared_is_generic = (declared.params |> count) > 0 || match declared.inferred {
     Present { value: v1.std.core.TypeVariable { id: _ } } => true
     _ => false
@@ -3994,12 +3992,12 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation, scope: InferSco
     InhabitanceRefused { reason: RefusedCollectionAtEstablishedIdentity }
   } else if product_at_scalar_declared_type(declared: declared, produced: produced, scope: scope) {
     InhabitanceRefused { reason: RefusedProductAtScalar }
+  } else if product_versus_coproduct_head_mismatch(declared: declared, produced: produced, scope: scope) {
+    InhabitanceRefused { reason: RefusedProductCoproductHeadMismatch }
   } else if coproduct_declared_head_rejects_foreign_coproduct(
       position: obligation.position, declared: declared,
       produced: produced, scope: scope) {
     InhabitanceRefused { reason: RefusedDistinctCoproductHead }
-  } else if product_versus_coproduct_head_mismatch(declared: declared, produced: produced, scope: scope) {
-    InhabitanceRefused { reason: RefusedProductCoproductHeadMismatch }
   } else {
     match refinement_inhabitance(declared: declared, produced: produced, scope: scope) {
       Present { value: RefinementWidensToDeclaredBase } => Inhabits
