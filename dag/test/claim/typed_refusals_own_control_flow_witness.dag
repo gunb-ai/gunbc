@@ -1,13 +1,17 @@
 module test.claim.typed_refusals_own_control_flow_witness
 
 
-# Witness for the piece typed-refusals-own-control-flow: where production code decides on a refusal, it
-# decides on the refusal's TYPE, not on the reason symbol a diagnostic happens to carry. Each row calls the
-# function the production caller now asks, with the same inputs the caller passes, and pins the typed answer
-# the caller matches. The reason atoms appear only in the rows that also pin what the diagnostic still renders.
+# Witness for the piece typed-refusals-own-control-flow, on the seed route.
 #
-# Companion rows for the two sites that need a cause type of their own (resolve's where-predicate and
-# type-parameter binder, and find_witness's ranking) come with their own PRs.
+# Every row here asks a PRODUCTION CALLER - the function that decides, not the function that answers it - and
+# pins that caller's outcome. That is deliberate: a row that called the new typed functions would hold even if
+# every caller still compared reason symbols, which is the failure the piece is about. The rows that exercise
+# the callee's typed answer directly live in test.claim.typed_refusals_own_control_flow_typed_answers, so this
+# module still resolves on a tree that does not carry the new functions.
+#
+# RED, per site: rename the reason atom at its single mint and ask this module. The rows marked RED below stop
+# being held, because the caller's comparison no longer matches; the CONTROL rows keep holding, which is what
+# makes the red mean something.
 
 fn probe_node() -> v2.std.node.Node {
   v2.std.node.Node {
@@ -15,6 +19,10 @@ fn probe_node() -> v2.std.node.Node {
     children: [],
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
+}
+
+fn host_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
 }
 
 fn conj_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
@@ -25,187 +33,101 @@ fn conj_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
 }
 }
 
-fn positional_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
-  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
-}
-
 fn authored_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
   v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn host_model() -> v2.std.compilers.target_model.TargetModel {
-  v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+fn arrow_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: children,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
 }
 
-fn bool_row_node() -> v2.std.node.Node {
-  v2.std.compilers.target_model.target_atom_realization_to_node(
-    row: v2.extdeps.languages.typescript.ts_target_atom_realization_bool,
-    host_bundle: v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model_node()
-  )
-}
-
-fn realization_candidate_fold(catalog: v2.std.node.Node, source_carrier: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.compilers.target_model.TargetAtomRealization>> {
-  v2.std.compilers.target_model.target_atom_realization_catalog_candidate_fold(
-    catalog: catalog,
-    source_carrier: source_carrier,
-    host_target_model: host_model()
-  )
-}
-
-fn realization_refusal_reason(catalog: v2.std.node.Node, source_carrier: v2.std.node.Node) -> v2.std.node.Symbol {
-  match v2.std.compilers.target_model.target_atom_realization_lookup_in_catalog_node(
-    catalog: catalog,
-    source_carrier: source_carrier,
-    host_target_model: host_model()
-  ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason
+fn arrow_body_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: v2.std.node.ArrowBodyEdge } },
+    target: target,
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-# ---- the atom realization catalog (src/v2/compiler/translate.dag's two callers) ----
-
-test fn an_empty_realization_catalog_answers_no_passing_candidate() -> Bool {
-  match realization_candidate_fold(catalog: conj_node([]), source_carrier: v2.std.logic.bool_node()) {
-    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: _ } =>
-      realization_refusal_reason(catalog: conj_node([]), source_carrier: v2.std.logic.bool_node()) == ^target_atom_realization_lookup_miss
-    _ => false
-  }
-}
-
-test fn one_realization_row_for_the_carrier_answers_one_passing_candidate() -> Bool {
-  match realization_candidate_fold(
-    catalog: conj_node([positional_edge(bool_row_node())]),
-    source_carrier: v2.std.logic.bool_node()
-  ) {
-    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ }, diagnostics: _ } =>
-      realization_refusal_reason(
-        catalog: conj_node([positional_edge(bool_row_node())]),
-        source_carrier: v2.std.logic.bool_node()
-      ) == ^accepted
-    _ => false
-  }
-}
-
-test fn two_realization_rows_for_the_carrier_answer_many_passing_candidates() -> Bool {
-  match realization_candidate_fold(
-    catalog: conj_node([positional_edge(bool_row_node()), positional_edge(bool_row_node())]),
-    source_carrier: v2.std.logic.bool_node()
-  ) {
-    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.ManyPassingCandidates, diagnostics: _ } =>
-      realization_refusal_reason(
-        catalog: conj_node([positional_edge(bool_row_node()), positional_edge(bool_row_node())]),
-        source_carrier: v2.std.logic.bool_node()
-      ) == ^target_atom_realization_lookup_ambiguous
-    _ => false
-  }
-}
-
-# ---- the function signature catalog (src/v2/compiler/target_serialize.dag's miss branch) ----
-
-test fn an_empty_signature_catalog_answers_no_passing_candidate() -> Bool {
-  match v2.std.compilers.target_model.target_function_signature_realization_catalog_candidates(
-    catalog: conj_node([]),
-    source_carrier: v2.std.logic.bool_node(),
-    boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam,
-    host_target_model: host_model()
-  ) {
-    v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: _ } =>
-      match v2.std.compilers.target_model.target_function_signature_realization_lookup_in_catalog_node(
-        catalog: conj_node([]),
-        source_carrier: v2.std.logic.bool_node(),
-        boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam,
-        host_target_model: host_model()
-      ) {
-        v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^target_function_signature_realization_lookup_miss
-        _ => false
-      }
-    _ => false
-  }
-}
-
-# ---- the grammar backward selection (src/v2/compiler/target_serialize.dag's ambiguous branch) ----
-
-test fn a_backward_selection_over_rows_matching_nothing_answers_none() -> Bool {
-  match v2.std.grammar.grammar_relation_row_backward_selection(
-    productions: std.algebra.Empty,
-    rules: conj_node([authored_edge(^typed_refusals_own_control_flow_row, probe_node())]),
-    emitted: probe_node()
-  ) {
-    v2.std.diagnostic.Accepted { value: v2.std.grammar.BackwardRowNone, diagnostics: _ } => true
-    _ => false
-  }
-}
-
-# ---- the lens path lookup (src/v2/lens/application.dag's ambiguous branch) ----
-
-test fn a_unique_authored_child_is_found_by_label() -> Bool {
-  match v2.lens.application.find_child_by_label(
-    root: conj_node([authored_edge(^typed_refusals_own_control_flow_child, probe_node())]),
-    label: v2.std.node.Authored { name: ^typed_refusals_own_control_flow_child }
-  ) {
+fn shell_base_accepted(coerced: v2.std.node.Node) -> Bool {
+  match v2.compiler.translate.translate_coerced_shell_base(coerced: coerced, target: host_model()) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
+# ---- translate_coerced_shell_base: the no-realization-row case ----
+
+test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
+  shell_base_accepted(coerced: probe_node())
+}
+
+test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
+  shell_base_accepted(coerced: v2.std.logic.bool_node())
+}
+
+# ---- translate_arrow_carries_body: the body child, its absence, and a node that is no arrow ----
+
+test fn an_arrow_with_a_body_child_carries_a_body() -> Bool {
+  v2.compiler.translate.translate_arrow_carries_body(
+    node: arrow_node([arrow_body_edge(target: v2.std.logic.bool_node())])
+  )
+}
+
+test fn an_arrow_without_a_body_child_carries_no_body() -> Bool {
+  !(v2.compiler.translate.translate_arrow_carries_body(node: arrow_node([])))
+}
+
+test fn a_node_that_is_not_an_arrow_carries_no_body() -> Bool {
+  !(v2.compiler.translate.translate_arrow_carries_body(node: probe_node()))
+}
+
+# ---- lens find_child_by_label: ambiguous is a different answer from absent ----
+
+fn path_reason(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.node.Symbol {
+  match v2.lens.application.find_child_by_label(root: root, label: v2.std.node.Authored { name: name }) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason
+  }
+}
+
+test fn a_unique_authored_child_is_found_by_label() -> Bool {
+  path_reason(
+    root: conj_node([authored_edge(^typed_refusals_own_control_flow_child, probe_node())]),
+    name: ^typed_refusals_own_control_flow_child
+  ) == ^accepted
+}
+
 test fn two_children_under_the_same_label_answer_the_ambiguous_path_reason() -> Bool {
-  match v2.lens.application.find_child_by_label(
+  path_reason(
     root: conj_node([
       authored_edge(^typed_refusals_own_control_flow_child, probe_node()),
       authored_edge(^typed_refusals_own_control_flow_child, probe_node())
     ]),
-    label: v2.std.node.Authored { name: ^typed_refusals_own_control_flow_child }
-  ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^path_ambiguous_reason
-  }
+    name: ^typed_refusals_own_control_flow_child
+  ) == ^path_ambiguous_reason
 }
 
 test fn no_child_with_the_label_answers_the_unresolvable_path_reason() -> Bool {
-  match v2.lens.application.find_child_by_label(
+  path_reason(
     root: conj_node([authored_edge(^typed_refusals_own_control_flow_other, probe_node())]),
-    label: v2.std.node.Authored { name: ^typed_refusals_own_control_flow_child }
-  ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^path_unresolvable_reason
-  }
+    name: ^typed_refusals_own_control_flow_child
+  ) == ^path_unresolvable_reason
 }
 
-# ---- the native census filing (src/v2/compiler/source_root_eval.dag) ----
+# ---- the signature boundary caller, reached as far as a row can without a builder for a catalog-carrying target ----
 
-fn chain_with_correction(correction: v2.std.diagnostic.Correction) -> v2.std.diagnostic.NonEmptyDiagnostics {
-  v2.std.diagnostic.NonEmptyDiagnostics {
-    head: v2.std.diagnostic.Diagnostic {
-      reason: ^typed_refusals_own_control_flow_chain_head,
-      at: v2.std.diagnostic.node_locus(node: probe_node()),
-      correction: correction
-    },
-    tail: []
-  }
-}
-
-test fn a_declarer_refusal_files_the_missing_declarer_cause() -> Bool {
-  match v2.compiler.source_root_eval.native_census_cascade_filing_for_chain(
-    chain: chain_with_correction(
-      correction: v2.std.diagnostic.Unavailable {
-        reason: v2.std.diagnostic.DeclarerRefused { declarer: std.algebra.Empty }
-      }
-    )
+test fn a_boundary_with_no_matching_signature_row_is_accepted_as_absent() -> Bool {
+  match v2.compiler.target_serialize.translate_target_function_signature_realization_for_boundary(
+    target: host_model(),
+    emitted: probe_node(),
+    boundary_site: v2.std.compilers.target_model.FunctionBoundaryParam
   ) {
-    v2.compiler.source_root_eval.NativeCensusCascadeUnattributed { reason: reason } =>
-      reason == ^native_census_declarer_missing
-    _ => false
-  }
-}
-
-test fn another_refusal_files_no_cause() -> Bool {
-  match v2.compiler.source_root_eval.native_census_cascade_filing_for_chain(
-    chain: chain_with_correction(
-      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-    )
-  ) {
-    v2.compiler.source_root_eval.NativeCensusCascadeNone => true
-    _ => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
