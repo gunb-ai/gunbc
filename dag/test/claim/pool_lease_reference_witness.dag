@@ -1,0 +1,53 @@
+module test.claim.pool_lease_reference_witness
+
+
+fn w_lease(reference: String, acquired_at: std.types.EpochSecs, state: extdeps.accounting.encumbrance.EncumbranceState<std.measure.Count, std.measure.One>) -> product.capacity.pool.PoolLease<std.measure.Count, std.measure.One> {
+  product.capacity.pool.PoolLease { encumbrance: extdeps.accounting.encumbrance.Encumbrance { reference: reference as std.types.NonEmptyStr, state: state }, acquired_at: acquired_at, expires_at: 1300 }
+}
+
+fn w_held() -> extdeps.accounting.encumbrance.EncumbranceState<std.measure.Count, std.measure.One> {
+  extdeps.accounting.encumbrance.Held { maximum_liability: std.measure.Measure { count: 1 } }
+}
+
+fn w_released() -> extdeps.accounting.encumbrance.EncumbranceState<std.measure.Count, std.measure.One> {
+  extdeps.accounting.encumbrance.Released { reason: "done" as std.types.NonEmptyStr, released_at: "1050" }
+}
+
+fn w_pool() -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> {
+  product.capacity.pool.pool_with(
+    pool: product.capacity.pool.pool_of(identity: "witness-lease-reference" as std.types.NonEmptyStr, ceiling: std.measure.Measure { count: 8 }, replenishment: product.capacity.pool.NoReplenishment, release_law: std.resource_release_law.FencedResource),
+    leases: [
+      w_lease(reference: "seat-a", acquired_at: 1000, state: w_held()),
+      w_lease(reference: "seat-b", acquired_at: 1010, state: w_released()),
+      w_lease(reference: "seat-c", acquired_at: 1020, state: w_held()),
+      w_lease(reference: "seat-c", acquired_at: 1030, state: w_held()),
+    ],
+  )
+}
+
+fn w_scan_word(reference: String) -> String {
+  match gunbc.fabric.fabric_event_log.seat_term_scan(pool: w_pool(), reference: reference as std.types.NonEmptyStr) {
+    gunbc.fabric.fabric_event_log.NoTermForReference => "none"
+    gunbc.fabric.fabric_event_log.OneTermForReference { acquired_at: t } => join(["one ", to_string(t)], "")
+    gunbc.fabric.fabric_event_log.MoreThanOneTermForReference { count: c } => join(["many ", to_string(c)], "")
+  }
+}
+
+test fn a_lease_answers_the_reference_it_was_written_with_holds() -> Bool {
+  (product.capacity.pool.pool_lease_reference(lease: w_lease(reference: "seat-a", acquired_at: 1000, state: w_held())) as String) == "seat-a"
+    && (product.capacity.pool.pool_lease_reference(lease: w_lease(reference: "seat-b", acquired_at: 1010, state: w_released())) as String) == "seat-b"
+}
+
+test fn the_checkpoint_retires_the_released_lease_by_its_reference_holds() -> Bool {
+  match product.capacity.pool_events.pool_checkpoint_of(pool: w_pool(), compacts: "h" as product.capacity.event_chain.EventId, generation: 4) {
+    product.capacity.pool_events.PoolCheckpointProposed { checkpoint: c } => map(c.retired, r => r as String) == ["seat-b"]
+    product.capacity.pool_events.PoolCheckpointInadmissible { reason: _ } => false
+  }
+}
+
+test fn the_seat_scan_finds_the_same_lease_by_the_same_reference_holds() -> Bool {
+  w_scan_word(reference: "seat-b") == "one 1010"
+    && w_scan_word(reference: "seat-a") == "one 1000"
+    && w_scan_word(reference: "seat-c") == "many 2"
+    && w_scan_word(reference: "seat-z") == "none"
+}

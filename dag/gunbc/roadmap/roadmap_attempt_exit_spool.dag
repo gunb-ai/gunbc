@@ -212,9 +212,9 @@ fn compute_attempt_exit_entry_parts(done_dir: String, identity: String, referenc
 }
 
 fn compute_attempt_exit_hook(store: gunbc.compute.host_capacity.PartitionedSpoolStore, identity: String, reference: String, record_owner: extdeps.posix.identity.PosixOwnerNames) -> AttemptExitHook {
-  if !path_segment_is_safe(raw: identity) {
+  if !std.types.path_segment_is_safe(raw: identity) {
     AttemptExitHookRefused { reason: "identity is not a safe path segment" as std.types.NonEmptyStr }
-  } else if !path_segment_is_safe(raw: reference) {
+  } else if !std.types.path_segment_is_safe(raw: reference) {
     AttemptExitHookRefused { reason: "the attempt reference is not a safe path segment" as std.types.NonEmptyStr }
   } else if string_contains(s: identity, pattern: attempt_exit_entry_separator) || string_contains(s: reference, pattern: attempt_exit_entry_separator) {
     AttemptExitHookRefused { reason: join(["the identity or the attempt reference carries the record separator '", attempt_exit_entry_separator, "', so the record could not be split back into its parts"], "") as std.types.NonEmptyStr }
