@@ -40,7 +40,6 @@ use std::rc::Rc;
 type Label = Rc<labels::Label>;
 type TargetPattern = Rc<patterns::TargetPattern>;
 
-/// The package segments as an owned `Vec`, the shape this file's own consumers store.
 fn host_package(package: &Rc<labels::PackageName>) -> Vec<String> {
     patterns::package_segments(package.clone())
         .iter()
