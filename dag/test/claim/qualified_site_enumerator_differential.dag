@@ -3,7 +3,7 @@ module test.claim.qualified_site_enumerator_differential
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data qsd_source: String = "module v2.test.qsd_subject\n\ntype QsdWrapper { fld: v2.test.qsd_provider.QsdFieldType }\n\nfn qsd_param(p: v2.test.qsd_provider.QsdParamType) -> std.types.Bool { true }\n\nfn qsd_call() -> std.types.Bool { v2.test.qsd_provider.qsd_callee(x: v2.test.qsd_provider.qsd_argument) }\n\nfn qsd_record() -> QsdWrapper { QsdWrapper { fld: v2.test.qsd_provider.qsd_marked } }\n\nfn qsd_infix(a: std.types.Bool, b: std.types.Bool) -> std.types.Bool { a && b }\n\nfn qsd_fn_value() -> std.types.Bool { let ok = fn(x) { x }\n  ok(true) }\n\nfn qsd_prefix(a: std.types.Bool) -> std.types.Bool { !a }\n\nfn qsd_negate(n: std.types.Int) -> std.types.Int { -n }\n\nfn qsd_pipe(a: std.types.Bool, b: std.types.Bool) -> std.types.Bool { a |> b }\n\nfn qsd_token_named(dag_token_and_and: std.types.Bool) -> std.types.Bool { dag_token_and_and }\n\nfn qsd_nest(a: std.types.Bool, b: std.types.Bool, c: std.types.Bool) -> std.types.Bool { a && b && c }\n\nfn qsd_nest_prefix(a: std.types.Bool) -> std.types.Bool { !(!a) }\n"
+data qsd_source: String = "module v2.test.qsd_subject\n\ntype QsdWrapper { fld: v2.test.qsd_provider.QsdFieldType }\n\nfn qsd_param(p: v2.test.qsd_provider.QsdParamType) -> std.types.Bool { true }\n\nfn qsd_call() -> std.types.Bool { v2.test.qsd_provider.qsd_callee(x: v2.test.qsd_provider.qsd_argument) }\n\nfn qsd_record() -> QsdWrapper { QsdWrapper { fld: v2.test.qsd_provider.qsd_marked } }\n\nfn qsd_infix(a: std.types.Bool, b: std.types.Bool) -> std.types.Bool { a && b }\n\nfn qsd_fn_value() -> std.types.Bool { let ok = fn(x) { x }\n  ok(true) }\n\nfn qsd_prefix(a: std.types.Bool) -> std.types.Bool { !a }\n\nfn qsd_negate(n: std.types.Int) -> std.types.Int { -n }\n\nfn qsd_pipe(a: std.types.Bool, b: std.types.Bool) -> std.types.Bool { a |> b }\n\nfn qsd_token_named(dag_token_and_and: std.types.Bool) -> std.types.Bool { dag_token_and_and }\n\nfn qsd_nest(a: std.types.Bool, b: std.types.Bool, c: std.types.Bool) -> std.types.Bool { a && b && c }\n\nfn qsd_nest_prefix(a: std.types.Bool) -> std.types.Bool { !(!a) }\n\nfn qsd_kw_param_read(dag_token_kw_if: std.types.Bool) -> std.types.Bool { dag_token_kw_if }\n\nfn qsd_cast_operand(x: v2.test.qsd_provider.QsdCastSource) -> std.types.Bool { x as std.types.Bool }\n\nfn qsd_call_callee_named_token(a: std.types.Bool) -> std.types.Bool { dag_token_and_and(x: a) }\n\nfn qsd_infix_operand_named(b: std.types.Bool, dag_token_and_and: std.types.Bool) -> std.types.Bool { b && dag_token_and_and }\n"
 
 data qsd_field_spelling: String = "v2.test.qsd_provider.QsdFieldType"
 
@@ -155,8 +155,9 @@ test fn collector_sees_the_qualified_record_field_initializer_holds() -> std.pro
 
 test fn collector_emits_no_token_spelling_sites_holds() -> std.process.ProcessExit {
   qsd_verdict(predicate: fn(xs) {
-    std.algebra.count_where(xs: xs, predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) == 1
-      && std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == "dag_token_and_and" }) == 1
+    std.algebra.count_where(xs: xs, predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) == 4
+      && std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == "dag_token_and_and" }) == 3
+      && std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == "dag_token_kw_if" }) == 1
       && std.algebra.count_where(xs: xs, predicate: fn(sp) { !std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) >= 1
   })
 }
@@ -241,4 +242,64 @@ fn qsd_nest_prefix_check() -> Bool {
 
 test fn collector_collects_the_double_negated_operand_once_and_no_tokens_holds() -> std.process.ProcessExit {
   qsd_rows_verdict(predicate: fn(_rows) { qsd_nest_prefix_check() })
+}
+
+data qsd_kw_param_read_body_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_kw_param_read.arrow_body_edge"
+
+data qsd_kw_param_read_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_kw_param_read.arrow_body_edge @ dag_token_kw_if"
+
+fn qsd_kw_param_read_check() -> Bool {
+  let collected = qsd_rows_where(prefix: qsd_kw_param_read_body_position)
+  qsd_rows_has_once(rows: collected, row: qsd_kw_param_read_row)
+    && std.algebra.length(xs: collected) == 1
+}
+
+test fn collector_collects_a_keyword_named_parameter_read_once_holds() -> std.process.ProcessExit {
+  qsd_rows_verdict(predicate: fn(_rows) { qsd_kw_param_read_check() })
+}
+
+data qsd_cast_operand_body_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_cast_operand.arrow_body_edge"
+
+data qsd_cast_operand_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_cast_operand.arrow_body_edge @ x"
+
+data qsd_cast_token_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_cast_operand.arrow_body_edge @ dag_token_kw_as"
+
+fn qsd_cast_operand_check() -> Bool {
+  let collected = qsd_rows_where(prefix: qsd_cast_operand_body_position)
+  qsd_rows_has_once(rows: collected, row: qsd_cast_operand_row)
+    && std.algebra.count_where(xs: collected, predicate: fn(r) { r == qsd_cast_token_row }) == 0
+}
+
+test fn collector_collects_the_cast_operand_and_no_cast_token_holds() -> std.process.ProcessExit {
+  qsd_rows_verdict(predicate: fn(_rows) { qsd_cast_operand_check() })
+}
+
+data qsd_call_callee_named_token_body_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call_callee_named_token.arrow_body_edge"
+
+data qsd_call_callee_named_token_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call_callee_named_token.arrow_body_edge @ dag_token_and_and"
+
+fn qsd_call_callee_named_token_check() -> Bool {
+  let collected = qsd_rows_where(prefix: qsd_call_callee_named_token_body_position)
+  qsd_rows_has_once(rows: collected, row: qsd_call_callee_named_token_row)
+    && std.algebra.count_where(xs: collected, predicate: fn(r) { ends_with(s: r, suffix: " @ a") }) == 1
+    && std.algebra.length(xs: collected) == 2
+}
+
+test fn collector_collects_an_operator_named_callee_in_a_real_call_holds() -> std.process.ProcessExit {
+  qsd_rows_verdict(predicate: fn(_rows) { qsd_call_callee_named_token_check() })
+}
+
+data qsd_infix_operand_named_body_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix_operand_named.arrow_body_edge"
+
+data qsd_infix_operand_named_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix_operand_named.arrow_body_edge @ dag_token_and_and"
+
+fn qsd_infix_operand_named_check() -> Bool {
+  let collected = qsd_rows_where(prefix: qsd_infix_operand_named_body_position)
+  qsd_rows_has_once(rows: collected, row: qsd_infix_operand_named_row)
+    && std.algebra.count_where(xs: collected, predicate: fn(r) { ends_with(s: r, suffix: " @ b") }) == 1
+    && std.algebra.length(xs: collected) == 2
+}
+
+test fn collector_collects_an_operator_named_operand_and_no_operator_token_holds() -> std.process.ProcessExit {
+  qsd_rows_verdict(predicate: fn(_rows) { qsd_infix_operand_named_check() })
 }
