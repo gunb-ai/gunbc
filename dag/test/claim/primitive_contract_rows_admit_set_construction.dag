@@ -1,0 +1,25 @@
+module test.claim.primitive_contract_rows_admit_set_construction
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data sw63_algebra_source: String = "module std.algebra\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\ntype FinitePowerSet<T> {\n  member: fn(T) -> Bool,\n}\n"
+
+data sw63_types_source: String = "module std.types\ntype Set<T> = FinitePowerSet<T>\n"
+
+fn sw63_manifest(entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/algebra.dag", sw63_algebra_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/types.dag", sw63_types_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("sw63/entry.dag", entry_source)], "sw63/entry.dag")
+}
+
+data sw63_prelude: String = "module sw63.entry\n"
+
+test fn set_construction_entry_completes_emission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(sw63_manifest(concat(sw63_prelude, "fn sw63_built() -> std.types.Set<Int> { set_insert(empty_set(), 1) }\n")))
+}
+
+test fn row_backed_head_entry_completes_emission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(sw63_manifest(concat(sw63_prelude, "fn sw63_len() -> Int { string_length(\"abc\") }\n")))
+}
+
+test fn unbacked_head_entry_reports_a_blocking_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(sw63_manifest(concat(sw63_prelude, "fn sw63_absent() -> Int { sw63_no_such_head(1, 2) }\n")), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
