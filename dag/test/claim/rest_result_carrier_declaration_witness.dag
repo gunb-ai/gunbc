@@ -16,6 +16,8 @@ data bare_caller_source: String = "module rcdw.bare\nservice Fetcher \{\n  confi
 fn carrier_fixture(entry_path: String, entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype HttpStatus = Int\n\ntype NonEmptyStr = String"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: "module std.access\n\ntype AccessRefusal = AccessNotAdmitted {\n  detail: String\n}"),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: carrier_home_source),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: entry_path, content: entry_source)
     ],
@@ -26,6 +28,21 @@ fn carrier_fixture(entry_path: String, entry_source: String) -> gunbc.instrument
 fn bare_carrierless_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: bare_caller_source)],
+    entry: "rcdw/bare.dag"
+  )
+}
+
+data foreign_restresult_source: String = "module a\n\ntype RestResult<T> = Good { value: T } | Bad\n"
+
+data alias_only_carrier_source: String = "module extdeps.transports.rest\n\ntype RestResult = a.RestResult\n"
+
+fn alias_foreign_carrier_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a.dag", content: foreign_restresult_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: alias_only_carrier_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: bare_caller_source)
+    ],
     entry: "rcdw/bare.dag"
   )
 }
@@ -92,6 +109,22 @@ test data a_malformed_carrier_declaration_is_refused: gunbc.instruments.multi_mo
 test data a_malformed_carrier_declaration_refusal_blames_no_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   rcdw_count(
     variant_only_bare_fixture(),
+    gunbc.instruments.multi_module_compile_fixture.class_any(),
+    gunbc.instruments.multi_module_compile_fixture.subject_contains("receiver"),
+    0
+  )
+
+test data a_carrier_alias_to_a_foreign_declaration_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rcdw_count(
+    alias_foreign_carrier_fixture(),
+    gunbc.instruments.multi_module_compile_fixture.class_is("UnresolvedType"),
+    gunbc.instruments.multi_module_compile_fixture.subject_contains("extdeps.transports.rest.RestResult"),
+    1
+  )
+
+test data a_carrier_alias_to_a_foreign_declaration_blames_no_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rcdw_count(
+    alias_foreign_carrier_fixture(),
     gunbc.instruments.multi_module_compile_fixture.class_any(),
     gunbc.instruments.multi_module_compile_fixture.subject_contains("receiver"),
     0

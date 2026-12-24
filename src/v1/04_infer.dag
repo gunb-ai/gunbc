@@ -7056,6 +7056,10 @@ fn rest_result_carrier_declaration_is_valid(decl: v1.std.core.Node, env: v1.comp
     && decl.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
     && decl.connective == v1.std.core.Disj
     && (decl.params |> count) == 1
+    && (match map_get(env.symbol_index.file_modules, decl.span.file) {
+      Absent => false
+      Present { value: declaring_module } => declaring_module == (rest_result_carrier_declaration.module_path as String)
+    })
 }
 
 type RestOperationResultType {
