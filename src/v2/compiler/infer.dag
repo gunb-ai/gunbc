@@ -3189,7 +3189,15 @@ fn infer_coproduct_arm_fields_check(
               std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_match_pattern_field_not_declared_diagnostic(pattern: pat))
               std.optional.Present { value: field_type } =>
                 match infer_field_pattern_binds(target: e.target) {
-                  std.optional.Present { value: _ } => acc
+                  std.optional.Present { value: binder } =>
+                    match infer_match_coproduct_of_type(scrutinee_type: field_type, resolved: resolved) {
+                      CoproductRead { coproduct: field_coproduct } =>
+                        match infer_match_variant_payload(variants: field_coproduct.variants, tag: binder) {
+                          std.optional.Present { value: _ } => v2.std.diagnostic.outcome_rejected(infer_match_catch_all_binder_widens_over_a_nullary_diagnostic(arm: pat))
+                          std.optional.Absent => acc
+                        }
+                      _ => acc
+                    }
                   std.optional.Absent =>
                     if infer_field_pattern_is_wildcard(target: e.target) {
                       acc
@@ -3527,39 +3535,31 @@ fn infer_pattern_children_rewritten(children: std.types.List<v2.std.node.Edge>, 
   })
 }
 
-fn infer_pending_marker_site_is_nested(node: v2.std.node.Node) -> Bool {
-  match v2.std.node.pending_owner_reference_site_optional(node: node) {
-    std.optional.Present { value: v2.std.node.ArmNameSite } => false
-    std.optional.Present { value: v2.std.node.NestedConstructorSite } => true
-    std.optional.Absent => false
+fn infer_decide_pending_marker(marker: v2.std.node.Node, coproduct: InferMatchCoproduct, arm: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.node.pending_owner_reference_site_optional(node: marker) {
+    std.optional.Present { value: v2.std.node.NestedConstructorSite } => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
+    _ =>
+      match v2.std.node.pending_owner_reference_authored(node: marker) {
+        std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
+        std.optional.Present { value: authored } => infer_variant_reference_for_pending(coproduct: coproduct, arm: arm, authored: authored)
+      }
   }
 }
 
 fn infer_rewrite_pending_pattern_node(pat: v2.std.node.Node, coproduct: InferMatchCoproduct, arm: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   if v2.std.node.pending_owner_reference_optional(node: pat) {
-    if infer_pending_marker_site_is_nested(node: pat) {
-      v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
-    } else {
-      match v2.std.node.pending_owner_reference_authored(node: pat) {
-        std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
-        std.optional.Present { value: authored } => infer_variant_reference_for_pending(coproduct: coproduct, arm: arm, authored: authored)
-      }
-    }
+    infer_decide_pending_marker(marker: pat, coproduct: coproduct, arm: arm)
   } else {
     match infer_pattern_construct_tag_pending(pat: pat) {
       std.optional.Present { value: tag_pending } =>
-        if infer_pending_marker_site_is_nested(node: tag_pending) {
-          v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
-        } else {
-          match v2.std.node.pending_owner_reference_authored(node: tag_pending) {
-            std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
-            std.optional.Present { value: authored } =>
-              match infer_variant_reference_for_pending(coproduct: coproduct, arm: arm, authored: authored) {
-                v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-                v2.std.diagnostic.Accepted { value: reference, diagnostics: _ } =>
-                  v2.std.diagnostic.Accepted { value: v2.std.node.node_rebuild(n: pat, children: infer_pattern_edges_with_tag_replaced(edges: pat.children, reference: reference)), diagnostics: v2.std.diagnostic.None }
-              }
-          }
+        match infer_decide_pending_marker(marker: tag_pending, coproduct: coproduct, arm: arm) {
+          v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+          v2.std.diagnostic.Accepted { value: reference, diagnostics: _ } =>
+            match infer_pattern_children_rewritten(children: infer_pattern_edges_with_tag_replaced(edges: pat.children, reference: reference), coproduct: coproduct, arm: arm) {
+              v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+              v2.std.diagnostic.Accepted { value: children, diagnostics: _ } =>
+                v2.std.diagnostic.Accepted { value: v2.std.node.node_rebuild(n: pat, children: children), diagnostics: v2.std.diagnostic.None }
+            }
         }
       std.optional.Absent =>
         match infer_pattern_children_rewritten(children: pat.children, coproduct: coproduct, arm: arm) {
