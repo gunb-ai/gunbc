@@ -1,9 +1,31 @@
 module std.primitives
 
+type Certainty = Proven | Amortized | Expected | Conservative
+
+type CarrierCostSensitivity
+  = CarrierInsensitive
+  | CarrierSensitive { ephemeral_work: String, persistent_work: String }
+
 type PrimitiveContract {
   name: String
+  work: String
+  output_size: String
+  certainty: Certainty
+  carrier_cost: CarrierCostSensitivity
 }
 
 data replace_contract: PrimitiveContract = {
-  name: "replace"
+  name: "replace",
+  work: "n + m",
+  output_size: "n + m",
+  certainty: Proven,
+  carrier_cost: CarrierSensitive { ephemeral_work: "n + m", persistent_work: "log(n + m)" }
+}
+
+data split_contract: PrimitiveContract = {
+  name: "split",
+  work: "1",
+  output_size: "1",
+  certainty: Proven,
+  carrier_cost: CarrierInsensitive
 }

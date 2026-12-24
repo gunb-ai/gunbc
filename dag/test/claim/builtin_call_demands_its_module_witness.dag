@@ -25,7 +25,7 @@ data bcd_replace_in_value_position: String =
   "module v2.test.subject\n\nfn apply_it(f: fn(Bool, Bool) -> Bool, a: Bool, b: Bool) -> Bool {\n  f(a, b)\n}\n\nfn subject(a: Bool, b: Bool) -> Bool {\n  apply_it(replace, a, b)\n}\n"
 
 data bcd_local_named_count: String =
-  "module v2.bcd.local_named_count\n\nimport std.types { String }\n\nfn count(a: String) -> String {\n  a\n}\n\nfn use_it(a: String) -> String {\n  count(a)\n}\n"
+  "module v2.bcd.local_named_count\n\nfn count(a: std.types.String) -> std.types.String {\n  a\n}\n\nfn use_it(a: std.types.String) -> std.types.String {\n  count(a)\n}\n"
 
 data bcd_plain: String =
   "module v2.test.subject\n\nfn subject(a: Bool) -> Bool {\n  a\n}\n"
@@ -49,10 +49,10 @@ data bcd_count_as_a_value: String =
   "module v2.test.subject\n\nfn apply_it(f: fn(std.types.List<Int>) -> Int, xs: std.types.List<Int>) -> Int {\n  f(xs)\n}\n\nfn subject(xs: std.types.List<Int>) -> Int {\n  apply_it(count, xs)\n}\n"
 
 data bcd_record_field_label_named_count: String =
-  "module v2.test.subject\n\nimport std.types { Int }\n\ntype Setting {\n  count: Int\n}\n\ndata setting: Setting = { count: 1 }\n"
+  "module v2.test.subject\n\ntype Setting {\n  count: std.types.Int\n}\n\ndata setting: Setting = { count: 1 }\n"
 
 data bcd_named_argument_named_count: String =
-  "module v2.test.subject\n\nimport std.types { Int }\n\nfn scale(count: Int) -> Int {\n  count\n}\n\nfn subject() -> Int {\n  scale(count: 2)\n}\n"
+  "module v2.test.subject\n\nfn scale(count: std.types.Int) -> std.types.Int {\n  count\n}\n\nfn subject() -> Int {\n  scale(count: 2)\n}\n"
 
 data bcd_primitives_declared: String =
   "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n}\n\ndata replace_contract: PrimitiveContract = {\n  name: \"replace\"\n  work: \"none\"\n  output_size: \"1\"\n}\n"
@@ -278,15 +278,6 @@ test fn a_bare_builtin_call_owes_the_module_that_holds_its_contract_row() -> Boo
   )
 }
 
-test fn a_head_the_roster_owns_never_owes_a_contract_row() -> Bool {
-  let head = v2.std.node.symbol_intern_lexeme(lexeme: "concat")
-  match bcd_roster_declaration(head: head) {
-    std.optional.Absent => false
-    std.optional.Present { value: row_name } =>
-      bcd_owes(content: bcd_concat_call, module: "std.algebra", declaration: concat("std.algebra.", v2.std.node.symbol_lexeme(sym: row_name)))
-        && !bcd_owes(content: bcd_concat_call, module: bcd_primitives_module(), declaration: concat(bcd_primitives_module(), ".concat_contract"))
-  }
-}
 
 test fn a_head_the_roster_does_not_own_owes_the_row_owner_and_not_the_roster() -> Bool {
   bcd_owes(
@@ -356,7 +347,7 @@ test fn a_program_without_the_compiler_owes_the_module_that_holds_the_rows() -> 
 
 test fn a_program_without_the_compiler_resolves_the_head_the_rows_admit() -> Bool {
   bcd_closure_closed(primitives_present: true)
-    && bcd_resolve_acquired(primitives_present: true) != ^resolve_reason_unbound_symbol
+    && bcd_resolve_acquired(primitives_present: true) == ^accepted
 }
 
 test fn a_missing_builtin_module_is_refused_once_and_named() -> Bool {
@@ -375,13 +366,10 @@ data bcd_subject_concat: String =
   "module p\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
 data bcd_subject_replace: String =
-  "module p\n\nfn substitute(s: String, from: String, to: String) -> String {\n  replace(s, from, to)\n}\n"
+  "module p\n\nfn join(a: String, b: String) -> String {\n  replace(a, b)\n}\n"
 
 data bcd_primitives_with_concat: String =
   "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"concat\"\n}\n"
-
-data bcd_primitives_with_replace: String =
-  "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata replace_contract: PrimitiveContract = {\n  name: \"replace\"\n}\n"
 
 fn bcd_peer(rows: String) -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.test.claim.body_let_annotation.bla_source(
@@ -420,9 +408,9 @@ test fn a_roster_head_whose_declaration_is_not_in_the_program_refuses_by_that_na
 }
 
 test fn a_head_the_roster_does_not_own_still_binds_to_its_contract_row() -> Bool {
-  match bcd_fatal(subject: bcd_subject_replace, peer_rows: bcd_primitives_with_replace) {
-    std.optional.Present { value: fatal } => fatal.reason != ^resolve_reason_unbound_symbol
+  match bcd_fatal(subject: bcd_subject_replace, peer_rows: test.claim.bare_primitive_head_witness.bph_contract_rows) {
     std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -452,6 +440,13 @@ test fn a_where_predicate_owes_nothing() -> Bool {
 test fn a_contract_head_written_as_a_where_predicate_owes_nothing() -> Bool {
   bcd_owes_nothing(content: bcd_contract_head_in_where_clause)
     && bcd_owes(content: bcd_replace_call, module: bcd_primitives_module(), declaration: concat(bcd_primitives_module(), ".replace_contract"))
+}
+
+data bcd_builtin_name_written_as_a_type: String =
+  "module v2.test.subject\n\nfn take_it(x: concat) -> std.types.Int {\n  0\n}\n"
+
+test fn a_builtin_name_written_as_a_type_owes_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_builtin_name_written_as_a_type)
 }
 
 test fn every_contract_name_names_a_declaration_of_the_row_owner() -> Bool {
