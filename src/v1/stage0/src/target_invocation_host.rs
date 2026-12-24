@@ -4098,10 +4098,13 @@ fn interpreted_serve_reread_pass(
     requests: &[String],
 ) -> Result<(), InvocationOutcome> {
     for (index, request) in requests.iter().enumerate() {
-        let differs = match (door1.identities.get(index), door2.identities.get(index)) {
-            (Some(one), Some(other)) => one != other,
-            _ => false,
-        };
+        // RED CONTROL (node://demand-serve-program-image, record-moved) -- NEVER MERGE. The moved
+        // detector is deleted: the two arms' version headers are never compared, so no case is ever
+        // re-asked. The moved fixture's pair must now be judged on the first pass and answer 1 where
+        // it answered 2 with the detector present -- this is the absence witness for plan row 88
+        // (record-moved interpreted-serve-parity-record-version-moved).
+        let _ = (door1.identities.get(index), door2.identities.get(index));
+        let differs = false;
         if !differs {
             continue;
         }
