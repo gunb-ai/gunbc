@@ -310,6 +310,7 @@ pub(crate) fn read_set_record_already_acquired(path: &str, content: &str) {
         "file",
         path,
         Some(content),
+        None,
         CountAcquisition::AlreadyAcquired,
     );
 }
@@ -2413,37 +2414,6 @@ mod tests {
             0,
             "reading a provider the session already holds acquired its unchanged file again"
         );
-    }
-
-    /// A symlink standing for the governed `dag` corpus, parked outside the corpus and removed on
-    /// `Drop`. Its own spelling and the corpus's own path are two spellings of ONE authority, which is
-    /// what the root-identity controls ask about.
-    struct GovernedRootAlias {
-        dir: PathBuf,
-        link: PathBuf,
-    }
-
-    impl GovernedRootAlias {
-        fn create(role: &str) -> Self {
-            let ws = crate::cli_run::process_workspace_root();
-            let dir = ws.join("target").join(format!(
-                "gunbc-demand-acquire-alias-{}-{}-{}",
-                std::process::id(),
-                FIXTURE.fetch_add(1, Ordering::Relaxed),
-                role
-            ));
-            fs::create_dir_all(&dir).expect("alias directory");
-            let link = dir.join("dag");
-            std::os::unix::fs::symlink(ws.join("dag"), &link)
-                .expect("a symlink standing for the governed dag corpus");
-            Self { dir, link }
-        }
-    }
-
-    impl Drop for GovernedRootAlias {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
     }
 
     /// THE BODY THE THREE ROOT-IDENTITY CONTROLS SHARE. One entry whose provider is owed by provider
