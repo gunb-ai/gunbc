@@ -307,6 +307,7 @@ pub(crate) fn compile_to_provider_fixed_point(
     compile_to_provider_fixed_point_with(
         sources,
         |sources| compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect())),
+        |_| Ok(None),
         pool,
         closure_of,
         // Emit-check and the hermetic fixture hold their whole pool, so their closure step never
@@ -336,6 +337,9 @@ pub(crate) type OutsideIndexRebuild<'a> =
 pub(crate) fn compile_to_provider_fixed_point_with(
     sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
     mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
+    mut extend_scoped: impl FnMut(
+        &ProviderDemands,
+    ) -> Result<Option<Vec<Rc<SourceFile>>>, ResolveFailure>,
     pool: &dyn Fn(&str) -> PoolAnswer,
     closure_of: &dyn Fn(
         &str,
@@ -365,6 +369,10 @@ pub(crate) fn compile_to_provider_fixed_point_with(
             Some(graph) => graph,
             None => return Ok((sources, resolved)),
         };
+        if let Some(extended) = extend_scoped(&resolved.provider_demands)? {
+            sources = extended;
+            continue;
+        }
         let refused = |diagnostics: Rc<im::Vector<Rc<ErrorNode>>>| {
             let mut all = (*resolved.diagnostics).clone();
             all.extend(diagnostics.iter().cloned());

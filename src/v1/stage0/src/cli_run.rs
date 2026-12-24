@@ -12345,12 +12345,6 @@ pub fn resolved_program_store_beside_running_binary(
 /// bootstrap operation row (`run_bootstrap_dag_operation`) reach evaluation through here and
 /// nowhere else, so there is one resolve for executing a function, not one per verb.
 ///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
-///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
@@ -12550,12 +12544,6 @@ pub(crate) struct LoadedProgram {
 /// THE ONE LOAD OF A NAMED ENTRY, for `gunbc run`, every bootstrap operation row and every entry a
 /// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
 /// SCOPED to the requested functions, which the store then holds.
-///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every

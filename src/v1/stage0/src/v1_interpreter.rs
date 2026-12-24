@@ -11318,10 +11318,6 @@ fn admit_modeled_realization(
     }))
 }
 
-/// Whether this run's program declares `service.operation` in the file `path` -- read from every
-/// declaration of the run's modules, realized or not, under the two spellings `service_ops` keys a
-/// service by. Asked only after the loaded index missed, so the answer separates a declaration the
-/// run did not load from a binding whose identity names no declaration at all.
 fn operation_declared_but_unloaded(
     ctx: &InterpContext,
     path: &str,
@@ -11330,15 +11326,19 @@ fn operation_declared_but_unloaded(
 ) -> bool {
     let si = &ctx.indexes.source_indices;
     ctx.indexes.modules.iter().any(|module| {
-        module.items.iter().any(|item| {
-            item.span.file.as_ref() as &str == path
-                && item_kind(item.clone()) == ItemKind::ServiceItem
-                && (authored_name_at(si.clone(), item.clone()) == service || item.name == service)
-                && item
-                    .children
-                    .iter()
-                    .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
-        })
+        module
+            .type_env
+            .symbol_index
+            .services
+            .get(service)
+            .is_some_and(|row| {
+                let item = &row.item;
+                item.span.file.as_ref() as &str == path
+                    && item
+                        .children
+                        .iter()
+                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
+            })
     })
 }
 
