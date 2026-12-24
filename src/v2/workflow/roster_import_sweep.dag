@@ -1586,28 +1586,7 @@ fn roster_rows_label_plan(sites: std.algebra.FreeMonoid<v2.compiler.reference_si
                 other => other
               }
             }
-          QualifyType {} =>
-            match roster_kernel_home_refusal(row: row) {
-              std.optional.Present { value: kernel_reason } => LabelsRenameRefused { reason: kernel_reason }
-              std.optional.Absent =>
-                match roster_type_param_binder_refusal(parse_root: parse_root, row: row) {
-                  std.optional.Present { value: binder_reason } => LabelsRenameRefused { reason: binder_reason }
-                  std.optional.Absent =>
-                    match roster_qualify_unclassified_refusal(sites: sites, sides: sides, imported: imported, row: row) {
-                  std.optional.Present { value: unclassified_reason } => LabelsRenameRefused { reason: unclassified_reason }
-                  std.optional.Absent =>
-                    match roster_type_head_edits(sites: sites, sides: sides, row: row, imported: imported, text: text, spans: spans) {
-                      LabelsSelected { edits: more } =>
-                        match roster_qualify_binding_refusal(edits: more, row: row, text: text, prepared: prepared, lex: lex) {
-                          std.optional.Present { value: reason } => LabelsRenameRefused { reason: reason }
-                          std.optional.Absent => LabelsSelected { edits: std.algebra.list_append(left: es, right: more) }
-                        }
-                      LabelsAmbiguous => LabelsAmbiguous
-                      other => other
-                    }
-                }
-                }
-            }
+          QualifyType {} => LabelsSelected { edits: es }
           RenameHead { to: to, positional: positional, appended: _ } =>
             match roster_row_label_edits(sites: sites, sides: sides, gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, row: row, edits: es) {
               LabelsSelected { edits: es3 } =>
