@@ -28,6 +28,10 @@ fn w_lists_name(directory: String, name: String) -> Bool {
   let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
   listed.success && any(listed.entries.split(delimiter: "\n"), n => n == name)
 }
+
+fn w_dir_exists(directory: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.List(path: directory).success
+}
 fn w_write(path: String, content: String) -> Bool {
   extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content).success
 }
@@ -240,13 +244,12 @@ test fn the_send_builder_stores_no_unknown_as_an_empty_string() -> Bool {
   }
 }
 test fn a_refused_pending_record_releases_the_staged_payload() -> Bool {
-  let root = w_tmp_root(step: "payload")
-  let stage = join([root as String, "/payload-1"], "")
-  let staged = w_write(path: join([stage, "/blob"], ""), content: "the payload")
-  let why = gunbc.compute.remote_build_client.remote_build_client_pending_refusal(refusal: "the pending send record could not be created", dir: stage as std.types.FilePath)
-  staged
-    && std.algebra.string_contains(s: why, pattern: "the staged payload was released")
-    && !w_lists_name(directory: root as String, name: "payload-1")
+  let stage = extdeps.filesystem.filesystem_io.Filesystem.AcquireProcessStage(pool: gunbc.compute.remote_build_wire.remote_build_payload_stage_pool)
+  let payload_path = join([stage.directory, "/source.bundle"], "")
+  stage.success
+    && w_write(path: payload_path, content: "the staged bundle")
+    && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_build_client_pending_refusal(refusal: "the pending send record could not be created", dir: stage.directory as std.types.FilePath), pattern: "the staged payload was released")
+    && !w_dir_exists(directory: stage.directory)
 }
 test fn a_damaged_pending_record_beside_an_absent_receipt_writes_no_not_sent_receipt() -> Bool {
   let damaged_dir = w_tmp_root(step: "operator_damaged")

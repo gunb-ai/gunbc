@@ -2074,7 +2074,11 @@ fn remote_build_publish_refusal_cause(receipt_path: String, cause: String, recor
 
 fn remote_build_run_pending_members(record: RemoteBuildPendingRecord) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   concat(
-    [extdeps.languages.json.emit.json_kv(key: remote_build_client_pending_sends_member_key, value: extdeps.languages.json.emit.json_array(elements: map(record.sends, s => remote_build_pending_send_json(s: s))))],
+    if count(record.sends) == 0 {
+      [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
+    } else {
+      [extdeps.languages.json.emit.json_kv(key: remote_build_client_pending_sends_member_key, value: extdeps.languages.json.emit.json_array(elements: map(record.sends, s => remote_build_pending_send_json(s: s))))]
+    },
     if count(record.unreadable) == 0 {
       [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
     } else {
