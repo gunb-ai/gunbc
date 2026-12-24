@@ -685,12 +685,9 @@ fn resolve_node_bounded_at_position(n: v1.std.core.Node, env: v1.compiler.infer_
     let decl = resolve_generic_use_decl(env: env, n: n)
     let expected_arity = decl.params |> count
     let actual_arity = n.children |> count
-    let not_a_type_diags = match n.module_item_kind {
-      v1.std.core.NotAModuleItem => match v1.std.core.declaration_kind_not_a_type_in_position(kind: decl.module_item_kind, position: position) {
-        Present { value: bad_kind } => [v1.std.core.make_error_node(diagnostic: v1.std.core.DeclarationIsNotAType { name: type_name, kind: bad_kind, span: type_reference_report_span(env: env, n: n, name: type_name) }, module_name: module_name)]
-        Absent => []
-      }
-      _ => []
+    let not_a_type_diags = match not_a_type_at_read(n: n, kind: decl.module_item_kind, position: position) {
+      Present { value: bad_kind } => [v1.std.core.make_error_node(diagnostic: v1.std.core.DeclarationIsNotAType { name: type_name, kind: bad_kind, span: type_reference_report_span(env: env, n: n, name: type_name) }, module_name: module_name)]
+      Absent => []
     }
     let arity_diags = if not_a_type_diags |> count > 0 {
       []
@@ -811,12 +808,9 @@ fn resolve_node_bounded_at_position(n: v1.std.core.Node, env: v1.compiler.infer_
             && v1.std.core.qualified_last_segment(name: v1.compiler.infer_env.authored_name(env: env, node: shape)) != v1.std.core.qualified_last_segment(name: type_name)
           let cardinal_shape = if is_optional { v1.std.core.with_optional_cardinality(n: shape) } else { shape }
           let final_resolved = if shape_is_alias_expansion { cardinal_shape } else { qualified_reference_with_declaration(n: cardinal_shape, type_name: type_name, env: env) }
-          let kind_refusal = match n.module_item_kind {
-            v1.std.core.NotAModuleItem => match v1.std.core.declaration_kind_not_a_type_in_position(kind: resolved.module_item_kind, position: position) {
-              Present { value: bad_kind } => [v1.std.core.make_error_node(diagnostic: v1.std.core.DeclarationIsNotAType { name: type_name, kind: bad_kind, span: type_reference_report_span(env: env, n: n, name: type_name) }, module_name: module_name)]
-              Absent => []
-            }
-            _ => []
+          let kind_refusal = match not_a_type_at_read(n: n, kind: resolved.module_item_kind, position: position) {
+            Present { value: bad_kind } => [v1.std.core.make_error_node(diagnostic: v1.std.core.DeclarationIsNotAType { name: type_name, kind: bad_kind, span: type_reference_report_span(env: env, n: n, name: type_name) }, module_name: module_name)]
+            Absent => []
           }
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
@@ -875,17 +869,20 @@ fn resolve_node_in_position(n: v1.std.core.Node, env: v1.compiler.infer_env.Type
   resolve_node_bounded_at_position(n: n, env: env, module_name: module_name, depth: 0, masked: true, binders: [], position: position)
 }
 
+fn not_a_type_at_read(n: v1.std.core.Node, kind: v1.std.core.ParsedModuleItemKind, position: v1.std.core.TypeReferencePosition) -> v1.std.core.DeclarationKindNotAType? {
+  match n.module_item_kind {
+    v1.std.core.NotAModuleItem => v1.std.core.declaration_kind_not_a_type_in_position(kind: kind, position: position)
+    _ => none
+  }
+}
 
 fn missing_generic_args_diagnostics(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> List<v1.std.core.ErrorNode> {
   if n.children |> count == 0 && n.params |> count == 0 && is_user_generic_use_site(n: n, env: env) {
     let type_name = v1.compiler.infer_env.authored_name(env: env, node: n)
     let decl = match v1.compiler.infer_env.lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
-    let reported_at_the_leaf = match n.module_item_kind {
-      v1.std.core.NotAModuleItem => match v1.std.core.declaration_kind_not_a_type_in_position(kind: decl.module_item_kind, position: v1.std.core.TypePosition) {
-        Present { value: _ } => true
-        Absent => false
-      }
-      _ => false
+    let reported_at_the_leaf = match not_a_type_at_read(n: n, kind: decl.module_item_kind, position: v1.std.core.TypePosition) {
+      Present { value: _ } => true
+      Absent => false
     }
     if reported_at_the_leaf {
       []
