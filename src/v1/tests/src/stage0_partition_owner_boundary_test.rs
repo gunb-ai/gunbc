@@ -31,10 +31,9 @@
 //! 0be983f0a74: a fold-first mutation of the relation's `>1 claimants` arm,
 //! reds two dag claims, green at head). That probe changes only `.dag`, and the
 //! mirrors this file runs were unchanged by it, so these tests passed there —
-//! it does not control this file. Each refusal here has its own probe whose
-//! mutation sits in the owning `.dag` function and is healed into the mirrors
-//! before the tests run; the probe names and verdicts are recorded on PR 18270
-//! with the executed red/green pair.
+//! it does not control this file. The refusal tests below run the committed
+//! stage0 mirrors, so they exercise the healed rendering; they are owed an
+//! executed run against the healed head.
 
 use im::{vector as vec, Vector as Vec};
 use std::rc::Rc;
@@ -410,8 +409,14 @@ fn direct_render_refuses_a_module_owned_by_another_package() {
                     stage0_map_module_owner_refusal_to_boundary(cause.clone()),
                 );
                 assert!(message.contains("probe_module"), "{message}");
-                assert!(message.contains("alpha"), "{message}");
-                assert!(message.contains("beta"), "{message}");
+                assert!(
+                    message.contains("owned by package alpha"),
+                    "the message must name the true owner: {message}"
+                );
+                assert!(
+                    message.contains("not the asking package beta"),
+                    "the message must name the asking package: {message}"
+                );
             }
             other => panic!("expected Stage0ModuleOwnedByAnotherPackage, got {other:?}"),
         },

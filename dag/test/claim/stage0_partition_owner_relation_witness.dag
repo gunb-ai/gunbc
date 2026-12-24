@@ -200,29 +200,97 @@ fn v2_ambiguous_fixture_rows() -> List<gunbc.crate_partition.Stage0PartitionCrat
   ]
 }
 
-fn relation_says_owned(module_basename: String, rows: List<gunbc.crate_partition.Stage0PartitionCrateRow>) -> Bool {
-  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: rows |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))) {
-    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => true
-    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
-    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+test fn edge_admission_refuses_an_ambiguously_claimed_edge_target() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "alpha_module", to_module: "probe_module")],
+    emitted_population: [],
+    packages: tree_with(rows: two_owner_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous } =>
+      std.algebra.length(xs: ambiguous) == 1
+        && ambiguous |> all(entry =>
+          entry.module == "probe_module"
+            && std.algebra.length(xs: entry.packages) == 2
+            && has(entry.packages, "alpha")
+            && has(entry.packages, "beta"))
+    _ => false
   }
 }
 
-fn every_module_agrees_with_the_assembly_predicate(rows: List<gunbc.crate_partition.Stage0PartitionCrateRow>) -> Bool {
-  all(xs: rows, predicate: fn(r) {
-    all(xs: r.modules, predicate: fn(m) {
-      v2.compiler.self_host.stage0_executable_assembly.stage0_module_is_partition_owned(module_basename: m, partition_rows: rows) == relation_says_owned(module_basename: m, rows: rows)
-    })
-  })
+test fn a_module_held_only_by_non_module_bearing_rows_is_in_the_host_shell_list() -> Bool {
+  gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names(
+    declared_modules: ["probe_module", "alpha_module"],
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: non_bearing_rows())
+  ) == ["probe_module", "alpha_module"]
 }
 
-test fn the_assembly_ownership_predicate_agrees_with_the_relation() -> Bool {
-  let live = v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
-  every_module_agrees_with_the_assembly_predicate(rows: live)
-    && every_module_agrees_with_the_assembly_predicate(rows: v2_ambiguous_fixture_rows())
-    && !v2.compiler.self_host.stage0_executable_assembly.stage0_module_is_partition_owned(module_basename: "no_such_stage0_partition_module_xyz", partition_rows: live)
-    && match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "shared_fixture_module", rows: v2_ambiguous_fixture_rows() |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))) {
-      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: ps } => count(ps) == 2
-      _ => false
-    }
+test fn a_module_held_only_by_an_emit_core_row_is_not_in_the_partition_owned_list() -> Bool {
+  v2.compiler.self_host.stage0_executable_assembly.stage0_partition_owned_module_basenames(
+    partition_rows: [v2_row(unit: "fixture-unit-emit-core", package: "emit_core", kind: gunbc.crate_partition.Stage0EmitCoreCrate, modules: ["probe_module"])]
+  ) == []
+    && v2.compiler.self_host.stage0_executable_assembly.stage0_partition_owned_module_basenames(
+      partition_rows: [v2_row(unit: "fixture-unit-layered-core", package: "layered_core", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["probe_module"])]
+    ) == ["probe_module"]
+}
+
+fn assembly_empty_roster() -> std.types.Map<String, v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow> {
+  v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: [], path_of: fn(row) { row.crate_relative_path }).by_path
+}
+
+test fn the_assembly_owner_resolution_refuses_two_claimants_naming_both_packages() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "shared_fixture_module",
+    partition_rows: v2_ambiguous_fixture_rows(),
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: [],
+    wet_lib_rows: [],
+    roster_by_path: assembly_empty_roster()
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
+      match cause {
+        v2.compiler.self_host.stage0_executable_assembly.ModuleOwnedByTwoPartitionPackages { module_basename: m, packages: ps } =>
+          m == "shared_fixture_module"
+            && std.algebra.length(xs: ps) == 2
+            && has(ps, "gamma")
+            && has(ps, "delta")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_assembly_owner_resolution_resolves_a_singly_owned_partition_module() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "assembly_probe",
+    partition_rows: [v2_row(unit: "fixture-unit-epsilon", package: "epsilon", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["assembly_probe"])],
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: [],
+    wet_lib_rows: [],
+    roster_by_path: assembly_empty_roster()
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerResolved { owner: owner } =>
+      match owner {
+        v2.compiler.self_host.stage0_executable_assembly.EmittedPartitionOwner { module_basename: m, package_name: p } => m == "assembly_probe" && p == "epsilon"
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_assembly_owner_resolution_refuses_a_module_with_no_surface() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "no_such_assembly_module",
+    partition_rows: [v2_row(unit: "fixture-unit-epsilon", package: "epsilon", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["assembly_probe"])],
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: [],
+    wet_lib_rows: [],
+    roster_by_path: assembly_empty_roster()
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
+      match cause {
+        v2.compiler.self_host.stage0_executable_assembly.ModuleOwnedByNoSurface { module_basename: m } => m == "no_such_assembly_module"
+        _ => false
+      }
+    _ => false
+  }
 }

@@ -3188,6 +3188,11 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   )
     let lib_rs_admission = admit_lib_rs_module_owners(
     all_module_paths: all_mod_paths,
+    written_module_paths: concat(
+      shared_codec_impls_file |> map(f => f.path),
+      compiler_tests_file |> map(f => f.path),
+      cli_host_boundary_file |> map(f => f.path)
+    ),
     has_compiler_tests: has_pipeline,
     partition_rows: partition_rows
   )
@@ -3487,7 +3492,7 @@ fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
 }
 
 fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsOutcome {
-  match admit_lib_rs_module_owners(all_module_paths: all_module_paths, has_compiler_tests: has_compiler_tests, partition_rows: partition_rows) {
+  match admit_lib_rs_module_owners(all_module_paths: all_module_paths, written_module_paths: [], has_compiler_tests: has_compiler_tests, partition_rows: partition_rows) {
     EmitLibRsAdmissionAdmitted { shell_names: shell_names } =>
       EmitLibRsOk { file: render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests) }
     EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
@@ -22113,33 +22118,34 @@ type EmitLibRsAdmission
   = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
   | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
 
-fn admit_lib_rs_module_owners(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
+fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
   let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
-  if has_compiler_tests {
-    let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
-    let owners = file_derived_names |> map(module_basename => gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs))
-    let refused = owners |> flat_map(owner =>
-      match owner {
-        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
-          [EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }]
-        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => []
-        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => []
-      }
-    )
-    match std.algebra.list_head(xs: refused) {
-      Present { value: refusal } => refusal
-      Absent => EmitLibRsAdmissionAdmitted {
-        shell_names: owners |> flat_map(owner =>
+  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
+  let declared_owners = file_derived_names |> map(module_basename => gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs))
+  let written_owners = written_module_paths |> map(module_basename => gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: lib_rs_mod_name_from_path(module_basename), rows: owner_inputs))
+  let refused = concat(declared_owners, written_owners) |> flat_map(owner =>
+    match owner {
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
+        [EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }]
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => []
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => []
+    }
+  )
+  match std.algebra.list_head(xs: refused) {
+    Present { value: refusal } => refusal
+    Absent => EmitLibRsAdmissionAdmitted {
+      shell_names: if has_compiler_tests {
+        declared_owners |> flat_map(owner =>
           match owner {
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: module_basename } => [module_basename]
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => []
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => []
           }
         )
+      } else {
+        file_derived_names
       }
     }
-  } else {
-    EmitLibRsAdmissionAdmitted { shell_names: file_derived_names }
   }
 }
 
