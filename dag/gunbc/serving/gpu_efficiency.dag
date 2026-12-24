@@ -1,0 +1,50 @@
+module gunbc.serving.gpu_efficiency
+
+type Recipe {
+  name: String
+  stack: String
+  context: Int
+  slots: Int
+  cards: Int
+  cuda_only: Bool
+  weights_mib: Int
+}
+
+type Device {
+  host: String
+  pci: String
+  sku: String
+  amd: Bool
+  total_mib: Int
+  used_mib: Int
+  power: String
+  thermal_hold: Bool
+}
+
+fn context_required(w: gunbc.serving.serving_benchmark.ServingBenchmarkWorkload) -> Int {
+  let retained = std.measure.token_count_value(t: w.retained_context)
+  retained + (retained * std.measure.basis_point_count(bp: w.retained_context_band) + 9999) / 10000 +
+    std.measure.token_count_value(t: w.tool_delta) + std.measure.token_count_value(t: w.tool_delta_template_allowance) +
+    std.measure.token_count_value(t: w.max_output)
+}
+
+fn constraints(d: Device, r: Recipe, width: Int, required: Int, idle_bound: Int) -> std.types.List<String> {
+  filter([
+    if d.thermal_hold { "thermal-hold" } else { "" },
+    if d.power == "" { "power-unresolved" } else { "" },
+    if d.used_mib < 0 || d.total_mib <= 0 || d.used_mib > d.total_mib { "memory-unread" }
+    else if d.used_mib > idle_bound { "occupied" } else { "" },
+    if d.amd && r.cuda_only { "CUDA-build-incompatible" } else { "" },
+    if !d.amd && starts_with(s: r.stack, prefix: "Strata-ROCm") { "ROCm-build-incompatible" } else { "" },
+    if d.amd { "clock-control-unverified" } else { "" },
+    if r.context <= 0 { "context-unknown" } else if r.context < required { "context-short" } else { "" },
+    if r.context > std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap) { "above-fleet-context" } else { "" },
+    if r.slots <= 0 { "slots-unknown" } else if width > r.slots { "active-slots-short" } else { "" },
+    if r.cards > 1 { "requires-group" } else { "" },
+    if r.weights_mib > 0 && d.total_mib > 0 && r.weights_mib > d.total_mib { "reference-weights-exceed-VRAM" } else { "placement-unverified" }
+  ], s => s != "")
+}
+
+fn workload(d: Device, r: Recipe, version: String, width: Int, phase: String) -> gunbc.fleet.gpu_thermal.Workload {
+  gunbc.fleet.gpu_thermal.Workload { gpu_model: d.sku, workload_id: join([version, r.name, r.stack, to_string(r.context), to_string(r.slots), to_string(r.cards), to_string(width), phase], "/") }
+}

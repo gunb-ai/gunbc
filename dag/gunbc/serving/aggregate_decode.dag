@@ -1,0 +1,40 @@
+module gunbc.serving.aggregate_decode
+
+type Window {
+  first_us: Int
+  end_us: Int
+  generated: Int
+}
+
+type Span {
+  right: Int
+  busy: Int
+  tokens: Int
+}
+
+fn pooled(windows: std.types.List<Window>) -> Span {
+  fold(sort_by(windows, w => w.first_us), init: Span { right: 0, busy: 0, tokens: 0 }, f: (acc, w) => {
+    let left = if acc.right > w.first_us { acc.right } else { w.first_us }
+    Span {
+      right: if acc.right > w.end_us { acc.right } else { w.end_us },
+      busy: acc.busy + if w.end_us > left { w.end_us - left } else { 0 },
+      tokens: acc.tokens + w.generated - 1,
+    }
+  })
+}
+
+fn rate(windows: std.types.List<Window>) -> Int {
+  if count(windows) == 0 || any(windows, w => w.first_us < 0 || w.end_us <= w.first_us || w.generated < 1) { 0 }
+  else {
+    let span = pooled(windows: windows)
+    (span.tokens * 1000000000 + span.busy / 2) / span.busy
+  }
+}
+
+fn from_timed(rows: std.types.List<gunbc.serving.serving_benchmark_run_receipt.TimedRequest>) -> Int {
+  rate(windows: map(rows, r => Window {
+    first_us: std.measure.microsecond_count(m: r.first_token),
+    end_us: std.measure.microsecond_count(m: r.completed),
+    generated: r.completion,
+  }))
+}
