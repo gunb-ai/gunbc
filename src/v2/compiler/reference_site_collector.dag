@@ -181,7 +181,11 @@ fn reference_sites_in_node(
             acc
           } else if v2.extdeps.languages.dag.dag_node_is_string_literal_atom(node: node) {
             acc
-          } else if v2.extdeps.languages.dag.dag_lex_token_symbol(sym: sym) {
+          } else if reference_site_last_edge_named(position: position, name: ^grammar_infix_operator_node_projection) {
+            acc
+          } else if reference_site_last_edge_named(position: position, name: ^grammar_sequence_left_node_projection) && v2.compiler.body_lowering_fold.body_lower_is_prefix_operator_token(id: sym) {
+            acc
+          } else if v2.extdeps.languages.dag.dag_lex_keyword_symbol(sym: sym) {
             acc
           } else {
             collection_snoc_site(
@@ -247,6 +251,15 @@ fn empty_scoped_reference_site_collection() -> ScopedReferenceSiteCollection {
 
 fn scoped_reference_site_collection_is_total(collection: ScopedReferenceSiteCollection) -> Bool {
   std.algebra.is_empty(xs: collection.unreadable_roots)
+}
+
+fn reference_site_last_edge_named(position: std.types.List<v2.std.node.EdgeLabel>, name: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: position, empty: false, cons: fn(acc, edge) {
+    match edge {
+      v2.std.node.Authored { name: n } => n == name
+      _ => false
+    }
+  })
 }
 
 fn reference_site_collection_of(scoped: ScopedReferenceSiteCollection) -> ReferenceSiteCollection {
