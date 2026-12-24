@@ -143,21 +143,11 @@ test fn sdaw_red_bare_arms_over_annotated_call_scrutinee_admit() -> Bool {
   }
 }
 
-test fn sdaw_red_bare_arms_over_unannotated_local_of_annotated_call_admit() -> Bool {
+test fn sdaw_red_nested_bare_name_refuses_undecided() -> Bool {
   let arm = sdaw_arm(pattern: sdaw_nested_ctor_pattern(outer_tag: sdaw_ref(variant: ^Direction), inner_tag: sdaw_pending(site: v2.std.node.NestedConstructorSite, authored: ^Up), field_name: ^code))
-  match sdaw_admitted_pattern(arm: arm) {
+  match sdaw_admit_fatal_reason(arm: arm) {
+    std.optional.Present { value: r } => r == ^infer_reason_pending_owner_reference_undecided
     std.optional.Absent => false
-    std.optional.Present { value: pat } =>
-      match std.algebra.list_at_optional(xs: pat.children, index: 1) {
-        std.optional.Absent => false
-        std.optional.Present { value: field_edge } =>
-          match sdaw_construct_tag_target(pat: field_edge.target) {
-            std.optional.Absent => false
-            std.optional.Present { value: inner_tag } =>
-              !v2.std.node.pending_owner_reference_optional(node: inner_tag)
-                && sdaw_is_declaration_reference(node: inner_tag)
-          }
-      }
   }
 }
 
