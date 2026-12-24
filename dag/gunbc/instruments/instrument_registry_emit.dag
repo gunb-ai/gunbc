@@ -353,8 +353,11 @@ fn claim_route_vocabulary_generated_rs() -> String {
 }
 
 fn claim_route_outcome_kind_const_name(word: String) -> String {
-  concat("CLAIM_ROUTE_OUTCOME_KIND_", std.unicode.scalar.ascii_uppercase(s: claim_route_outcome_kind_underscores(word: word, pos: 0, length: string_length(s: word), acc: "")))
+  concat("CLAIM_ROUTE_OUTCOME_KIND_", claim_route_upper_snake(word: word, pos: 0, length: string_length(s: word), acc: ""))
 }
+
+
+data claim_route_upper_of_lower: std.types.Map<String, String> = fold(std.unicode.scalar.ascii_letter_pairs, init: std.algebra.empty_map(), f: (acc, p) => std.algebra.map_insert(m: acc, key: p.lower, value: p.upper))
 
 fn claim_route_outcome_kind_const_rust(word: String) -> String {
   let name = claim_route_outcome_kind_const_name(word: word)
@@ -362,14 +365,17 @@ fn claim_route_outcome_kind_const_rust(word: String) -> String {
   concat("#[rustfmt::skip]\npub const ", concat(name, concat(": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{ word: ", concat(lit, " \};\n"))))
 }
 
-fn claim_route_outcome_kind_underscores(word: String, pos: Int, length: Int, acc: String) -> String {
+fn claim_route_upper_snake(word: String, pos: Int, length: Int, acc: String) -> String {
   if pos >= length { acc }
   else {
     let c = char_at(s: word, pos: pos)
-    let piece = if c >= "A" && c <= "Z" {
-      if pos == 0 { c } else { concat("_", c) }
-    } else { c }
-    claim_route_outcome_kind_underscores(word: word, pos: pos + 1, length: length, acc: concat(acc, piece))
+    let piece = match std.algebra.map_lookup(m: claim_route_upper_of_lower, key: c) {
+      std.optional.Present { value: up } => up
+      std.optional.Absent => if c >= "A" && c <= "Z" {
+        if pos == 0 { c } else { concat("_", c) }
+      } else { c }
+    }
+    claim_route_upper_snake(word: word, pos: pos + 1, length: length, acc: concat(acc, piece))
   }
 }
 
