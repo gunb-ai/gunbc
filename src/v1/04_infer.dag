@@ -4707,12 +4707,29 @@ fn applied_type_argument_head_is_alias_body(head: std.decl_ref.DeclarationRef, s
   }
 }
 
+fn applied_type_argument_one_layer_off(n: v1.std.core.Node) -> v1.std.core.Node {
+  if n.return_cardinality == v1.std.core.CardOptional {
+    let peeled = v1.std.core.with_required_cardinality(n: n)
+    match peeled.inferred {
+      Present { value: v1.std.core.Resolved { node: expansion } } =>
+        if expansion.return_cardinality == v1.std.core.CardOptional {
+          with_resolved_type_node(value: peeled, declared: v1.std.core.with_required_cardinality(n: expansion))
+        } else {
+          peeled
+        }
+      _ => peeled
+    }
+  } else {
+    equality_optional_payload(n: n)
+  }
+}
+
 fn applied_type_argument_optional_payload(n: v1.std.core.Node, scope: InferScope) -> v1.std.core.Node? {
   let source_indices = scope.type_env.source_indices
   if equality_operand_is_optional(n: n, source_indices: source_indices) || n.return_cardinality == v1.std.core.CardOptional {
     let inside = v1.compiler.infer_types.child_type_node(ch: n)
     if inside.return_cardinality == v1.std.core.CardOptional || inside.name == "Optional" || node_is_std_optional(n: inside, scope: scope) {
-      return Present { value: equality_optional_payload(n: inside) }
+      return Present { value: applied_type_argument_one_layer_off(n: inside) }
     }
     return Present { value: inside }
   }
@@ -4728,7 +4745,7 @@ fn applied_type_argument_optional_payload(n: v1.std.core.Node, scope: InferScope
   if match from_settled { Present { value: _ } => true Absent => false } { return from_settled }
   let alias_payload = optional_alias_body_payload(n: n, scope: scope)
   if match alias_payload { Present { value: _ } => true Absent => false } { return alias_payload }
-  if node_is_std_optional(n: n, scope: scope) { return Present { value: equality_optional_payload(n: n) } }
+  if node_is_std_optional(n: n, scope: scope) { return Present { value: applied_type_argument_one_layer_off(n: n) } }
   none
 }
 
@@ -4761,11 +4778,11 @@ fn optional_alias_body_payload(n: v1.std.core.Node, scope: InferScope) -> v1.std
               Present { value: v1.std.core.Resolved { node: rhs } } =>
                 if node_is_std_optional(n: rhs, scope: scope) || rhs.return_cardinality == v1.std.core.CardOptional {
                   match v1.compiler.infer_env.alias_rhs_with_index_identity(
-                    rhs: equality_optional_payload(n: rhs),
+                    rhs: applied_type_argument_one_layer_off(n: rhs),
                     owner_module: authored.module_path as String,
                     env: scope.type_env) {
                     Present { value: stamped } => Present { value: stamped }
-                    Absent => Present { value: equality_optional_payload(n: rhs) }
+                    Absent => Present { value: applied_type_argument_one_layer_off(n: rhs) }
                   }
                 } else {
                   none
