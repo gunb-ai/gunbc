@@ -50236,7 +50236,17 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
         })
         .join(&", ".to_string());
         match cli_dispatch_host_boundary_template(method.clone()) {
-            Some(_) => emit_candidate_host_boundary_delegation(sub.clone(), method.clone()),
+            Some(boundary_template) => {
+                if (boundary_template.clone() == "identity_verb".to_string()) {
+                    emit_candidate_refusal_host_method(
+                        method.clone(),
+                        params.clone(),
+                        sub.verb.clone(),
+                    )
+                } else {
+                    emit_candidate_host_boundary_delegation(sub.clone(), method.clone())
+                }
+            }
             std::option::Option::None => match method.clone().as_str() {
                 "retained_host_kernel" => emit_candidate_compile_host_method(params.clone()),
                 "invoke_bound_target_producer" => {
