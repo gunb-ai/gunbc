@@ -2591,3 +2591,42 @@ fn dashboard_instance_retract_plan(
     }
   }
 }
+
+fn interpreted_serve_probe_host_layout(root: std.types.FilePath) -> gunbc.host.host_layout.GunbcHostLayout {
+  gunbc.host.host_layout.GunbcHostLayout {
+    host_identity: "interpreted-serve-parity-probe" as std.types.NonEmptyStr,
+    gunbc_serve_binary: dashboard_instance_child(root: root, child: "bin/gunbc"),
+    roadmap_codex_home: dashboard_instance_child(root: root, child: "codex-home"),
+    controller_repo: dashboard_instance_child(root: root, child: "controller"),
+    codex_bundled_executable: none,
+  }
+}
+
+fn interpreted_serve_probe_dashboard_instance(instance_root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance_admitting(
+    deployment: gunbc.deployment_risk.deployment_id(name: "interpreted-serve-parity-probe" as std.types.NonEmptyStr),
+    instance_id: "interpreted-serve-parity-probe" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Test,
+    layout: interpreted_serve_probe_host_layout(root: instance_root as std.types.FilePath),
+    root: instance_root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_staged" as std.types.NonEmptyStr,
+    listen_port: 18099,
+    source_seed: DashboardGitBundle {
+      controller_repo: interpreted_serve_probe_host_layout(root: instance_root as std.types.FilePath).controller_repo,
+      staged_bundle: dashboard_instance_child(root: dashboard_inbox_under(root: instance_root as std.types.FilePath), child: "source.bundle"),
+      anchor_ref: "origin/main" as std.types.NonEmptyStr,
+      history_remote: "origin" as std.types.NonEmptyStr,
+    },
+    actuation: DashboardObserveOnly,
+    actuator_host: "interpreted-serve-parity-probe" as std.types.NonEmptyStr,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    provision_parent_root: instance_root as std.types.FilePath,
+    belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode_override: none,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.InheritStageStore,
+    dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
+  )
+}

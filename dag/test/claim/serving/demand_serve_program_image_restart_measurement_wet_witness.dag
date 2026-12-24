@@ -55,7 +55,7 @@ fn w_measure_args(dir: String, answer_path: String) -> std.types.List<String> {
 }
 
 type WChild {
-  code: std.types.Int
+  code: Int
   stdout: String
   stderr: String
   truncated: std.types.Bool
@@ -99,7 +99,7 @@ fn w_line(stderr: String, key: String) -> String {
   }
 }
 
-fn w_number(stderr: String, key: String) -> std.types.Int {
+fn w_number(stderr: String, key: String) -> Int {
   let line = w_line(stderr: stderr, key: key)
   if !std.algebra.string_contains(s: line, pattern: key) {
     -1
@@ -131,7 +131,7 @@ fn w_row_lines(stderr: String, name: String) -> std.types.List<String> {
   stderr.split(sep: "\n") |> filter(l => std.algebra.string_contains(s: l, pattern: needle))
 }
 
-fn w_row_once_ms(stderr: String, name: String) -> std.types.Int {
+fn w_row_once_ms(stderr: String, name: String) -> Int {
   let rows = w_row_lines(stderr: stderr, name: name)
   if count(rows) != 1 {
     -1
@@ -153,11 +153,11 @@ fn w_cpu_row_once_valid(stderr: String) -> std.types.Bool {
     && w_number(stderr: line, key: " max_rss_kib=") >= 0
 }
 
-fn w_fresh_interval_ms(stderr: String) -> std.types.Int {
+fn w_fresh_interval_ms(stderr: String) -> Int {
   w_row_once_ms(stderr: stderr, name: "resolve_entry_graph_inclusive")
 }
 
-fn w_reuse_interval_ms(stderr: String) -> std.types.Int {
+fn w_reuse_interval_ms(stderr: String) -> Int {
   let lookup = w_row_once_ms(stderr: stderr, name: "stored_program_lookup")
   let load = w_row_once_ms(stderr: stderr, name: "stored_program_load")
   if lookup < 0 || load < 0 {
