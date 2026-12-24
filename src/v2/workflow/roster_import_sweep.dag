@@ -2217,7 +2217,7 @@ fn roster_sweep_rows(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_co
     } else if roster_any_needed_bound_elsewhere(needed: needed, imported: imported) {
     RosterRefused { reason: RefusalShapeNameBoundElsewhere }
   } else {
-    roster_import_row(sites: sites, sides: sides, text: text, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, needed: needed, closures: closures, gates: gates)
+    roster_import_row(sites: sites, sides: sides, text: text, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, needed: needed, closures: closures, gates: gates, prepared: prepared, lex: lex)
   }
   }
 }
@@ -2239,7 +2239,7 @@ type ImportDeclFact {
   end: Int
 }
 
-fn roster_import_row(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, text: std.optional.Optional<String>, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, normalized_root: v2.std.node.Node, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, needed: std.types.List<RosterHeadRow>, closures: std.types.List<RosterHomeClosure>, gates: std.types.List<RosterSiteGate>) -> RosterOutcome {
+fn roster_import_row(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, text: std.optional.Optional<String>, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, normalized_root: v2.std.node.Node, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, needed: std.types.List<RosterHeadRow>, closures: std.types.List<RosterHomeClosure>, gates: std.types.List<RosterSiteGate>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RosterOutcome {
   match needed {
     std.algebra.Empty => RosterClean
     std.algebra.Cons { head: first, tail: _ } =>
