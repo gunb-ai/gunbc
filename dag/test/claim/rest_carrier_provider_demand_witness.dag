@@ -132,3 +132,8 @@ test data rest_carrier_named_caller_sorting_before_carrier_is_accepted: gunbc.in
 
 test data rest_carrier_named_caller_sorting_after_carrier_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   rc_clean(rc_census(rc_order_after_source))
+
+data rc_bare_return_source: String = "module rc11\nservice test.Svc \{\n  config \{ endpoint: \"https://rc.invalid\" \}\n  operation Observe \{\n    input \{ note: String \}\n    output \{ ok: String \}\n    readonly\n    transport rest \{ method: POST, path: \"/answer\" \}\n    response \{\n      200 => String\n    \}\n  \}\n\}\n\nfn ask(note: String) -> RestResult<String> \{\n  test.Svc.Observe(note: note)\n\}\n"
+
+test data rest_carrier_bare_return_annotation_is_acquired: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_bare_return_source))
