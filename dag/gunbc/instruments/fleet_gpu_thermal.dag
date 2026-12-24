@@ -17,13 +17,16 @@ fn save(text: String) -> std.process.ProcessExit {
 
 fn deadline() -> std.measure.Second? { std.optional.Present { value: std.measure.second(count: 20) } }
 
-fn read(host: Host, anchor: String, argv: std.types.List<String>) -> extdeps.ssh.session.SshSessionExecResult {
+fn ssh_options(host: Host, anchor: String) -> std.types.List<String> {
   let login = gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login
-  let opts = ["-oBatchMode=yes", "-oConnectTimeout=5", "-oStrictHostKeyChecking=yes", concat("-oUserKnownHostsFile=", anchor), concat("-oHostKeyAlias=", host.endpoint), "-i", "~/.ssh/fleet-automation", join([login as String, "@", host.endpoint], "")]
-  extdeps.ssh.session.ssh_session_exec_portable_words(client_args: concat(opts, argv), wall_deadline: deadline())
+  ["-oBatchMode=yes", "-oConnectTimeout=5", "-oStrictHostKeyChecking=yes", concat("-oUserKnownHostsFile=", anchor), concat("-oHostKeyAlias=", host.endpoint), "-i", "~/.ssh/fleet-automation", join([login as String, "@", host.endpoint], "")]
 }
 
-data nvidia_query: String = "--query-gpu=uuid,pci.bus_id,name,temperature.gpu,clocks.sm,power.draw,power.limit,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_power_cap,power.default_limit,power.min_limit"
+fn read(host: Host, anchor: String, argv: std.types.List<String>) -> extdeps.ssh.session.SshSessionExecResult {
+  extdeps.ssh.session.ssh_session_exec_portable_words(client_args: concat(ssh_options(host: host, anchor: anchor), argv), wall_deadline: deadline())
+}
+
+data nvidia_query: String = "--query-gpu=uuid,pci.bus_id,name,temperature.gpu,clocks.sm,power.draw,power.limit,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_power_cap,power.default_limit,power.min_limit,memory.total,memory.used"
 
 fn sample(host: Host, anchor: String, argv: std.types.List<String>) -> String {
   let r = read(host: host, anchor: anchor, argv: argv)
@@ -37,17 +40,18 @@ fn probe(host: Host, anchor: String) -> String {
   let amd = filter(gpus, l => string_contains(s: l, pattern: "[1002:"))
   let cards = if count(nv) > 0 { sample(host: host, anchor: anchor, argv: ["nvidia-smi", nvidia_query, "--format=csv,noheader,nounits"]) } else { "" }
   let hwmon = if count(amd) > 0 {
-    sample(host: host, anchor: anchor, argv: ["grep", "-H", ".", "/sys/bus/pci/devices/*/hwmon/hwmon*/power1_cap*", "/sys/bus/pci/devices/*/hwmon/hwmon*/temp*_input", "/sys/bus/pci/devices/*/hwmon/hwmon*/temp*_crit", "/sys/bus/pci/devices/*/hwmon/hwmon*/freq1_input"])
+    sample(host: host, anchor: anchor, argv: ["grep", "-H", ".", "/sys/bus/pci/devices/*/mem_info_vram_total", "/sys/bus/pci/devices/*/mem_info_vram_used", "/sys/bus/pci/devices/*/gpu_busy_percent", "/sys/bus/pci/devices/*/hwmon/hwmon*/power1_average", "/sys/bus/pci/devices/*/hwmon/hwmon*/power1_cap*", "/sys/bus/pci/devices/*/hwmon/hwmon*/temp*_input", "/sys/bus/pci/devices/*/hwmon/hwmon*/temp*_crit", "/sys/bus/pci/devices/*/hwmon/hwmon*/freq1_input"])
   } else { "" }
   let limits = if count(nv) > 0 { sample(host: host, anchor: anchor, argv: ["nvidia-smi", "-q", "-d", "TEMPERATURE"]) } else { "" }
   let rows = filter(split(s: cards, delimiter: "\n"), l => l != "")
   let expected = count(filter(gunbc.fleet.gpu_device_observation.current_gpu_device_observations, i => product.host_identity.host_identity_eq(a: gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: i), b: host.id)))
   let observed = count(nv) + count(amd)
+  let units = if observed > 0 { service_names(host: host, anchor: anchor) } else { "-" }
   let summary = join([host.endpoint, concat("PCI=", to_string(observed)), concat("catalogued=", to_string(expected)),
     if observed != expected { "INVENTORY_MISMATCH" } else { "" },
-    if count(rows) != count(nv) { "MISSING_NVIDIA_ROWS" } else { "" }], " ")
+    if count(rows) != count(nv) { "MISSING_NVIDIA_ROWS" } else { "" }, concat("units=", units)], " ")
   if !r.success { concat(host.endpoint, concat(" UNREAD ", r.stderr)) }
-  else { join(concat([summary], concat(map(rows, l => nvidia(host: host, anchor: anchor, row: l, limits: limits)), map(amd, l => amd_card(host: host, pci: cell(xs: split(s: l, delimiter: " "), i: 0), text: hwmon)))), "\n") }
+  else { join(concat([summary, config_rows(host: host, anchor: anchor)], concat(map(rows, l => nvidia(host: host, anchor: anchor, row: l, limits: limits)), map(amd, l => amd_card(host: host, identity: l, pci: cell(xs: split(s: l, delimiter: " "), i: 0), text: hwmon)))), "\n") }
 }
 
 fn observe() -> std.process.ProcessExit { sweep(strict: false) }
@@ -119,11 +123,11 @@ fn nvidia(host: Host, anchor: String, row: String, limits: String) -> String {
   let expected = gunbc.fleet.gpu_thermal.expected_watts(host: host.id, uuid: uuid, pci: pci)
   let bound = ceiling(host: host, anchor: anchor, uuid: uuid)
   let plan = gunbc.fleet.gpu_thermal.sweep_plan(rated: whole_watts(xs: xs, i: 10), minimum: whole_watts(xs: xs, i: 11), observed: cap / 1000, allowed: expected, state: h)
-  if count(xs) != 12 { concat("UNREAD ", row) } else {
-    join([pci, cell(xs: xs, i: 2), uuid, concat("C=", to_string(temp)), concat("max-C=", to_string(limit)),
+  if count(xs) != 14 { concat("UNREAD ", row) } else {
+    join([pci, concat("host=", host.endpoint), cell(xs: xs, i: 2), uuid, concat("C=", to_string(temp)), concat("max-C=", to_string(limit)),
       gunbc.fleet.gpu_thermal.heat_text(h: h), concat("MHz=", cell(xs: xs, i: 4)), gunbc.fleet.gpu_thermal.clock_text(ceiling: bound, mhz: number(s: cell(xs: xs, i: 4))), concat("draw-W=", cell(xs: xs, i: 5)),
       concat("cap-W=", cell(xs: xs, i: 6)), gunbc.fleet.gpu_thermal.power_text(expected_w: expected, observed_mw: cap),
-      concat("power-limited=", cell(xs: xs, i: 9)), plan], " ")
+      concat("power-limited=", cell(xs: xs, i: 9)), plan, concat("vram-MiB=", cell(xs: xs, i: 12)), concat("used-MiB=", cell(xs: xs, i: 13))], " ")
   }
 }
 
@@ -135,8 +139,8 @@ fn sensor(lines: std.types.List<String>, key: String) -> Int {
   }
 }
 
-fn amd_card(host: Host, pci: String, text: String) -> String {
-  let lines = filter(split(s: text, delimiter: "\n"), l => starts_with(s: l, prefix: join(["/sys/bus/pci/devices/", pci, "/hwmon/"], "")))
+fn amd_card(host: Host, identity: String, pci: String, text: String) -> String {
+  let lines = filter(split(s: text, delimiter: "\n"), l => starts_with(s: l, prefix: join(["/sys/bus/pci/devices/", pci, "/"], "")))
   let expected = gunbc.fleet.gpu_thermal.expected_watts(host: host.id, uuid: "", pci: pci)
   let cap = sensor(lines: lines, key: "power1_cap")
   let keys = ["temp1", "temp2", "temp3"]
@@ -151,7 +155,8 @@ fn amd_card(host: Host, pci: String, text: String) -> String {
     let h = gunbc.fleet.gpu_thermal.temperature_heat(temp_mc: t, limit_mc: limit)
     join([key, "=", to_string(t), "/", to_string(limit), "mC ", gunbc.fleet.gpu_thermal.heat_text(h: h)], "")
   })
-  join([pci, "AMD", join(channels, " "), concat("Hz=", to_string(sensor(lines: lines, key: "freq1_input"))),
+  let model = if string_contains(s: identity, pattern: "[1002:7551]") { "AMD-1002:7551" } else { "AMD-unknown" }
+  join([pci, concat("host=", host.endpoint), model, concat("vram-MiB=", vram_mib(bytes: sensor(lines: lines, key: "mem_info_vram_total"))), concat("used-MiB=", vram_mib(bytes: sensor(lines: lines, key: "mem_info_vram_used"))), concat("busy-pct=", to_string(sensor(lines: lines, key: "gpu_busy_percent"))), concat("average-uW=", to_string(sensor(lines: lines, key: "power1_average"))), join(channels, " "), concat("Hz=", to_string(sensor(lines: lines, key: "freq1_input"))),
     concat("cap-uW=", to_string(cap)), gunbc.fleet.gpu_thermal.power_text(expected_w: expected, observed_mw: cap / 1000), "clock-policy-unknown throttle-unread", plan], " ")
 }
 
@@ -186,5 +191,48 @@ fn whole_watts(xs: std.types.List<String>, i: std.nat.Nat) -> Int {
   match extdeps.nvidia.system_management_interface.parse_watts_as_milliwatt(raw: cell(xs: xs, i: i)) {
     std.optional.Present { value: w } => (std.measure.milliwatt_count(w: w) + if i == 11 { 999 } else { 0 }) / 1000
     std.optional.Absent => 0
+  }
+}
+
+fn vram_mib(bytes: Int) -> String {
+  if bytes < 0 { "unknown" } else { to_string(bytes / 1048576) }
+}
+
+fn service_names(host: Host, anchor: String) -> String {
+  let result = read(host: host, anchor: anchor, argv: ["systemctl", "list-units", "--type=service", "--state=running", "--plain", "--no-legend", "--no-pager"])
+  let names = map(split(s: result.stdout, delimiter: "\n"), l => cell(xs: split(s: std.algebra.trim(s: l), delimiter: " "), i: 0))
+  let selected = filter(names, n => any(["lil-replica@", "srv3-strata-", "srv4-strata-", "ken-strata.", "h11-strata@", "qwen4-t10.", "gunbc-muse-glimmer-t10."], prefix => starts_with(s: n, prefix: prefix)))
+  if !result.success { "unknown" } else if count(selected) == 0 { "-" } else { join(map(selected, n => unit_shape(host: host, anchor: anchor, unit: n)), ",") }
+}
+
+fn flag_value(args: String, flag: String) -> String {
+  let parts = split(s: args, delimiter: join([" ", flag, " "], ""))
+  if count(parts) != 2 { "?" } else {
+    let word = cell(xs: split(s: cell(xs: parts, i: 1), delimiter: " "), i: 0)
+    if flag == "--config" { word }
+    else if number(s: word) > 0 { word } else { "?" }
+  }
+}
+
+fn unit_shape(host: Host, anchor: String, unit: String) -> String {
+  let pid = number(s: std.algebra.trim(s: sample(host: host, anchor: anchor, argv: ["systemctl", "show", "--property=MainPID", "--value", unit])))
+  if pid <= 0 { unit } else {
+    let args = sample(host: host, anchor: anchor, argv: ["ps", "-ww", "-p", to_string(pid), "-o", "args="])
+    join([unit, flag_value(args: args, flag: "--max-context"), flag_value(args: args, flag: "--parallel"), flag_value(args: args, flag: "--config")], ":")
+  }
+}
+
+data config_reader: String = "import json,sys,re,os\nfor path in sys.argv[1:]:\n try:\n  with open(path) as f: obj=json.load(f)\n  def walk(d):\n   if isinstance(d,str) and ' --' in d: yield from walk(d.split())\n   if isinstance(d,dict):\n    for k,v in d.items():\n     if k in ('max_context','context','ctx','ctx_size','parallel','n_parallel','max_ctx','max_seq_len','n_ctx','slots','kv_resident','max_tokens','max_sessions','pool_workers','max_context_length','max_batch_size','gpu_layers','concurrency','n_slots','max_concurrency','context_length','n_gpu_layers') and type(v)==int: yield k+'='+str(v)\n     if k in ('kv','kv_format','model','model_name','model_path','weights','model_id','quant','quantization','layer_split','cache_type','kv_type','kv_cache_dtype','model_file','experts','dtype') and isinstance(v,str) and re.fullmatch(r'[a-zA-Z0-9_./:+-]{1,256}',v): yield k+'='+os.path.basename(v)\n     if isinstance(v,(dict,list)): yield from walk(v)\n   if isinstance(d,list):\n    for i,v in enumerate(d):\n     if v in ('--max-context','--parallel','--kv-resident','--pool-workers','--kv','--layer-split') and i+1<len(d) and re.fullmatch(r'[a-zA-Z0-9_,.-]{1,32}',str(d[i+1])): yield v[2:].replace('-','_')+'='+str(d[i+1]).replace(',','+')\n     yield from walk(v)\n  print(os.path.basename(path),','.join(walk(obj)))\n except (ValueError,OSError): print(os.path.basename(path),'unread')\n"
+
+fn config_rows(host: Host, anchor: String) -> String {
+  let dan = product.host_identity.host_identity_eq(a: host.id, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+  let paths = if dan { ["/home/briansrls/strata-pool/run-83.json", "/home/briansrls/strata-pool/run-c3.json", "/home/briansrls/qwen4/cfg-p2-c229376.json"] }
+    else if starts_with(s: host.endpoint, prefix: "ken.") { ["/home/ubuntu/strata-pool/cfg-ken.json"] }
+    else if host.endpoint == "srv3" || host.endpoint == "srv4" { map(["0", "1"], i => join(["/home/ubuntu/qwen4-percard/run/", host.endpoint, "-strata-", i, ".json"], "")) }
+    else { [] as std.types.List<String> }
+  if count(paths) == 0 { "" } else {
+    let run = if dan { ["sudo", "-n", "-u", "briansrls", "python3", "-I", "-"] } else { ["python3", "-I", "-"] }
+    let r = extdeps.ssh.session.ssh_session_exec_portable_words_with_stdin(client_args: concat(ssh_options(host: host, anchor: anchor), concat(run, paths)), stdin_payload: config_reader, wall_deadline: deadline())
+    if r.success { std.algebra.trim(s: r.stdout) } else { "config-unread" }
   }
 }

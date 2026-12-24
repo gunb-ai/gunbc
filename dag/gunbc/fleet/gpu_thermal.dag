@@ -118,7 +118,7 @@ fn eligible(p: SweepPoint, r: Requirements) -> Bool {
   p.profile.workload_id != "" && p.profile.workload_id == r.profile.workload_id &&
   r.efficiency_tolerance_permille >= 0 && r.efficiency_tolerance_permille < 1000 &&
   p.cap_w > 0 && p.cap_w <= r.max_w &&
-  p.ceiling_mhz > 0 && p.ceiling_mhz <= r.max_mhz &&
+  ((r.max_mhz == 0 && p.ceiling_mhz == 0) || (p.ceiling_mhz > 0 && p.ceiling_mhz <= r.max_mhz)) &&
   p.mean_mw > 0 && p.milli_tokens_per_second > 0 &&
   r.minimum_milli_tokens_per_second >= 0 && p.milli_tokens_per_second >= r.minimum_milli_tokens_per_second &&
   !p.throttled && p.worst_margin_mc > warning_mc &&
