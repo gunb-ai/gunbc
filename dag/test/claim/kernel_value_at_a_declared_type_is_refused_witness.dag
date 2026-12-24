@@ -36,6 +36,37 @@ fn owner_callee() -> String {
   "module k.a\n\ntype Row { code: Int }\nfn w(r: Row) -> Int { 1 }\nfn wi(r: Int) -> Int { 1 }\n"
 }
 
+fn owner_token() -> String {
+  "module k.a\n\ntype Token\n"
+}
+
+fn owner_opaque_string() -> String {
+  "module k.a\n\ntype String\n"
+}
+
+fn owner_carrier_named() -> String {
+  "module k.a\n\ntype List { code: Int }\n"
+}
+
+
+fn owner_alias_opaque() -> String {
+  "module k.a\n\ntype Token\ntype B = Token\n"
+}
+
+fn owner_wrap() -> String {
+  "module k.a\n\ntype Wrap { n: Int }\n"
+}
+
+fn m2_std(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype Bool\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
 fn m2(owner: String, use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -179,3 +210,45 @@ test data exc_caret_symbol_at_string_compiles: gunbc.instruments.multi_module_co
 
 test data open_refinement_int_at_full_refined_records_today_not_a_protected_right: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_refine(), use: "module k.z\nfn w(r: k.a.EvenInt) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
+
+test data opaque_string_full_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nfn w(r: k.a.Token) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data opaque_string_import_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nimport k.a { Token }\nfn w(r: Token) -> Int { 1 }\nfn b() -> Int { w(r: \"abc\") }\n"), rows: refusal_arg("String"))
+
+test data opaque_int_full_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nfn w(r: k.a.Token) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data opaque_int_import_at_token_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_token(), use: "module k.z\nimport k.a { Token }\nfn w(r: Token) -> Int { 1 }\nfn b() -> Int { w(r: 5) }\n"), rows: refusal_arg("Int"))
+
+test data opaque_named_string_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_opaque_string(), use: "module k.z\nfn w(r: k.a.String) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data alias_of_opaque_string_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_alias_opaque(), use: "module k.z\nfn w(r: k.a.B) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data refine_other_base_string_at_refined_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_refine(), use: "module k.z\nfn w(r: k.a.EvenInt) -> Int { 1 }\nfn b(s: String) -> Int { w(r: s) }\n"), rows: refusal_arg("String"))
+
+test data carrier_named_user_list_int_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_carrier_named(), use: "module k.z\nfn w(r: k.a.List) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data wrap_one_field_record_int_full_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_wrap(), use: "module k.z\nfn w(r: k.a.Wrap) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data wrap_one_field_record_int_import_open: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: m2(owner: owner_wrap(), use: "module k.z\nimport k.a { Wrap }\nfn w(r: Wrap) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), rows: refusal_arg("Int"))
+
+test data home_std_bool_arg_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\nfn w(r: std.types.Bool) -> Int { 1 }\nfn b(s: Bool) -> Int { w(r: s) }\n"))
+
+test data home_std_bool_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\nfn b(s: Bool) -> std.types.Bool { s }\n"))
+
+test data home_std_bool_field_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\ntype H { f: std.types.Bool }\nfn b(s: Bool) -> H { H { f: s } }\n"))
+
+test data home_std_bool_let_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\nfn b(s: Bool) -> Int { let q: std.types.Bool = s\n 0 }\n"))
