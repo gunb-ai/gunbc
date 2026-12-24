@@ -4603,6 +4603,7 @@ pub(crate) fn qualified_reference_module_paths(
         .filter(|chain| !refs.module_declared.contains(&chain[0]))
         .cloned()
         .chain(dotted_names)
+        .chain(refs.declared_key_chains.iter().cloned())
         .filter_map(|chain| longest_module_prefix(&chain, &holds))
         .collect()
 }
