@@ -2046,20 +2046,20 @@ type MtCollins1BootEffects {
   param5_release: fn(String, Bool) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParam5Clear
   screen_start: fn(String, String, fn() -> gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution) -> gunbc.machine_intake.megarac_kvm_still.KvmObserverStart
   sol_supervised: fn(SolLossStage, String, String, String, String) -> SolSupervision
-  served_readback: fn(gunbc.host.boot_medium.BootMedium, BootMediumServedCheck, std.types.NonEmptyStr) -> BootMediumServedReadback
+  served_readback: fn(gunbc.host.boot_medium.BootMedium, gunbc.host.boot_medium_served_readback.BootMediumServedCheck, std.types.NonEmptyStr) -> gunbc.host.boot_medium_served_readback.BootMediumServedReadback
   attach: fn(gunbc.host.managed_host_boot.AdmittedBootSubject, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, std.algebra.FreeSemigroup<std.types.NonEmptyStr>, gunbc.machine_intake.megarac_boot_media_attach.MegaRacIpmiReadBound, String, String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttach
   handoff_when_media_ready: fn(gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttach, gunbc.host.managed_host_boot.AdmittedBootSubject, String, String, String, String, String) -> MediaGatedHandoff
   handoff_without_media: fn(gunbc.host.managed_host_boot.AdmittedBootSubject, String, String, String, String) -> MediaGatedHandoff
   kvm_trigger: fn(gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, Int, String) -> Bool
   smpro_pass: fn(String) -> gunbc.host.smpro_platform_capability.SmproReading
   watched_fan_settle: fn(Int, String, String, gunbc.host.managed_host_boot.AdmittedBootSubject, String, String, gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, List<String>) -> FanSettleWatch
-  fan_gate: fn(BootHandoffPoweredOn, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
-  fan_gate_abandon: fn(BootHandoffPoweredOn, std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
+  fan_gate: fn(gunbc.host.managed_host_boot_handoff.BootHandoffPoweredOn, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
+  fan_gate_abandon: fn(gunbc.host.managed_host_boot_handoff.BootHandoffPoweredOn, std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.machine_intake.post_power_fan_gate_outcome.PoweredFanGate
   await_capture_terminal: fn(Int, String, String, gunbc.host.managed_host_boot.AdmittedBootSubject, String, gunbc.host.smpro_platform_capability.SmproReading, String, gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, List<String>) -> TerminalWatch
   kvm_finish: fn(gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, String, Int) -> gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord
   power_after_poll: fn(String, Bool, Int) -> gunbc.host.boot_attempt.HostPowerReading
   release_sol: fn(String, String, String) -> SolReleaseOutcome
-  observe_presentation: fn(std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, String, String, std.types.NonEmptyStr, MegaRacAttachRoute?) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
+  observe_presentation: fn(std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, String, String, std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacAttachRoute?) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   release_session: fn(std.types.NonEmptyStr, std.algebra.FreeSemigroup<std.types.NonEmptyStr>, extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation, String, String) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   uptime: fn() -> extdeps.linux.proc_uptime.ProcUptimeRead
   clock_probed: fn() -> std.types.NonEmptyStr
@@ -2350,8 +2350,8 @@ fn mtcollins1_boot_under_live_unit_hold(
         actuation: actuation_not_powered_on(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: ", r as String)), reason: "the unit hold was refused, so nothing was written"),
         configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_not_recorded(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, reason: "the unit hold was refused, so the attempt receipt was not admitted"),
         baseline: baseline_not_taken(reason: "the unit hold was refused, so the controller was not read"),
-        mc_info: std.upsert_decision.Absent,
-        fru: std.upsert_decision.Absent,
+        mc_info: std.optional.Absent,
+        fru: std.optional.Absent,
       }
     gunbc.host.managed_host_unit_hold.UnitHeld { proof: p } =>
       match gunbc.host.host_boot_attempt_admission.admit_boot_attempt(proof: p, revision: subject.execution_revision, tree: gunbc.host_state_root.host_state_tree()) {
@@ -2361,8 +2361,8 @@ fn mtcollins1_boot_under_live_unit_hold(
             actuation: actuation_not_powered_on(outcome: gunbc.host.managed_host_unit_hold.unit_hold_release(proof: p, outcome: std.process.exit_failure(reason: why)), reason: "the named attempt receipt was refused, so nothing was written"),
             configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_refused(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, cause: c),
             baseline: baseline_not_taken(reason: "the named attempt receipt was refused, so the controller was not read"),
-            mc_info: std.upsert_decision.Absent,
-            fru: std.upsert_decision.Absent,
+            mc_info: std.optional.Absent,
+            fru: std.optional.Absent,
           }
         }
         gunbc.host.host_boot_attempt_admission.BootAttemptCleared { clearance: clearance } => {
@@ -2523,8 +2523,8 @@ fn mtcollins1_boot_ended_before_bmc(outcome: std.process.ProcessExit) -> MtColli
     runner_host: none,
     fan_gate: gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateNotReached { reason: "the attempt ended before the unit hold" },
     configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_not_recorded(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: "not reached", reason: "the attempt ended before the unit hold, so no attempt receipt was admitted"),
-    mc_info: std.upsert_decision.Absent,
-    fru: std.upsert_decision.Absent,
+    mc_info: std.optional.Absent,
+    fru: std.optional.Absent,
     pxe: none,
   }
 }
@@ -2853,7 +2853,7 @@ type PxeClientRow {
 fn mtcollins1_pxe_boot_target_over(rows: List<PxeClientRow>) -> gunbc.machine_intake.access.BootDeliveryTarget? {
   let mine = filter(rows, r => r.host == gunbc.fleet.fleet_host_identity.operator_host_4a10df)
   match if std.algebra.length(xs: mine) == 1 { std.list.first_where(xs: mine, keep: fn(r) { true }) } else { none } {
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
     std.optional.Present { value: first } =>
       match first.client {
         extdeps.network.mac.MacParsed { address: a } =>

@@ -1014,7 +1014,7 @@ fn covered_reads_standing(reads: std.types.List<gunbc.live_deploy.deploy_artifac
     std.optional.Absent => match acc.refused {
       std.optional.Present { value: _ } => acc
       std.optional.Absent => match kind_of(r.path) {
-        EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: list_append(left: acc.missing, right: [r.path as std.types.NonEmptyStr]), wrong: none, refused: none }
+        EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: std.algebra.list_append(left: acc.missing, right: [r.path as std.types.NonEmptyStr]), wrong: none, refused: none }
         EntryKindUnobservable { path: p, cause: c } => CoveredWalk { missing: acc.missing, wrong: none, refused: (std.optional.Present { value: join([p, ": ", c], "") }) }
         EntryKindPresent { path: p, entry_type: entry_type } =>
           if declared_kind_honored(kind: r.kind, entry_type: entry_type) {
@@ -1265,7 +1265,7 @@ fn all_serve_route_servings(status: String, endpoints: std.types.List<extdeps.ta
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: seen } => match serve_route_serving_of(status: status, endpoint: e) {
       std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: serving } => std.optional.Present { value: list_append(left: seen, right: [gunbc.live_deploy.member_identity.ServeRouteBackend { key: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: e), serving: serving }]) }
+      std.optional.Present { value: serving } => std.optional.Present { value: std.algebra.list_append(left: seen, right: [gunbc.live_deploy.member_identity.ServeRouteBackend { key: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: e), serving: serving }]) }
     }
   })
 }
