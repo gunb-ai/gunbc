@@ -1487,30 +1487,30 @@ data restricted_compile_cut_answer_head_bytes: Int =
     + gunbc.compute.restricted_compile_units.restricted_compile_answer_compile_run_allowance.bytes
     + restricted_compile_cut_answer_last_received_bytes
 
-type RestrictedCompileExcerptDraft {
+type RestrictedCompileExcerptCount {
   used: Int
-  text: String
+  taken: Int
   closed: Bool
 }
 
-fn restricted_compile_answer_head_excerpt(text: String, head_bound: Int) -> String {
-  fold(split(s: text, delimiter: "\n"), init: RestrictedCompileExcerptDraft { used: 0, text: "", closed: false }, f: (acc, line) =>
+fn restricted_compile_answer_lines_fitting(lines: std.types.List<String>, bound: Int) -> Int {
+  fold(lines, init: RestrictedCompileExcerptCount { used: 0, taken: 0, closed: false }, f: (acc, line) =>
     if acc.closed { acc } else {
-      let cost = string_length(s: line) + (if acc.used == 0 { 0 } else { 1 })
-      if acc.used + cost > head_bound { RestrictedCompileExcerptDraft { used: acc.used, text: acc.text, closed: true } }
-      else { RestrictedCompileExcerptDraft { used: acc.used + cost, text: if acc.used == 0 { line } else { concat(acc.text, concat("\n", line)) }, closed: false } }
+      let cost = string_length(s: line) + (if acc.taken == 0 { 0 } else { 1 })
+      if acc.used + cost > bound { RestrictedCompileExcerptCount { used: acc.used, taken: acc.taken, closed: true } }
+      else { RestrictedCompileExcerptCount { used: acc.used + cost, taken: acc.taken + 1, closed: false } }
     })
-    .text
+    .taken
+}
+
+fn restricted_compile_answer_head_excerpt(text: String, head_bound: Int) -> String {
+  let lines = split(s: text, delimiter: "\n")
+  join(lines |> take(n: restricted_compile_answer_lines_fitting(lines: lines, bound: head_bound)), "\n")
 }
 
 fn restricted_compile_answer_last_received_excerpt(text: String, last_bound: Int) -> String {
-  fold(std.algebra.list_reverse(xs: split(s: text, delimiter: "\n")), init: RestrictedCompileExcerptDraft { used: 0, text: "", closed: false }, f: (acc, line) =>
-    if acc.closed { acc } else {
-      let cost = string_length(s: line) + (if acc.used == 0 { 0 } else { 1 })
-      if acc.used + cost > last_bound { RestrictedCompileExcerptDraft { used: acc.used, text: acc.text, closed: true } }
-      else { RestrictedCompileExcerptDraft { used: acc.used + cost, text: if acc.used == 0 { line } else { concat(line, concat("\n", acc.text)) }, closed: false } }
-    })
-    .text
+  let reversed = std.algebra.list_reverse(xs: split(s: text, delimiter: "\n"))
+  join(std.algebra.list_reverse(xs: reversed |> take(n: restricted_compile_answer_lines_fitting(lines: reversed, bound: last_bound))), "\n")
 }
 
 fn restricted_compile_answer_excerpt_line(prefix: String, line: String) -> String {
@@ -1520,7 +1520,8 @@ fn restricted_compile_answer_excerpt_line(prefix: String, line: String) -> Strin
 fn restricted_compile_cut_answer_report(reached: Int, bound: Int, text: String, head_bound: Int, last_bound: Int, read_failure: String?) -> String {
   let header = join(["cut answer | the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; what followed the cut was never received"], "")
   match read_failure {
-    std.optional.Present { value: why } => join([header, "cut answer | the received bytes could not be read as text: ", why, "; no excerpt is shown"], "\n")
+    std.optional.Present { value: why } =>
+      join(concat(concat([header, "cut answer | the received bytes could not be read as text, the error follows in full, every line marked:"], map(split(s: why, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "read failure", line: l))), ["cut answer | no excerpt is shown"]), "\n")
     std.optional.Absent =>
       if string_length(s: text) == 0 {
         join([header, "cut answer | nothing was received before the cut"], "\n")
