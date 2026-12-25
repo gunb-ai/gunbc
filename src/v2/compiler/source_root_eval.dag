@@ -306,12 +306,8 @@ fn native_file_refusal_at(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol,
     v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: inv } => v2.compiler.native_test_vocabulary.FileRefusalAtInvariant { invariant: inv }
     v2.std.diagnostic.DeclarationLocus { declaration: q } => v2.compiler.native_test_vocabulary.FileRefusalAtDeclaration { declaration: q }
     v2.std.diagnostic.NodeLocus { anchor: a } => match a.at.node.occurrence_id {
-      std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } =>
-        if native_census_claim_proven_by(index: spans, node: a.at.node) {
-          native_census_proven_span(node: a.at.node, path: path, spans: spans, lines: lines)
-        } else {
-          v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceUnowned { occurrence: cause.occurrence }
-        }
+      std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } =>
+        native_census_proven_span(node: a.at.node, path: path, spans: spans, lines: lines)
       _ => native_census_proven_span(node: a.at.node, path: path, spans: spans, lines: lines)
     }
   }
@@ -473,18 +469,6 @@ fn native_census_owner_key(node: v2.std.node.Node) -> std.optional.Optional<std.
   }
 }
 
-fn native_census_claim_proven_by(index: v2.std.provenance.SpanIndex, node: v2.std.node.Node) -> Bool {
-  match node.occurrence_id {
-    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } =>
-      match v2.std.provenance.node_authored_projected_cause_in_index(cause: cause, index: index) {
-        std.optional.Absent => false
-        std.optional.Present { value: _ } => true
-      }
-    std.occurrence_identity.OccurrenceMinted { id: _ } => true
-    std.occurrence_identity.OccurrenceSynthetic => true
-    std.occurrence_identity.OccurrencePending { caused_by: _ } => true
-  }
-}
 
 fn native_census_locate(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, positions: NativeCensusPositionTable) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
   match at {
