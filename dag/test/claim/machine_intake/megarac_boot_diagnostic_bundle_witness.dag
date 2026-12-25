@@ -667,12 +667,12 @@ test fn a_member_answering_as_another_resource_leaves_the_section_unread() -> Bo
   }
 }
 
-test fn first_member_mismatch_names_the_first_answering_as_another_resource_and_stays_absent_when_all_match() -> Bool {
-  let mismatched = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_a, body: dimm_body(odata_id: link_a as String, id: "DIMM_A", socket: 0) }),
-    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_b, body: dimm_body(odata_id: link_a as String, id: "DIMM_B", socket: 0) }),
+test fn first_member_mismatch_names_the_first_mismatch_and_is_absent_for_all_matching_and_empty_lists() -> Bool {
+  let two_mismatch = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
+    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_a, body: dimm_body(odata_id: link_b as String, id: "DIMM_A", socket: 0) }),
+    (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody { link: link_b, body: dimm_body(odata_id: link_a as String, id: "DIMM_B", socket: 1) }),
   ]) {
-    std.optional.Present { value: reason } => reason == concat("link ", link_b as String, " returned the resource ", link_a as String)
+    std.optional.Present { value: reason } => reason == concat("link ", link_a as String, " returned the resource ", link_b as String)
     std.optional.Absent => false
   }
   let all_matching = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: [
@@ -682,7 +682,11 @@ test fn first_member_mismatch_names_the_first_answering_as_another_resource_and_
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
-  mismatched && all_matching
+  let empty = match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_member_mismatch(bodies: []) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+  two_mismatch && all_matching && empty
 }
 
 test fn distinct_links_stable_total_and_matching_ids_are_complete() -> Bool {
