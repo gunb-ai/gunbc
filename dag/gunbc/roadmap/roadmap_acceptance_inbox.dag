@@ -73,7 +73,7 @@ fn roadmap_acceptance_inbox(
   match history {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
       AcceptanceInboxProjectionRefused { detail: detail }
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: _ } =>
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } =>
       match retired {
         gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: detail } =>
           AcceptanceInboxProjectionRefused { detail: detail }
@@ -95,7 +95,7 @@ fn roadmap_acceptance_inbox(
                     parents: edges
                       |> filter(e => e.child == n.node)
                       |> map(e => inbox_parent_state(parent: e.parent, accepted: accepted_set, withheld: withheld_set)),
-                    prior: inbox_prior_reading(events: events, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)),
+                    prior: inbox_prior_reading(events: replay.events, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)),
                   }),
               }
             }
