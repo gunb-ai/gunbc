@@ -2675,8 +2675,7 @@ fn declared_head_question(
       }
     }
   }
-  else if scalar_at_applied_declaration(formal_base: formal_base, actual_base: actual_base, type_env: type_env, source_indices: source_indices) { false }
-  else if element_carrier_of_applied_declaration(formal_base: formal_base, actual_base: actual_base, type_env: type_env, source_indices: source_indices) { false }
+  else if declared_container_head_answers(settled_head: settled_head, type_env: type_env, source_indices: source_indices) { false }
   else if applied_declarations_agree(formal_base: formal_base, actual_base: actual_base, type_env: type_env, source_indices: source_indices) { false }
   else { declared_identity_refuses_kernel_value(settled_head: settled_head, actual_base: actual_base, actual_kernel: actual_kernel, type_env: type_env, source_indices: source_indices, depth: depth) }
 }
@@ -2724,29 +2723,12 @@ fn opened_declaration_refuses_kernel_value(
   }
 }
 
-fn scalar_at_applied_declaration(
-  formal_base: v1.std.core.Node,
-  actual_base: v1.std.core.Node,
+fn declared_container_head_answers(
+  settled_head: std.decl_ref.DeclarationRef,
   type_env: v1.compiler.infer_env.TypeEnv,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  v1.compiler.infer_types.node_is_element_collection(n: actual_base, source_indices: source_indices) == false
-    && match v1.compiler.infer_env.settled_type(n: formal_base, source_indices: source_indices, env: type_env, fuel: 16) {
-      Present { value: settled } => settled.args |> count > 0
-      Absent => false
-    }
-}
-
-fn element_carrier_of_applied_declaration(
-  formal_base: v1.std.core.Node,
-  actual_base: v1.std.core.Node,
-  type_env: v1.compiler.infer_env.TypeEnv,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  v1.compiler.infer_types.node_is_element_collection(n: actual_base, source_indices: source_indices)
-    && v1.compiler.infer_types.structural_carrier_template_name(n: formal_base, source_indices: source_indices) != ""
-    && v1.compiler.infer_types.structural_carrier_template_name(n: formal_base, source_indices: source_indices)
-      == v1.compiler.infer_types.structural_carrier_template_name(n: actual_base, source_indices: source_indices)
+  declared_container_declaration(declaration: settled_head, type_env: type_env, source_indices: source_indices)
 }
 
 fn applied_declarations_agree(
