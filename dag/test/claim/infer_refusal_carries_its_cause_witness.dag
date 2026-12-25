@@ -277,8 +277,27 @@ test fn irc_branch_refusal_drops_the_copy_of_the_fatal_occurrence() -> Bool {
     && irc_locus_is_node(d: v2.std.diagnostic.diagnostics_fatal(d: reported), n: fatal_node)
 }
 
+fn irc_assemble_with_list(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: concat("module p\n\nimport std.types { List }\n\n", body))
+}
+
+fn irc_refused_at_infer(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      }
+  }
+}
+
+test fn irc_grounding_generic_argument_is_refused_at_infer_not_at_assembly() -> Bool {
+  irc_refused_at_infer(o: irc_assemble_with_list(body: irc_grounding_body))
+}
+
 test fn irc_grounding_refusal_is_said_once_for_the_generic_argument() -> Bool {
-  match irc_infer_all(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_grounding_body)) {
+  match irc_infer_all(o: irc_assemble_with_list(body: irc_grounding_body)) {
     std.optional.Present { value: d } =>
       irc_occurrence_count(d: d, reason: ^infer_grounding_not_derived) == 1
     std.optional.Absent => false
@@ -289,8 +308,12 @@ data irc_grounding_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(
 
 data irc_branch_argument_body: String = "fn r<T>(a: List<T>) -> Int {\n  0\n}\n\nfn k(a: Bool) -> Int {\n  r(if a {\n    true\n  })\n}\n"
 
+test fn irc_else_less_argument_is_refused_at_infer_not_at_assembly() -> Bool {
+  irc_refused_at_infer(o: irc_assemble_with_list(body: irc_branch_argument_body))
+}
+
 test fn irc_else_less_branch_argument_says_it_once() -> Bool {
-  match irc_infer_all(o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: irc_branch_argument_body)) {
+  match irc_infer_all(o: irc_assemble_with_list(body: irc_branch_argument_body)) {
     std.optional.Present { value: d } =>
       irc_occurrence_count(d: d, reason: ^infer_branch_else_less_as_value) == 1
     std.optional.Absent => false
