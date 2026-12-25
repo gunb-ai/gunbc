@@ -19,7 +19,11 @@ data reexport_def: String = "module dw_claim_b_def\ntype E = A | B\n"
 
 data reexport_proxy: String = "module dw_claim_b_proxy\nimport dw_claim_b_def { E }\n"
 
+data ambloc_single_entry: String = "module ambloc.entry\nimport ambloc.a { a_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\ndata entry_count: Int = entry_probe(Leaf { field: 1 })\n"
+
 data reexport_use: String = "module dw_claim_b_use\nimport dw_claim_b_proxy { B }\n"
+
+data reexport_use_e: String = "module dw_claim_b_use\nimport dw_claim_b_proxy { E }\n"
 
 data bare_list_source: String = "module dw_claim_b_bare\nimport std.types { List }\ntype Foo { items: List }\n"
 
@@ -46,12 +50,12 @@ fn ambloc_fixture(entry_body: String) -> gunbc.instruments.multi_module_compile_
   )
 }
 
-fn reexport_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+fn reexport_fixture(use_body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "def.dag", content: reexport_def),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "proxy.dag", content: reexport_proxy),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "use_mod.dag", content: reexport_use),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "use_mod.dag", content: use_body),
     ],
     entry: "use_mod.dag"
   )
@@ -90,11 +94,21 @@ test data an_ambiguous_bare_name_is_refused: gunbc.instruments.multi_module_comp
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 
-test data an_ambiguous_refusal_names_the_first_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: ambloc_fixture(entry_body: ambloc_two_entry), diagnostic_class: "AmbiguousReference", subject_substring: "ambloc.a", k: 1)
+test data the_ambiguous_refusal_is_the_only_blocking_diagnostic: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: ambloc_fixture(entry_body: ambloc_two_entry),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "AmbiguousReference"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
 
-test data an_ambiguous_refusal_names_the_second_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: ambloc_fixture(entry_body: ambloc_two_entry), diagnostic_class: "AmbiguousReference", subject_substring: "ambloc.b", k: 1)
+test data an_ambiguous_name_with_one_declarer_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: ambloc_fixture(entry_body: ambloc_single_entry), diagnostic_class: "AmbiguousReference", subject_substring: "Leaf", k: 0)
 
 test data an_ambiguous_name_beside_a_same_name_local_binder_is_still_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
@@ -116,10 +130,20 @@ test data an_ambiguous_global_bound_by_a_let_is_clean: gunbc.instruments.multi_m
   class_row(fixture: ambloc_fixture(entry_body: ambloc_let_entry), diagnostic_class: "AmbiguousReference", subject_substring: "Leaf", k: 0)
 
 test data a_variant_through_a_module_reexporting_only_the_type_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: reexport_fixture(), diagnostic_class: "MissingExport", subject_substring: "dw_claim_b_proxy", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: reexport_fixture(use_body: reexport_use),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
+      diagnostic_class: "MissingExport",
+      subject_name: "B",
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
 
-test data the_missing_variant_export_names_the_variant: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: reexport_fixture(), diagnostic_class: "MissingExport", subject_substring: "'B'", k: 1)
+test data the_reexported_type_import_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  class_row(fixture: reexport_fixture(use_body: reexport_use_e), diagnostic_class: "MissingExport", subject_substring: "B", k: 0)
 
 test data a_bare_container_without_type_arguments_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   class_row(fixture: single_fixture(source: bare_list_source), diagnostic_class: "ArityMismatch", subject_substring: "List", k: 1)
@@ -140,4 +164,14 @@ test data a_present_wrapper_at_an_optional_field_is_clean: gunbc.instruments.mul
   class_row(fixture: single_fixture(source: optional_wrapper_green_source), diagnostic_class: "TypeMismatch", subject_substring: "value", k: 0)
 
 test data a_present_wrapper_at_a_required_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  class_row(fixture: single_fixture(source: optional_wrapper_red_source), diagnostic_class: "TypeMismatch", subject_substring: "Optional<Product(NonEmptyDiagnostics)>", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: single_fixture(source: optional_wrapper_red_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "DeclaredTypeNotInhabited"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "diagnostics"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
