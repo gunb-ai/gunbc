@@ -1741,7 +1741,7 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
     };
     let named = |name: &str, what: &str| -> Result<String, String> {
         let value = field(name)?;
-        if value.is_str() {
+        if value.is_string() {
             Ok(value.to_string())
         } else {
             Err(format!("{variant} field {name} is not {what}"))
