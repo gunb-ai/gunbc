@@ -18459,6 +18459,12 @@ mod nfr_tests {
             vec!["a.dag::f".to_string()],
             "the qualified authority spelling resolves to the same site key as the bare one"
         );
+        let triples = super::non_fold_residue_triples_from_module_source_with("a.dag", synthetic)
+            .expect("the qualified authority spelling must yield triples");
+        assert_eq!(
+            triples[0].reason, "std.roster_frontier.shared_reason",
+            "a qualified reason reference keeps its full authored spelling in the triple"
+        );
     }
 
     #[test]

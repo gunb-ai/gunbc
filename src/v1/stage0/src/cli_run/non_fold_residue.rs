@@ -80,6 +80,16 @@ fn nfr_expr_ident(
         ExprData::ExprVar { .. } | ExprData::ExprCall { .. } => {
             Ok(crate::v1_std_core::authored_name_at(source_indices, value))
         }
+        // A QUALIFIED REFERENCE (`a.b.c`) parses to a field-access chain, not an ExprVar:
+        // since the authority's rows carry the full spelling, the chain's authored text IS
+        // the ident the row states. Rebuild it whole; a chain that will not unfold refuses.
+        ExprData::ExprFieldAccess { .. } => match super::ref_field_chain(value.clone()) {
+            Some(segs) => Ok(segs.join(".")),
+            None => Err(format!(
+                "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
+                 {module_rel_path} is not an ident"
+            )),
+        },
         ExprData::ExprLiteral { value: lit } => match lit.as_ref() {
             LiteralValue::LitStr { value: s } => Ok(s.clone()),
             _ => Err(format!(
