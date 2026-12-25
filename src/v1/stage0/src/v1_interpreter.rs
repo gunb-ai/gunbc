@@ -16975,13 +16975,20 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
 
 /// The node a reply is read against: the one the sender takes its fields and arms from. A type
 /// written by its full path is a reference without any, so they are its declaration's, through an
-/// alias where it names one.
+/// alias where it names one. A type applied to arguments of its own is left as it resolved: its
+/// children are the arguments, not an alias's target.
 fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
     let mut place = WirePlace::at_type(ty, ctx);
     let mut followed: Vec<Rc<Node>> = Vec::new();
     while let Some(owner) = place.owner(ctx) {
         if owner.connective != Connective::NoConnective || wire_container(&owner, ctx).is_some() {
             return owner;
+        }
+        if place
+            .declaration(ctx)
+            .is_some_and(|(_, _, item)| !item.params.is_empty())
+        {
+            break;
         }
         let Some(rhs) = type_declaration_rhs(&owner) else {
             break;
@@ -17093,61 +17100,9 @@ impl WirePlace {
     /// the keys), else its declaration's.
     fn owner(&self, ctx: &InterpContext) -> Option<Rc<Node>> {
         match self {
-            WirePlace::Declared { shape, .. } if !shape.children.is_empty() => Some(
-                self.applied_declaration(shape, ctx)
-                    .unwrap_or(shape.clone()),
-            ),
+            WirePlace::Declared { shape, .. } if !shape.children.is_empty() => Some(shape.clone()),
             _ => self.declaration(ctx).map(|(_, _, item)| item),
         }
-    }
-
-    /// The declaration of a generic type written with its arguments, those put in for its
-    /// parameters: the children of such a reference are the arguments, neither fields nor an
-    /// alias's target.
-    fn applied_declaration(&self, shape: &Rc<Node>, ctx: &InterpContext) -> Option<Rc<Node>> {
-        if shape.connective != Connective::NoConnective || wire_container(shape, ctx).is_some() {
-            return None;
-        }
-        let (_, _, item) = self.declaration(ctx)?;
-        if Rc::ptr_eq(&item, shape)
-            || item.params.is_empty()
-            || item.params.len() != shape.children.len()
-        {
-            return None;
-        }
-        let mut arguments = HashMap::new();
-        for (param, argument) in item.params.iter().zip(shape.children.iter()) {
-            let name = crate::v1_std_core::generic_param_name_at(param.clone(), ctx.si());
-            arguments.insert(name, argument.clone());
-        }
-        let arguments = Rc::new(arguments);
-        let filled = |ty: &Rc<Node>| {
-            crate::v1_compiler_infer::substitute_generics(ty.clone(), arguments.clone(), ctx.si())
-        };
-        // A field's type is what it resolved to; the field itself is no reference to fill in.
-        let field = |f: &Rc<Node>| match f.inferred.as_deref() {
-            Some(InferredNode::Resolved { node }) => {
-                crate::v1_compiler_infer_env::node_with_inferred_carried(
-                    f.clone(),
-                    Some(Rc::new(InferredNode::Resolved { node: filled(node) })),
-                )
-            }
-            _ => f.clone(),
-        };
-        let with_fields = |n: &Rc<Node>| {
-            crate::v1_compiler_infer_env::node_with_children_carried(
-                n.clone(),
-                Rc::new(n.children.iter().map(&field).collect()),
-            )
-        };
-        Some(match item.connective {
-            Connective::Conj => with_fields(&item),
-            Connective::Disj => crate::v1_compiler_infer_env::node_with_children_carried(
-                item.clone(),
-                Rc::new(item.children.iter().map(with_fields).collect()),
-            ),
-            _ => filled(&item),
-        })
     }
 
     fn member(
@@ -24464,7 +24419,7 @@ fn rest_declared_type_uninhabited_members(
 /// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
 /// authored name -- which is what lets the refusal publish it on a credential path. Where the
 /// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Map`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
+/// `Set`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
 /// refuse a shape it has not been told about.
 fn rest_declared_uninhabited_member_paths(
     mapped: &Value,
