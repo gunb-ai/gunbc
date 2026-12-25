@@ -170,11 +170,11 @@ fn oci_compartment_stopped(line: String) -> OciCompartmentEnsureOutcome {
 fn apply_oci_compartment_create(plan: OciCompartmentCreatePlan) -> OciCompartmentEnsureOutcome uses net: std.resources.Network {
   match gunbc.oracle_oci.api.oci_signed_exchange(shape: (extdeps.cloud.oracle_oci_request_signing.OciPostJson { text: plan.body }), host: gunbc.oracle_oci.api.oci_identity_host, path_and_query: "/20160918/compartments") {
     gunbc.oracle_oci.api.OciExchangeRefused { cause } => oci_compartment_stopped(line: concat("oci compartment create refused before an answer: ", cause as String))
-    gunbc.oracle_oci.api.OciAnswered { status, body, next_page } =>
+    gunbc.oracle_oci.api.OciAnswered { status, body, next_page, header_file_remains } =>
       if status != 200 {
-        oci_compartment_stopped(line: join(["oci compartment create answered ", to_string(status), ": ", body], ""))
+        oci_compartment_stopped(line: join(["oci compartment create answered ", to_string(status), ": ", body, gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""))
       } else {
-        oci_compartment_outcome(read: read_oci_free_compartment(), detail: "(readback after create)")
+        oci_compartment_outcome(read: read_oci_free_compartment(), detail: concat("(readback after create)", gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)))
       }
   }
 }

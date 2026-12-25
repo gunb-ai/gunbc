@@ -38,12 +38,12 @@ test fn the_operators_plan_fits_the_always_free_allowance() -> Bool {
 }
 
 test fn a_continued_list_refuses_and_a_finished_one_lists() -> Bool {
-  let continued = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "t" })) {
+  let continued = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "t", header_file_remains: false })) {
     gunbc.oracle_oci.api.OciListRefused { cause } => true
     gunbc.oracle_oci.api.OciListed { items } => false
     gunbc.oracle_oci.api.OciListInaccessible { status, body } => false
   }
-  let finished = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[{\"id\":\"x\"}]", next_page: "" })) {
+  let finished = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[{\"id\":\"x\"}]", next_page: "", header_file_remains: false })) {
     gunbc.oracle_oci.api.OciListed { items } => items.length() == 1
     gunbc.oracle_oci.api.OciListRefused { cause } => false
     gunbc.oracle_oci.api.OciListInaccessible { status, body } => false

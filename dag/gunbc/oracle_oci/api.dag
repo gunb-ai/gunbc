@@ -27,8 +27,12 @@ data oci_iaas_host: std.types.NonEmptyStr = join(["iaas.", product.supplier.orac
 data oci_request_timeout: std.measure.Second = std.measure.second(count: 60)
 
 type OciExchange
-  = OciAnswered { status: Int, body: String, next_page: String }
+  = OciAnswered { status: Int, body: String, next_page: String, header_file_remains: Bool }
   | OciExchangeRefused { cause: std.types.NonEmptyStr }
+
+fn oci_curl_exit_cause(exit_code: Int) -> String {
+  join(["curl exit ", to_string(exit_code), ": no complete answer was read; its message is not shown"], "")
+}
 
 fn oci_refused(cause: String) -> OciExchange {
   OciExchangeRefused { cause: cause as std.types.NonEmptyStr }
@@ -46,12 +50,24 @@ fn oci_retry_token(path_and_query: String, body: String) -> std.types.NonEmptySt
 }
 
 fn oci_send(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, content_sha256: String) -> OciExchange uses net: std.resources.Network {
+  oci_bracket_exchange(
+    bracket: gunbc.auth.private_secret_file.with_private_secret_file(
+      file_name: "oci-signed-authorization-header" as std.types.PathSegment,
+      content: concat("authorization: ", authorization as String) as std.types.Secret,
+      use: fn(header_file) {
+        oci_exchange_with_header(shape: shape, url: url, path_and_query: path_and_query, date: date, header_file: header_file, content_sha256: content_sha256)
+      },
+    )
+  )
+}
+
+fn oci_exchange_with_header(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr, date: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, content_sha256: String) -> OciExchange uses net: std.resources.Network {
   let run = match shape {
-    extdeps.cloud.oracle_oci_request_signing.OciGetRequest => extdeps.tools.curl.curl_http_signature_get(url: url, date: date, authorization: authorization, max_time: oci_request_timeout)
-    extdeps.cloud.oracle_oci_request_signing.OciPostJson { text } => extdeps.tools.curl.curl_http_signature_post_json(url: url, date: date, authorization: authorization, max_time: oci_request_timeout, content_sha256: content_sha256 as std.types.NonEmptyStr, retry_token: oci_retry_token(path_and_query: path_and_query as String, body: text), body: text)
+    extdeps.cloud.oracle_oci_request_signing.OciGetRequest => extdeps.tools.curl.curl_http_signature_get(url: url, date: date, header_file: header_file, max_time: oci_request_timeout)
+    extdeps.cloud.oracle_oci_request_signing.OciPostJson { text } => extdeps.tools.curl.curl_http_signature_post_json(url: url, date: date, header_file: header_file, max_time: oci_request_timeout, content_sha256: content_sha256 as std.types.NonEmptyStr, retry_token: oci_retry_token(path_and_query: path_and_query as String, body: text), body: text)
   }
   if run.exit_code != 0 {
-    oci_refused(cause: join(["curl exit ", to_string(run.exit_code), ": ", std.algebra.trim(s: run.stderr)], ""))
+    oci_refused(cause: oci_curl_exit_cause(exit_code: run.exit_code))
   } else {
     match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: run.stdout) {
       extdeps.tools.curl.CurlWroteNoHttpStatus { cause } => oci_refused(cause: cause as String)
@@ -59,6 +75,7 @@ fn oci_send(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url
         status: status as Int,
         body: extdeps.tools.curl.curl_body_before_http_code(stdout: run.stdout),
         next_page: extdeps.tools.curl.curl_dumped_header_value(dump: run.stderr, name: "opc-next-page"),
+        header_file_remains: false,
       }
     }
   }
@@ -73,7 +90,7 @@ fn oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciReques
         extdeps.cloud.oracle_oci_request_signing.OciSigningRefused { cause } => OciExchangeRefused { cause: cause }
         extdeps.cloud.oracle_oci_request_signing.OciSigningReady { signing_string, headers_list, content_sha256, content_length } =>
           match gunbc.jws_signer_realize.jws_sign(alg: extdeps.auth.jws.JwsRs256, signing_input: signing_string as std.types.NonEmptyStr, key: oci_api_signing_key) {
-            extdeps.auth.jws.JwsSignRefused { detail } => oci_refused(cause: concat("THE REQUEST WAS NOT SIGNED, NOTHING SENT: ", detail))
+            extdeps.auth.jws.JwsSignRefused { detail } => oci_refused(cause: oci_signer_refusal_cause())
             extdeps.auth.jws.JwsSigned { signature } =>
               oci_send(
                 shape: shape,
@@ -98,11 +115,37 @@ fn oci_list_refused(operation: String, what: String) -> OciListRead {
   OciListRefused { cause: join([operation, " ", what], "") as std.types.NonEmptyStr }
 }
 
+fn oci_bracket_exchange(bracket: gunbc.auth.private_secret_file.PrivateSecretFileBracket<OciExchange>) -> OciExchange {
+  match bracket {
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value } => oci_answer_mark(value: value, remains: false)
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value } => oci_answer_mark(value: value, remains: true)
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause } => OciExchangeRefused { cause: concat("the signed authorization header file could not be entered, THE REQUEST WAS NOT SENT: ", cause as String) }
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause } => OciExchangeRefused { cause: concat("the signed authorization header file could not be entered and residue remains, THE REQUEST WAS NOT SENT: ", cause as String) }
+  }
+}
+
+fn oci_answer_mark(value: OciExchange, remains: Bool) -> OciExchange {
+  match value {
+    OciAnswered { status, body, next_page } => OciAnswered { status: status, body: body, next_page: next_page, header_file_remains: remains }
+    OciExchangeRefused { cause } => OciExchangeRefused { cause: concat(cause as String, oci_header_residue_note(remains: remains)) as std.types.NonEmptyStr }
+  }
+}
+
+fn oci_header_residue_note(remains: Bool) -> String {
+  if remains { "; the signed header file could not be removed and needs cleaning up" } else { "" }
+}
+
+fn oci_signer_refusal_cause() -> String {
+  "THE REQUEST WAS NOT SIGNED, NOTHING SENT: the signer refused; its message is not shown"
+}
+
 fn classify_oci_list(operation: String, exchange: OciExchange) -> OciListRead {
   match exchange {
     OciExchangeRefused { cause } => OciListRefused { cause: cause }
-    OciAnswered { status, body, next_page } =>
-      if status == 401 || status == 404 {
+    OciAnswered { status, body, next_page, header_file_remains } =>
+      if header_file_remains {
+        OciListRefused { cause: "the signed header file could not be removed; the answer is not used" as std.types.NonEmptyStr }
+      } else if status == 401 || status == 404 {
         OciListInaccessible { status: status, body: body }
       } else if status != 200 {
         oci_list_refused(operation: operation, what: join(["answered ", to_string(status), ": ", body], ""))
