@@ -1,7 +1,7 @@
 module test.claim.runner.lost_boot_population_probe_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
-data control_source: String = "module lost_boot_population_harness_control\nimport extdeps.transports.rest { RestResult }\nimport extdeps.github.effect { GitHubOrganizationRef }\nimport extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire }\nimport gunbc.auth.github_credential { GitHubCredentialAuthority }\nimport gunbc.host.host_control_route { HostControlStanding }\nimport gunbc.runner.runner_host_unit_slot { CurrentServicePopulation, CurrentServicePopulationStanding, current_service_population }\nimport gunbc.host.host_boot_id { HostBootId }\nimport gunbc.runner.runner_jit_deregistration { LostBootSweep, lost_boot_sweep }\nfn population(host: HostControlStanding, boot: HostBootId) -> CurrentServicePopulationStanding { current_service_population(host: host, boot: boot) }\nfn sweep_it(organization: GitHubOrganizationRef, population: CurrentServicePopulation, authority: GitHubCredentialAuthority, listing: RestResult<OrganizationRunnerListWire>) -> LostBootSweep { lost_boot_sweep(organization: organization, population: population, authority: authority, listing: listing) }\n"
+data control_source: String = "module lost_boot_population_harness_control\nimport extdeps.transports.rest { RestResult }\nimport extdeps.github.effect { GitHubOrganizationRef }\nimport extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire }\nimport gunbc.auth.github_credential { GitHubCredentialAuthority }\nimport gunbc.host.host_control_route { HostControlStanding }\nimport gunbc.runner.runner_host_unit_slot { CurrentServicePopulation, CurrentServicePopulationStanding, current_service_population }\nimport gunbc.host.host_boot_id { HostBootId }\nimport gunbc.runner.runner_jit_deregistration { LostBootSweep, lost_boot_sweep }\nimport gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }\nfn population(host: HostControlStanding, boot: HostBootId, receipt: RunnerUserSessionReceiptInput) -> CurrentServicePopulationStanding { current_service_population(host: host, boot: boot, receipt: receipt) }\nfn sweep_it(organization: GitHubOrganizationRef, population: CurrentServicePopulation, authority: GitHubCredentialAuthority, listing: RestResult<OrganizationRunnerListWire>) -> LostBootSweep { lost_boot_sweep(organization: organization, population: population, authority: authority, listing: listing) }\n"
 test data the_control_that_uses_the_public_routes_refuses_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
@@ -38,6 +38,12 @@ test data the_control_that_uses_the_public_routes_refuses_nothing: gunbc.instrum
         class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(),
         subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "current_service_population"),
         severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
       measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),

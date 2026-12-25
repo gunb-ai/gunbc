@@ -89,13 +89,14 @@ fn probe_content() -> String {
   filesystem_read(path: "dag/test/probe/service_slot_mint_forged_probe.dag").content
 }
 data control_source: String = "module probe_service_slot_mint_control\nimport std.types { Bool }\nimport gunbc.runner.runner_service_slot_controller { ServiceSlotMintAdmission, ServiceSlotKeyHeld, ServiceSlotListenerIsolated }\nfn nothing() -> Bool { true }\n"
-data sealed_records: std.types.List<String> = ["ServiceSlotMintAdmission", "ServiceSlotKeyHeld", "ServiceSlotListenerIsolated", "ServiceSlotPassId", "JitMintBinding"]
+data sealed_records: std.types.List<String> = ["gunbc.runner.runner_service_slot_controller.ServiceSlotMintAdmission", "gunbc.runner.runner_service_slot_controller.ServiceSlotKeyHeld", "gunbc.runner.runner_service_slot_controller.ServiceSlotListenerIsolated", "gunbc.runner.runner_service_slot_controller.ServiceSlotPassId", "gunbc.runner.runner_jit_mint_binding.JitMintBinding"]
 data admitted_fns: std.types.List<String> = ["service_slot_pass", "service_slot_admit", "service_slot_key_standing_of", "service_slot_isolate_listener_as", "run_listener_with", "service_slot_pass_id_of", "jit_mint_binding", "service_slot_mint_binding", "attempt_mint_binding", "mint_attempt_credential", "slot_controller_launch_admitted"]
 test fn a_source_that_only_names_the_modules_forges_nothing() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fixture = gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source))
-  let rows_a = sealed_records |> map(s => gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: fixture, diagnostic_class: "SoleConstructorViolation", subject_name: s, k: 0))
-  let rows_b = admitted_fns |> map(f => gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: fixture, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: f, k: 0))
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: concat(rows_a, rows_b))
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: fixture, classes: ["SoleConstructorViolation"], k: 0),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: fixture, classes: ["ConstructorCallAdmissionRefused"], k: 0),
+  ])
 }
 test fn every_forged_record_refuses_at_its_own_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fixture = gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: probe_content()))
