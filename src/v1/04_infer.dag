@@ -2545,8 +2545,15 @@ fn kernel_value_declared_type_mismatch_bounded(
       let formal_name = if formal_name_override == "" {
         v1.std.core.authored_name_at(source_indices: source_indices, node: formal_base)
       } else { formal_name_override }
-      let symbol_at_text = (is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: actual_base)) && v1.std.core.qualified_last_segment(name: formal_name) == "String"
-      if formal_name == "" || symbol_at_text || v1.std.core.qualified_last_segment(name: formal_name) == v1.std.core.qualified_last_segment(name: actual_name) || std.coercion.dag_can_cast(source_type: actual_name, target_type: formal_name) {
+      let name_exemption_is_the_kernel_s = kernel_value_name_exemption_is_the_kernel_s(
+        formal_base: formal_base, formal_name: formal_name, type_env: type_env, source_indices: source_indices)
+      let symbol_at_text = (is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: actual_base))
+        && v1.std.core.qualified_last_segment(name: formal_name) == "String"
+        && name_exemption_is_the_kernel_s
+      if formal_name == "" || symbol_at_text
+        || (name_exemption_is_the_kernel_s
+          && v1.std.core.qualified_last_segment(name: formal_name) == v1.std.core.qualified_last_segment(name: actual_name))
+        || std.coercion.dag_can_cast(source_type: actual_name, target_type: formal_name) {
         false
       } else if v1.compiler.infer_types.structural_carrier_template_name(n: formal_base, source_indices: source_indices) == v1.compiler.infer_types.structural_carrier_template_name(n: actual_base, source_indices: source_indices) {
         false
@@ -2557,15 +2564,32 @@ fn kernel_value_declared_type_mismatch_bounded(
           match formal_declared_structure(formal_base: formal_base, formal_name: formal_name, type_env: type_env) {
             Present { value: decl } =>
               let decl_is_refinement_over_actual = decl.connective == v1.std.core.Conj && (decl.children |> count) == 1
-                && (decl.type_annotation != none
-                  || (match decl.children |> first {
+                && (match decl.children |> first {
                     Present { value: refinement_child } => v1.std.core.authored_name_at(source_indices: source_indices, node: refinement_child) == actual_name
                     Absent => false
-                  }))
-              if (decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0 {
+                  })
+              if is_where_refinement_type(ty: decl) {
+                match decl.children |> first {
+                  Present { value: refinement_base } =>
+                    let refinement_base_name = v1.std.core.authored_name_at(source_indices: source_indices, node: refinement_base)
+                    let refinement_base_resolved = match v1.compiler.infer_env.lookup_type_for(env: type_env, node: refinement_base) {
+                      Present { value: resolved } => resolved
+                      Absent => refinement_base
+                    }
+                    kernel_value_declared_type_mismatch_bounded(
+                      formal: refinement_base_resolved,
+                      actual: actual,
+                      type_env: type_env,
+                      source_indices: source_indices,
+                      formal_name_override: refinement_base_name,
+                      depth: depth + 1)
+                  Absent => true
+                }
+              } else if (decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0 {
                 decl_is_refinement_over_actual == false
               } else if depth >= 16 || decl.name == "" || v1.std.core.qualified_last_segment(name: decl.name) == v1.std.core.qualified_last_segment(name: formal_name) {
-                false
+                declaration_without_body_refuses_kernel_value(
+                  decl: decl, formal_name: formal_name, type_env: type_env, source_indices: source_indices)
               } else {
                 kernel_value_declared_type_mismatch_bounded(
                   formal: decl,
@@ -2586,7 +2610,54 @@ fn kernel_value_declared_type_mismatch_bounded(
 fn formal_declared_structure(formal_base: v1.std.core.Node, formal_name: String, type_env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
   match resolved_structure_of(n: formal_base, depth: 0) {
     Present { value: structure } => Present { value: structure }
-    Absent => v1.compiler.infer_env.lookup_type_by_name(env: type_env, name: formal_name)
+    Absent =>
+      match v1.compiler.infer_env.lookup_type_by_name(env: type_env, name: formal_name) {
+        Present { value: declaration } => Present { value: declaration }
+        Absent => declaration_carried_by_formal_node(formal_base: formal_base, type_env: type_env)
+      }
+  }
+}
+
+fn kernel_value_name_exemption_is_the_kernel_s(
+  formal_base: v1.std.core.Node,
+  formal_name: String,
+  type_env: v1.compiler.infer_env.TypeEnv,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  let declaration_names_the_kernel_s = match v1.compiler.infer_env.type_reference_declaration_ref(n: formal_base, source_indices: source_indices, env: type_env) {
+    Absent => true
+    Present { value: _ } => v1.std.core.resolved_reference_is_kernel_name(node: formal_base, name: formal_name)
+  }
+  declaration_names_the_kernel_s
+    && v1.compiler.infer_resolve.is_declared_nominal_opaque(env: type_env, name: formal_name) == false
+}
+
+fn declaration_without_body_refuses_kernel_value(
+  decl: v1.std.core.Node,
+  formal_name: String,
+  type_env: v1.compiler.infer_env.TypeEnv,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  (decl.children |> count) == 0
+    && decl.type_annotation == none
+    && decl.body == none
+    && v1.std.core.qualified_last_segment(name: decl.name) == v1.std.core.qualified_last_segment(name: formal_name)
+    && v1.compiler.infer_env.declaration_is_nominal_opaque(decl: decl) == false
+    && (match decl.declaration {
+          Absent => true
+          Present { value: carried } => std.decl_ref.declaration_ref_is_type_parameter(ref: carried) == false
+        })
+    && v1.std.core.resolved_reference_is_kernel_name(node: decl, name: formal_name) == false
+    && match v1.compiler.infer_env.kernel_settled_name(n: decl, source_indices: source_indices, env: type_env, fuel: 16) {
+      Absent => true
+      Present { value: _ } => false
+    }
+}
+
+fn declaration_carried_by_formal_node(formal_base: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+  match formal_base.declaration {
+    Present { value: carried } => v1.compiler.infer_env.declaration_node_of_ref(d: carried, env: type_env)
+    Absent => none
   }
 }
 
