@@ -120,6 +120,53 @@ test fn the_build_in_place_switch_writes_the_sibling_at_the_same_rename() -> Boo
   }
 }
 
+test fn the_first_install_writes_the_sibling_and_leaves_no_previous_behind() -> Bool {
+  let made_root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-l4.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: root)
+  let build = gunbc.live_deploy.serve_binary_build.ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: gunbc.live_deploy.serve_binary_build.BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let built_path = gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build)
+  let staged_path = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let previous_path = gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build)
+  let slot_path = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
+  let made_dirs = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance)).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as std.types.FilePath).success
+    && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
+  let script_body = join(["#!/bin/sh\necho ", rev_b(), "\n"], "")
+  let wrote_built = extdeps.filesystem.filesystem_io.Filesystem.Write(path: built_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: built_path)
+  let wrote_staged = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: staged_path)
+  let built_sum = sha256_first(built_path)
+  let verdict = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_rename_verified_serve_binary(
+    instance: instance,
+    build: build,
+    built_sum: built_sum,
+  )
+  let installed = verdict.success
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve_binary).content == script_body
+  let sibling_written = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content == minted_body(revision: rev_b(), digest: built_sum)
+  let nothing_behind = !extdeps.filesystem.filesystem_io.Filesystem.Read(path: previous_path).success
+    && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot_path).success
+  let reported = std.algebra.string_contains(s: verdict.stdout, pattern: "the installed binary answers the compiler check with its pair receipt")
+    && std.algebra.string_contains(s: verdict.stdout, pattern: "no sibling receipt stood at the destination")
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+  made_dirs && wrote_built && wrote_staged && built_sum != "" && installed && sibling_written && nothing_behind && reported && removed.success
+  }
+}
+
 test fn the_honest_pair_lane_ignores_the_retired_staged_path_and_refuses_a_directory_destination() -> Bool {
   let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4a.XXXXXX")
   let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-f4b.XXXXXX")
@@ -850,25 +897,38 @@ test fn the_restore_clears_only_the_locus_bytes_this_run_minted() -> Bool {
 }
 
 test fn the_locus_write_reports_a_landed_publish_as_written() -> Bool {
-  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_from_create_new(
+  let entry_identity = gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity { device_inode: "7:1001" as std.types.NonEmptyStr, kind: "regular file" as std.types.NonEmptyStr, regular: true }
+  let entry = gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: entry_identity }
+  let unreadable = gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: "stat refused by the host" }
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
     outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten,
     body: "the-minted-body" as std.types.NonEmptyStr,
-  ) == gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: "the-minted-body" as std.types.NonEmptyStr }
-    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_from_create_new(
+    identity: entry,
+  ) == gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: "the-minted-body" as std.types.NonEmptyStr, written: entry_identity }
+    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
+      outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten,
+      body: "the-minted-body" as std.types.NonEmptyStr,
+      identity: unreadable,
+    ) == gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus
+    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
       outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: 1, stderr: "denied" },
       body: "the-minted-body" as std.types.NonEmptyStr,
+      identity: entry,
     ) == gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus
-    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_from_create_new(
+    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
       outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: "transport down" },
       body: "the-minted-body" as std.types.NonEmptyStr,
+      identity: entry,
     ) == gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus
-    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_from_create_new(
+    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
       outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: "/tmp/stage", landed: true, stderr: "the stage leg refused" },
       body: "the-minted-body" as std.types.NonEmptyStr,
-    ) == gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: "the-minted-body" as std.types.NonEmptyStr }
-    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_from_create_new(
+      identity: entry,
+    ) == gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: "the-minted-body" as std.types.NonEmptyStr, written: entry_identity }
+    && gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_locus_write_established(
       outcome: gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: "/tmp/stage", landed: false, stderr: "the stage leg refused" },
       body: "the-minted-body" as std.types.NonEmptyStr,
+      identity: entry,
     ) == gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus
 }
 
