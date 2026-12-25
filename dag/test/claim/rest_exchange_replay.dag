@@ -577,3 +577,119 @@ test fn the_text_true_under_a_declared_bool_refuses_at_decode() -> Bool {
     WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }
+
+fn issuer_frame(operation: String, body: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  replay_frame(fixtures: [
+    fixture_for(operation: operation, observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }),
+  ])
+}
+
+fn issuer_read(issuer_uri: String, state: String) -> String {
+  concat("READ ", issuer_uri, " ", state)
+}
+
+fn issuer_refusal(refusal: extdeps.transports.rest.RestRefusal) -> String {
+  match refusal {
+    extdeps.transports.rest.RestBodyUndecodable { status: _, cause } => concat("REFUSED ", cause as String)
+    _ => "REFUSED otherwise"
+  }
+}
+
+fn issuer_short(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerShort", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerShort() {
+      extdeps.transports.rest.RestAnswered { answer } => issuer_read(issuer_uri: answer.issuer.issuer_uri, state: match answer.issuer.state { test.fixture.rest_exchange_replay_probe.IssuerActive => "active" test.fixture.rest_exchange_replay_probe.IssuerDeleted => "deleted" })
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn issuer_full(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerFull", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerFull() {
+      extdeps.transports.rest.RestAnswered { answer } => issuer_read(issuer_uri: answer.issuer.issuer_uri, state: match answer.issuer.state { test.fixture.rest_exchange_replay_probe.IssuerActive => "active" test.fixture.rest_exchange_replay_probe.IssuerDeleted => "deleted" })
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn issuer_other(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerOther", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerOther() {
+      extdeps.transports.rest.RestAnswered { answer } => issuer_read(issuer_uri: answer.issuer.issuer_uri, state: "none")
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+data both_spellings_read_a_renamed_key_and_a_declared_arm_body: String = "{\"issuerUri\":\"https://issuer.invalid\",\"audience\":\"a\",\"state\":\"deleted\"}"
+
+test fn both_spellings_read_a_renamed_key_and_a_declared_arm() -> Bool {
+  let short = issuer_short(body: both_spellings_read_a_renamed_key_and_a_declared_arm_body)
+  let full = issuer_full(body: both_spellings_read_a_renamed_key_and_a_declared_arm_body)
+  short == full && full == "READ https://issuer.invalid deleted"
+}
+
+data both_spellings_accept_a_member_nobody_declared_body: String = "{\"issuerUri\":\"https://issuer.invalid\",\"audience\":\"a\",\"state\":\"deleted\",\"extra\":{\"x\":1}}"
+
+test fn both_spellings_accept_a_member_nobody_declared() -> Bool {
+  let short = issuer_short(body: both_spellings_accept_a_member_nobody_declared_body)
+  let full = issuer_full(body: both_spellings_accept_a_member_nobody_declared_body)
+  short == full && full == "READ https://issuer.invalid deleted"
+}
+
+data both_spellings_refuse_an_unknown_spelling_without_showing_it_body: String = "{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"marker-in-the-reply\"}"
+
+test fn both_spellings_refuse_an_unknown_spelling_without_showing_it() -> Bool {
+  let short = issuer_short(body: both_spellings_refuse_an_unknown_spelling_without_showing_it_body)
+  let full = issuer_full(body: both_spellings_refuse_an_unknown_spelling_without_showing_it_body)
+  short == full && string_contains(s: full, pattern: "issuer.state") && !string_contains(s: full, pattern: "marker")
+}
+
+data both_spellings_refuse_a_missing_member_body: String = "{\"issuerUri\":\"marker-in-the-reply\",\"state\":\"active\"}"
+
+test fn both_spellings_refuse_a_missing_member() -> Bool {
+  let short = issuer_short(body: both_spellings_refuse_a_missing_member_body)
+  let full = issuer_full(body: both_spellings_refuse_a_missing_member_body)
+  short == full && string_contains(s: full, pattern: "audience") && !string_contains(s: full, pattern: "marker")
+}
+
+data both_spellings_refuse_the_authored_name_of_a_renamed_member_body: String = "{\"issuer_uri\":\"marker-in-the-reply\",\"audience\":\"a\",\"state\":\"active\"}"
+
+test fn both_spellings_refuse_the_authored_name_of_a_renamed_member() -> Bool {
+  let short = issuer_short(body: both_spellings_refuse_the_authored_name_of_a_renamed_member_body)
+  let full = issuer_full(body: both_spellings_refuse_the_authored_name_of_a_renamed_member_body)
+  short == full && string_contains(s: full, pattern: "issuer_uri") && !string_contains(s: full, pattern: "marker")
+}
+
+test fn the_full_path_decides_between_two_types_of_one_name() -> Bool {
+  issuer_other(body: "{\"issuer\":{\"issuer\":\"https://other.invalid\"}}") == "READ https://other.invalid none"
+}
+
+test fn an_error_in_a_finished_operation_reads_as_an_error() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "PoolOperation", body: "{\"name\":\"operations/1\",\"done\":true,\"error\":{\"code\":7,\"message\":\"denied\",\"details\":[]}}"), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.PoolOperation() {
+      extdeps.transports.rest.RestAnswered { answer } => match answer.error {
+        Present { value: error } => match error.code { Present { value: code } => code == 7 Absent => false }
+        Absent => false
+      }
+      extdeps.transports.rest.RestRefused { refusal: _ } => false
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}

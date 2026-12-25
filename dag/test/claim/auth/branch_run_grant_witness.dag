@@ -291,3 +291,43 @@ test fn red_a_non_admitted_pattern_is_a_refused_boot_credential_source() -> Bool
     && standing_is_refused(s: gunbc.auth.branch_dispatch_federation.boot_credential_source_from_pattern(on_reviewed_main: false, p: gunbc.auth.authorization_pattern_selection.FederatedScopedGrant))
     && standing_is_refused(s: gunbc.auth.branch_dispatch_federation.boot_credential_source_from_pattern(on_reviewed_main: true, p: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability))
 }
+
+data account_policy_reply: String = "{\"bindings\":[{\"role\":\"roles/iam.workloadIdentityUser\",\"members\":[\"live\"],\"condition\":{\"title\":\"gunbc-branch-run-7-1\",\"expression\":\"request.time < timestamp('2026-10-09T05:00:00Z')\"}},{\"role\":\"roles/iam.workloadIdentityUser\",\"members\":[\"lapsed\"],\"condition\":{\"title\":\"gunbc-branch-run-5-1\",\"expression\":\"request.time < timestamp('2026-10-09T03:00:00Z')\"}},{\"role\":\"roles/iam.workloadIdentityUser\",\"members\":[\"foreign\"],\"condition\":{\"title\":\"someone-elses\",\"expression\":\"request.time < timestamp('2026-10-09T02:00:00Z')\"}}],\"etag\":\"e1\",\"version\":3}"
+
+fn account_policy_read() -> gunbc.auth.gcp_iam_converge.PolicyReading {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: test.claim.rest_exchange_replay.issuer_frame(operation: "AccountPolicy", body: account_policy_reply), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.AccountPolicy() {
+      extdeps.transports.rest.RestAnswered { answer: r } => gunbc.auth.gcp_iam_converge.PolicyObserved { policy: extdeps.cloud.gcp.iam.gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
+      extdeps.transports.rest.RestRefused { refusal: _ } => gunbc.auth.gcp_iam_converge.PolicyResourceAbsent
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => gunbc.auth.gcp_iam_converge.PolicyResourceAbsent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => gunbc.auth.gcp_iam_converge.PolicyResourceAbsent
+  }
+}
+
+fn conditioned_member(c: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> String {
+  match c.condition {
+    std.optional.Present { value: k } => join([c.member, " ", k.title, " ", k.expression], "")
+    std.optional.Absent => concat(c.member, " without a condition")
+  }
+}
+
+test fn a_policy_read_from_a_reply_keeps_live_and_foreign_conditions_and_loses_only_the_lapsed() -> Bool {
+  let f = gunbc.auth.branch_dispatch_federation.hetzner_cloud_control_federation()
+  let reading = account_policy_read()
+  match gunbc.auth.branch_run_grant.plan_branch_run_grant(f: f, run: facts(attempt: 2, created_at: "2026-10-09T04:10:00Z"), expires_at: "2026-10-09T05:10:00Z", reading: reading) {
+    gunbc.auth.branch_run_grant.BranchRunGrantPlanned { grant: g } => match gunbc.auth.branch_run_grant.approved_grant_policy(g: g, reading: reading) {
+      std.optional.Present { value: next } => {
+        let written = map(extdeps.cloud.gcp.iam.gcp_policy_cells(p: next), c => conditioned_member(c: c))
+        written.length() == 3
+          && any(written, w => w == "live gunbc-branch-run-7-1 request.time < timestamp('2026-10-09T05:00:00Z')")
+          && any(written, w => w == "foreign someone-elses request.time < timestamp('2026-10-09T02:00:00Z')")
+          && any(written, w => w == conditioned_member(c: g.cell))
+      }
+      std.optional.Absent => false
+    }
+    _ => false
+  }
+}

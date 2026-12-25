@@ -16973,6 +16973,24 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
     shape
 }
 
+/// The node a reply is read against: the one the sender takes its fields and arms from. A type
+/// written by its full path is a reference without any, so they are its declaration's, through an
+/// alias where it names one.
+fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    let mut place = WirePlace::at_type(ty, ctx);
+    for _ in 0..4 {
+        let Some(owner) = place.owner(ctx) else { break };
+        if owner.connective != Connective::NoConnective || wire_container(&owner, ctx).is_some() {
+            return owner;
+        }
+        match type_declaration_rhs(&owner) {
+            Some(rhs) => place = WirePlace::at_type(&rhs, ctx),
+            None => break,
+        }
+    }
+    wire_type_shape(ty, ctx)
+}
+
 impl WirePlace {
     pub(crate) fn at_declaration(item: &Rc<Node>) -> Self {
         WirePlace::Declared {
@@ -23659,8 +23677,11 @@ fn dispatch_rest(
         None => "Json".to_string(),
         Some(node) => {
             let authored = crate::v1_std_core::authored_name_at(si.clone(), node.clone());
-            if authored == "Text" || authored == "Json" {
-                authored
+            let format = authored
+                .strip_prefix("std.serialization.")
+                .unwrap_or(&authored);
+            if format == "Text" || format == "Json" {
+                format.to_string()
             } else {
                 return Err(InterpError::TypeError {
                     msg: format!(
@@ -24252,90 +24273,97 @@ fn rest_declared_type_uninhabited_members(
     ctx: &InterpContext,
     out: &mut Vec<RestMemberPath>,
 ) {
-    // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
-    // shape that decoder actually read.
-    let name = authored_name_at(ctx.si(), ty.clone());
-    let last = name.rsplit('.').next().unwrap_or(name.as_str());
-    if last == "ExactDecimal" || ty.connective == Connective::Disj {
-        // a number carried on the wire, or a spelling: neither is a member shape this authority reads
-        // (the coproduct leg is the wire contract's own authority, settled separately).
-        return;
-    }
-    if last == "Optional" {
-        // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
-        // to inhabit the T declared under the optional layer.
-        let presented = match value {
-            Value::Null => None,
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Absent" =>
-            {
-                None
-            }
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } if ctx.resolve(*type_name) == "Optional"
-                && ctx.resolve(*variant_name) == "Present" =>
-            {
-                fields.first().map(|(_, inner)| inner)
-            }
-            other => Some(other),
-        };
-        if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
-            rest_declared_field_uninhabited_members(inner, presented, path, ctx, out);
+    value_depth_guarded(|| {
+        // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
+        // shape that decoder actually read.
+        let ty = &wire_declared_shape(ty, ctx);
+        let name = authored_name_at(ctx.si(), ty.clone());
+        let last = name.rsplit('.').next().unwrap_or(name.as_str());
+        if last == "ExactDecimal" || ty.connective == Connective::Disj {
+            // a number carried on the wire, or a spelling: neither is a member shape this authority reads
+            // (the coproduct leg is the wire contract's own authority, settled separately).
+            return;
         }
-        return;
-    }
-    if last == "List" {
-        if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
-            for (index, item) in items.iter().enumerate() {
-                rest_declared_field_uninhabited_members(
-                    element,
-                    item,
-                    &format!("{path}[{index}]"),
+        if last == "Optional" {
+            // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
+            // to inhabit the T declared under the optional layer.
+            let presented = match value {
+                Value::Null => None,
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Absent" =>
+                {
+                    None
+                }
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if ctx.resolve(*type_name) == "Optional"
+                    && ctx.resolve(*variant_name) == "Present" =>
+                {
+                    fields.first().map(|(_, inner)| inner)
+                }
+                other => Some(other),
+            };
+            if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
+                rest_declared_type_uninhabited_members(inner, presented, path, ctx, out);
+            }
+            return;
+        }
+        if last == "List" {
+            if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
+                for (index, item) in items.iter().enumerate() {
+                    rest_declared_type_uninhabited_members(
+                        element,
+                        item,
+                        &format!("{path}[{index}]"),
+                        ctx,
+                        out,
+                    );
+                }
+            }
+            return;
+        }
+        if ty.connective != Connective::Conj || ty.children.is_empty() {
+            // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
+            return;
+        }
+        if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
+            // The body presented something that is not a record where one is declared. That is the wrong
+            // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
+            // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
+            // alias over a string reaches here too, its declaration carrying children the wire never
+            // presents as members. Guessing a member out of a string would refuse a shape the walk was
+            // not given, so the walk stops at the shape it can actually read.
+            return;
+        }
+        for member in ty.children.iter() {
+            let member_name = authored_name_at(ctx.si(), member.clone());
+            let member_path = if path.is_empty() {
+                member_name.clone()
+            } else {
+                format!("{path}.{member_name}")
+            };
+            let nullable = rest_declared_member_is_nullable(member, ctx);
+            match mapped_member(value, &member_name, ctx) {
+                None if nullable => {}
+                None => out.push(RestMemberPath::Declared(member_path)),
+                Some(Value::Null) if nullable => {}
+                Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
+                Some(presented) => rest_declared_field_uninhabited_members(
+                    member,
+                    presented,
+                    &member_path,
                     ctx,
                     out,
-                );
+                ),
             }
         }
-        return;
-    }
-    if ty.connective != Connective::Conj || ty.children.is_empty() {
-        // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
-        return;
-    }
-    if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
-        // The body presented something that is not a record where one is declared. That is the wrong
-        // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
-        // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
-        // alias over a string reaches here too, its declaration carrying children the wire never
-        // presents as members. Guessing a member out of a string would refuse a shape the walk was
-        // not given, so the walk stops at the shape it can actually read.
-        return;
-    }
-    for member in ty.children.iter() {
-        let member_name = authored_name_at(ctx.si(), member.clone());
-        let member_path = if path.is_empty() {
-            member_name.clone()
-        } else {
-            format!("{path}.{member_name}")
-        };
-        let nullable = rest_declared_member_is_nullable(member, ctx);
-        match mapped_member(value, &member_name, ctx) {
-            None if nullable => {}
-            None => out.push(RestMemberPath::Declared(member_path)),
-            Some(Value::Null) if nullable => {}
-            Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
-            Some(presented) => {
-                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
-            }
-        }
-    }
+    })
 }
 
 /// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
@@ -24907,7 +24935,7 @@ fn decode_json_by_declared_type(
     if json.is_null() {
         return Ok(Value::Null);
     }
-    let ty = &wire_type_shape(ty, ctx);
+    let ty = &wire_declared_shape(ty, ctx);
     let container = wire_container(ty, ctx);
     let name = authored_name_at(ctx.si(), ty.clone());
     if container == Some("List") {
@@ -24916,7 +24944,7 @@ fn decode_json_by_declared_type(
                 let mut out = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let at = format!("{}[{}]", path, i);
-                    out.push(decode_json_by_declared_field_at(item, element, &at, ctx)?);
+                    out.push(decode_json_by_declared_type(item, element, &at, ctx)?);
                 }
                 Ok(list_value(out))
             }
@@ -24929,7 +24957,7 @@ fn decode_json_by_declared_type(
                 let mut entries: HamtMap<CanonKey, Value> = HamtMap::new();
                 for (key, member) in members {
                     let at = format!("{}[{}]", path, key);
-                    let decoded = decode_json_by_declared_field_at(member, value_type, &at, ctx)?;
+                    let decoded = decode_json_by_declared_type(member, value_type, &at, ctx)?;
                     if let Some(key) = CanonKey::new(str_value(key)) {
                         entries.insert(key, decoded);
                     }

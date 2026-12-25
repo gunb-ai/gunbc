@@ -16,6 +16,19 @@ type WireVerifiedFlag {
   verified: Bool?
 }
 
+type WireIssuerState = IssuerActive | IssuerDeleted
+
+data wire_issuer_state_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.rest_exchange_replay_probe", decl_name: "WireIssuerState", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "Issuer" } }
+}
+
+type WireIssuer {
+  issuer_uri: String from "issuerUri"
+  audience: String
+  state: WireIssuerState
+}
+
 type WireUncontractedShape {
   arm: UncontractedArm
 }
@@ -127,6 +140,41 @@ service test.RestReplay {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => WireVerifiedFlag }
+  }
+
+  operation IssuerShort {
+    output { issuer: WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => WireIssuer }
+  }
+
+  operation IssuerFull {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation IssuerOther {
+    output { issuer: test.fixture.rest_exchange_replay_probe_homonym.WireIssuer }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe_homonym.WireIssuer }
+  }
+
+  operation PoolOperation {
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.gcp.GcpOperation }
+  }
+
+  operation AccountPolicy {
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.cloud.gcp.iam.GcpPolicy }
   }
 
   operation RootUncontracted {
