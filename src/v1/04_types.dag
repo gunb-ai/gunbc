@@ -1956,6 +1956,38 @@ fn wire_coproduct_parents_with_arm(arm: String, modules: List<v1.std.core.Node>,
       |> map(item => WireArmParent { module_path: module_path, decl_name: v1.std.core.authored_name_at(source_indices: source_indices, node: item) }))
 }
 
+fn wire_node_spells_an_arm(node: v1.std.core.Node) -> Bool {
+  match node.expr_data {
+    v1.std.core.ExprRecordLit { parent_enum: _ } => true
+    v1.std.core.ExprVar { binding_kind: binding } => match binding {
+      Present { value: v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } } => true
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn wire_annotation_names(
+  annotation: v1.std.core.Node,
+  anchor: std.decl_ref.DeclarationRef,
+  current_module: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> Bool {
+  match v1.compiler.infer_types.declaration_carried_through_resolution(n: annotation, hops: 3) {
+    Present { value: d } => wire_declaration_names(d: d, anchor: anchor)
+    Absent =>
+      let spelled = v1.std.core.authored_name_at(source_indices: source_indices, node: annotation)
+      if spelled == (anchor.decl_name as String) {
+        match wire_type_item(module: current_module, decl_name: spelled, source_indices: source_indices) {
+          Present { value: _ } => false
+          Absent => true
+        }
+      } else {
+        spelled == declared_anchor_name(anchor: anchor)
+      }
+  }
+}
+
 fn wire_declared_arm_name(
   node: v1.std.core.Node,
   anchor: std.decl_ref.DeclarationRef,
@@ -1967,7 +1999,7 @@ fn wire_declared_arm_name(
   let arm = v1.std.core.qualified_last_segment(name: spelled)
   let prefix = v1.compiler.infer_env.qualified_all_but_last(name: spelled)
   let anchor_module = anchor.module_path as String
-  if arm == "" {
+  if arm == "" || !wire_node_spells_an_arm(node: node) {
     none
   } else {
     match wire_module_node(modules: modules, module_path: anchor_module, source_indices: source_indices) {
@@ -2127,43 +2159,10 @@ fn resolve_declared_wire_encoding(
   }
 }
 
-fn declared_wire_contract_target(
-  item: v1.std.core.Node,
-  source_indices: Map<String, v1.std.core.NewlineIndex>,
-) -> DeclaredCoproductIdentity? {
-  match item.type_annotation {
-    Absent => none
-    Present { value: ta } => match v1.compiler.infer_types.declaration_carried_through_resolution(n: ta, hops: 3) {
-      Absent => none
-      Present { value: d } =>
-        if !wire_declaration_names(d: d, anchor: coproduct_wire_contract_declaration) {
-          none
-        } else {
-          match item.body {
-            Absent => none
-            Present { value: body } => match wire_field_value(record: body, field_name: "coproduct", source_indices: source_indices) {
-              Absent => none
-              Present { value: decl_ref_node } => match wire_record_string_field(record: decl_ref_node, field_name: "module_path", source_indices: source_indices) {
-                Absent => none
-                Present { value: module_path } => match wire_record_string_field(record: decl_ref_node, field_name: "decl_name", source_indices: source_indices) {
-                  Absent => none
-                  Present { value: decl_name } => Present { value: DeclaredCoproductIdentity { module_path: module_path, decl_name: decl_name } }
-                }
-              }
-            }
-          }
-        }
-    }
-  }
-}
-
-fn wire_row_is_coproduct_wire_contract(item: v1.std.core.Node) -> Bool {
+fn wire_row_is_coproduct_wire_contract(item: v1.std.core.Node, current_module: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match item.type_annotation {
     Absent => false
-    Present { value: ta } => match v1.compiler.infer_types.declaration_carried_through_resolution(n: ta, hops: 3) {
-      Absent => false
-      Present { value: d } => wire_declaration_names(d: d, anchor: coproduct_wire_contract_declaration)
-    }
+    Present { value: ta } => wire_annotation_names(annotation: ta, anchor: coproduct_wire_contract_declaration, current_module: current_module, source_indices: source_indices)
   }
 }
 
@@ -2175,12 +2174,12 @@ fn declared_wire_contract_row(
 ) -> DeclaredWireContractRow? {
   if item.module_item_kind != v1.std.core.ModuleItemDataValue {
     none
-  } else if !wire_row_is_coproduct_wire_contract(item: item) {
+  } else if !wire_row_is_coproduct_wire_contract(item: item, current_module: current_module, source_indices: source_indices) {
     none
   } else {
     let declared_in = v1.std.core.authored_name_at(source_indices: source_indices, node: current_module)
     let row_name = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
-    match declared_wire_contract_target(item: item, source_indices: source_indices) {
+    match wire_row_target(item: item, source_indices: source_indices) {
       Absent =>
         let where_ = concat("data ", concat(row_name, concat(" in module ", declared_in)))
         let why = concat("the CoproductWireContract row ", concat(where_, " does not name its coproduct with a literal DeclarationRef"))
@@ -2251,23 +2250,20 @@ fn declared_module_wire_encoding(
   } else {
     match item.type_annotation {
       Absent => none
-      Present { value: ta } => match v1.compiler.infer_types.declaration_carried_through_resolution(n: ta, hops: 3) {
-        Absent => none
-        Present { value: d } =>
-          if !wire_declaration_names(d: d, anchor: variant_encoding_declaration) {
-            none
-          } else {
-            match item.body {
-              Absent => Present { value: EncodingRefused { message: "the module-wide wire_contract row has no initializer" } }
-              Present { value: body } => Present { value: resolve_declared_wire_encoding(
-                node: body,
-                current_module: current_module,
-                modules: modules,
-                source_indices: source_indices,
-                fuel: 32) }
-            }
+      Present { value: ta } =>
+        if !wire_annotation_names(annotation: ta, anchor: variant_encoding_declaration, current_module: current_module, source_indices: source_indices) {
+          none
+        } else {
+          match item.body {
+            Absent => Present { value: EncodingRefused { message: "the module-wide wire_contract row has no initializer" } }
+            Present { value: body } => Present { value: resolve_declared_wire_encoding(
+              node: body,
+              current_module: current_module,
+              modules: modules,
+              source_indices: source_indices,
+              fuel: 32) }
           }
-      }
+        }
     }
   }
 }
