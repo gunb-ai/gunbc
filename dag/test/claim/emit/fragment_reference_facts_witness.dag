@@ -57,7 +57,7 @@ test fn generated_files_keep_their_existing_order_behind_the_carried_edges() -> 
   edge_pairs(edges: edges) == ["fx_a->fx_b", "gen_one->fx_a", "gen_two->fx_b"]
 }
 
-test fn the_plan_candidate_survives_only_through_the_rows_names() -> Bool {
+test fn name_lists_are_no_source_of_rows_and_a_module_without_an_environment_refuses() -> Bool {
   let item = v1.std.core.divergent_type()
   let empty_registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo> = std.algebra.empty_map()
   let registry = std.algebra.map_insert(m: empty_registry, key: v1.std.core.callable_identity(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: "vendor.mod", decl_name: "Glimmerpax" }), value: v1.compiler.infer_items.ItemInfo { name: "Glimmerpax", module_name: "vendor.mod", kind: v1.compiler.infer_items.OtherItem, service_names: [], resource_requirements: [], params: [], is_self_recursive: false, has_non_tail_self_call: false })
@@ -67,26 +67,27 @@ test fn the_plan_candidate_survives_only_through_the_rows_names() -> Bool {
   let export_sets = std.algebra.map_insert(m: empty_exports, key: "vendor.mod", value: std.algebra.map_insert(m: vendor_exports, key: "Glimmerpax", value: true))
   let plan = v1.compiler.emit_rust.reference_derived_use_line_plan(
     items: [item],
-    item_type_surface_rows: [v1.compiler.emit_rust.ItemTypeSurfaceRow { item: item, names: ["Glimmerpax"], occurrences: [] }],
-    unlisted_type_names: [],
     this_module_name: "consumer.mod",
     emit_info: emit_info,
     registry: registry,
     local_type_names: [],
-    already_imported_names: [],
     export_sets: export_sets,
     typed_modules: [],
     source_indices: std.algebra.empty_map(),
     module_index: v1.compiler.emit_rust.build_module_index(modules: [], leaf_owner_modules: std.algebra.empty_map()),
-    shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
-    emitted_source: "fn take_it(x: Glimmerpax) -> Int {\n  0\n}\n",
-    applied_type_argument_names: [])
+    applied_type_argument_names: [],
+    module_span: v1.std.core.no_span())
   let survivors = plan.rows |> filter(r =>
     r.name == "Glimmerpax" && match r.disposition {
       gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: p } => p == "vendor.mod"
       _ => false
     })
-  count(survivors) == 1
+  let env_refusals = plan.refusals |> filter(e => match e.diagnostic {
+    v1.std.core.ReferenceDerivedImportUnresolvable { name: _, referencing_module: rm, position: pos, span: _ } =>
+      rm == "consumer.mod" && pos == "module_environment"
+    _ => false
+  })
+  count(survivors) == 0 && count(env_refusals) == 1
 }
 
 test fn the_plan_projection_points_at_this_witness() -> Bool {
