@@ -27,7 +27,7 @@ fn workspace_current_acquisition_invocation(plan: gunbc.workspace_reservation_re
   let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
   let after = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
   if !before.success || !main.success || !own.success || !boot.success || !stat.success || !after.success { none }
-  else { match shell.Env.Get(name: "INVOCATION_ID" as std.types.NonEmptyStr).value {
+  else { match extdeps.shell.shell.Env.Get(name: "INVOCATION_ID" as std.types.NonEmptyStr).value {
     std.optional.Absent => none
     std.optional.Present { value: actual } => match split(s: own.content, delimiter: " ").first() {
       std.optional.Absent => none

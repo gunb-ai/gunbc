@@ -10,7 +10,7 @@ data defect_path: String = "dag/gunbc/witness_round/change.dag"
 data defect_reason: String = "the change reaches leasing without stating the lease discipline"
 
 fn wet_argv(program: String, arguments: std.types.List<String>) -> String {
-  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
   match read.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => ""
     extdeps.transports.shell.ShellExited => std.algebra.trim(s: read.stdout)
@@ -18,7 +18,7 @@ fn wet_argv(program: String, arguments: std.types.List<String>) -> String {
 }
 
 fn wet_argv_ok(program: String, arguments: std.types.List<String>) -> Bool {
-  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
   match read.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
     extdeps.transports.shell.ShellExited => read.exit_code == 0
