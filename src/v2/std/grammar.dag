@@ -2846,6 +2846,7 @@ type GrammarRelationRowBackwardAnswer
   | GrammarRelationRowBackwardAmbiguous { diagnostic: v2.std.diagnostic.Diagnostic }
   | GrammarRelationRowBackwardNotFound
   | GrammarRelationRowBackwardDerivationRefused { diagnostic: v2.std.diagnostic.Diagnostic }
+  | GrammarRelationRowBackwardRulesUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 fn grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
@@ -2929,7 +2930,8 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
         v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => GrammarRelationRowBackwardNotFound
         v2.std.node.ComputationNode { behavior: _ } => GrammarRelationRowBackwardNotFound
       }
-    v2.std.diagnostic.Rejected { diagnostics: _ } => GrammarRelationRowBackwardNotFound
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+      GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
   }
 }
 

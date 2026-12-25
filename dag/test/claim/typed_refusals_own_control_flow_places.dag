@@ -292,3 +292,23 @@ test fn a_derivation_that_refuses_on_an_atom_emitted_keeps_the_not_conj_reason_a
         && refusal_at(diagnostics: d, node: tr_derivation_emitted())
   }
 }
+
+fn tr_unreadable_catalog_node() -> v2.std.node.Node {
+  atom_node(^typed_refusals_places_catalog_atom)
+}
+
+fn tr_unreadable_rules() -> v2.std.node.Node {
+  conj_node([authored_edge(^grammar_relation_rules_formal_productions, tr_unreadable_catalog_node())])
+}
+
+test fn an_undecodable_formal_productions_catalog_answers_the_rules_unreadable_diagnostics() -> Bool {
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: tr_unreadable_rules(),
+    emitted: tr_derivation_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (refusal_reason(diagnostics: d) == ^grammar_relation_production_not_found)
+        && refusal_at(diagnostics: d, node: tr_unreadable_catalog_node())
+  }
+}
