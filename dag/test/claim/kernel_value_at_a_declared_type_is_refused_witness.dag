@@ -80,6 +80,17 @@ fn m2_std(entry: String) -> gunbc.instruments.multi_module_compile_fixture.Runne
   )
 }
 
+fn m2_secret(owner: String, use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype Secret nominal_opaque = String\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: owner),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: use)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
 fn m2(owner: String, use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -592,10 +603,10 @@ test data int_at_refinement_over_refinement_is_accepted: gunbc.instruments.multi
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: "module k.a\n\ntype A = Int where brand(\"a\")\ntype B = A where brand(\"b\")\n", use: "module k.z\nimport k.a { B }\nfn w(r: B) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
 
 test data secret_value_at_secret_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: owner_row1(), use: "module k.z\nimport std.types { Secret }\nfn w(s: Secret) -> Int { 1 }\nfn b(s: Secret) -> Int { w(s: s) }\n"))
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_secret(owner: owner_row1(), use: "module k.z\nimport std.types { Secret }\nfn w(s: Secret) -> Int { 1 }\nfn b(s: Secret) -> Int { w(s: s) }\n"))
 
 test data mutual_refinement_pair_at_its_own_name_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: m2(owner: "module k.a\n\ntype A = B where brand(\"a\")\ntype B = A where brand(\"b\")\n", use: "module k.z\nimport k.a { A }\nfn w(r: A) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), classes: ["TypeMismatch", "TypeAliasCycle"], k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: m2(owner: "module k.a\n\ntype A = B where brand(\"a\")\ntype B = A where brand(\"b\")\n", use: "module k.z\nimport k.a { A }\nfn w(r: A) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"), classes: ["TypeMismatch"], k: 1)
 
 test data int_at_refinement_over_qualified_alias_in_the_using_module_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2(owner: "module k.a\n\ntype Count = Int\n", use: "module k.z\nimport k.a { Count }\ntype Positive = k.a.Count where brand(\"pos\")\nfn w(r: Positive) -> Int { 1 }\nfn b(s: Int) -> Int { w(r: s) }\n"))
