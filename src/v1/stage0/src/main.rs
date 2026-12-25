@@ -1044,22 +1044,24 @@ mod test_route_tests {
         let cause = v1_compiler::cli_run::RemoteClientUnavailable::IdentityFileAbsent {
             path: "/nowhere/key".to_string(),
         };
+        let receipt_path = std::path::PathBuf::from(".gunbc-remote-receipts/receipt-1-0");
         let text = super::remote_client_unavailable_message(
             super::RemoteVerb::TEST,
             "//test/claim/a_witness:all",
             &cause,
-            Ok(std::path::PathBuf::from(
-                ".gunbc-remote-receipts/receipt-1-0",
-            )),
+            Ok(receipt_path.clone()),
         );
         assert!(
             text.contains("REFUSED: remote-client-unavailable (identity-file-absent)"),
             "{text}"
         );
         assert!(text.contains("/nowhere/key"), "{text}");
-        assert!(text.contains("is not re-sent here"), "{text}");
-        assert!(!text.contains("was not sent"), "{text}");
-        assert!(!text.contains("nothing ran"), "{text}");
+        assert!(
+            text.contains("is not re-sent here")
+                && !text.contains("was not sent")
+                && !text.contains("nothing ran"),
+            "{text}"
+        );
         assert!(
             text.contains("receipt .gunbc-remote-receipts/receipt-1-0"),
             "{text}"
@@ -1080,17 +1082,15 @@ mod test_route_tests {
             &v1_compiler::cli_run::RemoteClientUnavailable::ClientRunRefused {
                 detail: "the client returned no answer".to_string(),
             },
-            Ok(std::path::PathBuf::from(
-                ".gunbc-remote-receipts/receipt-1-0",
-            )),
+            Ok(receipt_path),
         );
         assert!(
-            dispatched.contains("REFUSED: remote-client-unavailable (client-run-refused)"),
+            dispatched.contains("REFUSED: remote-client-unavailable (client-run-refused)")
+                && dispatched.contains("is not re-sent here")
+                && !dispatched.contains("was not sent")
+                && !dispatched.contains("nothing ran"),
             "{dispatched}"
         );
-        assert!(dispatched.contains("is not re-sent here"), "{dispatched}");
-        assert!(!dispatched.contains("was not sent"), "{dispatched}");
-        assert!(!dispatched.contains("nothing ran"), "{dispatched}");
     }
 
     /// The compile verb's refusal names its own verb and what runs it here, never the test verb's.
@@ -1108,20 +1108,13 @@ mod test_route_tests {
         assert!(
             text.starts_with(
                 "gunbc compile: REFUSED: remote-client-unavailable (identity-unconfigured)"
-            ),
+            ) && text.contains("dag/gunbc/a.dag is not re-sent here")
+                && !text.contains("was not sent")
+                && !text.contains("nothing ran")
+                && text.contains("--local checks here, and --output-dir emits here")
+                && !text.contains("--wet"),
             "{text}"
         );
-        assert!(
-            text.contains("dag/gunbc/a.dag is not re-sent here"),
-            "{text}"
-        );
-        assert!(!text.contains("was not sent"), "{text}");
-        assert!(!text.contains("nothing ran"), "{text}");
-        assert!(
-            text.contains("--local checks here, and --output-dir emits here"),
-            "{text}"
-        );
-        assert!(!text.contains("--wet"), "{text}");
     }
 
     #[test]
