@@ -16978,17 +16978,25 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
 /// alias where it names one. A type applied to arguments of its own is left as it resolved: its
 /// children are the arguments, not an alias's target.
 fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    wire_declared_shape_and_generic(ty, ctx).0
+}
+
+/// The same node, and whether it is a generic record applied to arguments.
+fn wire_declared_shape_and_generic(ty: &Rc<Node>, ctx: &InterpContext) -> (Rc<Node>, bool) {
     let mut place = WirePlace::at_type(ty, ctx);
     let mut followed: Vec<Rc<Node>> = Vec::new();
     while let Some(owner) = place.owner(ctx) {
-        if owner.connective != Connective::NoConnective || wire_container(&owner, ctx).is_some() {
-            return owner;
+        if wire_container(&owner, ctx).is_some() {
+            return (owner, false);
         }
-        if place
+        let generic = place
             .declaration(ctx)
-            .is_some_and(|(_, _, item)| !item.params.is_empty())
-        {
-            break;
+            .is_some_and(|(_, _, item)| !item.params.is_empty());
+        if owner.connective != Connective::NoConnective {
+            return (owner, generic);
+        }
+        if generic {
+            return (wire_type_shape(ty, ctx), true);
         }
         let Some(rhs) = type_declaration_rhs(&owner) else {
             break;
@@ -16999,7 +17007,7 @@ fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
         place = WirePlace::at_type(&rhs, ctx);
         followed.push(owner);
     }
-    wire_type_shape(ty, ctx)
+    (wire_type_shape(ty, ctx), false)
 }
 
 impl WirePlace {
@@ -24301,7 +24309,13 @@ fn rest_declared_type_uninhabited_members(
     value_depth_guarded(|| {
         // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
         // shape that decoder actually read.
-        let ty = &wire_declared_shape(ty, ctx);
+        let (shape, generic) = wire_declared_shape_and_generic(ty, ctx);
+        if generic {
+            // An applied generic's fields keep the cardinality they were declared with, whatever the
+            // argument says, so none is judged missing here.
+            return;
+        }
+        let ty = &shape;
         let name = authored_name_at(ctx.si(), ty.clone());
         let last = name.rsplit('.').next().unwrap_or(name.as_str());
         if last == "ExactDecimal" || ty.connective == Connective::Disj {
@@ -24357,10 +24371,14 @@ fn rest_declared_type_uninhabited_members(
         if container == Some("Map") {
             // The key is the reply's own text, so the path does not carry it.
             if let (Value::Map(entries), Some(entry)) = (value, ty.children.last()) {
+                let at = format!("{path}[*]");
+                let mut found = Vec::new();
                 for (_, item) in entries.iter() {
-                    let at = format!("{path}[*]");
-                    rest_declared_type_uninhabited_members(entry, item, &at, ctx, out);
+                    rest_declared_type_uninhabited_members(entry, item, &at, ctx, &mut found);
                 }
+                // The entries come in no fixed order; the refusal names their members in one.
+                found.sort_by(|a, b| a.name().cmp(b.name()));
+                out.append(&mut found);
             }
             return;
         }

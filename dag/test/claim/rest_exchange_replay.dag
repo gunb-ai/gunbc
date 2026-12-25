@@ -789,6 +789,45 @@ fn boxed_state(body: String) -> String {
   }
 }
 
+fn boxed_optional(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "BoxedOptional", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BoxedOptional() {
+      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn boxed_optional_by_id(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "BoxedOptionalById", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BoxedOptionalById() {
+      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn boxed_optional_list(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "BoxedOptionalList", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BoxedOptionalList() {
+      extdeps.transports.rest.RestAnswered { answer: _ } => "READ"
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
 fn account_policy(body: String) -> String {
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "AccountPolicy", body: body), subject: fn(_scope) {
     match test.fixture.rest_exchange_replay_probe.test.RestReplay.AccountPolicy() {
@@ -823,6 +862,17 @@ test fn a_missing_member_inside_a_present_optional_list_refuses() -> Bool {
 
 test fn a_generic_record_as_a_member_is_not_taken_for_its_argument() -> Bool {
   boxed_state(body: "{\"boxed\":{\"wrapped\":{\"item\":\"deleted\"}}}") == "READ"
+}
+
+test fn a_generic_record_with_an_optional_argument_may_hold_null() -> Bool {
+  boxed_optional(body: "{\"boxed\":{\"item\":null}}") == "READ"
+    && boxed_optional_by_id(body: "{\"boxed\":{\"k\":{\"item\":null}}}") == "READ"
+    && boxed_optional_list(body: "{\"boxed\":[{\"item\":null}]}") == "READ"
+}
+
+test fn members_missing_in_a_map_are_named_in_one_order() -> Bool {
+  let read = issuers_by_id(body: "{\"by_id\":{\"a\":{\"audience\":\"a\",\"state\":\"active\"},\"b\":{\"issuerUri\":\"u\",\"state\":\"active\"},\"c\":{\"issuerUri\":\"u\",\"audience\":\"a\"}}}")
+  string_contains(s: read, pattern: "by_id[*].audience, by_id[*].issuer_uri, by_id[*].state")
 }
 
 test fn a_refusal_inside_a_list_does_not_show_a_key_of_the_reply() -> Bool {

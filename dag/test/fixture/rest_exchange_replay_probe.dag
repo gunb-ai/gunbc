@@ -225,6 +225,27 @@ service test.RestReplay {
     response { 200 => test.fixture.rest_exchange_replay_probe.WireBoxedState }
   }
 
+  operation BoxedOptional {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireBox<String?> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedOptionalById {
+    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireBox<String?>> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedOptionalList {
+    output { boxed: std.types.List<test.fixture.rest_exchange_replay_probe.WireBox<String?>> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
   operation PoolOperation {
     output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
     readonly
