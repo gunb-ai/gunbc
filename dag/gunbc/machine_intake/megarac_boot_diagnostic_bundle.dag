@@ -2158,21 +2158,21 @@ type MembersSeen { seen: std.types.List<String>, duplicate: String? }
 
 type MemberBody { link: std.types.NonEmptyStr, body: String }
 
-fn member_link_mismatch(m: MemberBody, position: Nat, count: Nat) -> String? {
+fn member_link_mismatch(m: MemberBody, position: std.nat.Nat, count: std.nat.Nat) -> String? {
   match extdeps.bmc.redfish_memory_inventory.redfish_resource_odata_id(body: m.body) {
-    std.goal_assessment.ObservationRefused { cause: _ } => std.optional.Present { value: concat(concat(concat("member ", std.string.to_string(n: position)), concat(" of ", std.string.to_string(n: count))), ": its resource identity could not be read") }
+    std.goal_assessment.ObservationRefused { cause: _ } => std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": its resource identity could not be read") }
     std.goal_assessment.ObservationEstablished { observed: returned } =>
-      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat(concat(concat("member ", std.string.to_string(n: position)), concat(" of ", std.string.to_string(n: count))), ": it answered as another resource") } }
+      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": it answered as another resource") } }
   }
 }
 
-type MemberMismatchScan { found: String?, index: Nat }
+type MemberMismatchScan { found: String?, index: std.nat.Nat }
 
 fn first_member_mismatch(bodies: std.types.List<MemberBody>) -> String? {
-  let count = std.list.length(xs: bodies)
-  let scan = fold(bodies, init: MemberMismatchScan { found: none, index: 0 }, f: (acc, b) => match acc.found {
+  let total = count(bodies)
+  let scan = fold(bodies, init: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberMismatchScan { found: none, index: 0 }, f: (acc, b) => match acc.found {
     std.optional.Present { value: _ } => acc
-    std.optional.Absent => MemberMismatchScan { found: member_link_mismatch(m: b, position: acc.index + 1, count: count), index: acc.index + 1 }
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberMismatchScan { found: gunbc.machine_intake.megarac_boot_diagnostic_bundle.member_link_mismatch(m: b, position: acc.index + 1, count: total), index: acc.index + 1 }
   })
   scan.found
 }
