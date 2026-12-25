@@ -199,7 +199,11 @@ fn service_receiver_is_value_reference(texpr: v1.std.core.Node) -> Bool {
       match ms {
         Present { value: v1.std.core.ServiceMethodSemantics { service_name: _, op_params: _ } } =>
           match v1.std.core.method_receiver(texpr: texpr).expr_data {
-            v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.ServiceValueBinding } } => true
+            v1.std.core.ExprVar { binding_kind: bk } =>
+              match bk {
+                Present { value: v1.std.core.ServiceValueBinding } => true
+                _ => false
+              }
             _ => false
           }
         _ => false
