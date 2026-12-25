@@ -127,6 +127,32 @@ fn issue_state_label(s: extdeps.github.issues.IssueState) -> String {
   }
 }
 
+type TaggedRenamed = RenamedArm { text: String from "content" } | CollidingArm { text: String from "kind" }
+
+data tagged_renamed_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.declared_wire_encoding_probe", decl_name: "TaggedRenamed", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "kind", naming: std.serialization.SnakeCase }
+}
+
+type CollidingRecord {
+  id: String from "key"
+  key: String
+}
+
+type Envelope<T> {
+  item: T from "payload"
+}
+
+fn w_tagged_renamed_sent() -> TaggedRenamed { RenamedArm { text: "hi" } }
+
+fn w_tagged_colliding() -> TaggedRenamed { CollidingArm { text: "hi" } }
+
+fn w_record_colliding() -> CollidingRecord { CollidingRecord { id: "a", key: "b" } }
+
+fn w_enveloped() -> std.types.Map<String, Envelope<Verdict>> { empty_map() }
+
+fn w_own_map() -> test.fixture.declared_wire_encoding_probe_foreign.Map { { issuer_uri: "u" } }
+
 service test.DeclaredWireProbe {
   config { endpoint: "https://declared-wire.invalid" }
 

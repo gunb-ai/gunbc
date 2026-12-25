@@ -20356,6 +20356,21 @@ pub fn collect_rest_transport_operations(
 
 type WireSerializeResult<T> = Result<T, String>;
 
+fn wire_candidates_with_arm(
+    type_name: &str,
+    variant_name: &str,
+    ctx: &v1_interpreter::InterpContext,
+) -> Vec<(String, Rc<crate::v1_std_core::Node>)> {
+    v1_interpreter::wire_type_candidates(ctx, type_name)
+        .into_iter()
+        .filter(|(_, item)| {
+            item.children.iter().any(|arm| {
+                crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name
+            })
+        })
+        .collect()
+}
+
 /// The wire policy of a coproduct value at a place that declares no type: its label decides when it
 /// names one declaration with this arm, or several that all agree. Anything else refuses, naming
 /// the type, because the default form would replace a declared one silently.
@@ -20364,14 +20379,7 @@ pub fn wire_coproduct_policy_for_value(
     variant_name: &str,
     ctx: &v1_interpreter::InterpContext,
 ) -> WireSerializeResult<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    let candidates: Vec<_> = v1_interpreter::wire_type_candidates(ctx, type_name)
-        .into_iter()
-        .filter(|(_, item)| {
-            item.children.iter().any(|arm| {
-                crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name
-            })
-        })
-        .collect();
+    let candidates = wire_candidates_with_arm(type_name, variant_name, ctx);
     let mut policies = candidates.iter().map(|(module, item)| {
         let leaf = crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
         v1_interpreter::wire_coproduct_policy(ctx, module, &leaf, item)
@@ -20525,7 +20533,8 @@ pub fn value_to_wire_json_at(
                             None => (v1_interpreter::WirePlace::Undeclared, key),
                         },
                     };
-                    obj.insert(out_key, value_to_wire_json_at(v, ctx, value_place)?);
+                    let sent = value_to_wire_json_at(v, ctx, value_place)?;
+                    insert_wire_key(&mut obj, out_key, sent, "a record")?;
                 }
                 Ok(serde_json::Value::Object(obj))
             }
@@ -20562,7 +20571,7 @@ pub fn value_to_wire_json_at(
                     if encoded.is_null() {
                         continue;
                     }
-                    obj.insert(key, encoded);
+                    insert_wire_key(&mut obj, key, encoded, &record_type)?;
                 }
                 Ok(serde_json::Value::Object(obj))
             }
@@ -20588,12 +20597,22 @@ fn serialize_variant_to_wire_json(
         data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
         policy_serde_tag_field,
     };
+    let labelled = match place {
+        v1_interpreter::WirePlace::Undeclared => {
+            match wire_candidates_with_arm(type_name, variant_name, ctx).as_slice() {
+                [(_, item)] => v1_interpreter::WirePlace::at_declaration(item),
+                _ => place,
+            }
+        }
+        declared => declared,
+    };
+    let place = labelled;
     let (policy, spelled) = match place.declaration(ctx) {
         Some((module, leaf, item)) => (
             v1_interpreter::wire_coproduct_policy(ctx, &module, &leaf, &item),
             format!("{module}.{leaf}"),
         ),
-        std::option::Option::None => (
+        None => (
             wire_coproduct_policy_for_value(type_name, variant_name, ctx)?,
             type_name.to_string(),
         ),
@@ -20632,8 +20651,13 @@ fn serialize_variant_to_wire_json(
             let name = wire_resolve_sym(ctx, *k);
             let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
             let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
-            refuse_tag_collision(&obj, &out_key, type_name, variant_name)?;
-            obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
+            let sent = value_to_wire_json_at(v, ctx, field_place)?;
+            insert_wire_key(
+                &mut obj,
+                out_key,
+                sent,
+                &format!("{type_name}::{variant_name}"),
+            )?;
         }
         return Ok(serde_json::Value::Object(obj));
     }
@@ -20651,23 +20675,29 @@ fn serialize_variant_to_wire_json(
         let name = wire_resolve_sym(ctx, *k);
         let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
         let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
-        refuse_tag_collision(&obj, &out_key, type_name, variant_name)?;
-        obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
+        let sent = value_to_wire_json_at(v, ctx, field_place)?;
+        insert_wire_key(
+            &mut obj,
+            out_key,
+            sent,
+            &format!("{type_name}::{variant_name}"),
+        )?;
     }
     Ok(serde_json::Value::Object(obj))
 }
 
-fn refuse_tag_collision(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-    type_name: &str,
-    variant_name: &str,
+fn insert_wire_key(
+    obj: &mut serde_json::Map<String, serde_json::Value>,
+    key: String,
+    value: serde_json::Value,
+    of: &str,
 ) -> WireSerializeResult<()> {
-    if obj.contains_key(key) {
+    if obj.contains_key(&key) {
         return Err(format!(
-            "{type_name}::{variant_name}: two values would be sent under the key `{key}`, the variant's tag or another payload field"
+            "{of}: two values would be sent under the key `{key}`"
         ));
     }
+    obj.insert(key, value);
     Ok(())
 }
 
@@ -20698,7 +20728,8 @@ fn serialize_untagged_variant(
                 let name = wire_resolve_sym(ctx, *k);
                 let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
                 let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
-                obj.insert(out_key, value_to_wire_json_at(v, ctx, field_place)?);
+                let sent = value_to_wire_json_at(v, ctx, field_place)?;
+                insert_wire_key(&mut obj, out_key, sent, variant_name)?;
             }
             Ok(serde_json::Value::Object(obj))
         }
@@ -23490,7 +23521,14 @@ mod declared_wire_form_tests {
         let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
-            &["w_verdict_sent", "w_message_kind_sent", "w_tagged_sent"],
+            &[
+                "w_verdict_sent",
+                "w_message_kind_sent",
+                "w_tagged_sent",
+                "w_tagged_renamed_sent",
+                "w_tagged_colliding",
+                "w_record_colliding",
+            ],
             ExecutionMode::Hermetic,
             None,
             None,
@@ -23510,6 +23548,24 @@ mod declared_wire_form_tests {
     #[test]
     fn a_screaming_snake_row_sends_exactly_the_string_it_declares() {
         assert_eq!(sent("w_verdict_sent"), serde_json::json!("APPROVE"));
+    }
+
+    #[test]
+    fn a_labelled_variant_sends_its_payload_under_the_declared_key() {
+        assert_eq!(
+            sent("w_tagged_renamed_sent"),
+            serde_json::json!({ "kind": "renamed_arm", "content": "hi" })
+        );
+    }
+
+    #[test]
+    fn two_values_under_one_key_refuse() {
+        let ctx = probe_ctx();
+        for function in ["w_tagged_colliding", "w_record_colliding"] {
+            let value = crate::cli_run::run_named_function(&ctx, function, &[]).expect("runs");
+            let err = super::value_to_wire_json(&value, &ctx).expect_err(function);
+            assert!(err.contains("two values"), "{function}: {err}");
+        }
     }
 
     #[test]

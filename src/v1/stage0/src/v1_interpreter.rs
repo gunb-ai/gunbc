@@ -16848,14 +16848,57 @@ pub enum WirePlace {
     Undeclared,
 }
 
-const WIRE_CONTAINER_LEAVES: [&str; 5] = ["Optional", "List", "Set", "Map", "Dict"];
-
 fn wire_type_leaf(ty: &Rc<Node>, ctx: &InterpContext) -> String {
     authored_name_at(ctx.si(), ty.clone())
         .rsplit('.')
         .next()
         .unwrap_or("")
         .to_string()
+}
+
+/// The std container a type node applies, whose children are its arguments. A loaded type of the
+/// same name from another module is no container.
+fn wire_container(ty: &Rc<Node>, ctx: &InterpContext) -> Option<&'static str> {
+    let (container, home) = match wire_type_leaf(ty, ctx).as_str() {
+        "List" => ("List", "std.types"),
+        "Set" => ("Set", "std.types"),
+        "Map" => ("Map", "std.types"),
+        "Optional" => ("Optional", "std.optional"),
+        _ => return None,
+    };
+    let owner =
+        crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 3)
+            .map(|d| d.module_path.to_string())
+            .or_else(|| {
+                crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
+            });
+    match owner {
+        Some(module)
+            if module != home
+                && !wire_type_candidates(ctx, &format!("{module}.{container}")).is_empty() =>
+        {
+            None
+        }
+        _ => Some(container),
+    }
+}
+
+/// The node that writes a type's fields, arms or arguments: a reference is followed to the type it
+/// resolved to. An applied generic carries its arguments as children and its substituted fields
+/// there; a container keeps its arguments.
+fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
+    let mut shape = ty.clone();
+    for _ in 0..4 {
+        if wire_container(&shape, ctx).is_some() {
+            break;
+        }
+        let next = match shape.inferred.as_deref() {
+            Some(InferredNode::Resolved { node }) if !Rc::ptr_eq(node, &shape) => node.clone(),
+            _ => break,
+        };
+        shape = next;
+    }
+    shape
 }
 
 impl WirePlace {
@@ -16875,30 +16918,17 @@ impl WirePlace {
         }
     }
 
-    /// A type reference is followed to the type it resolved to: an applied generic carries its
-    /// arguments as children and its substituted fields there. A container keeps its arguments.
     fn at_type(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
-        let mut shape = ty.clone();
-        for _ in 0..4 {
-            if WIRE_CONTAINER_LEAVES.contains(&wire_type_leaf(&shape, ctx).as_str()) {
-                break;
-            }
-            let next = match shape.inferred.as_deref() {
-                Some(InferredNode::Resolved { node }) if !Rc::ptr_eq(node, &shape) => node.clone(),
-                _ => break,
-            };
-            shape = next;
-        }
         WirePlace::Declared {
-            shape,
+            shape: wire_type_shape(ty, ctx),
             reference: ty.clone(),
         }
     }
 
-    fn leaf(&self, ctx: &InterpContext) -> String {
+    fn container(&self, ctx: &InterpContext) -> Option<&'static str> {
         match self {
-            WirePlace::Declared { shape, .. } => wire_type_leaf(shape, ctx),
-            WirePlace::Undeclared => String::new(),
+            WirePlace::Declared { shape, .. } => wire_container(shape, ctx),
+            WirePlace::Undeclared => None,
         }
     }
 
@@ -16918,20 +16948,20 @@ impl WirePlace {
 
     /// The payload's place when this place declares `T?`.
     pub(crate) fn optional_payload(&self, ctx: &InterpContext) -> Option<WirePlace> {
-        (self.leaf(ctx) == "Optional").then(|| self.argument(false, ctx))
+        (self.container(ctx) == Some("Optional")).then(|| self.argument(false, ctx))
     }
 
     /// The place of each element of a declared `List<T>` or `Set<T>`.
     pub(crate) fn element(&self, ctx: &InterpContext) -> WirePlace {
-        match self.leaf(ctx).as_str() {
-            "List" | "Set" => self.argument(false, ctx),
+        match self.container(ctx) {
+            Some("List" | "Set") => self.argument(false, ctx),
             _ => WirePlace::Undeclared,
         }
     }
 
     /// The place of each value of a declared `Map<K, V>`, whose keys are data, not field names.
     pub(crate) fn map_value(&self, ctx: &InterpContext) -> Option<WirePlace> {
-        matches!(self.leaf(ctx).as_str(), "Map" | "Dict").then(|| self.argument(true, ctx))
+        (self.container(ctx) == Some("Map")).then(|| self.argument(true, ctx))
     }
 
     /// The declaration this place denotes, by module and name.
@@ -16940,8 +16970,7 @@ impl WirePlace {
             return None;
         };
         [shape, reference].into_iter().find_map(|ty| {
-            let leaf = wire_type_leaf(ty, ctx);
-            if leaf.is_empty() || WIRE_CONTAINER_LEAVES.contains(&leaf.as_str()) {
+            if wire_type_leaf(ty, ctx).is_empty() || wire_container(ty, ctx).is_some() {
                 return None;
             }
             let carried = crate::v1_compiler_infer_types::declaration_carried_through_resolution(
@@ -24827,8 +24856,10 @@ fn decode_json_by_declared_type(
     if json.is_null() {
         return Ok(Value::Null);
     }
+    let ty = &wire_type_shape(ty, ctx);
+    let container = wire_container(ty, ctx);
     let name = authored_name_at(ctx.si(), ty.clone());
-    if name.rsplit('.').next() == Some("List") {
+    if container == Some("List") {
         return match (json, ty.children.first()) {
             (serde_json::Value::Array(items), Some(element)) => {
                 let mut out = Vec::with_capacity(items.len());
@@ -24841,7 +24872,7 @@ fn decode_json_by_declared_type(
             _ => Ok(json_to_value(json, ctx)),
         };
     }
-    if matches!(name.rsplit('.').next(), Some("Map" | "Dict")) {
+    if container == Some("Map") {
         return match (json, ty.children.last()) {
             (serde_json::Value::Object(members), Some(value_type)) if ty.children.len() == 2 => {
                 let mut entries: HamtMap<CanonKey, Value> = HamtMap::new();
@@ -24866,7 +24897,7 @@ fn decode_json_by_declared_type(
     // `T?` on the wire is T or null; null returned above, so a present value decodes as the declared T
     // (a present value is carried raw, as `json_to_value` carries it). Without this the declared type
     // under the optional layer was never consulted.
-    if name.rsplit('.').next() == Some("Optional") {
+    if container == Some("Optional") {
         if let Some(inner) = ty.children.first() {
             return decode_json_by_declared_type(json, inner, path, ctx);
         }
@@ -35983,6 +36014,67 @@ mod forwarded_answer_wire_key_tests {
         let err = crate::cli_run::value_to_wire_json(&mislabelled, &ctx)
             .expect_err("the nested map has no type at an undeclared place");
         assert!(err.contains("`issuer_uri`"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod typed_container_decode_tests {
+    use super::*;
+
+    fn decoded(function: &str, body: &str) -> Result<serde_json::Value, String> {
+        let root = crate::cli_run::workspace_root();
+        let roots = vec![
+            root.join("dag").display().to_string(),
+            root.join("src/v2").display().to_string(),
+        ];
+        let entry = root
+            .join("dag/test/fixture/declared_wire_encoding_probe.dag")
+            .display()
+            .to_string();
+        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &[function],
+            ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("the fixture resolves");
+        let item = ctx
+            .lookup_fn_node(&format!(
+                "test.fixture.declared_wire_encoding_probe.{function}"
+            ))
+            .expect("the function is loaded");
+        let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() else {
+            panic!("{function} has no resolved result type");
+        };
+        let json: serde_json::Value = serde_json::from_str(body).expect("json");
+        let value = decode_json_by_declared_type(&json, node, "body", &ctx)
+            .map_err(|refusal| refusal.to_string())?;
+        crate::cli_run::value_to_wire_json_at(&value, &ctx, WirePlace::at_type(node, &ctx))
+    }
+
+    // Read at the declared type and sent back at it: only a typed read refuses the unknown
+    // spelling, and only a typed send restores the renamed key.
+    #[test]
+    fn a_map_of_an_applied_generic_is_read_and_sent_at_its_types() {
+        let body = r#"{"a":{"payload":"APPROVE"}}"#;
+        assert_eq!(
+            decoded("w_enveloped", body),
+            Ok(serde_json::from_str(body).expect("json"))
+        );
+        assert!(decoded("w_enveloped", r#"{"a":{"payload":"MAYBE"}}"#).is_err());
+        assert!(decoded("w_enveloped", r#"{"a":{"item":"APPROVE"}}"#).is_err());
+    }
+
+    #[test]
+    fn a_record_named_like_a_container_is_read_as_the_record_it_is() {
+        let body = r#"{"issuerUri":"u"}"#;
+        assert_eq!(
+            decoded("w_own_map", body),
+            Ok(serde_json::from_str(body).expect("json"))
+        );
+        assert!(decoded("w_own_map", r#"{"issuer_uri":"u"}"#).is_err());
     }
 }
 
