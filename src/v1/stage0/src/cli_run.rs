@@ -2700,14 +2700,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn effect_reach_inference_bridge_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER,
-            "cli_run_effect_reach_inference_bridge"
-        );
-    }
-
-    #[test]
     fn witness_admission_source_scan_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER,
@@ -15364,104 +15356,6 @@ fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Val
     v1_interpreter::list_value(items)
 }
 
-// The DAG producer owns the disposition. Keep the old classifier only for the
-// negative control showing that a live read need not contain a path literal.
-#[cfg(test)]
-pub(crate) const CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER: &str =
-    "cli_run_effect_reach_inference_bridge";
-
-#[cfg(test)]
-const EFFECT_REACH_HOST_SINK_MARKERS: &[&str] = &[
-    "Read",
-    "Filesystem.Read",
-    "WitnessBin.Run",
-    "gunbc.WitnessBin.Run",
-    "Run",
-    "shell.Exec.Run",
-    "Exec.Run",
-];
-
-#[cfg(test)]
-fn source_has_path_like_string_data(content: &str) -> bool {
-    content.lines().any(source_line_has_path_like_string_data)
-}
-
-#[cfg(test)]
-fn source_line_has_path_like_string_data(line: &str) -> bool {
-    let trimmed = line.trim();
-    if !trimmed.starts_with("data ") {
-        return false;
-    }
-    let value = trimmed
-        .split_once("String = \"")
-        .or_else(|| trimmed.split_once("String=\""))
-        .and_then(|(_, rest)| rest.strip_suffix('"'));
-    let Some(value) = value else {
-        return false;
-    };
-    // Pure storage path only — prose/doc values that mention a path must not classify.
-    !value.contains(' ')
-        && (value.starts_with("src/") || value.starts_with("dag/"))
-        && value.contains(".dag")
-}
-
-#[cfg(test)]
-fn source_has_host_effect_sink(content: &str) -> bool {
-    EFFECT_REACH_HOST_SINK_MARKERS
-        .iter()
-        .any(|marker| content_contains_host_sink_marker(content, marker))
-}
-
-#[cfg(test)]
-fn content_contains_host_sink_marker(content: &str, marker: &str) -> bool {
-    if marker.contains('.') {
-        return content.contains(marker);
-    }
-    // Bare callee tokens (`Read`, `Run`): match call-site shapes only — naive
-    // `contains("Read")` false-positives on `ReadsLiveTree` disposition imports.
-    content.lines().any(|line| {
-        let line = line.trim();
-        line.contains(&format!(".{marker}("))
-            || line.contains(&format!(" {marker}("))
-            || line.contains(&format!("({marker}("))
-    })
-}
-
-#[cfg(test)]
-fn effect_reach_derived_reads_live_tree_for_closure_paths(closure_paths: &HashSet<String>) -> bool {
-    let mut has_path_data = false;
-    let mut has_sink = false;
-    for rel in closure_paths {
-        let path = if std::path::Path::new(rel).is_absolute() {
-            rel.clone()
-        } else {
-            workspace_root().join(rel).to_string_lossy().into_owned()
-        };
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        if source_has_path_like_string_data(&content) {
-            has_path_data = true;
-        }
-        if source_has_host_effect_sink(&content) {
-            has_sink = true;
-        }
-        if has_path_data && has_sink {
-            return true;
-        }
-    }
-    false
-}
-
-#[cfg(test)]
-fn effect_reach_derived_reads_live_tree_for_entry(
-    entry_path: &str,
-    facts: &ModuleGraphFactsLive,
-) -> bool {
-    let closure_paths = import_closure_repo_paths_for_entry(entry_path, facts);
-    effect_reach_derived_reads_live_tree_for_closure_paths(&closure_paths)
-}
-
 // SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_affected_set_stop_line_bridge`):
 // Lane: 7933A temporary safety stop-line (calm-fox-44) — any non-docs .dag touch blocks
 // discovery skip for compile-clean shard_a and scope witness entries. BROAD interim rule,
@@ -16365,51 +16259,6 @@ mod node_frontier_plumbing_controls {
         assert!(err.contains("StaleFrozenPathDeferral"));
         assert!(err.contains("departed_holds"));
         assert!(err.contains("entry file is absent"));
-    }
-
-    /// THE DERIVATION'S CEILING, MADE EXECUTABLE. `v2.std.effect_reach` classifies a closure as
-    /// host-reading only when TWO INDEPENDENT EXISTENTIALS both hold somewhere in it: some module
-    /// declares a repository path literal, AND some module contains a host-sink call shape. They
-    /// are evaluated over the closure separately, so neither is a statement about the other — the
-    /// conjunction is not reachability, and it is not a conservative bound in either direction.
-    ///
-    /// WHY THIS PAIR AND NOT A CORPUS COUNT. A count over the live tree is a fact about today's
-    /// corpus and rots (gunbc.design_argument::fail_closed's oracle rule); this fixture authors both sides, so the red is a
-    /// property of the derivation and survives any amount of corpus drift. The two entries differ
-    /// by exactly one import edge whose only content is a path-literal row, and the read they
-    /// perform is byte-identical — so the disagreement can only be the conjunction.
-    ///
-    /// WHAT IT DOES NOT CLAIM. This is not an argument that the derivation should be widened here:
-    /// its own doc records under-approximation as a deliberate fail-open on the SKIP axis, where a
-    /// missed live reader costs a skipped witness rather than a wrong answer. What the pair
-    /// establishes is narrower and is the thing that was being assumed away: the derivation cannot
-    /// stand in for the authored declaration. The DAG producer defaults undeclared
-    /// entries to ReadsLiveTree in floor_discovery_resolve_entry_live_tree.
-    #[test]
-    fn effect_reach_conjunction_loses_a_closure_that_reads_with_no_path_literal() {
-        let ws = workspace_root();
-        let roots = vec![ws
-            .join("dag/test/fixture/effect_reach_conjunction")
-            .to_string_lossy()
-            .into_owned()];
-        let facts = super::build_module_graph_facts_live(&roots);
-        let sink_only = "dag/test/fixture/effect_reach_conjunction/sink_only_entry.dag";
-        let sink_and_path = "dag/test/fixture/effect_reach_conjunction/sink_and_path_entry.dag";
-        // POSITIVE CONTROL FIRST: without it a `false` below proves only that the fixture never
-        // reached the derivation at all.
-        assert!(
-            super::effect_reach_derived_reads_live_tree_for_entry(sink_and_path, &facts),
-            "positive control: a closure carrying BOTH terms must derive host-reading, or this \
-             fixture is not reaching the derivation and the red below is meaningless"
-        );
-        assert!(
-            !super::effect_reach_derived_reads_live_tree_for_entry(sink_only, &facts),
-            "THE CEILING: a closure whose only host reach is a real `Filesystem.Read` derives \
-             NOT-live because no module in it carries a repository path literal. This assertion \
-             is expecting-red by construction — it flips the day the derivation stops conjoining \
-             a storage fact with a reachability one, and at that point it becomes the regression \
-             control for the repair rather than being deleted (gunbc.design_argument::guarantee_ladder (dissolution on climb))"
-        );
     }
 
     // Control 5 (structural-∅, not fail-closed): an exclusively non-.dag diff is a nominal

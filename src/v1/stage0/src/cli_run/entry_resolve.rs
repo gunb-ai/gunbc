@@ -2229,17 +2229,6 @@ pub(crate) fn resolve_entry_file_under_roots(
     ))
 }
 
-#[cfg(test)]
-pub(crate) fn import_closure_repo_paths_for_entry(
-    entry_path: &str,
-    facts: &ModuleGraphFactsLive,
-) -> HashSet<String> {
-    import_closure_live_paths_with_facts(entry_path, facts)
-        .into_iter()
-        .map(|p| workspace_relative_repo_path(&p))
-        .collect()
-}
-
 pub(crate) fn pool_roots_abs(pool_roots: &[String]) -> Vec<String> {
     pool_roots.iter().map(|r| anchor_source_root(r)).collect()
 }
