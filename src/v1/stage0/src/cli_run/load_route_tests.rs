@@ -721,7 +721,7 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
 
     // The root's own directory is renamed and the root becomes a link to it. The load is still
     // ACCEPTED: `source_root_identity` canonicalises, so the walked root's identity is that same
-    // directory before and after and `census_candidate_under_walked_root` still admits the
+    // directory before and after and `recorded_candidate_under_walked_root` still admits the
     // candidate -- refusing here would refuse a lawful read. But the LOOKUP misses, for two
     // reasons at once, and either alone misses it. (1) The provider went through
     // `under_source_roots`, which records ("contain", spelled) observed at
@@ -1089,6 +1089,15 @@ fn each_order_of_the_same_roots_is_its_own_store_scope_and_is_never_served_the_o
 // ── the four gaps the side chat found at this head: each control is run before the repair that
 // closes it, so each falls first. Cold and warm both go through the store. ──────────────────────
 
+/// Was the containment comparison recorded, whatever it answered? The path a candidate was spelled
+/// by ends in the same file name it was reached under, so the suffix names the candidate.
+fn contain_fact_recorded(reads: &super::demand_acquire::AcquiredReads, suffix: &str) -> bool {
+    reads
+        .facts
+        .iter()
+        .any(|(kind, path)| kind == "contain" && path.ends_with(suffix))
+}
+
 fn store_program_records(store: &Path) -> usize {
     let programs = store.join("v2").join("programs");
     match std::fs::read_dir(&programs) {
@@ -1169,6 +1178,25 @@ fn the_census_records_the_comparison_that_skipped_a_candidate_outside_the_walked
         !stored(&warm_after),
         "CENSUS_SKIP_UNRECORDED: the store served the tree whose skipped candidate now lies \
          inside the walked root; the census made that comparison and recorded nothing"
+    );
+    // The proof beside the behaviour: the census compared the candidate's canonical directory with
+    // the walked root, and the comparison stands in the read set whatever it answered.
+    let swapped_store = tree.path().join("swapped-store");
+    std::fs::create_dir_all(&swapped_store).expect("a store with nothing in it");
+    let fourth = EntrySession::per_entry(&all);
+    read_set_collect_begin();
+    let swapped = load_with(
+        &fourth,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(swapped_store.as_path()),
+    );
+    let after_swap = read_set_collect_take().expect("collected");
+    let _ = swapped.expect("the swapped tree resolves on a cold store too");
+    assert!(
+        contain_fact_recorded(&after_swap, "R/a/sub/x.dag"),
+        "CENSUS_SKIP_UNRECORDED: the candidate the census skipped at R/a/sub/x.dag carries no \
+         contain fact, so nothing in the read set says where its directory really lay"
     );
 }
 
@@ -1272,6 +1300,25 @@ fn a_candidate_reached_by_a_link_to_a_pruned_duplicate_refuses_warm_as_it_refuse
         ),
         Err(_) => {}
     }
+    // The proof beside the behaviour. Both routes refuse the duplicate, so the only thing that can
+    // tell the two trees apart is the fact the census left when it skipped the candidate.
+    let swapped_store = tree.path().join("swapped-store");
+    std::fs::create_dir_all(&swapped_store).expect("a store with nothing in it");
+    let fifth = EntrySession::per_entry(&all);
+    read_set_collect_begin();
+    let _ = load_with(
+        &fifth,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(swapped_store.as_path()),
+    );
+    let after_swap = read_set_collect_take().expect("collected");
+    assert!(
+        contain_fact_recorded(&after_swap, "R/a/sub/x.dag"),
+        "PRUNED_DUPLICATE_UNRECORDED: the candidate the census skipped at R/a/sub/x.dag, which the \
+         link now carries to the pruned duplicate, left no contain fact behind; the refusal the \
+         cold route gave rests on a comparison the read set cannot see"
+    );
 }
 
 /// The store must not let the referent of a link be accounted for by another file's bytes just
@@ -1329,24 +1376,31 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let roots = enter_workspace();
     let package = Package::create("zz_load_linebreak");
-    let nested = package.dir.join("odd\nname");
-    std::fs::create_dir_all(&nested)
-        .expect("the entry's directory whose name carries a line break");
-    let entry_name = "e.dag";
+    let tree = TempTree::create("linebreak");
+    let r = tree.path().join("R");
+    let odd = r.join("odd\nname");
+    std::fs::create_dir_all(&odd).expect("the directory whose name carries a line break");
+    let claimed = cust_name("linebreak");
     std::fs::write(
-        nested.join(entry_name),
-        format!(
-            "module {m}.e\n\ntest fn e_holds() -> Bool {{\n  true\n}}\n",
-            m = package.module.replace('\n', "")
-        ),
+        odd.join("x.dag"),
+        format!("module {claimed}\n\nfn base() -> Int {{ 3 }}\n"),
     )
-    .expect("the entry in the broken directory");
-    let entry_rel = format!(
-        "{}/{}",
-        package.rel("a.dag").replace("/a.dag", ""),
-        format!("odd\nname/{entry_name}")
+    .expect("the file behind the link declares it");
+    // The fact's own path must carry no line break, or the path's guard catches it first: the
+    // candidate is spelled through a link, and only where the link leads does the name appear.
+    std::os::unix::fs::symlink(&odd, r.join("sub"))
+        .expect("R/sub is a link to the directory named across a line break");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {claimed} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
     );
-    let functions = ["e_holds".to_string()];
+    let mut all = roots.clone();
+    all.push(r.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let functions = ["a_holds".to_string()];
     let first = EntrySession::per_entry(&roots);
     let _ = load_with(
         &first,
@@ -1357,8 +1411,8 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
     let records = store_program_records(package.store.as_path());
     assert_eq!(
         records, 0,
-        "LINE_BREAK_PUBLISHED: {records} program(s) published although the entry's directory name \
-         carries a line break, so its containment observation cannot round-trip the manifest"
+        "LINE_BREAK_PUBLISHED: {records} program(s) published although the containment observation \
+         of R/sub/x.dag names a directory across a line break, which no manifest line can hold"
     );
     let second = EntrySession::per_entry(&roots);
     match load_with(
@@ -1382,6 +1436,20 @@ fn an_observation_carrying_a_line_break_refuses_publication() {
             );
         }
     }
+    let third = EntrySession::per_entry(&all);
+    read_set_collect_begin();
+    let _ = load_with(
+        &third,
+        ProgramEntry::Path(&entry_rel),
+        &functions,
+        Some(package.store.as_path()),
+    );
+    let reads = read_set_collect_take().expect("collected");
+    assert!(
+        contain_fact_recorded(&reads, "R/sub/x.dag"),
+        "LINE_BREAK_UNRECORDED: the containment of R/sub/x.dag was compared and not recorded, so \
+         the refusal below has nothing beside it: {reads:?}"
+    );
 }
 
 /// A link whose target is gone is not an absent path: the cold route refuses where an absent path
