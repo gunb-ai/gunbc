@@ -2728,7 +2728,8 @@ fn native_census_cause_groups_add_cascade_member(
   entry: NativeCensusModule,
   root: v2.std.node.Symbol,
   root_reason: v2.std.node.Symbol,
-  head_reason: v2.std.node.Symbol
+  positions: NativeCensusPositionTable,
+  member_diagnostic: v2.std.diagnostic.Diagnostic
 ) -> NativeCensusCauseGroups {
   let added = native_census_cause_groups_add(
     groups: groups,
@@ -2737,9 +2738,9 @@ fn native_census_cause_groups_add_cascade_member(
       stage: NativeCensusCauseResolve,
       path: entry.path,
       module: std.optional.optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: entry.module)),
-      head_reason: head_reason,
-      at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
-      occurrence: std.optional.optional_absent(),
+      head_reason: member_diagnostic.reason,
+      at: native_census_locate(at: member_diagnostic.at, path: entry.path, positions: positions),
+      occurrence: census_occurrence_from_locus(at: member_diagnostic.at),
       cascade: NativeCensusCascadeMemberOf { root: root, root_reason: root_reason }
     }
   )
@@ -2955,12 +2956,12 @@ fn native_census_cause_groups_add_resolve_refused(
 ) -> NativeCensusCauseGroups {
   match cascade {
     NativeCensusCascadeMemberOf { root: root, root_reason: root_reason } =>
-      native_census_cause_groups_add_cascade_member(groups: groups, entry: entry, root: root, root_reason: root_reason, head_reason: ^native_prepare_reason_import_target_file_refused)
+      native_census_cause_groups_add_cascade_member(groups: groups, entry: entry, root: root, root_reason: root_reason, positions: positions, member_diagnostic: first.head)
     NativeCensusCascadeNone =>
       if native_census_chain_ends_at_declarer(chain: first) && std.algebra.fold_list(xs: rest, empty: true, cons: fn(all, c) { all && native_census_chain_ends_at_declarer(chain: c) }) {
         match native_census_chain_cascade(closure: closure, chain: first, attribution: attribution) {
           NativeCensusCascadeMemberOf { root: root, root_reason: root_reason } =>
-            native_census_cause_groups_add_cascade_member(groups: groups, entry: entry, root: root, root_reason: root_reason, head_reason: ^resolve_reason_declarer_refused)
+            native_census_cause_groups_add_cascade_member(groups: groups, entry: entry, root: root, root_reason: root_reason, positions: positions, member_diagnostic: v2.std.diagnostic.diagnostics_fatal(d: first))
           NativeCensusCascadeNone =>
             native_census_cause_groups_add_chains(groups: groups, positions: positions, entry: entry, first: first, rest: rest, first_cascade: native_census_own_root(closure: closure, entry: entry), cascade: NativeCensusCascadeNone)
           NativeCensusCascadeUnattributed { reason: r } =>
@@ -4594,7 +4595,7 @@ fn census_refused_from_file_refusal(fr: v2.compiler.native_test_vocabulary.Nativ
 fn census_file_refused_without_chain() -> CensusObligationOutcome {
   CensusObligationRefused {
     reason: ^census_obligation_file_refused,
-    at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
+    at: v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile,
     evidence: CensusRefusalUnlocated,
     occurrence: std.optional.optional_absent()
   }
@@ -4665,14 +4666,14 @@ fn census_member_block_front_end(refusal: v2.compiler.module_acquisition.CensusM
     v2.compiler.module_acquisition.CensusMemberSitesUnreadable { file: f } =>
       CensusObligationRefused {
         reason: ^census_member_sites_unreadable,
-        at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
+        at: v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile,
         evidence: CensusRefusalMemberFile { file: f },
         occurrence: std.optional.optional_absent()
       }
     v2.compiler.module_acquisition.CensusMemberIdentityDisagrees { file: f, declared: _ } =>
       CensusObligationRefused {
         reason: ^census_member_identity_disagrees,
-        at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
+        at: v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile,
         evidence: CensusRefusalMemberFile { file: f },
         occurrence: std.optional.optional_absent()
       }

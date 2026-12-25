@@ -306,3 +306,240 @@ test fn foreign_whole_file_names_that_file_holds() -> Bool {
     file: ^cpo_b_cu
   )
 }
+
+fn cpo_occurrence_is(value: Int, occurrence: std.optional.Optional<std.occurrence_identity.OccurrenceId>) -> Bool {
+  match occurrence {
+    std.optional.Present { value: o } => o.value == value
+    std.optional.Absent => false
+  }
+}
+
+fn cpo_is_whole_file(at: v2.compiler.native_test_vocabulary.FileRefusalAt) -> Bool {
+  match at {
+    v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile => true
+    _ => false
+  }
+}
+
+fn cpo_first_member(
+  groups: v2.compiler.source_root_eval.NativeCensusCauseGroups,
+  fatal_reason: v2.std.node.Symbol
+) -> std.optional.Optional<v2.compiler.source_root_eval.NativeCensusCauseMember> {
+  match std.algebra.map_lookup(groups.by_reason, fatal_reason) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: members } =>
+      match members {
+        std.algebra.Empty => std.optional.optional_absent()
+        std.algebra.Cons { head: m, tail: _ } => std.optional.optional_present(value: m)
+      }
+  }
+}
+
+fn cpo_front_end_outcome(
+  rows: std.optional.Optional<std.types.List<v2.compiler.source_root_eval.CensusObligationRow>>
+) -> std.optional.Optional<v2.compiler.source_root_eval.CensusObligationOutcome> {
+  match rows {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: found } =>
+      match found {
+        std.algebra.Empty => std.optional.optional_absent()
+        std.algebra.Cons { head: row, tail: _ } =>
+          match row.stage {
+            v2.compiler.source_root_eval.NativeCensusCauseFrontEnd => std.optional.optional_present(value: row.outcome)
+            v2.compiler.source_root_eval.NativeCensusCauseResolve => std.optional.optional_absent()
+            v2.compiler.source_root_eval.NativeCensusCauseInfer => std.optional.optional_absent()
+          }
+      }
+  }
+}
+
+fn cpo_outcome_answers(
+  outcome: std.optional.Optional<v2.compiler.source_root_eval.CensusObligationOutcome>,
+  file: v2.compiler.source_authority.ModuleFileRef
+) -> Bool {
+  match outcome {
+    std.optional.Absent => false
+    std.optional.Present { value: found } =>
+      match found {
+        v2.compiler.source_root_eval.CensusObligationRefused { at: at, evidence: evidence, ... } =>
+          cpo_is_whole_file(at: at) && cpo_evidence_names_file(evidence: evidence, file: file)
+        _ => false
+      }
+  }
+}
+
+fn cpo_evidence_names_file(
+  evidence: v2.compiler.source_root_eval.CensusObligationRefusalEvidence,
+  file: v2.compiler.source_authority.ModuleFileRef
+) -> Bool {
+  match evidence {
+    v2.compiler.source_root_eval.CensusRefusalMemberFile { file: f } => f == file
+    _ => false
+  }
+}
+
+fn cpo_outcome_answers_without_a_file(
+  outcome: std.optional.Optional<v2.compiler.source_root_eval.CensusObligationOutcome>
+) -> Bool {
+  match outcome {
+    std.optional.Absent => false
+    std.optional.Present { value: found } =>
+      match found {
+        v2.compiler.source_root_eval.CensusObligationRefused { at: at, evidence: evidence, ... } =>
+          cpo_is_whole_file(at: at) && evidence == v2.compiler.source_root_eval.CensusRefusalUnlocated
+        _ => false
+      }
+  }
+}
+
+fn cpo_import_target_member() -> std.optional.Optional<v2.compiler.source_root_eval.NativeCensusCauseMember> {
+  let groups = v2.compiler.source_root_eval.native_census_cause_groups_add_resolve_refused(
+    groups: v2.compiler.source_root_eval.native_census_cause_groups_empty(resolves: false),
+    positions: cpo_positions(),
+    closure: v2.compiler.source_root_eval.NativeCensusClosureIndexUnavailable { reason: ^cpo_closure_unused },
+    entry: v2.compiler.source_root_eval.NativeCensusModule { module: "v2.cl.member", path: ^cpo_a_cu },
+    first: v2.std.diagnostic.NonEmptyDiagnostics {
+      head: v2.std.diagnostic.Diagnostic {
+        reason: ^native_prepare_reason_import_target_file_refused,
+        at: v2.std.diagnostic.Textual { file: ^cpo_b_cu, extent: v2.std.diagnostic.WholeFile },
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+      },
+      tail: [
+        v2.std.diagnostic.Diagnostic {
+          reason: ^cpo_tail_reason,
+          at: v2.std.diagnostic.node_locus(node: cpo_minted(value: 10)),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+        }
+      ]
+    },
+    rest: [],
+    cascade: v2.compiler.source_root_eval.NativeCensusCascadeMemberOf {
+      root: ^cpo_b_cu,
+      root_reason: ^native_prepare_reason_import_target_file_refused
+    },
+    attribution: fn(provider) { v2.compiler.source_root_eval.NativeImportTargetsAdmitted }
+  )
+  cpo_first_member(groups: groups, fatal_reason: ^native_prepare_reason_import_target_file_refused)
+}
+
+fn cpo_declarer_member() -> std.optional.Optional<v2.compiler.source_root_eval.NativeCensusCauseMember> {
+  let groups = v2.compiler.source_root_eval.native_census_cause_groups_add_resolve_refused(
+    groups: v2.compiler.source_root_eval.native_census_cause_groups_empty(resolves: false),
+    positions: cpo_positions(),
+    closure: v2.compiler.source_root_eval.NativeCensusClosureIndexRead {
+      importers_of: std.algebra.empty_map(),
+      imports_of: std.algebra.empty_map(),
+      module_paths: std.algebra.map_insert(
+        m: std.algebra.empty_map(),
+        key: "v2.cl.provider",
+        value: ^cpo_b_cu
+      ),
+      modules: 1,
+      refused_modules: 1
+    },
+    entry: v2.compiler.source_root_eval.NativeCensusModule { module: "v2.cl.member", path: ^cpo_a_cu },
+    first: v2.std.diagnostic.NonEmptyDiagnostics {
+      head: v2.std.diagnostic.Diagnostic {
+        reason: ^cpo_provider_refused,
+        at: v2.std.diagnostic.Textual { file: ^cpo_b_cu, extent: v2.std.diagnostic.ByteRange { start: 4, end: 6 } },
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+      },
+      tail: [
+        v2.std.diagnostic.Diagnostic {
+          reason: ^resolve_reason_declarer_refused,
+          at: v2.std.diagnostic.node_locus(node: cpo_minted(value: 2)),
+          correction: v2.std.diagnostic.Unavailable {
+            reason: v2.std.diagnostic.DeclarerRefused {
+              declarer: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.cl.provider")
+            }
+          }
+        }
+      ]
+    },
+    rest: [],
+    cascade: v2.compiler.source_root_eval.NativeCensusCascadeNone,
+    attribution: fn(provider) { v2.compiler.source_root_eval.NativeImportTargetsAdmitted }
+  )
+  cpo_first_member(groups: groups, fatal_reason: ^cpo_provider_refused)
+}
+
+fn cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberRefusal) -> v2.compiler.module_acquisition.CensusBlock {
+  v2.compiler.module_acquisition.CensusMemberBlock {
+    module: "v2.cl.member",
+    refusal: refusal,
+    content: "module v2.cl.member",
+    host_directory: "src/v2/cl",
+    requesters: []
+  }
+}
+
+test fn a_cascaded_import_target_member_names_the_refused_targets_file_holds() -> Bool {
+  match cpo_import_target_member() {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      cpo_is_other_file(at: m.at, file: ^cpo_b_cu) && m.head_reason == ^native_prepare_reason_import_target_file_refused
+  }
+}
+
+test fn a_cascaded_declarer_member_names_this_files_node_line_holds() -> Bool {
+  match cpo_declarer_member() {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      cpo_is_line(at: m.at, line: 2, column: 1)
+        && m.head_reason == ^resolve_reason_declarer_refused
+        && cpo_occurrence_is(value: 2, occurrence: m.occurrence)
+  }
+}
+
+test fn a_file_refused_without_a_chain_answers_whole_file_holds() -> Bool {
+  cpo_outcome_answers_without_a_file(
+    outcome: cpo_front_end_outcome(
+      rows: std.optional.optional_present(
+        value: v2.compiler.source_root_eval.census_obligation_rows_from_infer(
+          module: "v2.cl.member",
+          outcome: v2.compiler.source_root_eval.NativeInferCensusFileRefused,
+          file_refusal: std.optional.optional_absent()
+        )
+      )
+    )
+  )
+}
+
+test fn a_member_with_unreadable_sites_answers_whole_file_and_keeps_its_file_holds() -> Bool {
+  cpo_outcome_answers(
+    outcome: cpo_front_end_outcome(
+      rows: v2.compiler.source_root_eval.census_obligation_rows_from_member_block(
+        block: cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberSitesUnreadable {
+          file: v2.compiler.source_authority.ModuleFileRef {
+            tree: v2.std.cross_tree.import_model.V2Tree {},
+            relative_path: "src/v2/cl/member.dag"
+          }
+        })
+      )
+    ),
+    file: v2.compiler.source_authority.ModuleFileRef {
+      tree: v2.std.cross_tree.import_model.V2Tree {},
+      relative_path: "src/v2/cl/member.dag"
+    }
+  )
+}
+
+test fn a_member_whose_identity_disagrees_answers_whole_file_and_keeps_its_file_holds() -> Bool {
+  cpo_outcome_answers(
+    outcome: cpo_front_end_outcome(
+      rows: v2.compiler.source_root_eval.census_obligation_rows_from_member_block(
+        block: cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberIdentityDisagrees {
+          file: v2.compiler.source_authority.ModuleFileRef {
+            tree: v2.std.cross_tree.import_model.V2Tree {},
+            relative_path: "src/v2/cl/member.dag"
+          },
+          declared: "v2.cl.other"
+        })
+      )
+    ),
+    file: v2.compiler.source_authority.ModuleFileRef {
+      tree: v2.std.cross_tree.import_model.V2Tree {},
+      relative_path: "src/v2/cl/member.dag"
+    }
+  )
+}
