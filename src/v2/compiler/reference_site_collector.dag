@@ -97,7 +97,7 @@ fn site_names_added(names: std.types.List<v2.std.node.Symbol>, to: std.types.Map
 
 fn reference_site_positional_slot(parent_synthetic: Bool, edge: v2.std.node.Edge, positional_ordinal: Int) -> Bool {
   match edge.label {
-    v2.std.node.Positional => parent_synthetic
+    v2.std.node.Positional => parent_synthetic && positional_ordinal == 0
     _ => false
   }
 }
@@ -223,7 +223,7 @@ fn reference_sites_in_node(
             acc
           } else if operator_slot && (v2.compiler.body_lowering_fold.body_lower_is_binary_operator_token(id: sym) || v2.compiler.body_lowering_fold.body_lower_is_prefix_operator_token(id: sym)) {
             acc
-          } else if cast_slot && v2.extdeps.languages.dag.dag_lex_keyword_symbol(sym: sym) {
+          } else if v2.extdeps.languages.dag.dag_lex_keyword_symbol(sym: sym) {
             acc
           } else {
             collection_snoc_site(
