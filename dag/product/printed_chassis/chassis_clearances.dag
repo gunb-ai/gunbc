@@ -253,11 +253,19 @@ data single_card_side_allowance_2026_11_02: ChassisGap = Measured {
 
 data chassis_gaps: std.types.List<ChassisGap> = [card_end_rear_fan_clearance, single_card_side_allowance_2026_11_02, card_end_to_chassis_fan_2026_10_29, rear_fan_face_ambiguity, deck_to_lid_clearance, side_lane_width, neighbour_lane_width, inter_card_gap, card_to_rear_fans, power_connector_latch, power_connector_head_protrusion, cable_bend_keepout, outer_side_at_the_wall]
 
+fn plugged_head_reach_for_gap(head_gap: ChassisGap) -> std.measure.Micrometer? {
+  match head_gap {
+    Measured {name: _, from_point: _, to_point: _, distance: d, standing: EstimatedByOperator {bound: b, date: _, positions: _, bound_is: _}} => std.optional.Present { value: std.measure.micrometer(count: std.nat.nat_add(a: std.measure.micrometer_count(m: d), b: std.measure.micrometer_count(m: b))) }
+    Measured {name: _, from_point: _, to_point: _, distance: d, standing: CaliperByOperator {instrument: _, date: _, positions: _}} => std.optional.Present { value: d }
+    Measured {name: _, from_point: _, to_point: _, distance: d, standing: DeclaredConservativeByOperator {bound: _, reading: _, date: _, positions: _, basis: _, does_not_settle: _}} => std.optional.Present { value: d }
+    NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => std.optional.Absent
+  }
+}
+
 fn plugged_head_worst_case_reach() -> std.measure.Micrometer {
-  match power_connector_head_protrusion {
-    Measured {name: _, from_point: _, to_point: _, distance: d, standing: EstimatedByOperator {bound: b, date: _, positions: _, bound_is: _}} => std.measure.micrometer(count: um(m: d) + um(m: b))
-    Measured {name: _, from_point: _, to_point: _, distance: d, standing: _} => d
-    NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => std.measure.micrometer(count: 0)
+  match plugged_head_reach_for_gap(head_gap: power_connector_head_protrusion) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => std.measure.micrometer(count: 0)
   }
 }
 
@@ -295,7 +303,7 @@ fn gap_room(g: ChassisGap) -> GapRoom {
     Measured {name: _, from_point: _, to_point: _, distance: dist, standing: _} =>
       let face = std.measure.micrometer_count(m: dist) as Int
       let width = match gap_declared_bound(g: g) { std.optional.Present { value: b } => std.measure.micrometer_count(m: b) as Int std.optional.Absent => 0 }
-      let limit = if gap_is_estimate(g: g) { face - width } else { if width > 0 { width } else { face } }
+      let limit = if gap_is_estimate(g: g) { face - width } else { match gap_declared_bound(g: g) { std.optional.Present { value: b } => std.measure.micrometer_count(m: b) as Int std.optional.Absent => face } }
       let origin = standing_origin(g: g)
       if limit < 0 { OverSubscribed { shortfall: std.measure.micrometer(count: 0 - limit), from: origin } } else { Room { room: std.measure.micrometer(count: limit), from: origin } }
     NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: o} => NoReading { obligation: o }
