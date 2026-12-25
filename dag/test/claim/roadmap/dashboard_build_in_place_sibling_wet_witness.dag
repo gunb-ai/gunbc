@@ -352,9 +352,22 @@ test fn a_refused_pair_readback_disposition_restores_the_pair_and_names_only_the
   let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
     build: build,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous_binary },
-    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: minted_body(revision: rev_b(), digest: new_sum) },
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: receipt_slot,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: bip_held_entry(instance: instance, slot: receipt_slot, revision: rev_a(), digest: old_sum),
+    },
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside {
+      previous: previous_binary,
+      backup: bip_entry_identity(instance: instance, path: previous_binary),
+      backup_digest: old_sum,
+      install_before: bip_entry_identity(instance: instance, path: serve_binary),
+      installed: bip_entry_identity(instance: instance, path: serve_binary),
+    },
+    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus {
+      body: minted_body(revision: rev_b(), digest: new_sum),
+      written: bip_entry_identity(instance: instance, path: receipt),
+    },
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the replaced sibling receipt did not read back as the minted body" },
   )
   let pair_restored = !disposition.success
@@ -408,7 +421,11 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
   let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
     build: build,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: receipt_slot,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: bip_held_entry(instance: instance, slot: receipt_slot, revision: rev_a(), digest: standing_sum),
+    },
     binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the cross-run drifted pair" },
@@ -425,7 +442,11 @@ test fn a_drifted_previous_receipt_is_never_restored_beside_a_binary_it_does_not
   let twin_disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
     build: build,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: receipt_slot, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: receipt_slot,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: bip_held_entry(instance: instance, slot: receipt_slot, revision: rev_a(), digest: standing_sum),
+    },
     binary: gunbc.roadmap.roadmap_dashboard_instance_apply.NoBinaryAtInstall,
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: the matched twin" },
@@ -778,6 +799,17 @@ fn bip_prepare(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardI
     && extdeps.shell.shell.Mkdir.Parents(path: join([root, "/bin"], "") as std.types.FilePath).success
 }
 
+fn bip_entry_identity(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentity {
+  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_target_entry_identity(instance: instance, path: path as std.types.FilePath) {
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: identity } => identity
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: _ } => gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity { device_inode: "0:0" as std.types.NonEmptyStr, kind: "regular file" as std.types.NonEmptyStr, regular: true }
+  }
+}
+
+fn bip_held_entry(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, slot: String, revision: String, digest: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardHeldEntry {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.HeldEntry { identity: bip_entry_identity(instance: instance, path: slot), declared_revision: revision, artifact_digest: digest }
+}
+
 test fn the_restore_refuses_to_displace_an_entry_at_the_destination_it_does_not_own() -> Bool {
   let first = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-x1a.XXXXXX")
   let second = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-x1b.XXXXXX")
@@ -804,8 +836,18 @@ test fn the_restore_refuses_to_displace_an_entry_at_the_destination_it_does_not_
   let disposition1 = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance1,
     build: build1,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: slot1, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous1 },
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: slot1,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: bip_held_entry(instance: instance1, slot: slot1, revision: rev_a(), digest: old_sum1),
+    },
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside {
+      previous: previous1,
+      backup: bip_entry_identity(instance: instance1, path: previous1),
+      backup_digest: old_sum1,
+      install_before: bip_entry_identity(instance: instance1, path: serve1),
+      installed: bip_entry_identity(instance: instance1, path: serve1),
+    },
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: exclusive restore control" },
   )
@@ -835,8 +877,18 @@ test fn the_restore_refuses_to_displace_an_entry_at_the_destination_it_does_not_
   let disposition2 = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance2,
     build: build2,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: slot2, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous2 },
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: slot2,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: bip_held_entry(instance: instance2, slot: slot2, revision: rev_a(), digest: old_sum2),
+    },
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside {
+      previous: previous2,
+      backup: bip_entry_identity(instance: instance2, path: previous2),
+      backup_digest: old_sum2,
+      install_before: bip_entry_identity(instance: instance2, path: serve2),
+      installed: bip_entry_identity(instance: instance2, path: serve2),
+    },
     published: gunbc.roadmap.roadmap_dashboard_instance_apply.NothingWrittenAtLocus,
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: exclusive restore control against a directory" },
   )
@@ -880,9 +932,22 @@ test fn the_restore_clears_only_the_locus_bytes_this_run_minted() -> Bool {
   let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
     build: build,
-    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside { slot: slot, displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry },
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous },
-    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: minted_body(revision: rev_b(), digest: new_sum) },
+    held: gunbc.roadmap.roadmap_dashboard_instance_apply.ReceiptMovedAside {
+      slot: slot,
+      displaced_slot_entry: gunbc.roadmap.roadmap_dashboard_instance_apply.NoSlotEntry,
+      held: bip_held_entry(instance: instance, slot: slot, revision: rev_a(), digest: old_sum),
+    },
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside {
+      previous: previous,
+      backup: bip_entry_identity(instance: instance, path: previous),
+      backup_digest: old_sum,
+      install_before: bip_entry_identity(instance: instance, path: serve),
+      installed: bip_entry_identity(instance: instance, path: serve),
+    },
+    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus {
+      body: minted_body(revision: rev_b(), digest: new_sum),
+      written: bip_entry_identity(instance: instance, path: receipt),
+    },
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: locus bytes differ from the minted body" },
   )
   let kept_ok = setup && planted
@@ -950,14 +1015,24 @@ test fn an_undo_after_a_landed_write_leaves_no_second_receipt_beside_the_restore
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve, content: new_bytes).success
     && sh_ok(script: "chmod +x \"$1\"", arg: serve)
   let new_sum = sha256_first(path: serve)
-  let landed = new_sum != ""
+  let old_sum = sha256_first(path: previous)
+  let landed = new_sum != "" && old_sum != ""
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: minted_body(revision: rev_b(), digest: new_sum)).success
   let disposition = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_restore_previous_after_refused_install(
     instance: instance,
     build: build,
     held: gunbc.roadmap.roadmap_dashboard_instance_apply.NoReceiptAtDestination,
-    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside { previous: previous },
-    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus { body: minted_body(revision: rev_b(), digest: new_sum) },
+    binary: gunbc.roadmap.roadmap_dashboard_instance_apply.BinaryMovedAside {
+      previous: previous,
+      backup: bip_entry_identity(instance: instance, path: previous),
+      backup_digest: old_sum,
+      install_before: bip_entry_identity(instance: instance, path: serve),
+      installed: bip_entry_identity(instance: instance, path: serve),
+    },
+    published: gunbc.roadmap.roadmap_dashboard_instance_apply.WroteReceiptAtLocus {
+      body: minted_body(revision: rev_b(), digest: new_sum),
+      written: bip_entry_identity(instance: instance, path: receipt),
+    },
     refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "witnessed disposition: a landed publish left its receipt behind" },
   )
   let undo_ok = setup && landed
