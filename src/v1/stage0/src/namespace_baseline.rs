@@ -29,14 +29,6 @@ pub fn git_stdout(workspace: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
-/// The malformed fixture that the deletion in this diff removes. Nothing reads the file any
-/// more: its three lines travel inline in `unit_variant_binding_authority_witness` and in
-/// `dag_parse_sweep_refusal_location`. The path stays out of sweep scope only for as long as a
-/// diff deletes the file: `unread_string_data` inspects a deletion's base-side content, and this
-/// one does not parse. Once no diff carries the deletion, this constant and its line go.
-pub(super) const DUPLICATE_ARM_FIXTURE: &str =
-    "dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag";
-
 /// Whether a repository path is one the head sweep would have parsed. The two exclusions mirror
 /// `run_dag_parse_sweep`'s: build output, and the parser's deliberately malformed fixtures. A
 /// base file the head sweep would not read must not enter the base index, or the two sides are
@@ -59,7 +51,6 @@ pub fn in_sweep_scope(rel: &str) -> bool {
             .any(|root| rel.starts_with(&format!("{root}/")))
         && !rel.contains("/target/")
         && !rel.contains("/tests/fixtures/")
-        && rel != DUPLICATE_ARM_FIXTURE
 }
 
 /// The two sides of a diff, at file grain: which head paths the change touched, and which base
