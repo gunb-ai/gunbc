@@ -1,0 +1,76 @@
+module test.claim.emitted_use_lines_from_resolved_references_witness
+
+fn uselines_fullpath_source() -> String {
+  "module uselines_inline_consumer\n\ntype UselinesHolder \{\n  direct: test.fixture.emitted_use_lines_provider.UselinesDescent\n  boxed: std.types.List<test.fixture.emitted_use_lines_provider.UselinesDescent>\n\}\n\nfn uselines_total(h: UselinesHolder) -> Int \{\n  h.direct.rank + (h.boxed |> count)\n\}\n\nfn uselines_call(h: UselinesHolder) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank(h.direct)\n\}\n"
+}
+
+fn uselines_import_form_source() -> String {
+  "module uselines_inline_consumer\n\nimport std.types \{ List \}\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent, uselines_rank \}\n\ntype UselinesHolder \{\n  direct: UselinesDescent\n  boxed: List<UselinesDescent>\n\}\n\nfn uselines_total(h: UselinesHolder) -> Int \{\n  h.direct.rank + (h.boxed |> count)\n\}\n\nfn uselines_call(h: UselinesHolder) -> Int \{\n  uselines_rank(h.direct)\n\}\n"
+}
+
+fn uselines_value_call_only_source() -> String {
+  "module uselines_value_only_consumer\n\nfn uselines_call(n: Int) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank_int(n)\n\}\n"
+}
+
+fn w_uselines_fullpath_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_fullpath_source()))
+}
+
+fn w_uselines_value_call_only_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_value_call_only_source()))
+}
+
+fn w_uselines_import_form_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_import_form_source()))
+}
+
+fn uselines_fullpath_expected() -> std.types.List<String> {
+  ["\n    pub direct: crate::test_fixture_emitted_use_lines_provider::UselinesDescent,\n", "\n    pub boxed: Rc<Vec<crate::test_fixture_emitted_use_lines_provider::UselinesDescent>>,\n", "\n    crate::test_fixture_emitted_use_lines_provider::uselines_rank(h.direct.clone())\n"]
+}
+
+fn uselines_fullpath_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub direct: UselinesDescent,", "pub boxed: Rc<Vec<UselinesDescent>>,", "use crate::test_fixture_emitted_use_lines_provider::"]
+}
+
+fn uselines_import_form_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent, uselines_rank\};\n", "\npub use crate::std_types::\{List\};\n", "\n    pub direct: UselinesDescent,\n", "\n    pub boxed: Rc<Vec<UselinesDescent>>,\n", "\n    crate::test_fixture_emitted_use_lines_provider::uselines_rank(h.direct.clone())\n"]
+}
+
+fn uselines_import_form_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub direct: crate::test_fixture_emitted_use_lines_provider::UselinesDescent,", "pub boxed: Rc<Vec<crate::test_fixture_emitted_use_lines_provider::UselinesDescent>>,"]
+}
+
+fn uselines_bare_form_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "crate::test_fixture_emitted_use_lines_provider::UselinesDescent"]
+}
+
+test data uselines_fullpath_field_and_call_reach_their_provider: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_fullpath_fixture(), "src/uselines_inline_consumer.rs", uselines_fullpath_expected(), uselines_fullpath_excludes())
+
+test data uselines_import_form_twin_emits_the_same_lines: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_import_form_fixture(), "src/uselines_inline_consumer.rs", uselines_import_form_expected(), uselines_import_form_excludes())
+
+test data uselines_fullpath_value_call_compiles_without_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_value_call_only_fixture(), "src/uselines_value_only_consumer.rs", ["\n    crate::test_fixture_emitted_use_lines_provider::uselines_rank_int(n)\n"], uselines_fullpath_excludes())
+
+fn uselines_signature_only_source() -> String {
+  "module uselines_signature_only_consumer\n\nfn uselines_sig_pass(x: test.fixture.emitted_use_lines_provider.UselinesDescent) -> test.fixture.emitted_use_lines_provider.UselinesDescent \{\n  x\n\}\n"
+}
+
+fn w_uselines_signature_only_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_signature_only_source()))
+}
+
+test data uselines_signature_only_param_and_return_get_use_lines: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_signature_only_fixture(), "src/uselines_signature_only_consumer.rs", ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub fn uselines_sig_pass(x: UselinesDescent) -> UselinesDescent \{\n"], uselines_bare_form_excludes())
+
+fn uselines_data_field_only_source() -> String {
+  "module uselines_data_field_consumer\n\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent \}\n\ntype UselinesOutcome = UselinesDone \{ rank_of: Int, payload: UselinesDescent \} | UselinesAbsent\n\nfn uselines_score(o: UselinesOutcome) -> Int \{\n  match o \{\n    UselinesDone \{ payload: v \} => v.rank\n    UselinesAbsent => 0\n  \}\n\}\n"
+}
+
+fn w_uselines_data_field_only_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_data_field_only_source()))
+}
+
+test data uselines_data_value_variant_field_gets_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_data_field_only_fixture(), "src/uselines_data_field_consumer.rs", ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\n        payload: UselinesDescent,\n", "\n    pub fn payload(&self) -> UselinesDescent \{\n"], uselines_bare_form_excludes())

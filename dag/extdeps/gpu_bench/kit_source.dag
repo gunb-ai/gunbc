@@ -1,0 +1,23 @@
+module extdeps.gpu_bench.kit_source
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.gpu_bench.request_v4.extdeps_external_authority_anchor
+
+service KitSource {
+  operation ReadV4 {
+    requires opaque
+    input { endpoint: String }
+    output {
+      exit_code: Int from "exit_code"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+    }
+    transport shell { argv: ["gh", "api", "-H", "Accept: application/vnd.github.raw+json", endpoint] }
+  }
+}
+
+fn pinned_v4() -> String {
+  let source = KitSource.ReadV4(endpoint: "repos/gunb-ai/gunbc-private/contents/tools/gpu-bench/longctx.py?ref=bc50f631d0cdf65b953ccf69cd3b69802277107d")
+  if source.exit_code == 0 && std.content_hash.sha256_hex_of_text(text: source.stdout) == "505e9771290f1a6f595bed6555d70cec4b7fe36bb004c718e1b8fdb30131940f" {
+    source.stdout
+  } else { "" }
+}
