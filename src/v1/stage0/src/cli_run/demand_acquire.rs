@@ -1660,10 +1660,10 @@ pub(super) fn read_derived_roster_module_under(
 /// way it comes out, so a decision nobody can read back is no decision and a moved directory
 /// reaches the store's key.
 fn recorded_containment(source_roots: &[String], located: &Path) -> bool {
-    recorded_containment_against(
-        source_roots.iter().map(|root| source_root_identity(root)),
-        located,
-    )
+    let located_dir = located_directory_identity(located);
+    source_roots
+        .iter()
+        .any(|root| located_dir.starts_with(normalize_spelling(&source_root_identity(root))))
 }
 
 /// THE ONE COMPARISON THAT RECORDS ITS DECISION. Whatever it answers, the fact that carried it is
