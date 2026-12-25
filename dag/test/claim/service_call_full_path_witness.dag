@@ -1,0 +1,86 @@
+module test.claim.service_call_full_path_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn sc_provider() -> String {
+  "module p\nservice s.E {\n  operation Get {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\nservice F {\n  operation Peek {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"peek\"] }\n  }\n}\n"
+}
+
+fn sc_run(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p.dag", content: sc_provider()),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p/own.dag", content: consumer)],
+    entry: "p/own.dag")
+}
+
+fn sc_accepts(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: sc_run(consumer)),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: sc_run(consumer), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  ])
+}
+
+fn sc_refuses(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: sc_run(consumer),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test data own_dotted_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_accepts("module p\n\nfn run() -> String {\n  let r = p.s.E.Get()\n  \"\"\n}\n")
+
+test data own_dotted_service_without_module_path_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_refuses("module p\n\nfn run() -> String {\n  let r = s.E.Get()\n  \"\"\n}\n")
+
+test data own_dotless_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_accepts("module p\n\nfn run() -> String {\n  let r = p.F.Peek()\n  \"\"\n}\n")
+
+test data own_dotless_service_without_module_path_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  sc_refuses("module p\n\nfn run() -> String {\n  let r = F.Peek()\n  \"\"\n}\n")
+
+data sc_env_name: std.types.NonEmptyStr = "HOME"
+
+data sc_fixed_timestamp: std.types.Timestamp = "2026-12-24T00:00:00"
+
+data sc_fixed_secs: String = "1798070400"
+
+fn sc_env_present_full() -> Bool {
+  let r = extdeps.shell.shell.Env.Get(name: sc_env_name)
+  match r.value {
+    Present { value: v } => std.algebra.trim(s: v) != ""
+    Absent => false
+  }
+}
+
+fn sc_clock_secs_full() -> String {
+  extdeps.clock.Clock.TimestampToUnixSecs(timestamp: sc_fixed_timestamp).unix_secs
+}
+
+test fn foreign_call_full_path_grounds_fixed_secs() -> Bool {
+  std.algebra.trim(s: sc_clock_secs_full()) == sc_fixed_secs
+}
+
+test fn foreign_service_full_path_present_and_nonempty() -> Bool {
+  sc_env_present_full()
+}
+
+fn sc_disambiguate_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  sc_run("module p\n\nfn run() -> String {\n  let r = p.wrong.s.E.Get()\n  \"\"\n}\n")
+}
+
+test data wrong_module_full_path_refused_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: sc_disambiguate_fixture(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+        class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "UnresolvedQualifiedReference"),
+        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "p.wrong.s.E"),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: sc_disambiguate_fixture(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  ])
