@@ -7403,17 +7403,9 @@ fn annotated_let_declared_type(texpr: v1.std.core.Node) -> v1.std.core.Node? {
   }
 }
 
-fn annotated_let_bound_type(declared: v1.std.core.Node?, val_type: v1.std.core.Node, scope: InferScope) -> v1.std.core.Node {
+fn annotated_let_bound_type(declared: v1.std.core.Node?, val_type: v1.std.core.Node) -> v1.std.core.Node {
   match declared {
-    Present { value: d } =>
-      match d.inferred {
-        Present { value: v1.std.core.TypeVariable { id: binder } } =>
-          if d.declaration == none && scope.caller_decl_name != "" && name_is_enclosing_declared_type_parameter(name: binder, scope: scope) {
-            let parameter = std.decl_ref.decl_type_parameter_ref(module_path: scope.type_env.module_path, decl_name: scope.caller_decl_name, parameter: binder)
-            v1.compiler.infer_env.projection_node_with_declaration(n: d, declaration: parameter)
-          } else { d }
-        _ => d
-      }
+    Present { value: d } => d
     Absent => val_type
   }
 }
@@ -9761,7 +9753,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         Absent => []
       }
       let val_emissions = infer_emissions_concat(left: val_result.emissions, right: infer_emissions_of_diagnostics(diagnostics: val_annotation_diags))
-      let bound_type = annotated_let_bound_type(declared: declared_let_type, val_type: val_type, scope: scope)
+      let bound_type = annotated_let_bound_type(declared: declared_let_type, val_type: val_type)
       if body_expr == none {
         let let_texpr = v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity, name: let_name, expr_data: v1.std.core.ExprLet, children: [val_typed], inferred: Present { value: v1.std.core.Resolved { node: bound_type } }, span: span, name_span: v1.std.core.node_name_span(n: texpr))
         InferResult {
@@ -10148,8 +10140,12 @@ let bo_texpr = match eq_admission.derived {
         Absent => inner_typed
       }
       let cast_texpr = v1.std.core.make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: v1.std.core.ExprCast, children: [operand, target_type], inferred: Present { value: v1.std.core.Resolved { node: target_type } }, span: span)
+      let target_binding = match texpr.type_annotation {
+        Present { value: written } => Present { value: v1.compiler.infer_resolve.checked_cast_reference(written: written, reading: target_reading, env: scope.type_env, caller: scope.caller_decl_name) }
+        Absent => none
+      }
       InferResult {
-        typed: v1.compiler.infer_resolve.cast_with_checked_target(expr: cast_texpr, written: texpr.type_annotation, target: target_type, reading: target_reading, env: scope.type_env, caller: scope.caller_decl_name),
+        typed: with(cast_texpr, { type_annotation: target_binding }),
         emissions: infer_emissions_concat(left: inner_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(cast_diags, cast_optional_diags, cast_sole_ctor_diags, cast_non_text_diags, cast_refinement_diags)))
       }
 

@@ -1316,25 +1316,10 @@ fn cast_reference_reaches_checked_kernel(d: std.decl_ref.DeclarationRef, kernel:
   }
 }
 
-fn cast_with_checked_target(expr: v1.std.core.Node, written: v1.std.core.Node?, target: v1.std.core.Node, reading: v1.compiler.infer_env.TypeReferenceDeclarationReading, env: v1.compiler.infer_env.TypeEnv, caller: String) -> v1.std.core.Node {
-  match written {
-    Absent => expr
-    Present { value: annotation } =>
-      let binding = checked_cast_reference(written: annotation, reading: reading, env: env, caller: caller)
-      let result = match reading {
-        v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } =>
-          let identified = with(target, { declaration: binding.declaration })
-          Present { value: v1.std.core.Resolved { node: identified } }
-        _ => expr.inferred
-      }
-      with(expr, { type_annotation: Present { value: binding }, inferred: result })
-  }
-}
-
 fn checked_cast_reference(written: v1.std.core.Node, reading: v1.compiler.infer_env.TypeReferenceDeclarationReading, env: v1.compiler.infer_env.TypeEnv, caller: String) -> v1.std.core.Node {
   match reading {
     v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: binder } =>
-      if caller == "" { written }
+      if caller == "" { with(written, { declaration: none, inferred: Present { value: v1.std.core.TypeVariable { id: binder } } }) }
       else {
         let parameter = std.decl_ref.decl_type_parameter_ref(module_path: env.module_path, decl_name: caller, parameter: binder)
         with(written, { declaration: Present { value: parameter }, inferred: Present { value: v1.std.core.TypeVariable { id: binder } } })
@@ -1504,34 +1489,12 @@ fn binder_marked_inferred(inferred: v1.std.core.InferredNode?, owner: std.decl_r
   }
 }
 
-fn binder_marked_default(expr: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, binders: List<String>, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  let children = expr.children |> map(child => binder_marked_default(expr: child, owner: owner, binders: binders, env: env))
-  let annotation = match expr.type_annotation {
-    Present { value: t } =>
-      if v1.compiler.infer_types.is_type_expr_annotation(n: t) {
-        Present { value: binder_marked_type(n: t, owner: owner, binders: binders, env: env) }
-      } else { expr.type_annotation }
-    Absent => none
-  }
-  let resolved = with(expr, { children: children, type_annotation: annotation })
-  match expr.expr_data {
-    v1.std.core.ExprCast =>
-      let target = v1.std.core.cast_target(texpr: resolved)
-      let reading = v1.compiler.infer_env.type_reference_declaration_reading(n: target, source_indices: env.source_indices, env: env)
-      cast_with_checked_target(expr: resolved, written: annotation, target: target, reading: reading, env: env, caller: owner.decl_name as String)
-    _ => resolved
-  }
-}
-
 fn binder_marked_param(param: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, binders: List<String>, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
   match param.children |> first {
     Present { value: te } =>
-      let defaults = param.children |> skip(1)
-      let marked = if binders |> count == 0 { defaults }
-        else { defaults |> map(d => binder_marked_default(expr: d, owner: owner, binders: binders, env: env)) }
       node_with_children_params_inferred(
         n: param,
-        children: concat([binder_marked_type(n: te, owner: owner, binders: binders, env: env)], marked),
+        children: concat([binder_marked_type(n: te, owner: owner, binders: binders, env: env)], param.children |> skip(1)),
         params: param.params,
         inferred: param.inferred
       )

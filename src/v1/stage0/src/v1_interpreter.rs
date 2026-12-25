@@ -828,7 +828,10 @@ fn last_qualified_segment(name: &str) -> &str {
 #[derive(Clone, Debug, PartialEq)]
 enum RuntimeTypeIdentity {
     Declared(Rc<crate::std_decl_ref::DeclarationRef>),
-    TypeVariable(Rc<crate::std_decl_ref::DeclarationRef>),
+    TypeVariable {
+        id: String,
+        owner: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
+    },
     Kernel(String),
     Deferred,
 }
@@ -839,17 +842,17 @@ fn runtime_type_identity(node: &Rc<Node>) -> RuntimeTypeIdentity {
             crate::std_decl_ref::DeclField::WholeDeclaration => {
                 RuntimeTypeIdentity::Declared(d.clone())
             }
-            crate::std_decl_ref::DeclField::TypeParameter { .. } => {
-                RuntimeTypeIdentity::TypeVariable(d.clone())
+            crate::std_decl_ref::DeclField::TypeParameter { name } => {
+                RuntimeTypeIdentity::TypeVariable {
+                    id: name.clone(),
+                    owner: Some(d.clone()),
+                }
             }
             _ => RuntimeTypeIdentity::Deferred,
         };
     }
-    if matches!(
-        node.inferred.as_deref(),
-        Some(InferredNode::TypeVariable { .. })
-    ) {
-        return RuntimeTypeIdentity::Deferred;
+    if let Some(id) = crate::v1_std_core::type_variable_binder_name(node.clone()) {
+        return RuntimeTypeIdentity::TypeVariable { id, owner: None };
     }
     if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
         node.clone(),
@@ -890,7 +893,7 @@ fn runtime_type_head(
     loop {
         let d = match &identity {
             RuntimeTypeIdentity::Declared(d) => d,
-            RuntimeTypeIdentity::TypeVariable(_) => return Ok(RuntimeTypeHead::TypeVariable),
+            RuntimeTypeIdentity::TypeVariable { .. } => return Ok(RuntimeTypeHead::TypeVariable),
             RuntimeTypeIdentity::Kernel(name) => return Ok(RuntimeTypeHead::Kernel(name.clone())),
             RuntimeTypeIdentity::Deferred => return Err(reference.to_owned()),
         };
@@ -5204,7 +5207,12 @@ fn plain() -> B<String> { "abc" as B<String> }
                 owner.into(),
                 parameter.into(),
             );
-            if runtime_type_identity(n) != RuntimeTypeIdentity::TypeVariable(binder) {
+            if runtime_type_identity(n)
+                != (RuntimeTypeIdentity::TypeVariable {
+                    id: parameter.into(),
+                    owner: Some(binder),
+                })
+            {
                 failures.push(format!("{owner}: {:?}", n.declaration));
             }
         }
@@ -5317,13 +5325,25 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
                     continue;
                 }
                 casts += 1;
-                let target = n.type_annotation.as_ref().map(runtime_type_identity);
-                if target != Some(RuntimeTypeIdentity::TypeVariable(binder.clone())) {
-                    failures.push(format!("{f} target: {target:?}"));
+                let resolved = cast_target(n.clone());
+                let target = checked_cast_target(&n, &resolved);
+                let owner = if parameter == "Int" {
+                    None
+                } else {
+                    Some(binder.clone())
+                };
+                let expected = RuntimeTypeIdentity::TypeVariable {
+                    id: parameter.into(),
+                    owner,
+                };
+                let actual = target.as_ref().map(runtime_type_identity);
+                if actual != Some(expected) {
+                    failures.push(format!("{f} target: {actual:?}"));
                 }
                 if let Some(InferredNode::Resolved { node }) = n.inferred.as_deref() {
                     let answer = runtime_type_identity(node);
-                    if answer != RuntimeTypeIdentity::TypeVariable(binder.clone()) {
+                    if !matches!(&answer, RuntimeTypeIdentity::TypeVariable { id, .. } if id == parameter)
+                    {
                         failures.push(format!("{f} result: {answer:?}"));
                     }
                 }
@@ -5331,6 +5351,64 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
             assert_eq!(casts, if parameter == "Int" { 1 } else { 2 });
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_cast_rejects_another_declarations_type_parameter_with_the_same_id() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            "module pc.m\nfn same<T>(x: T) -> T { x as T }\nfn other<T>(x: T) -> T { x }\n".into(),
+        );
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let mut work = vec![ctx
+            .lookup_fn_node("pc.m.same")
+            .unwrap()
+            .body
+            .clone()
+            .unwrap()];
+        let cast = loop {
+            let n = work.pop().unwrap();
+            if matches!(&*n.expr_data, ExprData::ExprCast) {
+                break n;
+            }
+            work.extend(n.children.iter().cloned());
+        };
+        let operand = cast_expr(cast.clone());
+        let Some(InferredNode::Resolved { node }) = operand.inferred.as_deref() else {
+            panic!()
+        };
+        let run = |owner: Option<&str>| {
+            let ty = Rc::new(Node {
+                declaration: owner.map(|name| {
+                    crate::std_decl_ref::decl_type_parameter_ref(
+                        "pc.m".into(),
+                        name.into(),
+                        "T".into(),
+                    )
+                }),
+                ..(**node).clone()
+            });
+            let value = Rc::new(Node {
+                inferred: Some(Rc::new(InferredNode::Resolved { node: ty })),
+                ..(*operand).clone()
+            });
+            let expr = Rc::new(Node {
+                children: Rc::new(im_vec![value, cast_target(cast.clone())]),
+                ..(*cast).clone()
+            });
+            let env = Env::with_binding(&Env::empty(), ctx.sym("x"), Value::Int(7));
+            with_active_ctx(&ctx, || eval_cast(&expr, &env, &ctx))
+        };
+        assert!(matches!(run(Some("same")), Ok(Value::Int(7))));
+        assert!(matches!(run(None), Ok(Value::Int(7))));
+        assert!(
+            matches!(run(Some("other")), Err(InterpError::TypeError { msg }) if msg == "cannot cast T (runtime carrier Int) to T")
+        );
     }
 
     #[test]
@@ -17631,6 +17709,19 @@ mod cast_identity_empty_kernel_tests {
     }
 }
 
+fn checked_cast_target(expr: &Rc<Node>, resolved: &Rc<Node>) -> Option<Rc<Node>> {
+    let written = expr.type_annotation.as_ref()?;
+    if written.declaration.is_none()
+        && matches!(
+            resolved.inferred.as_deref(),
+            Some(InferredNode::TypeVariable { .. })
+        )
+    {
+        return Some(resolved.clone());
+    }
+    Some(written.clone())
+}
+
 fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     let inner = cast_expr(node.clone());
     let source_name = cast_expr_inferred_type_name(ctx, inner.clone());
@@ -17640,19 +17731,13 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         at: format!("{}:{}", node.span.file, node.span.start),
     };
     let resolved = cast_target(node.clone());
-    let written = node
-        .type_annotation
-        .as_ref()
+    let checked = checked_cast_target(node, &resolved)
         .ok_or_else(|| unresolved(authored_name_at(ctx.si(), resolved.clone())))?;
-    let target = cast_target_names(ctx, written.clone());
+    let target = cast_target_names(ctx, checked);
     let source = match inner.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => runtime_type_identity(node),
         _ => RuntimeTypeIdentity::Deferred,
     };
-    if let Some(value) = cast_identity_result(&val, ctx, &source, &target).map_err(unresolved)? {
-        return Ok(value);
-    }
-    let target_name = authored_name_at(ctx.si(), resolved.clone());
 
     // A refused cast names the DECLARED source type the typechecker admitted, beside the runtime
     // carrier the interpreter actually holds. Printing only the carrier made `Nat as Int` read as
@@ -17661,6 +17746,32 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         msg: cast_refusal_message(&source_name, v.type_label(), target),
     };
 
+    if let RuntimeTypeIdentity::TypeVariable { id, owner } = &target.identity {
+        match &source {
+            RuntimeTypeIdentity::TypeVariable {
+                id: from,
+                owner: origin,
+            } if from == id => {
+                if matches!((origin, owner), (Some(a), Some(b)) if a != b) {
+                    return Err(refused(&val, &authored_name_at(ctx.si(), resolved.clone())));
+                }
+                return Ok(val);
+            }
+            RuntimeTypeIdentity::Deferred
+                if !source_name.is_empty()
+                    && source_name == *id
+                    && matches!(inner.inferred.as_deref(), Some(InferredNode::Resolved {node}) if node.declaration.is_none()) =>
+            {
+                return Ok(val);
+            }
+            _ => {}
+        }
+    }
+    if let Some(value) = cast_identity_result(&val, ctx, &source, &target).map_err(unresolved)? {
+        return Ok(value);
+    }
+
+    let target_name = authored_name_at(ctx.si(), resolved.clone());
     // The "Int"/"Float" arms convert between runtime CARRIERS, so a value already on the target's
     // carrier is an identity cast whatever its declared type: Nat (grounded onto Int by the numeric
     // tower, std.coercion grounded_primitive_coproduct_identities), Milliseconds, Octet, Int8, ...
@@ -17687,7 +17798,7 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     }
     let conversion = runtime_type_identity(&resolved);
     let carrier = match &target.identity {
-        RuntimeTypeIdentity::TypeVariable(_)
+        RuntimeTypeIdentity::TypeVariable { .. }
             if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
                 resolved.clone(),
                 resolved.name.clone(),
@@ -17719,7 +17830,7 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             v => Err(refused(&v, "String")),
         },
         _ if source == RuntimeTypeIdentity::Deferred
-            && !matches!(target.identity, RuntimeTypeIdentity::TypeVariable(_)) =>
+            && !matches!(target.identity, RuntimeTypeIdentity::TypeVariable { .. }) =>
         {
             Err(unresolved(source_name))
         }
