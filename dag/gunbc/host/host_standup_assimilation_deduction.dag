@@ -1,33 +1,20 @@
 module gunbc.host.host_standup_assimilation_deduction
 
-import std.upsert_decision { ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused, UpsertDecision, Noop, Apply, Refuse, UpsertClassification }
-import std.temporal_effect { EffectStallBudget, StallBudgetVerdict, StallWithinBudget, StallBudgetExceeded, stall_budget_verdict }
-
-import gunbc.os_install_deduction { KvmObservedScreen }
-import gunbc.network_identity_subsumption {
-  srv3_pre_install_lease_table, srv3_post_install_lease_table_fixture, lease_table_has_os_up_subsumption,
-}
-import gunbc.srv3.srv3_os_install_diagnostic { srv3_install_hang_no_router_lease_ms }
-import std.measure { millisecond, millisecond_count }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 
 
-data gunbc_host_standup_assimilation_deduction_scope_disposition: Disposition = std.disposition.Terminal {
-  reason: "Level-triggered assimilation deduction: OsInstalled from DHCP option-12 subsumption satisfies prefix:os-install-actuated and unlocks P0:host-identity-converge. Verdict authority is std.upsert_decision.ObservationVerdict (no parallel level enum). Happy path = lease read only; unreadable lease table → UnknownRefused, never Absent/Pending. Converged → UpsertDecision Noop. KVM/BMC weak surfaces consulted ONLY inside stall cause-fold."
-}
 
 type DhcpLeaseTableObservation
-  = LeaseTableObserved { table: Cr1000aDhcpLeaseTable }
-  | LeaseTableUnreadable { reason: NonEmptyStr }
+  = LeaseTableObserved { table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable }
+  | LeaseTableUnreadable { reason: std.types.NonEmptyStr }
 
 type OsInstallActuationAssertPlan
   = AssertOsInstallActuationPending
   | AssertOsInstallActuationConvergedMarker
 
 type StallTransitionProbe {
-  boot_override_mode: RedfishBootSourceOverrideMode?
+  boot_override_mode: extdeps.bmc.types.RedfishBootSourceOverrideMode?
   nbd_serve_session_active: Bool
-  kvm_screen: KvmObservedScreen?
+  kvm_screen: gunbc.os_install_deduction.KvmObservedScreen?
   host_logger_nonempty: Bool
   boot_progress_none: Bool
 }
@@ -52,27 +39,27 @@ type StallCauseFoldAcc {
 }
 
 data srv3_pre_install_lease_observation: DhcpLeaseTableObservation = LeaseTableObserved {
-  table: srv3_pre_install_lease_table,
+  table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
 }
 
 data srv3_post_install_lease_observation: DhcpLeaseTableObservation = LeaseTableObserved {
-  table: srv3_post_install_lease_table_fixture,
+  table: gunbc.network_identity_subsumption.srv3_post_install_lease_table_fixture,
 }
 
 data srv3_unreadable_lease_observation: DhcpLeaseTableObservation = LeaseTableUnreadable {
-  reason: "router dhcp lease table unreachable" as NonEmptyStr,
+  reason: "router dhcp lease table unreachable" as std.types.NonEmptyStr,
 }
 
-data srv3_os_install_to_host_identity_transition: NonEmptyStr = "os-install-actuated-to-host-identity-converge" as NonEmptyStr
+data srv3_os_install_to_host_identity_transition: std.types.NonEmptyStr = "os-install-actuated-to-host-identity-converge" as std.types.NonEmptyStr
 
-fn hang_budget_millisecond(ms: Milliseconds) -> Millisecond {
-  millisecond(count: ms)
+fn hang_budget_millisecond(ms: std.types.Milliseconds) -> std.measure.Millisecond {
+  std.measure.millisecond(count: ms)
 }
 
-fn srv3_os_install_to_host_identity_budget(elapsed: Millisecond) -> EffectStallBudget {
-  EffectStallBudget {
+fn srv3_os_install_to_host_identity_budget(elapsed: std.measure.Millisecond) -> std.temporal_effect.EffectStallBudget {
+  std.temporal_effect.EffectStallBudget {
     step_id: srv3_os_install_to_host_identity_transition,
-    limit_ms: hang_budget_millisecond(ms: srv3_install_hang_no_router_lease_ms),
+    limit_ms: hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms),
     elapsed_ms: elapsed,
   }
 }
@@ -87,36 +74,36 @@ fn stall_transition_cause_priority(cause: StallTransitionCause) -> Int {
   }
 }
 
-fn stall_failure_reason(stall: StallBudgetVerdict) -> NonEmptyStr? {
+fn stall_failure_reason(stall: std.temporal_effect.StallBudgetVerdict) -> std.types.NonEmptyStr? {
   match stall {
-    StallWithinBudget => none
-    StallBudgetExceeded { step_id: sid, elapsed_ms: e, limit_ms: l } =>
+    std.temporal_effect.StallWithinBudget => none
+    std.temporal_effect.StallBudgetExceeded { step_id: sid, elapsed_ms: e, limit_ms: l } =>
       Present {
         value: concat(
           concat(
             concat("transition stalled: ", sid),
-            concat(" elapsed_ms=", to_string(millisecond_count(m: e)))
+            concat(" elapsed_ms=", to_string(std.measure.millisecond_count(m: e)))
           ),
-          concat(" limit_ms=", to_string(millisecond_count(m: l)))
-        ) as NonEmptyStr,
+          concat(" limit_ms=", to_string(std.measure.millisecond_count(m: l)))
+        ) as std.types.NonEmptyStr,
       }
   }
 }
 
 fn deduce_os_install_actuation_verdict(
   obs: DhcpLeaseTableObservation,
-  fleet_slot: HostIdentity,
-  stall: StallBudgetVerdict,
-) -> ObservationVerdict {
+  fleet_slot: product.host_identity.HostIdentity,
+  stall: std.temporal_effect.StallBudgetVerdict,
+) -> std.upsert_decision.ObservationVerdict {
   match obs {
-    LeaseTableUnreadable { reason: _ } => UnknownRefused
+    LeaseTableUnreadable { reason: _ } => std.upsert_decision.UnknownRefused
     LeaseTableObserved { table: t } =>
-      if lease_table_has_os_up_subsumption(table: t, fleet_slot: fleet_slot) {
-        Converged
+      if gunbc.network_identity_subsumption.lease_table_has_os_up_subsumption(table: t, fleet_slot: fleet_slot) {
+        std.upsert_decision.Converged
       } else {
         match stall {
-          StallWithinBudget => std.upsert_decision.Absent
-          StallBudgetExceeded { step_id: _, elapsed_ms: _, limit_ms: _ } => Drifted
+          std.temporal_effect.StallWithinBudget => std.upsert_decision.Absent
+          std.temporal_effect.StallBudgetExceeded { step_id: _, elapsed_ms: _, limit_ms: _ } => std.upsert_decision.Drifted
         }
       }
   }
@@ -124,8 +111,8 @@ fn deduce_os_install_actuation_verdict(
 
 fn refusal_reason_for_os_install_actuation_verdict(
   obs: DhcpLeaseTableObservation,
-  stall: StallBudgetVerdict,
-) -> NonEmptyStr? {
+  stall: std.temporal_effect.StallBudgetVerdict,
+) -> std.types.NonEmptyStr? {
   match obs {
     LeaseTableUnreadable { reason: r } => Present { value: r }
     LeaseTableObserved { table: _ } => stall_failure_reason(stall: stall)
@@ -133,47 +120,47 @@ fn refusal_reason_for_os_install_actuation_verdict(
 }
 
 fn decision_for_os_install_actuation_verdict(
-  verdict: ObservationVerdict,
+  verdict: std.upsert_decision.ObservationVerdict,
   obs: DhcpLeaseTableObservation,
-  stall: StallBudgetVerdict,
-) -> UpsertDecision<OsInstallActuationAssertPlan> {
+  stall: std.temporal_effect.StallBudgetVerdict,
+) -> std.upsert_decision.UpsertDecision<OsInstallActuationAssertPlan> {
   match verdict {
-    Converged => Noop
-    Absent => Apply { plan: AssertOsInstallActuationPending }
-    Drifted =>
+    std.upsert_decision.Converged => std.upsert_decision.Noop
+    Absent => std.upsert_decision.Apply { plan: AssertOsInstallActuationPending }
+    std.upsert_decision.Drifted =>
       match refusal_reason_for_os_install_actuation_verdict(obs: obs, stall: stall) {
-        Present { value: r } => Refuse { reason: r }
+        Present { value: r } => std.upsert_decision.Refuse { reason: r }
         Absent =>
-          Refuse {
-            reason: "os-install actuation drifted without located refusal reason" as NonEmptyStr,
+          std.upsert_decision.Refuse {
+            reason: "os-install actuation drifted without located refusal reason" as std.types.NonEmptyStr,
           }
       }
-    UnknownRefused =>
+    std.upsert_decision.UnknownRefused =>
       match obs {
-        LeaseTableUnreadable { reason: r } => Refuse { reason: r }
+        LeaseTableUnreadable { reason: r } => std.upsert_decision.Refuse { reason: r }
         LeaseTableObserved { table: _ } =>
-          Refuse {
-            reason: "dhcp lease table observation refused" as NonEmptyStr,
+          std.upsert_decision.Refuse {
+            reason: "dhcp lease table observation refused" as std.types.NonEmptyStr,
           }
       }
-    Conflict =>
-      Refuse { reason: "os-install actuation observation conflict" as NonEmptyStr }
-    Inaccessible =>
-      Refuse { reason: "os-install actuation observation inaccessible" as NonEmptyStr }
+    std.upsert_decision.Conflict =>
+      std.upsert_decision.Refuse { reason: "os-install actuation observation conflict" as std.types.NonEmptyStr }
+    std.upsert_decision.Inaccessible =>
+      std.upsert_decision.Refuse { reason: "os-install actuation observation inaccessible" as std.types.NonEmptyStr }
   }
 }
 
 fn classify_os_install_actuation_upsert(
   obs: DhcpLeaseTableObservation,
-  fleet_slot: HostIdentity,
-  stall: StallBudgetVerdict,
+  fleet_slot: product.host_identity.HostIdentity,
+  stall: std.temporal_effect.StallBudgetVerdict,
 ) -> std.upsert_decision.UpsertClassification<OsInstallActuationAssertPlan> {
   let verdict = deduce_os_install_actuation_verdict(
     obs: obs,
     fleet_slot: fleet_slot,
     stall: stall,
   )
-  UpsertClassification {
+  std.upsert_decision.UpsertClassification {
     verdict: verdict,
     decision: decision_for_os_install_actuation_verdict(
       verdict: verdict,
@@ -185,57 +172,57 @@ fn classify_os_install_actuation_upsert(
 
 fn srv3_deduce_os_install_to_host_identity_verdict(
   obs: DhcpLeaseTableObservation,
-  elapsed: Millisecond,
-) -> ObservationVerdict {
+  elapsed: std.measure.Millisecond,
+) -> std.upsert_decision.ObservationVerdict {
   deduce_os_install_actuation_verdict(
     obs: obs,
-    fleet_slot: operator_host_srv3,
-    stall: stall_budget_verdict(
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    stall: std.temporal_effect.stall_budget_verdict(
       budget: srv3_os_install_to_host_identity_budget(elapsed: elapsed),
     ),
   )
 }
 
-fn srv3_pre_install_actuation_verdict(elapsed: Millisecond) -> ObservationVerdict {
+fn srv3_pre_install_actuation_verdict(elapsed: std.measure.Millisecond) -> std.upsert_decision.ObservationVerdict {
   srv3_deduce_os_install_to_host_identity_verdict(
     obs: srv3_pre_install_lease_observation,
     elapsed: elapsed,
   )
 }
 
-fn srv3_post_install_actuation_verdict(elapsed: Millisecond) -> ObservationVerdict {
+fn srv3_post_install_actuation_verdict(elapsed: std.measure.Millisecond) -> std.upsert_decision.ObservationVerdict {
   srv3_deduce_os_install_to_host_identity_verdict(
     obs: srv3_post_install_lease_observation,
     elapsed: elapsed,
   )
 }
 
-fn srv3_unreadable_lease_actuation_verdict(elapsed: Millisecond) -> ObservationVerdict {
+fn srv3_unreadable_lease_actuation_verdict(elapsed: std.measure.Millisecond) -> std.upsert_decision.ObservationVerdict {
   srv3_deduce_os_install_to_host_identity_verdict(
     obs: srv3_unreadable_lease_observation,
     elapsed: elapsed,
   )
 }
 
-fn deduce_os_install_actuated_satisfied(verdict: ObservationVerdict) -> Bool {
+fn deduce_os_install_actuated_satisfied(verdict: std.upsert_decision.ObservationVerdict) -> Bool {
   match verdict {
-    Converged => true
+    std.upsert_decision.Converged => true
     Absent => false
-    Drifted => false
-    UnknownRefused => false
-    Conflict => false
-    Inaccessible => false
+    std.upsert_decision.Drifted => false
+    std.upsert_decision.UnknownRefused => false
+    std.upsert_decision.Conflict => false
+    std.upsert_decision.Inaccessible => false
   }
 }
 
 fn stall_cause_boot_mode_legacy_probe(
-  mode: RedfishBootSourceOverrideMode?,
+  mode: extdeps.bmc.types.RedfishBootSourceOverrideMode?,
 ) -> StallTransitionCause? {
   match mode {
-    Present { value: BootOverrideModeLegacy } =>
-      Present { value: StallCauseBootModeLegacyUefiRequired }
-    Present { value: BootOverrideModeUefi } => none
-    Absent => none
+    std.optional.Present { value: extdeps.bmc.types.BootOverrideModeLegacy } =>
+      std.optional.Present { value: gunbc.host.host_standup_assimilation_deduction.StallCauseBootModeLegacyUefiRequired }
+    std.optional.Present { value: extdeps.bmc.types.BootOverrideModeUefi } => none
+    std.optional.Absent => none
   }
 }
 
@@ -247,7 +234,7 @@ fn stall_cause_media_probe(nbd_serve_session_active: Bool) -> StallTransitionCau
   }
 }
 
-fn stall_cause_kvm_probe(screen: KvmObservedScreen?) -> StallTransitionCause? {
+fn stall_cause_kvm_probe(screen: gunbc.os_install_deduction.KvmObservedScreen?) -> StallTransitionCause? {
   match screen {
     Present { value: SubiquityStorageScreen } =>
       Present { value: StallCauseSeedNotFoundAwaitingStorage }

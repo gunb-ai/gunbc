@@ -1,41 +1,24 @@
 module test.claim.compute.restricted_compile_output_policy_probe_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
-import std.content_hash { Sha256Digest }
-import gunbc.output_policy { require_output_policy_flag }
-import extdeps.tools.gnu_time { gnu_time_command_being_timed_line }
-import gunbc.compute.work_request { SubmittedSourcePredatesOutputPolicy, work_refusal_detail, work_refusal_kind_word }
-import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused,
-  restricted_compile_service_template_name, restricted_compile_limit_maximums, restricted_compile_start_step_names,
-  restricted_compile_answer_bound, CompileAnswerShape,
-}
-import gunbc.compute.restricted_compile_serve {
-  restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, RestrictedCompileAnswerOverBound,
-  restricted_compile_output_policy_refusal,
-}
 
-data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+data w_bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle = gunbc.compute.restricted_compile_units.RestrictedCompileBundle {
   version: "fixture-1",
-  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
-  triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+  lockfile_sha256: std.content_hash.Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
 }
 
 fn w_service() -> String {
-  match restricted_compile_unit_texts(bundle: w_bundle, limits: restricted_compile_limit_maximums(), command_seconds: 707, slots: 1) {
-    RestrictedCompileUnitsRefused { reason: _ } => ""
-    RestrictedCompileUnitsRendered { units } =>
-      match units |> filter(u => u.name == restricted_compile_service_template_name) |> first {
-        Present { value: u } => u.text
-        Absent => ""
+  match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: w_bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: 707, slots: 1) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => ""
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } =>
+      match units |> filter(u => u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name) |> first {
+        std.optional.Present { value: u } => u.text
+        std.optional.Absent => ""
       }
   }
 }
 
-fn w_exec_starts(service: String) -> List<String> {
+fn w_exec_starts(service: String) -> std.types.List<String> {
   split(s: service, delimiter: "\n") |> filter(l => starts_with(s: l, prefix: "ExecStart="))
 }
 
@@ -44,10 +27,21 @@ type WIndexScan {
   at: Int
 }
 
-fn w_index_of(lines: List<String>, matches: fn(String) -> Bool) -> Int {
+fn w_index_of(lines: std.types.List<String>, matches: fn(String) -> Bool) -> Int {
   fold(lines, init: WIndexScan { found: -1, at: 0 }, f: (acc, l) =>
     WIndexScan { found: if acc.found < 0 && matches(l) { acc.at } else { acc.found }, at: acc.at + 1 }
   ).found
+}
+
+type WBetweenScan {
+  hit: Bool
+  at: Int
+}
+
+fn w_any_between(lines: std.types.List<String>, after: Int, before: Int, matches: fn(String) -> Bool) -> Bool {
+  fold(lines, init: WBetweenScan { hit: false, at: 0 }, f: (acc, l) =>
+    WBetweenScan { hit: acc.hit || (acc.at > after && acc.at < before && matches(l)), at: acc.at + 1 }
+  ).hit
 }
 
 data w_probe_words: String = "/var/tmp/target/release/gunbc --require-output-policy build-slice-identity --checkout /tmp"
@@ -55,57 +49,59 @@ data w_probe_line: String = "ExecStart=/usr/bin/xargs -0 -a /tmp/.remote-compile
 
 test fn the_probe_runs_right_after_the_build_and_before_the_compile_or_claims_and_only_when_gunbc_was_built() -> Bool {
   let starts = w_exec_starts(service: w_service())
-  let build = w_index_of(lines: starts, matches: l => string_contains(s: l, pattern: " build --release -p v1-compiler "))
+  let build = w_index_of(lines: starts, matches: l => std.algebra.string_contains(s: l, pattern: " build --release -p v1-compiler "))
   let label = w_index_of(lines: starts, matches: l => l == "ExecStart=/usr/bin/echo start-step output-policy")
   let probe = w_index_of(lines: starts, matches: l => l == w_probe_line)
   let run = w_index_of(lines: starts, matches: l => l == "ExecStart=/usr/bin/echo start-step run")
-  let compile = w_index_of(lines: starts, matches: l => string_contains(s: l, pattern: " compile --source-root dag "))
+  let compile = w_index_of(lines: starts, matches: l => std.algebra.string_contains(s: l, pattern: " compile --source-root dag "))
   build >= 0
-    && label == build + 1 && probe == build + 2 && run == build + 3 && compile == build + 4
-    && count(starts |> filter(l => string_contains(s: l, pattern: require_output_policy_flag as String))) == 1
-    && !any(restricted_compile_start_step_names(), n => n == "output-policy" || n == "run")
+    && label == build + 1 && probe == build + 2 && run == build + 3
+    && compile == run + 1 + count(gunbc.compute.restricted_compile_units.restricted_compile_built_binary_commands()) + count(gunbc.compute.restricted_compile_units.restricted_compile_supplied_commands())
+    && !w_any_between(lines: starts, after: run, before: compile, matches: l => std.algebra.string_contains(s: l, pattern: "/gunbc --") || std.algebra.string_contains(s: l, pattern: "/gunbc compile") || std.algebra.string_contains(s: l, pattern: "/gunbc test"))
+    && count(starts |> filter(l => std.algebra.string_contains(s: l, pattern: gunbc.output_policy.require_output_policy_flag as String))) == 1
+    && !any(gunbc.compute.restricted_compile_units.restricted_compile_start_step_names(), n => n == "output-policy" || n == "run")
 }
 
 data w_invocation: String = "0123456789abcdef0123456789abcdef"
 data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
 data w_finished: String = "    Finished `release` profile [optimized] target(s) in 2m 49s"
 
-fn w_probe_record(status: Int) -> List<String> {
+fn w_probe_record(status: Int) -> std.types.List<String> {
   concat(
     if status == 0 { [] } else { [concat("Command exited with non-zero status ", to_string(value: status))] },
     [
-      gnu_time_command_being_timed_line(command: concat(["/usr/bin/env", "GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha256:862ea8d199e1b390deda1a7b9bb7e377814f2c6ff2dea7a14fb652c04dbafd00"], split(s: w_probe_words, delimiter: " "))),
+      extdeps.tools.gnu_time.gnu_time_command_being_timed_line(command: concat(["/usr/bin/env", "GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha256:862ea8d199e1b390deda1a7b9bb7e377814f2c6ff2dea7a14fb652c04dbafd00"], split(s: w_probe_words, delimiter: " "))),
       "\tMaximum resident set size (kbytes): 20480",
       concat("\tExit status: ", to_string(value: status)),
     ],
   )
 }
 
-fn w_text(body: List<String>, markers: List<String>) -> String {
-  join(concat(concat(concat([w_attribution], map(restricted_compile_start_step_names(), n => concat("start-step ", n))), concat([w_invocation], body)), concat(markers, [""])), "\n")
+fn w_text(body: std.types.List<String>, markers: std.types.List<String>) -> String {
+  join(concat(concat(concat([w_attribution], map(gunbc.compute.restricted_compile_units.restricted_compile_start_step_names(), n => concat("start-step ", n))), concat([w_invocation], body)), concat(markers, [""])), "\n")
 }
 
 fn w_refusal(text: String) -> String? {
-  match restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), bound: restricted_compile_answer_bound(shape: CompileAnswerShape)) {
-    RestrictedCompileAnswered { invocation: _, body, ending, memory: _ } => restricted_compile_output_policy_refusal(body: body, ending: ending)
-    RestrictedCompileStartRefused { step: _, detail: _ } => Present { value: "UNEXPECTED: read as a start refusal" }
-    RestrictedCompileNoResult { reason } => Present { value: concat("UNEXPECTED: no result: ", reason) }
-    RestrictedCompileAnswerOverBound { bound: _, reached: _ } => Present { value: "UNEXPECTED: over bound" }
+  match gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), bound: gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompileAnswerShape)) {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileAnswered { invocation: _, body, ending, memory: _ } => gunbc.compute.restricted_compile_serve.restricted_compile_output_policy_refusal(body: body, ending: ending)
+    gunbc.compute.restricted_compile_serve.RestrictedCompileStartRefused { step: _, detail: _ } => std.optional.Present { value: "UNEXPECTED: read as a start refusal" }
+    gunbc.compute.restricted_compile_serve.RestrictedCompileNoResult { reason } => std.optional.Present { value: concat("UNEXPECTED: no result: ", reason) }
+    gunbc.compute.restricted_compile_serve.RestrictedCompileAnswerOverBound { bound: _, reached: _ } => std.optional.Present { value: "UNEXPECTED: over bound" }
   }
 }
 
 fn w_refused_with(text: String, pattern: String) -> Bool {
   match w_refusal(text: text) {
-    Present { value: r } => !starts_with(s: r, prefix: "UNEXPECTED") && string_contains(s: r, pattern: pattern)
-    Absent => false
+    std.optional.Present { value: r } => !starts_with(s: r, prefix: "UNEXPECTED") && std.algebra.string_contains(s: r, pattern: pattern)
+    std.optional.Absent => false
   }
 }
 
 fn w_admitted(text: String) -> Bool {
-  match w_refusal(text: text) { Present { value: _ } => false  Absent => true }
+  match w_refusal(text: text) { std.optional.Present { value: _ } => false  std.optional.Absent => true }
 }
 
-data w_pre_installer_refusal: List<String> = [
+data w_pre_installer_refusal: std.types.List<String> = [
   "error: unexpected argument '--require-output-policy' found",
   "",
   "Usage: gunbc [OPTIONS] <COMMAND>",
@@ -113,7 +109,7 @@ data w_pre_installer_refusal: List<String> = [
   "For more information, try '--help'.",
 ]
 
-data w_installer_admits: List<String> = [
+data w_installer_admits: std.types.List<String> = [
   "checkout sha256:862ea8d199e1b390deda1a7b9bb7e377814f2c6ff2dea7a14fb652c04dbafd00",
   "carried sha256:862ea8d199e1b390deda1a7b9bb7e377814f2c6ff2dea7a14fb652c04dbafd00",
 ]
@@ -121,13 +117,13 @@ data w_installer_admits: List<String> = [
 test fn a_pre_installer_binary_is_refused_typed_naming_the_remedy() -> Bool {
   let refused = w_text(body: concat(concat([w_finished, "start-step output-policy"], w_pre_installer_refusal), w_probe_record(status: 2)), markers: ["exit-code", "exited", "123"])
   let detail = match w_refusal(text: refused) {
-    Present { value: r } => work_refusal_detail(r: SubmittedSourcePredatesOutputPolicy { refusal: r })
-    Absent => ""
+    std.optional.Present { value: r } => gunbc.compute.work_request.work_refusal_detail(r: gunbc.compute.work_request.SubmittedSourcePredatesOutputPolicy { refusal: r })
+    std.optional.Absent => ""
   }
   w_refused_with(text: refused, pattern: "unexpected argument '--require-output-policy' found")
     && !w_refused_with(text: refused, pattern: "Command being timed")
     && starts_with(s: detail, prefix: "merge main: submitted source predates the output-policy installer")
-    && work_refusal_kind_word(r: SubmittedSourcePredatesOutputPolicy { refusal: "" }) == "submitted-source-predates-output-policy"
+    && gunbc.compute.work_request.work_refusal_kind_word(r: gunbc.compute.work_request.SubmittedSourcePredatesOutputPolicy { refusal: "" }) == "submitted-source-predates-output-policy"
 }
 
 test fn an_installer_binary_is_admitted_and_a_later_failure_stays_its_own() -> Bool {

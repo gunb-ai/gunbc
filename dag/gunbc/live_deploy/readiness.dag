@@ -1,98 +1,5 @@
 module gunbc.live_deploy.readiness
 
-import std.types { String, Bool, Int, NonEmptyStr, List, CommitSha, HttpStatus }
-import std.evaluation_budget { LimitSet, LimitUnset }
-import std.measure { positive_millisecond_count, Second, second, second_count }
-import std.optional { Present, Absent }
-import std.content_hash { Fnv1a64Structural }
-import gunbc.live_deploy.candidate_identity { CandidateRelease }
-import gunbc.readiness { Readiness, Ready, Pending, Refused }
-import std.realization_reconcile {
-  ShowEffectiveRead,
-  ReadObserved,
-  ReadAbsent,
-}
-import gunbc.live_deploy.service_ready {
-  ServiceNotReady,
-  service_not_ready_reason,
-  service_not_ready_with_captured_diagnosis,
-  live_deploy_service_ready_poll_bound,
-  live_deploy_service_ready_poll_cadence,
-  live_deploy_service_ready_poll_max_attempts,
-  live_deploy_service_ready_endpoint_authority,
-  UnitDiagnosisUnavailable,
-}
-import gunbc.live_deploy.intent {
-  live_deploy_health_url_for_port,
-  live_deploy_health_url_over_socket,
-}
-import gunbc.roadmap.roadmap_static_site { roadmap_site_health_path }
-import gunbc.roadmap.roadmap_serve_readiness {
-  RoadmapServeReadinessReply, ServeReadinessReplyReady, ServeReadinessReplyPending,
-  ServeReadinessReplyRefused, ServeReadinessReplyUnreadable, ServeReadinessReplyTransportRefused,
-  roadmap_serve_readiness_of_body, roadmap_serve_readiness_reply_document, roadmap_serve_readiness_path,
-}
-import extdeps.tailscale.serve { ServeRootMount, ServeSetPath }
-import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
-import gunbc.roadmap.roadmap_site_surface_expect {
-  roadmap_site_healthz_json_string_parses,
-  roadmap_site_healthz_surface_is_current,
-}
-import gunbc.roadmap.roadmap_site_surface_render { healthz_body_with_release_identity }
-import gunbc.running_release_identity {
-  RunningReleaseIdentity,
-  RunningReleaseIdentified,
-  RunningReleaseUnidentified,
-  RunningReleaseUnidentifiedCause,
-  ReleaseIdentityBodyUnparseable,
-  ReleaseRevisionAbsent,
-  ReleaseRevisionDuplicated,
-  HealthzBodyNotAnObject,
-  ReleaseRevisionNotAString,
-  ReleaseRevisionMalformed,
-  SurfaceBundleIdentityAbsent,
-  SurfaceBundleIdentityDuplicated,
-  SurfaceBundleIdentityNotAString,
-  SurfaceBundleIdentityMalformed,
-  observe_running_release_identity,
-}
-import gunbc.roadmap.roadmap_site_surface_types { RoadmapSiteSurfaceBundle, HealthzEffectiveRead, HealthzBodyRead, HealthzProbeRefused, HealthzAnsweredUnhealthy }
-import gunbc.live_deploy.spec {
-  DeploymentSpec,
-  deployment_plan_listen_port,
-  deployment_tailnet_door_socket,
-}
-import gunbc.ci.ci_deploy_access {
-  DeployAccess,
-  deploy_access_decision_reason,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,FleetSshExecutionContext, SshTarget }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.host.host_effect {
-  HostEffectTransport,
-  LocalShell,
-  SshShell,
-  EmitArtifactThenThinRun,
-}
-import gunbc.host.host_effect_realize { host_effect_privilege_verdict }
-import gunbc.systemctl_status_read { systemctl_status_read, unit_status_capture_text }
-import std.access { Deny, Permit }
-import gunbc.typed_argv_exec { 
-  typed_argv_exec_over_ssh,
-  typed_argv_shell_safe_refusal_argv,
-  TypedArgvExecConverged,
-  TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import extdeps.http.client
-import extdeps.http.client { http_client_get_argv, http_client_localhost_connect_timeout_flag, http_client_get_with_status_argv, http_client_get_unix_socket_argv, http_client_max_time_flag }
-import extdeps.ietf.http_semantics { http_status_class_of, HttpStatusClass, Informational, Successful, Redirection, ClientError, ServerError }
-import extdeps.tools.curl { classify_curl_http_code_after_newline, curl_body_before_http_code, CurlWriteOutHttpStatus, CurlWroteHttpStatus, CurlWroteNoHttpStatus }
-import gunbc.serve_liveness {
-  ServeLivenessRead, ServeLivenessUnreachable, serve_liveness_read_from_probe,
-}
-import gunbc.auth.approval_broker_endpoint { approval_broker_liveness_url }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type ServiceReadyEvidence {
   body: String
@@ -108,101 +15,101 @@ type HealthzRefusalCause
 
 type ServiceReadinessPending
   = ServiceProbeUnanswered { detail: String }
-  | ServiceObservedUnhealthy { status: HttpStatus, detail: String }
+  | ServiceObservedUnhealthy { status: std.types.HttpStatus, detail: String }
   | ServiceReadinessIdentityPending { cause: HealthzRefusalCause }
-  | ServiceTailnetDoorPending { socket: NonEmptyStr, detail: String }
+  | ServiceTailnetDoorPending { socket: std.types.NonEmptyStr, detail: String }
   | ServiceServedRoadmapPending { detail: String }
 
 type ServiceReadinessRefusal
   = ServiceReadinessAccessDenied { reason: String }
-  | ServiceReadinessPollBound { refusal: ServiceNotReady }
+  | ServiceReadinessPollBound { refusal: gunbc.live_deploy.service_ready.ServiceNotReady }
   | ServiceServedRoadmapRefused { detail: String }
 
 type ServiceReadiness
-  = Readiness<ServiceReadyEvidence, ServiceReadinessPending, ServiceReadinessRefusal>
+  = gunbc.readiness.Readiness<ServiceReadyEvidence, ServiceReadinessPending, ServiceReadinessRefusal>
 
 fn service_readiness_reason(r: ServiceReadiness) -> String {
   match r {
-    Ready { evidence: e } => e.body
-    Pending { cause: ServiceProbeUnanswered { detail } } => detail
-    Pending { cause: ServiceObservedUnhealthy { status, detail } } =>
+    gunbc.readiness.Ready { evidence: e } => e.body
+    gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail } } => detail
+    gunbc.readiness.Pending { cause: ServiceObservedUnhealthy { status, detail } } =>
       join(["the process is answering and is not serving: ", to_string(status) as String, " -- ", detail], "")
-    Pending { cause: ServiceReadinessIdentityPending { cause } } =>
+    gunbc.readiness.Pending { cause: ServiceReadinessIdentityPending { cause } } =>
       healthz_refusal_reason(cause: cause)
-    Pending { cause: ServiceTailnetDoorPending { socket, detail } } =>
+    gunbc.readiness.Pending { cause: ServiceTailnetDoorPending { socket, detail } } =>
       join(["the tailnet door at ", socket as String, " is not serving this release: ", detail], "")
-    Pending { cause: ServiceServedRoadmapPending { detail } } =>
+    gunbc.readiness.Pending { cause: ServiceServedRoadmapPending { detail } } =>
       join(["the served roadmap surfaces are not ready: ", detail], "")
-    Refused { cause: ServiceReadinessAccessDenied { reason } } => reason
-    Refused { cause: ServiceReadinessPollBound { refusal } } =>
-      service_not_ready_reason(refusal: refusal)
-    Refused { cause: ServiceServedRoadmapRefused { detail } } =>
+    gunbc.readiness.Refused { cause: ServiceReadinessAccessDenied { reason } } => reason
+    gunbc.readiness.Refused { cause: ServiceReadinessPollBound { refusal } } =>
+      gunbc.live_deploy.service_ready.service_not_ready_reason(refusal: refusal)
+    gunbc.readiness.Refused { cause: ServiceServedRoadmapRefused { detail } } =>
       join(["the served roadmap surfaces refuse: ", detail], "")
   }
 }
 
 fn observe_service_readiness_from_healthz(
-  read: HealthzEffectiveRead,
-  bundle: RoadmapSiteSurfaceBundle,
-  expected_revision: CommitSha,
-  expected_surface_identity: Fnv1a64Structural,
+  read: gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead,
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  expected_revision: std.types.CommitSha,
+  expected_surface_identity: std.content_hash.Fnv1a64Structural,
 ) -> ServiceReadiness {
   match read {
-    HealthzProbeRefused { probe_error: detail } =>
-      Pending { cause: ServiceProbeUnanswered { detail: detail } }
-    HealthzAnsweredUnhealthy { status, detail } =>
-      Pending { cause: ServiceObservedUnhealthy { status: status, detail: detail } }
-    HealthzBodyRead { body: observed_body } =>
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: detail } =>
+      gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: detail } }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status, detail } =>
+      gunbc.readiness.Pending { cause: ServiceObservedUnhealthy { status: status, detail: detail } }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: observed_body } =>
       match healthz_body_verdict(
         body: observed_body,
         bundle: bundle,
         expected_revision: expected_revision,
         expected_surface_identity: expected_surface_identity,
       ) {
-        HealthzBodyGrounds { evidence: e } => Ready { evidence: e }
+        HealthzBodyGrounds { evidence: e } => gunbc.readiness.Ready { evidence: e }
         HealthzBodyDoesNotGround { cause } =>
-          Pending { cause: ServiceReadinessIdentityPending { cause: cause } }
+          gunbc.readiness.Pending { cause: ServiceReadinessIdentityPending { cause: cause } }
       }
   }
 }
 
-fn healthz_effective_read_from_get(success: Bool, body: String, error: String) -> HealthzEffectiveRead {
+fn healthz_effective_read_from_get(success: Bool, body: String, error: String) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
   if success {
-    HealthzBodyRead { body: body }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: body }
   } else {
-    HealthzProbeRefused { probe_error: error }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: error }
   }
 }
 
-fn live_deploy_healthz_probe_deadline(spec: DeploymentSpec) -> Second? {
+fn live_deploy_healthz_probe_deadline(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.measure.Second? {
   match spec.service.serve_wall_limit {
-    LimitUnset => none
-    LimitSet { limit: l } => Present { value: second(count: (2 * positive_millisecond_count(m: l) + 999) / 1000) }
+    std.evaluation_budget.LimitUnset => none
+    std.evaluation_budget.LimitSet { limit: l } => std.optional.Present { value: std.measure.second(count: (2 * std.measure.positive_millisecond_count(m: l) + 999) / 1000) }
   }
 }
 
 data healthz_probe_deadline_ungrounded: String = "the serve unit declares no wall limit, so no probe deadline can be derived from it"
 
-fn healthz_probe_status_detail(status: HttpStatus) -> String {
+fn healthz_probe_status_detail(status: std.types.HttpStatus) -> String {
   match extdeps.ietf.http_semantics.http_status_class_of(status: status) {
-    Successful => "the healthz endpoint answered successfully"
-    Redirection => "the healthz endpoint redirected"
-    ClientError => "the healthz endpoint refused the request as the probing principal"
-    ServerError => "the healthz endpoint answered a server error: the process is up but not serving"
-    Informational => "the healthz endpoint answered only an informational status"
+    extdeps.ietf.http_semantics.Successful => "the healthz endpoint answered successfully"
+    extdeps.ietf.http_semantics.Redirection => "the healthz endpoint redirected"
+    extdeps.ietf.http_semantics.ClientError => "the healthz endpoint refused the request as the probing principal"
+    extdeps.ietf.http_semantics.ServerError => "the healthz endpoint answered a server error: the process is up but not serving"
+    extdeps.ietf.http_semantics.Informational => "the healthz endpoint answered only an informational status"
   }
 }
 
-fn healthz_effective_read_from_status_body(status: HttpStatus, body: String) -> HealthzEffectiveRead {
-  match observe_running_release_identity(healthz_body: body) {
-    RunningReleaseIdentified { observation: _ } => HealthzBodyRead { body: body }
-    RunningReleaseUnidentified { cause: _ } =>
-      match http_status_class_of(status: status) {
-        ServerError =>
-          if roadmap_serve_readiness_reply_document(body: body) {
-            HealthzBodyRead { body: body }
+fn healthz_effective_read_from_status_body(status: std.types.HttpStatus, body: String) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
+  match gunbc.running_release_identity.observe_running_release_identity(healthz_body: body) {
+    gunbc.running_release_identity.RunningReleaseIdentified { observation: _ } => gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: body }
+    gunbc.running_release_identity.RunningReleaseUnidentified { cause: _ } =>
+      match extdeps.ietf.http_semantics.http_status_class_of(status: status) {
+        extdeps.ietf.http_semantics.ServerError =>
+          if gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_reply_document(body: body) {
+            gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: body }
           } else {
-            HealthzAnsweredUnhealthy {
+            gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy {
               status: status,
               detail: join([
                 healthz_probe_status_detail(status: status),
@@ -211,269 +118,269 @@ fn healthz_effective_read_from_status_body(status: HttpStatus, body: String) -> 
               ], ""),
             }
           }
-        _ => HealthzBodyRead { body: body }
+        _ => gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: body }
       }
   }
 }
 
-fn healthz_effective_read_from_status_get(success: Bool, stdout: String, error: String) -> HealthzEffectiveRead {
+fn healthz_effective_read_from_status_get(success: Bool, stdout: String, error: String) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
   if !success {
-    HealthzProbeRefused { probe_error: error }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: error }
   } else {
-    match classify_curl_http_code_after_newline(stdout: stdout) {
-      CurlWroteHttpStatus { status } => healthz_effective_read_from_status_body(status: status, body: curl_body_before_http_code(stdout: stdout))
-      CurlWroteNoHttpStatus { cause } => HealthzProbeRefused { probe_error: join([error, ": the reply carried no HTTP status: ", cause as String], "") }
+    match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: stdout) {
+      extdeps.tools.curl.CurlWroteHttpStatus { status } => healthz_effective_read_from_status_body(status: status, body: extdeps.tools.curl.curl_body_before_http_code(stdout: stdout))
+      extdeps.tools.curl.CurlWroteNoHttpStatus { cause } => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: join([error, ": the reply carried no HTTP status: ", cause as String], "") }
     }
   }
 }
 
-fn live_deploy_healthz_get_local(port: Int, spec: DeploymentSpec, path: NonEmptyStr = roadmap_site_health_path) -> HealthzEffectiveRead {
-  let url = live_deploy_health_url_for_port(port: port, path: path)
+fn live_deploy_healthz_get_local(port: Int, spec: gunbc.live_deploy.spec.DeploymentSpec, path: std.types.NonEmptyStr = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
+  let url = gunbc.live_deploy.intent.live_deploy_health_url_for_port(port: port, path: path)
   match live_deploy_healthz_probe_deadline(spec: spec) {
-    Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
-    Present { value: deadline } => {
-      let got = http.Client.GetWithinWithStatus(url: url, connect_seconds: http_client_localhost_connect_timeout_flag(), max_seconds: http_client_max_time_flag(max_time: deadline))
+    std.optional.Absent => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
+    std.optional.Present { value: deadline } => {
+      let got = extdeps.http.client.http.Client.GetWithinWithStatus(url: url, connect_seconds: extdeps.http.client.http_client_localhost_connect_timeout_flag(), max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: deadline))
       healthz_effective_read_from_status_get(
         success: got.success,
         stdout: got.body,
-        error: join(["http client GET failed within the ", http_client_max_time_flag(max_time: deadline) as String, " s probe deadline derived from the serve wall limit"], "")
+        error: join(["http client GET failed within the ", extdeps.http.client.http_client_max_time_flag(max_time: deadline) as String, " s probe deadline derived from the serve wall limit"], "")
       )
     }
   }
 }
 
-fn healthz_effective_read_from_outcome(outcome: TypedArgvExecOutcome) -> HealthzEffectiveRead {
+fn healthz_effective_read_from_outcome(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
   match outcome {
-    TypedArgvExecConverged { result: r } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       healthz_effective_read_from_get(
         success: r.success,
         body: r.stdout,
         error: "http client GET over ssh failed"
       )
-      TypedArgvExecOverran { deadline: d } => HealthzProbeRefused { probe_error: typed_argv_exec_overran_reason(leg_hint: "live deploy readiness", deadline: d) }
-    TypedArgvExecRefused { reason: why } => HealthzProbeRefused { probe_error: why }
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "live deploy readiness", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: why }
   }
 }
 
-fn healthz_effective_read_from_status_outcome(outcome: TypedArgvExecOutcome) -> HealthzEffectiveRead {
+fn healthz_effective_read_from_status_outcome(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
   match outcome {
-    TypedArgvExecConverged { result: r } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       healthz_effective_read_from_status_get(
         success: r.success,
         stdout: r.stdout,
         error: "http client GET over ssh failed"
       )
-      TypedArgvExecOverran { deadline: d } => HealthzProbeRefused { probe_error: typed_argv_exec_overran_reason(leg_hint: "live deploy readiness", deadline: d) }
-    TypedArgvExecRefused { reason: why } => HealthzProbeRefused { probe_error: why }
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "live deploy readiness", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: why }
   }
 }
 
 fn live_deploy_healthz_get_fleet_ssh(
   port: Int,
-  spec: DeploymentSpec,
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  path: NonEmptyStr = roadmap_site_health_path,
-) -> HealthzEffectiveRead {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  path: std.types.NonEmptyStr = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path,
+) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
   match live_deploy_healthz_probe_deadline(spec: spec) {
-    Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
-    Present { value: deadline } =>
+    std.optional.Absent => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
+    std.optional.Present { value: deadline } =>
       healthz_effective_read_from_status_outcome(
-        outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,
+        outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
           target: target,
           context: context,
-          argv: http_client_get_with_status_argv(url: live_deploy_health_url_for_port(port: port, path: path), max_time: deadline),
+          argv: extdeps.http.client.http_client_get_with_status_argv(url: gunbc.live_deploy.intent.live_deploy_health_url_for_port(port: port, path: path), max_time: deadline),
         ),
       )
   }
 }
 
-fn live_deploy_healthz_get_ssh(port: Int, spec: DeploymentSpec, host: NonEmptyStr, path: NonEmptyStr = roadmap_site_health_path) -> HealthzEffectiveRead {
-  let url = live_deploy_health_url_for_port(port: port, path: path)
+fn live_deploy_healthz_get_ssh(port: Int, spec: gunbc.live_deploy.spec.DeploymentSpec, host: std.types.NonEmptyStr, path: std.types.NonEmptyStr = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
+  let url = gunbc.live_deploy.intent.live_deploy_health_url_for_port(port: port, path: path)
   match live_deploy_healthz_probe_deadline(spec: spec) {
-    Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
-    Present { value: deadline } => live_deploy_healthz_get_ssh_within(url: url, host: host, deadline: deadline)
+    std.optional.Absent => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
+    std.optional.Present { value: deadline } => live_deploy_healthz_get_ssh_within(url: url, host: host, deadline: deadline)
   }
 }
 
-fn live_deploy_healthz_get_ssh_within(url: NonEmptyStr, host: NonEmptyStr, deadline: Second) -> HealthzEffectiveRead {
-  let argv = http_client_get_with_status_argv(url: url, max_time: deadline)
-  match typed_argv_shell_safe_refusal_argv(argv: argv) {
-    Present { value: why } => HealthzProbeRefused { probe_error: why }
-    Absent =>
-      match typed_argv_exec_over_ssh(host: host, argv: argv) {
-        TypedArgvExecConverged { result: r } =>
+fn live_deploy_healthz_get_ssh_within(url: std.types.NonEmptyStr, host: std.types.NonEmptyStr, deadline: std.measure.Second) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
+  let argv = extdeps.http.client.http_client_get_with_status_argv(url: url, max_time: deadline)
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
+    std.optional.Present { value: why } => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: why }
+    std.optional.Absent =>
+      match gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: host, argv: argv) {
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
           healthz_effective_read_from_status_get(
             success: r.success,
             stdout: r.stdout,
             error: "http client GET over ssh failed"
           )
-          TypedArgvExecOverran { deadline: d } =>
-            HealthzProbeRefused { probe_error: typed_argv_exec_overran_reason(leg_hint: "live deploy readiness", deadline: d) }
-        TypedArgvExecRefused { reason: why } =>
-          HealthzProbeRefused { probe_error: why }
+          gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+            gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "live deploy readiness", deadline: d) }
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
+          gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: why }
       }
   }
 }
 
 fn live_deploy_healthz_get_for_port(
   port: Int,
-  spec: DeploymentSpec,
-  transport: HostEffectTransport,
-  path: NonEmptyStr = roadmap_site_health_path,
-) -> HealthzEffectiveRead {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  path: std.types.NonEmptyStr = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path,
+) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
   match transport {
-    LocalShell => live_deploy_healthz_get_local(port: port, spec: spec, path: path)
-    SshShell { ssh_host: h } => live_deploy_healthz_get_ssh(port: port, spec: spec, host: h, path: path)
+    gunbc.host.host_effect.LocalShell => live_deploy_healthz_get_local(port: port, spec: spec, path: path)
+    gunbc.host.host_effect.SshShell { ssh_host: h } => live_deploy_healthz_get_ssh(port: port, spec: spec, host: h, path: path)
     FleetSsh { target: t, context: c, kind: _ } => live_deploy_healthz_get_fleet_ssh(port: port, spec: spec, target: t, context: c, path: path)
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
-      HealthzProbeRefused {
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+      gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused {
         probe_error: "health probe refused EmitArtifactThenThinRun transport",
       }
   }
 }
 
-fn live_deploy_healthz_get_for_socket(socket: NonEmptyStr, spec: DeploymentSpec, transport: HostEffectTransport) -> HealthzEffectiveRead {
-  let url = live_deploy_health_url_over_socket()
+fn live_deploy_healthz_get_for_socket(socket: std.types.NonEmptyStr, spec: gunbc.live_deploy.spec.DeploymentSpec, transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
+  let url = gunbc.live_deploy.intent.live_deploy_health_url_over_socket()
   match live_deploy_healthz_probe_deadline(spec: spec) {
-    Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
-    Present { value: deadline } =>
+    std.optional.Absent => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
+    std.optional.Present { value: deadline } =>
       match transport {
-        LocalShell => {
-          let got = http.Client.GetWithinUnixSocket(socket: socket, url: url, max_seconds: http_client_max_time_flag(max_time: deadline))
+        gunbc.host.host_effect.LocalShell => {
+          let got = extdeps.http.client.http.Client.GetWithinUnixSocket(socket: socket, url: url, max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: deadline))
           healthz_effective_read_from_get(
             success: got.success,
             body: got.body,
-            error: join(["http client GET over the unix socket failed within the ", http_client_max_time_flag(max_time: deadline) as String, " s probe deadline derived from the serve wall limit"], "")
+            error: join(["http client GET over the unix socket failed within the ", extdeps.http.client.http_client_max_time_flag(max_time: deadline) as String, " s probe deadline derived from the serve wall limit"], "")
           )
         }
-        SshShell { ssh_host: h } => {
-          let argv = http_client_get_unix_socket_argv(socket: socket, url: url, max_time: deadline)
-          match typed_argv_shell_safe_refusal_argv(argv: argv) {
-            Present { value: why } => HealthzProbeRefused { probe_error: why }
-            Absent => healthz_effective_read_from_outcome(outcome: typed_argv_exec_over_ssh(host: h, argv: argv))
+        gunbc.host.host_effect.SshShell { ssh_host: h } => {
+          let argv = extdeps.http.client.http_client_get_unix_socket_argv(socket: socket, url: url, max_time: deadline)
+          match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
+            std.optional.Present { value: why } => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: why }
+            std.optional.Absent => healthz_effective_read_from_outcome(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: argv))
           }
         }
         FleetSsh { target: t, context: c , kind: kind} =>
           healthz_effective_read_from_outcome(
-            outcome: typed_argv_exec_over_fleet_ssh(kind: kind,target: t, context: c, argv: http_client_get_unix_socket_argv(socket: socket, url: url, max_time: deadline)),
+            outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: kind,target: t, context: c, argv: extdeps.http.client.http_client_get_unix_socket_argv(socket: socket, url: url, max_time: deadline)),
           )
-        EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
-          HealthzProbeRefused { probe_error: "health probe refused EmitArtifactThenThinRun transport" }
+        gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+          gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: "health probe refused EmitArtifactThenThinRun transport" }
       }
   }
 }
 
-fn service_readiness_with_tailnet_door(loopback: ServiceReadiness, door_socket: NonEmptyStr?, door: fn() -> ServiceReadiness) -> ServiceReadiness {
+fn service_readiness_with_tailnet_door(loopback: ServiceReadiness, door_socket: std.types.NonEmptyStr?, door: fn() -> ServiceReadiness) -> ServiceReadiness {
   match loopback {
-    Pending { cause: _ } => loopback
-    Refused { cause: _ } => loopback
-    Ready { evidence: _ } =>
+    gunbc.readiness.Pending { cause: _ } => loopback
+    gunbc.readiness.Refused { cause: _ } => loopback
+    gunbc.readiness.Ready { evidence: _ } =>
       match door_socket {
-        Absent => loopback
-        Present { value: socket } =>
+        std.optional.Absent => loopback
+        std.optional.Present { value: socket } =>
           match door() {
-            Ready { evidence: _ } => loopback
-            Pending { cause: c } => Pending { cause: ServiceTailnetDoorPending { socket: socket, detail: service_readiness_reason(r: Pending { cause: c }) } }
-            Refused { cause: c } => Refused { cause: c }
+            gunbc.readiness.Ready { evidence: _ } => loopback
+            gunbc.readiness.Pending { cause: c } => gunbc.readiness.Pending { cause: ServiceTailnetDoorPending { socket: socket, detail: service_readiness_reason(r: gunbc.readiness.Pending { cause: c }) } }
+            gunbc.readiness.Refused { cause: c } => gunbc.readiness.Refused { cause: c }
           }
       }
   }
 }
 
-fn live_deploy_proxied_health_url(spec: DeploymentSpec) -> NonEmptyStr? {
+fn live_deploy_proxied_health_url(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.NonEmptyStr? {
   match spec.target.tailnet_domain {
-    Absent => none
-    Present { value: domain } => {
+    std.optional.Absent => none
+    std.optional.Present { value: domain } => {
       let endpoint = spec.names.tailscale_serve_endpoint
-      Present { value: join([
+      std.optional.Present { value: join([
         "https://", spec.target.ssh_host as String, ".", domain as String,
         if endpoint.https_port == 443 { "" } else { concat(":", to_string(endpoint.https_port)) },
-        match endpoint.mount { ServeRootMount => "" ServeSetPath { path } => path as String },
-        roadmap_site_health_path,
-      ], "") as NonEmptyStr }
+        match endpoint.mount { extdeps.tailscale.serve.ServeRootMount => "" extdeps.tailscale.serve.ServeSetPath { path } => path as String },
+        gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path,
+      ], "") as std.types.NonEmptyStr }
     }
   }
 }
 
-fn live_deploy_healthz_get_for_url(url: NonEmptyStr, spec: DeploymentSpec, transport: HostEffectTransport) -> HealthzEffectiveRead {
+fn live_deploy_healthz_get_for_url(url: std.types.NonEmptyStr, spec: gunbc.live_deploy.spec.DeploymentSpec, transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead {
   match live_deploy_healthz_probe_deadline(spec: spec) {
-    Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
-    Present { value: deadline } =>
+    std.optional.Absent => gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
+    std.optional.Present { value: deadline } =>
       match transport {
-        LocalShell => {
-          let got = http.Client.GetWithinWithStatus(url: url, connect_seconds: http_client_localhost_connect_timeout_flag(), max_seconds: http_client_max_time_flag(max_time: deadline))
+        gunbc.host.host_effect.LocalShell => {
+          let got = extdeps.http.client.http.Client.GetWithinWithStatus(url: url, connect_seconds: extdeps.http.client.http_client_localhost_connect_timeout_flag(), max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: deadline))
           healthz_effective_read_from_status_get(success: got.success, stdout: got.body, error: "http client GET through the tailnet route failed within the probe deadline")
         }
-        SshShell { ssh_host: h } => live_deploy_healthz_get_ssh_within(url: url, host: h, deadline: deadline)
+        gunbc.host.host_effect.SshShell { ssh_host: h } => live_deploy_healthz_get_ssh_within(url: url, host: h, deadline: deadline)
         FleetSsh { target: t, context: c , kind: kind} =>
-          healthz_effective_read_from_status_outcome(outcome: typed_argv_exec_over_fleet_ssh(kind: kind,target: t, context: c, argv: http_client_get_with_status_argv(url: url, max_time: deadline)))
-        EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
-          HealthzProbeRefused { probe_error: "health probe refused EmitArtifactThenThinRun transport" }
+          healthz_effective_read_from_status_outcome(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: kind,target: t, context: c, argv: extdeps.http.client.http_client_get_with_status_argv(url: url, max_time: deadline)))
+        gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+          gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: "health probe refused EmitArtifactThenThinRun transport" }
       }
   }
 }
 
-fn live_deploy_proxied_readiness(spec: DeploymentSpec, candidate: CandidateRelease, transport: HostEffectTransport) -> ServiceReadiness {
+fn live_deploy_proxied_readiness(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, transport: gunbc.host.host_effect.HostEffectTransport) -> ServiceReadiness {
   match live_deploy_proxied_health_url(spec: spec) {
-    Absent => Pending { cause: ServiceProbeUnanswered { detail: "the deployment target declares no tailnet domain, so the proxied path has no name to be asked at" } }
-    Present { value: url } =>
+    std.optional.Absent => gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: "the deployment target declares no tailnet domain, so the proxied path has no name to be asked at" } }
+    std.optional.Present { value: url } =>
       observe_service_readiness_from_healthz(
         read: live_deploy_healthz_get_for_url(url: url, spec: spec, transport: transport),
-        bundle: roadmap_site_tree_surface_bundle(),
+        bundle: gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle(),
         expected_revision: candidate.revision,
         expected_surface_identity: candidate.expected_surface_identity,
       )
   }
 }
 
-fn live_deploy_liveness_get_local(port: Int, spec: DeploymentSpec) -> ServeLivenessRead {
-  let url = approval_broker_liveness_url(port: port)
+fn live_deploy_liveness_get_local(port: Int, spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.serve_liveness.ServeLivenessRead {
+  let url = gunbc.auth.approval_broker_endpoint.approval_broker_liveness_url(port: port)
   match live_deploy_healthz_probe_deadline(spec: spec) {
-    Absent => ServeLivenessUnreachable { detail: healthz_probe_deadline_ungrounded as NonEmptyStr }
-    Present { value: deadline } => {
-      let got = http.Client.GetWithin(url: url, max_seconds: http_client_max_time_flag(max_time: deadline))
-      serve_liveness_read_from_probe(
+    std.optional.Absent => gunbc.serve_liveness.ServeLivenessUnreachable { detail: healthz_probe_deadline_ungrounded as std.types.NonEmptyStr }
+    std.optional.Present { value: deadline } => {
+      let got = extdeps.http.client.http.Client.GetWithin(url: url, max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: deadline))
+      gunbc.serve_liveness.serve_liveness_read_from_probe(
         success: got.success,
         body: got.body,
         error: join([
           "http client GET ", url as String, " failed within the ",
-          http_client_max_time_flag(max_time: deadline) as String,
+          extdeps.http.client.http_client_max_time_flag(max_time: deadline) as String,
           " s probe deadline derived from the serve wall limit",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       )
     }
   }
 }
 
 fn healthz_body_groundable(body: String) -> Bool {
-  roadmap_site_healthz_json_string_parses(body: body)
+  gunbc.roadmap.roadmap_site_surface_expect.roadmap_site_healthz_json_string_parses(body: body)
 }
 
-fn running_release_unidentified_detail(cause: RunningReleaseUnidentifiedCause) -> String {
+fn running_release_unidentified_detail(cause: gunbc.running_release_identity.RunningReleaseUnidentifiedCause) -> String {
   match cause {
-    ReleaseIdentityBodyUnparseable => "the healthz body did not parse as JSON"
-    ReleaseRevisionAbsent =>
+    gunbc.running_release_identity.ReleaseIdentityBodyUnparseable => "the healthz body did not parse as JSON"
+    gunbc.running_release_identity.ReleaseRevisionAbsent =>
       "the unit answered without a release identity: it is a process launched before the identity channel existed, so which release it serves is not readable and no advance from it is ordered"
-    ReleaseRevisionDuplicated { count: n } =>
+    gunbc.running_release_identity.ReleaseRevisionDuplicated { count: n } =>
       join(["the healthz body carried ", to_string(n), " revision members, so no single release identity is stated"], "")
-    HealthzBodyNotAnObject => "the healthz body is not a JSON object"
-    ReleaseRevisionNotAString => "the healthz revision member is not a string"
-    ReleaseRevisionMalformed { text: t } =>
+    gunbc.running_release_identity.HealthzBodyNotAnObject => "the healthz body is not a JSON object"
+    gunbc.running_release_identity.ReleaseRevisionNotAString => "the healthz revision member is not a string"
+    gunbc.running_release_identity.ReleaseRevisionMalformed { text: t } =>
       join(["the healthz revision member is '", t, "', which is not a 40-digit lowercase object name"], "")
-    SurfaceBundleIdentityAbsent => "the healthz body states a revision but no surface bundle identity"
-    SurfaceBundleIdentityDuplicated { count: m } =>
+    gunbc.running_release_identity.SurfaceBundleIdentityAbsent => "the healthz body states a revision but no surface bundle identity"
+    gunbc.running_release_identity.SurfaceBundleIdentityDuplicated { count: m } =>
       join(["the healthz body carried ", to_string(m), " surface bundle identity members"], "")
-    SurfaceBundleIdentityNotAString => "the healthz surface bundle identity member is not a string"
-    SurfaceBundleIdentityMalformed { text: t } =>
+    gunbc.running_release_identity.SurfaceBundleIdentityNotAString => "the healthz surface bundle identity member is not a string"
+    gunbc.running_release_identity.SurfaceBundleIdentityMalformed { text: t } =>
       join(["the healthz surface bundle identity member is '", t, "', which is not a 16-digit lowercase fnv1a64 structural digest"], "")
   }
 }
 
-fn healthz_release_identity_refusal(body: String, cause: RunningReleaseUnidentifiedCause) -> HealthzRefusalCause {
+fn healthz_release_identity_refusal(body: String, cause: gunbc.running_release_identity.RunningReleaseUnidentifiedCause) -> HealthzRefusalCause {
   let detail = running_release_unidentified_detail(cause: cause)
   match cause {
-    ReleaseRevisionAbsent => ProcessIdentityAbsent { body: body }
+    gunbc.running_release_identity.ReleaseRevisionAbsent => ProcessIdentityAbsent { body: body }
     _ => ProcessIdentityMalformed { detail: detail, body: body }
   }
 }
@@ -518,19 +425,19 @@ type HealthzBodyVerdict
 
 fn healthz_body_verdict(
   body: String,
-  bundle: RoadmapSiteSurfaceBundle,
-  expected_revision: CommitSha,
-  expected_surface_identity: Fnv1a64Structural,
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  expected_revision: std.types.CommitSha,
+  expected_surface_identity: std.content_hash.Fnv1a64Structural,
 ) -> HealthzBodyVerdict {
   if !healthz_body_groundable(body: body) {
     HealthzBodyDoesNotGround { cause: HealthzBodyUnparseable { body: body } }
   } else {
-    match observe_running_release_identity(healthz_body: body) {
-      RunningReleaseUnidentified { cause: why } =>
+    match gunbc.running_release_identity.observe_running_release_identity(healthz_body: body) {
+      gunbc.running_release_identity.RunningReleaseUnidentified { cause: why } =>
         HealthzBodyDoesNotGround {
           cause: healthz_release_identity_refusal(body: body, cause: why),
         }
-      RunningReleaseIdentified { observation: obs } =>
+      gunbc.running_release_identity.RunningReleaseIdentified { observation: obs } =>
         if (obs.revision as String) != (expected_revision as String) {
           HealthzBodyDoesNotGround {
             cause: ProcessRevisionMismatch {
@@ -545,7 +452,7 @@ fn healthz_body_verdict(
               observed: obs.surface_bundle_identity.digest as String,
             },
           }
-        } else if !roadmap_site_healthz_surface_is_current(bundle: bundle, observed_body: body) {
+        } else if !gunbc.roadmap.roadmap_site_surface_expect.roadmap_site_healthz_surface_is_current(bundle: bundle, observed_body: body) {
           HealthzBodyDoesNotGround {
             cause: ServedSurfaceStale {
               observed: body,
@@ -560,12 +467,12 @@ fn healthz_body_verdict(
 }
 
 fn show_healthz_read_fixture_healthy(
-  bundle: RoadmapSiteSurfaceBundle,
-  release_revision: CommitSha,
-) -> ShowEffectiveRead<HealthzEffectiveRead> {
-  ReadObserved {
-    value: HealthzBodyRead {
-      body: healthz_body_with_release_identity(
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  release_revision: std.types.CommitSha,
+) -> std.realization_reconcile.ShowEffectiveRead<gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead> {
+  std.realization_reconcile.ReadObserved {
+    value: gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead {
+      body: gunbc.roadmap.roadmap_site_surface_render.healthz_body_with_release_identity(
         dispatch: bundle.dispatch_json,
         daily: bundle.daily_html,
         dispatch_js: bundle.dispatch_js,
@@ -577,26 +484,26 @@ fn show_healthz_read_fixture_healthy(
 }
 
 fn live_deploy_service_ready_once_for_deploy(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
 ) -> ServiceReadiness {
-  let verdict = host_effect_privilege_verdict(access: access, fixture_actor: Absent)
+  let verdict = gunbc.host.host_effect_realize.host_effect_privilege_verdict(access: access, fixture_actor: std.optional.Absent)
   match verdict {
-    Deny { refusal: _ } =>
-      Refused {
+    std.access.Deny { refusal: _ } =>
+      gunbc.readiness.Refused {
         cause: ServiceReadinessAccessDenied {
-          reason: deploy_access_decision_reason(d: verdict),
+          reason: gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: verdict),
         },
       }
-    Permit => {
-      let bundle = roadmap_site_tree_surface_bundle()
+    std.access.Permit => {
+      let bundle = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
       service_readiness_with_served_roadmap_readiness(
         fingerprint: service_readiness_with_tailnet_door(
           loopback: observe_service_readiness_from_healthz(
             read: live_deploy_healthz_get_for_port(
-              port: deployment_plan_listen_port(spec: spec),
+              port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
               spec: spec,
               transport: transport,
             ),
@@ -604,11 +511,11 @@ fn live_deploy_service_ready_once_for_deploy(
             expected_revision: candidate.revision,
             expected_surface_identity: candidate.expected_surface_identity,
           ),
-          door_socket: deployment_tailnet_door_socket(names: spec.names),
+          door_socket: gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names),
           door: fn() {
-            match deployment_tailnet_door_socket(names: spec.names) {
-              Absent => Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
-              Present { value: socket } =>
+            match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
+              std.optional.Absent => gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
+              std.optional.Present { value: socket } =>
                 observe_service_readiness_from_healthz(
                   read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
                   bundle: bundle,
@@ -620,7 +527,7 @@ fn live_deploy_service_ready_once_for_deploy(
         ),
         reply: fn() {
           live_deploy_roadmap_serve_readiness_get(
-            port: deployment_plan_listen_port(spec: spec),
+            port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
             spec: spec,
             transport: transport,
           )
@@ -631,13 +538,13 @@ fn live_deploy_service_ready_once_for_deploy(
 }
 
 fn live_deploy_service_ready_once_for_bundle(
-  bundle: RoadmapSiteSurfaceBundle,
-  release_revision: CommitSha,
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  release_revision: std.types.CommitSha,
 ) -> ServiceReadiness {
   match show_healthz_read_fixture_healthy(bundle: bundle, release_revision: release_revision) {
-    ReadAbsent { reason: why } =>
-      Pending { cause: ServiceProbeUnanswered { detail: why } }
-    ReadObserved { value: observed } =>
+    std.realization_reconcile.ReadAbsent { reason: why } =>
+      gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: why } }
+    std.realization_reconcile.ReadObserved { value: observed } =>
       observe_service_readiness_from_healthz(
         read: observed,
         bundle: bundle,
@@ -647,11 +554,11 @@ fn live_deploy_service_ready_once_for_bundle(
   }
 }
 
-fn roadmap_serve_readiness_reply_of_healthz_read(read: HealthzEffectiveRead) -> RoadmapServeReadinessReply {
+fn roadmap_serve_readiness_reply_of_healthz_read(read: gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead) -> gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply {
   match read {
-    HealthzBodyRead { body } => roadmap_serve_readiness_of_body(body: body)
-    HealthzAnsweredUnhealthy { status: _, detail } =>
-      ServeReadinessReplyUnreadable {
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body } => gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_of_body(body: body)
+    gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status: _, detail } =>
+      gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyUnreadable {
         reason: join(
           [
             "the readiness route answered a server error with a body that is neither a release identity nor a readiness reply: ",
@@ -660,36 +567,36 @@ fn roadmap_serve_readiness_reply_of_healthz_read(read: HealthzEffectiveRead) -> 
           "",
         ),
       }
-    HealthzProbeRefused { probe_error } => ServeReadinessReplyTransportRefused { detail: probe_error }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error } => gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyTransportRefused { detail: probe_error }
   }
 }
 
 fn live_deploy_roadmap_serve_readiness_get(
   port: Int,
-  spec: DeploymentSpec,
-  transport: HostEffectTransport,
-) -> RoadmapServeReadinessReply {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply {
   roadmap_serve_readiness_reply_of_healthz_read(
     read: live_deploy_healthz_get_for_port(
       port: port,
       spec: spec,
       transport: transport,
-      path: roadmap_serve_readiness_path,
+      path: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_path,
     ),
   )
 }
 
 fn service_readiness_with_served_roadmap_readiness(
   fingerprint: ServiceReadiness,
-  reply: fn() -> RoadmapServeReadinessReply,
+  reply: fn() -> gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply,
 ) -> ServiceReadiness {
   match fingerprint {
-    Refused { cause: c } => Refused { cause: c }
-    Pending { cause: c } => Pending { cause: c }
-    Ready { evidence: e } =>
+    gunbc.readiness.Refused { cause: c } => gunbc.readiness.Refused { cause: c }
+    gunbc.readiness.Pending { cause: c } => gunbc.readiness.Pending { cause: c }
+    gunbc.readiness.Ready { evidence: e } =>
       match reply() {
-        ServeReadinessReplyTransportRefused { detail } =>
-          Refused {
+        gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyTransportRefused { detail } =>
+          gunbc.readiness.Refused {
             cause: ServiceServedRoadmapRefused {
               detail: join(
                 [
@@ -701,29 +608,29 @@ fn service_readiness_with_served_roadmap_readiness(
               ),
             },
           }
-        ServeReadinessReplyUnreadable { reason } =>
-          Refused { cause: ServiceServedRoadmapRefused { detail: reason } }
-        ServeReadinessReplyReady { evidence: _ } => Ready { evidence: e }
-        ServeReadinessReplyPending { arm: arm, detail: d } =>
-          Pending { cause: ServiceServedRoadmapPending { detail: join([arm, ": ", d], "") } }
-        ServeReadinessReplyRefused { arm: arm, detail: d } =>
-          Refused { cause: ServiceServedRoadmapRefused { detail: join([arm, ": ", d], "") } }
+        gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyUnreadable { reason } =>
+          gunbc.readiness.Refused { cause: ServiceServedRoadmapRefused { detail: reason } }
+        gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady { evidence: _ } => gunbc.readiness.Ready { evidence: e }
+        gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyPending { arm: arm, detail: d } =>
+          gunbc.readiness.Pending { cause: ServiceServedRoadmapPending { detail: join([arm, ": ", d], "") } }
+        gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyRefused { arm: arm, detail: d } =>
+          gunbc.readiness.Refused { cause: ServiceServedRoadmapRefused { detail: join([arm, ": ", d], "") } }
       }
   }
 }
 
 fn capture_unit_diagnosis(
-  spec: DeploymentSpec,
-  transport: HostEffectTransport,
-  access: DeployAccess,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
 ) -> String {
-  let verdict = host_effect_privilege_verdict(access: access, fixture_actor: Absent)
+  let verdict = gunbc.host.host_effect_realize.host_effect_privilege_verdict(access: access, fixture_actor: std.optional.Absent)
   match verdict {
-    Deny { refusal: _ } =>
-      concat("unit diagnosis capture failed: ", deploy_access_decision_reason(d: verdict))
-    Permit =>
-      unit_status_capture_text(
-        capture: systemctl_status_read(
+    std.access.Deny { refusal: _ } =>
+      concat("unit diagnosis capture failed: ", gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: verdict))
+    std.access.Permit =>
+      gunbc.systemctl_status_read.unit_status_capture_text(
+        capture: gunbc.systemctl_status_read.systemctl_status_read(
           transport: transport,
           unit: spec.service.unit_name,
         )
@@ -733,31 +640,31 @@ fn capture_unit_diagnosis(
 
 type ServiceReadyPollOutcome =
     PollSettled { result: ServiceReadiness }
-  | PollRefusedAtBound { refusal: ServiceNotReady }
+  | PollRefusedAtBound { refusal: gunbc.live_deploy.service_ready.ServiceNotReady }
 
-fn poll_bound_refusal(spec: DeploymentSpec, last_probe: String) -> ServiceNotReady {
-  ServiceNotReady {
+fn poll_bound_refusal(spec: gunbc.live_deploy.spec.DeploymentSpec, last_probe: String) -> gunbc.live_deploy.service_ready.ServiceNotReady {
+  gunbc.live_deploy.service_ready.ServiceNotReady {
     unit: spec.service.unit_name,
-    endpoint: live_deploy_service_ready_endpoint_authority,
-    waited: live_deploy_service_ready_poll_bound,
+    endpoint: gunbc.live_deploy.service_ready.live_deploy_service_ready_endpoint_authority,
+    waited: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
     last_probe: last_probe,
-    unit_diagnosis: UnitDiagnosisUnavailable,
+    unit_diagnosis: gunbc.live_deploy.service_ready.UnitDiagnosisUnavailable,
   }
 }
 
-fn poll_bound_readiness(refusal: ServiceNotReady) -> ServiceReadiness {
-  Refused { cause: ServiceReadinessPollBound { refusal: refusal } }
+fn poll_bound_readiness(refusal: gunbc.live_deploy.service_ready.ServiceNotReady) -> ServiceReadiness {
+  gunbc.readiness.Refused { cause: ServiceReadinessPollBound { refusal: refusal } }
 }
 
 fn live_deploy_poll_service_ready_outcome_after_attempts(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
   attempt: Int,
   last_probe: String,
 ) -> ServiceReadyPollOutcome {
-  let max_attempts = live_deploy_service_ready_poll_max_attempts()
+  let max_attempts = gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_max_attempts()
   if attempt >= max_attempts {
     PollRefusedAtBound { refusal: poll_bound_refusal(spec: spec, last_probe: last_probe) }
   } else {
@@ -768,10 +675,10 @@ fn live_deploy_poll_service_ready_outcome_after_attempts(
       access: access,
     )
     match probe {
-      Ready { evidence: _ } => PollSettled { result: probe }
-      Refused { cause: _ } => PollSettled { result: probe }
-      Pending { cause: _ } => {
-        let delay = sleep_delay_seconds_second_carrier_projection(duration: live_deploy_service_ready_poll_cadence)
+      gunbc.readiness.Ready { evidence: _ } => PollSettled { result: probe }
+      gunbc.readiness.Refused { cause: _ } => PollSettled { result: probe }
+      gunbc.readiness.Pending { cause: _ } => {
+        let delay = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_cadence)
         if delay {
           live_deploy_poll_service_ready_outcome_after_attempts(
             spec: spec,
@@ -792,10 +699,10 @@ fn live_deploy_poll_service_ready_outcome_after_attempts(
 }
 
 fn live_deploy_poll_service_ready_after_attempts(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
   attempt: Int,
   last_probe: String,
 ) -> ServiceReadiness {
@@ -819,10 +726,10 @@ fn last_probe_from_attempt(
 }
 
 fn live_deploy_poll_until_service_ready_for_deploy(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
 ) -> ServiceReadiness {
   match live_deploy_poll_service_ready_outcome_after_attempts(
     spec: spec,
@@ -835,7 +742,7 @@ fn live_deploy_poll_until_service_ready_for_deploy(
     PollSettled { result: r } => r
     PollRefusedAtBound { refusal: refusal } =>
       poll_bound_readiness(
-        refusal: service_not_ready_with_captured_diagnosis(
+        refusal: gunbc.live_deploy.service_ready.service_not_ready_with_captured_diagnosis(
           refusal: refusal,
           text: capture_unit_diagnosis(
             spec: spec,
@@ -848,9 +755,9 @@ fn live_deploy_poll_until_service_ready_for_deploy(
 }
 
 fn live_deploy_poll_until_service_ready(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  access: DeployAccess,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
 ) -> ServiceReadiness {
   live_deploy_poll_until_service_ready_for_deploy(
     spec: spec,
@@ -862,11 +769,11 @@ fn live_deploy_poll_until_service_ready(
 
 data nfr_reason_release_identity_absent_split: String = "one-special-variant split over RunningReleaseUnidentifiedCause: ReleaseRevisionAbsent answers ProcessIdentityAbsent because a process predating the identity channel is a MIGRATION state, and the other nine causes answer ProcessIdentityMalformed because a live channel carrying something that is not an identity is a DEFECT in the deploying machinery. The nine share one arm because they already differ where it matters — running_release_unidentified_detail names each cause before the match runs, so the arm carries the distinction rather than erasing it, and enumerating the nine would clone one arm nine times (the gunbc.design_argument::minimize_redundancy redundancy, not the gunbc.design_argument::closed_grounded_substrate totality). Landed with Phase A release-identity readiness; declared at landing so the ratchet arms with the code."
 
-data nfr_dissolve_release_identity_absent_split: DissolutionCondition = unbound_dissolution(description: "the migration arm becomes unreachable once the identity-publishing release is deployed everywhere routed, at which point ReleaseRevisionAbsent is the executing RED control rather than a live arm; the split then folds into a derived migration-vs-defect partition over RunningReleaseUnidentifiedCause (the same derived-from-inhabitance move that clears the terminal-absorption rows) and this row deletes with it.")
+data nfr_dissolve_release_identity_absent_split: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the migration arm becomes unreachable once the identity-publishing release is deployed everywhere routed, at which point ReleaseRevisionAbsent is the executing RED control rather than a live arm; the split then folds into a derived migration-vs-defect partition over RunningReleaseUnidentifiedCause (the same derived-from-inhabitance move that clears the terminal-absorption rows) and this row deletes with it.")
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow {
-      subject: PathSubject { path: "healthz_release_identity_refusal" },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "healthz_release_identity_refusal" },
       reason: nfr_reason_release_identity_absent_split,
       dissolution: nfr_dissolve_release_identity_absent_split,
     },

@@ -1,27 +1,23 @@
 module gunbc.serving.replica_endpoint_launch
 
-import std.types { Bool, String, NonEmptyStr }
-import product.fabric.demand { ObservationReceiptRef }
-import std.content_hash { identity_frame }
-import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
 
 type ReplicaEndpointLaunch sole_constructor {
-  replica: RentedReplicaIdentity
-  endpoint: NonEmptyStr
-  process_start_field: NonEmptyStr
+  replica: gunbc.serving.rented_replica.RentedReplicaIdentity
+  endpoint: std.types.NonEmptyStr
+  process_start_field: std.types.NonEmptyStr
 }
 
-fn replica_endpoint_launch(replica: RentedReplicaIdentity, endpoint: NonEmptyStr, process_start_field: NonEmptyStr) -> ReplicaEndpointLaunch {
+fn replica_endpoint_launch(replica: gunbc.serving.rented_replica.RentedReplicaIdentity, endpoint: std.types.NonEmptyStr, process_start_field: std.types.NonEmptyStr) -> ReplicaEndpointLaunch {
   ReplicaEndpointLaunch { replica: replica, endpoint: endpoint, process_start_field: process_start_field }
 }
 
-fn replica_endpoint_launch_key(launch: ReplicaEndpointLaunch) -> NonEmptyStr {
+fn replica_endpoint_launch_key(launch: ReplicaEndpointLaunch) -> std.types.NonEmptyStr {
   concat(
-    identity_frame(label: "replica", value: rented_replica_wire(id: launch.replica)),
+    std.content_hash.identity_frame(label: "replica", value: gunbc.serving.rented_replica.rented_replica_wire(id: launch.replica)),
     concat(
-      identity_frame(label: "endpoint", value: launch.endpoint as String),
-      identity_frame(label: "process-start", value: launch.process_start_field as String)),
-  ) as NonEmptyStr
+      std.content_hash.identity_frame(label: "endpoint", value: launch.endpoint as String),
+      std.content_hash.identity_frame(label: "process-start", value: launch.process_start_field as String)),
+  ) as std.types.NonEmptyStr
 }
 
 fn replica_endpoint_launch_is(launch: ReplicaEndpointLaunch, other: ReplicaEndpointLaunch) -> Bool {
@@ -29,7 +25,7 @@ fn replica_endpoint_launch_is(launch: ReplicaEndpointLaunch, other: ReplicaEndpo
 }
 
 type ReplicaLaunchObservation
-  = ReplicaLaunchObserved { launch: ReplicaEndpointLaunch, receipt: ObservationReceiptRef }
-  | ReplicaLaunchUnobserved { replica: RentedReplicaIdentity, obligation: NonEmptyStr }
+  = ReplicaLaunchObserved { launch: ReplicaEndpointLaunch, receipt: product.fabric.demand.ObservationReceiptRef }
+  | ReplicaLaunchUnobserved { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, obligation: std.types.NonEmptyStr }
 
-data replica_incarnation_unverified_obligation: NonEmptyStr = "the owner launch is identified only by the endpoint's process-start field; no replica incarnation check has verified it, so reuse and replacement are not judged and the session stays pinned" as NonEmptyStr
+data replica_incarnation_unverified_obligation: std.types.NonEmptyStr = "the owner launch is identified only by the endpoint's process-start field; no replica incarnation check has verified it, so reuse and replacement are not judged and the session stays pinned" as std.types.NonEmptyStr

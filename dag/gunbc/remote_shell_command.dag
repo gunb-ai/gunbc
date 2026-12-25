@@ -1,27 +1,5 @@
 module gunbc.remote_shell_command
 
-import std.types { String, List, NonEmptyStr, Bool, Int }
-import std.algebra { list_map, for_all }
-import extdeps.posix.shell_command_language {
-  posix_single_quote,
-  emit_posix_redirection,
-  PosixRedirection,
-  PosixRedirectStdoutClobber,
-  PosixRedirectStdoutAppend,
-  PosixRedirectStderrClobber,
-  PosixRedirectStderrAppend,
-  PosixRedirectStderrDupStdout,
-  PosixRedirectPathname,
-}
-import extdeps.posix.process {
-  PosixProcessStdio,
-  PosixProcessStdioUnchanged,
-  PosixProcessStdoutAndStderrToOneFile,
-  PosixProcessStdoutAndStderrToSeparateFiles,
-  PosixFileOpenMode,
-  PosixFileTruncate,
-  PosixFileAppend,
-}
 
 type RemoteExecCommandInterpretation
   = PosixShellInterpreted
@@ -32,8 +10,8 @@ data openssh_login_shell_interpretation: RemoteExecCommandInterpretation = Posix
 data openbmc_dropbear_interpretation: RemoteExecCommandInterpretation = PosixShellInterpreted
 
 type ShellSimpleCommand {
-  words: List<NonEmptyStr>
-  redirections: List<PosixRedirection>
+  words: std.types.List<std.types.NonEmptyStr>
+  redirections: std.types.List<extdeps.posix.shell_command_language.PosixRedirection>
 }
 
 type SimpleCommandRefusalCause
@@ -43,36 +21,36 @@ type SimpleCommandOutcome
   = SimpleCommandBuilt { command: ShellSimpleCommand }
   | SimpleCommandRefused { cause: SimpleCommandRefusalCause }
 
-fn simple_command(argv: List<NonEmptyStr>) -> SimpleCommandOutcome {
-  if length(xs: argv) == 0 {
+fn simple_command(argv: std.types.List<std.types.NonEmptyStr>) -> SimpleCommandOutcome {
+  if std.algebra.length(xs: argv) == 0 {
     SimpleCommandRefused { cause: SimpleCommandEmptyArgv {} }
   } else {
     SimpleCommandBuilt { command: ShellSimpleCommand { words: argv, redirections: [] } }
   }
 }
 
-fn shell_quote_word(word: NonEmptyStr) -> NonEmptyStr {
-  posix_single_quote(spelling: word as String) as NonEmptyStr
+fn shell_quote_word(word: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  extdeps.posix.shell_command_language.posix_single_quote(spelling: word as String) as std.types.NonEmptyStr
 }
 
-fn emit_remote_shell(command: ShellSimpleCommand) -> NonEmptyStr {
+fn emit_remote_shell(command: ShellSimpleCommand) -> std.types.NonEmptyStr {
   concat(
-    join(list_map(xs: command.words, f: fn(w) { shell_quote_word(word: w) as String }), " "),
-    join(list_map(xs: command.redirections, f: fn(r) { emit_posix_redirection(redir: r) }), ""),
-  ) as NonEmptyStr
+    join(std.algebra.list_map(xs: command.words, f: fn(w) { shell_quote_word(word: w) as String }), " "),
+    join(std.algebra.list_map(xs: command.redirections, f: fn(r) { extdeps.posix.shell_command_language.emit_posix_redirection(redir: r) }), ""),
+  ) as std.types.NonEmptyStr
 }
 
 type ShellCommandInDirectory {
-  directory: NonEmptyStr
+  directory: std.types.NonEmptyStr
   command: ShellSimpleCommand
 }
 
-fn emit_remote_shell_in_directory(c: ShellCommandInDirectory) -> NonEmptyStr {
-  join(["cd -- ", shell_quote_word(word: c.directory) as String, " && exec ", emit_remote_shell(command: c.command) as String], "") as NonEmptyStr
+fn emit_remote_shell_in_directory(c: ShellCommandInDirectory) -> std.types.NonEmptyStr {
+  join(["cd -- ", shell_quote_word(word: c.directory) as String, " && exec ", emit_remote_shell(command: c.command) as String], "") as std.types.NonEmptyStr
 }
 
 type RemoteExecCommand sole_constructor {
-  rendered: NonEmptyStr
+  rendered: std.types.NonEmptyStr
 }
 
 type RemoteExecCommandRefusalCause
@@ -83,7 +61,7 @@ type RemoteExecCommandOutcome
   = RemoteExecCommandBuilt { command: RemoteExecCommand }
   | RemoteExecCommandRefused { cause: RemoteExecCommandRefusalCause }
 
-fn remote_exec_command_rendered(command: RemoteExecCommand) -> NonEmptyStr { command.rendered }
+fn remote_exec_command_rendered(command: RemoteExecCommand) -> std.types.NonEmptyStr { command.rendered }
 
 fn remote_exec_from_simple_command(cmd: ShellSimpleCommand) -> RemoteExecCommandOutcome {
   RemoteExecCommandBuilt {
@@ -92,36 +70,36 @@ fn remote_exec_from_simple_command(cmd: ShellSimpleCommand) -> RemoteExecCommand
 }
 
 fn remote_exec_command_string(
-  argv: List<NonEmptyStr>,
+  argv: std.types.List<std.types.NonEmptyStr>,
   interpretation: RemoteExecCommandInterpretation
 ) -> RemoteExecCommandOutcome {
   remote_exec_command_string_with_stdio(
     argv: argv,
-    stdio: PosixProcessStdioUnchanged,
+    stdio: extdeps.posix.process.PosixProcessStdioUnchanged,
     interpretation: interpretation,
   )
 }
 
-fn posix_stdout_redirection(path: PosixRedirectPathname, mode: PosixFileOpenMode) -> PosixRedirection {
+fn posix_stdout_redirection(path: extdeps.posix.shell_command_language.PosixRedirectPathname, mode: extdeps.posix.process.PosixFileOpenMode) -> extdeps.posix.shell_command_language.PosixRedirection {
   match mode {
-    PosixFileTruncate => PosixRedirectStdoutClobber { word: path }
-    PosixFileAppend => PosixRedirectStdoutAppend { word: path }
+    extdeps.posix.process.PosixFileTruncate => extdeps.posix.shell_command_language.PosixRedirectStdoutClobber { word: path }
+    extdeps.posix.process.PosixFileAppend => extdeps.posix.shell_command_language.PosixRedirectStdoutAppend { word: path }
   }
 }
 
-fn posix_stderr_file_redirection(path: PosixRedirectPathname, mode: PosixFileOpenMode) -> PosixRedirection {
+fn posix_stderr_file_redirection(path: extdeps.posix.shell_command_language.PosixRedirectPathname, mode: extdeps.posix.process.PosixFileOpenMode) -> extdeps.posix.shell_command_language.PosixRedirection {
   match mode {
-    PosixFileTruncate => PosixRedirectStderrClobber { word: path }
-    PosixFileAppend => PosixRedirectStderrAppend { word: path }
+    extdeps.posix.process.PosixFileTruncate => extdeps.posix.shell_command_language.PosixRedirectStderrClobber { word: path }
+    extdeps.posix.process.PosixFileAppend => extdeps.posix.shell_command_language.PosixRedirectStderrAppend { word: path }
   }
 }
 
-fn posix_stdio_redirections(stdio: PosixProcessStdio) -> List<PosixRedirection> {
+fn posix_stdio_redirections(stdio: extdeps.posix.process.PosixProcessStdio) -> std.types.List<extdeps.posix.shell_command_language.PosixRedirection> {
   match stdio {
-    PosixProcessStdioUnchanged => []
-    PosixProcessStdoutAndStderrToOneFile { path: path, mode: mode } =>
-      [posix_stdout_redirection(path: path, mode: mode), PosixRedirectStderrDupStdout]
-    PosixProcessStdoutAndStderrToSeparateFiles {
+    extdeps.posix.process.PosixProcessStdioUnchanged => []
+    extdeps.posix.process.PosixProcessStdoutAndStderrToOneFile { path: path, mode: mode } =>
+      [posix_stdout_redirection(path: path, mode: mode), extdeps.posix.shell_command_language.PosixRedirectStderrDupStdout]
+    extdeps.posix.process.PosixProcessStdoutAndStderrToSeparateFiles {
       stdout_path: out_p,
       stderr_path: err_p,
       stdout_mode: out_m,
@@ -135,8 +113,8 @@ fn posix_stdio_redirections(stdio: PosixProcessStdio) -> List<PosixRedirection> 
 }
 
 fn remote_exec_command_string_with_stdio(
-  argv: List<NonEmptyStr>,
-  stdio: PosixProcessStdio,
+  argv: std.types.List<std.types.NonEmptyStr>,
+  stdio: extdeps.posix.process.PosixProcessStdio,
   interpretation: RemoteExecCommandInterpretation
 ) -> RemoteExecCommandOutcome {
   match interpretation {
@@ -154,9 +132,9 @@ fn remote_exec_command_string_with_stdio(
 }
 
 type RemoteExecCommandLiveConfirmation
-  = RemoteExecCommandLiveConfirmationUnexecuted { trigger: NonEmptyStr }
-  | RemoteExecCommandLiveConfirmationObserved { target: NonEmptyStr, interpretation: RemoteExecCommandInterpretation }
+  = RemoteExecCommandLiveConfirmationUnexecuted { trigger: std.types.NonEmptyStr }
+  | RemoteExecCommandLiveConfirmationObserved { target: std.types.NonEmptyStr, interpretation: RemoteExecCommandInterpretation }
 
 data remote_exec_command_live_confirmation: RemoteExecCommandLiveConfirmation = RemoteExecCommandLiveConfirmationUnexecuted {
-  trigger: "run remote_exec_command_string over a real unsafe word (jq program, path with a space, or shell metacharacter) against a live SSH target -- an OpenSSH host to confirm openssh_login_shell_interpretation and an OpenBMC/Dropbear BMC to confirm openbmc_dropbear_interpretation -- and record the exact stdout/exit_code observed here, replacing this row with RemoteExecCommandLiveConfirmationObserved. What cannot execute in CI is this half: CI has no live BMC, so this receipt stays UNEXECUTED rather than being folded into the hermetic witnesses, which prove only that emit_remote_shell's output matches the cited single-quote encoding exactly -- never that the far side agrees" as NonEmptyStr
+  trigger: "run remote_exec_command_string over a real unsafe word (jq program, path with a space, or shell metacharacter) against a live SSH target -- an OpenSSH host to confirm openssh_login_shell_interpretation and an OpenBMC/Dropbear BMC to confirm openbmc_dropbear_interpretation -- and record the exact stdout/exit_code observed here, replacing this row with RemoteExecCommandLiveConfirmationObserved. What cannot execute in CI is this half: CI has no live BMC, so this receipt stays UNEXECUTED rather than being folded into the hermetic witnesses, which prove only that emit_remote_shell's output matches the cited single-quote encoding exactly -- never that the far side agrees" as std.types.NonEmptyStr
 }

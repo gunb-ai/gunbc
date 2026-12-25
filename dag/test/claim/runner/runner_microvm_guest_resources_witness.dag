@@ -1,0 +1,40 @@
+module test.claim.runner.runner_microvm_guest_resources_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn a_zero_vcpu_guest_is_refused_at_the_cardinality_test() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 0, mem_size_mib: 1024 }) {
+    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("vCPU count that is zero or negative")
+    _ => false
+  }
+}
+
+test fn a_zero_memory_guest_is_refused_at_the_magnitude_test() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 0 }) {
+    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("memory size that is zero or negative")
+    _ => false
+  }
+}
+
+test fn a_negative_memory_guest_is_refused_at_the_magnitude_test() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 0 - 1 }) {
+    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("memory size that is zero or negative")
+    _ => false
+  }
+}
+
+test fn a_zero_vcpu_and_negative_memory_guest_refuses_the_magnitude_first() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 0, mem_size_mib: 0 - 1 }) {
+    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("memory size that is zero or negative")
+    _ => false
+  }
+}
+
+test fn a_whole_guest_keeps_its_thread_count_and_memory_bytes() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 1024 }) {
+    gunbc.runner.runner_microvm.GuestResourcesValidated { memory: m, vcpus: v } =>
+      std.measure.hardware_thread_count_value(t: v) == 2 && std.measure.byte_size_count(b: m.bytes) == 1073741824
+    _ => false
+  }
+}

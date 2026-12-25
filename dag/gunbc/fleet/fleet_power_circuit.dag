@@ -1,131 +1,119 @@
 module gunbc.fleet.fleet_power_circuit
 
-import std.types { List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure { Watt, watt, watt_count }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_6ce85c, operator_host_e2d4b7,
-  operator_host_ba61f9,
-}
-import gunbc.design_ruling { breaker_circuit_members_and_john_power_facts_2026_11_28 }
 
-data surge_strip_h11_srv3_srv4: DeclarationRef = decl_ref(
+data surge_strip_h11_srv3_srv4: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.fleet.fleet_power_circuit",
   decl_name: "surge_strip_h11_srv3_srv4",
 )
-data breaker_srv1_ken: DeclarationRef = decl_ref(
+data breaker_srv1_ken: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.fleet.fleet_power_circuit",
   decl_name: "breaker_srv1_ken",
 )
 
 type CircuitRating
-  = RatingCited { carry_limit: Watt, standing: CitedFigureStanding }
-  | RatingOperatorStated { carry_limit: Watt, stated_by: DeclarationRef }
-  | RatingUnread { read_obligation: NonEmptyStr }
+  = RatingCited { carry_limit: std.measure.Watt, standing: extdeps.external_authority.CitedFigureStanding }
+  | RatingOperatorStated { carry_limit: std.measure.Watt, stated_by: std.decl_ref.DeclarationRef }
+  | RatingUnread { read_obligation: std.types.NonEmptyStr }
 
 type MemberDrawBound
-  = BoundStated { draw_limit: Watt, standing: CitedFigureStanding }
-  | BoundUnstated { read_obligation: NonEmptyStr }
+  = BoundStated { draw_limit: std.measure.Watt, standing: extdeps.external_authority.CitedFigureStanding }
+  | BoundUnstated { read_obligation: std.types.NonEmptyStr }
 
 type CircuitTrip {
-  at: NonEmptyStr
-  standing: CitedFigureStanding
-  load_note: NonEmptyStr
+  at: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+  load_note: std.types.NonEmptyStr
 }
 
 type SharedPowerCircuit {
-  identity: DeclarationRef
-  label: NonEmptyStr
-  members: List<HostIdentity>
+  identity: std.decl_ref.DeclarationRef
+  label: std.types.NonEmptyStr
+  members: std.types.List<product.host_identity.HostIdentity>
   rating: CircuitRating
   member_draw_bound: MemberDrawBound
-  trips: List<CircuitTrip>
+  trips: std.types.List<CircuitTrip>
 }
 
 data strip_trip_2026_11_24_first: CircuitTrip = CircuitTrip {
-  at: "2026-11-24 ~09:19 UTC" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "observed by the operator's session as h11/srv3/srv4 going unreachable, not by an instrument on the circuit: put a wattmeter or UPS on the strip and read its rating plate" as NonEmptyStr,
+  at: "2026-11-24 ~09:19 UTC" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "observed by the operator's session as h11/srv3/srv4 going unreachable, not by an instrument on the circuit: put a wattmeter or UPS on the strip and read its rating plate" as std.types.NonEmptyStr,
   },
-  load_note: "estimated 1.3-1.6 kW on the strip; likely trigger h11's R9700 drawing 400-450 W in two-second spikes (gunbc.serving.h11_r9700_strata_bench_receipt)" as NonEmptyStr,
+  load_note: "estimated 1.3-1.6 kW on the strip; likely trigger h11's R9700 drawing 400-450 W in two-second spikes (gunbc.serving.h11_r9700_strata_bench_receipt)" as std.types.NonEmptyStr,
 }
 
 data strip_trip_2026_11_24_second: CircuitTrip = CircuitTrip {
-  at: "2026-11-24 ~21:57 UTC" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "observed as a reboot of h11, srv3 and srv4 read at 22:03-22:05 UTC; no instrument on the circuit recorded the opening" as NonEmptyStr,
+  at: "2026-11-24 ~21:57 UTC" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "observed as a reboot of h11, srv3 and srv4 read at 22:03-22:05 UTC; no instrument on the circuit recorded the opening" as std.types.NonEmptyStr,
   },
-  load_note: "the GPUs were at 40 W again when it opened, which is the fact that reversed the earlier ruling that 10 W per card was not worth paying" as NonEmptyStr,
+  load_note: "the GPUs were at 40 W again when it opened, which is the fact that reversed the earlier ruling that 10 W per card was not worth paying" as std.types.NonEmptyStr,
 }
 
 data surge_strip: SharedPowerCircuit = SharedPowerCircuit {
   identity: surge_strip_h11_srv3_srv4,
-  label: "surge strip feeding h11 + srv3 + srv4" as NonEmptyStr,
-  members: [operator_host_6ce85c, operator_host_srv3, operator_host_srv4],
+  label: "surge strip feeding h11 + srv3 + srv4" as std.types.NonEmptyStr,
+  members: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
   rating: RatingUnread {
-    read_obligation: "the strip's rating plate has never been read and no wattmeter has ever been on it; until one is, no numeric bound exists for this circuit and a power ask against it can only be answered with what is unread" as NonEmptyStr,
+    read_obligation: "the strip's rating plate has never been read and no wattmeter has ever been on it; until one is, no numeric bound exists for this circuit and a power ask against it can only be answered with what is unread" as std.types.NonEmptyStr,
   },
   member_draw_bound: BoundUnstated {
-    read_obligation: "no per-member draw limit has been stated for this strip, and none can be derived from its unread rating; the operator states one, or a wattmeter on the strip plus per-host draws establish one" as NonEmptyStr,
+    read_obligation: "no per-member draw limit has been stated for this strip, and none can be derived from its unread rating; the operator states one, or a wattmeter on the strip plus per-host draws establish one" as std.types.NonEmptyStr,
   },
   trips: [strip_trip_2026_11_24_first, strip_trip_2026_11_24_second],
 }
 
 data breaker_srv1_ken_circuit: SharedPowerCircuit = SharedPowerCircuit {
   identity: breaker_srv1_ken,
-  label: "breaker carrying srv1 + ken + srv2 + john (15 A, 1800 W)" as NonEmptyStr,
-  members: [operator_host_srv1, operator_host_srv2, operator_host_ba61f9, operator_host_e2d4b7],
+  label: "breaker carrying srv1 + ken + srv2 + john (15 A, 1800 W)" as std.types.NonEmptyStr,
+  members: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7],
   rating: RatingOperatorStated {
-    carry_limit: watt(count: 1800),
-    stated_by: breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
+    carry_limit: std.measure.watt(count: 1800),
+    stated_by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
   },
   member_draw_bound: BoundUnstated {
-    read_obligation: "no per-member draw limit has been stated for this breaker either; it has not opened, which is not evidence of a bound" as NonEmptyStr,
+    read_obligation: "no per-member draw limit has been stated for this breaker either; it has not opened, which is not evidence of a bound" as std.types.NonEmptyStr,
   },
   trips: [],
 }
 
-fn fleet_power_circuits() -> List<SharedPowerCircuit> {
+fn fleet_power_circuits() -> std.types.List<SharedPowerCircuit> {
   [surge_strip, breaker_srv1_ken_circuit]
 }
 
-fn circuit_identity(c: SharedPowerCircuit) -> DeclarationRef { c.identity }
-fn circuit_label(c: SharedPowerCircuit) -> NonEmptyStr { c.label }
-fn circuit_members(c: SharedPowerCircuit) -> List<HostIdentity> { c.members }
-fn circuit_trips(c: SharedPowerCircuit) -> List<CircuitTrip> { c.trips }
-fn circuit_trip_at(t: CircuitTrip) -> NonEmptyStr { t.at }
-fn circuit_trip_standing(t: CircuitTrip) -> CitedFigureStanding { t.standing }
+fn circuit_identity(c: SharedPowerCircuit) -> std.decl_ref.DeclarationRef { c.identity }
+fn circuit_label(c: SharedPowerCircuit) -> std.types.NonEmptyStr { c.label }
+fn circuit_members(c: SharedPowerCircuit) -> std.types.List<product.host_identity.HostIdentity> { c.members }
+fn circuit_trips(c: SharedPowerCircuit) -> std.types.List<CircuitTrip> { c.trips }
+fn circuit_trip_at(t: CircuitTrip) -> std.types.NonEmptyStr { t.at }
+fn circuit_trip_standing(t: CircuitTrip) -> extdeps.external_authority.CitedFigureStanding { t.standing }
 
-fn circuit_carry_limit(c: SharedPowerCircuit) -> Optional<Watt> {
+fn circuit_carry_limit(c: SharedPowerCircuit) -> std.optional.Optional<std.measure.Watt> {
   match c.rating {
-    RatingCited { carry_limit: w, standing: _ } => Present { value: w }
-    RatingOperatorStated { carry_limit: w, stated_by: _ } => Present { value: w }
-    RatingUnread { read_obligation: _ } => Absent
+    RatingCited { carry_limit: w, standing: _ } => std.optional.Present { value: w }
+    RatingOperatorStated { carry_limit: w, stated_by: _ } => std.optional.Present { value: w }
+    RatingUnread { read_obligation: _ } => std.optional.Absent
   }
 }
 
-fn circuit_rating_read_obligation(c: SharedPowerCircuit) -> Optional<NonEmptyStr> {
+fn circuit_rating_read_obligation(c: SharedPowerCircuit) -> std.optional.Optional<std.types.NonEmptyStr> {
   match c.rating {
-    RatingCited { carry_limit: _, standing: _ } => Absent
-    RatingOperatorStated { carry_limit: _, stated_by: _ } => Absent
-    RatingUnread { read_obligation: o } => Present { value: o }
+    RatingCited { carry_limit: _, standing: _ } => std.optional.Absent
+    RatingOperatorStated { carry_limit: _, stated_by: _ } => std.optional.Absent
+    RatingUnread { read_obligation: o } => std.optional.Present { value: o }
   }
 }
 
 fn circuit_member_draw_bound(c: SharedPowerCircuit) -> MemberDrawBound { c.member_draw_bound }
 
-fn circuit_carries(c: SharedPowerCircuit, host: HostIdentity) -> Bool {
-  c.members.any(m => host_identity_eq(a: m, b: host))
+fn circuit_carries(c: SharedPowerCircuit, host: product.host_identity.HostIdentity) -> Bool {
+  c.members.any(m => product.host_identity.host_identity_eq(a: m, b: host))
 }
 
-fn circuits_carrying(host: HostIdentity) -> List<SharedPowerCircuit> {
+fn circuits_carrying(host: product.host_identity.HostIdentity) -> std.types.List<SharedPowerCircuit> {
   fleet_power_circuits().filter(c => circuit_carries(c: c, host: host))
 }
 
-data fleet_power_circuit_frontier: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.design_argument::consumption: read today by gunbc.serving.gpu_power_cap_pricing (the only fold that mints a hard constraint from a circuit, and it mints one only from a stated per-member bound, which neither circuit carries) and by gunbc.fleet.gpu_cap_policy_derivation (which sums a circuit only when its rating is grounded) and by test.claim.serving.gpu_power_cap_pricing_witness. Since 2026-11-28 the breaker carries the operator's stated 1800 W (gunbc.design_ruling::breaker_circuit_members_and_john_power_facts_2026_11_28) and the strip is the last RatingUnread member. TRIGGER: the strip's rating is read onto its row with a standing, or a wattmeter/UPS puts a measured draw on one of them, at which point RatingUnread loses its last member and a power ask against a named circuit becomes answerable in watts instead of in read obligations. Separately and NOT covered by that trigger: the strip has no PhysicalAssetIdentity in product.placement_supply, so the circuit is named by a DeclarationRef only; giving it an asset identity is an inventory change, not this module's." as NonEmptyStr
+data fleet_power_circuit_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: read today by gunbc.serving.gpu_power_cap_pricing (the only fold that mints a hard constraint from a circuit, and it mints one only from a stated per-member bound, which neither circuit carries) and by gunbc.fleet.gpu_cap_policy_derivation (which sums a circuit only when its rating is grounded) and by test.claim.serving.gpu_power_cap_pricing_witness. Since 2026-11-28 the breaker carries the operator's stated 1800 W (gunbc.design_ruling::breaker_circuit_members_and_john_power_facts_2026_11_28) and the strip is the last RatingUnread member. TRIGGER: the strip's rating is read onto its row with a standing, or a wattmeter/UPS puts a measured draw on one of them, at which point RatingUnread loses its last member and a power ask against a named circuit becomes answerable in watts instead of in read obligations. Separately and NOT covered by that trigger: the strip has no PhysicalAssetIdentity in product.placement_supply, so the circuit is named by a DeclarationRef only; giving it an asset identity is an inventory change, not this module's." as std.types.NonEmptyStr
 )

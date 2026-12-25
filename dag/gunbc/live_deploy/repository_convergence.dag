@@ -1,60 +1,5 @@
 module gunbc.live_deploy.repository_convergence
 
-import std.types { String, Bool, Int, List, Map, FilePath, NonEmptyStr }
-import extdeps.git { git_local_fetch_source_grant, git_local_fetch_upload_pack_command }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_delete,
-  FilesystemDeleted,
-  FilesystemDeleteTargetAbsent,
-  FilesystemDeleteRefused,
-  FilesystemDeleteKindUnrecognized,
-  filesystem_exact_read,
-  FilesystemExactPathRead,
-  FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable,
-  FilesystemExactPathKindUnrecognized,
-}
-import gunbc.repo_workspace { repo_workspace_footprints }
-import std.workspace_artifact {
-  WorkspaceArtifact,
-  RegenerableFromSource,
-  LocalCacheState,
-  PerDeveloperState,
-  HostOsMetadata,
-  SessionRuntimeState,
-  MayContainSecrets,
-  OutsideSubstrate,
-  SupersededAuthority,
-}
-import gunbc.repository { gunbc_repository }
-import std.algebra { trim, empty_map, map_insert, map_lookup }
-import std.list { first_duplicate_by_key }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.git.object_store { GitObjectId, git_object_id_eq, git_object_id_wire_hex }
-import extdeps.git.enumeration {
-  GitRefIdentity,
-  GitRefSetObservation,
-  GitRefSetObserved,
-  GitRefSetReadRefused,
-  GitRefSetUndecodable,
-  git_ref_set_observation_of,
-}
-import extdeps.git.worktree_enumeration {
-  GitWorktreeIdentity,
-  GitWorktreeCheckout,
-  GitWorktreeOnBranch,
-  GitWorktreeDetachedAt,
-  GitWorktreeBare,
-  GitWorktreeSetObservation,
-  GitWorktreeSetObserved,
-  GitWorktreeSetReadRefused,
-  GitWorktreeSetUndecodable,
-  git_worktree_set_observation_of,
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_path_is_private }
 
 type GitUntrackedObservation
   = GitUntrackedObserved { paths: String }
@@ -73,8 +18,8 @@ fn git_untracked_observation_of(
 }
 
 type RepositoryState {
-  refs: GitRefSetObservation
-  worktrees: GitWorktreeSetObservation
+  refs: extdeps.git.enumeration.GitRefSetObservation
+  worktrees: extdeps.git.worktree_enumeration.GitWorktreeSetObservation
   head: GitTextObservation
   reflog: GitTextObservation
   untracked: GitUntrackedObservation
@@ -156,23 +101,23 @@ type RepositoryConvergenceOutcome
   | ConvergenceBootstrapBaseRefRefused { base_ref: String, candidate: String, exit_code: Int, stderr: String }
   | ConvergenceBootstrapCheckoutRefused { branch: String, candidate: String, exit_code: Int, stderr: String }
 
-fn convergence_ref_matches(identity: GitRefIdentity, refname: String, objectname: GitObjectId) -> Bool {
-  identity.refname == refname && git_object_id_eq(left: identity.objectname, right: objectname)
+fn convergence_ref_matches(identity: extdeps.git.enumeration.GitRefIdentity, refname: String, objectname: extdeps.git.object_store.GitObjectId) -> Bool {
+  identity.refname == refname && extdeps.git.object_store.git_object_id_eq(left: identity.objectname, right: objectname)
 }
 
-fn convergence_ref_identity_matches(left: GitRefIdentity, right: GitRefIdentity) -> Bool {
+fn convergence_ref_identity_matches(left: extdeps.git.enumeration.GitRefIdentity, right: extdeps.git.enumeration.GitRefIdentity) -> Bool {
   left.refname == right.refname
-    && git_object_id_eq(left: left.objectname, right: right.objectname)
+    && extdeps.git.object_store.git_object_id_eq(left: left.objectname, right: right.objectname)
     && left.symref == right.symref
 }
 
-fn convergence_ref_follows_transition(r: GitRefIdentity, base_ref: String, primary_branch: String?) -> Bool {
+fn convergence_ref_follows_transition(r: extdeps.git.enumeration.GitRefIdentity, base_ref: String, primary_branch: String?) -> Bool {
   r.symref != "" && (r.symref == base_ref || optional_is_value(o: primary_branch, v: r.symref))
 }
 
 fn convergence_ref_preserved(
-  left: GitRefIdentity,
-  right: GitRefIdentity,
+  left: extdeps.git.enumeration.GitRefIdentity,
+  right: extdeps.git.enumeration.GitRefIdentity,
   base_ref: String,
   primary_branch: String?,
 ) -> Bool {
@@ -183,33 +128,33 @@ fn convergence_ref_preserved(
   }
 }
 
-fn convergence_refs_contain(refs: List<GitRefIdentity>, refname: String, objectname: GitObjectId) -> Bool {
+fn convergence_refs_contain(refs: std.types.List<extdeps.git.enumeration.GitRefIdentity>, refname: String, objectname: extdeps.git.object_store.GitObjectId) -> Bool {
   any(refs, r => convergence_ref_matches(identity: r, refname: refname, objectname: objectname))
 }
 
-fn convergence_index_by<T>(xs: List<T>, key: fn(T) -> String) -> Map<String, T> {
-  fold(xs, init: empty_map(), f: fn(m, x) { map_insert(m: m, key: key(x), value: x) })
+fn convergence_index_by<T>(xs: std.types.List<T>, key: fn(T) -> String) -> std.types.Map<String, T> {
+  fold(xs, init: std.algebra.empty_map(), f: fn(m, x) { std.algebra.map_insert(m: m, key: key(x), value: x) })
 }
 
 fn convergence_observation_is_well_formed(
-  refs_before: List<GitRefIdentity>,
-  refs_after: List<GitRefIdentity>,
-  worktrees_before: List<GitWorktreeIdentity>,
-  worktrees_after: List<GitWorktreeIdentity>,
+  refs_before: std.types.List<extdeps.git.enumeration.GitRefIdentity>,
+  refs_after: std.types.List<extdeps.git.enumeration.GitRefIdentity>,
+  worktrees_before: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
+  worktrees_after: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
 ) -> RepositoryConvergenceOutcome? {
-  match first_duplicate_by_key(xs: refs_before, key: r => r.refname) {
+  match std.list.first_duplicate_by_key(xs: refs_before, key: r => r.refname) {
     Present { value: d } => Present { value: ConvergencePreStateUnobservable {
       detail: join(["for-each-ref named the refname ", d.refname, " twice in the pre-state; a ref set is keyed by refname and a repeated name is not a well-formed set, so it is refused rather than indexed last-write-wins"], "")
     } }
-    Absent => match first_duplicate_by_key(xs: refs_after, key: r => r.refname) {
+    Absent => match std.list.first_duplicate_by_key(xs: refs_after, key: r => r.refname) {
       Present { value: d } => Present { value: ConvergencePostStateUnobservable {
         detail: join(["for-each-ref named the refname ", d.refname, " twice in the post-state; a ref set is keyed by refname and a repeated name is not a well-formed set, so it is refused rather than indexed last-write-wins"], "")
       } }
-      Absent => match first_duplicate_by_key(xs: worktrees_before, key: w => w.path) {
+      Absent => match std.list.first_duplicate_by_key(xs: worktrees_before, key: w => w.path) {
         Present { value: d } => Present { value: ConvergencePreStateUnobservable {
           detail: join(["worktree-list named the path ", d.path, " twice in the pre-state; a worktree set is keyed by path and a repeated path is not a well-formed set, so it is refused rather than indexed last-write-wins"], "")
         } }
-        Absent => match first_duplicate_by_key(xs: worktrees_after, key: w => w.path) {
+        Absent => match std.list.first_duplicate_by_key(xs: worktrees_after, key: w => w.path) {
           Present { value: d } => Present { value: ConvergencePostStateUnobservable {
             detail: join(["worktree-list named the path ", d.path, " twice in the post-state; a worktree set is keyed by path and a repeated path is not a well-formed set, so it is refused rather than indexed last-write-wins"], "")
           } }
@@ -221,26 +166,26 @@ fn convergence_observation_is_well_formed(
 }
 
 fn convergence_first_rebound_ref(
-  before: List<GitRefIdentity>,
-  after_index: Map<String, GitRefIdentity>,
+  before: std.types.List<extdeps.git.enumeration.GitRefIdentity>,
+  after_index: std.types.Map<String, extdeps.git.enumeration.GitRefIdentity>,
   base_ref: String,
   primary_branch: String?,
 ) -> RepositoryConvergenceOutcome? {
   let changed = before |> filter(r =>
     r.refname != base_ref && !optional_is_value(o: primary_branch, v: r.refname)
-      && match map_lookup(m: after_index, key: r.refname) {
+      && match std.algebra.map_lookup(m: after_index, key: r.refname) {
         Absent => false
         Present { value: seen } => !convergence_ref_preserved(left: r, right: seen, base_ref: base_ref, primary_branch: primary_branch)
       }
   )
   match changed.first() {
     Absent => none
-    Present { value: prior } => match map_lookup(m: after_index, key: prior.refname) {
+    Present { value: prior } => match std.algebra.map_lookup(m: after_index, key: prior.refname) {
       Absent => none
       Present { value: seen } => Present { value: ConvergenceRefRebound {
         refname: prior.refname,
-        before_object: git_object_id_wire_hex(oid: prior.objectname) as String,
-        after_object: git_object_id_wire_hex(oid: seen.objectname) as String,
+        before_object: extdeps.git.object_store.git_object_id_wire_hex(oid: prior.objectname) as String,
+        after_object: extdeps.git.object_store.git_object_id_wire_hex(oid: seen.objectname) as String,
         before_target: prior.symref,
         after_target: seen.symref,
       } }
@@ -249,14 +194,14 @@ fn convergence_first_rebound_ref(
 }
 
 fn convergence_first_lost_ref(
-  before: List<GitRefIdentity>,
-  after_index: Map<String, GitRefIdentity>,
+  before: std.types.List<extdeps.git.enumeration.GitRefIdentity>,
+  after_index: std.types.Map<String, extdeps.git.enumeration.GitRefIdentity>,
   base_ref: String,
   primary_branch: String?,
-) -> GitRefIdentity? {
+) -> extdeps.git.enumeration.GitRefIdentity? {
   let moved_or_lost = before |> filter(r =>
     r.refname != base_ref && !optional_is_value(o: primary_branch, v: r.refname)
-      && match map_lookup(m: after_index, key: r.refname) {
+      && match std.algebra.map_lookup(m: after_index, key: r.refname) {
         Absent => true
         Present { value: a } => !convergence_ref_preserved(left: r, right: a, base_ref: base_ref, primary_branch: primary_branch)
       }
@@ -264,52 +209,52 @@ fn convergence_first_lost_ref(
   moved_or_lost.first()
 }
 
-fn convergence_checkout_binding(checkout: GitWorktreeCheckout) -> String {
+fn convergence_checkout_binding(checkout: extdeps.git.worktree_enumeration.GitWorktreeCheckout) -> String {
   match checkout {
-    GitWorktreeOnBranch { head: _, branch: b } => join(["branch:", b], "")
-    GitWorktreeDetachedAt { head: _ } => "detached"
-    GitWorktreeBare => "bare"
+    extdeps.git.worktree_enumeration.GitWorktreeOnBranch { head: _, branch: b } => join(["branch:", b], "")
+    extdeps.git.worktree_enumeration.GitWorktreeDetachedAt { head: _ } => "detached"
+    extdeps.git.worktree_enumeration.GitWorktreeBare => "bare"
   }
 }
 
-fn convergence_worktree_identity_matches(left: GitWorktreeIdentity, right: GitWorktreeIdentity) -> Bool {
+fn convergence_worktree_identity_matches(left: extdeps.git.worktree_enumeration.GitWorktreeIdentity, right: extdeps.git.worktree_enumeration.GitWorktreeIdentity) -> Bool {
   left.path == right.path
     && convergence_checkout_binding(checkout: left.checkout) == convergence_checkout_binding(checkout: right.checkout)
     && match left.checkout {
-      GitWorktreeOnBranch { head: lh, branch: _ } => match right.checkout {
-        GitWorktreeOnBranch { head: rh, branch: _ } => git_object_id_eq(left: lh, right: rh)
-        GitWorktreeDetachedAt { head: _ } => false
-        GitWorktreeBare => false
+      extdeps.git.worktree_enumeration.GitWorktreeOnBranch { head: lh, branch: _ } => match right.checkout {
+        extdeps.git.worktree_enumeration.GitWorktreeOnBranch { head: rh, branch: _ } => extdeps.git.object_store.git_object_id_eq(left: lh, right: rh)
+        extdeps.git.worktree_enumeration.GitWorktreeDetachedAt { head: _ } => false
+        extdeps.git.worktree_enumeration.GitWorktreeBare => false
       }
-      GitWorktreeDetachedAt { head: lh } => match right.checkout {
-        GitWorktreeDetachedAt { head: rh } => git_object_id_eq(left: lh, right: rh)
-        GitWorktreeOnBranch { head: _, branch: _ } => false
-        GitWorktreeBare => false
+      extdeps.git.worktree_enumeration.GitWorktreeDetachedAt { head: lh } => match right.checkout {
+        extdeps.git.worktree_enumeration.GitWorktreeDetachedAt { head: rh } => extdeps.git.object_store.git_object_id_eq(left: lh, right: rh)
+        extdeps.git.worktree_enumeration.GitWorktreeOnBranch { head: _, branch: _ } => false
+        extdeps.git.worktree_enumeration.GitWorktreeBare => false
       }
-      GitWorktreeBare => match right.checkout { GitWorktreeBare => true GitWorktreeOnBranch { head: _, branch: _ } => false GitWorktreeDetachedAt { head: _ } => false }
+      extdeps.git.worktree_enumeration.GitWorktreeBare => match right.checkout { extdeps.git.worktree_enumeration.GitWorktreeBare => true extdeps.git.worktree_enumeration.GitWorktreeOnBranch { head: _, branch: _ } => false extdeps.git.worktree_enumeration.GitWorktreeDetachedAt { head: _ } => false }
     }
     && left.locked == right.locked
     && left.prunable == right.prunable
 }
 
-fn convergence_worktree_at(worktrees: List<GitWorktreeIdentity>, path: String) -> GitWorktreeIdentity? {
+fn convergence_worktree_at(worktrees: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>, path: String) -> extdeps.git.worktree_enumeration.GitWorktreeIdentity? {
   worktrees |> filter(w => w.path == path) |> first()
 }
 
-fn convergence_is_transient_worktree(entry: GitWorktreeIdentity) -> Bool {
-  roadmap_event_snapshot_path_is_private(path: entry.path)
+fn convergence_is_transient_worktree(entry: extdeps.git.worktree_enumeration.GitWorktreeIdentity) -> Bool {
+  gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_path_is_private(path: entry.path)
 }
 
 fn convergence_first_worktree_fault(
-  before: List<GitWorktreeIdentity>,
-  after: List<GitWorktreeIdentity>,
-  before_index: Map<String, GitWorktreeIdentity>,
-  after_index: Map<String, GitWorktreeIdentity>,
+  before: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
+  after: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
+  before_index: std.types.Map<String, extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
+  after_index: std.types.Map<String, extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
   primary_path: String,
 ) -> RepositoryConvergenceOutcome? {
   let linked = before |> filter(w => w.path != primary_path && !convergence_is_transient_worktree(entry: w))
   let faults = linked |> filter(w =>
-    match map_lookup(m: after_index, key: w.path) {
+    match std.algebra.map_lookup(m: after_index, key: w.path) {
       Absent => true
       Present { value: seen } =>
         !convergence_worktree_identity_matches(left: w, right: seen)
@@ -319,7 +264,7 @@ fn convergence_first_worktree_fault(
     Absent => match after |> filter(w =>
       w.path != primary_path
         && !convergence_is_transient_worktree(entry: w)
-        && match map_lookup(m: before_index, key: w.path) {
+        && match std.algebra.map_lookup(m: before_index, key: w.path) {
           Absent => true
           Present { value: _ } => false
         }
@@ -329,7 +274,7 @@ fn convergence_first_worktree_fault(
         Present { value: ConvergenceUnexpectedWorktree { path: added.path } }
     }
     Present { value: w } =>
-      match map_lookup(m: after_index, key: w.path) {
+      match std.algebra.map_lookup(m: after_index, key: w.path) {
         Absent => Present { value: ConvergenceWorktreeDisappeared { path: w.path } }
         Present { value: seen } =>
           Present {
@@ -345,39 +290,39 @@ fn convergence_first_worktree_fault(
   }
 }
 
-fn convergence_refs_of(observation: GitRefSetObservation) -> List<GitRefIdentity>? {
+fn convergence_refs_of(observation: extdeps.git.enumeration.GitRefSetObservation) -> std.types.List<extdeps.git.enumeration.GitRefIdentity>? {
   match observation {
-    GitRefSetObserved { refs: rs } => Present { value: rs }
-    GitRefSetReadRefused { exit_code: _, stderr: _ } => Absent
-    GitRefSetUndecodable { record_index: _, raw_record: _, reason: _ } => Absent
+    extdeps.git.enumeration.GitRefSetObserved { refs: rs } => Present { value: rs }
+    extdeps.git.enumeration.GitRefSetReadRefused { exit_code: _, stderr: _ } => Absent
+    extdeps.git.enumeration.GitRefSetUndecodable { record_index: _, raw_record: _, reason: _ } => Absent
   }
 }
 
-fn convergence_worktrees_of(observation: GitWorktreeSetObservation) -> List<GitWorktreeIdentity>? {
+fn convergence_worktrees_of(observation: extdeps.git.worktree_enumeration.GitWorktreeSetObservation) -> std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>? {
   match observation {
-    GitWorktreeSetObserved { primary: primary, linked: linked } =>
+    extdeps.git.worktree_enumeration.GitWorktreeSetObserved { primary: primary, linked: linked } =>
       Present { value: Cons { head: primary, tail: linked } }
-    GitWorktreeSetReadRefused { exit_code: _, stderr: _ } => Absent
-    GitWorktreeSetUndecodable { entry_index: _, raw_entry: _, reason: _ } => Absent
+    extdeps.git.worktree_enumeration.GitWorktreeSetReadRefused { exit_code: _, stderr: _ } => Absent
+    extdeps.git.worktree_enumeration.GitWorktreeSetUndecodable { entry_index: _, raw_entry: _, reason: _ } => Absent
   }
 }
 
-fn convergence_ref_observation_detail(observation: GitRefSetObservation) -> String {
+fn convergence_ref_observation_detail(observation: extdeps.git.enumeration.GitRefSetObservation) -> String {
   match observation {
-    GitRefSetObserved { refs: _ } => ""
-    GitRefSetReadRefused { exit_code: c, stderr: e } =>
+    extdeps.git.enumeration.GitRefSetObserved { refs: _ } => ""
+    extdeps.git.enumeration.GitRefSetReadRefused { exit_code: c, stderr: e } =>
       join(["ref enumeration refused (exit ", to_string(c), "): ", e], "")
-    GitRefSetUndecodable { record_index: i, raw_record: r, reason: why } =>
+    extdeps.git.enumeration.GitRefSetUndecodable { record_index: i, raw_record: r, reason: why } =>
       join(["ref record ", to_string(i), " undecodable (", why, "): ", r], "")
   }
 }
 
-fn convergence_worktree_observation_detail(observation: GitWorktreeSetObservation) -> String {
+fn convergence_worktree_observation_detail(observation: extdeps.git.worktree_enumeration.GitWorktreeSetObservation) -> String {
   match observation {
-    GitWorktreeSetObserved { primary: _, linked: _ } => ""
-    GitWorktreeSetReadRefused { exit_code: c, stderr: e } =>
+    extdeps.git.worktree_enumeration.GitWorktreeSetObserved { primary: _, linked: _ } => ""
+    extdeps.git.worktree_enumeration.GitWorktreeSetReadRefused { exit_code: c, stderr: e } =>
       join(["worktree enumeration refused (exit ", to_string(c), "): ", e], "")
-    GitWorktreeSetUndecodable { entry_index: i, raw_entry: r, reason: why } =>
+    extdeps.git.worktree_enumeration.GitWorktreeSetUndecodable { entry_index: i, raw_entry: r, reason: why } =>
       join(["worktree entry ", to_string(i), " undecodable (", why, "): ", r], "")
   }
 }
@@ -462,16 +407,16 @@ fn repository_convergence_verdict(
 }
 
 fn convergence_primary_branch(
-  worktrees: List<GitWorktreeIdentity>,
+  worktrees: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
   primary_path: String,
 ) -> String? {
   match convergence_worktree_at(worktrees: worktrees, path: primary_path) {
     Absent => none
     Present { value: w } =>
       match w.checkout {
-        GitWorktreeOnBranch { head: _, branch: b } => Present { value: b }
-        GitWorktreeDetachedAt { head: _ } => none
-        GitWorktreeBare => none
+        extdeps.git.worktree_enumeration.GitWorktreeOnBranch { head: _, branch: b } => Present { value: b }
+        extdeps.git.worktree_enumeration.GitWorktreeDetachedAt { head: _ } => none
+        extdeps.git.worktree_enumeration.GitWorktreeBare => none
       }
   }
 }
@@ -485,7 +430,7 @@ fn optional_is_value(o: String?, v: String) -> Bool {
 
 fn convergence_primary_branch_fault(
   primary_branch: String?,
-  refs_after: List<GitRefIdentity>,
+  refs_after: std.types.List<extdeps.git.enumeration.GitRefIdentity>,
   candidate: String,
 ) -> RepositoryConvergenceOutcome? {
   match primary_branch {
@@ -501,10 +446,10 @@ fn convergence_primary_branch_fault(
   }
 }
 
-fn convergence_ref_object_at(refs: List<GitRefIdentity>, refname: String) -> String {
+fn convergence_ref_object_at(refs: std.types.List<extdeps.git.enumeration.GitRefIdentity>, refname: String) -> String {
   match refs |> filter(r => r.refname == refname) |> first() {
     Absent => ""
-    Present { value: r } => git_object_id_wire_hex(oid: r.objectname) as String
+    Present { value: r } => extdeps.git.object_store.git_object_id_wire_hex(oid: r.objectname) as String
   }
 }
 
@@ -541,10 +486,10 @@ fn convergence_coherence_is_clean(coherence: RepositoryCoherenceObservation) -> 
 }
 
 fn convergence_newest_reflog_object(reflog: String) -> String {
-  match split(s: reflog, sep: "\n") |> filter(l => trim(s: l) != "") |> first() {
+  match split(s: reflog, sep: "\n") |> filter(l => std.algebra.trim(s: l) != "") |> first() {
     Absent => ""
     Present { value: line } =>
-      match split(s: trim(s: line), sep: " ") |> first() {
+      match split(s: std.algebra.trim(s: line), sep: " ") |> first() {
         Absent => ""
         Present { value: obj } => obj
       }
@@ -561,10 +506,10 @@ fn convergence_reflog_records_arrival(
 }
 
 fn repository_convergence_compare(
-  refs_before: List<GitRefIdentity>,
-  refs_after: List<GitRefIdentity>,
-  worktrees_before: List<GitWorktreeIdentity>,
-  worktrees_after: List<GitWorktreeIdentity>,
+  refs_before: std.types.List<extdeps.git.enumeration.GitRefIdentity>,
+  refs_after: std.types.List<extdeps.git.enumeration.GitRefIdentity>,
+  worktrees_before: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
+  worktrees_after: std.types.List<extdeps.git.worktree_enumeration.GitWorktreeIdentity>,
   before_head: String,
   after_head: String,
   before_reflog: String,
@@ -612,7 +557,7 @@ fn repository_convergence_compare(
       ) {
         Present { value: lost } => ConvergenceRefDisappeared {
           refname: lost.refname,
-          objectname: git_object_id_wire_hex(oid: lost.objectname) as String,
+          objectname: extdeps.git.object_store.git_object_id_wire_hex(oid: lost.objectname) as String,
         }
         Absent => match convergence_first_lost_ref(
           before: refs_after,
@@ -622,7 +567,7 @@ fn repository_convergence_compare(
         ) {
           Present { value: added } => ConvergenceUnexpectedRef {
             refname: added.refname,
-            objectname: git_object_id_wire_hex(oid: added.objectname) as String,
+            objectname: extdeps.git.object_store.git_object_id_wire_hex(oid: added.objectname) as String,
           }
           Absent => match convergence_first_worktree_fault(
           before: worktrees_before,
@@ -716,9 +661,9 @@ fn repository_convergence_converged(outcome: RepositoryConvergenceOutcome) -> Bo
   }
 }
 
-fn convergence_ref_hex_at(refs: List<GitRefIdentity>, refname: String) -> String {
+fn convergence_ref_hex_at(refs: std.types.List<extdeps.git.enumeration.GitRefIdentity>, refname: String) -> String {
   match refs |> filter(r => r.refname == refname) |> first() {
-    Present { value: r } => git_object_id_wire_hex(oid: r.objectname) as String
+    Present { value: r } => extdeps.git.object_store.git_object_id_wire_hex(oid: r.objectname) as String
     Absent => ""
   }
 }
@@ -811,18 +756,18 @@ fn repository_convergence_detail(outcome: RepositoryConvergenceOutcome) -> Strin
   }
 }
 
-fn convergence_exit(outcome: RepositoryConvergenceOutcome) -> ProcessExit {
+fn convergence_exit(outcome: RepositoryConvergenceOutcome) -> std.process.ProcessExit {
   if repository_convergence_converged(outcome: outcome) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: repository_convergence_detail(outcome: outcome) }
+    std.process.ExitFailure { code: 1, reason: repository_convergence_detail(outcome: outcome) }
   }
 }
 
 fn observe_repository_coherence(repo: String, candidate: String) -> RepositoryCoherenceObservation {
-  let index = git.Core.WriteTreeInRepo(repository_path: repo)
-  let candidate_tree = git.Core.CommitTreeInRepo(repository_path: repo, commit: candidate as GitRef)
-  let tracked = git.Core.TrackedWorktreeDiffFromInRepo(repository_path: repo, treeish: candidate as GitRef)
+  let index = extdeps.git.git.Core.WriteTreeInRepo(repository_path: repo)
+  let candidate_tree = extdeps.git.git.Core.CommitTreeInRepo(repository_path: repo, commit: candidate as std.types.GitRef)
+  let tracked = extdeps.git.git.Core.TrackedWorktreeDiffFromInRepo(repository_path: repo, treeish: candidate as std.types.GitRef)
   if index.exit_code != 0 {
     RepositoryCoherenceUnreadable { detail: join(["git write-tree refused (exit ", to_string(index.exit_code), "): ", index.stderr], "") }
   } else if candidate_tree.exit_code != 0 {
@@ -831,32 +776,32 @@ fn observe_repository_coherence(repo: String, candidate: String) -> RepositoryCo
     RepositoryCoherenceUnreadable { detail: join(["tracked worktree comparison refused (exit ", to_string(tracked.exit_code), "): ", tracked.stderr], "") }
   } else {
     RepositoryCoherenceObserved {
-      index_tree: trim(s: index.tree),
-      candidate_tree: trim(s: candidate_tree.tree),
+      index_tree: std.algebra.trim(s: index.tree),
+      candidate_tree: std.algebra.trim(s: candidate_tree.tree),
       tracked_paths: tracked.paths_nul,
     }
   }
 }
 
 fn observe_repository_state(repo: String, candidate: String) -> RepositoryState {
-  let refs = git.Core.ForEachRefIn(repository_path: repo)
-  let worktrees = git.Core.WorktreeListIn(repository_path: repo)
-  let head = git.Core.RevParseInRepo(repo: repo as FilePath, target: "HEAD" as GitRef)
-  let reflog = git.Core.ReflogInRepo(repo: repo as FilePath, ref: "HEAD")
-  let untracked = git.Core.ListUntrackedInRepo(repo: repo as FilePath)
-  let coherence_target = if head.exit_code == 0 { trim(s: head.revision) } else { candidate }
+  let refs = extdeps.git.git.Core.ForEachRefIn(repository_path: repo)
+  let worktrees = extdeps.git.git.Core.WorktreeListIn(repository_path: repo)
+  let head = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: "HEAD" as std.types.GitRef)
+  let reflog = extdeps.git.git.Core.ReflogInRepo(repo: repo as std.types.FilePath, ref: "HEAD")
+  let untracked = extdeps.git.git.Core.ListUntrackedInRepo(repo: repo as std.types.FilePath)
+  let coherence_target = if head.exit_code == 0 { std.algebra.trim(s: head.revision) } else { candidate }
   RepositoryState {
-    refs: git_ref_set_observation_of(
+    refs: extdeps.git.enumeration.git_ref_set_observation_of(
       raw: refs.raw,
       exit_code: refs.exit_code,
       stderr: refs.stderr,
     ),
-    worktrees: git_worktree_set_observation_of(
+    worktrees: extdeps.git.worktree_enumeration.git_worktree_set_observation_of(
       raw: worktrees.raw,
       exit_code: worktrees.exit_code,
       stderr: worktrees.stderr,
     ),
-    head: git_text_of(operation: "rev-parse HEAD", raw: trim(s: head.revision), exit_code: head.exit_code, stderr: head.stderr),
+    head: git_text_of(operation: "rev-parse HEAD", raw: std.algebra.trim(s: head.revision), exit_code: head.exit_code, stderr: head.stderr),
     reflog: git_text_of(operation: "reflog HEAD", raw: reflog.stdout, exit_code: reflog.exit_code, stderr: reflog.stderr),
     untracked: git_untracked_observation_of(
       raw: untracked.stdout,
@@ -893,11 +838,11 @@ fn base_ref_update_refusal_cause(
   exit_code: Int,
   stderr: String,
 ) -> RepositoryConvergenceOutcome {
-  let seen = git.Core.RevParseInRepo(repo: repo as FilePath, target: base_ref as GitRef)
+  let seen = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: base_ref as std.types.GitRef)
   base_ref_refusal_from_observation(
     base_ref: base_ref,
     expected_old: expected_old,
-    observed: if seen.exit_code != 0 { none } else { Present { value: trim(s: seen.revision) } },
+    observed: if seen.exit_code != 0 { none } else { Present { value: std.algebra.trim(s: seen.revision) } },
     exit_code: exit_code,
     stderr: stderr,
   )
@@ -912,12 +857,12 @@ fn repository_root_emptiness_of(success: Bool, entries: String, error: String) -
   if !success {
     RepositoryRootEmptinessUnobservable { detail: error }
   } else {
-    let present = filter(xs: split(s: entries, delimiter: "\n"), f: e => trim(s: e) != "")
+    let present = filter(xs: split(s: entries, delimiter: "\n"), f: e => std.algebra.trim(s: e) != "")
     fold(
       present,
       init: RepositoryRootEmpty,
       f: (acc, e) => match acc {
-        RepositoryRootEmpty => RepositoryRootNotEmpty { first_entry: trim(s: e) }
+        RepositoryRootEmpty => RepositoryRootNotEmpty { first_entry: std.algebra.trim(s: e) }
         RepositoryRootNotEmpty { first_entry: _ } => acc
         RepositoryRootEmptinessUnobservable { detail: _ } => acc
       },
@@ -926,12 +871,12 @@ fn repository_root_emptiness_of(success: Bool, entries: String, error: String) -
 }
 
 fn observe_repository_root_emptiness(repo: String) -> RepositoryRootEmptiness {
-  let listing = Filesystem.List(path: repo)
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: repo)
   repository_root_emptiness_of(success: listing.success, entries: listing.entries, error: listing.error)
 }
 
 fn repository_bootstrap_branch() -> String {
-  gunbc_repository.default_branch as String
+  gunbc.repository.gunbc_repository.default_branch as String
 }
 
 fn repository_bootstrap_wet(
@@ -939,12 +884,12 @@ fn repository_bootstrap_wet(
   remote: String,
   base_ref: String,
   candidate: String,
-) -> ProcessExit {
-  let inited = git.Core.InitInRepo(repo: repo as FilePath)
+) -> std.process.ProcessExit {
+  let inited = extdeps.git.git.Core.InitInRepo(repo: repo as std.types.FilePath)
   if !inited.success {
     convergence_exit(outcome: ConvergenceBootstrapInitRefused { repo: repo, stderr: inited.stderr })
   } else {
-    let fetched = git.Core.FetchForcedRefInRepoTrustingSource(repo: repo as FilePath, remote: remote, refspec: candidate, upload_pack: convergence_fetch_upload_pack(remote: remote))
+    let fetched = extdeps.git.git.Core.FetchForcedRefInRepoTrustingSource(repo: repo as std.types.FilePath, remote: remote, refspec: candidate, upload_pack: convergence_fetch_upload_pack(remote: remote))
     if fetched.exit_code != 0 {
       convergence_exit(outcome: ConvergenceBootstrapObjectImportRefused {
         candidate: candidate,
@@ -952,8 +897,8 @@ fn repository_bootstrap_wet(
         stderr: fetched.stderr,
       })
     } else {
-      let based = git.Core.UpdateRefCompareAndSwapInRepo(
-        repo: repo as FilePath,
+      let based = extdeps.git.git.Core.UpdateRefCompareAndSwapInRepo(
+        repo: repo as std.types.FilePath,
         ref: base_ref,
         new_value: candidate,
         expected_old: "",
@@ -967,10 +912,10 @@ fn repository_bootstrap_wet(
         })
       } else {
         let branch = repository_bootstrap_branch()
-        let checked = git.Core.CheckoutNewBranchAtInRepo(
-          repo: repo as FilePath,
+        let checked = extdeps.git.git.Core.CheckoutNewBranchAtInRepo(
+          repo: repo as std.types.FilePath,
           branch: branch,
-          start_point: candidate as GitRef,
+          start_point: candidate as std.types.GitRef,
         )
         if checked.exit_code != 0 {
           convergence_exit(outcome: ConvergenceBootstrapCheckoutRefused {
@@ -994,28 +939,28 @@ fn repository_bootstrap_wet(
 }
 
 fn convergence_fetch_upload_pack(remote: String) -> String {
-  git_local_fetch_upload_pack_command(grant: git_local_fetch_source_grant(source: remote as NonEmptyStr))
+  extdeps.git.git_local_fetch_upload_pack_command(grant: extdeps.git.git_local_fetch_source_grant(source: remote as std.types.NonEmptyStr))
 }
 
-fn artifact_is_superseded_file(a: WorkspaceArtifact) -> Bool {
+fn artifact_is_superseded_file(a: std.workspace_artifact.WorkspaceArtifact) -> Bool {
   match a.reason {
-    SupersededAuthority { canonical: _ } =>
+    std.workspace_artifact.SupersededAuthority { canonical: _ } =>
       starts_with(s: a.pattern, prefix: "/")
         && !ends_with(s: a.pattern, suffix: "/")
         && !string_contains(s: a.pattern, pattern: "*")
-    RegenerableFromSource => false
-    LocalCacheState => false
-    PerDeveloperState => false
-    HostOsMetadata => false
-    SessionRuntimeState => false
-    MayContainSecrets => false
-    OutsideSubstrate => false
+    std.workspace_artifact.RegenerableFromSource => false
+    std.workspace_artifact.LocalCacheState => false
+    std.workspace_artifact.PerDeveloperState => false
+    std.workspace_artifact.HostOsMetadata => false
+    std.workspace_artifact.SessionRuntimeState => false
+    std.workspace_artifact.MayContainSecrets => false
+    std.workspace_artifact.OutsideSubstrate => false
   }
 }
 
-fn superseded_workspace_file_paths() -> List<String> {
+fn superseded_workspace_file_paths() -> std.types.List<String> {
   fold(
-    repo_workspace_footprints(),
+    gunbc.repo_workspace.repo_workspace_footprints(),
     init: [],
     f: (acc, footprint) => concat(
       acc,
@@ -1032,26 +977,26 @@ type SupersededFileRetirement
 
 fn retire_superseded_file(repo: String, rel: String) -> SupersededFileRetirement {
   let path = join([repo, "/", rel], "")
-  let d = Filesystem.Delete(path: path)
-  match filesystem_delete(path: path, success: d.success, error: d.error, error_kind: d.error_kind) {
-    FilesystemDeleteRefused { path: p, kind: _, error: e } =>
+  let d = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: d.success, error: d.error, error_kind: d.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: p, kind: _, error: e } =>
       SupersededFileRetirementRefused { path: p, detail: join(["delete refused: ", e], "") }
-    FilesystemDeleteKindUnrecognized { path: p, observed: o, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: p, observed: o, error: e } =>
       SupersededFileRetirementRefused { path: p, detail: join(["delete failed with unrecognized kind ", o, ": ", e], "") }
-    FilesystemDeleted { path: _ } => superseded_file_read_back(path: path)
-    FilesystemDeleteTargetAbsent { path: _ } => superseded_file_read_back(path: path)
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => superseded_file_read_back(path: path)
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => superseded_file_read_back(path: path)
   }
 }
 
 fn superseded_file_read_back(path: String) -> SupersededFileRetirement {
-  let r = Filesystem.Read(path: path)
-  match filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
-    FilesystemExactPathAbsent { path: _ } => SupersededFilesAbsent
-    FilesystemExactPathRead { path: p, content: _ } =>
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => SupersededFilesAbsent
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: p, content: _ } =>
       SupersededFileRetirementRefused { path: p, detail: "the file is still readable after its delete" }
-    FilesystemExactPathUnreadable { path: p, kind: _, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: p, kind: _, error: e } =>
       SupersededFileRetirementRefused { path: p, detail: join(["absence could not be read back: ", e], "") }
-    FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
       SupersededFileRetirementRefused { path: p, detail: join(["absence read-back failed with unrecognized kind ", o, ": ", e], "") }
   }
 }
@@ -1072,7 +1017,7 @@ fn repository_converge_wet(
   remote: String,
   base_ref: String,
   candidate: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let before = observe_repository_state(repo: repo, candidate: candidate)
   match repository_prestate_fault(state: before) {
     Present { value: fault } => match observe_repository_root_emptiness(repo: repo) {
@@ -1089,8 +1034,8 @@ fn repository_converge_wet(
       Absent => convergence_exit(outcome: ConvergencePreStateUnobservable { detail: convergence_ref_observation_detail(observation: before.refs) })
       Present { value: refs_before } => {
       let expected_old = convergence_ref_hex_at(refs: refs_before, refname: base_ref)
-      let fetched = git.Core.FetchForcedRefInRepoTrustingSource(
-        repo: repo as FilePath,
+      let fetched = extdeps.git.git.Core.FetchForcedRefInRepoTrustingSource(
+        repo: repo as std.types.FilePath,
         remote: remote,
         refspec: candidate,
         upload_pack: convergence_fetch_upload_pack(remote: remote),
@@ -1102,8 +1047,8 @@ fn repository_converge_wet(
           stderr: fetched.stderr,
         })
       } else {
-        let swapped = git.Core.UpdateRefCompareAndSwapInRepo(
-          repo: repo as FilePath,
+        let swapped = extdeps.git.git.Core.UpdateRefCompareAndSwapInRepo(
+          repo: repo as std.types.FilePath,
           ref: base_ref,
           new_value: candidate,
           expected_old: expected_old,
@@ -1117,7 +1062,7 @@ fn repository_converge_wet(
             stderr: swapped.stderr,
           ))
         } else {
-          let reset = git.Core.ResetHardInRepo(repo: repo as FilePath, target: candidate)
+          let reset = extdeps.git.git.Core.ResetHardInRepo(repo: repo as std.types.FilePath, target: candidate)
           if reset.exit_code != 0 {
             convergence_exit(outcome: ConvergencePartialTransitionLeft {
               candidate: candidate,
@@ -1147,11 +1092,11 @@ fn repository_converge_wet(
 
 data nfr_reason_git_text_observation_projection: String = "one-variant extraction over GitTextObservation: git_text_or_empty yields the observed text and its wildcard arm projects GitTextUnreadable to the empty string, dropping the refusal's operation, exit code and stderr at the helper. repository_convergence_compare is called only after the pre-state fault check has refused an unreadable head or reflog, so the empty arm is construction-unreachable there; at the observed_head receipt site of the partial-transition outcome it renders an unreadable head as empty text. Landed with the convergence-correctness slice (#9555, 2026-08-28) unrostered and surfaced by the whole-corpus nfr receipt (cli_run nfr_roster_receipt) on 2026-08-29; declared so the ratchet re-arms"
 
-data nfr_dissolve_git_text_observation_projection: DissolutionCondition = unbound_dissolution(description: "the convergence fold carries a refined observed-text carrier past the pre-state fault check (a String proven present by construction, never a GitTextObservation re-projected), and the observed_head receipt site refuses or carries the unreadable head's refusal detail, so git_text_or_empty has no caller and deletes with this row")
+data nfr_dissolve_git_text_observation_projection: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the convergence fold carries a refined observed-text carrier past the pre-state fault check (a String proven present by construction, never a GitTextObservation re-projected), and the observed_head receipt site refuses or carries the unreadable head's refusal detail, so git_text_or_empty has no caller and deletes with this row")
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow {
-      subject: PathSubject { path: "git_text_or_empty" },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "git_text_or_empty" },
       reason: nfr_reason_git_text_observation_projection,
       dissolution: nfr_dissolve_git_text_observation_projection,
     },

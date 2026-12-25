@@ -1,80 +1,75 @@
 module v2.compiler.dependency_demand
 
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length, empty_map, map_insert, map_lookup }
-import std.types { List, Map }
 
-import v2.std.integer { Int }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.qualified_name { QualifiedName }
 
 type RequirementClass
-  = RequiresResources { resources: List<QualifiedName> }
+  = RequiresResources { resources: std.types.List<v2.std.qualified_name.QualifiedName> }
   | RequiresNone
   | RequiresOpaque
   | RequiresUndeclared
 
 type OperationFact {
-  path: QualifiedName
+  path: v2.std.qualified_name.QualifiedName
   requirement: RequirementClass
 }
 
 type FunctionFact {
-  path: QualifiedName
-  callees: List<QualifiedName>
+  path: v2.std.qualified_name.QualifiedName
+  callees: std.types.List<v2.std.qualified_name.QualifiedName>
   calls_function_value: Bool
 }
 
 type UndecidedCause
-  = OpaqueOperationCalled { operation: QualifiedName }
-  | UndeclaredOperationCalled { operation: QualifiedName }
-  | FunctionValueCalled { function: QualifiedName }
-  | CalleeOutsideClosure { callee: QualifiedName }
-  | DemandDidNotSettle { function: QualifiedName }
+  = OpaqueOperationCalled { operation: v2.std.qualified_name.QualifiedName }
+  | UndeclaredOperationCalled { operation: v2.std.qualified_name.QualifiedName }
+  | FunctionValueCalled { function: v2.std.qualified_name.QualifiedName }
+  | CalleeOutsideClosure { callee: v2.std.qualified_name.QualifiedName }
+  | DemandDidNotSettle { function: v2.std.qualified_name.QualifiedName }
 
 type DependencyDemand
   = DemandDerived { resources: ResourceSet }
   | DemandUndecided { cause: UndecidedCause }
 
 type DependencyDemandRow {
-  function: QualifiedName
+  function: v2.std.qualified_name.QualifiedName
   demand: DependencyDemand
 }
 
 type ResourceSet {
-  members: List<QualifiedName>
-  index: Map<QualifiedName, Bool>
+  members: std.types.List<v2.std.qualified_name.QualifiedName>
+  index: std.types.Map<v2.std.qualified_name.QualifiedName, Bool>
   size: Int
 }
 
 fn resource_set_empty() -> ResourceSet {
-  ResourceSet { members: Empty, index: empty_map(), size: 0 }
+  ResourceSet { members: std.algebra.Empty, index: std.algebra.empty_map(), size: 0 }
 }
 
-fn resource_set_has(set: ResourceSet, path: QualifiedName) -> Bool {
-  match map_lookup(m: set.index, key: path) {
-    Present { value: _ } => true
-    Absent => false
+fn resource_set_has(set: ResourceSet, path: v2.std.qualified_name.QualifiedName) -> Bool {
+  match std.algebra.map_lookup(m: set.index, key: path) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn resource_set_add(set: ResourceSet, path: QualifiedName) -> ResourceSet {
+fn resource_set_add(set: ResourceSet, path: v2.std.qualified_name.QualifiedName) -> ResourceSet {
   if resource_set_has(set: set, path: path) {
     set
   } else {
-    ResourceSet { members: list_snoc_item(xs: set.members, item: path), index: map_insert(m: set.index, key: path, value: true), size: set.size + 1 }
+    ResourceSet { members: std.algebra.list_snoc_item(xs: set.members, item: path), index: std.algebra.map_insert(m: set.index, key: path, value: true), size: set.size + 1 }
   }
 }
 
-fn resource_set_of(paths: List<QualifiedName>) -> ResourceSet {
-  fold_list(xs: paths, empty: resource_set_empty(), cons: fn(acc, p) { resource_set_add(set: acc, path: p) })
+fn resource_set_of(paths: std.types.List<v2.std.qualified_name.QualifiedName>) -> ResourceSet {
+  std.algebra.fold_list(xs: paths, empty: resource_set_empty(), cons: fn(acc, p) { resource_set_add(set: acc, path: p) })
 }
 
 fn resource_set_union(left: ResourceSet, right: ResourceSet) -> ResourceSet {
-  fold_list(xs: right.members, empty: left, cons: fn(acc, p) { resource_set_add(set: acc, path: p) })
+  std.algebra.fold_list(xs: right.members, empty: left, cons: fn(acc, p) { resource_set_add(set: acc, path: p) })
 }
 
 fn resource_set_equal(left: ResourceSet, right: ResourceSet) -> Bool {
-  (left.size == right.size) && fold_list(xs: left.members, empty: true, cons: fn(all, p) { all && resource_set_has(set: right, path: p) })
+  (left.size == right.size) && std.algebra.fold_list(xs: left.members, empty: true, cons: fn(all, p) { all && resource_set_has(set: right, path: p) })
 }
 
 fn demand_cause_kind_rank(c: UndecidedCause) -> Int {
@@ -87,7 +82,7 @@ fn demand_cause_kind_rank(c: UndecidedCause) -> Int {
   }
 }
 
-fn demand_cause_subject(c: UndecidedCause) -> QualifiedName {
+fn demand_cause_subject(c: UndecidedCause) -> v2.std.qualified_name.QualifiedName {
   match c {
     OpaqueOperationCalled { operation: p } => p
     UndeclaredOperationCalled { operation: p } => p
@@ -98,29 +93,29 @@ fn demand_cause_subject(c: UndecidedCause) -> QualifiedName {
 }
 
 type DemandCauseOrder {
-  positions: Map<QualifiedName, Int>
+  positions: std.types.Map<v2.std.qualified_name.QualifiedName, Int>
   next: Int
 }
 
-fn demand_order_note(order: DemandCauseOrder, path: QualifiedName) -> DemandCauseOrder {
-  match map_lookup(m: order.positions, key: path) {
-    Present { value: _ } => order
-    Absent => DemandCauseOrder { positions: map_insert(m: order.positions, key: path, value: order.next), next: order.next + 1 }
+fn demand_order_note(order: DemandCauseOrder, path: v2.std.qualified_name.QualifiedName) -> DemandCauseOrder {
+  match std.algebra.map_lookup(m: order.positions, key: path) {
+    std.optional.Present { value: _ } => order
+    std.optional.Absent => DemandCauseOrder { positions: std.algebra.map_insert(m: order.positions, key: path, value: order.next), next: order.next + 1 }
   }
 }
 
-fn demand_cause_order(functions: List<FunctionFact>, operations: List<OperationFact>) -> DemandCauseOrder {
-  let with_ops = fold_list(xs: operations, empty: DemandCauseOrder { positions: empty_map(), next: 0 }, cons: fn(o, op) { demand_order_note(order: o, path: op.path) })
-  let with_fns = fold_list(xs: functions, empty: with_ops, cons: fn(o, f) { demand_order_note(order: o, path: f.path) })
-  fold_list(xs: functions, empty: with_fns, cons: fn(o, f) {
-    fold_list(xs: f.callees, empty: o, cons: fn(o2, c) { demand_order_note(order: o2, path: c) })
+fn demand_cause_order(functions: std.types.List<FunctionFact>, operations: std.types.List<OperationFact>) -> DemandCauseOrder {
+  let with_ops = std.algebra.fold_list(xs: operations, empty: DemandCauseOrder { positions: std.algebra.empty_map(), next: 0 }, cons: fn(o, op) { demand_order_note(order: o, path: op.path) })
+  let with_fns = std.algebra.fold_list(xs: functions, empty: with_ops, cons: fn(o, f) { demand_order_note(order: o, path: f.path) })
+  std.algebra.fold_list(xs: functions, empty: with_fns, cons: fn(o, f) {
+    std.algebra.fold_list(xs: f.callees, empty: o, cons: fn(o2, c) { demand_order_note(order: o2, path: c) })
   })
 }
 
 fn demand_cause_position(order: DemandCauseOrder, c: UndecidedCause) -> Int {
-  match map_lookup(m: order.positions, key: demand_cause_subject(c: c)) {
-    Present { value: i } => i
-    Absent => order.next
+  match std.algebra.map_lookup(m: order.positions, key: demand_cause_subject(c: c)) {
+    std.optional.Present { value: i } => i
+    std.optional.Absent => order.next
   }
 }
 
@@ -152,7 +147,7 @@ fn demand_join(order: DemandCauseOrder, left: DependencyDemand, right: Dependenc
   }
 }
 
-fn demand_of_operation(operation: QualifiedName, requirement: RequirementClass) -> DependencyDemand {
+fn demand_of_operation(operation: v2.std.qualified_name.QualifiedName, requirement: RequirementClass) -> DependencyDemand {
   match requirement {
     RequiresResources { resources: rs } => DemandDerived { resources: resource_set_of(paths: rs) }
     RequiresNone => DemandDerived { resources: resource_set_empty() }
@@ -161,61 +156,61 @@ fn demand_of_operation(operation: QualifiedName, requirement: RequirementClass) 
   }
 }
 
-fn operation_table(operations: List<OperationFact>) -> Map<QualifiedName, RequirementClass> {
-  fold_list(xs: operations, empty: empty_map(), cons: fn(m, o) { map_insert(m: m, key: o.path, value: o.requirement) })
+fn operation_table(operations: std.types.List<OperationFact>) -> std.types.Map<v2.std.qualified_name.QualifiedName, RequirementClass> {
+  std.algebra.fold_list(xs: operations, empty: std.algebra.empty_map(), cons: fn(m, o) { std.algebra.map_insert(m: m, key: o.path, value: o.requirement) })
 }
 
 fn demand_round(
   order: DemandCauseOrder,
-  functions: List<FunctionFact>,
-  ops: Map<QualifiedName, RequirementClass>,
-  current: Map<QualifiedName, DependencyDemand>
-) -> Map<QualifiedName, DependencyDemand> {
-  fold_list(xs: functions, empty: empty_map(), cons: fn(m, f) {
+  functions: std.types.List<FunctionFact>,
+  ops: std.types.Map<v2.std.qualified_name.QualifiedName, RequirementClass>,
+  current: std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand>
+) -> std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand> {
+  std.algebra.fold_list(xs: functions, empty: std.algebra.empty_map(), cons: fn(m, f) {
     let seed = if f.calls_function_value {
       DemandUndecided { cause: FunctionValueCalled { function: f.path } }
     } else {
       DemandDerived { resources: resource_set_empty() }
     }
-    let demand = fold_list(xs: f.callees, empty: seed, cons: fn(acc, callee) {
+    let demand = std.algebra.fold_list(xs: f.callees, empty: seed, cons: fn(acc, callee) {
       demand_join(order: order, left: acc, right: callee_demand(callee: callee, ops: ops, current: current))
     })
-    map_insert(m: m, key: f.path, value: demand)
+    std.algebra.map_insert(m: m, key: f.path, value: demand)
   })
 }
 
 fn callee_demand(
-  callee: QualifiedName,
-  ops: Map<QualifiedName, RequirementClass>,
-  current: Map<QualifiedName, DependencyDemand>
+  callee: v2.std.qualified_name.QualifiedName,
+  ops: std.types.Map<v2.std.qualified_name.QualifiedName, RequirementClass>,
+  current: std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand>
 ) -> DependencyDemand {
-  match map_lookup(m: ops, key: callee) {
-    Present { value: requirement } => demand_of_operation(operation: callee, requirement: requirement)
-    Absent =>
-      match map_lookup(m: current, key: callee) {
-        Present { value: d } => d
-        Absent => DemandUndecided { cause: CalleeOutsideClosure { callee: callee } }
+  match std.algebra.map_lookup(m: ops, key: callee) {
+    std.optional.Present { value: requirement } => demand_of_operation(operation: callee, requirement: requirement)
+    std.optional.Absent =>
+      match std.algebra.map_lookup(m: current, key: callee) {
+        std.optional.Present { value: d } => d
+        std.optional.Absent => DemandUndecided { cause: CalleeOutsideClosure { callee: callee } }
       }
   }
 }
 
-fn demand_tables_equal(functions: List<FunctionFact>, left: Map<QualifiedName, DependencyDemand>, right: Map<QualifiedName, DependencyDemand>) -> Bool {
-  fold_list(xs: functions, empty: true, cons: fn(same, f) {
-    same && demand_entry_equal(left: map_lookup(m: left, key: f.path), right: map_lookup(m: right, key: f.path))
+fn demand_tables_equal(functions: std.types.List<FunctionFact>, left: std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand>, right: std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand>) -> Bool {
+  std.algebra.fold_list(xs: functions, empty: true, cons: fn(same, f) {
+    same && demand_entry_equal(left: std.algebra.map_lookup(m: left, key: f.path), right: std.algebra.map_lookup(m: right, key: f.path))
   })
 }
 
-fn demand_entry_equal(left: Optional<DependencyDemand>, right: Optional<DependencyDemand>) -> Bool {
+fn demand_entry_equal(left: std.optional.Optional<DependencyDemand>, right: std.optional.Optional<DependencyDemand>) -> Bool {
   match left {
-    Absent =>
+    std.optional.Absent =>
       match right {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
-    Present { value: l } =>
+    std.optional.Present { value: l } =>
       match right {
-        Absent => false
-        Present { value: r } => demand_equal(left: l, right: r)
+        std.optional.Absent => false
+        std.optional.Present { value: r } => demand_equal(left: l, right: r)
       }
   }
 }
@@ -240,45 +235,45 @@ fn demand_equal(left: DependencyDemand, right: DependencyDemand) -> Bool {
   }
 }
 
-fn dependency_demand_of(functions: List<FunctionFact>, operations: List<OperationFact>) -> List<DependencyDemandRow> {
-  dependency_demand_of_bounded(functions: functions, operations: operations, rounds: length(xs: functions) + 1)
+fn dependency_demand_of(functions: std.types.List<FunctionFact>, operations: std.types.List<OperationFact>) -> std.types.List<DependencyDemandRow> {
+  dependency_demand_of_bounded(functions: functions, operations: operations, rounds: std.algebra.length(xs: functions) + 1)
 }
 
-fn dependency_demand_of_bounded(functions: List<FunctionFact>, operations: List<OperationFact>, rounds: Int) -> List<DependencyDemandRow> {
+fn dependency_demand_of_bounded(functions: std.types.List<FunctionFact>, operations: std.types.List<OperationFact>, rounds: Int) -> std.types.List<DependencyDemandRow> {
   let order = demand_cause_order(functions: functions, operations: operations)
   let ops = operation_table(operations: operations)
-  let start = fold_list(xs: functions, empty: empty_map(), cons: fn(m, f) { map_insert(m: m, key: f.path, value: DemandDerived { resources: resource_set_empty() }) })
+  let start = std.algebra.fold_list(xs: functions, empty: std.algebra.empty_map(), cons: fn(m, f) { std.algebra.map_insert(m: m, key: f.path, value: DemandDerived { resources: resource_set_empty() }) })
   let settled = demand_fixed_point(order: order, functions: functions, ops: ops, current: start, remaining: rounds)
-  fold_list(xs: functions, empty: Empty, cons: fn(acc, f) {
-    list_snoc_item(xs: acc, item: DependencyDemandRow { function: f.path, demand: demand_row_value(table: settled, function: f.path) })
+  std.algebra.fold_list(xs: functions, empty: std.algebra.Empty, cons: fn(acc, f) {
+    std.algebra.list_snoc_item(xs: acc, item: DependencyDemandRow { function: f.path, demand: demand_row_value(table: settled, function: f.path) })
   })
 }
 
-fn demand_row_value(table: Optional<Map<QualifiedName, DependencyDemand>>, function: QualifiedName) -> DependencyDemand {
+fn demand_row_value(table: std.optional.Optional<std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand>>, function: v2.std.qualified_name.QualifiedName) -> DependencyDemand {
   match table {
-    Absent => DemandUndecided { cause: DemandDidNotSettle { function: function } }
-    Present { value: t } =>
-      match map_lookup(m: t, key: function) {
-        Present { value: d } => d
-        Absent => DemandUndecided { cause: DemandDidNotSettle { function: function } }
+    std.optional.Absent => DemandUndecided { cause: DemandDidNotSettle { function: function } }
+    std.optional.Present { value: t } =>
+      match std.algebra.map_lookup(m: t, key: function) {
+        std.optional.Present { value: d } => d
+        std.optional.Absent => DemandUndecided { cause: DemandDidNotSettle { function: function } }
       }
   }
 }
 
 fn demand_fixed_point(
   order: DemandCauseOrder,
-  functions: List<FunctionFact>,
-  ops: Map<QualifiedName, RequirementClass>,
-  current: Map<QualifiedName, DependencyDemand>,
+  functions: std.types.List<FunctionFact>,
+  ops: std.types.Map<v2.std.qualified_name.QualifiedName, RequirementClass>,
+  current: std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand>,
   remaining: Int
-) -> Optional<Map<QualifiedName, DependencyDemand>> {
+) -> std.optional.Optional<std.types.Map<v2.std.qualified_name.QualifiedName, DependencyDemand>> {
   if remaining <= 0 {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
     let next = demand_round(order: order, functions: functions, ops: ops, current: current)
     let same = demand_tables_equal(functions: functions, left: current, right: next)
     if same {
-      optional_present(value: next)
+      std.optional.optional_present(value: next)
     } else {
       demand_fixed_point(order: order, functions: functions, ops: ops, current: next, remaining: remaining - 1)
     }

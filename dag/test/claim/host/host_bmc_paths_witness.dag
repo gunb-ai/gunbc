@@ -1,13 +1,10 @@
 module test.claim.host.host_bmc_paths_witness
 
-import std.optional { Present }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
-import gunbc.host.host_layout { bmc_identity_path, bmc_known_hosts_path }
 
 test fn bmc_known_hosts_path_is_the_registry_name_through_the_producer() -> Bool
-  = bmc_known_hosts_path(machine: operator_host_srv3) == Present { value: "/etc/gunbc/bmc-known-hosts/srv3" }
-    && bmc_known_hosts_path(machine: operator_host_srv4) == Present { value: "/etc/gunbc/bmc-known-hosts/srv4" }
+  = gunbc.host.host_layout.bmc_known_hosts_path(machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == std.optional.Present { value: "/etc/gunbc/bmc-known-hosts/srv3" }
+    && gunbc.host.host_layout.bmc_known_hosts_path(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) == std.optional.Present { value: "/etc/gunbc/bmc-known-hosts/srv4" }
 
 test fn bmc_identity_path_is_the_registry_name_through_the_producer() -> Bool
-  = bmc_identity_path(machine: operator_host_srv3) == Present { value: "/etc/gunbc/bmc-identities/srv3-machine-id" }
-    && bmc_identity_path(machine: operator_host_srv4) == Present { value: "/etc/gunbc/bmc-identities/srv4-machine-id" }
+  = gunbc.host.host_layout.bmc_identity_path(machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == std.optional.Present { value: "/etc/gunbc/bmc-identities/srv3-machine-id" }
+    && gunbc.host.host_layout.bmc_identity_path(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) == std.optional.Present { value: "/etc/gunbc/bmc-identities/srv4-machine-id" }

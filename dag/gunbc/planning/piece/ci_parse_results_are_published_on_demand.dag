@@ -1,17 +1,15 @@
 module gunbc.planning.piece.ci_parse_results_are_published_on_demand
 
-import gunbc.planning.piece { CiPerformanceOwner, Piece, changes, creates, minted, owed_tests, pid, NewModule, new_module }
-import gunbc.planning.piece.ci_shared_store_publishes_only_from_code_on_main { ci_shared_store_publishes_only_from_code_on_main }
 
-data ci_parse_results_are_published_on_demand_witness_module: NewModule = new_module(path: "test.claim.ci_parse_results_are_published_on_demand_witness")
+data ci_parse_results_are_published_on_demand_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.ci_parse_results_are_published_on_demand_witness")
 
-data ci_parse_results_are_published_on_demand: Piece = Piece {
-  id: pid(s: "ci-parse-results-are-published-on-demand"),
-  identity: minted(s: "rn_FDIR3TEYWMRRRF3J6A7CFKTZMJ"),
-  owner: CiPerformanceOwner,
+data ci_parse_results_are_published_on_demand: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "ci-parse-results-are-published-on-demand"),
+  identity: gunbc.planning.piece.minted(s: "rn_FDIR3TEYWMRRRF3J6A7CFKTZMJ"),
+  owner: gunbc.planning.piece.CiPerformanceOwner,
   name: "The run that misses parse results saves them; the nightly audit is deleted",
-  produces: [changes(module_path: "gunbc.parse_verdict_publish", decl_name: "materialization_audit_publish_if"), creates(module_path: ci_parse_results_are_published_on_demand_witness_module)],
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.parse_verdict_publish", decl_name: "materialization_audit_publish_guard"), gunbc.planning.piece.changes(module_path: "gunbc.witness.compiler_gate_workflow", decl_name: "compiler_gate_parse_verdict_audit_job_of"), gunbc.planning.piece.creates(module_path: ci_parse_results_are_published_on_demand_witness_module)],
   delivers: [],
-  needs: [ci_shared_store_publishes_only_from_code_on_main.id],
-  checks: [owed_tests(module_path: ci_parse_results_are_published_on_demand_witness_module)],
+  needs: [],
+  checks: [gunbc.planning.piece.owed_tests(module_path: ci_parse_results_are_published_on_demand_witness_module)],
 }

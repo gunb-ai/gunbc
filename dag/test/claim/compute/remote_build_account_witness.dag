@@ -1,67 +1,20 @@
 module test.claim.compute.remote_build_account_witness
 
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.access.posix { posix_shell_permits_command_execution }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.fleet.fleet_posix_accounts {
-  fleet_posix_restricted_compile_supplementary_groups, fleet_posix_restricted_compile_home,
-  fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid,
-  fleet_posix_worker_user, fleet_posix_worker_shared_group_gid, fleet_posix_operator_user, fleet_srv1_observed_numeric_ids,
-  fleet_posix_restricted_compile_user,
-}
-import gunbc.fleet.fleet_root_equivalent_groups { fleet_root_equivalent_group_names }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, srv2_deploy_dashboard_instance,
-  dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown,
-  dashboard_instance_is_disjoint_from_public_builtins, host_capacity_ledger_home,
-  capacity_ledger_directory_owner, capacity_ledger_legacy_owner_frontier,
-  capacity_ledger_owner_for_membership, capacity_ledger_entry_owner_read_instrument,
-  CapacityLedgerFrontierDischarge, ReadNotYetPerformed, ReadProvedClear,
-  capacity_ledger_frontier_confers_operator_ownership, ReOwnRulingNotYetMade, ReOwnRulingMade,
-}
-import std.decl_ref { decl_ref, declaration_ref_eq }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, SameUserRegroupToDeclaredGroup, ForeignOwnershipRefuses, SameUserRegroupFromPriorGroup }
-import gunbc.managed_directory { DirectoryOwnerGroupWritableSetgidSticky, DirectoryOwnerAllEveryoneTraverse }
-import gunbc.compute.host_capacity { ComputeSubjectResolution, compute_capacity_root,
-  compute_capacity_directories, compute_capacity_directories_carrier, ComputeLedgerSharing,
-  ComputeLedgerSharedWithRemoteBuild, ComputeLedgerServiceOnly, compute_ledger_sharing,
-  compute_ledger_sharing_carrier, compute_capacity_root_carrier, host_capacity_subject, host_capacity_subject_in,
-  host_capacity_build_seat, ComputeSubjectResolved, ComputeSubjectHostUnresolved, ComputeBuildPool,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount, remote_build_serving_account }
-import gunbc.compute.remote_build_serving_identity {
-  remote_build_serving_instance,
-}
-import gunbc.compute.remote_build {
-  RemoteBuildCandidate, remote_build_candidates,
-}
-import gunbc.compute.remote_build_serve {
-  RemoteBuildServeLedgerOwner, ServeLedgerOwnerDeclared, ServeLedgerOwnerUndeclared, remote_build_serve_ledger_owner,
-}
-import gunbc.compute.remote_build_serve_principal {
-  RemoteBuildServePrincipal, RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused, remote_build_serve_principal_of,
-}
-import std.measure { ByteSize, kibibyte, kibibyte_count, kibibyte_from_byte_size_floor }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
 
 test fn the_remote_build_account_holds_no_root_equivalent_group() -> Bool {
-  fleet_posix_restricted_compile_user.uid != 0
-    && fleet_posix_restricted_compile_supplementary_groups |> all(g => !(fleet_root_equivalent_group_names |> any(r => r as String == g.name as String)))
+  gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid != 0
+    && gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_supplementary_groups |> all(g => !(gunbc.fleet.fleet_root_equivalent_groups.fleet_root_equivalent_group_names |> any(r => r as String == g.name as String)))
 }
 
 test fn the_remote_build_account_can_run_a_forced_command() -> Bool {
-  posix_shell_permits_command_execution(shell: fleet_posix_restricted_compile_user.shell)
+  extdeps.access.posix.posix_shell_permits_command_execution(shell: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.shell)
 }
 
 test fn the_remote_build_ids_collide_with_no_known_principal() -> Bool {
-  let ids = [fleet_posix_restricted_compile_user.uid, fleet_posix_restricted_compile_user.gid, fleet_posix_compute_ledger_group_gid]
-  let taken = concat(fleet_srv1_observed_numeric_ids, [fleet_posix_worker_user.uid, fleet_posix_worker_user.gid, fleet_posix_worker_shared_group_gid, fleet_posix_operator_user.uid])
+  let ids = [gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid, gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.gid, gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid]
+  let taken = concat(gunbc.fleet.fleet_posix_accounts.fleet_srv1_observed_numeric_ids, [gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user.uid, gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user.gid, gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_gid, gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.uid])
   ids |> all(i => !(taken |> any(t => t == i)))
-    && fleet_posix_compute_ledger_group_gid != fleet_posix_restricted_compile_user.gid
+    && gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid != gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.gid
 }
 
 data w_group_file: String = "briansrls:x:1000:\ngunbc-compile:x:1007:\nkvm:x:993:\ngunbc-compute:x:1006:briansrls,gunbc-compile\ndocker:x:998:gunbc-compile\n"
@@ -70,76 +23,76 @@ fn w_status(uid: Int, groups: String) -> String {
   join(["Name:\tgunbc\nUid:\t", to_string(value: uid), "\t", to_string(value: uid), "\t", to_string(value: uid), "\t", to_string(value: uid), "\nGroups:\t", groups, "\n"], "")
 }
 
-fn w_admitted(p: RemoteBuildServePrincipal) -> Bool {
+fn w_admitted(p: gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipal) -> Bool {
   match p {
-    RemoteBuildServePrincipalAdmitted => true
-    RemoteBuildServePrincipalRefused { reason: _ } => false
+    gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipalAdmitted => true
+    gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipalRefused { reason: _ } => false
   }
 }
 
-fn w_uid() -> Int { fleet_posix_restricted_compile_user.uid }
+fn w_uid() -> Int { gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid }
 
-fn w_groups(extra: List<Int>) -> String {
+fn w_groups(extra: std.types.List<Int>) -> String {
   join(map(concat([w_uid()], extra), g => to_string(value: g)), " ")
 }
 
 test fn the_account_in_its_own_and_the_ledger_group_is_admitted() -> Bool {
-  w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid])), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid])), group_file: w_group_file, service_user: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name))
 }
 
 test fn the_operator_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: fleet_posix_operator_user.uid, groups: "1000 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.uid, groups: "1000 1006 "), group_file: w_group_file, service_user: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name))
 }
 
 test fn the_account_in_a_root_equivalent_group_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid, 998])), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid, 998])), group_file: w_group_file, service_user: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name))
 }
 
 test fn the_account_outside_the_ledger_group_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [])), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [])), group_file: w_group_file, service_user: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name))
 }
 
 test fn a_ledger_group_at_another_gid_is_not_admitted() -> Bool {
   let moved = "briansrls:x:1000:\ngunbc-compile:x:1007:\ngunbc-compute:x:1008:briansrls,gunbc-compile\n"
-  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [1008])), group_file: moved, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [1008])), group_file: moved, service_user: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name))
 }
 
 test fn the_ledger_gid_under_another_name_is_not_admitted() -> Bool {
   let renamed = "briansrls:x:1000:\ngunbc-compile:x:1007:\nbuilders:x:1006:briansrls,gunbc-compile\ngunbc-compute:x:1008:briansrls\n"
-  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid])), group_file: renamed, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid])), group_file: renamed, service_user: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name))
 }
 
 test fn a_ledger_group_without_the_service_user_is_not_admitted() -> Bool {
   let without = "briansrls:x:1000:\ngunbc-compile:x:1007:\ngunbc-compute:x:1006:gunbc-compile\n"
-  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid])), group_file: without, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid])), group_file: without, service_user: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name))
 }
 
 fn w_owner_matches_instance_owner(host: String) -> Bool {
-  match dashboard_instance_for_host(host: host) {
-    DashboardInstanceForHost { instance: ledger } =>
-      match remote_build_serve_ledger_owner(host: host) {
-        ServeLedgerOwnerDeclared { service_user: owner } => (owner as String) == (ledger.directory_owner.user as String)
-        ServeLedgerOwnerUndeclared { host: _ } => false
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: host) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance: ledger } =>
+      match gunbc.compute.remote_build_serve.remote_build_serve_ledger_owner(host: host) {
+        gunbc.compute.remote_build_serve.ServeLedgerOwnerDeclared { service_user: owner } => (owner as String) == (ledger.directory_owner.user as String)
+        gunbc.compute.remote_build_serve.ServeLedgerOwnerUndeclared { host: _ } => false
       }
-    DashboardInstanceHostUnknown { host: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => false
   }
 }
 
 test fn a_dashboard_host_keeps_its_instance_owner_as_the_ledger_service_user() -> Bool {
-  ["srv1", "srv2"] |> all(name => w_owner_matches_instance_owner(host: name))
+  [(gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String), (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)] |> all(name => w_owner_matches_instance_owner(host: name))
 }
 
 test fn a_serving_host_with_no_dashboard_instance_names_its_host_home_owner() -> Bool {
-  ["srv3", "srv4"] |> all(name => {
-    match dashboard_instance_for_host(host: name) {
-      DashboardInstanceForHost { instance: _ } => false
-      DashboardInstanceHostUnknown { host: _ } => {
-        let home = host_capacity_ledger_home(host: (name as String) as NonEmptyStr, build_seat: host_capacity_build_seat(host: (name as String) as HostIdentity))
-        match remote_build_serve_ledger_owner(host: name) {
-          ServeLedgerOwnerUndeclared { host: _ } => false
-          ServeLedgerOwnerDeclared { service_user: owner } =>
+  [(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)] |> all(name => {
+    match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: name) {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => {
+        let home = gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: (name as String) as std.types.NonEmptyStr, build_seat: gunbc.compute.host_capacity.host_capacity_build_seat(host: (name as String) as product.host_identity.HostIdentity))
+        match gunbc.compute.remote_build_serve.remote_build_serve_ledger_owner(host: name) {
+          gunbc.compute.remote_build_serve.ServeLedgerOwnerUndeclared { host: _ } => false
+          gunbc.compute.remote_build_serve.ServeLedgerOwnerDeclared { service_user: owner } =>
             (owner as String) == (home.directory_owner.user as String)
-              && w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid])), group_file: w_group_file, service_user: owner))
+              && w_admitted(p: gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid])), group_file: w_group_file, service_user: owner))
         }
       }
     }
@@ -147,194 +100,194 @@ test fn a_serving_host_with_no_dashboard_instance_names_its_host_home_owner() ->
 }
 
 test fn a_host_with_neither_a_home_nor_an_instance_names_no_ledger_owner() -> Bool {
-  match remote_build_serve_ledger_owner(host: "srv9") {
-    ServeLedgerOwnerUndeclared { host: other } => other == "srv9"
-    ServeLedgerOwnerDeclared { service_user: _ } => false
+  match gunbc.compute.remote_build_serve.remote_build_serve_ledger_owner(host: "srv9") {
+    gunbc.compute.remote_build_serve.ServeLedgerOwnerUndeclared { host: other } => other == "srv9"
+    gunbc.compute.remote_build_serve.ServeLedgerOwnerDeclared { service_user: _ } => false
   }
-    && match remote_build_serve_ledger_owner(host: "srv14") {
-      ServeLedgerOwnerUndeclared { host: _ } => false
-      ServeLedgerOwnerDeclared { service_user: _ } => true
+    && match gunbc.compute.remote_build_serve.remote_build_serve_ledger_owner(host: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)) {
+      gunbc.compute.remote_build_serve.ServeLedgerOwnerUndeclared { host: _ } => false
+      gunbc.compute.remote_build_serve.ServeLedgerOwnerDeclared { service_user: _ } => true
     }
 }
 
-fn w_under_home(home: String, path: FilePath) -> Bool {
+fn w_under_home(home: String, path: std.types.FilePath) -> Bool {
   starts_with(s: path as String, prefix: concat(home, "/"))
 }
 
 test fn every_serving_instance_is_the_accounts_own() -> Bool {
-  count(remote_build_candidates()) > 0
-    && remote_build_candidates() |> all(c => remote_build_serving_account(host: c.host).user.name as String == fleet_posix_restricted_compile_user.name as String)
-    && remote_build_candidates() |> all(c => {
-      let a = remote_build_serving_account(host: c.host)
+  count(gunbc.compute.remote_build.remote_build_candidates()) > 0
+    && gunbc.compute.remote_build.remote_build_candidates() |> all(c => gunbc.compute.remote_build_hosts.remote_build_serving_account(host: c.host).user.name as String == gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String)
+    && gunbc.compute.remote_build.remote_build_candidates() |> all(c => {
+      let a = gunbc.compute.remote_build_hosts.remote_build_serving_account(host: c.host)
       c.instance.directory_owner.user as String == a.user.name as String
         && w_under_home(home: a.home, path: c.instance.repo_root)
         && w_under_home(home: a.home, path: c.instance.instance_root)
         && w_under_home(home: a.home, path: c.instance.serve_binary)
-        && dashboard_instance_is_disjoint_from_public_builtins(candidate: c.instance)
+        && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_is_disjoint_from_public_builtins(candidate: c.instance)
     })
 }
 
-fn w_shared(s: ComputeLedgerSharing) -> Bool {
+fn w_shared(s: gunbc.compute.host_capacity.ComputeLedgerSharing) -> Bool {
   match s {
-    ComputeLedgerSharedWithRemoteBuild => true
-    ComputeLedgerServiceOnly => false
+    gunbc.compute.host_capacity.ComputeLedgerSharedWithRemoteBuild => true
+    gunbc.compute.host_capacity.ComputeLedgerServiceOnly => false
   }
 }
 
-fn w_host_ledger_is_shared(host: HostIdentity) -> Bool {
-  match host_capacity_subject(instance: remote_build_serving_instance(host: host), pool: ComputeBuildPool) {
-    ComputeSubjectHostUnresolved { host: _ } => false
-    ComputeSubjectResolved { subject: s, appropriation: _ } => w_shared(s: compute_ledger_sharing_carrier(home: s.home))
+fn w_host_ledger_is_shared(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.compute.host_capacity.host_capacity_subject(instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host), pool: gunbc.compute.host_capacity.ComputeBuildPool) {
+    gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: _ } => false
+    gunbc.compute.host_capacity.ComputeSubjectResolved { subject: s, appropriation: _ } => w_shared(s: gunbc.compute.host_capacity.compute_ledger_sharing_carrier(home: s.home))
   }
 }
 
 test fn every_roster_host_resolves_to_a_shared_ledger() -> Bool {
-  count(remote_build_candidates()) == count(remote_build_serving_hosts())
-    && remote_build_candidates() |> all(c => w_host_ledger_is_shared(host: c.host))
+  count(gunbc.compute.remote_build.remote_build_candidates()) == count(gunbc.compute.remote_build_hosts.remote_build_serving_hosts())
+    && gunbc.compute.remote_build.remote_build_candidates() |> all(c => w_host_ledger_is_shared(host: c.host))
 }
 
 test fn a_ledger_off_the_serving_route_stays_the_service_users() -> Bool {
-  !w_shared(s: compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()))
-    && !w_shared(s: compute_ledger_sharing(instance: remote_build_serving_instance(host: operator_host_srv2)))
+  !w_shared(s: gunbc.compute.host_capacity.compute_ledger_sharing(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()))
+    && !w_shared(s: gunbc.compute.host_capacity.compute_ledger_sharing(instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)))
 }
 
-fn w_area_is_group_shared(t: OwnedDirectoryTarget) -> Bool {
+fn w_area_is_group_shared(t: gunbc.owned_directory.OwnedDirectoryTarget) -> Bool {
   match t {
-    OwnedDirectoryDeclared { member: _, path: _, owner, mode, group_adoption } =>
-      owner.group as String == fleet_posix_compute_ledger_group_name as String
-        && owner.user as String == fleet_posix_operator_user.name as String
-        && match mode { DirectoryOwnerGroupWritableSetgidSticky => true  _ => false }
-        && match group_adoption { SameUserRegroupToDeclaredGroup => true  ForeignOwnershipRefuses => false  SameUserRegroupFromPriorGroup { prior_group: _ } => false }
-    OwnedDirectoryManaged { directory: _ } => false
+    gunbc.owned_directory.OwnedDirectoryDeclared { member: _, path: _, owner, mode, group_adoption } =>
+      owner.group as String == gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_name as String
+        && owner.user as String == gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name as String
+        && match mode { gunbc.managed_directory.DirectoryOwnerGroupWritableSetgidSticky => true  _ => false }
+        && match group_adoption { gunbc.owned_directory.SameUserRegroupToDeclaredGroup => true  gunbc.owned_directory.ForeignOwnershipRefuses => false  gunbc.owned_directory.SameUserRegroupFromPriorGroup { prior_group: _ } => false }
+    gunbc.owned_directory.OwnedDirectoryManaged { directory: _ } => false
   }
 }
 
-fn w_area_is_service_only(t: OwnedDirectoryTarget, instance: HostDashboardInstance) -> Bool {
+fn w_area_is_service_only(t: gunbc.owned_directory.OwnedDirectoryTarget, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   match t {
-    OwnedDirectoryDeclared { member: _, path: _, owner, mode, group_adoption } =>
+    gunbc.owned_directory.OwnedDirectoryDeclared { member: _, path: _, owner, mode, group_adoption } =>
       owner.group as String == instance.directory_owner.group as String
-        && match mode { DirectoryOwnerAllEveryoneTraverse => true  _ => false }
-        && match group_adoption { SameUserRegroupToDeclaredGroup => false  ForeignOwnershipRefuses => true  SameUserRegroupFromPriorGroup { prior_group: _ } => false }
-    OwnedDirectoryManaged { directory: _ } => false
+        && match mode { gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse => true  _ => false }
+        && match group_adoption { gunbc.owned_directory.SameUserRegroupToDeclaredGroup => false  gunbc.owned_directory.ForeignOwnershipRefuses => true  gunbc.owned_directory.SameUserRegroupFromPriorGroup { prior_group: _ } => false }
+    gunbc.owned_directory.OwnedDirectoryManaged { directory: _ } => false
   }
 }
 
 test fn the_shared_ledger_grants_exactly_its_two_areas() -> Bool {
-  let live = compute_capacity_directories_carrier(home: host_capacity_ledger_home(host: "srv4" as NonEmptyStr, build_seat: host_capacity_build_seat(host: operator_host_srv4)))
-  let deploy = srv2_deploy_dashboard_instance()
-  let other = compute_capacity_directories(instance: deploy)
+  let live = gunbc.compute.host_capacity.compute_capacity_directories_carrier(home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as std.types.NonEmptyStr, build_seat: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)))
+  let deploy = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
+  let other = gunbc.compute.host_capacity.compute_capacity_directories(instance: deploy)
   count(live) == 3
-    && match live |> first { Present { value: root } => !w_area_is_group_shared(t: root)  Absent => false }
+    && match live |> first { std.optional.Present { value: root } => !w_area_is_group_shared(t: root)  std.optional.Absent => false }
     && count(live |> filter(t => w_area_is_group_shared(t: t))) == 2
     && count(other |> filter(t => w_area_is_group_shared(t: t))) == 0
     && count(other |> filter(t => w_area_is_service_only(t: t, instance: deploy))) == 3
 }
 
 test fn a_suspended_host_is_still_a_provisioned_candidate() -> Bool {
-  !remote_build_host_is_serving(host: operator_host_srv2)
-    && !remote_build_host_is_serving_candidate(host: operator_host_srv2)
-    && match compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()) {
-      ComputeLedgerSharedWithRemoteBuild => false
-      ComputeLedgerServiceOnly => true
+  !gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && !gunbc.compute.remote_build_hosts.remote_build_host_is_serving_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && match gunbc.compute.host_capacity.compute_ledger_sharing(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()) {
+      gunbc.compute.host_capacity.ComputeLedgerSharedWithRemoteBuild => false
+      gunbc.compute.host_capacity.ComputeLedgerServiceOnly => true
     }
-    && remote_build_host_is_serving_candidate(host: operator_host_srv4)
+    && gunbc.compute.remote_build_hosts.remote_build_host_is_serving_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
 }
 
 test fn every_roster_hosts_ledger_is_the_host_home_not_an_instance_tree() -> Bool {
-  remote_build_serving_hosts() |> all(h => match host_capacity_subject(instance: remote_build_serving_instance(host: h), pool: ComputeBuildPool) {
-    ComputeSubjectHostUnresolved { host: _ } => false
-    ComputeSubjectResolved { subject: s, appropriation: _ } =>
+  gunbc.compute.remote_build_hosts.remote_build_serving_hosts() |> all(h => match gunbc.compute.host_capacity.host_capacity_subject(instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h), pool: gunbc.compute.host_capacity.ComputeBuildPool) {
+    gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: _ } => false
+    gunbc.compute.host_capacity.ComputeSubjectResolved { subject: s, appropriation: _ } =>
       (s.home.instance_root as String) == "/opt/gunbc"
-        && (compute_capacity_root_carrier(home: s.home) as String) == "/opt/gunbc/compute/capacity"
-        && !starts_with(s: compute_capacity_root_carrier(home: s.home) as String, prefix: "/home/")
+        && (gunbc.compute.host_capacity.compute_capacity_root_carrier(home: s.home) as String) == "/opt/gunbc/compute/capacity"
+        && !starts_with(s: gunbc.compute.host_capacity.compute_capacity_root_carrier(home: s.home) as String, prefix: "/home/")
   })
 }
 
 test fn every_instance_on_a_host_reserves_in_the_one_host_ledger() -> Bool {
-  let srv2_home = host_capacity_ledger_home(host: "srv2" as NonEmptyStr, build_seat: host_capacity_build_seat(host: operator_host_srv2))
-  let ledger = host_capacity_subject_in(requesting: remote_build_serving_instance(host: operator_host_srv2), host_home: srv2_home, pool: ComputeBuildPool)
+  let srv2_home = gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr, build_seat: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
+  let ledger = gunbc.compute.host_capacity.host_capacity_subject_in(requesting: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), host_home: srv2_home, pool: gunbc.compute.host_capacity.ComputeBuildPool)
   (ledger.subject.home.instance_root as String) == "/opt/gunbc"
-    && (compute_capacity_root_carrier(home: ledger.subject.home) as String) == "/opt/gunbc/compute/capacity"
+    && (gunbc.compute.host_capacity.compute_capacity_root_carrier(home: ledger.subject.home) as String) == "/opt/gunbc/compute/capacity"
 }
 
 test fn srv3_and_srv4_reserve_in_the_one_host_ledger() -> Bool {
-  ["srv3", "srv4"] |> all(name => {
-    let home = host_capacity_ledger_home(host: (name as String) as NonEmptyStr, build_seat: host_capacity_build_seat(host: (name as String) as HostIdentity))
-    let ledger = host_capacity_subject_in(requesting: remote_build_serving_instance(host: (name as String) as HostIdentity), host_home: home, pool: ComputeBuildPool)
+  [(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)] |> all(name => {
+    let home = gunbc.roadmap.roadmap_dashboard_instance.host_capacity_ledger_home(host: (name as String) as std.types.NonEmptyStr, build_seat: gunbc.compute.host_capacity.host_capacity_build_seat(host: (name as String) as product.host_identity.HostIdentity))
+    let ledger = gunbc.compute.host_capacity.host_capacity_subject_in(requesting: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: (name as String) as product.host_identity.HostIdentity), host_home: home, pool: gunbc.compute.host_capacity.ComputeBuildPool)
     (ledger.subject.home.instance_root as String) == "/opt/gunbc"
-      && (compute_capacity_root_carrier(home: ledger.subject.home) as String) == "/opt/gunbc/compute/capacity"
+      && (gunbc.compute.host_capacity.compute_capacity_root_carrier(home: ledger.subject.home) as String) == "/opt/gunbc/compute/capacity"
   })
 }
 
 test fn srv3_and_srv4_ledger_owner_is_legacy_operator_preserving_byte_identity() -> Bool {
-  ["srv3", "srv4"] |> all(name => {
-    let owner = capacity_ledger_directory_owner(host: (name as String) as NonEmptyStr)
-    (owner.user as String) == (fleet_posix_operator_user.name as String)
-      && (owner.group as String) == (fleet_posix_operator_user.name as String)
+  [(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String), (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)] |> all(name => {
+    let owner = gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_directory_owner(host: (name as String) as std.types.NonEmptyStr)
+    (owner.user as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name as String)
+      && (owner.group as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name as String)
   })
 }
 
 
-fn owner_is_build_account(o: PosixOwnerNames) -> Bool { (o.user as String) == (fleet_posix_restricted_compile_user.name as String) }
-fn owner_is_operator(o: PosixOwnerNames) -> Bool { (o.user as String) == (fleet_posix_operator_user.name as String) }
+fn owner_is_build_account(o: extdeps.posix.identity.PosixOwnerNames) -> Bool { (o.user as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String) }
+fn owner_is_operator(o: extdeps.posix.identity.PosixOwnerNames) -> Bool { (o.user as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name as String) }
 
 test fn the_owner_discriminator_is_the_frontier_not_the_candidate_or_roster_row() -> Bool {
-  remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
-    && remote_build_host_is_serving_candidate(host: operator_host_srv14)
-    && owner_is_build_account(capacity_ledger_directory_owner(host: "host-e2d4b7" as NonEmptyStr))
-    && !owner_is_operator(capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr))
-    && owner_is_operator(capacity_ledger_directory_owner(host: "srv3" as NonEmptyStr))
-    && owner_is_operator(capacity_ledger_directory_owner(host: "srv4" as NonEmptyStr))
-    && all(capacity_ledger_legacy_owner_frontier.members, h => owner_is_operator(capacity_ledger_directory_owner(host: (h as String) as NonEmptyStr)))
+  gunbc.compute.remote_build_hosts.remote_build_host_is_serving_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+    && gunbc.compute.remote_build_hosts.remote_build_host_is_serving_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+    && owner_is_build_account(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_directory_owner(host: "host-e2d4b7" as std.types.NonEmptyStr))
+    && !owner_is_operator(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_directory_owner(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as std.types.NonEmptyStr))
+    && owner_is_operator(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_directory_owner(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr))
+    && owner_is_operator(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_directory_owner(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as std.types.NonEmptyStr))
+    && all(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.members, h => owner_is_operator(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_directory_owner(host: (h as String) as std.types.NonEmptyStr)))
 }
 
 test fn the_frontier_discharge_is_consumed_and_falsifiable() -> Bool {
-  let live = capacity_ledger_legacy_owner_frontier.discharge
-  let fixture_ruling = decl_ref(module_path: "test.claim.compute.remote_build_account_witness", decl_name: "the_frontier_discharge_is_consumed_and_falsifiable")
-  capacity_ledger_frontier_confers_operator_ownership(discharge: live)
-    && match live.entry_owner_read { ReadNotYetPerformed => true ReadProvedClear => false }
-    && match live.re_own_ruling { ReOwnRulingNotYetMade => true ReOwnRulingMade { ruling: _ } => false }
-    && declaration_ref_eq(a: live.read_instrument, b: capacity_ledger_entry_owner_read_instrument)
-    && !capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
-         entry_owner_read: ReadProvedClear,
-         read_instrument: capacity_ledger_entry_owner_read_instrument,
-         re_own_ruling: ReOwnRulingMade { ruling: fixture_ruling },
+  let live = gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.discharge
+  let fixture_ruling = std.decl_ref.decl_ref(module_path: "test.claim.compute.remote_build_account_witness", decl_name: "the_frontier_discharge_is_consumed_and_falsifiable")
+  gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_frontier_confers_operator_ownership(discharge: live)
+    && match live.entry_owner_read { gunbc.roadmap.roadmap_dashboard_instance.ReadNotYetPerformed => true gunbc.roadmap.roadmap_dashboard_instance.ReadProvedClear => false }
+    && match live.re_own_ruling { gunbc.roadmap.roadmap_dashboard_instance.ReOwnRulingNotYetMade => true gunbc.roadmap.roadmap_dashboard_instance.ReOwnRulingMade { ruling: _ } => false }
+    && std.decl_ref.declaration_ref_eq(a: live.read_instrument, b: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_entry_owner_read_instrument)
+    && !gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_frontier_confers_operator_ownership(discharge: gunbc.roadmap.roadmap_dashboard_instance.CapacityLedgerFrontierDischarge {
+         entry_owner_read: gunbc.roadmap.roadmap_dashboard_instance.ReadProvedClear,
+         read_instrument: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_entry_owner_read_instrument,
+         re_own_ruling: gunbc.roadmap.roadmap_dashboard_instance.ReOwnRulingMade { ruling: fixture_ruling },
        })
-    && capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
-         entry_owner_read: ReadProvedClear,
-         read_instrument: decl_ref(module_path: "test.claim.compute.remote_build_account_witness", decl_name: "not_the_designated_read_instrument"),
-         re_own_ruling: ReOwnRulingMade { ruling: fixture_ruling },
+    && gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_frontier_confers_operator_ownership(discharge: gunbc.roadmap.roadmap_dashboard_instance.CapacityLedgerFrontierDischarge {
+         entry_owner_read: gunbc.roadmap.roadmap_dashboard_instance.ReadProvedClear,
+         read_instrument: std.decl_ref.decl_ref(module_path: "test.claim.compute.remote_build_account_witness", decl_name: "not_the_designated_read_instrument"),
+         re_own_ruling: gunbc.roadmap.roadmap_dashboard_instance.ReOwnRulingMade { ruling: fixture_ruling },
        })
-    && capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
-         entry_owner_read: ReadNotYetPerformed,
-         read_instrument: capacity_ledger_entry_owner_read_instrument,
-         re_own_ruling: ReOwnRulingMade { ruling: fixture_ruling },
+    && gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_frontier_confers_operator_ownership(discharge: gunbc.roadmap.roadmap_dashboard_instance.CapacityLedgerFrontierDischarge {
+         entry_owner_read: gunbc.roadmap.roadmap_dashboard_instance.ReadNotYetPerformed,
+         read_instrument: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_entry_owner_read_instrument,
+         re_own_ruling: gunbc.roadmap.roadmap_dashboard_instance.ReOwnRulingMade { ruling: fixture_ruling },
        })
-    && capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
-         entry_owner_read: ReadProvedClear,
-         read_instrument: capacity_ledger_entry_owner_read_instrument,
-         re_own_ruling: ReOwnRulingNotYetMade,
+    && gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_frontier_confers_operator_ownership(discharge: gunbc.roadmap.roadmap_dashboard_instance.CapacityLedgerFrontierDischarge {
+         entry_owner_read: gunbc.roadmap.roadmap_dashboard_instance.ReadProvedClear,
+         read_instrument: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_entry_owner_read_instrument,
+         re_own_ruling: gunbc.roadmap.roadmap_dashboard_instance.ReOwnRulingNotYetMade,
        })
 }
 
 test fn the_frontier_keys_on_membership_not_the_serving_roster() -> Bool {
-  let empty_members: List<HostIdentity> = []
-  owner_is_operator(capacity_ledger_owner_for_membership(host: "srv3" as NonEmptyStr, members: [operator_host_srv3], discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
-    && remote_build_host_is_serving(host: "srv3" as NonEmptyStr)
-    && owner_is_build_account(capacity_ledger_owner_for_membership(host: "srv3" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
-    && owner_is_operator(capacity_ledger_owner_for_membership(host: "srv4" as NonEmptyStr, members: [operator_host_srv4], discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
+  let empty_members: std.types.List<product.host_identity.HostIdentity> = []
+  owner_is_operator(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_owner_for_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr, members: [gunbc.fleet.fleet_host_identity.operator_host_74c35a], discharge: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.discharge, serving: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user))
+    && gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr)
+    && owner_is_build_account(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_owner_for_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr, members: empty_members, discharge: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.discharge, serving: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user))
+    && owner_is_operator(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_owner_for_membership(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as std.types.NonEmptyStr, members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230], discharge: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.discharge, serving: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user))
 }
 
 test fn the_ledger_off_the_frontier_is_the_serving_accounts() -> Bool {
-  let empty_members: List<HostIdentity> = []
-  let restricted = capacity_ledger_owner_for_membership(host: "srv14" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user)
-  let other = capacity_ledger_owner_for_membership(host: "srv14" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_worker_user)
-  (restricted.user as String) == (fleet_posix_restricted_compile_user.name as String)
-    && (restricted.group as String) == (fleet_posix_restricted_compile_user.name as String)
-    && (other.user as String) == (fleet_posix_worker_user.name as String)
+  let empty_members: std.types.List<product.host_identity.HostIdentity> = []
+  let restricted = gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_owner_for_membership(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as std.types.NonEmptyStr, members: empty_members, discharge: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.discharge, serving: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user)
+  let other = gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_owner_for_membership(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as std.types.NonEmptyStr, members: empty_members, discharge: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.discharge, serving: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user)
+  (restricted.user as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String)
+    && (restricted.group as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String)
+    && (other.user as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user.name as String)
     && !owner_is_build_account(other)
-    && owner_is_operator(capacity_ledger_owner_for_membership(host: "srv3" as NonEmptyStr, members: [operator_host_srv3], discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
-    && (capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr).user as String) == (fleet_posix_restricted_compile_user.name as String)
+    && owner_is_operator(gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_owner_for_membership(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr, members: [gunbc.fleet.fleet_host_identity.operator_host_74c35a], discharge: gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_legacy_owner_frontier.discharge, serving: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user))
+    && (gunbc.roadmap.roadmap_dashboard_instance.capacity_ledger_directory_owner(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as std.types.NonEmptyStr).user as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String)
 }
 
 fn check_or_name(name: String, held: Bool) -> String {
@@ -342,7 +295,7 @@ fn check_or_name(name: String, held: Bool) -> String {
   return concat(name, "\n")
 }
 
-fn run_remote_build_account_witness() -> ProcessExit {
+fn run_remote_build_account_witness() -> std.process.ProcessExit {
   let red = join([
     check_or_name(name: "the_remote_build_account_holds_no_root_equivalent_group", held: the_remote_build_account_holds_no_root_equivalent_group()),
     check_or_name(name: "the_remote_build_account_can_run_a_forced_command", held: the_remote_build_account_can_run_a_forced_command()),
@@ -372,14 +325,14 @@ fn run_remote_build_account_witness() -> ProcessExit {
     check_or_name(name: "the_ledger_off_the_frontier_is_the_serving_accounts", held: the_ledger_off_the_frontier_is_the_serving_accounts()),
   ], "")
   if red == "" {
-    ExitSuccess {}
+    std.process.ExitSuccess {}
   } else {
-    ExitFailure { code: 1, reason: concat("run_remote_build_account_witness claims red: ", red) }
+    std.process.ExitFailure { code: 1, reason: concat("run_remote_build_account_witness claims red: ", red) }
   }
 }
 
-data w_remote_build_account: RemoteBuildServingAccount = RemoteBuildServingAccount {
-  user: fleet_posix_restricted_compile_user,
-  home: fleet_posix_restricted_compile_home(),
-  groups: fleet_posix_restricted_compile_supplementary_groups,
+data w_remote_build_account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount = gunbc.compute.remote_build_hosts.RemoteBuildServingAccount {
+  user: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user,
+  home: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_home(),
+  groups: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_supplementary_groups,
 }

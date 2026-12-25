@@ -1,23 +1,14 @@
 module gunbc.design.scale
 
-import std.types { Int, String, Bool, List }
-import gunbc.design.material { CssDecl, decl, css_block }
-import extdeps.languages.css.values {
-  CssLength, css_ch, css_px, css_length_wire,
-  CssFontStack, CssFontFamily, NamedFamily, GenericFamily,
-  CssGenericFamily, GenericSansSerif, GenericMonospace, GenericSystemUi,
-  css_font_stack_wire, SingleQuote,
-}
-import extdeps.fonts.google_fonts { roboto_source }
 
 type ScaleValue
-  = LengthValue { length: CssLength }
-  | FontStackValue { stack: CssFontStack }
+  = LengthValue { length: extdeps.languages.css.values.CssLength }
+  | FontStackValue { stack: extdeps.languages.css.values.CssFontStack }
 
 fn scale_value_wire(v: ScaleValue) -> String {
   match v {
-    LengthValue { length: l } => css_length_wire(l: l)
-    FontStackValue { stack: s } => css_font_stack_wire(s: s, quote: SingleQuote)
+    LengthValue { length: l } => extdeps.languages.css.values.css_length_wire(l: l)
+    FontStackValue { stack: s } => extdeps.languages.css.values.css_font_stack_wire(s: s, quote: extdeps.languages.css.values.SingleQuote)
   }
 }
 
@@ -27,23 +18,23 @@ type ScaleToken {
 }
 
 fn length_token(prefix: String, px: Int) -> ScaleToken {
-  ScaleToken { name: join([prefix, "-", to_string(px)], ""), value: LengthValue { length: css_px(n: px) } }
+  ScaleToken { name: join([prefix, "-", to_string(px)], ""), value: LengthValue { length: extdeps.languages.css.values.css_px(n: px) } }
 }
 
 fn named_length_token(name: String, px: Int) -> ScaleToken {
-  ScaleToken { name: name, value: LengthValue { length: css_px(n: px) } }
+  ScaleToken { name: name, value: LengthValue { length: extdeps.languages.css.values.css_px(n: px) } }
 }
 
-fn font_token(name: String, families: List<CssFontFamily>) -> ScaleToken {
-  ScaleToken { name: name, value: FontStackValue { stack: CssFontStack { families: families } } }
+fn font_token(name: String, families: std.types.List<extdeps.languages.css.values.CssFontFamily>) -> ScaleToken {
+  ScaleToken { name: name, value: FontStackValue { stack: extdeps.languages.css.values.CssFontStack { families: families } } }
 }
 
 fn scale_var(t: ScaleToken) -> String {
   join(["var(--", t.name, ")"], "")
 }
 
-fn scale_decl(t: ScaleToken) -> CssDecl {
-  decl(prop: CustomProperty { name: t.name }, value: scale_value_wire(v: t.value))
+fn scale_decl(t: ScaleToken) -> gunbc.design.material.CssDecl {
+  gunbc.design.material.decl(prop: CustomProperty { name: t.name }, value: scale_value_wire(v: t.value))
 }
 
 fn scale_pair(a: ScaleToken, b: ScaleToken) -> String {
@@ -70,7 +61,7 @@ data space_16: ScaleToken = length_token(prefix: "space", px: 16)
 data space_20: ScaleToken = length_token(prefix: "space", px: 20)
 data space_24: ScaleToken = length_token(prefix: "space", px: 24)
 
-data spacing_scale: List<ScaleToken> = [
+data spacing_scale: std.types.List<ScaleToken> = [
   space_0, space_1, space_2, space_3, space_4, space_6, space_8,
   space_12, space_16, space_20, space_24,
 ]
@@ -85,28 +76,28 @@ data text_24: ScaleToken = length_token(prefix: "text", px: 24)
 
 data text_18: ScaleToken = length_token(prefix: "text", px: 18)
 
-data type_scale: List<ScaleToken> = [
+data type_scale: std.types.List<ScaleToken> = [
   text_10, text_11, text_12, text_13, text_14, text_15, text_18, text_24,
 ]
 
-data font_sans_families: List<CssFontFamily> = [
-  NamedFamily { name: roboto_source.family },
-  NamedFamily { name: "Arial" },
-  GenericFamily { kind: GenericSansSerif },
+data font_sans_families: std.types.List<extdeps.languages.css.values.CssFontFamily> = [
+  extdeps.languages.css.values.NamedFamily { name: extdeps.fonts.google_fonts.roboto_source.family },
+  extdeps.languages.css.values.NamedFamily { name: "Arial" },
+  extdeps.languages.css.values.GenericFamily { kind: extdeps.languages.css.values.GenericSansSerif },
 ]
 data font_sans: ScaleToken = font_token(name: "font-sans", families: font_sans_families)
 data font_mono: ScaleToken = font_token(name: "font-mono", families: [
-  NamedFamily { name: "JetBrains Mono" },
-  GenericFamily { kind: GenericMonospace },
+  extdeps.languages.css.values.NamedFamily { name: "JetBrains Mono" },
+  extdeps.languages.css.values.GenericFamily { kind: extdeps.languages.css.values.GenericMonospace },
 ])
 
-data font_stack: List<ScaleToken> = [font_sans, font_mono]
+data font_stack: std.types.List<ScaleToken> = [font_sans, font_mono]
 
 data radius_surface: ScaleToken = named_length_token(name: "radius-surface", px: 12)
 data radius_999: ScaleToken = length_token(prefix: "radius", px: 999)
 data border_1: ScaleToken = length_token(prefix: "border", px: 1)
 data border_2: ScaleToken = length_token(prefix: "border", px: 2)
-data measure_prose: ScaleToken = ScaleToken { name: "measure-prose", value: LengthValue { length: css_ch(n: 80) } }
+data measure_prose: ScaleToken = ScaleToken { name: "measure-prose", value: LengthValue { length: extdeps.languages.css.values.css_ch(n: 80) } }
 
 data measure_page: ScaleToken = named_length_token(name: "measure", px: 960)
 
@@ -120,7 +111,7 @@ data height_taskbar: ScaleToken = named_length_token(name: "h-taskbar", px: 56)
 data travel_lift: ScaleToken = named_length_token(name: "travel-lift", px: -1)
 data travel_press: ScaleToken = named_length_token(name: "travel-press", px: 1)
 
-data dimension_scale: List<ScaleToken> = [
+data dimension_scale: std.types.List<ScaleToken> = [
   radius_surface, radius_999, border_1, border_2, measure_page, measure_prose,
   height_control, height_compact_face, height_row, width_status, height_taskbar,
   travel_lift, travel_press, graph_row_height, graph_rail_width,
@@ -133,31 +124,31 @@ data graph_rail_width: ScaleToken = named_length_token(name: "dag-rail-width", p
 data layer_menu: Int = 20
 data layer_profile: Int = 30
 
-fn all_scale_tokens() -> List<ScaleToken> {
+fn all_scale_tokens() -> std.types.List<ScaleToken> {
   concat(concat(spacing_scale, type_scale), concat(font_stack, dimension_scale))
 }
 
-fn scale_var_decls() -> List<CssDecl> {
+fn scale_var_decls() -> std.types.List<gunbc.design.material.CssDecl> {
   concat(map(all_scale_tokens(), t => scale_decl(t: t)), [
-    decl(prop: CustomProperty { name: "layer-menu" }, value: to_string(value: layer_menu)),
-    decl(prop: CustomProperty { name: "layer-profile" }, value: to_string(value: layer_profile)),
+    gunbc.design.material.decl(prop: CustomProperty { name: "layer-menu" }, value: to_string(value: layer_menu)),
+    gunbc.design.material.decl(prop: CustomProperty { name: "layer-profile" }, value: to_string(value: layer_profile)),
   ])
 }
 
 fn scale_root_css() -> String {
-  css_block(selector: ":root", decls: scale_var_decls())
+  gunbc.design.material.css_block(selector: ":root", decls: scale_var_decls())
 }
 
-fn name_present(names: List<String>, name: String) -> Bool {
+fn name_present(names: std.types.List<String>, name: String) -> Bool {
   fold(names, init: false, f: (acc, n) => acc || n == name)
 }
 
 type ScaleDistinctAcc {
-  seen: List<String>
+  seen: std.types.List<String>
   ok: Bool
 }
 
-fn scale_names_distinct(tokens: List<ScaleToken>) -> Bool {
+fn scale_names_distinct(tokens: std.types.List<ScaleToken>) -> Bool {
   let result = fold(tokens, init: ScaleDistinctAcc { seen: [], ok: true }, f: (acc, t) =>
     if name_present(names: acc.seen, name: t.name) {
       ScaleDistinctAcc { seen: acc.seen, ok: false }

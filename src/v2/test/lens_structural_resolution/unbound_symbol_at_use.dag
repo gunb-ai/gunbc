@@ -1,15 +1,8 @@
 module v2.test.lens_structural_resolution.unbound_symbol_at_use
 
 
-import v2.test.lens_structural_resolution.claim_carrier { LensStructuralResolutionClaim }
 
-import v2.std.dependency { DependencyView }
 
-import v2.std.node { node_same_occurrence, Authored, NotADeclaration }
-import std.types { Map }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
-import v2.std.dependency { BindsTo, ClassifiedDependencyView, DependencyView }
-import v2.test.lens_structural_resolution.claim_carrier { LensStructuralResolutionClaim, lens_structural_resolution_actual }
 
 data sr_unbound_claim_hash: Hash = sr_unbound_claim_hash
 
@@ -26,15 +19,15 @@ data sr_unbound_use: Node = sr_unbound_claim_atom(s: ^sr_unbound_use_symbol)
 data sr_unbound_decl: Node = Node {
   kind: TypeNode { connective: Conj },
   children: [
-    Edge { label: Authored { name: ^dependency_binds_to_edge }, target: sr_unbound_use, declaration: NotADeclaration }
+    Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: sr_unbound_use, declaration: v2.std.node.NotADeclaration }
   ],
   occurrence_id: OccurrenceSynthetic
 }
 
-data sr_unbound_dependency: DependencyView = DependencyView {
+data sr_unbound_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: sr_unbound_decl,
   dependent: sr_unbound_use,
-  kind: BindsTo,
+  kind: v2.std.dependency.BindsTo,
   usage_site: sr_unbound_use
 }
 
@@ -59,18 +52,18 @@ fn sr_unbound_resolved_facts() -> InferredFacts {
   )
 }
 
-fn sr_unbound_usage_site_witness() -> Optional<InferredFacts> {
-  optional_absent()
+fn sr_unbound_usage_site_witness() -> std.optional.Optional<InferredFacts> {
+  std.optional.optional_absent()
 }
 
 fn sr_unbound_claim_fact_map() -> PartialFunction<Node, InferredFacts> {
   let resolved = sr_unbound_resolved_facts()
   PartialFunction {
     lookup: fn(key) {
-      if node_same_occurrence(a: key, b: sr_unbound_use) {
-        optional_absent()
+      if v2.std.node.node_same_occurrence(a: key, b: sr_unbound_use) {
+        std.optional.optional_absent()
       } else {
-        optional_present(value: resolved)
+        std.optional.optional_present(value: resolved)
       }
     }
   }
@@ -83,11 +76,11 @@ fn sr_unbound_claim_tree() -> InferredTree {
   }
 }
 
-data unbound_symbol_at_use_claim: LensStructuralResolutionClaim = LensStructuralResolutionClaim {
+data unbound_symbol_at_use_claim: v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim = v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim {
   input: sr_unbound_claim_tree(),
   expected: StructuralResolutionFact {
     dependencies: [
-      ClassifiedDependencyView {
+      v2.std.dependency.ClassifiedDependencyView {
         dependency: sr_unbound_dependency,
         classification: FactsLookupMiss
       }
@@ -96,7 +89,7 @@ data unbound_symbol_at_use_claim: LensStructuralResolutionClaim = LensStructural
 }
 
 fn unbound_symbol_at_use_claim_holds() -> Bool {
-  match lens_structural_resolution_actual(claim: unbound_symbol_at_use_claim) {
+  match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: unbound_symbol_at_use_claim) {
     Holds { value: actual } =>
       fact_eq(a: actual, b: unbound_symbol_at_use_claim.expected)
         && fact_single_dependency_projects_status(fact: actual, expected: FactsLookupMiss)

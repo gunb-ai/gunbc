@@ -1,22 +1,5 @@
 module gunbc.instruments.layout_witness_join
 
-import std.types { Bool, Int, List, String, Map }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree, SubstrateInputsOnly }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import gunbc.ci.ci_layer_roots { witness_layer_roots, witness_exclusion_substrings }
-import gunbc.parse_population_refusals { RefusalClass, parse_population_declared_refusal_classes }
-import v2.std.cross_tree.import_model { DagTree, SourceRootRef, V2Tree }
-import std.algebra { Cons, list_find_first, list_head, skip, empty_map, map_insert, map_lookup }
-import v2.cli.repository_layout { repository_tree_directory, repository_storage_layout }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, AcquisitionMarkedDeclaration, AcquisitionMarkersRead, AcquisitionMarkersRefused, SourceRootBinding, acquisition_env, acquisition_test_markers }
-import v2.cli.population_verbs { parse_verdict_reuse_off, PopulationBegun, PopulationDeclarationDuplicated, DeclaredRoster, ReportCounts, population_parse_begin, roster_declares }
-import v2.compiler.source_authority { ModuleFileRef, module_file_key }
-import v2.workflow.floor_discovery_row { FloorDiscoveryRow, FloorMarkedSource }
-import v2.workflow.floor_discovery_producer { discover_floor_corpus_rows_from_host_facts }
-import v2.workflow.floor_discovery_source_authority { FloorDiscoveryAccepted, FloorDiscoveryRefused, floor_discovery_path_excluded }
-import std.integer { int_to_decimal_string }
 
 
 type ObservedRow {
@@ -33,20 +16,20 @@ type UnreadFile {
 }
 
 type Observation {
-  rows: List<ObservedRow>
-  files: List<String>
-  unread: List<UnreadFile>
-  malformed: List<String>
+  rows: std.types.List<ObservedRow>
+  files: std.types.List<String>
+  unread: std.types.List<UnreadFile>
+  malformed: std.types.List<String>
 }
 
-fn live_label(disposition: LiveTreeDisposition) -> String {
+fn live_label(disposition: std.live_tree.LiveTreeDisposition) -> String {
   match disposition {
-    ReadsLiveTree => "ReadsLiveTree"
-    SubstrateInputsOnly => "SubstrateInputsOnly"
+    std.live_tree.ReadsLiveTree => "ReadsLiveTree"
+    std.live_tree.SubstrateInputsOnly => "SubstrateInputsOnly"
   }
 }
 
-fn observed_row_line(row: FloorDiscoveryRow, body: String) -> String {
+fn observed_row_line(row: v2.workflow.floor_discovery_row.FloorDiscoveryRow, body: String) -> String {
   join(["ROW", row.entry, row.function, row.label, live_label(disposition: row.reads_live_tree), body], "\t")
 }
 
@@ -58,11 +41,11 @@ fn observed_unread_line(unread: UnreadFile) -> String {
   join(["UNREAD", unread.path, unread.cause], "\t")
 }
 
-fn field_of(fields: List<String>, index: Int) -> String {
+fn field_of(fields: std.types.List<String>, index: Int) -> String {
   let element = fields[index]
   match element {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
@@ -119,43 +102,43 @@ fn row_value(row: ObservedRow) -> String {
   concat(row.label, "\t", row.live)
 }
 
-fn row_index(rows: List<ObservedRow>) -> Map<String, String> {
-  fold(rows, init: empty_map(), f: (index, row) => map_insert(m: index, key: row_key(entry: row.entry, function: row.function), value: row_value(row: row)))
+fn row_index(rows: std.types.List<ObservedRow>) -> std.types.Map<String, String> {
+  fold(rows, init: std.algebra.empty_map(), f: (index, row) => std.algebra.map_insert(m: index, key: row_key(entry: row.entry, function: row.function), value: row_value(row: row)))
 }
 
-fn body_index(rows: List<ObservedRow>) -> Map<String, String> {
-  fold(rows, init: empty_map(), f: (index, row) => map_insert(m: index, key: row_key(entry: row.entry, function: row.function), value: row.body))
+fn body_index(rows: std.types.List<ObservedRow>) -> std.types.Map<String, String> {
+  fold(rows, init: std.algebra.empty_map(), f: (index, row) => std.algebra.map_insert(m: index, key: row_key(entry: row.entry, function: row.function), value: row.body))
 }
 
-fn body_of(index: Map<String, String>, key: String) -> String {
-  match map_lookup(m: index, key: key) {
-    Present { value: body } => body
-    Absent => ""
+fn body_of(index: std.types.Map<String, String>, key: String) -> String {
+  match std.algebra.map_lookup(m: index, key: key) {
+    std.optional.Present { value: body } => body
+    std.optional.Absent => ""
   }
 }
 
-fn body_present(index: Map<String, String>, key: String) -> Bool {
-  match map_lookup(m: index, key: key) {
-    Present { value: _ } => true
-    Absent => false
+fn body_present(index: std.types.Map<String, String>, key: String) -> Bool {
+  match std.algebra.map_lookup(m: index, key: key) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn path_index(paths: List<String>) -> Map<String, Bool> {
-  fold(paths, init: empty_map(), f: (index, path) => map_insert(m: index, key: path, value: true))
+fn path_index(paths: std.types.List<String>) -> std.types.Map<String, Bool> {
+  fold(paths, init: std.algebra.empty_map(), f: (index, path) => std.algebra.map_insert(m: index, key: path, value: true))
 }
 
-fn path_present(index: Map<String, Bool>, path: String) -> Bool {
-  match map_lookup(m: index, key: path) {
-    Present { value: _ } => true
-    Absent => false
+fn path_present(index: std.types.Map<String, Bool>, path: String) -> Bool {
+  match std.algebra.map_lookup(m: index, key: path) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 type PlanEdges {
-  forward: Map<String, String>
-  paths: List<String>
-  malformed: List<String>
+  forward: std.types.Map<String, String>
+  paths: std.types.List<String>
+  malformed: std.types.List<String>
 }
 
 fn plan_line_is_edge(line: String) -> Bool {
@@ -170,30 +153,30 @@ fn plan_edges_of(text: String) -> PlanEdges {
   let lines = split(s: text, delimiter: "\n") |> filter(l => l != "")
   let edges = lines |> filter(l => plan_line_is_edge(line: l))
   PlanEdges {
-    forward: fold(edges, init: empty_map(), f: (index, l) => map_insert(m: index, key: field_of(fields: split(s: l, delimiter: "\t"), index: 0), value: field_of(fields: split(s: l, delimiter: "\t"), index: 1))),
+    forward: fold(edges, init: std.algebra.empty_map(), f: (index, l) => std.algebra.map_insert(m: index, key: field_of(fields: split(s: l, delimiter: "\t"), index: 0), value: field_of(fields: split(s: l, delimiter: "\t"), index: 1))),
     paths: edges |> map(l => field_of(fields: split(s: l, delimiter: "\t"), index: 0)),
     malformed: lines |> filter(l => !plan_line_is_edge(line: l) && !plan_line_is_summary(line: l))
   }
 }
 
-fn carried(forward: Map<String, String>, path: String) -> String {
-  match map_lookup(m: forward, key: path) {
-    Present { value: moved } => moved
-    Absent => path
+fn carried(forward: std.types.Map<String, String>, path: String) -> String {
+  match std.algebra.map_lookup(m: forward, key: path) {
+    std.optional.Present { value: moved } => moved
+    std.optional.Absent => path
   }
 }
 
 type Preimages {
-  index: Map<String, String>
-  collisions: List<String>
+  index: std.types.Map<String, String>
+  collisions: std.types.List<String>
 }
 
-fn preimages_of(forward: Map<String, String>, old_files: List<String>) -> Preimages {
-  fold(old_files, init: Preimages { index: empty_map(), collisions: [] }, f: fn(acc, old_path) {
+fn preimages_of(forward: std.types.Map<String, String>, old_files: std.types.List<String>) -> Preimages {
+  fold(old_files, init: Preimages { index: std.algebra.empty_map(), collisions: [] }, f: fn(acc, old_path) {
     let new_path = carried(forward: forward, path: old_path)
-    match map_lookup(m: acc.index, key: new_path) {
-      Present { value: other } => Preimages { index: acc.index, collisions: concat(acc.collisions, [join([other, old_path, new_path], " + ")]) }
-      Absent => Preimages { index: map_insert(m: acc.index, key: new_path, value: old_path), collisions: acc.collisions }
+    match std.algebra.map_lookup(m: acc.index, key: new_path) {
+      std.optional.Present { value: other } => Preimages { index: acc.index, collisions: concat(acc.collisions, [join([other, old_path, new_path], " + ")]) }
+      std.optional.Absent => Preimages { index: std.algebra.map_insert(m: acc.index, key: new_path, value: old_path), collisions: acc.collisions }
     }
   })
 }
@@ -258,7 +241,7 @@ fn finding_kind(finding: JoinFinding) -> String {
   }
 }
 
-fn finding_subject(finding: JoinFinding) -> List<String> {
+fn finding_subject(finding: JoinFinding) -> std.types.List<String> {
   match finding {
     RowPreserved => []
     RowLost { entry: e, function: f, declared: _ } => [e, f]
@@ -287,27 +270,27 @@ fn finding_line(finding: JoinFinding) -> String {
 }
 
 fn old_row_finding(
-  forward: Map<String, String>,
-  new_files: Map<String, Bool>,
-  new_rows: Map<String, String>,
-  declared: Map<String, Bool>,
-  removed_rows: Map<String, Bool>,
-  unread: Map<String, Bool>,
-  new_bodies: Map<String, String>,
-  changes: Map<String, String>,
+  forward: std.types.Map<String, String>,
+  new_files: std.types.Map<String, Bool>,
+  new_rows: std.types.Map<String, String>,
+  declared: std.types.Map<String, Bool>,
+  removed_rows: std.types.Map<String, Bool>,
+  unread: std.types.Map<String, Bool>,
+  new_bodies: std.types.Map<String, String>,
+  changes: std.types.Map<String, String>,
   row: ObservedRow
 ) -> JoinFinding {
   let moved = carried(forward: forward, path: row.entry)
   if !path_present(index: new_files, path: moved) {
     RowInRemovedFile { entry: row.entry, function: row.function, declared: path_present(index: declared, path: row.entry) }
   } else {
-    match map_lookup(m: new_rows, key: row_key(entry: moved, function: row.function)) {
-      Absent =>
-        match map_lookup(m: unread, key: moved) {
-          Present { value: covered } => RowUnread { entry: row.entry, function: row.function, declared: covered }
-          Absent => RowLost { entry: row.entry, function: row.function, declared: path_present(index: removed_rows, path: row_key(entry: row.entry, function: row.function)) }
+    match std.algebra.map_lookup(m: new_rows, key: row_key(entry: moved, function: row.function)) {
+      std.optional.Absent =>
+        match std.algebra.map_lookup(m: unread, key: moved) {
+          std.optional.Present { value: covered } => RowUnread { entry: row.entry, function: row.function, declared: covered }
+          std.optional.Absent => RowLost { entry: row.entry, function: row.function, declared: path_present(index: removed_rows, path: row_key(entry: row.entry, function: row.function)) }
         }
-      Present { value: now } =>
+      std.optional.Present { value: now } =>
         if now == row_value(row: row) {
           body_finding(new_bodies: new_bodies, changes: changes, moved: moved, row: row)
         } else {
@@ -317,7 +300,7 @@ fn old_row_finding(
   }
 }
 
-fn body_finding(new_bodies: Map<String, String>, changes: Map<String, String>, moved: String, row: ObservedRow) -> JoinFinding {
+fn body_finding(new_bodies: std.types.Map<String, String>, changes: std.types.Map<String, String>, moved: String, row: ObservedRow) -> JoinFinding {
   let now = body_of(index: new_bodies, key: row_key(entry: moved, function: row.function))
   if now == row.body {
     RowPreserved
@@ -332,10 +315,10 @@ fn body_finding(new_bodies: Map<String, String>, changes: Map<String, String>, m
   }
 }
 
-fn body_change_declared(changes: Map<String, String>, key: String, was: String, now: String) -> Bool {
-  match map_lookup(m: changes, key: key) {
-    Present { value: pinned } => pinned == concat(was, "\t", now)
-    Absent => false
+fn body_change_declared(changes: std.types.Map<String, String>, key: String, was: String, now: String) -> Bool {
+  match std.algebra.map_lookup(m: changes, key: key) {
+    std.optional.Present { value: pinned } => pinned == concat(was, "\t", now)
+    std.optional.Absent => false
   }
 }
 
@@ -353,44 +336,44 @@ fn body_pin_value(line: String) -> String {
   concat(field_of(fields: fields, index: 2), "\t", field_of(fields: fields, index: 3))
 }
 
-fn body_pin_index(pins: List<String>) -> Map<String, String> {
-  fold(pins |> filter(l => line_is_body_pin(line: l)), init: empty_map(), f: (index, l) => map_insert(m: index, key: body_pin_key(line: l), value: body_pin_value(line: l)))
+fn body_pin_index(pins: std.types.List<String>) -> std.types.Map<String, String> {
+  fold(pins |> filter(l => line_is_body_pin(line: l)), init: std.algebra.empty_map(), f: (index, l) => std.algebra.map_insert(m: index, key: body_pin_key(line: l), value: body_pin_value(line: l)))
 }
 
-fn excused_body_changes(findings: List<JoinFinding>) -> Map<String, String> {
-  fold(findings, init: empty_map(), f: fn(index, f) {
+fn excused_body_changes(findings: std.types.List<JoinFinding>) -> std.types.Map<String, String> {
+  fold(findings, init: std.algebra.empty_map(), f: fn(index, f) {
     match f {
       RowBodyChanged { entry: e, function: fn_name, was: w, now: n, declared: declared } =>
-        if declared { map_insert(m: index, key: row_key(entry: e, function: fn_name), value: concat(w, "\t", n)) } else { index }
+        if declared { std.algebra.map_insert(m: index, key: row_key(entry: e, function: fn_name), value: concat(w, "\t", n)) } else { index }
       _ => index
     }
   })
 }
 
-fn body_pin_excused(excused: Map<String, String>, line: String) -> Bool {
-  match map_lookup(m: excused, key: body_pin_key(line: line)) {
-    Present { value: pair } => pair == body_pin_value(line: line)
-    Absent => false
+fn body_pin_excused(excused: std.types.Map<String, String>, line: String) -> Bool {
+  match std.algebra.map_lookup(m: excused, key: body_pin_key(line: line)) {
+    std.optional.Present { value: pair } => pair == body_pin_value(line: line)
+    std.optional.Absent => false
   }
 }
 
 fn new_row_finding(
-  preimage: Map<String, String>,
-  old_rows: Map<String, String>,
-  added_rows: Map<String, Bool>,
+  preimage: std.types.Map<String, String>,
+  old_rows: std.types.Map<String, String>,
+  added_rows: std.types.Map<String, Bool>,
   row: ObservedRow
 ) -> JoinFinding {
-  match map_lookup(m: preimage, key: row.entry) {
-    Absent => RowIntroduced { entry: row.entry, function: row.function }
-    Present { value: was_path } =>
-      match map_lookup(m: old_rows, key: row_key(entry: was_path, function: row.function)) {
-        Absent => RowGained { entry: row.entry, function: row.function, declared: path_present(index: added_rows, path: row_key(entry: row.entry, function: row.function)) }
-        Present { value: _ } => RowPreserved
+  match std.algebra.map_lookup(m: preimage, key: row.entry) {
+    std.optional.Absent => RowIntroduced { entry: row.entry, function: row.function }
+    std.optional.Present { value: was_path } =>
+      match std.algebra.map_lookup(m: old_rows, key: row_key(entry: was_path, function: row.function)) {
+        std.optional.Absent => RowGained { entry: row.entry, function: row.function, declared: path_present(index: added_rows, path: row_key(entry: row.entry, function: row.function)) }
+        std.optional.Present { value: _ } => RowPreserved
       }
   }
 }
 
-fn old_file_finding(forward: Map<String, String>, new_files: Map<String, Bool>, path: String) -> JoinFinding {
+fn old_file_finding(forward: std.types.Map<String, String>, new_files: std.types.Map<String, Bool>, path: String) -> JoinFinding {
   if path_present(index: new_files, path: carried(forward: forward, path: path)) {
     RowPreserved
   } else {
@@ -398,10 +381,10 @@ fn old_file_finding(forward: Map<String, String>, new_files: Map<String, Bool>, 
   }
 }
 
-fn new_file_finding(preimage: Map<String, String>, path: String) -> JoinFinding {
-  match map_lookup(m: preimage, key: path) {
-    Absent => FileAdded { path: path }
-    Present { value: _ } => RowPreserved
+fn new_file_finding(preimage: std.types.Map<String, String>, path: String) -> JoinFinding {
+  match std.algebra.map_lookup(m: preimage, key: path) {
+    std.optional.Absent => FileAdded { path: path }
+    std.optional.Present { value: _ } => RowPreserved
   }
 }
 
@@ -409,12 +392,12 @@ fn witness_set_join(
   old: Observation,
   new: Observation,
   plan: PlanEdges,
-  declared_removals: List<String>,
-  declared_row_removals: List<String>,
-  declared_row_additions: List<String>,
-  declared_row_changes: List<String>,
-  declared_unread: List<String>
-) -> List<JoinFinding> {
+  declared_removals: std.types.List<String>,
+  declared_row_removals: std.types.List<String>,
+  declared_row_additions: std.types.List<String>,
+  declared_row_changes: std.types.List<String>,
+  declared_unread: std.types.List<String>
+) -> std.types.List<JoinFinding> {
   let old_rows = row_index(rows: old.rows)
   let new_rows = row_index(rows: new.rows)
   let new_bodies = body_index(rows: new.rows)
@@ -425,7 +408,7 @@ fn witness_set_join(
   let removed_rows = path_index(paths: declared_row_removals)
   let added_rows = path_index(paths: declared_row_additions)
   let covered_unread = path_index(paths: declared_unread)
-  let unread = fold(new.unread, init: empty_map(), f: (index, u) => map_insert(m: index, key: u.path, value: path_present(index: covered_unread, path: u.path)))
+  let unread = fold(new.unread, init: std.algebra.empty_map(), f: (index, u) => std.algebra.map_insert(m: index, key: u.path, value: path_present(index: covered_unread, path: u.path)))
   let preimages = preimages_of(forward: plan.forward, old_files: old.files)
   let row_findings = concat(
     old.rows |> map(r => old_row_finding(forward: plan.forward, new_files: new_files, new_rows: new_rows, declared: declared, removed_rows: removed_rows, unread: unread, new_bodies: new_bodies, changes: changes, row: r)),
@@ -472,54 +455,54 @@ fn witness_set_join(
   )))
 }
 
-fn used_keys(findings: List<JoinFinding>, kind: String) -> Map<String, Bool> {
-  fold(findings, init: empty_map(), f: fn(index, f) {
+fn used_keys(findings: std.types.List<JoinFinding>, kind: String) -> std.types.Map<String, Bool> {
+  fold(findings, init: std.algebra.empty_map(), f: fn(index, f) {
     match f {
       RowInRemovedFile { entry: e, function: _, declared: declared } =>
-        if declared && kind == "file_removals" { map_insert(m: index, key: e, value: true) } else { index }
+        if declared && kind == "file_removals" { std.algebra.map_insert(m: index, key: e, value: true) } else { index }
       RowLost { entry: e, function: fn_name, declared: declared } =>
-        if declared && kind == "row_removals" { map_insert(m: index, key: row_key(entry: e, function: fn_name), value: true) } else { index }
+        if declared && kind == "row_removals" { std.algebra.map_insert(m: index, key: row_key(entry: e, function: fn_name), value: true) } else { index }
       RowGained { entry: e, function: fn_name, declared: declared } =>
-        if declared && kind == "row_additions" { map_insert(m: index, key: row_key(entry: e, function: fn_name), value: true) } else { index }
+        if declared && kind == "row_additions" { std.algebra.map_insert(m: index, key: row_key(entry: e, function: fn_name), value: true) } else { index }
       _ => index
     }
   })
 }
 
 type DuplicateScan {
-  seen: Map<String, Bool>
-  reported: Map<String, Bool>
-  found: List<String>
+  seen: std.types.Map<String, Bool>
+  reported: std.types.Map<String, Bool>
+  found: std.types.List<String>
 }
 
-fn duplicated_lines(lines: List<String>) -> List<String> {
-  let scanned = fold(lines, init: DuplicateScan { seen: empty_map(), reported: empty_map(), found: [] }, f: fn(acc, l) {
+fn duplicated_lines(lines: std.types.List<String>) -> std.types.List<String> {
+  let scanned = fold(lines, init: DuplicateScan { seen: std.algebra.empty_map(), reported: std.algebra.empty_map(), found: [] }, f: fn(acc, l) {
     if path_present(index: acc.seen, path: l) && !path_present(index: acc.reported, path: l) {
-      DuplicateScan { seen: acc.seen, reported: map_insert(m: acc.reported, key: l, value: true), found: concat(acc.found, [l]) }
+      DuplicateScan { seen: acc.seen, reported: std.algebra.map_insert(m: acc.reported, key: l, value: true), found: concat(acc.found, [l]) }
     } else {
-      DuplicateScan { seen: map_insert(m: acc.seen, key: l, value: true), reported: acc.reported, found: acc.found }
+      DuplicateScan { seen: std.algebra.map_insert(m: acc.seen, key: l, value: true), reported: acc.reported, found: acc.found }
     }
   })
   scanned.found
 }
 
-fn unused_declarations(kind: String, lines: List<String>, used: Map<String, Bool>) -> List<JoinFinding> {
+fn unused_declarations(kind: String, lines: std.types.List<String>, used: std.types.Map<String, Bool>) -> std.types.List<JoinFinding> {
   lines |> filter(l => !path_present(index: used, path: l)) |> map(l => DeclarationUnused { kind: kind, key: l })
 }
 
-fn duplicated_declarations(kind: String, lines: List<String>) -> List<JoinFinding> {
+fn duplicated_declarations(kind: String, lines: std.types.List<String>) -> std.types.List<JoinFinding> {
   duplicated_lines(lines: lines) |> map(l => DeclarationDuplicated { kind: kind, key: l })
 }
 
 fn exactness_findings(
-  findings: List<JoinFinding>,
-  declared_removals: List<String>,
-  declared_row_removals: List<String>,
-  declared_row_additions: List<String>,
-  declared_row_changes: List<String>,
-  declared_unread: List<String>,
-  unread_paths: List<String>
-) -> List<JoinFinding> {
+  findings: std.types.List<JoinFinding>,
+  declared_removals: std.types.List<String>,
+  declared_row_removals: std.types.List<String>,
+  declared_row_additions: std.types.List<String>,
+  declared_row_changes: std.types.List<String>,
+  declared_unread: std.types.List<String>,
+  unread_paths: std.types.List<String>
+) -> std.types.List<JoinFinding> {
   let well_formed_removals = declared_row_removals |> filter(l => line_is_row_key(line: l))
   let well_formed_additions = declared_row_additions |> filter(l => line_is_row_key(line: l))
   let well_formed_pins = declared_row_changes |> filter(l => line_is_body_pin(line: l))
@@ -544,25 +527,25 @@ fn exactness_findings(
   )
 }
 
-fn reported_findings(findings: List<JoinFinding>) -> List<JoinFinding> {
+fn reported_findings(findings: std.types.List<JoinFinding>) -> std.types.List<JoinFinding> {
   findings |> filter(f => match f { RowPreserved => false _ => true })
 }
 
-fn red_findings(findings: List<JoinFinding>) -> List<JoinFinding> {
+fn red_findings(findings: std.types.List<JoinFinding>) -> std.types.List<JoinFinding> {
   findings |> filter(f => finding_is_red(finding: f))
 }
 
-fn join_summary_lines(old: Observation, new: Observation, findings: List<JoinFinding>) -> List<String> {
+fn join_summary_lines(old: Observation, new: Observation, findings: std.types.List<JoinFinding>) -> std.types.List<String> {
   [
-    concat("old rows: ", int_to_decimal_string(value: count(old.rows))),
-    concat("new rows: ", int_to_decimal_string(value: count(new.rows))),
-    concat("unread files: ", int_to_decimal_string(value: count(new.unread))),
-    concat("preserved dispositions (old and new side, rows and files): ", int_to_decimal_string(value: count(findings |> filter(f => match f { RowPreserved => true _ => false })))),
-    concat("red findings: ", int_to_decimal_string(value: count(red_findings(findings: findings))))
+    concat("old rows: ", std.integer.int_to_decimal_string(value: count(old.rows))),
+    concat("new rows: ", std.integer.int_to_decimal_string(value: count(new.rows))),
+    concat("unread files: ", std.integer.int_to_decimal_string(value: count(new.unread))),
+    concat("preserved dispositions (old and new side, rows and files): ", std.integer.int_to_decimal_string(value: count(findings |> filter(f => match f { RowPreserved => true _ => false })))),
+    concat("red findings: ", std.integer.int_to_decimal_string(value: count(red_findings(findings: findings))))
   ]
 }
 
-fn disposition_kinds() -> List<String> {
+fn disposition_kinds() -> std.types.List<String> {
   [
     "ROW_LOST_DECLARED",
     "ROW_GAINED_DECLARED",
@@ -575,11 +558,11 @@ fn disposition_kinds() -> List<String> {
   ]
 }
 
-fn disposition_table_lines(findings: List<JoinFinding>) -> List<String> {
-  disposition_kinds() |> map(k => join(["DISPOSITION", k, int_to_decimal_string(value: count(findings |> filter(f => finding_kind(finding: f) == k)))], "\t"))
+fn disposition_table_lines(findings: std.types.List<JoinFinding>) -> std.types.List<String> {
+  disposition_kinds() |> map(k => join(["DISPOSITION", k, std.integer.int_to_decimal_string(value: count(findings |> filter(f => finding_kind(finding: f) == k)))], "\t"))
 }
 
-fn join_result_line(findings: List<JoinFinding>) -> String {
+fn join_result_line(findings: std.types.List<JoinFinding>) -> String {
   if count(red_findings(findings: findings)) == 0 { "RESULT\tEQUAL" } else { "RESULT\tNOT_EQUAL" }
 }
 
@@ -588,38 +571,38 @@ type TextRead
   | TextReadRefused { path: String, cause: String }
 
 fn read_text(path: String) -> TextRead {
-  let r = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
-    FilesystemReadSucceeded { content: text } => TextReadOk { text: text }
-    FilesystemReadRefused { error: cause } => TextReadRefused { path: path, cause: cause }
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => TextReadOk { text: text }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: cause } => TextReadRefused { path: path, cause: cause }
   }
 }
 
-fn write_text(path: String, content: String) -> ProcessExit {
-  let w = Filesystem.Write(path: path, content: content)
-  if w.success { ExitSuccess }
-  else { exit_failure(reason: concat("layout witness join: write failed for ", path, ": ", w.error)) }
+fn write_text(path: String, content: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  if w.success { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: concat("layout witness join: write failed for ", path, ": ", w.error)) }
 }
 
-fn governed_dag_paths(listing: String) -> List<String> {
+fn governed_dag_paths(listing: String) -> std.types.List<String> {
   split(s: listing, delimiter: "\n")
     |> filter(p => p != "" && ends_with(s: p, suffix: ".dag"))
-    |> filter(p => any(xs: witness_layer_roots, predicate: root => starts_with(s: p, prefix: concat(root, "/"))))
-    |> filter(p => !floor_discovery_path_excluded(path: p, exclude_substrings: witness_exclusion_substrings()))
+    |> filter(p => any(xs: gunbc.ci.ci_layer_roots.witness_layer_roots, predicate: root => starts_with(s: p, prefix: concat(root, "/"))))
+    |> filter(p => !v2.workflow.floor_discovery_source_authority.floor_discovery_path_excluded(path: p, exclude_substrings: gunbc.ci.ci_layer_roots.witness_exclusion_substrings()))
 }
 
-fn observed_bindings() -> List<SourceRootBinding> {
+fn observed_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [
-    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
-    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.V2Tree) },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree) }
   ]
 }
 
-fn observed_file_ref(path: String) -> Optional<ModuleFileRef> {
-  match list_find_first(xs: observed_bindings(), predicate: fn(binding) { starts_with(s: path, prefix: concat(binding.host_directory, "/")) }) {
-    Absent => optional_absent()
-    Present { value: binding } =>
-      optional_present(value: ModuleFileRef {
+fn observed_file_ref(path: String) -> std.optional.Optional<v2.compiler.source_authority.ModuleFileRef> {
+  match std.algebra.list_find_first(xs: observed_bindings(), predicate: fn(binding) { starts_with(s: path, prefix: concat(binding.host_directory, "/")) }) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: binding } =>
+      std.optional.optional_present(value: v2.compiler.source_authority.ModuleFileRef {
         tree: binding.tree,
         relative_path: substring(s: path, start: string_length(s: binding.host_directory) + 1, end: string_length(s: path))
       })
@@ -627,17 +610,17 @@ fn observed_file_ref(path: String) -> Optional<ModuleFileRef> {
 }
 
 type MarkedNames
-  = MarkedNamesRead { declarations: List<AcquisitionMarkedDeclaration> }
+  = MarkedNamesRead { declarations: std.types.List<v2.compiler.module_acquisition.AcquisitionMarkedDeclaration> }
   | MarkedNamesUnread { cause: String }
   | MarkedNamesUnbound { cause: String }
 
-fn marked_names_of(env: AcquisitionEnv, path: String, content: String) -> MarkedNames {
+fn marked_names_of(env: v2.compiler.module_acquisition.AcquisitionEnv, path: String, content: String) -> MarkedNames {
   match observed_file_ref(path: path) {
-    Absent => MarkedNamesUnbound { cause: concat(path, ": under no bound tree") }
-    Present { value: file } =>
-      match acquisition_test_markers(env: env, file: file, content: content) {
-        AcquisitionMarkersRead { declarations: declarations } => MarkedNamesRead { declarations: declarations }
-        AcquisitionMarkersRefused { cause: cause } => MarkedNamesUnread { cause: cause }
+    std.optional.Absent => MarkedNamesUnbound { cause: concat(path, ": under no bound tree") }
+    std.optional.Present { value: file } =>
+      match v2.compiler.module_acquisition.acquisition_test_markers(env: env, file: file, content: content) {
+        v2.compiler.module_acquisition.AcquisitionMarkersRead { declarations: declarations } => MarkedNamesRead { declarations: declarations }
+        v2.compiler.module_acquisition.AcquisitionMarkersRefused { cause: cause } => MarkedNamesUnread { cause: cause }
       }
   }
 }
@@ -649,19 +632,19 @@ type MarkedContent {
 }
 
 type MarkedSources
-  = MarkedSourcesRead { sources: List<FloorMarkedSource>, contents: List<MarkedContent>, unread: List<UnreadFile> }
+  = MarkedSourcesRead { sources: std.types.List<v2.workflow.floor_discovery_row.FloorMarkedSource>, contents: std.types.List<MarkedContent>, unread: std.types.List<UnreadFile> }
   | MarkedSourcesRefused { cause: String }
 
 fn marked_sources_go(
-  env: AcquisitionEnv,
-  pending: List<String>,
-  acc: List<FloorMarkedSource>,
-  contents: List<MarkedContent>,
-  unread: List<UnreadFile>
+  env: v2.compiler.module_acquisition.AcquisitionEnv,
+  pending: std.types.List<String>,
+  acc: std.types.List<v2.workflow.floor_discovery_row.FloorMarkedSource>,
+  contents: std.types.List<MarkedContent>,
+  unread: std.types.List<UnreadFile>
 ) -> MarkedSources {
-  match list_head(xs: pending) {
-    Absent => MarkedSourcesRead { sources: acc, contents: contents, unread: unread }
-    Present { value: path } =>
+  match std.algebra.list_head(xs: pending) {
+    std.optional.Absent => MarkedSourcesRead { sources: acc, contents: contents, unread: unread }
+    std.optional.Present { value: path } =>
       match read_text(path: path) {
         TextReadRefused { path: p, cause: c } => MarkedSourcesRefused { cause: concat(p, ": ", c) }
         TextReadOk { text: content } =>
@@ -670,16 +653,16 @@ fn marked_sources_go(
             MarkedNamesUnread { cause: cause } =>
               marked_sources_go(
                 env: env,
-                pending: skip(xs: pending, n: 1),
+                pending: std.algebra.skip(xs: pending, n: 1),
                 acc: acc,
                 contents: contents,
-                unread: Cons { head: UnreadFile { path: path, cause: cause }, tail: unread }
+                unread: std.algebra.Cons { head: UnreadFile { path: path, cause: cause }, tail: unread }
               )
             MarkedNamesRead { declarations: declarations } =>
               marked_sources_go(
                 env: env,
-                pending: skip(xs: pending, n: 1),
-                acc: Cons { head: FloorMarkedSource { repo_path: path, marked: declarations |> map(d => d.name) }, tail: acc },
+                pending: std.algebra.skip(xs: pending, n: 1),
+                acc: std.algebra.Cons { head: v2.workflow.floor_discovery_row.FloorMarkedSource { repo_path: path, marked: declarations |> map(d => d.name) }, tail: acc },
                 contents: concat(declarations |> map(d => MarkedContent { path: path, name: d.name, content: d.content }), contents),
                 unread: unread
               )
@@ -688,11 +671,11 @@ fn marked_sources_go(
   }
 }
 
-fn content_index(contents: List<MarkedContent>) -> Map<String, String> {
-  fold(contents, init: empty_map(), f: (index, c) => map_insert(m: index, key: row_key(entry: c.path, function: c.name), value: c.content))
+fn content_index(contents: std.types.List<MarkedContent>) -> std.types.Map<String, String> {
+  fold(contents, init: std.algebra.empty_map(), f: (index, c) => std.algebra.map_insert(m: index, key: row_key(entry: c.path, function: c.name), value: c.content))
 }
 
-fn observed_report(listing: String, rows: List<FloorDiscoveryRow>, bodies: Map<String, String>, unread: List<UnreadFile>) -> String {
+fn observed_report(listing: String, rows: std.types.List<v2.workflow.floor_discovery_row.FloorDiscoveryRow>, bodies: std.types.Map<String, String>, unread: std.types.List<UnreadFile>) -> String {
   join(
     concat(
       concat(
@@ -705,40 +688,40 @@ fn observed_report(listing: String, rows: List<FloorDiscoveryRow>, bodies: Map<S
   )
 }
 
-fn observed_rows_of(sources: List<FloorMarkedSource>, contents: List<MarkedContent>, unread: List<UnreadFile>, listing: String, report: String) -> ProcessExit {
-  match discover_floor_corpus_rows_from_host_facts(
-    source_roots: witness_layer_roots,
-    exclude_substrings: concat(witness_exclusion_substrings(), unread |> map(u => u.path)),
+fn observed_rows_of(sources: std.types.List<v2.workflow.floor_discovery_row.FloorMarkedSource>, contents: std.types.List<MarkedContent>, unread: std.types.List<UnreadFile>, listing: String, report: String) -> std.process.ProcessExit {
+  match v2.workflow.floor_discovery_producer.discover_floor_corpus_rows_from_host_facts(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    exclude_substrings: concat(gunbc.ci.ci_layer_roots.witness_exclusion_substrings(), unread |> map(u => u.path)),
     owned_data_records: [],
     marked_sources: sources
   ) {
-    FloorDiscoveryRefused { reason: reason } => exit_failure(reason: concat("layout witness join: discovery refused: ", reason))
-    FloorDiscoveryAccepted { rows: rows } => observed_rows_written(rows: rows, bodies: content_index(contents: contents), unread: unread, listing: listing, report: report)
+    v2.workflow.floor_discovery_source_authority.FloorDiscoveryRefused { reason: reason } => std.process.exit_failure(reason: concat("layout witness join: discovery refused: ", reason))
+    v2.workflow.floor_discovery_source_authority.FloorDiscoveryAccepted { rows: rows } => observed_rows_written(rows: rows, bodies: content_index(contents: contents), unread: unread, listing: listing, report: report)
   }
 }
 
-fn observed_rows_written(rows: List<FloorDiscoveryRow>, bodies: Map<String, String>, unread: List<UnreadFile>, listing: String, report: String) -> ProcessExit {
+fn observed_rows_written(rows: std.types.List<v2.workflow.floor_discovery_row.FloorDiscoveryRow>, bodies: std.types.Map<String, String>, unread: std.types.List<UnreadFile>, listing: String, report: String) -> std.process.ProcessExit {
   let bodiless = rows |> filter(r => !body_present(index: bodies, key: row_key(entry: r.entry, function: r.function)))
-  match list_head(xs: bodiless) {
-    Present { value: row } => exit_failure(reason: concat("layout witness join: an enrolled row has no declaration content: ", row.entry, " ", row.function))
-    Absent => write_text(path: report, content: observed_report(listing: listing, rows: rows, bodies: bodies, unread: unread))
+  match std.algebra.list_head(xs: bodiless) {
+    std.optional.Present { value: row } => std.process.exit_failure(reason: concat("layout witness join: an enrolled row has no declaration content: ", row.entry, " ", row.function))
+    std.optional.Absent => write_text(path: report, content: observed_report(listing: listing, rows: rows, bodies: bodies, unread: unread))
   }
 }
 
-fn observed_marked(env: AcquisitionEnv, listing: String, report: String) -> ProcessExit {
+fn observed_marked(env: v2.compiler.module_acquisition.AcquisitionEnv, listing: String, report: String) -> std.process.ProcessExit {
   match marked_sources_go(env: env, pending: governed_dag_paths(listing: listing), acc: [], contents: [], unread: []) {
-    MarkedSourcesRefused { cause: cause } => exit_failure(reason: concat("layout witness join: cannot read the markers: ", cause))
+    MarkedSourcesRefused { cause: cause } => std.process.exit_failure(reason: concat("layout witness join: cannot read the markers: ", cause))
     MarkedSourcesRead { sources: sources, contents: contents, unread: unread } => observed_rows_of(sources: sources, contents: contents, unread: unread, listing: listing, report: report)
   }
 }
 
-fn layout_witness_observe(files: String, report: String) -> ProcessExit {
+fn layout_witness_observe(files: String, report: String) -> std.process.ProcessExit {
   match read_text(path: files) {
-    TextReadRefused { path: p, cause: c } => exit_failure(reason: concat("layout witness join: cannot read ", p, ": ", c))
+    TextReadRefused { path: p, cause: c } => std.process.exit_failure(reason: concat("layout witness join: cannot read ", p, ": ", c))
     TextReadOk { text: listing } =>
-      match acquisition_env(layout: repository_storage_layout(), bindings: observed_bindings()) {
-        AcquisitionEnvUnprepared { diagnostics: _ } => exit_failure(reason: "layout witness join: the dag grammar did not prepare")
-        AcquisitionEnvReady { env: env } => observed_marked(env: env, listing: listing, report: report)
+      match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: observed_bindings()) {
+        v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.process.exit_failure(reason: "layout witness join: the dag grammar did not prepare")
+        v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => observed_marked(env: env, listing: listing, report: report)
       }
   }
 }
@@ -752,9 +735,9 @@ fn layout_witness_join(
   row_additions: String,
   row_changes: String,
   report: String
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match read_join_inputs(paths: [old, new, plan, removals, row_removals, row_additions, row_changes]) {
-    JoinInputsRefused { cause: cause } => exit_failure(reason: concat("layout witness join: cannot read ", cause))
+    JoinInputsRefused { cause: cause } => std.process.exit_failure(reason: concat("layout witness join: cannot read ", cause))
     JoinInputsRead { texts: texts } => joined_report(
       old: observation_of(text: field_of(fields: texts, index: 0)),
       new: observation_of(text: field_of(fields: texts, index: 1)),
@@ -770,16 +753,16 @@ fn layout_witness_join(
   }
 }
 
-fn lines_of(text: String) -> List<String> {
+fn lines_of(text: String) -> std.types.List<String> {
   split(s: text, delimiter: "\n") |> filter(l => l != "")
 }
 
 type JoinInputs
-  = JoinInputsRead { texts: List<String> }
+  = JoinInputsRead { texts: std.types.List<String> }
   | JoinInputsRefused { cause: String }
 
-fn read_join_inputs(paths: List<String>) -> JoinInputs {
-  let none_read: List<String> = []
+fn read_join_inputs(paths: std.types.List<String>) -> JoinInputs {
+  let none_read: std.types.List<String> = []
   fold(paths, init: JoinInputsRead { texts: none_read }, f: fn(acc, path) {
     match acc {
       JoinInputsRefused { cause: _ } => acc
@@ -792,29 +775,29 @@ fn read_join_inputs(paths: List<String>) -> JoinInputs {
   })
 }
 
-fn unread_is_declared(roster: DeclaredRoster, unread: UnreadFile) -> Bool {
+fn unread_is_declared(roster: v2.cli.population_verbs.DeclaredRoster, unread: UnreadFile) -> Bool {
   match observed_file_ref(path: unread.path) {
-    Absent => false
-    Present { value: file } => roster_declares(roster: roster, key: module_file_key(file: file), cause: unread.cause)
+    std.optional.Absent => false
+    std.optional.Present { value: file } => v2.cli.population_verbs.roster_declares(roster: roster, key: v2.compiler.source_authority.module_file_key(file: file), cause: unread.cause)
   }
 }
 
-fn declared_unread_paths(classes: List<RefusalClass>, unread: List<UnreadFile>) -> List<String> {
-  match population_parse_begin(classes: classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
-    PopulationDeclarationDuplicated { keys: _ } => []
-    PopulationBegun { tally: tally } =>
+fn declared_unread_paths(classes: std.types.List<gunbc.parse_population_refusals.RefusalClass>, unread: std.types.List<UnreadFile>) -> std.types.List<String> {
+  match v2.cli.population_verbs.population_parse_begin(classes: classes, receipts: v2.cli.population_verbs.ReportCounts, reuse: v2.cli.population_verbs.parse_verdict_reuse_off()) {
+    v2.cli.population_verbs.PopulationDeclarationDuplicated { keys: _ } => []
+    v2.cli.population_verbs.PopulationBegun { tally: tally } =>
       unread |> filter(u => unread_is_declared(roster: tally.roster, unread: u)) |> map(u => u.path)
   }
 }
 
 type Declarations {
-  files: List<String>
-  row_removals: List<String>
-  row_additions: List<String>
-  row_changes: List<String>
+  files: std.types.List<String>
+  row_removals: std.types.List<String>
+  row_additions: std.types.List<String>
+  row_changes: std.types.List<String>
 }
 
-fn joined_report(old: Observation, new: Observation, plan: PlanEdges, declarations: Declarations, report: String) -> ProcessExit {
+fn joined_report(old: Observation, new: Observation, plan: PlanEdges, declarations: Declarations, report: String) -> std.process.ProcessExit {
   let findings = witness_set_join(
     old: old,
     new: new,
@@ -823,7 +806,7 @@ fn joined_report(old: Observation, new: Observation, plan: PlanEdges, declaratio
     declared_row_removals: declarations.row_removals,
     declared_row_additions: declarations.row_additions,
     declared_row_changes: declarations.row_changes,
-    declared_unread: declared_unread_paths(classes: parse_population_declared_refusal_classes(), unread: new.unread)
+    declared_unread: declared_unread_paths(classes: gunbc.parse_population_refusals.parse_population_declared_refusal_classes(), unread: new.unread)
   )
   let written = write_text(
     path: report,
@@ -836,5 +819,5 @@ fn joined_report(old: Observation, new: Observation, plan: PlanEdges, declaratio
     )
   )
   if count(red_findings(findings: findings)) == 0 { written }
-  else { exit_failure(reason: concat("layout witness join: ", int_to_decimal_string(value: count(red_findings(findings: findings))), " red findings; see ", report)) }
+  else { std.process.exit_failure(reason: concat("layout witness join: ", std.integer.int_to_decimal_string(value: count(red_findings(findings: findings))), " red findings; see ", report)) }
 }

@@ -1,18 +1,10 @@
 module gunbc.tools.cron_tag
 
-import std.optional { Absent, Present }
-import std.types { Bool, String, List }
-import gunbc.typed_argv_exec { typed_argv_shell_safe_refusal_argv }
-import extdeps.cron.schedule_model { CronSchedule, parse_cron_schedule, render_cron_entry_line }
-import v2.std.orchestration { AppendBoth, Do, FailFast, Pipeline, PipelineStep, Run }
-import v2.compiler.emit_orchestration { orch_emit_pipeline }
-import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import v2.std.diagnostic { Accepted, Rejected, None, Some, diagnostics_reason_lexemes }
 
 data cron_entry_refused_poison: String = "GUNBC_CRON_ENTRY_REFUSED refuse-never-widen"
 
 type CronEntryMint
-  = CronEntryMinted { schedule: CronSchedule, command_statement: String, marker: String }
+  = CronEntryMinted { schedule: extdeps.cron.schedule_model.CronSchedule, command_statement: String, marker: String }
   | CronEntryRefused { field: String, detail: String }
 
 type CronTabUpsertResult
@@ -20,10 +12,10 @@ type CronTabUpsertResult
   | CronTabCronRefused { field: String, detail: String }
   | CronTabInstallFailed {}
 
-fn cron_words_are_portable_argv(words: List<String>) -> Bool {
-  match typed_argv_shell_safe_refusal_argv(argv: words) {
-    Absent => true
-    Present { value: _ } => false
+fn cron_words_are_portable_argv(words: std.types.List<String>) -> Bool {
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: words) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -32,24 +24,24 @@ type CronStatementEmit
   | CronStatementRefused { reason: String }
 
 fn cron_command_emit(command: String, log_path: String) -> CronStatementEmit {
-  let step: PipelineStep = Do {
-    run: Run {
+  let step: v2.std.orchestration.PipelineStep = v2.std.orchestration.Do {
+    run: v2.std.orchestration.Run {
       command: command,
       env: Empty,
-      redirect: Present { value: AppendBoth { path: log_path } },
-      capture: Absent
+      redirect: std.optional.Present { value: v2.std.orchestration.AppendBoth { path: log_path } },
+      capture: std.optional.Absent
     }
   }
-  let p = Pipeline { steps: [step], on_failure: FailFast }
-  match orch_emit_pipeline(p: p, medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: None } => CronStatementEmitted { text: source.carried }
-    Accepted { value: _, diagnostics: Some { diagnostics: ds } } => CronStatementRefused { reason: diagnostics_reason_lexemes(diagnostics: ds) }
-    Rejected { diagnostics: ds } => CronStatementRefused { reason: diagnostics_reason_lexemes(diagnostics: ds) }
+  let p = v2.std.orchestration.Pipeline { steps: [step], on_failure: v2.std.orchestration.FailFast }
+  match v2.compiler.emit_orchestration.orch_emit_pipeline(p: p, medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: v2.std.diagnostic.None } => CronStatementEmitted { text: source.carried }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.Some { diagnostics: ds } } => CronStatementRefused { reason: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds) }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => CronStatementRefused { reason: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds) }
   }
 }
 
 fn cron_entry_mint(
-  schedule: CronSchedule,
+  schedule: extdeps.cron.schedule_model.CronSchedule,
   command: String,
   log_path: String,
   tag: String
@@ -78,9 +70,9 @@ fn build_cron_entry_line(
   log_path: String,
   tag: String
 ) -> String {
-  match parse_cron_schedule(s: schedule) {
-    Absent => cron_entry_refused_poison
-    Present { value: parsed_schedule } =>
+  match extdeps.cron.schedule_model.parse_cron_schedule(s: schedule) {
+    std.optional.Absent => cron_entry_refused_poison
+    std.optional.Present { value: parsed_schedule } =>
       match cron_entry_mint(
         schedule: parsed_schedule,
         command: command,
@@ -88,7 +80,7 @@ fn build_cron_entry_line(
         tag: tag
       ) {
         CronEntryRefused { field: _, detail: _ } => cron_entry_refused_poison
-        CronEntryMinted { schedule: schedule, command_statement: command_statement, marker: marker } => render_cron_entry_line(schedule: schedule, command_statement: command_statement, marker: marker)
+        CronEntryMinted { schedule: schedule, command_statement: command_statement, marker: marker } => extdeps.cron.schedule_model.render_cron_entry_line(schedule: schedule, command_statement: command_statement, marker: marker)
       }
   }
 }
@@ -146,7 +138,7 @@ fn cron_tag_entry_intent_keystone_holds() -> Bool {
 
 fn upsert_tagged_cron_tab(
   tag: String,
-  schedule: CronSchedule,
+  schedule: extdeps.cron.schedule_model.CronSchedule,
   command: String,
   log_path: String
 ) -> CronTabUpsertResult {
@@ -158,8 +150,8 @@ fn upsert_tagged_cron_tab(
   ) {
     CronEntryRefused { field, detail } => return CronTabCronRefused { field: field, detail: detail }
     CronEntryMinted { schedule: schedule, command_statement: command_statement, marker: marker } => {
-      let listed = cron.Tab.List()
-      let entry_line = render_cron_entry_line(
+      let listed = extdeps.cron.cron.Tab.List()
+      let entry_line = extdeps.cron.schedule_model.render_cron_entry_line(
         schedule: schedule,
         command_statement: command_statement,
         marker: marker
@@ -169,7 +161,7 @@ fn upsert_tagged_cron_tab(
         tag: tag,
         entry_line: entry_line
       )
-      let installed = cron.Tab.Replace(entries: updated)
+      let installed = extdeps.cron.cron.Tab.Replace(entries: updated)
       if installed.success {
         return CronTabInstalled {}
       } else {

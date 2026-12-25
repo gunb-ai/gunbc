@@ -1,43 +1,30 @@
 module product.compute_board.analog
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import product.electrical.connectivity {
-  ComponentInstanceIdentity,
-  ElectricalNet,
-  ElectricalTerminalRef,
-  NetIdentity,
-  TerminalIdentity,
-  net_contains_terminal,
-  terminal_ref,
-  terminal_ref_equal,
-}
-import std.measure { Measure, Resistance, Capacitance, Volt, Kilo, Nano }
 
 type ElectricalComponentInstance
   = ResistorInstance {
-      identity: ComponentInstanceIdentity,
-      part: NonEmptyStr,
-      positive_terminal: TerminalIdentity,
-      negative_terminal: TerminalIdentity,
-      resistance: Measure<Resistance, Kilo, Nat>,
+      identity: product.electrical.connectivity.ComponentInstanceIdentity,
+      part: std.types.NonEmptyStr,
+      positive_terminal: product.electrical.connectivity.TerminalIdentity,
+      negative_terminal: product.electrical.connectivity.TerminalIdentity,
+      resistance: std.measure.Measure<std.measure.Resistance, std.measure.Kilo, std.nat.Nat>,
     }
   | CapacitorInstance {
-      identity: ComponentInstanceIdentity,
-      part: NonEmptyStr,
-      positive_terminal: TerminalIdentity,
-      negative_terminal: TerminalIdentity,
-      capacitance: Measure<Capacitance, Nano, Nat>,
+      identity: product.electrical.connectivity.ComponentInstanceIdentity,
+      part: std.types.NonEmptyStr,
+      positive_terminal: product.electrical.connectivity.TerminalIdentity,
+      negative_terminal: product.electrical.connectivity.TerminalIdentity,
+      capacitance: std.measure.Measure<std.measure.Capacitance, std.measure.Nano, std.nat.Nat>,
     }
   | IndependentVoltageSourceInstance {
-      identity: ComponentInstanceIdentity,
-      part: NonEmptyStr,
-      positive_terminal: TerminalIdentity,
-      negative_terminal: TerminalIdentity,
-      potential_difference: Volt,
+      identity: product.electrical.connectivity.ComponentInstanceIdentity,
+      part: std.types.NonEmptyStr,
+      positive_terminal: product.electrical.connectivity.TerminalIdentity,
+      negative_terminal: product.electrical.connectivity.TerminalIdentity,
+      potential_difference: std.measure.Volt,
     }
 
-fn component_identity(c: ElectricalComponentInstance) -> ComponentInstanceIdentity {
+fn component_identity(c: ElectricalComponentInstance) -> product.electrical.connectivity.ComponentInstanceIdentity {
   match c {
     ResistorInstance { identity: i, part: _, positive_terminal: _, negative_terminal: _, resistance: _ } => i
     CapacitorInstance { identity: i, part: _, positive_terminal: _, negative_terminal: _, capacitance: _ } => i
@@ -45,7 +32,7 @@ fn component_identity(c: ElectricalComponentInstance) -> ComponentInstanceIdenti
   }
 }
 
-fn component_part(c: ElectricalComponentInstance) -> NonEmptyStr {
+fn component_part(c: ElectricalComponentInstance) -> std.types.NonEmptyStr {
   match c {
     ResistorInstance { identity: _, part: p, positive_terminal: _, negative_terminal: _, resistance: _ } => p
     CapacitorInstance { identity: _, part: p, positive_terminal: _, negative_terminal: _, capacitance: _ } => p
@@ -53,7 +40,7 @@ fn component_part(c: ElectricalComponentInstance) -> NonEmptyStr {
   }
 }
 
-fn component_positive_terminal(c: ElectricalComponentInstance) -> TerminalIdentity {
+fn component_positive_terminal(c: ElectricalComponentInstance) -> product.electrical.connectivity.TerminalIdentity {
   match c {
     ResistorInstance { identity: _, part: _, positive_terminal: t, negative_terminal: _, resistance: _ } => t
     CapacitorInstance { identity: _, part: _, positive_terminal: t, negative_terminal: _, capacitance: _ } => t
@@ -61,7 +48,7 @@ fn component_positive_terminal(c: ElectricalComponentInstance) -> TerminalIdenti
   }
 }
 
-fn component_negative_terminal(c: ElectricalComponentInstance) -> TerminalIdentity {
+fn component_negative_terminal(c: ElectricalComponentInstance) -> product.electrical.connectivity.TerminalIdentity {
   match c {
     ResistorInstance { identity: _, part: _, positive_terminal: _, negative_terminal: t, resistance: _ } => t
     CapacitorInstance { identity: _, part: _, positive_terminal: _, negative_terminal: t, capacitance: _ } => t
@@ -70,9 +57,9 @@ fn component_negative_terminal(c: ElectricalComponentInstance) -> TerminalIdenti
 }
 
 type AnalogCircuitIntent {
-  title: NonEmptyStr
-  components: List<ElectricalComponentInstance>
-  nets: List<ElectricalNet>
+  title: std.types.NonEmptyStr
+  components: std.types.List<ElectricalComponentInstance>
+  nets: std.types.List<product.electrical.connectivity.ElectricalNet>
 }
 
 type ModelFidelity
@@ -80,37 +67,37 @@ type ModelFidelity
   | VendorSubcircuit
 
 type ElectricalModelStanding
-  = ElectricalModelCited { model_card: NonEmptyStr, fidelity: ModelFidelity }
+  = ElectricalModelCited { model_card: std.types.NonEmptyStr, fidelity: ModelFidelity }
   | ElectricalModelAbsent
 
 type ComponentModelBinding {
-  component: ComponentInstanceIdentity
+  component: product.electrical.connectivity.ComponentInstanceIdentity
   standing: ElectricalModelStanding
 }
 
-fn net_of_terminal(intent: AnalogCircuitIntent, t: ElectricalTerminalRef) -> NetIdentity? {
+fn net_of_terminal(intent: AnalogCircuitIntent, t: product.electrical.connectivity.ElectricalTerminalRef) -> product.electrical.connectivity.NetIdentity? {
   fold(intent.nets, init: none, f: fn(acc, net) {
     match acc {
       Present { value: v } => Present { value: v }
-      Absent => if net_contains_terminal(net: net, t: t) { Present { value: net.identity } } else { none }
+      Absent => if product.electrical.connectivity.net_contains_terminal(net: net, t: t) { Present { value: net.identity } } else { none }
     }
   })
 }
 
-fn net_membership_count(intent: AnalogCircuitIntent, t: ElectricalTerminalRef) -> Nat {
+fn net_membership_count(intent: AnalogCircuitIntent, t: product.electrical.connectivity.ElectricalTerminalRef) -> std.nat.Nat {
   fold(intent.nets, init: 0, f: fn(acc, net) {
-    if net_contains_terminal(net: net, t: t) { acc + 1 } else { acc }
+    if product.electrical.connectivity.net_contains_terminal(net: net, t: t) { acc + 1 } else { acc }
   })
 }
 
-fn component_terminals(c: ElectricalComponentInstance) -> List<ElectricalTerminalRef> {
+fn component_terminals(c: ElectricalComponentInstance) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
   [
-    terminal_ref(component: component_identity(c: c), terminal: component_positive_terminal(c: c)),
-    terminal_ref(component: component_identity(c: c), terminal: component_negative_terminal(c: c)),
+    product.electrical.connectivity.terminal_ref(component: component_identity(c: c), terminal: component_positive_terminal(c: c)),
+    product.electrical.connectivity.terminal_ref(component: component_identity(c: c), terminal: component_negative_terminal(c: c)),
   ]
 }
 
-fn first_unnetted_terminal(intent: AnalogCircuitIntent) -> ElectricalTerminalRef? {
+fn first_unnetted_terminal(intent: AnalogCircuitIntent) -> product.electrical.connectivity.ElectricalTerminalRef? {
   fold(intent.components, init: none, f: fn(acc, c) {
     match acc {
       Present { value: v } => Present { value: v }

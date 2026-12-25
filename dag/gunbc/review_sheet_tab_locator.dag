@@ -1,112 +1,83 @@
 module gunbc.review_sheet_tab_locator
 
-import std.optional { Absent, Present }
-import std.types { NonEmptyStr, String, Int, List }
-import std.resources { Network }
-import std.decl_ref { decl_ref }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestRefusal,
-  RestReadExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import extdeps.google.sheets
-import extdeps.google.sheets {
-  SpreadsheetRead,
-  SheetsSheetRead,
-  SheetsSheetPropertiesRead,
-  sheets_sheet_id_read,
-  sheets_sheet_index_read,
-  sheets_field_mask,
-  sheets_field_sheet_id,
-  sheets_field_sheet_title,
-  sheets_field_sheet_index,
-}
-import std.algebra { fold_list }
 
 type ReviewTabCandidate {
   sheet_id: Int
-  title: NonEmptyStr
+  title: std.types.NonEmptyStr
   index: Int
 }
 
 type LocatedReviewTab sole_constructor {
-  spreadsheet_id: NonEmptyStr
+  spreadsheet_id: std.types.NonEmptyStr
   sheet_id: Int
-  title: NonEmptyStr
+  title: std.types.NonEmptyStr
 }
 
 type ReviewTabStanding
   = TabLocated { tab: LocatedReviewTab }
   | TabAbsent
-  | TabAmbiguous { candidates: List<ReviewTabCandidate> }
-  | TabUnreadable { cause: NonEmptyStr }
+  | TabAmbiguous { candidates: std.types.List<ReviewTabCandidate> }
+  | TabUnreadable { cause: std.types.NonEmptyStr }
 
 type ReviewTabCandidateReading
   = CandidateRead { candidate: ReviewTabCandidate }
-  | CandidateUnreadable { cause: NonEmptyStr }
+  | CandidateUnreadable { cause: std.types.NonEmptyStr }
 
-fn review_tab_candidate_of(sheet: SheetsSheetRead) -> ReviewTabCandidateReading {
+fn review_tab_candidate_of(sheet: extdeps.google.sheets.SheetsSheetRead) -> ReviewTabCandidateReading {
   match sheet.properties {
-    Absent =>
+    std.optional.Absent =>
       CandidateUnreadable {
-        cause: "spreadsheets.get answered with a sheet carrying no properties at all, so neither its sheetId nor its title was read and nothing may be adopted from it" as NonEmptyStr
+        cause: "spreadsheets.get answered with a sheet carrying no properties at all, so neither its sheetId nor its title was read and nothing may be adopted from it" as std.types.NonEmptyStr
       }
-    Present { value: props } => review_tab_candidate_of_properties(props: props)
+    std.optional.Present { value: props } => review_tab_candidate_of_properties(props: props)
   }
 }
 
-fn review_tab_candidate_of_properties(props: SheetsSheetPropertiesRead) -> ReviewTabCandidateReading {
+fn review_tab_candidate_of_properties(props: extdeps.google.sheets.SheetsSheetPropertiesRead) -> ReviewTabCandidateReading {
   match props.title {
-    Absent =>
+    std.optional.Absent =>
       CandidateUnreadable {
-        cause: "spreadsheets.get answered with a sheet whose properties carry no title; a tab title has no proto3 default that upstream ever produces, so this is an unread field rather than an unnamed tab, and naming it from anything else would invent the tab's identity" as NonEmptyStr
+        cause: "spreadsheets.get answered with a sheet whose properties carry no title; a tab title has no proto3 default that upstream ever produces, so this is an unread field rather than an unnamed tab, and naming it from anything else would invent the tab's identity" as std.types.NonEmptyStr
       }
-    Present { value: t } => review_tab_candidate_titled(props: props, title: t)
+    std.optional.Present { value: t } => review_tab_candidate_titled(props: props, title: t)
   }
 }
 
-fn review_tab_candidate_titled(props: SheetsSheetPropertiesRead, title: String) -> ReviewTabCandidateReading {
+fn review_tab_candidate_titled(props: extdeps.google.sheets.SheetsSheetPropertiesRead, title: String) -> ReviewTabCandidateReading {
   if title == "" {
     CandidateUnreadable {
-      cause: "spreadsheets.get answered with a sheet whose title is the empty string; upstream names no tab that, so the field was present and meaningless rather than read" as NonEmptyStr
+      cause: "spreadsheets.get answered with a sheet whose title is the empty string; upstream names no tab that, so the field was present and meaningless rather than read" as std.types.NonEmptyStr
     }
   } else {
     CandidateRead {
       candidate: ReviewTabCandidate {
-        sheet_id: sheets_sheet_id_read(id: props.sheetId),
-        title: title as NonEmptyStr,
-        index: sheets_sheet_index_read(index: props.index),
+        sheet_id: extdeps.google.sheets.sheets_sheet_id_read(id: props.sheetId),
+        title: title as std.types.NonEmptyStr,
+        index: extdeps.google.sheets.sheets_sheet_index_read(index: props.index),
       }
     }
   }
 }
 
 type ReviewTabScan {
-  candidates: List<ReviewTabCandidate>
-  unreadable: NonEmptyStr?
+  candidates: std.types.List<ReviewTabCandidate>
+  unreadable: std.types.NonEmptyStr?
 }
 
-fn advance_review_tab_scan(acc: ReviewTabScan, sheet: SheetsSheetRead) -> ReviewTabScan {
+fn advance_review_tab_scan(acc: ReviewTabScan, sheet: extdeps.google.sheets.SheetsSheetRead) -> ReviewTabScan {
   match review_tab_candidate_of(sheet: sheet) {
     CandidateUnreadable { cause: c } =>
       match acc.unreadable {
-        Present { value: first } => ReviewTabScan { candidates: acc.candidates, unreadable: Present { value: first } }
-        Absent => ReviewTabScan { candidates: acc.candidates, unreadable: Present { value: c } }
+        std.optional.Present { value: first } => ReviewTabScan { candidates: acc.candidates, unreadable: std.optional.Present { value: first } }
+        std.optional.Absent => ReviewTabScan { candidates: acc.candidates, unreadable: std.optional.Present { value: c } }
       }
     CandidateRead { candidate: cand } =>
       ReviewTabScan { candidates: concat(acc.candidates, [cand]), unreadable: acc.unreadable }
   }
 }
 
-fn review_tab_scan_of(sheets_read: List<SheetsSheetRead>, title: NonEmptyStr) -> ReviewTabScan {
-  let scanned = fold_list(
+fn review_tab_scan_of(sheets_read: std.types.List<extdeps.google.sheets.SheetsSheetRead>, title: std.types.NonEmptyStr) -> ReviewTabScan {
+  let scanned = std.algebra.fold_list(
     sheets_read,
     ReviewTabScan { candidates: [], unreadable: none },
     (acc, s) => advance_review_tab_scan(acc: acc, sheet: s),
@@ -120,34 +91,34 @@ fn review_tab_scan_of(sheets_read: List<SheetsSheetRead>, title: NonEmptyStr) ->
 type ReviewTabClassification
   = ClassifiedExactlyOne { candidate: ReviewTabCandidate }
   | ClassifiedNone
-  | ClassifiedMany { candidates: List<ReviewTabCandidate> }
-  | ClassifiedUnreadable { cause: NonEmptyStr }
+  | ClassifiedMany { candidates: std.types.List<ReviewTabCandidate> }
+  | ClassifiedUnreadable { cause: std.types.NonEmptyStr }
 
-fn classify_review_tabs(read: SpreadsheetRead, title: NonEmptyStr) -> ReviewTabClassification {
+fn classify_review_tabs(read: extdeps.google.sheets.SpreadsheetRead, title: std.types.NonEmptyStr) -> ReviewTabClassification {
   match read.sheets {
-    Absent => ClassifiedNone
-    Present { value: ss } => classify_review_tab_scan(scan: review_tab_scan_of(sheets_read: ss, title: title))
+    std.optional.Absent => ClassifiedNone
+    std.optional.Present { value: ss } => classify_review_tab_scan(scan: review_tab_scan_of(sheets_read: ss, title: title))
   }
 }
 
 fn classify_review_tab_scan(scan: ReviewTabScan) -> ReviewTabClassification {
   match scan.unreadable {
-    Present { value: c } => ClassifiedUnreadable { cause: c }
-    Absent => classify_review_tab_candidates(candidates: scan.candidates)
+    std.optional.Present { value: c } => ClassifiedUnreadable { cause: c }
+    std.optional.Absent => classify_review_tab_candidates(candidates: scan.candidates)
   }
 }
 
-fn classify_review_tab_candidates(candidates: List<ReviewTabCandidate>) -> ReviewTabClassification {
+fn classify_review_tab_candidates(candidates: std.types.List<ReviewTabCandidate>) -> ReviewTabClassification {
   if count(candidates) == 0 {
     ClassifiedNone
   } else {
     if count(candidates) == 1 {
       match first_review_tab_candidate(items: candidates) {
-        Absent =>
+        std.optional.Absent =>
           ClassifiedUnreadable {
-            cause: "the scan counted exactly one candidate tab and then could not read it back out of its own list" as NonEmptyStr
+            cause: "the scan counted exactly one candidate tab and then could not read it back out of its own list" as std.types.NonEmptyStr
           }
-        Present { value: c } => ClassifiedExactlyOne { candidate: c }
+        std.optional.Present { value: c } => ClassifiedExactlyOne { candidate: c }
       }
     } else {
       ClassifiedMany { candidates: candidates }
@@ -156,12 +127,12 @@ fn classify_review_tab_candidates(candidates: List<ReviewTabCandidate>) -> Revie
 }
 
 fn review_tab_standing_from_classification(
-  spreadsheet_id: NonEmptyStr,
+  spreadsheet_id: std.types.NonEmptyStr,
   classified: ReviewTabClassification,
 ) -> ReviewTabStanding admit_callers: [
-  decl_ref(module_path: "gunbc.review_sheet_tab_locator", decl_name: "review_tab_standing_of_outcome"),
-  decl_ref(module_path: "test.claim.review_sheet_tab_locator_witness", decl_name: "the_conversion_of_exactly_one_carries_the_observed_id_the_observed_title_and_the_read_subject"),
-  decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "located_tab_for_witness")
+  std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_tab_locator", decl_name: "review_tab_standing_of_outcome"),
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_tab_locator_witness", decl_name: "the_conversion_of_exactly_one_carries_the_observed_id_the_observed_title_and_the_read_subject"),
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "located_tab_for_witness")
 ] {
   match classified {
     ClassifiedNone => TabAbsent
@@ -174,88 +145,88 @@ fn review_tab_standing_from_classification(
   }
 }
 
-fn first_review_tab_candidate(items: List<ReviewTabCandidate>) -> ReviewTabCandidate? {
-  fold_list(
+fn first_review_tab_candidate(items: std.types.List<ReviewTabCandidate>) -> ReviewTabCandidate? {
+  std.algebra.fold_list(
     items,
     none,
     (acc, x) =>
       match acc {
-        Present { value: v } => Present { value: v }
-        Absent => Present { value: x }
+        std.optional.Present { value: v } => std.optional.Present { value: v }
+        std.optional.Absent => std.optional.Present { value: x }
       },
   )
 }
 
-data review_tab_locator_field_mask: String = sheets_field_mask(paths: [sheets_field_sheet_id, sheets_field_sheet_title, sheets_field_sheet_index])
+data review_tab_locator_field_mask: String = extdeps.google.sheets.sheets_field_mask(paths: [extdeps.google.sheets.sheets_field_sheet_id, extdeps.google.sheets.sheets_field_sheet_title, extdeps.google.sheets.sheets_field_sheet_index])
 
-fn locate_review_tab(spreadsheet_id: NonEmptyStr, title: NonEmptyStr) -> ReviewTabStanding uses net: Network {
+fn locate_review_tab(spreadsheet_id: std.types.NonEmptyStr, title: std.types.NonEmptyStr) -> ReviewTabStanding uses net: std.resources.Network {
   review_tab_standing_of_outcome(
     spreadsheet_id: spreadsheet_id,
     title: title,
-    outcome: match sheets.Spreadsheets.GetSpreadsheetMetadata(
+    outcome: match extdeps.google.sheets.sheets.Spreadsheets.GetSpreadsheetMetadata(
       spreadsheet_id: spreadsheet_id as String,
       fields: review_tab_locator_field_mask,
     ) {
-      RestAnswered { answer } => RestAnswered { answer: answer.result }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   )
 }
 
 fn review_tab_standing_of_outcome(
-  spreadsheet_id: NonEmptyStr,
-  title: NonEmptyStr,
-  outcome: RestResult<SpreadsheetRead>,
+  spreadsheet_id: std.types.NonEmptyStr,
+  title: std.types.NonEmptyStr,
+  outcome: extdeps.transports.rest.RestResult<extdeps.google.sheets.SpreadsheetRead>,
 ) -> ReviewTabStanding admit_callers: [
-  decl_ref(module_path: "gunbc.review_sheet_tab_locator", decl_name: "locate_review_tab"),
-  decl_ref(module_path: "test.claim.review_sheet_tab_locator_witness", decl_name: "a_refused_status_is_unreadable_and_carries_the_status_rather_than_reading_as_absent")
+  std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_tab_locator", decl_name: "locate_review_tab"),
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_tab_locator_witness", decl_name: "a_refused_status_is_unreadable_and_carries_the_status_rather_than_reading_as_absent")
 ] {
   match outcome {
-    RestAnswered { answer } =>
+    extdeps.transports.rest.RestAnswered { answer } =>
       review_tab_standing_from_classification(
         spreadsheet_id: spreadsheet_id,
         classified: classify_review_tabs(read: answer, title: title),
       )
-    RestRefused { refusal } => TabUnreadable { cause: metadata_read_refusal_cause(refusal: refusal) }
+    extdeps.transports.rest.RestRefused { refusal } => TabUnreadable { cause: metadata_read_refusal_cause(refusal: refusal) }
   }
 }
 
-fn metadata_read_refusal_cause(refusal: RestRefusal) -> NonEmptyStr {
-  match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-    RestExchangeStatusRefused { status, body } =>
-      join(["the tab metadata read answered ", to_string(status), ": ", body], "") as NonEmptyStr
-    RestExchangeUnreached { cause } =>
-      join(["the tab metadata read never reached Sheets: ", cause as String], "") as NonEmptyStr
-    RestExchangeUndecodable { status, cause } =>
-      join(["the tab metadata read answered ", to_string(status), " with a body this model could not decode: ", cause as String], "") as NonEmptyStr
-    RestExchangeCommitAmbiguous { detail } =>
-      join(["the tab metadata read is a read and reported an ambiguous commit: ", detail], "") as NonEmptyStr
+fn metadata_read_refusal_cause(refusal: extdeps.transports.rest.RestRefusal) -> std.types.NonEmptyStr {
+  match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+    extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
+      join(["the tab metadata read answered ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
+    extdeps.transports.rest.RestExchangeUnreached { cause } =>
+      join(["the tab metadata read never reached Sheets: ", cause as String], "") as std.types.NonEmptyStr
+    extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
+      join(["the tab metadata read answered ", to_string(status), " with a body this model could not decode: ", cause as String], "") as std.types.NonEmptyStr
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
+      join(["the tab metadata read is a read and reported an ambiguous commit: ", detail], "") as std.types.NonEmptyStr
   }
 }
 
 type ReviewTabSetReading
-  = TabSetRead { candidates: List<ReviewTabCandidate> }
-  | TabSetUnreadable { cause: NonEmptyStr }
+  = TabSetRead { candidates: std.types.List<ReviewTabCandidate> }
+  | TabSetUnreadable { cause: std.types.NonEmptyStr }
 
-fn review_tab_set_of(read: SpreadsheetRead) -> ReviewTabSetReading {
-  let scanned = fold_list(
-    match read.sheets { Present { value: ss } => ss  Absent => [] },
+fn review_tab_set_of(read: extdeps.google.sheets.SpreadsheetRead) -> ReviewTabSetReading {
+  let scanned = std.algebra.fold_list(
+    match read.sheets { std.optional.Present { value: ss } => ss  std.optional.Absent => [] },
     ReviewTabScan { candidates: [], unreadable: none },
     (acc, s) => advance_review_tab_scan(acc: acc, sheet: s),
   )
   match scanned.unreadable {
-    Present { value: c } => TabSetUnreadable { cause: c }
-    Absent => TabSetRead { candidates: scanned.candidates }
+    std.optional.Present { value: c } => TabSetUnreadable { cause: c }
+    std.optional.Absent => TabSetRead { candidates: scanned.candidates }
   }
 }
 
-fn observe_review_tab_set(spreadsheet_id: NonEmptyStr) -> ReviewTabSetReading uses net: Network {
-  match sheets.Spreadsheets.GetSpreadsheetMetadata(
+fn observe_review_tab_set(spreadsheet_id: std.types.NonEmptyStr) -> ReviewTabSetReading uses net: std.resources.Network {
+  match extdeps.google.sheets.sheets.Spreadsheets.GetSpreadsheetMetadata(
     spreadsheet_id: spreadsheet_id as String,
     fields: review_tab_locator_field_mask,
   ) {
-    RestAnswered { answer } => review_tab_set_of(read: answer.result)
-    RestRefused { refusal } => TabSetUnreadable { cause: metadata_read_refusal_cause(refusal: refusal) }
+    extdeps.transports.rest.RestAnswered { answer } => review_tab_set_of(read: answer.result)
+    extdeps.transports.rest.RestRefused { refusal } => TabSetUnreadable { cause: metadata_read_refusal_cause(refusal: refusal) }
   }
 }
 

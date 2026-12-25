@@ -1,69 +1,34 @@
 module std.realization_measurement
 
-import std.types { Bool, String, List, Int, Unit }
-import std.content_hash { ContentHash }
-import std.nat { Nat, nat_max }
-import std.measure {
-  Measure,
-  Time,
-  Nano,
-  Nanosecond,
-  nanosecond,
-  nanosecond_count,
-  time_measure,
-  measure_count,
-  measure_scale_fraction_ceil,
-  ByteSize,
-  byte_size,
-  Watt,
-  watt,
-}
-import std.realization_schedule {
-  CostAccount,
-  CostAxis,
-  CostAxisMeasured,
-  CostAxisPredicted,
-  CostAxisUnestablished,
-  CostTimeAxis,
-  CostTimeMeasured,
-  CostTimePredicted,
-  CostTimeUnestablished,
-  cost_time_axis_established,
-
-  cost_account_measured,
-  cost_account_time_count,
-}
-import std.optional { Absent, Present }
-import std.checked_arithmetic { checked_int_to_nat }
 
 type RealizationMeasureEffect
   = ObserveElapsedAtSubject {
-      subject: ContentHash
+      subject: std.content_hash.ContentHash
       work_shape: String
     }
   | ObservePeakResidentAtSubject {
-      subject: ContentHash
+      subject: std.content_hash.ContentHash
       work_shape: String
     }
   | ObserveCurrentResidentAtSubject {
-      subject: ContentHash
+      subject: std.content_hash.ContentHash
       work_shape: String
     }
   | ObserveAllocatorResidencyAtSubject {
-      subject: ContentHash
+      subject: std.content_hash.ContentHash
       work_shape: String
     }
   | ObserveThreadCpuAtSubject {
-      subject: ContentHash
+      subject: std.content_hash.ContentHash
       work_shape: String
     }
   | ObserveAllocationAtSubject {
-      subject: ContentHash
+      subject: std.content_hash.ContentHash
       work_shape: String
     }
 
 type ResidencyObservation
-  = ResidencyObserved { bytes: ByteSize }
+  = ResidencyObserved { bytes: std.measure.ByteSize }
   | ResidencyUnobservable { axis: String, reason: String }
 
 resource AllocationCounter {
@@ -74,18 +39,18 @@ resource AllocationCounter {
 }
 
 type AllocationObservation
-  = AllocationObserved { operations: Nat, bytes_requested: ByteSize }
+  = AllocationObserved { operations: std.nat.Nat, bytes_requested: std.measure.ByteSize }
   | AllocationOperationsRanBackwards
   | AllocationBytesRequestedRanBackwards
   | AllocationProviderNotSelected
 
 fn allocation_span_observation(operations_before: Int, operations_after: Int, bytes_before: Int, bytes_after: Int) -> AllocationObservation {
-  match checked_int_to_nat(n: operations_after - operations_before) {
-    Present { value: ops } => match checked_int_to_nat(n: bytes_after - bytes_before) {
-      Present { value: n } => AllocationObserved { operations: ops, bytes_requested: byte_size(count: n) }
-      Absent => AllocationBytesRequestedRanBackwards
+  match std.checked_arithmetic.checked_int_to_nat(n: operations_after - operations_before) {
+    std.optional.Present { value: ops } => match std.checked_arithmetic.checked_int_to_nat(n: bytes_after - bytes_before) {
+      std.optional.Present { value: n } => AllocationObserved { operations: ops, bytes_requested: std.measure.byte_size(count: n) }
+      std.optional.Absent => AllocationBytesRequestedRanBackwards
     }
-    Absent => AllocationOperationsRanBackwards
+    std.optional.Absent => AllocationOperationsRanBackwards
   }
 }
 
@@ -93,9 +58,9 @@ fn allocation_provider_not_selected() -> AllocationObservation {
   AllocationProviderNotSelected
 }
 
-fn residency_observed_bytes(o: ResidencyObservation) -> ByteSize? {
+fn residency_observed_bytes(o: ResidencyObservation) -> std.measure.ByteSize? {
   match o {
-    ResidencyObserved { bytes: b } => Present { value: b }
+    ResidencyObserved { bytes: b } => std.optional.Present { value: b }
     ResidencyUnobservable { axis: _, reason: _ } => none
   }
 }
@@ -124,143 +89,143 @@ type NativeResidencySample {
   allocator: ResidencyObservation
 }
 
-fn space_measure_seq(a: ByteSize, b: ByteSize) -> ByteSize {
-  byte_size(count: nat_max(a: measure_count(m: a), b: measure_count(m: b)))
+fn space_measure_seq(a: std.measure.ByteSize, b: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.nat.nat_max(a: std.measure.measure_count(m: a), b: std.measure.measure_count(m: b)))
 }
 
-fn space_measure_par(a: ByteSize, b: ByteSize) -> ByteSize {
-  byte_size(count: measure_count(m: a) + measure_count(m: b))
+fn space_measure_par(a: std.measure.ByteSize, b: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.measure_count(m: a) + std.measure.measure_count(m: b))
 }
 
-fn space_measure_list_seq(spaces: List<ByteSize>) -> ByteSize {
-  fold(spaces, init: byte_size(count: 0), f: (acc, s) => space_measure_seq(a: acc, b: s))
+fn space_measure_list_seq(spaces: std.types.List<std.measure.ByteSize>) -> std.measure.ByteSize {
+  fold(spaces, init: std.measure.byte_size(count: 0), f: (acc, s) => space_measure_seq(a: acc, b: s))
 }
 
 fn cost_axis_add_time(
-  acc: CostTimeAxis<Nano>,
-  term: CostTimeAxis<Nano>,
-) -> CostTimeAxis<Nano> {
+  acc: std.realization_schedule.CostTimeAxis<std.measure.Nano>,
+  term: std.realization_schedule.CostTimeAxis<std.measure.Nano>,
+) -> std.realization_schedule.CostTimeAxis<std.measure.Nano> {
   match acc {
-    CostTimeUnestablished => CostTimeUnestablished
-    CostTimeMeasured { value: a } =>
+    std.realization_schedule.CostTimeUnestablished => std.realization_schedule.CostTimeUnestablished
+    std.realization_schedule.CostTimeMeasured { value: a } =>
       match term {
-        CostTimeUnestablished => CostTimeUnestablished
-        CostTimeMeasured { value: t } =>
-          CostTimeMeasured { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }
-        CostTimePredicted { value: t } =>
-          CostTimePredicted { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }
+        std.realization_schedule.CostTimeUnestablished => std.realization_schedule.CostTimeUnestablished
+        std.realization_schedule.CostTimeMeasured { value: t } =>
+          std.realization_schedule.CostTimeMeasured { value: std.measure.nanosecond(count: std.measure.nanosecond_count(n: a) + std.measure.measure_count(m: t)) }
+        std.realization_schedule.CostTimePredicted { value: t } =>
+          std.realization_schedule.CostTimePredicted { value: std.measure.nanosecond(count: std.measure.nanosecond_count(n: a) + std.measure.measure_count(m: t)) }
       }
-    CostTimePredicted { value: a } =>
+    std.realization_schedule.CostTimePredicted { value: a } =>
       match term {
-        CostTimeUnestablished => CostTimeUnestablished
-        CostTimeMeasured { value: t } =>
-          CostTimePredicted { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }
-        CostTimePredicted { value: t } =>
-          CostTimePredicted { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }
+        std.realization_schedule.CostTimeUnestablished => std.realization_schedule.CostTimeUnestablished
+        std.realization_schedule.CostTimeMeasured { value: t } =>
+          std.realization_schedule.CostTimePredicted { value: std.measure.nanosecond(count: std.measure.nanosecond_count(n: a) + std.measure.measure_count(m: t)) }
+        std.realization_schedule.CostTimePredicted { value: t } =>
+          std.realization_schedule.CostTimePredicted { value: std.measure.nanosecond(count: std.measure.nanosecond_count(n: a) + std.measure.measure_count(m: t)) }
       }
   }
 }
 
-fn cost_axis_peak_space(acc: CostAxis<ByteSize>, term: CostAxis<ByteSize>) -> CostAxis<ByteSize> {
+fn cost_axis_peak_space(acc: std.realization_schedule.CostAxis<std.measure.ByteSize>, term: std.realization_schedule.CostAxis<std.measure.ByteSize>) -> std.realization_schedule.CostAxis<std.measure.ByteSize> {
   match acc {
-    CostAxisUnestablished => CostAxisUnestablished
-    CostAxisMeasured { value: a } =>
+    std.realization_schedule.CostAxisUnestablished => std.realization_schedule.CostAxisUnestablished
+    std.realization_schedule.CostAxisMeasured { value: a } =>
       match term {
-        CostAxisUnestablished => CostAxisUnestablished
-        CostAxisMeasured { value: t } => CostAxisMeasured { value: space_measure_seq(a: a, b: t) }
-        CostAxisPredicted { value: t } => CostAxisPredicted { value: space_measure_seq(a: a, b: t) }
+        std.realization_schedule.CostAxisUnestablished => std.realization_schedule.CostAxisUnestablished
+        std.realization_schedule.CostAxisMeasured { value: t } => std.realization_schedule.CostAxisMeasured { value: space_measure_seq(a: a, b: t) }
+        std.realization_schedule.CostAxisPredicted { value: t } => std.realization_schedule.CostAxisPredicted { value: space_measure_seq(a: a, b: t) }
       }
-    CostAxisPredicted { value: a } =>
+    std.realization_schedule.CostAxisPredicted { value: a } =>
       match term {
-        CostAxisUnestablished => CostAxisUnestablished
-        CostAxisMeasured { value: t } => CostAxisPredicted { value: space_measure_seq(a: a, b: t) }
-        CostAxisPredicted { value: t } => CostAxisPredicted { value: space_measure_seq(a: a, b: t) }
+        std.realization_schedule.CostAxisUnestablished => std.realization_schedule.CostAxisUnestablished
+        std.realization_schedule.CostAxisMeasured { value: t } => std.realization_schedule.CostAxisPredicted { value: space_measure_seq(a: a, b: t) }
+        std.realization_schedule.CostAxisPredicted { value: t } => std.realization_schedule.CostAxisPredicted { value: space_measure_seq(a: a, b: t) }
       }
   }
 }
 
-fn cost_account_measured_from_time<S>(time: Measure<Time, S, Nat>) -> CostAccount<S> {
-  cost_account_measured(time: time)
+fn cost_account_measured_from_time<S: std.measure.Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.realization_schedule.CostAccount<S> {
+  std.realization_schedule.cost_account_measured(time: time)
 }
 
-fn cost_account_measured_from_time_and_space<S>(time: Measure<Time, S, Nat>, space: ByteSize) -> CostAccount<S> {
-  CostAccount {
-    time: CostTimeMeasured { value: time }
-    space: CostAxisMeasured { value: space }
-    power: CostAxisUnestablished
+fn cost_account_measured_from_time_and_space<S: std.measure.Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, space: std.measure.ByteSize) -> std.realization_schedule.CostAccount<S> {
+  std.realization_schedule.CostAccount {
+    time: std.realization_schedule.CostTimeMeasured { value: time }
+    space: std.realization_schedule.CostAxisMeasured { value: space }
+    power: std.realization_schedule.CostAxisUnestablished
   }
 }
 
-fn time_measure_list_total<S>(times: List<Measure<Time, S, Nat>>) -> Measure<Time, S, Nat> {
-  time_measure(
-    count: fold(times, init: 0, f: (acc, t) => acc + measure_count(m: t))
+fn time_measure_list_total<S: std.measure.Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
+  std.measure.time_measure(
+    count: fold(times, init: 0, f: (acc, t) => acc + std.measure.measure_count(m: t))
   )
 }
 
 type ConcurrentMemoryPeakSample {
-  peak: ByteSize
+  peak: std.measure.ByteSize
   concurrency: Int
 }
 
-fn concurrent_memory_peak_per_share(sample: ConcurrentMemoryPeakSample) -> ByteSize {
+fn concurrent_memory_peak_per_share(sample: ConcurrentMemoryPeakSample) -> std.measure.ByteSize {
 
   let shares = if sample.concurrency <= 0 { 1 } else { sample.concurrency }
-  measure_scale_fraction_ceil(m: sample.peak, num: 1, den: shares)
+  std.measure.measure_scale_fraction_ceil(m: sample.peak, num: 1, den: shares)
 }
 
 fn witness_concurrent_memory_peak_per_share_divides() -> Bool {
-  let sample = ConcurrentMemoryPeakSample { peak: byte_size(8400113664), concurrency: 4 }
-  let degenerate = ConcurrentMemoryPeakSample { peak: byte_size(2100028416), concurrency: 0 }
-  let indivisible = ConcurrentMemoryPeakSample { peak: byte_size(10), concurrency: 4 }
-  measure_count(m: concurrent_memory_peak_per_share(sample: sample)) == 2100028416
-    && measure_count(m: concurrent_memory_peak_per_share(sample: degenerate)) == 2100028416
-    && measure_count(m: concurrent_memory_peak_per_share(sample: indivisible)) == 3
+  let sample = ConcurrentMemoryPeakSample { peak: std.measure.byte_size(8400113664), concurrency: 4 }
+  let degenerate = ConcurrentMemoryPeakSample { peak: std.measure.byte_size(2100028416), concurrency: 0 }
+  let indivisible = ConcurrentMemoryPeakSample { peak: std.measure.byte_size(10), concurrency: 4 }
+  std.measure.measure_count(m: concurrent_memory_peak_per_share(sample: sample)) == 2100028416
+    && std.measure.measure_count(m: concurrent_memory_peak_per_share(sample: degenerate)) == 2100028416
+    && std.measure.measure_count(m: concurrent_memory_peak_per_share(sample: indivisible)) == 3
 }
 
-fn time_measure_is_zero<S>(d: Measure<Time, S, Nat>) -> Bool {
-  measure_count(m: d) == 0
+fn time_measure_is_zero<S: std.measure.Scale>(d: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> Bool {
+  std.measure.measure_count(m: d) == 0
 }
 
-fn time_measure_seq<S>(a: Measure<Time, S, Nat>, b: Measure<Time, S, Nat>) -> Measure<Time, S, Nat> {
+fn time_measure_seq<S: std.measure.Scale>(a: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, b: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   if time_measure_is_zero(d: a) {
     b
   } else if time_measure_is_zero(d: b) {
     a
   } else {
-    time_measure(
-      count: measure_count(m: a) + measure_count(m: b)
+    std.measure.time_measure(
+      count: std.measure.measure_count(m: a) + std.measure.measure_count(m: b)
     )
   }
 }
 
-fn time_measure_par<S>(a: Measure<Time, S, Nat>, b: Measure<Time, S, Nat>) -> Measure<Time, S, Nat> {
+fn time_measure_par<S: std.measure.Scale>(a: std.measure.Measure<std.measure.Time, S, std.nat.Nat>, b: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   if time_measure_is_zero(d: a) {
     b
   } else if time_measure_is_zero(d: b) {
     a
   } else {
-    time_measure(
-      count: nat_max(a: measure_count(m: a), b: measure_count(m: b))
+    std.measure.time_measure(
+      count: std.nat.nat_max(a: std.measure.measure_count(m: a), b: std.measure.measure_count(m: b))
     )
   }
 }
 
-fn time_measure_list_par<S>(times: List<Measure<Time, S, Nat>>) -> Measure<Time, S, Nat> {
+fn time_measure_list_par<S: std.measure.Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   fold(
     times,
-    init: time_measure(count: 0),
+    init: std.measure.time_measure(count: 0),
     f: (acc, t) => time_measure_par(a: acc, b: t)
   )
 }
 
-fn schedule_batch_critical_path<S>(batch_times: List<Measure<Time, S, Nat>>) -> Measure<Time, S, Nat> {
+fn schedule_batch_critical_path<S: std.measure.Scale>(batch_times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   time_measure_list_par(times: batch_times)
 }
 
-fn schedule_critical_path_time<S>(batch_times: List<List<Measure<Time, S, Nat>>>) -> Measure<Time, S, Nat> {
+fn schedule_critical_path_time<S: std.measure.Scale>(batch_times: std.types.List<std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat> {
   fold(
     batch_times,
-    init: time_measure(count: 0),
+    init: std.measure.time_measure(count: 0),
     f: (acc, batch) => time_measure_seq(
       a: acc,
       b: schedule_batch_critical_path(batch_times: batch)
@@ -268,27 +233,28 @@ fn schedule_critical_path_time<S>(batch_times: List<List<Measure<Time, S, Nat>>>
   )
 }
 
-fn cost_account_measured_from_schedule_critical_path<S>(
-  batch_times: List<List<Measure<Time, S, Nat>>>
-) -> CostAccount<S> {
+fn cost_account_measured_from_schedule_critical_path<S: std.measure.Scale>(
+  batch_times: std.types.List<std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>>
+) -> std.realization_schedule.CostAccount<S> {
   cost_account_measured_from_time(time: schedule_critical_path_time(batch_times: batch_times))
 }
 
-fn cost_account_measured_from_time_list<S>(times: List<Measure<Time, S, Nat>>) -> CostAccount<S> {
+fn cost_account_measured_from_time_list<S: std.measure.Scale>(times: std.types.List<std.measure.Measure<std.measure.Time, S, std.nat.Nat>>) -> std.realization_schedule.CostAccount<S> {
   cost_account_measured_from_time(time: time_measure_list_total(times: times))
 }
 
-fn witness_measured_rollup_differs_from_predicted_zero<S>(wall_time: Measure<Time, S, Nat>) -> Bool {
-  if measure_count(m: wall_time) == 0 {
+fn witness_measured_rollup_differs_from_predicted_zero<S: std.measure.Scale>(wall_time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> Bool {
+  if std.measure.measure_count(m: wall_time) == 0 {
     false
   } else {
-    match cost_account_time_count(
+    let measured: std.nat.Nat? = std.realization_schedule.cost_account_time_count(
       account: cost_account_measured_from_time(time: wall_time)
-    ) {
-      Present { value: measured_count } =>
+    )
+    match measured {
+      std.optional.Present { value: measured_count } =>
         measured_count != 0
-          && measured_count == measure_count(m: wall_time)
-      Absent => false
+          && measured_count == std.measure.measure_count(m: wall_time)
+      std.optional.Absent => false
     }
   }
 }

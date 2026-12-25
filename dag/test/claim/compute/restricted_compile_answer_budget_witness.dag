@@ -1,29 +1,10 @@
 module test.claim.compute.restricted_compile_answer_budget_witness
 
-import std.types { Bool, Int, String, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.render_repeat_string_bootstrap { repeat_string }
-import gunbc.output_policy {
-  AdvisoryDiagnostic, Diagnostic, ClaimResult, Full, Suppressed, channel_decision_for_reader, installed_output_policy_value,
-}
-import gunbc.compute.restricted_compile_units {
-  restricted_compile_answer_read_channels, restricted_compile_answer_bound, restricted_compile_answer_frame_bytes,
-  restricted_compile_answer_claims_module_bytes, restricted_compile_located_line_tail_bytes, restricted_compile_answer_refusal_allowance_bytes,
-  CompileAnswerShape, ClaimsAnswerShape, restricted_compile_claim_trace_line, restricted_compile_start_step_names,
-  restricted_compile_transfer_command, restricted_compile_limit_maximums, restricted_compile_command_seconds_maximum,
-  restricted_compile_answer_allowances, restricted_compile_answer_allowance_margin_tenths,
-}
-import gunbc.compute.restricted_compile_serve {
-  restricted_compile_answer_reading, RestrictedCompileAnswer, RestrictedCompileAnswered, RestrictedCompileStartRefused,
-  RestrictedCompileNoResult, RestrictedCompileAnswerOverBound, restricted_compile_answer_succeeded,
-}
-import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
 
 data w_invocation: String = "0123456789abcdef0123456789abcdef"
 data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
 
-data w_capacity_plan_lines: List<String> = [
+data w_capacity_plan_lines: std.types.List<String> = [
   "//test/claim/runner/runner_capacity_plan_witness:a_due_carve_holds_exactly_one_slot_and_changes_the_admission HELD outcome=Pass eval_steps=64 cpu_ms=5",
   "//test/claim/runner/runner_capacity_plan_witness:a_duplicate_registration_refuses_because_the_observed_population_is_a_set HELD outcome=Pass eval_steps=234564 cpu_ms=623",
   "//test/claim/runner/runner_capacity_plan_witness:a_github_registration_on_the_fabric_slot_now_refuses_the_plan HELD outcome=Pass eval_steps=269935 cpu_ms=667",
@@ -60,7 +41,7 @@ data w_capacity_plan_lines: List<String> = [
   "//test/claim/runner/runner_capacity_plan_witness:the_whole_org_corpus_is_refused_because_srv2_has_no_derivable_width HELD outcome=Pass eval_steps=237660 cpu_ms=569",
 ]
 
-data w_run_fixed_lines: List<String> = [
+data w_run_fixed_lines: std.types.List<String> = [
   "user_work_scope: skip wrap into gunbc-user-work.slice (BoundedByObservedCgroup)",
   "memory-cgroup-bind: not requested",
   "gunbc test: binary fresh against this checkout's build slice: /var/tmp/target/release/gunbc (sha256:3fda376252b3d692ced6eb3dbe555aba9252d95d7c1aca7b12bb7dc50eed386a)",
@@ -76,94 +57,97 @@ data w_advisory_flood_bytes: Int = 12749300
 data w_error_text_bytes: Int = 2165
 
 fn w_label_of(line: String) -> String {
-  match split(s: line, delimiter: " ") |> first { Present { value: t } => t  Absent => "" }
+  match split(s: line, delimiter: " ") |> first { std.optional.Present { value: t } => t  std.optional.Absent => "" }
 }
 
-fn w_labels() -> List<String> { map(w_capacity_plan_lines, l => w_label_of(line: l)) }
+fn w_labels() -> std.types.List<String> { map(w_capacity_plan_lines, l => w_label_of(line: l)) }
 
-fn w_summary_line(labels: List<String>) -> String {
+fn w_summary_line(labels: std.types.List<String>) -> String {
   let n = to_string(value: count(labels))
   join(["claim route: ", join(labels, ", "), " \u{2014} ", n, " claim(s): ", n, " held, 0 did not hold, 0 unobserved"], "")
 }
 
-fn w_module_output(labels: List<String>, located: List<String>) -> String {
-  join(concat(concat(concat([restricted_compile_claim_trace_line(labels: labels)], w_run_fixed_lines), located), [w_summary_line(labels: labels), ""]), "\n")
+fn w_module_output(labels: std.types.List<String>, located: std.types.List<String>) -> String {
+  join(concat(concat(concat([gunbc.compute.restricted_compile_units.restricted_compile_claim_trace_line(labels: labels)], w_run_fixed_lines), located), [w_summary_line(labels: labels), ""]), "\n")
 }
 
 fn w_cargo_output() -> String {
-  concat(repeat_string(s: concat(w_cargo_line, "\n"), n: w_cargo_lines - 1), w_cargo_line)
+  concat(std.render_repeat_string_bootstrap.repeat_string(s: concat(w_cargo_line, "\n"), n: w_cargo_lines - 1), w_cargo_line)
 }
 
-fn w_framed(body: List<String>, ending: List<String>) -> String {
-  let steps = map(restricted_compile_start_step_names(), name => concat("start-step ", name))
+fn w_framed(body: std.types.List<String>, ending: std.types.List<String>) -> String {
+  let steps = map(gunbc.compute.restricted_compile_units.restricted_compile_start_step_names(), name => concat("start-step ", name))
   join(concat(concat(concat(concat([w_attribution], steps), [w_invocation]), body), ending), "\n")
 }
 
-fn w_over_bound(a: RestrictedCompileAnswer) -> Bool {
+fn w_over_bound(a: gunbc.compute.restricted_compile_serve.RestrictedCompileAnswer) -> Bool {
   match a {
-    RestrictedCompileAnswerOverBound { bound: _, reached: _ } => true
-    RestrictedCompileAnswered { invocation: _, body: _, ending: _, memory: _ } => false
-    RestrictedCompileStartRefused { step: _, detail: _ } => false
-    RestrictedCompileNoResult { reason: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileAnswerOverBound { bound: _, reached: _ } => true
+    gunbc.compute.restricted_compile_serve.RestrictedCompileAnswered { invocation: _, body: _, ending: _, memory: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileStartRefused { step: _, detail: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileNoResult { reason: _ } => false
   }
 }
 
 test fn a_claims_answer_shaped_like_the_capacity_plan_fits_its_derived_bound() -> Bool {
   let labels = w_labels()
   let module = w_module_output(labels: labels, located: w_capacity_plan_lines)
-  let answer = w_framed(body: [w_cargo_output(), module], ending: ["success", "exited", "0", ""])
-  let bound = restricted_compile_answer_bound(shape: ClaimsAnswerShape { modules: [labels] })
+  let answer = w_framed(body: [module], ending: ["success", "exited", "0", ""])
+  let bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.ClaimsAnswerShape { modules: [labels] })
+  let build_answer = w_framed(body: [w_cargo_output()], ending: ["success", "exited", "0", ""])
+  let build_bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompilerBuildAnswerShape)
   count(labels) == 34
-    && all(labels, l => string_contains(s: l, pattern: "runner_capacity_plan_witness:"))
-    && string_length(s: module) <= restricted_compile_answer_claims_module_bytes(labels: labels)
-    && all(labels, l => string_length(s: concat(l, w_widest_located_tail)) <= string_length(s: l) + restricted_compile_located_line_tail_bytes())
-    && string_length(s: answer) + restricted_compile_answer_refusal_allowance_bytes <= bound
-    && restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: answer, size_bytes: string_length(s: answer), bound: bound))
+    && string_length(s: build_answer) + gunbc.compute.restricted_compile_units.restricted_compile_answer_built_binary_allowance.bytes + gunbc.compute.restricted_compile_units.restricted_compile_answer_refusal_allowance_bytes <= build_bound
+    && all(labels, l => std.algebra.string_contains(s: l, pattern: "runner_capacity_plan_witness:"))
+    && string_length(s: module) <= gunbc.compute.restricted_compile_units.restricted_compile_answer_claims_module_bytes(labels: labels)
+    && all(labels, l => string_length(s: concat(l, w_widest_located_tail)) <= string_length(s: l) + gunbc.compute.restricted_compile_units.restricted_compile_located_line_tail_bytes())
+    && string_length(s: answer) + gunbc.compute.restricted_compile_units.restricted_compile_answer_refusal_allowance_bytes <= bound
+    && gunbc.compute.restricted_compile_serve.restricted_compile_answer_succeeded(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: answer, size_bytes: string_length(s: answer), bound: bound))
 }
 
 test fn an_advisory_flood_is_suppressed_rather_than_cut() -> Bool {
-  let read = restricted_compile_answer_read_channels
-  let bound = restricted_compile_answer_bound(shape: CompileAnswerShape)
-  let errors = repeat_string(s: "err:\n", n: w_error_text_bytes / 5)
-  let answer = w_framed(body: [w_cargo_output(), errors], ending: ["error", "exit-code", "exited", "101", ""])
+  let read = gunbc.compute.restricted_compile_units.restricted_compile_answer_read_channels
+  let bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompileAnswerShape)
+  let errors = std.render_repeat_string_bootstrap.repeat_string(s: "err:\n", n: w_error_text_bytes / 5)
+  let answer = w_framed(body: [errors], ending: ["error", "exit-code", "exited", "101", ""])
   let size = string_length(s: answer)
   w_advisory_flood_bytes > bound
-    && (match channel_decision_for_reader(channel: AdvisoryDiagnostic, read: read) { Suppressed => true  _ => false })
-    && (match channel_decision_for_reader(channel: Diagnostic, read: read) { Full => true  _ => false })
-    && (match channel_decision_for_reader(channel: ClaimResult, read: read) { Full => true  _ => false })
-    && string_contains(s: installed_output_policy_value(read: read), pattern: "advisory_diagnostic:Suppressed")
-    && !w_over_bound(a: restricted_compile_answer_reading(text: answer, size_bytes: size, bound: bound))
-    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: answer, size_bytes: size, bound: bound))
-    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: size + w_advisory_flood_bytes, bound: bound))
+    && (match gunbc.output_policy.channel_decision_for_reader(channel: gunbc.output_policy.AdvisoryDiagnostic, read: read) { gunbc.output_policy.Suppressed => true  _ => false })
+    && (match gunbc.output_policy.channel_decision_for_reader(channel: gunbc.output_policy.Diagnostic, read: read) { gunbc.output_policy.Full => true  _ => false })
+    && (match gunbc.output_policy.channel_decision_for_reader(channel: gunbc.output_policy.ClaimResult, read: read) { gunbc.output_policy.Full => true  _ => false })
+    && std.algebra.string_contains(s: gunbc.output_policy.installed_output_policy_value(read: read), pattern: "advisory_diagnostic:Suppressed")
+    && !w_over_bound(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: answer, size_bytes: size, bound: bound))
+    && !gunbc.compute.restricted_compile_serve.restricted_compile_answer_succeeded(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: answer, size_bytes: size, bound: bound))
+    && w_over_bound(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: "", size_bytes: size + w_advisory_flood_bytes, bound: bound))
 }
 
 fn w_limit_fsize_is(bound: Int) -> Bool {
-  match restricted_compile_transfer_command(unit: "gunbc-compile-transfer-3" as NonEmptyStr, archive: "/var/tmp/a.tar" as NonEmptyStr, answer: "/var/tmp/answer" as NonEmptyStr, answer_bound: bound, limits: restricted_compile_limit_maximums(), command_seconds: restricted_compile_command_seconds_maximum()) {
-    SystemdRunCommandReady { command } => any(command.arguments, a => ends_with(s: a, suffix: concat("LimitFSIZE=", to_string(value: bound))))
-    SystemdRunCommandRefused { cause: _ } => false
+  match gunbc.compute.restricted_compile_units.restricted_compile_transfer_command(unit: "gunbc-compile-transfer-3" as std.types.NonEmptyStr, connection: gunbc.compute.restricted_compile_units.OperationConnection, archive: "/var/tmp/a.tar" as std.types.NonEmptyStr, answer: "/var/tmp/answer" as std.types.NonEmptyStr, answer_bound: bound, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()) {
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => any(command.arguments, a => ends_with(s: a, suffix: concat("LimitFSIZE=", to_string(value: bound))))
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
   }
 }
 
 test fn a_refusal_past_its_allowance_ends_typed_over_bound() -> Bool {
   let labels = w_labels()
-  let one = ClaimsAnswerShape { modules: [labels] }
-  let bound = restricted_compile_answer_bound(shape: one)
-  let consumed = restricted_compile_answer_frame_bytes() + restricted_compile_answer_claims_module_bytes(labels: labels)
-  let two = restricted_compile_answer_bound(shape: ClaimsAnswerShape { modules: [labels, labels] })
-  restricted_compile_answer_refusal_allowance_bytes == 262144
-    && bound - consumed == restricted_compile_answer_refusal_allowance_bytes
-    && two - bound == restricted_compile_answer_claims_module_bytes(labels: labels)
-    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: bound, bound: bound))
-    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: consumed + 262144 + 1, bound: bound))
-    && !w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: bound - 1, bound: bound))
+  let one = gunbc.compute.restricted_compile_units.ClaimsAnswerShape { modules: [labels] }
+  let bound = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: one)
+  let consumed = gunbc.compute.restricted_compile_units.restricted_compile_answer_frame_bytes() + gunbc.compute.restricted_compile_units.restricted_compile_answer_claims_module_bytes(labels: labels)
+  let two = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.ClaimsAnswerShape { modules: [labels, labels] })
+  gunbc.compute.restricted_compile_units.restricted_compile_answer_refusal_allowance_bytes == 262144
+    && bound - consumed == gunbc.compute.restricted_compile_units.restricted_compile_answer_refusal_allowance_bytes
+    && two - bound == gunbc.compute.restricted_compile_units.restricted_compile_answer_claims_module_bytes(labels: labels)
+    && w_over_bound(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: "", size_bytes: bound, bound: bound))
+    && w_over_bound(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: "", size_bytes: consumed + 262144 + 1, bound: bound))
+    && !w_over_bound(a: gunbc.compute.restricted_compile_serve.restricted_compile_answer_reading(text: "", size_bytes: bound - 1, bound: bound))
     && w_limit_fsize_is(bound: bound)
     && w_limit_fsize_is(bound: two)
 }
 
 test fn every_declared_answer_allowance_covers_its_cited_measurement_at_least_twice() -> Bool {
-  count(restricted_compile_answer_allowances) == 7
-    && all(restricted_compile_answer_allowances, a => a.measured_bytes > 0
-      && restricted_compile_answer_allowance_margin_tenths(a: a) >= 20
+  count(gunbc.compute.restricted_compile_units.restricted_compile_answer_allowances) == 8
+    && all(gunbc.compute.restricted_compile_units.restricted_compile_answer_allowances, a => a.measured_bytes > 0
+      && gunbc.compute.restricted_compile_units.restricted_compile_answer_allowance_margin_tenths(a: a) >= 20
       && string_length(s: a.measured_on) > 0
       && string_length(s: a.derivation_owed) > 0)
 }

@@ -1,18 +1,9 @@
 module gunbc.lambda_argument_typing_gate
 
-import std.types { Bool, Int, List, String }
-import std.decl_ref {
-  CitableThroughDeclIndex,
-  CitationIndexCoverage,
-  DeclarationRef,
-  citation_is_outside_index,
-  decl_ref,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type LambdaTypingGateSite {
-  caller: DeclarationRef
-  index_coverage: CitationIndexCoverage
+  caller: std.decl_ref.DeclarationRef
+  index_coverage: std.decl_ref.CitationIndexCoverage
   callee_spelled: String
   miss: GateMiss
   cause: SiteCause
@@ -38,10 +29,10 @@ type GateMiss
   = NearMissOfARosterName { roster_name: String }
   | AbsentFromRoster
 
-data lambda_typing_gate_sites: List<LambdaTypingGateSite> = [
+data lambda_typing_gate_sites: std.types.List<LambdaTypingGateSite> = [
   {
-    caller: decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_value_expr_effect_apply_callee"),
-    index_coverage: CitableThroughDeclIndex,
+    caller: std.decl_ref.decl_ref(module_path: "v2.std.compilers.target_model", decl_name: "target_value_expr_effect_apply_callee"),
+    index_coverage: std.decl_ref.CitableThroughDeclIndex,
     callee_spelled: "fold_list",
     miss: NearMissOfARosterName { roster_name: "fold" },
     cause: UntypedFoldInitAccumulator,
@@ -54,8 +45,8 @@ data lambda_typing_gate_sites: List<LambdaTypingGateSite> = [
     },
   },
   {
-    caller: decl_ref(module_path: "v2.compiler.tokenize", decl_name: "lex_match_prefix"),
-    index_coverage: CitableThroughDeclIndex,
+    caller: std.decl_ref.decl_ref(module_path: "v2.compiler.tokenize", decl_name: "lex_match_prefix"),
+    index_coverage: std.decl_ref.CitableThroughDeclIndex,
     callee_spelled: "is_prefix_of",
     miss: AbsentFromRoster,
     cause: StringDeclarationSiteAlias,
@@ -78,7 +69,7 @@ type LambdaTypingGateSiteDeparture
       deleted_by: String
     }
 
-data lambda_typing_gate_departed_sites: List<LambdaTypingGateSiteDeparture> = [
+data lambda_typing_gate_departed_sites: std.types.List<LambdaTypingGateSiteDeparture> = [
   CallerDeclarationDeleted {
     caller_module: "v2.compiler.parse",
     caller_decl: "parse_lexeme_digest",
@@ -131,7 +122,7 @@ type CauseGrouping
 
 data lambda_typing_gate_cause_grouping: CauseGrouping = CausePerSite
 
-data lambda_typing_gate_second_cause_row: DeclarationRef = decl_ref(module_path: "gunbc.untyped_fold_init_accumulator", decl_name: "untyped_fold_init_sites")
+data lambda_typing_gate_second_cause_row: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.untyped_fold_init_accumulator", decl_name: "untyped_fold_init_sites")
 
 type PopulationConfidence
   = UpperBoundPendingResidueCheck
@@ -139,13 +130,13 @@ type PopulationConfidence
 
 data lambda_typing_gate_population_confidence: PopulationConfidence = UpperBoundPendingResidueCheck
 
-data lambda_typing_gate_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: EVERY site in lambda_typing_gate_sites emits and compiles with no inference-failure diagnostic at that position, established by execution against the emitted crate. The sites now carry TWO different causes, so no single repair can fire this trigger: the String declaration-site alias repair closes the tokenize row, and the untyped fold-init accumulator repair closes the target_model row, and this row survives until both have. The parse row left with its caller (lambda_typing_gate_departed_sites) and is not a site this trigger can wait on. NOT satisfied by any repair to v1.compiler.emit_rust emit_typed_call's bare-name gate -- that mechanism is refuted by lambda_typing_gate_mechanism and its removal is a separate cleanup with a measured zero emitted-byte delta.")
+data lambda_typing_gate_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: EVERY site in lambda_typing_gate_sites emits and compiles with no inference-failure diagnostic at that position, established by execution against the emitted crate. The sites now carry TWO different causes, so no single repair can fire this trigger: the String declaration-site alias repair closes the tokenize row, and the untyped fold-init accumulator repair closes the target_model row, and this row survives until both have. The parse row left with its caller (lambda_typing_gate_departed_sites) and is not a site this trigger can wait on. NOT satisfied by any repair to v1.compiler.emit_rust emit_typed_call's bare-name gate -- that mechanism is refuted by lambda_typing_gate_mechanism and its removal is a separate cleanup with a measured zero emitted-byte delta.")
 
-data lambda_typing_gate_empty_declaration_refs: List<DeclarationRef> = []
+data lambda_typing_gate_empty_declaration_refs: std.types.List<std.decl_ref.DeclarationRef> = []
 
 fn lambda_typing_gate_declaration_refs_from(
-  sites: List<LambdaTypingGateSite>
-) -> List<DeclarationRef> {
+  sites: std.types.List<LambdaTypingGateSite>
+) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(
     sites,
     init: lambda_typing_gate_empty_declaration_refs,
@@ -153,15 +144,15 @@ fn lambda_typing_gate_declaration_refs_from(
   )
 }
 
-fn lambda_typing_gate_citable_sites() -> List<LambdaTypingGateSite> {
-  filter(lambda_typing_gate_sites, s => citation_is_outside_index(coverage: s.index_coverage) == false)
+fn lambda_typing_gate_citable_sites() -> std.types.List<LambdaTypingGateSite> {
+  filter(lambda_typing_gate_sites, s => std.decl_ref.citation_is_outside_index(coverage: s.index_coverage) == false)
 }
 
-fn lambda_typing_gate_outside_index_sites() -> List<LambdaTypingGateSite> {
-  filter(lambda_typing_gate_sites, s => citation_is_outside_index(coverage: s.index_coverage))
+fn lambda_typing_gate_outside_index_sites() -> std.types.List<LambdaTypingGateSite> {
+  filter(lambda_typing_gate_sites, s => std.decl_ref.citation_is_outside_index(coverage: s.index_coverage))
 }
 
-fn lambda_typing_gate_declaration_refs() -> List<DeclarationRef> {
+fn lambda_typing_gate_declaration_refs() -> std.types.List<std.decl_ref.DeclarationRef> {
   lambda_typing_gate_declaration_refs_from(sites: lambda_typing_gate_citable_sites())
 }
 

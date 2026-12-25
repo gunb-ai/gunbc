@@ -1,39 +1,5 @@
 module gunbc.fleet.fleet_enrollment
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.decl_ref { decl_ref, DeclarationRef }
-import std.content_hash { Sha256DigestHex }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity }
-import extdeps.cloud.hetzner { cax41_catalog }
-import product.fabric.provider_route { ProviderRoute }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import gunbc.fleet.fleet_host_backing {
-  HostBacking,
-  OwnedMachine,
-  ProviderGuest,
-  ProviderResourceBinding,
-  backing_microvm_forbidding_offer,
-  provisioning_over_bmc_via_virtual_media,
-  provisioning_over_bmc_via_ram_image,
-  provisioning_over_bmc_via_network_boot,
-}
-import gunbc.fleet.hetzner_cloud_guest { hetzner_cloud_guest_entitlement }
-import gunbc.fleet.hetzner_cloud_acquisition { hetzner_guest_bindings, HetznerGuestBinding }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1,
-  operator_host_srv2,
-  operator_host_srv3,
-  operator_host_srv4,
-  operator_host_srv14,
-  operator_host_mtcollins1,
-  operator_host_e2d4b7,
-  operator_host_6ce85c,
-  operator_host_33d28b,
-  operator_host_021171,
-  operator_host_c7692b,
-}
 
 type FleetParticipation
   = CiRunnerParticipation
@@ -67,16 +33,16 @@ fn converge_apply_mode_label(m: ConvergeApplyMode) -> String {
 
 type HostReachPolicy
   = HostKeyLoginAdmitted { evidence: ReachAdmissionEvidence }
-  | HostKeyLoginRefused { reason: NonEmptyStr }
+  | HostKeyLoginRefused { reason: std.types.NonEmptyStr }
 
 type ReachAdmissionEvidence
   = AdmittedByFleetRead { receipt: AdministratorAccessReadReceipt }
   | AdmittedBeforeReceipts { row: PreReceiptAdmittedRow }
 
 type AdministratorAccessReadReceipt {
-  control: DeclarationRef
-  run: GitHubWorkflowRunId
-  artifact_sha256: Sha256DigestHex
+  control: std.decl_ref.DeclarationRef
+  run: extdeps.github.workflow_runs.GitHubWorkflowRunId
+  artifact_sha256: std.content_hash.Sha256DigestHex
 }
 
 type PreReceiptAdmittedRow
@@ -87,124 +53,124 @@ type PreReceiptAdmittedRow
   | PreReceiptHetznerGuests
   | PreReceiptRentedAllocation
 
-data host_key_login_unavailable_reason: NonEmptyStr = "host key login unavailable; located reach refusal while siblings continue"
+data host_key_login_unavailable_reason: std.types.NonEmptyStr = "host key login unavailable; located reach refusal while siblings continue"
 
 data dan_administrator_access_read_receipt: AdministratorAccessReadReceipt = AdministratorAccessReadReceipt {
-  control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
-  run: GitHubWorkflowRunId { value: 49154183938 },
+  control: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
+  run: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 49154183938 },
   artifact_sha256: "45b758b657a0da42ce3d21f52bf769b869e26fd3f753d276eb55a5bfcdf4987a",
 }
 
 data ken_administrator_access_read_receipt: AdministratorAccessReadReceipt = AdministratorAccessReadReceipt {
-  control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
-  run: GitHubWorkflowRunId { value: 49108904214 },
+  control: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
+  run: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 49108904214 },
   artifact_sha256: "e7cb13cadc548c06e84d90ec700d0efe41a00362fdfff9b74b72c54a4da26ab6",
 }
 
 type HostRunScopedFederation
   = NoRunScopedFederation
   | RunScopedFederationNames {
-      mode: NonEmptyStr
+      mode: std.types.NonEmptyStr
       label: String
-      service_account_id: NonEmptyStr
-      service_account: ServiceAccountEmail
+      service_account_id: std.types.NonEmptyStr
+      service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       display_name: String
     }
 
 data mtcollins1_boot_run_scoped_federation_names: HostRunScopedFederation = RunScopedFederationNames {
-  mode: "mtcollins1_boot" as NonEmptyStr,
+  mode: "mtcollins1_boot" as std.types.NonEmptyStr,
   label: "mtcollins1 boot (approved branch runs)",
-  service_account_id: "mtcollins1-boot-run" as NonEmptyStr,
+  service_account_id: "mtcollins1-boot-run" as std.types.NonEmptyStr,
   service_account: "mtcollins1-boot-run@gunbai-secrets.iam.gserviceaccount.com",
   display_name: "Mt. Collins boot (run-scoped, WIF-only, no keys)",
 }
 
 type HostEnrollmentIntent {
-  host: HostIdentity
-  participation: List<FleetParticipation>
-  backing: HostBacking
+  host: product.host_identity.HostIdentity
+  participation: std.types.List<FleetParticipation>
+  backing: gunbc.fleet.fleet_host_backing.HostBacking
   apply_mode: ConvergeApplyMode
   reach_policy: HostReachPolicy
   run_scoped_federation: HostRunScopedFederation
 }
 
-fn participation_list_contains(ps: List<FleetParticipation>, wanted: FleetParticipation) -> Bool {
+fn participation_list_contains(ps: std.types.List<FleetParticipation>, wanted: FleetParticipation) -> Bool {
   filter(ps, p => fleet_participation_eq(a: p, b: wanted)).length() > 0
 }
 
-data ci_runner_enrollment_participation: List<FleetParticipation> = [CiRunnerParticipation]
+data ci_runner_enrollment_participation: std.types.List<FleetParticipation> = [CiRunnerParticipation]
 
-data inference_serving_enrollment_participation: List<FleetParticipation> = [InferenceServingParticipation]
+data inference_serving_enrollment_participation: std.types.List<FleetParticipation> = [InferenceServingParticipation]
 
-data remote_build_serving_enrollment_participation: List<FleetParticipation> = [RemoteBuildServingParticipation]
+data remote_build_serving_enrollment_participation: std.types.List<FleetParticipation> = [RemoteBuildServingParticipation]
 
-data ci_runner_and_session_enrollment_participation: List<FleetParticipation> = [
+data ci_runner_and_session_enrollment_participation: std.types.List<FleetParticipation> = [
   CiRunnerParticipation,
   InteractiveSessionParticipation,
 ]
 
-data both_participation_enrollment_participation: List<FleetParticipation> = [
+data both_participation_enrollment_participation: std.types.List<FleetParticipation> = [
   InferenceServingParticipation,
   CiRunnerParticipation,
 ]
 
-data ci_runner_session_and_serving_enrollment_participation: List<FleetParticipation> = [
+data ci_runner_session_and_serving_enrollment_participation: std.types.List<FleetParticipation> = [
   InferenceServingParticipation,
   CiRunnerParticipation,
   InteractiveSessionParticipation,
 ]
 
-fn cax41_guest(route: ProviderRoute, resource: ProviderResourceBinding) -> HostBacking {
-  ProviderGuest {
+fn cax41_guest(route: product.fabric.provider_route.ProviderRoute, resource: gunbc.fleet.fleet_host_backing.ProviderResourceBinding) -> gunbc.fleet.fleet_host_backing.HostBacking {
+  gunbc.fleet.fleet_host_backing.ProviderGuest {
     route: route,
-    entitlement: hetzner_cloud_guest_entitlement(
-      row: cax41_catalog,
-      offer: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "cax41_catalog"),
+    entitlement: gunbc.fleet.hetzner_cloud_guest.hetzner_cloud_guest_entitlement(
+      row: extdeps.cloud.hetzner.cax41_catalog,
+      offer: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "cax41_catalog"),
     ),
     resource: resource,
   }
 }
 
-data fleet_enrollments: List<HostEnrollmentIntent> = concat([
-  HostEnrollmentIntent { host: operator_host_srv1, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+data fleet_enrollments: std.types.List<HostEnrollmentIntent> = concat([
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, participation: ci_runner_and_session_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv1 } }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv2, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, participation: ci_runner_and_session_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptSrv2 } }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv3, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, participation: ci_runner_session_and_serving_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
     apply_mode: FreshStandup, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv4, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: ci_runner_session_and_serving_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv14, participation: ci_runner_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, participation: ci_runner_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptButch } }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: ken_administrator_access_read_receipt } },
     run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_6ce85c, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, participation: inference_serving_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: dan_administrator_access_read_receipt } },
     run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_33d28b, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, participation: remote_build_serving_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot() },
     apply_mode: FreshStandup,
     reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
     run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_021171, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_021171, participation: remote_build_serving_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot() },
     apply_mode: FreshStandup,
     reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
     run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_c7692b, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot() },
+  HostEnrollmentIntent { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, participation: remote_build_serving_enrollment_participation, backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot() },
     apply_mode: FreshStandup,
     reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
     run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent {
-    host: operator_host_mtcollins1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     participation: ci_runner_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_ram_image() },
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_ram_image() },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptMtcollins1 } }, run_scoped_federation: mtcollins1_boot_run_scoped_federation_names,
   },
 ], hetzner_guest_intents)
 
-fn cax41_guest_intent(guest: HetznerGuestBinding) -> HostEnrollmentIntent =
+fn cax41_guest_intent(guest: gunbc.fleet.hetzner_cloud_acquisition.HetznerGuestBinding) -> HostEnrollmentIntent =
   HostEnrollmentIntent {
     host: guest.host,
     participation: ci_runner_enrollment_participation,
@@ -212,58 +178,58 @@ fn cax41_guest_intent(guest: HetznerGuestBinding) -> HostEnrollmentIntent =
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptHetznerGuests } }, run_scoped_federation: NoRunScopedFederation,
   }
 
-data hetzner_guest_intents: List<HostEnrollmentIntent> = map(hetzner_guest_bindings, cax41_guest_intent)
+data hetzner_guest_intents: std.types.List<HostEnrollmentIntent> = map(gunbc.fleet.hetzner_cloud_acquisition.hetzner_guest_bindings, cax41_guest_intent)
 
-fn hosts_enrolled_among(intents: List<HostEnrollmentIntent>, wanted: FleetParticipation) -> List<HostIdentity> {
+fn hosts_enrolled_among(intents: std.types.List<HostEnrollmentIntent>, wanted: FleetParticipation) -> std.types.List<product.host_identity.HostIdentity> {
   map(
     filter(intents, e => participation_list_contains(ps: e.participation, wanted: wanted)),
     e => e.host,
   )
 }
 
-fn hosts_enrolled_for(wanted: FleetParticipation) -> List<HostIdentity> {
+fn hosts_enrolled_for(wanted: FleetParticipation) -> std.types.List<product.host_identity.HostIdentity> {
   hosts_enrolled_among(intents: fleet_enrollments, wanted: wanted)
 }
 
-fn runner_executor_hosts() -> List<HostIdentity> {
+fn runner_executor_hosts() -> std.types.List<product.host_identity.HostIdentity> {
   map(
     filter(fleet_enrollments, e =>
       participation_list_contains(ps: e.participation, wanted: CiRunnerParticipation)
-        && match backing_microvm_forbidding_offer(backing: e.backing) {
-          Present { value: _ } => false
-          Absent => true
+        && match gunbc.fleet.fleet_host_backing.backing_microvm_forbidding_offer(backing: e.backing) {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
         }
     ),
     e => e.host,
   )
 }
 
-fn enrollment_for_host(host: HostIdentity) -> HostEnrollmentIntent? {
+fn enrollment_for_host(host: product.host_identity.HostIdentity) -> HostEnrollmentIntent? {
   filter(fleet_enrollments, e => (e.host as String) == (host as String)).first()
 }
 
-fn apply_mode_for_host(host: HostIdentity) -> ConvergeApplyMode? {
+fn apply_mode_for_host(host: product.host_identity.HostIdentity) -> ConvergeApplyMode? {
   match enrollment_for_host(host: host) {
-    Present { value: e } => Present { value: e.apply_mode }
-    Absent => Absent
+    std.optional.Present { value: e } => std.optional.Present { value: e.apply_mode }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn reach_policy_for_host(host: HostIdentity) -> HostReachPolicy? {
+fn reach_policy_for_host(host: product.host_identity.HostIdentity) -> HostReachPolicy? {
   match enrollment_for_host(host: host) {
-    Present { value: e } => Present { value: e.reach_policy }
-    Absent => Absent
+    std.optional.Present { value: e } => std.optional.Present { value: e.reach_policy }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn host_run_scoped_federation(host: HostIdentity) -> HostRunScopedFederation? {
+fn host_run_scoped_federation(host: product.host_identity.HostIdentity) -> HostRunScopedFederation? {
   match enrollment_for_host(host: host) {
-    Present { value: e } => Present { value: e.run_scoped_federation }
-    Absent => Absent
+    std.optional.Present { value: e } => std.optional.Present { value: e.run_scoped_federation }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn hosts_with_run_scoped_federation() -> List<HostEnrollmentIntent> {
+fn hosts_with_run_scoped_federation() -> std.types.List<HostEnrollmentIntent> {
   filter(fleet_enrollments, e =>
     match e.run_scoped_federation {
       NoRunScopedFederation => false

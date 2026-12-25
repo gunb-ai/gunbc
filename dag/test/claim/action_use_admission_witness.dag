@@ -1,200 +1,163 @@
 module test.claim.action_use_admission_witness
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.github.actions {
-  Workflow, Job, UsesStep, WorkflowDispatch, HostedRunner, UbuntuLatest,
-}
-import extdeps.github.action_release {
-  ActionRelease, ActionManifestReading, JavaScriptAction, CompositeAction, DockerAction, action_release_uses_text,
-}
-import extdeps.github.action.upload_artifact { upload_artifact_v4_6_2, upload_artifact_v6_0_0 }
-import extdeps.github.action.download_artifact { download_artifact_v6_0_0, download_artifact_v7_0_0 }
-import extdeps.github.action.checkout { checkout_v4_4_0 }
-import extdeps.github.action.setup_rust_toolchain { setup_rust_toolchain_v1_16_0 }
-import extdeps.github.action.rust_cache { rust_cache_v2_9_1 }
-import v2.compiler.parse { parse_module }
-import v2.compiler.test_marker_capture { test_marker_capture }
-import v2.compiler.tokenize { prepare_lex_rules, tokenize_prepared }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_lexeme }
-import gunbc.action_use_admission {
-  ActionUseAdmission, AdmittedExact, RefusedForcedSubstitution, RefusedByPlatform,
-  RefusedUnmodeledPlatformDisposition, RefusedUnobservedDeclaration, RefusedConflictingDeclarations,
-  RefusedNestedActionUse, RefusedUnmodeledUse, RefusedUnresolvedProducer, RefusedUnselectedRelease,
-  ActionUseSite, StepActionUse, JobReusableWorkflowUse,
-  RealizedActionUse, RealizedWorkflowReading, RealizedWorkflowUses, RealizedWorkflowUnreadable,
-  WorkflowActionUsesAdmission, WorkflowActionUsesAdmitted, WorkflowActionUsesRefused,
-  realized_census_cost_standing,
-  action_use_admitted, action_use_admission_reason, admit_action_release, admit_action_release_against, admit_realized_action_use,
-  admit_workflow_action_uses, realized_workflow_reading, realized_distinct_uses,
-  upload_artifact_action, checkout_action, setup_rust_action, cache_save_action,
-  download_artifact_action, google_auth_action, upload_pages_artifact_action, deploy_pages_action,
-  realized_use_is_a_repository_selection,
-}
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_workflow_of }
-import std.optional { Optional, Present, Absent }
-import gunbc.output_policy { ExpectSuccess }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn is_forced_substitution(a: ActionUseAdmission) -> Bool {
+fn is_forced_substitution(a: gunbc.action_use_admission.ActionUseAdmission) -> Bool {
   match a {
-    RefusedForcedSubstitution { action_release: _, declared: d, realized: r, policy_authority: _ } =>
+    gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: d, realized: r, policy_authority: _ } =>
       match d {
-        JavaScriptAction { node_major: dn } => match r { JavaScriptAction { node_major: rn } => dn == 20 && rn == 24  CompositeAction { nested: _ } => false  DockerAction { image: _ } => false }
-        CompositeAction { nested: _ } => false
-        DockerAction { image: _ } => false
+        extdeps.github.action_release.JavaScriptAction { node_major: dn } => match r { extdeps.github.action_release.JavaScriptAction { node_major: rn } => dn == 20 && rn == 24  extdeps.github.action_release.CompositeAction { nested: _ } => false  extdeps.github.action_release.DockerAction { image: _ } => false }
+        extdeps.github.action_release.CompositeAction { nested: _ } => false
+        extdeps.github.action_release.DockerAction { image: _ } => false
       }
-    AdmittedExact { action_release: _, declared: _ } => false
-    RefusedByPlatform { action_release: _, declared: _, reason: _ } => false
-    RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false
-    RefusedUnobservedDeclaration { action_release: _ } => false
-    RefusedConflictingDeclarations { action_release: _, readings: _ } => false
-    RefusedNestedActionUse { action_release: _, nested: _ } => false
-    RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false
-    RefusedUnselectedRelease { action_release: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => false
+    gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false
+    gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false
+    gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false
+    gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => false
+    gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: _ } => false
+    gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: _ } => false
+    gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false
+    gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => false
   }
 }
 
-fn is_unobserved(a: ActionUseAdmission) -> Bool {
-  match a { RefusedUnobservedDeclaration { action_release: _ } => true  AdmittedExact { action_release: _, declared: _ } => false  RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  RefusedConflictingDeclarations { action_release: _, readings: _ } => false  RefusedNestedActionUse { action_release: _, nested: _ } => false  RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  RefusedUnselectedRelease { action_release: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
+fn is_unobserved(a: gunbc.action_use_admission.ActionUseAdmission) -> Bool {
+  match a { gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => true  gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: _ } => false  gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: _ } => false  gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
 }
 
-fn is_unmodeled_platform(a: ActionUseAdmission) -> Bool {
-  match a { RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => true  AdmittedExact { action_release: _, declared: _ } => false  RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  RefusedUnobservedDeclaration { action_release: _ } => false  RefusedConflictingDeclarations { action_release: _, readings: _ } => false  RefusedNestedActionUse { action_release: _, nested: _ } => false  RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  RefusedUnselectedRelease { action_release: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
+fn is_unmodeled_platform(a: gunbc.action_use_admission.ActionUseAdmission) -> Bool {
+  match a { gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => true  gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => false  gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: _ } => false  gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: _ } => false  gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
 }
 
-fn is_conflicting(a: ActionUseAdmission) -> Bool {
-  match a { RefusedConflictingDeclarations { action_release: _, readings: n } => n == 2  AdmittedExact { action_release: _, declared: _ } => false  RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  RefusedUnobservedDeclaration { action_release: _ } => false  RefusedNestedActionUse { action_release: _, nested: _ } => false  RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  RefusedUnselectedRelease { action_release: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
+fn is_conflicting(a: gunbc.action_use_admission.ActionUseAdmission) -> Bool {
+  match a { gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: n } => n == 2  gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => false  gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: _ } => false  gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
 }
 
-fn is_nested_forced(a: ActionUseAdmission) -> Bool {
-  match a { RefusedNestedActionUse { action_release: _, nested: inner } => is_forced_substitution(a: inner)  AdmittedExact { action_release: _, declared: _ } => false  RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  RefusedUnobservedDeclaration { action_release: _ } => false  RefusedConflictingDeclarations { action_release: _, readings: _ } => false  RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  RefusedUnselectedRelease { action_release: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
+fn is_nested_forced(a: gunbc.action_use_admission.ActionUseAdmission) -> Bool {
+  match a { gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: inner } => is_forced_substitution(a: inner)  gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => false  gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: _ } => false  gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
 }
 
-fn is_unmodeled_use_at(a: ActionUseAdmission, want_job_site: Bool) -> Bool {
+fn is_unmodeled_use_at(a: gunbc.action_use_admission.ActionUseAdmission, want_job_site: Bool) -> Bool {
   match a {
-    RefusedUnmodeledUse { uses_text: _, site: s, cause: _ } =>
-      match s { StepActionUse => !want_job_site  JobReusableWorkflowUse => want_job_site }
-    AdmittedExact { action_release: _, declared: _ } => false  RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  RefusedUnobservedDeclaration { action_release: _ } => false  RefusedConflictingDeclarations { action_release: _, readings: _ } => false  RefusedNestedActionUse { action_release: _, nested: _ } => false  RefusedUnselectedRelease { action_release: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => false
+    gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: s, cause: _ } =>
+      match s { gunbc.action_use_admission.StepActionUse => !want_job_site  gunbc.action_use_admission.JobReusableWorkflowUse => want_job_site }
+    gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => false  gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: _ } => false  gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: _ } => false  gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => false
   }
 }
 
-fn is_unresolved(a: ActionUseAdmission) -> Bool {
-  match a { RefusedUnselectedRelease { action_release: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => true  AdmittedExact { action_release: _, declared: _ } => false  RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  RefusedUnobservedDeclaration { action_release: _ } => false  RefusedConflictingDeclarations { action_release: _, readings: _ } => false  RefusedNestedActionUse { action_release: _, nested: _ } => false  RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false }
+fn is_unresolved(a: gunbc.action_use_admission.ActionUseAdmission) -> Bool {
+  match a { gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => true  gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => false  gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: _ } => false  gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: _ } => false  gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false }
 }
 
 test fn red_upload_artifact_v4_declared_node20_is_a_forced_substitution() -> Bool {
-  is_forced_substitution(a: admit_action_release(action_release: upload_artifact_v4_6_2))
+  is_forced_substitution(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action.upload_artifact.upload_artifact_v4_6_2))
 }
 
 test fn red_checkout_v4_declared_node20_is_a_forced_substitution() -> Bool {
-  is_forced_substitution(a: admit_action_release(action_release: checkout_v4_4_0))
+  is_forced_substitution(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action.checkout.checkout_v4_4_0))
 }
 
 test fn red_download_artifact_v6_announced_node24_but_declares_node20() -> Bool {
-  is_forced_substitution(a: admit_action_release(action_release: download_artifact_v6_0_0))
+  is_forced_substitution(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action.download_artifact.download_artifact_v6_0_0))
 }
 
 test fn green_upload_artifact_v6_declared_node24_is_exact() -> Bool {
-  action_use_admitted(a: admit_action_release(action_release: upload_artifact_v6_0_0))
-    && action_use_admitted(a: admit_action_release(action_release: download_artifact_v7_0_0))
+  gunbc.action_use_admission.action_use_admitted(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action.upload_artifact.upload_artifact_v6_0_0))
+    && gunbc.action_use_admission.action_use_admitted(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action.download_artifact.download_artifact_v7_0_0))
 }
 
 test fn green_composite_with_exact_nested_use_is_admitted() -> Bool {
-  action_use_admitted(a: admit_action_release(action_release: setup_rust_toolchain_v1_16_0))
+  gunbc.action_use_admission.action_use_admitted(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action.setup_rust_toolchain.setup_rust_toolchain_v1_16_0))
 }
 
 test fn red_composite_with_substituted_nested_use_refuses_as_nested() -> Bool {
-  let composite = ActionRelease { owner: "example", repo: "composite", tag: "v1", commit: "1111111111111111111111111111111111111111", subdirectory: none }
+  let composite = extdeps.github.action_release.ActionRelease { owner: "example", repo: "composite", tag: "v1", commit: "1111111111111111111111111111111111111111", subdirectory: none }
   let readings = [
-    ActionManifestReading { action_release: composite, declared: CompositeAction { nested: [upload_artifact_v4_6_2] } },
-    ActionManifestReading { action_release: upload_artifact_v4_6_2, declared: JavaScriptAction { node_major: 20 } },
+    extdeps.github.action_release.ActionManifestReading { action_release: composite, declared: extdeps.github.action_release.CompositeAction { nested: [extdeps.github.action.upload_artifact.upload_artifact_v4_6_2] } },
+    extdeps.github.action_release.ActionManifestReading { action_release: extdeps.github.action.upload_artifact.upload_artifact_v4_6_2, declared: extdeps.github.action_release.JavaScriptAction { node_major: 20 } },
   ]
-  is_nested_forced(a: admit_action_release_against(readings: readings, action_release: composite))
+  is_nested_forced(a: gunbc.action_use_admission.admit_action_release_against(readings: readings, action_release: composite))
 }
 
 test fn red_unobserved_producer_declaration_refuses() -> Bool {
-  is_unobserved(a: admit_action_release(action_release: ActionRelease { owner: "actions", repo: "upload-artifact", tag: "v6.0.0", commit: "0000000000000000000000000000000000000000", subdirectory: none }))
+  is_unobserved(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action_release.ActionRelease { owner: "actions", repo: "upload-artifact", tag: "v6.0.0", commit: "0000000000000000000000000000000000000000", subdirectory: none }))
 }
 
 test fn red_unmodeled_platform_disposition_refuses() -> Bool {
-  let r = ActionRelease { owner: "example", repo: "node16", tag: "v1", commit: "2222222222222222222222222222222222222222", subdirectory: none }
-  is_unmodeled_platform(a: admit_action_release_against(
-    readings: [ActionManifestReading { action_release: r, declared: JavaScriptAction { node_major: 16 } }],
+  let r = extdeps.github.action_release.ActionRelease { owner: "example", repo: "node16", tag: "v1", commit: "2222222222222222222222222222222222222222", subdirectory: none }
+  is_unmodeled_platform(a: gunbc.action_use_admission.admit_action_release_against(
+    readings: [extdeps.github.action_release.ActionManifestReading { action_release: r, declared: extdeps.github.action_release.JavaScriptAction { node_major: 16 } }],
     action_release: r,
   ))
 }
 
 test fn red_two_readings_of_one_commit_refuse() -> Bool {
-  let reading = ActionManifestReading { action_release: upload_artifact_v6_0_0, declared: JavaScriptAction { node_major: 24 } }
-  is_conflicting(a: admit_action_release_against(readings: [reading, reading], action_release: upload_artifact_v6_0_0))
+  let reading = extdeps.github.action_release.ActionManifestReading { action_release: extdeps.github.action.upload_artifact.upload_artifact_v6_0_0, declared: extdeps.github.action_release.JavaScriptAction { node_major: 24 } }
+  is_conflicting(a: gunbc.action_use_admission.admit_action_release_against(readings: [reading, reading], action_release: extdeps.github.action.upload_artifact.upload_artifact_v6_0_0))
 }
 
-fn step_use(text: String) -> RealizedActionUse {
-  RealizedActionUse { workflow_path: "fixture.yml", job_id: "j", site: StepActionUse, uses_text: text }
+fn step_use(text: String) -> gunbc.action_use_admission.RealizedActionUse {
+  gunbc.action_use_admission.RealizedActionUse { workflow_path: "fixture.yml", job_id: "j", site: gunbc.action_use_admission.StepActionUse, uses_text: text }
 }
 
 test fn red_literal_use_with_no_modeled_release_refuses() -> Bool {
-  is_unmodeled_use_at(a: admit_realized_action_use(u: step_use(text: "someone/something@3333333333333333333333333333333333333333")), want_job_site: false)
+  is_unmodeled_use_at(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: "someone/something@3333333333333333333333333333333333333333")), want_job_site: false)
 }
 
 test fn red_mutable_tag_ref_is_an_unresolved_producer() -> Bool {
-  is_unresolved(a: admit_realized_action_use(u: step_use(text: "actions/upload-artifact@v6")))
-    && is_unresolved(a: admit_realized_action_use(u: step_use(text: "actions/upload-artifact")))
+  is_unresolved(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: "actions/upload-artifact@v6")))
+    && is_unresolved(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: "actions/upload-artifact")))
 }
 
 test fn red_local_docker_and_subdirectory_uses_refuse_as_unmodeled() -> Bool {
-  is_unmodeled_use_at(a: admit_realized_action_use(u: step_use(text: "./.github/actions/x")), want_job_site: false)
-    && is_unmodeled_use_at(a: admit_realized_action_use(u: step_use(text: "docker://alpine:3")), want_job_site: false)
-    && is_unmodeled_use_at(a: admit_realized_action_use(u: step_use(text: "actions/aws/ec2@4444444444444444444444444444444444444444")), want_job_site: false)
+  is_unmodeled_use_at(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: "./.github/actions/x")), want_job_site: false)
+    && is_unmodeled_use_at(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: "docker://alpine:3")), want_job_site: false)
+    && is_unmodeled_use_at(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: "actions/aws/ec2@4444444444444444444444444444444444444444")), want_job_site: false)
 }
 
 test fn red_pinned_node20_release_realized_refuses_as_forced_substitution() -> Bool {
-  is_forced_substitution(a: admit_realized_action_use(u: step_use(text: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02")))
+  is_forced_substitution(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02")))
 }
 
 test fn green_pinned_selected_release_realized_is_admitted() -> Bool {
-  action_use_admitted(a: admit_realized_action_use(u: step_use(text: action_release_uses_text(action_release: upload_artifact_action))))
+  gunbc.action_use_admission.action_use_admitted(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.upload_artifact_action))))
 }
 
 test fn green_cache_save_subdirectory_release_is_admitted() -> Bool {
-  action_use_admitted(a: admit_action_release(action_release: cache_save_action))
-    && action_use_admitted(a: admit_realized_action_use(u: step_use(text: action_release_uses_text(action_release: cache_save_action))))
+  gunbc.action_use_admission.action_use_admitted(a: gunbc.action_use_admission.admit_action_release(action_release: gunbc.action_use_admission.cache_save_action))
+    && gunbc.action_use_admission.action_use_admitted(a: gunbc.action_use_admission.admit_realized_action_use(u: step_use(text: extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_save_action))))
 }
 
 data parser_fixture: String = "name: f\non:\n  push:\njobs:\n  call:\n    uses: org/repo/.github/workflows/w.yml@5555555555555555555555555555555555555555\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: a\n        run: |\n          echo not-an-action\n      - uses: actions/upload-artifact@v4\n        with:\n          name: x\n"
 
 test fn parser_classifies_job_and_step_uses_and_refuses_both() -> Bool {
-  match realized_workflow_reading(path: "fixture.yml", source: parser_fixture) {
-    RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => false
-    RealizedWorkflowUses { workflow_path: _, uses: us } =>
+  match gunbc.action_use_admission.realized_workflow_reading(path: "fixture.yml", source: parser_fixture) {
+    gunbc.action_use_admission.RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => false
+    gunbc.action_use_admission.RealizedWorkflowUses { workflow_path: _, uses: us } =>
       (us |> count) == 2
         && fold(us, init: true, f: fn(acc, u) {
           acc && match u.site {
-            JobReusableWorkflowUse => is_unmodeled_use_at(a: admit_realized_action_use(u: u), want_job_site: true)
-            StepActionUse => u.uses_text == "actions/upload-artifact@v4" && is_unresolved(a: admit_realized_action_use(u: u))
+            gunbc.action_use_admission.JobReusableWorkflowUse => is_unmodeled_use_at(a: gunbc.action_use_admission.admit_realized_action_use(u: u), want_job_site: true)
+            gunbc.action_use_admission.StepActionUse => u.uses_text == "actions/upload-artifact@v4" && is_unresolved(a: gunbc.action_use_admission.admit_realized_action_use(u: u))
           }
         })
   }
 }
 
 test fn red_unparseable_workflow_is_unreadable_not_empty() -> Bool {
-  match realized_workflow_reading(path: "fixture.yml", source: "name: f\non:\n  push:\n") {
-    RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => true
-    RealizedWorkflowUses { workflow_path: _, uses: _ } => false
+  match gunbc.action_use_admission.realized_workflow_reading(path: "fixture.yml", source: "name: f\non:\n  push:\n") {
+    gunbc.action_use_admission.RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => true
+    gunbc.action_use_admission.RealizedWorkflowUses { workflow_path: _, uses: _ } => false
   }
 }
 
-fn one_step_workflow(action_release: ActionRelease) -> Workflow {
-  Workflow {
-    name: "fixture", run_name: none, on: [WorkflowDispatch { inputs: [] }], concurrency: none,
-    jobs: [Job {
-      id: "j", name: none, runner: HostedRunner { label: UbuntuLatest }, environment: none,
-      steps: [UsesStep { name: none, id: none, uses: action_release, with: none, env: none, if_condition: none, continue_on_error: none, timeout_minutes: none }],
+fn one_step_workflow(action_release: extdeps.github.action_release.ActionRelease) -> extdeps.github.actions.Workflow {
+  extdeps.github.actions.Workflow {
+    name: "fixture", run_name: none, on: [extdeps.github.actions.WorkflowDispatch { inputs: [] }], concurrency: none,
+    jobs: [extdeps.github.actions.Job {
+      id: "j", name: none, runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest }, environment: none,
+      steps: [extdeps.github.actions.UsesStep { name: none, id: none, uses: action_release, with: none, env: none, if_condition: none, continue_on_error: none, timeout_minutes: none }],
       needs: [], env: none, outputs: none, if_condition: none, timeout_minutes: none, continue_on_error: none, concurrency: none, permissions: none,
     }],
     env: none, permissions: none,
@@ -202,18 +165,18 @@ fn one_step_workflow(action_release: ActionRelease) -> Workflow {
 }
 
 test fn red_modeled_workflow_with_a_substituted_release_is_refused() -> Bool {
-  match admit_workflow_action_uses(workflow: one_step_workflow(action_release: upload_artifact_v4_6_2)) {
-    WorkflowActionUsesAdmitted => false
-    WorkflowActionUsesRefused { refusals: rs } => (rs |> count) == 1 && fold(rs, init: true, f: fn(acc, r) { acc && is_forced_substitution(a: r.admission) })
+  match gunbc.action_use_admission.admit_workflow_action_uses(workflow: one_step_workflow(action_release: extdeps.github.action.upload_artifact.upload_artifact_v4_6_2)) {
+    gunbc.action_use_admission.WorkflowActionUsesAdmitted => false
+    gunbc.action_use_admission.WorkflowActionUsesRefused { refusals: rs } => (rs |> count) == 1 && fold(rs, init: true, f: fn(acc, r) { acc && is_forced_substitution(a: r.admission) })
   }
 }
 
 test fn fleet_converge_workflow_action_uses_are_admitted() -> Bool {
-  match fleet_converge_workflow_of() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: wf } => match admit_workflow_action_uses(workflow: wf) {
-    WorkflowActionUsesAdmitted => true
-    WorkflowActionUsesRefused { refusals: _ } => false
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: wf } => match gunbc.action_use_admission.admit_workflow_action_uses(workflow: wf) {
+    gunbc.action_use_admission.WorkflowActionUsesAdmitted => true
+    gunbc.action_use_admission.WorkflowActionUsesRefused { refusals: _ } => false
   }
   }
 }
@@ -222,19 +185,19 @@ data realized_workflow_directory: String = ".github/workflows"
 
 type RealizedCensus {
   uses: Int
-  refused: List<String>
-  admitted_texts: List<String>
+  refused: std.types.List<String>
+  admitted_texts: std.types.List<String>
 }
 
 fn census_file(name: String) -> RealizedCensus {
   let path = join([realized_workflow_directory, "/", name], "")
   let read = filesystem_read(path: path)
-  match realized_workflow_reading(path: path, source: read.content) {
-    RealizedWorkflowUnreadable { workflow_path: p, reason: r } =>
+  match gunbc.action_use_admission.realized_workflow_reading(path: path, source: read.content) {
+    gunbc.action_use_admission.RealizedWorkflowUnreadable { workflow_path: p, reason: r } =>
       RealizedCensus { uses: 0, refused: [join([p, ": unreadable: ", r], "")], admitted_texts: [] }
-    RealizedWorkflowUses { workflow_path: p, uses: us } =>
-      fold(realized_distinct_uses(uses: us), init: RealizedCensus { uses: us |> count, refused: [], admitted_texts: [] }, f: fn(c, u) {
-        if action_use_admitted(a: admit_realized_action_use(u: u)) {
+    gunbc.action_use_admission.RealizedWorkflowUses { workflow_path: p, uses: us } =>
+      fold(gunbc.action_use_admission.realized_distinct_uses(uses: us), init: RealizedCensus { uses: us |> count, refused: [], admitted_texts: [] }, f: fn(c, u) {
+        if gunbc.action_use_admission.action_use_admitted(a: gunbc.action_use_admission.admit_realized_action_use(u: u)) {
           RealizedCensus { uses: c.uses, refused: c.refused, admitted_texts: concat(c.admitted_texts, [u.uses_text]) }
         } else {
           RealizedCensus { uses: c.uses, refused: concat(c.refused, [join([p, " job ", u.job_id, ": ", u.uses_text], "")]), admitted_texts: c.admitted_texts }
@@ -247,13 +210,13 @@ fn census_holds(c: RealizedCensus) -> Bool {
   ((c.refused |> count) == 0) && (c.uses > 0)
 }
 
-data realized_workflow_files: List<String> = [
+data realized_workflow_files: std.types.List<String> = [
   "fleet-converge.yml", "heal.yml", "instrument-dispatch.yml", "microvm-shakedown.yml", "witnesses.yml",
   "branch-run-grant-broker.yml", "drift-watch.yml", "gunb-ai-pages.yml"
 ]
 
-fn listed_workflow_files() -> List<String> {
-  let listed = Filesystem.List(path: realized_workflow_directory, expect: ExpectSuccess)
+fn listed_workflow_files() -> std.types.List<String> {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: realized_workflow_directory, expect: gunbc.output_policy.ExpectSuccess)
   if !listed.success {
     [concat("listing refused: ", listed.error)]
   } else {
@@ -268,27 +231,27 @@ fn census_claim_name_for(file: String) -> String {
 data census_claim_module_path: String = "dag/test/claim/action_use_admission_witness.dag"
 
 type CensusClaimDeclared
-  = CensusClaimDeclaredNames { names: List<String> }
+  = CensusClaimDeclaredNames { names: std.types.List<String> }
   | CensusClaimDeclaredRefused
 
 fn census_claim_declared(source: String) -> CensusClaimDeclared {
-  let lm = dag_language_model()
-  match tokenize_prepared(text: source, file: ^action_use_admission_witness, prepared: prepare_lex_rules(rules: lm.lex)) {
-    Rejected { diagnostics: _ } => CensusClaimDeclaredRefused
-    Accepted { value: tokens, diagnostics: _ } =>
-      match parse_module(tokens: tokens, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => CensusClaimDeclaredRefused
-        Accepted { value: artifact, diagnostics: _ } =>
-          match test_marker_capture(tree: artifact.tree) {
-            Rejected { diagnostics: _ } => CensusClaimDeclaredRefused
-            Accepted { value: channel, diagnostics: _ } =>
-              CensusClaimDeclaredNames { names: map(channel.marked, m => symbol_lexeme(sym: m.name)) }
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize_prepared(text: source, file: ^action_use_admission_witness, prepared: v2.compiler.tokenize.prepare_lex_rules(rules: lm.lex)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => CensusClaimDeclaredRefused
+    v2.std.diagnostic.Accepted { value: tokens, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: tokens, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => CensusClaimDeclaredRefused
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.compiler.test_marker_capture.test_marker_capture(tree: artifact.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => CensusClaimDeclaredRefused
+            v2.std.diagnostic.Accepted { value: channel, diagnostics: _ } =>
+              CensusClaimDeclaredNames { names: map(channel.marked, m => v2.std.node.symbol_lexeme(sym: m.name)) }
           }
       }
   }
 }
 
-fn census_claim_declared_holds(declared: CensusClaimDeclared, files: List<String>) -> Bool {
+fn census_claim_declared_holds(declared: CensusClaimDeclared, files: std.types.List<String>) -> Bool {
   match declared {
     CensusClaimDeclaredRefused => false
     CensusClaimDeclaredNames { names: names } =>
@@ -298,7 +261,7 @@ fn census_claim_declared_holds(declared: CensusClaimDeclared, files: List<String
 
 test fn every_executed_workflow_file_has_a_census_claim_and_no_claim_names_a_missing_file() -> Bool {
   let listed = listed_workflow_files()
-  let own_source = Filesystem.Read(path: census_claim_module_path, expect: ExpectSuccess)
+  let own_source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: census_claim_module_path, expect: gunbc.output_policy.ExpectSuccess)
   let declared = census_claim_declared(source: own_source.content)
   ((listed |> count) == (realized_workflow_files |> count))
     && all(listed, name => any(realized_workflow_files, f => f == name))
@@ -307,8 +270,8 @@ test fn every_executed_workflow_file_has_a_census_claim_and_no_claim_names_a_mis
 }
 
 test fn the_cost_standing_names_a_file_this_census_reads() -> Bool {
-  any(realized_workflow_files, f => f == (realized_census_cost_standing.subject as String))
-    && ((realized_census_cost_standing.refused_remedies |> count) > 0)
+  any(realized_workflow_files, f => f == (gunbc.action_use_admission.realized_census_cost_standing.subject as String))
+    && ((gunbc.action_use_admission.realized_census_cost_standing.refused_remedies |> count) > 0)
 }
 
 test fn census_fleet_converge_uses_are_modeled_and_executed_exactly() -> Bool {
@@ -318,16 +281,16 @@ test fn census_fleet_converge_uses_are_modeled_and_executed_exactly() -> Bool {
 test fn census_heal_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "heal.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: setup_rust_action))
-    && !any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_artifact_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.checkout_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.setup_rust_action))
+    && !any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.upload_artifact_action))
 }
 
 test fn census_instrument_dispatch_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "instrument-dispatch.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_artifact_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.checkout_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.upload_artifact_action))
 }
 
 test fn census_microvm_shakedown_uses_are_modeled_and_executed_exactly() -> Bool {
@@ -338,56 +301,56 @@ test fn census_microvm_shakedown_uses_are_modeled_and_executed_exactly() -> Bool
 test fn census_witnesses_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "witnesses.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: setup_rust_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.checkout_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.setup_rust_action))
 }
 
 test fn census_branch_run_grant_broker_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "branch-run-grant-broker.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: setup_rust_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.checkout_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.setup_rust_action))
 }
 
 test fn census_drift_watch_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "drift-watch.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: checkout_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: setup_rust_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.checkout_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.setup_rust_action))
 }
 
 test fn census_gunb_ai_pages_uses_are_modeled_and_executed_exactly() -> Bool {
   let c = census_file(name: "gunb-ai-pages.yml")
   census_holds(c: c)
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: upload_pages_artifact_action))
-    && any(c.admitted_texts, t => t == action_release_uses_text(action_release: deploy_pages_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.upload_pages_artifact_action))
+    && any(c.admitted_texts, t => t == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.deploy_pages_action))
 }
 
 test fn red_admitted_but_unselected_release_is_not_a_repository_selection() -> Bool {
-  realized_use_is_a_repository_selection(uses_text: action_release_uses_text(action_release: upload_artifact_action))
-    && !realized_use_is_a_repository_selection(uses_text: action_release_uses_text(action_release: rust_cache_v2_9_1))
+  gunbc.action_use_admission.realized_use_is_a_repository_selection(uses_text: extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.upload_artifact_action))
+    && !gunbc.action_use_admission.realized_use_is_a_repository_selection(uses_text: extdeps.github.action_release.action_release_uses_text(action_release: extdeps.github.action.rust_cache.rust_cache_v2_9_1))
 }
 
 test fn red_modeled_workflow_with_an_unselected_exact_release_is_refused() -> Bool {
-  match admit_workflow_action_uses(workflow: one_step_workflow(action_release: rust_cache_v2_9_1)) {
-    WorkflowActionUsesAdmitted => false
-    WorkflowActionUsesRefused { refusals: rs } => (rs |> count) == 1 && fold(rs, init: true, f: fn(acc, r) {
-      acc && match r.admission { RefusedUnselectedRelease { action_release: _ } => true  AdmittedExact { action_release: _, declared: _ } => false  RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  RefusedUnobservedDeclaration { action_release: _ } => false  RefusedConflictingDeclarations { action_release: _, readings: _ } => false  RefusedNestedActionUse { action_release: _, nested: _ } => false  RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
+  match gunbc.action_use_admission.admit_workflow_action_uses(workflow: one_step_workflow(action_release: extdeps.github.action.rust_cache.rust_cache_v2_9_1)) {
+    gunbc.action_use_admission.WorkflowActionUsesAdmitted => false
+    gunbc.action_use_admission.WorkflowActionUsesRefused { refusals: rs } => (rs |> count) == 1 && fold(rs, init: true, f: fn(acc, r) {
+      acc && match r.admission { gunbc.action_use_admission.RefusedUnselectedRelease { action_release: _ } => true  gunbc.action_use_admission.AdmittedExact { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedForcedSubstitution { action_release: _, declared: _, realized: _, policy_authority: _ } => false  gunbc.action_use_admission.RefusedByPlatform { action_release: _, declared: _, reason: _ } => false  gunbc.action_use_admission.RefusedUnmodeledPlatformDisposition { action_release: _, declared: _ } => false  gunbc.action_use_admission.RefusedUnobservedDeclaration { action_release: _ } => false  gunbc.action_use_admission.RefusedConflictingDeclarations { action_release: _, readings: _ } => false  gunbc.action_use_admission.RefusedNestedActionUse { action_release: _, nested: _ } => false  gunbc.action_use_admission.RefusedUnmodeledUse { uses_text: _, site: _, cause: _ } => false  gunbc.action_use_admission.RefusedUnresolvedProducer { uses_text: _, cause: _ } => false }
     })
   }
 }
 
 fn unreadable_scan(source: String) -> Bool {
-  match realized_workflow_reading(path: "fixture.yml", source: source) {
-    RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => true
-    RealizedWorkflowUses { workflow_path: _, uses: _ } => false
+  match gunbc.action_use_admission.realized_workflow_reading(path: "fixture.yml", source: source) {
+    gunbc.action_use_admission.RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => true
+    gunbc.action_use_admission.RealizedWorkflowUses { workflow_path: _, uses: _ } => false
   }
 }
 
-fn step_uses_read(source: String) -> List<String> {
-  match realized_workflow_reading(path: "fixture.yml", source: source) {
-    RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => ["unreadable"]
-    RealizedWorkflowUses { workflow_path: _, uses: us } => map(us, u => u.uses_text)
+fn step_uses_read(source: String) -> std.types.List<String> {
+  match gunbc.action_use_admission.realized_workflow_reading(path: "fixture.yml", source: source) {
+    gunbc.action_use_admission.RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => ["unreadable"]
+    gunbc.action_use_admission.RealizedWorkflowUses { workflow_path: _, uses: us } => map(us, u => u.uses_text)
   }
 }
 
@@ -460,10 +423,10 @@ fn respelled_uses_line(before: String, value: String, spell: String) -> String {
   }
 }
 
-fn route_uses_texts(source: String) -> List<String> {
-  match realized_workflow_reading(path: "rewritten.yml", source: source) {
-    RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => ["unreadable"]
-    RealizedWorkflowUses { workflow_path: _, uses: us } => map(us, u => u.uses_text)
+fn route_uses_texts(source: String) -> std.types.List<String> {
+  match gunbc.action_use_admission.realized_workflow_reading(path: "rewritten.yml", source: source) {
+    gunbc.action_use_admission.RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => ["unreadable"]
+    gunbc.action_use_admission.RealizedWorkflowUses { workflow_path: _, uses: us } => map(us, u => u.uses_text)
   }
 }
 
@@ -480,18 +443,18 @@ test fn a_real_uses_line_respelled_outside_the_subset_refuses_and_respelled_insi
 }
 
 test fn the_site_is_where_the_key_sits() -> Bool {
-  match realized_workflow_reading(path: "fixture.yml", source: "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n  b:\n    uses: actions/checkout@v4\n") {
-    RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => false
-    RealizedWorkflowUses { workflow_path: _, uses: us } =>
+  match gunbc.action_use_admission.realized_workflow_reading(path: "fixture.yml", source: "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n  b:\n    uses: actions/checkout@v4\n") {
+    gunbc.action_use_admission.RealizedWorkflowUnreadable { workflow_path: _, reason: _ } => false
+    gunbc.action_use_admission.RealizedWorkflowUses { workflow_path: _, uses: us } =>
       ((us |> count) == 2)
-        && any(us, u => (u.job_id == "a") && match u.site { StepActionUse => true  JobReusableWorkflowUse => false })
-        && any(us, u => (u.job_id == "b") && match u.site { JobReusableWorkflowUse => true  StepActionUse => false })
+        && any(us, u => (u.job_id == "a") && match u.site { gunbc.action_use_admission.StepActionUse => true  gunbc.action_use_admission.JobReusableWorkflowUse => false })
+        && any(us, u => (u.job_id == "b") && match u.site { gunbc.action_use_admission.JobReusableWorkflowUse => true  gunbc.action_use_admission.StepActionUse => false })
   }
 }
 
 test fn forced_substitution_reason_cites_the_producer_manifest_at_the_commit() -> Bool {
   string_contains(
-    s: action_use_admission_reason(a: admit_action_release(action_release: upload_artifact_v4_6_2)),
+    s: gunbc.action_use_admission.action_use_admission_reason(a: gunbc.action_use_admission.admit_action_release(action_release: extdeps.github.action.upload_artifact.upload_artifact_v4_6_2)),
     pattern: "github.com/actions/upload-artifact/blob/ea165f8d65b6e75b540449e92b4886f43607fa02/action.yml",
   )
 }

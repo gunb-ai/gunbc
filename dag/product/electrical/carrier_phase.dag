@@ -1,13 +1,5 @@
 module product.electrical.carrier_phase
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { Volt, Milliampere, volt_count, milliampere_count, millivolt_count }
-import product.placement_supply { PhysicalAssetIdentity }
-import product.electrical.connectivity { component_identity_eq, ComponentInstanceIdentity, ElectricalTerminalRef, terminal_ref_equal, component_local_label }
-import product.electrical.continuity { BenchConditions, EvidenceRef, Energized, Unpowered, ModuleRemoved, ModuleInstalled, ModuleUnrecorded, terminal_text }
-import product.electrical.source_draw { SourceSetting, setting_only_text }
-import product.electrical.bench_session { VoltageValue, ReadAbout, ReadBelow, StatementCertainty, value_text, certainty_text, ResistanceDisplay, DisplayValue, DisplayAtProbeBaseline, DisplayZeroWithoutBaseline, DisplayAboveBaseline, DisplayOverRange, MeterRange, resistance_display_text, range_text }
 
 type SwitchPolePosition
   = TowardOnLegend
@@ -15,8 +7,8 @@ type SwitchPolePosition
   | PolePositionUnrecorded
 
 type SwitchPoleState {
-  package: ComponentInstanceIdentity
-  pole: Nat
+  package: product.electrical.connectivity.ComponentInstanceIdentity
+  pole: std.nat.Nat
   position: SwitchPolePosition
 }
 
@@ -27,18 +19,18 @@ type SourceMode
   | SourceModeUnrecorded
 
 type CurrentReading
-  = CurrentRead { value: Milliampere }
-  | CurrentAmbiguous { verbatim: NonEmptyStr, candidates: List<Milliampere> }
+  = CurrentRead { value: std.measure.Milliampere }
+  | CurrentAmbiguous { verbatim: std.types.NonEmptyStr, candidates: std.types.List<std.measure.Milliampere> }
   | CurrentUnrecorded
 
 type SourceSettingStanding
-  = SettingRecorded { setting: SourceSetting }
-  | SettingCarriedForward { setting: SourceSetting, basis: NonEmptyStr }
-  | SettingOneOf { candidates: List<SourceSetting>, basis: NonEmptyStr }
+  = SettingRecorded { setting: product.electrical.source_draw.SourceSetting }
+  | SettingCarriedForward { setting: product.electrical.source_draw.SourceSetting, basis: std.types.NonEmptyStr }
+  | SettingOneOf { candidates: std.types.List<product.electrical.source_draw.SourceSetting>, basis: std.types.NonEmptyStr }
   | SettingUnrecorded
 
 type SupplyReading {
-  voltage: Volt?
+  voltage: std.measure.Volt?
   current: CurrentReading
   mode: SourceMode
 }
@@ -55,15 +47,15 @@ type IndicatorColour
   | ColourUnrecorded
 
 type IndicatorIdentity
-  = DesignatorRead { designator: NonEmptyStr }
-  | DesignatorCandidate { designator: NonEmptyStr, basis: NonEmptyStr }
-  | IndicatorByPlace { place: NonEmptyStr }
+  = DesignatorRead { designator: std.types.NonEmptyStr }
+  | DesignatorCandidate { designator: std.types.NonEmptyStr, basis: std.types.NonEmptyStr }
+  | IndicatorByPlace { place: std.types.NonEmptyStr }
 
 type IndicatorBasis
-  = SeenInPhotograph { evidence: EvidenceRef }
-  | OperatorReported { evidence: EvidenceRef }
-  | SeenInVideo { evidence: EvidenceRef, seconds: Nat }
-  | TimedInVideo { evidence: EvidenceRef, on_ms: Nat, off_ms: Nat, cycles: Nat }
+  = SeenInPhotograph { evidence: product.electrical.continuity.EvidenceRef }
+  | OperatorReported { evidence: product.electrical.continuity.EvidenceRef }
+  | SeenInVideo { evidence: product.electrical.continuity.EvidenceRef, seconds: std.nat.Nat }
+  | TimedInVideo { evidence: product.electrical.continuity.EvidenceRef, on_ms: std.nat.Nat, off_ms: std.nat.Nat, cycles: std.nat.Nat }
 
 type IndicatorObservation {
   indicator: IndicatorIdentity
@@ -78,9 +70,9 @@ type IndicatorPresence
   | PresenceUnread
 
 type IndicatorPattern
-  = IndicatorsObserved { items: List<IndicatorObservation> }
-  | IndicatorsDescribed { description: NonEmptyStr, presence: IndicatorPresence, evidence: EvidenceRef }
-  | NoIndicatorSeen { evidence: EvidenceRef }
+  = IndicatorsObserved { items: std.types.List<IndicatorObservation> }
+  | IndicatorsDescribed { description: std.types.NonEmptyStr, presence: IndicatorPresence, evidence: product.electrical.continuity.EvidenceRef }
+  | NoIndicatorSeen { evidence: product.electrical.continuity.EvidenceRef }
   | IndicatorsUnobserved
 
 type PhaseSettling
@@ -89,25 +81,25 @@ type PhaseSettling
   | SettlingUnrecorded
 
 type PhaseNodeVoltage {
-  at: ElectricalTerminalRef
-  reference: ElectricalTerminalRef
-  value: VoltageValue
-  certainty: StatementCertainty
-  evidence: EvidenceRef
+  at: product.electrical.connectivity.ElectricalTerminalRef
+  reference: product.electrical.connectivity.ElectricalTerminalRef
+  value: product.electrical.bench_session.VoltageValue
+  certainty: product.electrical.bench_session.StatementCertainty
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type PhaseAliasedVoltage {
-  label: NonEmptyStr
-  candidates: List<ElectricalTerminalRef>
-  reference: ElectricalTerminalRef
-  value: VoltageValue
-  certainty: StatementCertainty
-  evidence: EvidenceRef
+  label: std.types.NonEmptyStr
+  candidates: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>
+  reference: product.electrical.connectivity.ElectricalTerminalRef
+  value: product.electrical.bench_session.VoltageValue
+  certainty: product.electrical.bench_session.StatementCertainty
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type BridgeCoupling
   = DirectBridge
-  | ResistorCoupled { ohms: Nat }
+  | ResistorCoupled { ohms: std.nat.Nat }
 
 type BridgeHold
   = HeldWhileObserved
@@ -115,65 +107,65 @@ type BridgeHold
   | HoldUnrecorded
 
 type HeaderBridge {
-  header: ComponentInstanceIdentity
-  first: ElectricalTerminalRef
-  second: ElectricalTerminalRef
+  header: product.electrical.connectivity.ComponentInstanceIdentity
+  first: product.electrical.connectivity.ElectricalTerminalRef
+  second: product.electrical.connectivity.ElectricalTerminalRef
   coupling: BridgeCoupling
   hold: BridgeHold
 }
 
 type CarrierPhaseObservation {
-  key: NonEmptyStr
-  asset: PhysicalAssetIdentity
-  conditions: BenchConditions
+  key: std.types.NonEmptyStr
+  asset: product.placement_supply.PhysicalAssetIdentity
+  conditions: product.electrical.continuity.BenchConditions
   setting: SourceSettingStanding
   supply: SupplyReading
-  switch_vector: List<SwitchPoleState>
+  switch_vector: std.types.List<SwitchPoleState>
   held: HeaderBridge?
   recovering_from: HeaderBridge?
   settling: PhaseSettling
   indicators: IndicatorPattern
-  node_voltages: List<PhaseNodeVoltage>
-  aliased_voltages: List<PhaseAliasedVoltage>
-  evidence: List<EvidenceRef>
+  node_voltages: std.types.List<PhaseNodeVoltage>
+  aliased_voltages: std.types.List<PhaseAliasedVoltage>
+  evidence: std.types.List<product.electrical.continuity.EvidenceRef>
 }
 
 type SwitchPoleClosure {
   pole: SwitchPoleState
-  first: ElectricalTerminalRef
-  second: ElectricalTerminalRef
-  display: ResistanceDisplay
-  range: MeterRange
-  evidence: EvidenceRef
+  first: product.electrical.connectivity.ElectricalTerminalRef
+  second: product.electrical.connectivity.ElectricalTerminalRef
+  display: product.electrical.bench_session.ResistanceDisplay
+  range: product.electrical.bench_session.MeterRange
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type PoleClosureStanding
   = ClosesTowardOnLegend { toward: SwitchPoleClosure, away: SwitchPoleClosure }
   | ClosesAwayFromOnLegend { toward: SwitchPoleClosure, away: SwitchPoleClosure }
-  | PoleClosureUnread { package: ComponentInstanceIdentity, pole: Nat }
+  | PoleClosureUnread { package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat }
 
 fn closure_conducts(c: SwitchPoleClosure) -> Bool {
   match c.display {
-    DisplayAtProbeBaseline { shown: _, baseline: _ } => true
-    DisplayZeroWithoutBaseline { reported: _ } => true
-    DisplayValue { ohms: _, approximate: _ } => false
-    DisplayAboveBaseline => false
-    DisplayOverRange => false
+    product.electrical.bench_session.DisplayAtProbeBaseline { shown: _, baseline: _ } => true
+    product.electrical.bench_session.DisplayZeroWithoutBaseline { reported: _ } => true
+    product.electrical.bench_session.DisplayValue { ohms: _, approximate: _ } => false
+    product.electrical.bench_session.DisplayAboveBaseline => false
+    product.electrical.bench_session.DisplayOverRange => false
   }
 }
 
 fn closure_open(c: SwitchPoleClosure) -> Bool {
   match c.display {
-    DisplayOverRange => true
-    DisplayAtProbeBaseline { shown: _, baseline: _ } => false
-    DisplayZeroWithoutBaseline { reported: _ } => false
-    DisplayValue { ohms: _, approximate: _ } => false
-    DisplayAboveBaseline => false
+    product.electrical.bench_session.DisplayOverRange => true
+    product.electrical.bench_session.DisplayAtProbeBaseline { shown: _, baseline: _ } => false
+    product.electrical.bench_session.DisplayZeroWithoutBaseline { reported: _ } => false
+    product.electrical.bench_session.DisplayValue { ohms: _, approximate: _ } => false
+    product.electrical.bench_session.DisplayAboveBaseline => false
   }
 }
 
-fn closure_at(closures: List<SwitchPoleClosure>, package: ComponentInstanceIdentity, pole: Nat, position: SwitchPolePosition) -> SwitchPoleClosure? {
-  (filter(closures, c => component_identity_eq(a: c.pole.package, b: package) && c.pole.pole == pole && position_eq(a: c.pole.position, b: position))).first()
+fn closure_at(closures: std.types.List<SwitchPoleClosure>, package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat, position: SwitchPolePosition) -> SwitchPoleClosure? {
+  (filter(closures, c => product.electrical.connectivity.component_identity_eq(a: c.pole.package, b: package) && c.pole.pole == pole && position_eq(a: c.pole.position, b: position))).first()
 }
 
 fn position_eq(a: SwitchPolePosition, b: SwitchPolePosition) -> Bool {
@@ -184,7 +176,7 @@ fn position_eq(a: SwitchPolePosition, b: SwitchPolePosition) -> Bool {
   }
 }
 
-fn pole_closure_standing(closures: List<SwitchPoleClosure>, package: ComponentInstanceIdentity, pole: Nat) -> PoleClosureStanding {
+fn pole_closure_standing(closures: std.types.List<SwitchPoleClosure>, package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat) -> PoleClosureStanding {
   match closure_at(closures: closures, package: package, pole: pole, position: TowardOnLegend) {
     Absent => PoleClosureUnread { package: package, pole: pole }
     Present { value: toward } => match closure_at(closures: closures, package: package, pole: pole, position: AwayFromOnLegend) {
@@ -198,18 +190,18 @@ fn pole_closure_standing(closures: List<SwitchPoleClosure>, package: ComponentIn
 }
 
 fn closure_reading_text(c: SwitchPoleClosure) -> String {
-  join([resistance_display_text(d: c.display), range_text(r: c.range), " across ", terminal_text(t: c.first), " and ", terminal_text(t: c.second)], "")
+  join([product.electrical.bench_session.resistance_display_text(d: c.display), product.electrical.bench_session.range_text(r: c.range), " across ", product.electrical.continuity.terminal_text(t: c.first), " and ", product.electrical.continuity.terminal_text(t: c.second)], "")
 }
 
 fn pole_closure_text(s: PoleClosureStanding) -> String {
   match s {
-    ClosesTowardOnLegend { toward, away } => join([component_local_label(c: toward.pole.package) as String, ".", to_string(toward.pole.pole), " closes toward the ON legend (", closure_reading_text(c: toward), " toward it; ", closure_reading_text(c: away), " away)"], "")
-    ClosesAwayFromOnLegend { toward, away } => join([component_local_label(c: toward.pole.package) as String, ".", to_string(toward.pole.pole), " closes away from the ON legend (", closure_reading_text(c: away), " away from it; ", closure_reading_text(c: toward), " toward)"], "")
-    PoleClosureUnread { package, pole } => join([component_local_label(c: package) as String, ".", to_string(pole), ": which way it closes is unread"], "")
+    ClosesTowardOnLegend { toward, away } => join([product.electrical.connectivity.component_local_label(c: toward.pole.package) as String, ".", to_string(toward.pole.pole), " closes toward the ON legend (", closure_reading_text(c: toward), " toward it; ", closure_reading_text(c: away), " away)"], "")
+    ClosesAwayFromOnLegend { toward, away } => join([product.electrical.connectivity.component_local_label(c: toward.pole.package) as String, ".", to_string(toward.pole.pole), " closes away from the ON legend (", closure_reading_text(c: away), " away from it; ", closure_reading_text(c: toward), " toward)"], "")
+    PoleClosureUnread { package, pole } => join([product.electrical.connectivity.component_local_label(c: package) as String, ".", to_string(pole), ": which way it closes is unread"], "")
   }
 }
 
-fn pole_closures_text(closures: List<SwitchPoleClosure>, vector: List<SwitchPoleState>) -> String {
+fn pole_closures_text(closures: std.types.List<SwitchPoleClosure>, vector: std.types.List<SwitchPoleState>) -> String {
   match vector.first() {
     Absent => ""
     Present { value: _ } => join(["Pole closure, unpowered: ", join(map(vector, p => pole_closure_text(s: pole_closure_standing(closures: closures, package: p.package, pole: p.pole))), "; ")], "")
@@ -222,48 +214,48 @@ type SwitchMoveTiming
   | MoveTimingUnrecorded
 
 type PhaseStimulus
-  = SwitchPolesMoved { poles: List<SwitchPoleState>, timing: SwitchMoveTiming }
+  = SwitchPolesMoved { poles: std.types.List<SwitchPoleState>, timing: SwitchMoveTiming }
   | HeaderBridgeApplied { bridge: HeaderBridge }
   | HeaderBridgeReleased { bridge: HeaderBridge }
   | SettlingDelay
 
 type AudibleEvent
-  = ClickHeard { origin: NonEmptyStr? }
+  = ClickHeard { origin: std.types.NonEmptyStr? }
   | NoSoundReported
 
 type CarrierTransitionObservation {
-  key: NonEmptyStr
-  asset: PhysicalAssetIdentity
-  from_phase: NonEmptyStr
+  key: std.types.NonEmptyStr
+  asset: product.placement_supply.PhysicalAssetIdentity
+  from_phase: std.types.NonEmptyStr
   stimulus: PhaseStimulus
-  to_phase: NonEmptyStr
-  supply_trace: List<SupplyReading>
-  indicator_trace: List<IndicatorPattern>
+  to_phase: std.types.NonEmptyStr
+  supply_trace: std.types.List<SupplyReading>
+  indicator_trace: std.types.List<IndicatorPattern>
   audible: AudibleEvent
-  evidence: List<EvidenceRef>
+  evidence: std.types.List<product.electrical.continuity.EvidenceRef>
 }
 
 type PhaseGap
-  = PhaseNotRecorded { key: NonEmptyStr }
+  = PhaseNotRecorded { key: std.types.NonEmptyStr }
   | PhaseNotEnergized
   | DrawUnread
-  | DrawAmbiguous { verbatim: NonEmptyStr }
+  | DrawAmbiguous { verbatim: std.types.NonEmptyStr }
   | SettlingUnread
   | IndicatorsUnread
 
 type CarrierPhaseStanding
-  = InputBiasOnly { phase: CarrierPhaseObservation, draw: Milliampere, bias_ceiling: Milliampere }
-  | AuxiliaryDomainActive { phase: CarrierPhaseObservation, draw: Milliampere, bias_ceiling: Milliampere }
+  = InputBiasOnly { phase: CarrierPhaseObservation, draw: std.measure.Milliampere, bias_ceiling: std.measure.Milliampere }
+  | AuxiliaryDomainActive { phase: CarrierPhaseObservation, draw: std.measure.Milliampere, bias_ceiling: std.measure.Milliampere }
   | SequenceTransient { phase: CarrierPhaseObservation }
   | ControlSteady { phase: CarrierPhaseObservation }
   | BridgeHeld { phase: CarrierPhaseObservation, bridge: HeaderBridge }
   | BridgeReleaseRecovery { phase: CarrierPhaseObservation, bridge: HeaderBridge }
   | PhaseUnclassified { phase: CarrierPhaseObservation, gap: PhaseGap }
 
-fn is_energized(c: BenchConditions) -> Bool {
+fn is_energized(c: product.electrical.continuity.BenchConditions) -> Bool {
   match c.power {
-    Energized => true
-    Unpowered => false
+    product.electrical.continuity.Energized => true
+    product.electrical.continuity.Unpowered => false
   }
 }
 
@@ -298,10 +290,10 @@ fn indicators_unobserved(p: IndicatorPattern) -> Bool {
   }
 }
 
-fn dark_phase_standing(o: CarrierPhaseObservation, bias_ceiling: Milliampere) -> CarrierPhaseStanding {
+fn dark_phase_standing(o: CarrierPhaseObservation, bias_ceiling: std.measure.Milliampere) -> CarrierPhaseStanding {
   match o.supply.current {
     CurrentRead { value } =>
-      if milliampere_count(i: value) > milliampere_count(i: bias_ceiling) { AuxiliaryDomainActive { phase: o, draw: value, bias_ceiling: bias_ceiling } }
+      if std.measure.milliampere_count(i: value) > std.measure.milliampere_count(i: bias_ceiling) { AuxiliaryDomainActive { phase: o, draw: value, bias_ceiling: bias_ceiling } }
       else { InputBiasOnly { phase: o, draw: value, bias_ceiling: bias_ceiling } }
     CurrentAmbiguous { verbatim, candidates: _ } => PhaseUnclassified { phase: o, gap: DrawAmbiguous { verbatim: verbatim } }
     CurrentUnrecorded => PhaseUnclassified { phase: o, gap: DrawUnread }
@@ -316,7 +308,7 @@ fn lit_phase_standing(o: CarrierPhaseObservation) -> CarrierPhaseStanding {
   }
 }
 
-fn carrier_phase_standing(o: CarrierPhaseObservation, bias_ceiling: Milliampere) -> CarrierPhaseStanding {
+fn carrier_phase_standing(o: CarrierPhaseObservation, bias_ceiling: std.measure.Milliampere) -> CarrierPhaseStanding {
   if !is_energized(c: o.conditions) { PhaseUnclassified { phase: o, gap: PhaseNotEnergized } }
   else {
     match o.held {
@@ -332,7 +324,7 @@ fn carrier_phase_standing(o: CarrierPhaseObservation, bias_ceiling: Milliampere)
   }
 }
 
-fn phase_by_key(phases: List<CarrierPhaseObservation>, key: NonEmptyStr) -> CarrierPhaseObservation? {
+fn phase_by_key(phases: std.types.List<CarrierPhaseObservation>, key: std.types.NonEmptyStr) -> CarrierPhaseObservation? {
   (filter(phases, p => p.key == key)).first()
 }
 
@@ -344,17 +336,17 @@ fn is_phase_classified(s: CarrierPhaseStanding) -> Bool {
 }
 
 type ProtectedBusGap
-  = NoReadingAtDownstream { terminals: List<ElectricalTerminalRef> }
+  = NoReadingAtDownstream { terminals: std.types.List<product.electrical.connectivity.ElectricalTerminalRef> }
   | SourceVoltageUnrecorded
-  | ReadingIsABound { readings: List<PhaseNodeVoltage> }
+  | ReadingIsABound { readings: std.types.List<PhaseNodeVoltage> }
 
 type ProtectedBusStanding
-  = ProtectedInputBusActive { phase: CarrierPhaseObservation, readings: List<PhaseNodeVoltage>, source: Volt }
-  | ProtectedInputBusHeldOff { phase: CarrierPhaseObservation, readings: List<PhaseNodeVoltage>, source: Volt }
-  | ProtectedBusInconsistent { phase: CarrierPhaseObservation, readings: List<PhaseNodeVoltage>, source: Volt }
+  = ProtectedInputBusActive { phase: CarrierPhaseObservation, readings: std.types.List<PhaseNodeVoltage>, source: std.measure.Volt }
+  | ProtectedInputBusHeldOff { phase: CarrierPhaseObservation, readings: std.types.List<PhaseNodeVoltage>, source: std.measure.Volt }
+  | ProtectedBusInconsistent { phase: CarrierPhaseObservation, readings: std.types.List<PhaseNodeVoltage>, source: std.measure.Volt }
   | ProtectedBusUnread { phase: CarrierPhaseObservation, gap: ProtectedBusGap }
 
-fn phase_source_volts(o: CarrierPhaseObservation) -> Volt? {
+fn phase_source_volts(o: CarrierPhaseObservation) -> std.measure.Volt? {
   match o.supply.voltage {
     Present { value: v } => Present { value: v }
     Absent => match o.setting {
@@ -362,35 +354,35 @@ fn phase_source_volts(o: CarrierPhaseObservation) -> Volt? {
       SettingCarriedForward { setting, basis: _ } => Present { value: setting.voltage }
       SettingOneOf { candidates, basis: _ } => match candidates.first() {
         Absent => Absent
-        Present { value: c } => if all(candidates, x => volt_count(v: x.voltage) == volt_count(v: c.voltage)) { Present { value: c.voltage } } else { Absent }
+        Present { value: c } => if all(candidates, x => std.measure.volt_count(v: x.voltage) == std.measure.volt_count(v: c.voltage)) { Present { value: c.voltage } } else { Absent }
       }
       SettingUnrecorded => Absent
     }
   }
 }
 
-fn readings_at_any(o: CarrierPhaseObservation, ts: List<ElectricalTerminalRef>) -> List<PhaseNodeVoltage> {
-  filter(o.node_voltages, v => any(ts, t => terminal_ref_equal(a: v.at, b: t)))
+fn readings_at_any(o: CarrierPhaseObservation, ts: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>) -> std.types.List<PhaseNodeVoltage> {
+  filter(o.node_voltages, v => any(ts, t => product.electrical.connectivity.terminal_ref_equal(a: v.at, b: t)))
 }
 
-fn read_values(vs: List<PhaseNodeVoltage>) -> List<Nat> {
+fn read_values(vs: std.types.List<PhaseNodeVoltage>) -> std.types.List<std.nat.Nat> {
   flat_map(vs, v => match v.value {
-    ReadAbout { value } => [millivolt_count(v: value)]
-    ReadBelow { bound: _ } => []
+    product.electrical.bench_session.ReadAbout { value } => [std.measure.millivolt_count(v: value)]
+    product.electrical.bench_session.ReadBelow { bound: _ } => []
   })
 }
 
-fn near_source(millivolts: Nat, source: Volt) -> Bool {
-  let source_mv = volt_count(v: source) * 1000
-  let tenth = volt_count(v: source) * 100
+fn near_source(millivolts: std.nat.Nat, source: std.measure.Volt) -> Bool {
+  let source_mv = std.measure.volt_count(v: source) * 1000
+  let tenth = std.measure.volt_count(v: source) * 100
   millivolts + tenth >= source_mv && millivolts <= source_mv + tenth
 }
 
-fn below_off_ceiling(millivolts: Nat, source: Volt) -> Bool {
-  millivolts * 10 <= volt_count(v: source) * 1000
+fn below_off_ceiling(millivolts: std.nat.Nat, source: std.measure.Volt) -> Bool {
+  millivolts * 10 <= std.measure.volt_count(v: source) * 1000
 }
 
-fn protected_bus_standing(o: CarrierPhaseObservation, downstream: List<ElectricalTerminalRef>) -> ProtectedBusStanding {
+fn protected_bus_standing(o: CarrierPhaseObservation, downstream: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>) -> ProtectedBusStanding {
   let readings = readings_at_any(o: o, ts: downstream)
   match readings.first() {
     Absent => ProtectedBusUnread { phase: o, gap: NoReadingAtDownstream { terminals: downstream } }
@@ -419,8 +411,8 @@ fn is_bus_read(s: ProtectedBusStanding) -> Bool {
   }
 }
 
-fn ma_text(i: Milliampere) -> String {
-  join([to_string(milliampere_count(i: i)), " mA"], "")
+fn ma_text(i: std.measure.Milliampere) -> String {
+  join([to_string(std.measure.milliampere_count(i: i)), " mA"], "")
 }
 
 fn position_text(p: SwitchPolePosition) -> String {
@@ -432,10 +424,10 @@ fn position_text(p: SwitchPolePosition) -> String {
 }
 
 fn pole_text(s: SwitchPoleState) -> String {
-  join([component_local_label(c: s.package) as String, ".", to_string(s.pole), " ", position_text(p: s.position)], "")
+  join([product.electrical.connectivity.component_local_label(c: s.package) as String, ".", to_string(s.pole), " ", position_text(p: s.position)], "")
 }
 
-fn vector_text(v: List<SwitchPoleState>) -> String {
+fn vector_text(v: std.types.List<SwitchPoleState>) -> String {
   match v.first() {
     Absent => "switch vector unrecorded"
     Present { value: _ } => join(map(v, s => pole_text(s: s)), ", ")
@@ -462,7 +454,7 @@ fn current_text(c: CurrentReading) -> String {
 fn supply_text(s: SupplyReading) -> String {
   join([
     match s.voltage {
-      Present { value: v } => join([to_string(volt_count(v: v)), " V, "], "")
+      Present { value: v } => join([to_string(std.measure.volt_count(v: v)), " V, "], "")
       Absent => ""
     },
     current_text(c: s.current), ", ", mode_text(m: s.mode),
@@ -471,9 +463,9 @@ fn supply_text(s: SupplyReading) -> String {
 
 fn setting_standing_text(s: SourceSettingStanding) -> String {
   match s {
-    SettingRecorded { setting } => join(["set to ", setting_only_text(s: setting)], "")
-    SettingCarriedForward { setting, basis } => join(["setting carried forward as ", setting_only_text(s: setting), " (", basis as String, ")"], "")
-    SettingOneOf { candidates, basis } => join(["setting one of ", join(map(candidates, c => setting_only_text(s: c)), " / "), " (", basis as String, ")"], "")
+    SettingRecorded { setting } => join(["set to ", product.electrical.source_draw.setting_only_text(s: setting)], "")
+    SettingCarriedForward { setting, basis } => join(["setting carried forward as ", product.electrical.source_draw.setting_only_text(s: setting), " (", basis as String, ")"], "")
+    SettingOneOf { candidates, basis } => join(["setting one of ", join(map(candidates, c => product.electrical.source_draw.setting_only_text(s: c)), " / "), " (", basis as String, ")"], "")
     SettingUnrecorded => "setting unrecorded"
   }
 }
@@ -549,11 +541,11 @@ fn hold_text(h: BridgeHold) -> String {
 }
 
 fn bridge_text(b: HeaderBridge) -> String {
-  join([coupling_text(c: b.coupling), " ", hold_text(h: b.hold), " between ", terminal_text(t: b.first), " and ", terminal_text(t: b.second)], "")
+  join([coupling_text(c: b.coupling), " ", hold_text(h: b.hold), " between ", product.electrical.continuity.terminal_text(t: b.first), " and ", product.electrical.continuity.terminal_text(t: b.second)], "")
 }
 
 fn phase_voltage_text(v: PhaseNodeVoltage) -> String {
-  join([terminal_text(t: v.at), " read ", value_text(v: v.value), " against ", terminal_text(t: v.reference), certainty_text(c: v.certainty)], "")
+  join([product.electrical.continuity.terminal_text(t: v.at), " read ", product.electrical.bench_session.value_text(v: v.value), " against ", product.electrical.continuity.terminal_text(t: v.reference), product.electrical.bench_session.certainty_text(c: v.certainty)], "")
 }
 
 fn gap_text(g: PhaseGap) -> String {
@@ -567,11 +559,11 @@ fn gap_text(g: PhaseGap) -> String {
   }
 }
 
-fn module_text(c: BenchConditions) -> String {
+fn module_text(c: product.electrical.continuity.BenchConditions) -> String {
   match c.module {
-    ModuleRemoved => "module absent"
-    ModuleInstalled { asset } => join(["module installed: ", asset as String], "")
-    ModuleUnrecorded => "module state unrecorded"
+    product.electrical.continuity.ModuleRemoved => "module absent"
+    product.electrical.continuity.ModuleInstalled { asset } => join(["module installed: ", asset as String], "")
+    product.electrical.continuity.ModuleUnrecorded => "module state unrecorded"
   }
 }
 
@@ -590,7 +582,7 @@ fn phase_record_text(o: CarrierPhaseObservation) -> String {
 }
 
 fn aliased_voltage_text(v: PhaseAliasedVoltage) -> String {
-  join(["'", v.label as String, "' (one of ", join(map(v.candidates, t => terminal_text(t: t)), ", "), ") read ", value_text(v: v.value), " against ", terminal_text(t: v.reference), certainty_text(c: v.certainty)], "")
+  join(["'", v.label as String, "' (one of ", join(map(v.candidates, t => product.electrical.continuity.terminal_text(t: t)), ", "), ") read ", product.electrical.bench_session.value_text(v: v.value), " against ", product.electrical.continuity.terminal_text(t: v.reference), product.electrical.bench_session.certainty_text(c: v.certainty)], "")
 }
 
 fn phase_standing_text(s: CarrierPhaseStanding) -> String {
@@ -607,7 +599,7 @@ fn phase_standing_text(s: CarrierPhaseStanding) -> String {
 
 fn bus_gap_text(g: ProtectedBusGap) -> String {
   match g {
-    NoReadingAtDownstream { terminals } => join(["no reading at ", join(map(terminals, t => terminal_text(t: t)), " or ")], "")
+    NoReadingAtDownstream { terminals } => join(["no reading at ", join(map(terminals, t => product.electrical.continuity.terminal_text(t: t)), " or ")], "")
     SourceVoltageUnrecorded => "the source's voltage is unrecorded, so nothing to compare a reading against"
     ReadingIsABound { readings: _ } => "only a bound was read"
   }
@@ -615,9 +607,9 @@ fn bus_gap_text(g: ProtectedBusGap) -> String {
 
 fn protected_bus_text(s: ProtectedBusStanding) -> String {
   match s {
-    ProtectedInputBusActive { phase, readings, source } => join(["in phase '", phase.key as String, "' the protected input bus is ACTIVE: ", join(map(readings, v => phase_voltage_text(v: v)), "; "), " with the source at ", to_string(volt_count(v: source)), " V"], "")
-    ProtectedInputBusHeldOff { phase, readings, source } => join(["in phase '", phase.key as String, "' the protected input bus is held off: ", join(map(readings, v => phase_voltage_text(v: v)), "; "), " with the source at ", to_string(volt_count(v: source)), " V"], "")
-    ProtectedBusInconsistent { phase, readings, source } => join(["in phase '", phase.key as String, "' the protected input bus readings are INCONSISTENT with the source at ", to_string(volt_count(v: source)), " V (neither all within a tenth of it nor all at or below a tenth of it): ", join(map(readings, v => phase_voltage_text(v: v)), "; ")], "")
+    ProtectedInputBusActive { phase, readings, source } => join(["in phase '", phase.key as String, "' the protected input bus is ACTIVE: ", join(map(readings, v => phase_voltage_text(v: v)), "; "), " with the source at ", to_string(std.measure.volt_count(v: source)), " V"], "")
+    ProtectedInputBusHeldOff { phase, readings, source } => join(["in phase '", phase.key as String, "' the protected input bus is held off: ", join(map(readings, v => phase_voltage_text(v: v)), "; "), " with the source at ", to_string(std.measure.volt_count(v: source)), " V"], "")
+    ProtectedBusInconsistent { phase, readings, source } => join(["in phase '", phase.key as String, "' the protected input bus readings are INCONSISTENT with the source at ", to_string(std.measure.volt_count(v: source)), " V (neither all within a tenth of it nor all at or below a tenth of it): ", join(map(readings, v => phase_voltage_text(v: v)), "; ")], "")
     ProtectedBusUnread { phase, gap } => join(["in phase '", phase.key as String, "' the protected input bus is unread: ", bus_gap_text(g: gap)], "")
   }
 }
@@ -664,7 +656,7 @@ fn transition_text(t: CarrierTransitionObservation) -> String {
   ], "")
 }
 
-fn phases_text(phases: List<CarrierPhaseObservation>, transitions: List<CarrierTransitionObservation>, bias_ceiling: Milliampere, downstream: List<ElectricalTerminalRef>) -> String {
+fn phases_text(phases: std.types.List<CarrierPhaseObservation>, transitions: std.types.List<CarrierTransitionObservation>, bias_ceiling: std.measure.Milliampere, downstream: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>) -> String {
   match phases.first() {
     Absent => "no carrier phase recorded"
     Present { value: _ } => join([

@@ -1,64 +1,36 @@
 module test.claim.host.megarac_managed_host_witness
 
-import test.fixture.board_fru_observation { jade_fru_read }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.bmc.endpoint { BmcControllerEndpoint, BmcFirmwareFamily, AmiMegaRac, OpenBmc }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_of_wire, bmc_firmware_release_identity_eq }
-import extdeps.bmc.access_profile { BmcAccessObservation, BmcAccessObserved, BmcAccessUnobserved, BmcObservedIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.managed_host {
-  ManagedHost, managed_host_fixture, managed_hosts,
-  ManagedHostFound, managed_host_binding_for, managed_host_account_driving,
-}
-import gunbc.host.bmc_control_binding {
-  bmc_control_binding, BmcControlAccessUnobserved, BmcControlEndpointMismatch,
-  bmc_control_route_account, bmc_control_route_endpoint, bmc_control_route_observation,
-}
-import std.types { EpochMs }
-import std.content_hash { Sha256Digest, Sha256Hash }
-import std.decl_ref { decl_ref }
-import std.optional { Present, Absent }
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.host.megarac_operation_standing { MegaRacOperationEvidence, megarac_operation_evidence_of, megarac_build_reading, megarac_operation_receipt, megarac_firmware_transition }
-import gunbc.host.megarac_managed_host { MegaRacHostAdmission, MegaRacHostAdmitted, MegaRacHostRefused, MegaRacHostNotManaged, MegaRacHostNotBound, MegaRacHostNotMegaRac, MegaRacOperationNotGrounded, MegaRacObservationNotCurrent, admit_megarac_host, admit_megarac_host_at_current_build, megarac_host_admission_in, megarac_host_refusal_text }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_current_build_identity }
-import gunbc.host.megarac_operation_standing { MegaRacOperation, MegaRacVirtualMediaAttach, MegaRacKvmCanvasStill, MegaRacSdrSocketNaming, MegaRacCurrentBuild, CurrentBuildRead, megarac_current_build, megarac_operation_standings, standing_grounds, megarac_operation_eq }
-import extdeps.bmc.megarac { megarac_firmware_0_32, megarac_firmware_0_45_3 }
-import gunbc.machine_intake.megarac_operation_evidence { mtcollins1_megarac_operation_evidence }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_endpoint, mtcollins1_firmware }
-import gunbc.host.managed_host_boot { boot_selection, VirtualMediaBootSelectionAdmitted, VirtualMediaBootSelectionRefused }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data megarac_operations: List<MegaRacOperation> = [MegaRacVirtualMediaAttach, MegaRacKvmCanvasStill, MegaRacSdrSocketNaming]
+data megarac_operations: std.types.List<gunbc.host.megarac_operation_standing.MegaRacOperation> = [gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach, gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill, gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming]
 
 test fn w_the_real_row_is_admitted_for_each_megarac_operation_through_its_binding() -> Bool {
-  let hosts = managed_hosts()
+  let hosts = gunbc.host.managed_host.managed_hosts()
   count(hosts) == 1
-    && hosts |> all(h => (h.host as String) == (operator_host_mtcollins1 as String)
-      && megarac_operations |> all(op => match admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op) {
-        MegaRacHostAdmitted { host: a } =>
-          (a.host.host as String) == (operator_host_mtcollins1 as String)
-            && a.firmware.family == AmiMegaRac
-            && (a.firmware.raw_version as String) == (bmc_control_route_observation(route: a.route).identity.firmware.raw_version as String)
-            && (bmc_control_route_endpoint(route: a.route).host as String) != ""
-            && (match bmc_control_route_account(route: a.route) { Present { value: acc } => (acc as String) == "gunbc"  Absent => false })
-        MegaRacHostRefused { cause: _ } => false
+    && hosts |> all(h => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
+      && megarac_operations |> all(op => match gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op) {
+        gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: a } =>
+          (a.host.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
+            && a.firmware.family == extdeps.bmc.endpoint.AmiMegaRac
+            && (a.firmware.raw_version as String) == (gunbc.host.bmc_control_binding.bmc_control_route_observation(route: a.route).identity.firmware.raw_version as String)
+            && (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: a.route).host as String) != ""
+            && (match gunbc.host.bmc_control_binding.bmc_control_route_account(route: a.route) { std.optional.Present { value: acc } => (acc as String) == "gunbc"  std.optional.Absent => false })
+        gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: _ } => false
       }))
 }
 
-fn identity_with(o: BmcAccessObservation, firmware: BmcFirmwareReleaseIdentity) -> BmcObservedIdentity {
-  BmcObservedIdentity { board: o.identity.board, chassis_part_number: o.identity.chassis_part_number, firmware: firmware }
+fn identity_with(o: extdeps.bmc.access_profile.BmcAccessObservation, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> extdeps.bmc.access_profile.BmcObservedIdentity {
+  extdeps.bmc.access_profile.BmcObservedIdentity { board: o.identity.board, chassis_part_number: o.identity.chassis_part_number, firmware: firmware }
 }
 
-fn observation_with(o: BmcAccessObservation, host: String, firmware: BmcFirmwareReleaseIdentity) -> BmcAccessObservation {
+fn observation_with(o: extdeps.bmc.access_profile.BmcAccessObservation, host: String, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> extdeps.bmc.access_profile.BmcAccessObservation {
   observation_on(o: o, host: host, identity: identity_with(o: o, firmware: firmware))
 }
 
-fn observation_on(o: BmcAccessObservation, host: String, identity: BmcObservedIdentity) -> BmcAccessObservation {
-  BmcAccessObservation {
-    endpoint: BmcControllerEndpoint { host: host as NonEmptyStr },
+fn observation_on(o: extdeps.bmc.access_profile.BmcAccessObservation, host: String, identity: extdeps.bmc.access_profile.BmcObservedIdentity) -> extdeps.bmc.access_profile.BmcAccessObservation {
+  extdeps.bmc.access_profile.BmcAccessObservation {
+    endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: host as std.types.NonEmptyStr },
     identity: identity,
     discovered_surfaces: o.discovered_surfaces,
     boot_control_routes: o.boot_control_routes,
@@ -70,101 +42,101 @@ fn observation_on(o: BmcAccessObservation, host: String, identity: BmcObservedId
   }
 }
 
-fn refused_for_every_operation(h: ManagedHost, refused: fn(MegaRacHostAdmission) -> Bool) -> Bool {
-  megarac_operations |> all(op => refused(admit_megarac_host(host: h, operation: op)))
+fn refused_for_every_operation(h: gunbc.host.managed_host.ManagedHost, refused: fn(gunbc.host.megarac_managed_host.MegaRacHostAdmission) -> Bool) -> Bool {
+  megarac_operations |> all(op => refused(gunbc.host.megarac_managed_host.admit_megarac_host(host: h, operation: op)))
 }
 
-fn refused_at_the_build_the_evidence_reads(h: ManagedHost, refused: fn(MegaRacHostAdmission) -> Bool) -> Bool {
-  megarac_operations |> all(op => refused(admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op)))
+fn refused_at_the_build_the_evidence_reads(h: gunbc.host.managed_host.ManagedHost, refused: fn(gunbc.host.megarac_managed_host.MegaRacHostAdmission) -> Bool) -> Bool {
+  megarac_operations |> all(op => refused(gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op)))
 }
 
 test fn w_a_controller_observed_as_openbmc_is_refused_for_every_megarac_operation() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let openbmc = managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observation_with(o: o, host: o.endpoint.host as String, firmware: bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: o.identity.firmware.raw_version)) }, secure: h.secure, smpro: h.smpro)
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let openbmc = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_with(o: o, host: o.endpoint.host as String, firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: o.identity.firmware.raw_version)) }, secure: h.secure, smpro: h.smpro)
       refused_for_every_operation(h: openbmc, refused: a => match a {
-        MegaRacHostRefused { cause: MegaRacHostNotMegaRac { family: f } } => f == OpenBmc && string_contains(s: megarac_host_refusal_text(cause: MegaRacHostNotMegaRac { family: f }) as String, pattern: "not AMI MegaRAC")
+        gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacHostNotMegaRac { family: f } } => f == extdeps.bmc.endpoint.OpenBmc && string_contains(s: gunbc.host.megarac_managed_host.megarac_host_refusal_text(cause: gunbc.host.megarac_managed_host.MegaRacHostNotMegaRac { family: f }) as String, pattern: "not AMI MegaRAC")
         _ => false
       })
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_controller_whose_family_is_unobserved_is_refused_for_every_megarac_operation() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let unobserved = managed_host_fixture(host: h.host, access: BmcAccessUnobserved { endpoint: o.endpoint }, secure: h.secure, smpro: h.smpro)
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let unobserved = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: o.endpoint }, secure: h.secure, smpro: h.smpro)
       refused_for_every_operation(h: unobserved, refused: a => match a {
-        MegaRacHostRefused { cause: MegaRacHostNotBound { standing: BmcControlAccessUnobserved { endpoint: _ } } } => true
+        gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacHostNotBound { standing: gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } } } => true
         _ => false
       })
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_megarac_build_no_operation_was_executed_on_is_refused_for_every_operation() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let other = managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observation_with(o: o, host: o.endpoint.host as String, firmware: bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "2.11")) }, secure: h.secure, smpro: h.smpro)
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let other = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_with(o: o, host: o.endpoint.host as String, firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "2.11")) }, secure: h.secure, smpro: h.smpro)
       refused_for_every_operation(h: other, refused: a => match a {
-        MegaRacHostRefused { cause: MegaRacOperationNotGrounded { operation: _, identity: i } } => (i.firmware.raw_version as String) == "2.11"
+        gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacOperationNotGrounded { operation: _, identity: i } } => (i.firmware.raw_version as String) == "2.11"
         _ => false
       })
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_secured_account_beside_another_controllers_access_is_admitted_for_no_operation() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let crossed = managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observation_with(o: o, host: "fixture-other-bmc", firmware: o.identity.firmware) }, secure: h.secure, smpro: h.smpro)
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let crossed = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_with(o: o, host: "fixture-other-bmc", firmware: o.identity.firmware) }, secure: h.secure, smpro: h.smpro)
       refused_for_every_operation(h: crossed, refused: a => match a {
-        MegaRacHostRefused { cause: MegaRacHostNotBound { standing: BmcControlEndpointMismatch { observed: ob, secured: _ } } } => (ob.host as String) == "fixture-other-bmc"
+        gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacHostNotBound { standing: gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: ob, secured: _ } } } => (ob.host as String) == "fixture-other-bmc"
         _ => false
       })
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_host_that_is_not_managed_is_refused_for_every_operation() -> Bool {
-  megarac_operations |> all(op => match megarac_host_admission_in(hosts: managed_hosts(), host: "mtjade1", operation: op) {
-    MegaRacHostRefused { cause: MegaRacHostNotManaged { host: x } } => (x as String) == "mtjade1"
+  megarac_operations |> all(op => match gunbc.host.megarac_managed_host.megarac_host_admission_in(hosts: gunbc.host.managed_host.managed_hosts(), host: "mtjade1", operation: op) {
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacHostNotManaged { host: x } } => (x as String) == "mtjade1"
     _ => false
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_another_baseboard_at_the_same_megarac_build_is_refused_for_every_operation() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let other = managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observation_on(o: o, host: o.endpoint.host as String, identity: BmcObservedIdentity { board: jade_fru_read, chassis_part_number: none, firmware: o.identity.firmware }) }, secure: h.secure, smpro: h.smpro)
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let other = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_on(o: o, host: o.endpoint.host as String, identity: extdeps.bmc.access_profile.BmcObservedIdentity { board: test.fixture.board_fru_observation.jade_fru_read, chassis_part_number: none, firmware: o.identity.firmware }) }, secure: h.secure, smpro: h.smpro)
       refused_at_the_build_the_evidence_reads(h: other, refused: a => match a {
-        MegaRacHostRefused { cause: MegaRacObservationControllerMismatch { observed: oi, current: _ } } => oi.board == jade_fru_read
+        gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: MegaRacObservationControllerMismatch { observed: oi, current: _ } } => oi.board == test.fixture.board_fru_observation.jade_fru_read
         _ => false
       })
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
-fn fixture_evidence(label: String) -> EvidenceRef {
-  EvidenceRef { label: label as NonEmptyStr, digest: Sha256Hash(Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }) }
+fn fixture_evidence(label: String) -> gunbc.machine_intake.receipt.EvidenceRef {
+  gunbc.machine_intake.receipt.EvidenceRef { label: label as std.types.NonEmptyStr, digest: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }) }
 }
 
 test fn w_a_historical_observation_beside_a_known_later_build_mints_no_carrier() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let ev = megarac_operation_evidence_of(
-        readings: [megarac_build_reading(endpoint: o.endpoint, identity: o.identity, evidence: fixture_evidence(label: "historical reading"), observed_at: 1000)],
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let ev = gunbc.host.megarac_operation_standing.megarac_operation_evidence_of(
+        readings: [gunbc.host.megarac_operation_standing.megarac_build_reading(endpoint: o.endpoint, identity: o.identity, evidence: fixture_evidence(label: "historical reading"), observed_at: 1000)],
         receipts: [],
-        transitions: [megarac_firmware_transition(endpoint: o.endpoint, from: o.identity.firmware, to: bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "0.46"), not_before: 2000, not_after: 3000, record: decl_ref(module_path: "fixture", decl_name: "reflash"))],
+        transitions: [gunbc.host.megarac_operation_standing.megarac_firmware_transition(endpoint: o.endpoint, from: o.identity.firmware, to: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "0.46"), not_before: 2000, not_after: 3000, record: std.decl_ref.decl_ref(module_path: "fixture", decl_name: "reflash"))],
       )
-      megarac_operations |> all(op => match admit_megarac_host_at_current_build(evidence: ev, host: h, operation: op) {
-        MegaRacHostRefused { cause: MegaRacObservationNotCurrent { observed: ob, current: c } } =>
+      megarac_operations |> all(op => match gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: ev, host: h, operation: op) {
+        gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacObservationNotCurrent { observed: ob, current: c } } =>
           (ob.raw_version as String) == (o.identity.firmware.raw_version as String) && (c.raw_version as String) == "0.46"
         _ => false
       })
@@ -173,97 +145,97 @@ test fn w_a_historical_observation_beside_a_known_later_build_mints_no_carrier()
 }
 
 test fn w_a_current_read_build_with_executed_evidence_is_admitted_by_the_shadow_gate() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let ev = megarac_operation_evidence_of(
-        readings: [megarac_build_reading(endpoint: o.endpoint, identity: o.identity, evidence: fixture_evidence(label: "current reading"), observed_at: 5000)],
-        receipts: [megarac_operation_receipt(operation: MegaRacVirtualMediaAttach, endpoint: o.endpoint, receipt: fixture_evidence(label: "run"), executed_at: 6000)],
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let ev = gunbc.host.megarac_operation_standing.megarac_operation_evidence_of(
+        readings: [gunbc.host.megarac_operation_standing.megarac_build_reading(endpoint: o.endpoint, identity: o.identity, evidence: fixture_evidence(label: "current reading"), observed_at: 5000)],
+        receipts: [gunbc.host.megarac_operation_standing.megarac_operation_receipt(operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach, endpoint: o.endpoint, receipt: fixture_evidence(label: "run"), executed_at: 6000)],
         transitions: [],
       )
-      (match admit_megarac_host_at_current_build(evidence: ev, host: h, operation: MegaRacVirtualMediaAttach) { MegaRacHostAdmitted { host: _ } => true  MegaRacHostRefused { cause: _ } => false })
-        && (match admit_megarac_host_at_current_build(evidence: ev, host: h, operation: MegaRacKvmCanvasStill) { MegaRacHostRefused { cause: MegaRacOperationNotGrounded { operation: _, identity: _ } } => true  _ => false })
+      (match gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: ev, host: h, operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach) { gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: _ } => true  gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: _ } => false })
+        && (match gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: ev, host: h, operation: gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill) { gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacOperationNotGrounded { operation: _, identity: _ } } => true  _ => false })
     }
   })
 }
 
 test fn w_an_observation_stale_against_the_committed_evidence_is_refused_as_not_current() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let stale = managed_host_fixture(
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let stale = gunbc.host.managed_host.managed_host_fixture(
         host: h.host,
-        access: BmcAccessObserved { observation: observation_with(o: o, host: o.endpoint.host as String, firmware: mtcollins1_firmware) },
+        access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_with(o: o, host: o.endpoint.host as String, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware) },
         secure: h.secure,
         smpro: h.smpro,
       )
       megarac_operations |> all(op =>
-        match admit_megarac_host_at_current_build(evidence: committed_evidence(), host: stale, operation: op) {
-          MegaRacHostRefused { cause: MegaRacObservationNotCurrent { observed: ob, current: c } } =>
+        match gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: committed_evidence(), host: stale, operation: op) {
+          gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacObservationNotCurrent { observed: ob, current: c } } =>
             (c.raw_version as String) == "0.45" && (ob.raw_version as String) == "0.32"
           _ => false
         })
     }
   })
-    && count(managed_hosts()) == 1
+    && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_an_account_is_released_only_with_the_controller_it_was_bound_to() -> Bool {
-  managed_hosts() |> all(h => match h.access {
-    BmcAccessUnobserved { endpoint: _ } => false
-    BmcAccessObserved { observation: o } => {
-      let lookup = managed_host_binding_for(host: h.host as NonEmptyStr)
-      let crossed = managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observation_with(o: o, host: "fixture-other-bmc", firmware: o.identity.firmware) }, secure: h.secure, smpro: h.smpro)
-      let crossed_lookup = ManagedHostFound { host: crossed, control: bmc_control_binding(observed: crossed.access, secured: crossed.secure) }
-      (match managed_host_account_driving(lookup: lookup, endpoint: o.endpoint) { Present { value: a } => (a as String) == "gunbc"  Absent => false })
-        && (match managed_host_account_driving(lookup: lookup, endpoint: BmcControllerEndpoint { host: "fixture-other-bmc" }) { Present { value: _ } => false  Absent => true })
-        && (match managed_host_account_driving(lookup: crossed_lookup, endpoint: BmcControllerEndpoint { host: "fixture-other-bmc" }) { Present { value: _ } => false  Absent => true })
-        && (match managed_host_account_driving(lookup: crossed_lookup, endpoint: o.endpoint) { Present { value: _ } => false  Absent => true })
-        && (match managed_host_account_driving(lookup: managed_host_binding_for(host: "mtjade1"), endpoint: o.endpoint) { Present { value: _ } => false  Absent => true })
+  gunbc.host.managed_host.managed_hosts() |> all(h => match h.access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
+      let lookup = gunbc.host.managed_host.managed_host_binding_for(host: h.host as std.types.NonEmptyStr)
+      let crossed = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_with(o: o, host: "fixture-other-bmc", firmware: o.identity.firmware) }, secure: h.secure, smpro: h.smpro)
+      let crossed_lookup = gunbc.host.managed_host.ManagedHostFound { host: crossed, control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: crossed.access, secured: crossed.secure) }
+      (match gunbc.host.managed_host.managed_host_account_driving(lookup: lookup, endpoint: o.endpoint) { std.optional.Present { value: a } => (a as String) == "gunbc"  std.optional.Absent => false })
+        && (match gunbc.host.managed_host.managed_host_account_driving(lookup: lookup, endpoint: (extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-other-bmc" })) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+        && (match gunbc.host.managed_host.managed_host_account_driving(lookup: crossed_lookup, endpoint: (extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-other-bmc" })) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+        && (match gunbc.host.managed_host.managed_host_account_driving(lookup: crossed_lookup, endpoint: o.endpoint) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+        && (match gunbc.host.managed_host.managed_host_account_driving(lookup: gunbc.host.managed_host.managed_host_binding_for(host: "mtjade1"), endpoint: o.endpoint) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
     }
   })
 }
 
 
-fn committed_evidence() -> MegaRacOperationEvidence { mtcollins1_megarac_operation_evidence() }
+fn committed_evidence() -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence { gunbc.machine_intake.megarac_operation_evidence.mtcollins1_megarac_operation_evidence() }
 
 test fn w_the_committed_evidence_reads_a_machine_read_current_build_for_mtcollins1() -> Bool {
-  match megarac_current_build(evidence: committed_evidence(), endpoint: mtcollins1_endpoint) {
-    CurrentBuildRead { reading: r } =>
+  match gunbc.host.megarac_operation_standing.megarac_current_build(evidence: committed_evidence(), endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint) {
+    gunbc.host.megarac_operation_standing.CurrentBuildRead { reading: r } =>
       (r.identity.firmware.raw_version as String) == "0.45"
-        && !bmc_firmware_release_identity_eq(a: r.identity.firmware, b: megarac_firmware_0_32)
-        && !bmc_firmware_release_identity_eq(a: r.identity.firmware, b: megarac_firmware_0_45_3)
+        && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.identity.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_32)
+        && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.identity.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_45_3)
     CurrentBuildKnownUnread { transition: _ } => false
     CurrentBuildUnobserved => false
   }
 }
 
 test fn w_every_admitted_operation_has_a_receipt_joining_the_committed_reading() -> Bool {
-  match mtcollins1_current_build_identity {
-    Absent => false
-    Present { value: current_build } => {
-      let standings = megarac_operation_standings(evidence: committed_evidence())
-      megarac_operations |> all(op => count(filter(standings, st => standing_grounds(standing: st, operation: op, identity: current_build))) > 0)
-        && count(filter(committed_evidence().receipts, rc => megarac_operation_eq(a: rc.operation, b: MegaRacVirtualMediaAttach))) > 0
-        && count(filter(committed_evidence().receipts, rc => megarac_operation_eq(a: rc.operation, b: MegaRacKvmCanvasStill))) > 0
-        && count(filter(committed_evidence().receipts, rc => megarac_operation_eq(a: rc.operation, b: MegaRacSdrSocketNaming))) > 0
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_identity {
+    std.optional.Absent => false
+    std.optional.Present { value: current_build } => {
+      let standings = gunbc.host.megarac_operation_standing.megarac_operation_standings(evidence: committed_evidence())
+      megarac_operations |> all(op => count(filter(standings, st => gunbc.host.megarac_operation_standing.standing_grounds(standing: st, operation: op, identity: current_build))) > 0)
+        && count(filter(committed_evidence().receipts, rc => gunbc.host.megarac_operation_standing.megarac_operation_eq(a: rc.operation, b: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach))) > 0
+        && count(filter(committed_evidence().receipts, rc => gunbc.host.megarac_operation_standing.megarac_operation_eq(a: rc.operation, b: gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill))) > 0
+        && count(filter(committed_evidence().receipts, rc => gunbc.host.megarac_operation_standing.megarac_operation_eq(a: rc.operation, b: gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming))) > 0
     }
   }
 }
 
 test fn w_the_switch_admits_every_operation_at_the_machine_read_build_and_the_boot_still_admits() -> Bool {
-  match mtcollins1_current_build_identity {
-    Absent => false
-    Present { value: current_build } => {
-      managed_hosts() |> all(h =>
-        megarac_operations |> all(op => match admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op) {
-          MegaRacHostAdmitted { host: a } => bmc_firmware_release_identity_eq(a: a.firmware, b: current_build.firmware)
-          MegaRacHostRefused { cause: _ } => false
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_identity {
+    std.optional.Absent => false
+    std.optional.Present { value: current_build } => {
+      gunbc.host.managed_host.managed_hosts() |> all(h =>
+        megarac_operations |> all(op => match gunbc.host.megarac_managed_host.admit_megarac_host_at_current_build(evidence: committed_evidence(), host: h, operation: op) {
+          gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: a } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: a.firmware, b: current_build.firmware)
+          gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: _ } => false
           _ => false
         })
-          && match boot_selection(evidence: committed_evidence(), host: h) {
-            VirtualMediaBootSelectionAdmitted { selection: _, capability_row: _ } => true
-            VirtualMediaBootSelectionRefused { cause: _ } => false
+          && match gunbc.host.managed_host_boot.boot_selection(evidence: committed_evidence(), host: h) {
+            gunbc.host.virtual_media_boot_selection.VirtualMediaBootSelectionAdmitted { selection: _, capability_row: _ } => true
+            gunbc.host.virtual_media_boot_selection.VirtualMediaBootSelectionRefused { cause: _ } => false
           })
     }
   }

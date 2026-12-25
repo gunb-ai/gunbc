@@ -1,31 +1,5 @@
 module v2.std.model_core
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Absent, Present }
-import v2.std.diagnostic {
-  Diagnostic,
-  Textual,
-  Unavailable,
-  UserInputBoundary,
-  WholeFile
-}
-import std.algebra {
-  fold_list,
-  empty_map,
-  map_insert
-}
-import v2.std.algebra_structure_signature { bool_boolean_algebra_node, bool_boolean_algebra_type_node, field_reciprocal_nonzero_precondition_node, field_reciprocal_operation_node }
-import v2.std.logic {
-  BoolPrimitiveFacts,
-  bool_encoding_fact_node,
-  bool_node,
-  bool_primitive_facts,
-  bool_primitive_facts_node,
-  bool_width_fact_node
-}
-import v2.std.node { Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, NotADeclaration }
-import v2.std.witness { Holds, Violates, Witness }
 
 type ModelCorePrimitiveFactAxis
   = ModelCoreFactAxisWidth {}
@@ -35,11 +9,11 @@ type ModelCorePrimitiveFactAxis
   | ModelCoreFactAxisSurfaceSpelling {}
   | ModelCoreFactAxisOverflowDisposition {}
 
-fn model_core_primitive_fact_axis_is_surface(axis: Symbol) -> Bool {
+fn model_core_primitive_fact_axis_is_surface(axis: v2.std.node.Symbol) -> Bool {
   axis == std.reflection.discriminant(v: ModelCoreFactAxisSurfaceSpelling {})
 }
 
-fn model_core_primitive_fact_axis_is_core(axis: Symbol) -> Bool {
+fn model_core_primitive_fact_axis_is_core(axis: v2.std.node.Symbol) -> Bool {
   (axis == std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}))
     || (axis == std.reflection.discriminant(v: ModelCoreFactAxisWidth {}))
     || (axis == std.reflection.discriminant(v: ModelCoreFactAxisSignedness {}))
@@ -48,66 +22,66 @@ fn model_core_primitive_fact_axis_is_core(axis: Symbol) -> Bool {
 }
 
 type PrimitiveFactBundle {
-  substrate_carrier: Node
-  spec_facts: Map<Symbol, Node>
+  substrate_carrier: v2.std.node.Node
+  spec_facts: std.types.Map<v2.std.node.Symbol, v2.std.node.Node>
 }
 
-fn primitive_fact_axis_unbound_diagnostic(axis: Symbol) -> Diagnostic {
-  Diagnostic {
+fn primitive_fact_axis_unbound_diagnostic(axis: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^primitive_fact_axis_unbound_reason,
-    at: Textual { file: axis, extent: WholeFile },
-    correction: Unavailable { reason: UserInputBoundary }
+    at: v2.std.diagnostic.Textual { file: axis, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
 type AlgebraInhabitanceDecl {
-  algebra: Node
-  inhabitant: Node
-  witness: Node
+  algebra: v2.std.node.Node
+  inhabitant: v2.std.node.Node
+  witness: v2.std.node.Node
 }
 
 type AlgebraLawObligation {
-  inhabitance_witness: Node
-  law: Node
+  inhabitance_witness: v2.std.node.Node
+  law: v2.std.node.Node
 }
 
 type ResourceAccess {
-  resource: Node
+  resource: v2.std.node.Node
 }
 
 type EffectSignature {
-  signature: Node
+  signature: v2.std.node.Node
 }
 
 type PrimitiveOperationRef {
-  operation: Node
+  operation: v2.std.node.Node
   effect_signature: EffectSignature
 }
 
 type EffectSemanticsDecl {
-  operations: List<PrimitiveOperationRef>
+  operations: std.types.List<PrimitiveOperationRef>
 }
 
 type PartialOperationDecl {
-  operation: Node
-  precondition: Node
+  operation: v2.std.node.Node
+  precondition: v2.std.node.Node
   discharge: PartialityDischarge
 }
 
 type PartialityDischarge
-  = FailClosedAtBoundary { reason: Symbol }
-  | RefinementHonoring { validation: Node }
+  = FailClosedAtBoundary { reason: v2.std.node.Symbol }
+  | RefinementHonoring { validation: v2.std.node.Node }
 
 type PartialitySemanticsDecl {
-  operations: List<PartialOperationDecl>
+  operations: std.types.List<PartialOperationDecl>
 }
 
 fn field_partiality_decl() -> PartialitySemanticsDecl {
   PartialitySemanticsDecl {
     operations: [
       PartialOperationDecl {
-        operation: field_reciprocal_operation_node(),
-        precondition: field_reciprocal_nonzero_precondition_node(),
+        operation: v2.std.algebra_structure_signature.field_reciprocal_operation_node(),
+        precondition: v2.std.algebra_structure_signature.field_reciprocal_nonzero_precondition_node(),
         discharge: FailClosedAtBoundary { reason: ^field_reciprocal_operation }
       }
     ]
@@ -115,9 +89,9 @@ fn field_partiality_decl() -> PartialitySemanticsDecl {
 }
 
 type ModelCore {
-  primitives: List<PrimitiveFactBundle>
-  inhabitance: List<AlgebraInhabitanceDecl>
-  laws: List<AlgebraLawObligation>
+  primitives: std.types.List<PrimitiveFactBundle>
+  inhabitance: std.types.List<AlgebraInhabitanceDecl>
+  laws: std.types.List<AlgebraLawObligation>
   effects: EffectSemanticsDecl
   partiality: PartialitySemanticsDecl
 }
@@ -128,83 +102,83 @@ type ModelCoreBoolLawKey
   | ModelCoreBoolComplementInvolution
   | ModelCoreBoolComplementBounds
 
-fn model_core_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn model_core_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn model_core_bool_fact_lookup(facts: BoolPrimitiveFacts, axis: Symbol) -> Witness<Node> {
+fn model_core_bool_fact_lookup(facts: v2.std.logic.BoolPrimitiveFacts, axis: v2.std.node.Symbol) -> v2.std.witness.Witness<v2.std.node.Node> {
   if axis == std.reflection.discriminant(v: ModelCoreFactAxisWidth {}) {
-    Holds { value: bool_width_fact_node(width: facts.width) }
+    v2.std.witness.Holds { value: v2.std.logic.bool_width_fact_node(width: facts.width) }
   } else if axis == std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}) {
-    Holds { value: bool_encoding_fact_node(encoding: facts.encoding) }
+    v2.std.witness.Holds { value: v2.std.logic.bool_encoding_fact_node(encoding: facts.encoding) }
   } else {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: primitive_fact_axis_unbound_diagnostic(axis: axis)
     }
   }
 }
 
-fn model_core_bool_spec_facts(facts: BoolPrimitiveFacts) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      empty_map(),
+fn model_core_bool_spec_facts(facts: v2.std.logic.BoolPrimitiveFacts) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.empty_map(),
       std.reflection.discriminant(v: ModelCoreFactAxisWidth {}),
-      bool_width_fact_node(width: facts.width)
+      v2.std.logic.bool_width_fact_node(width: facts.width)
     ),
     std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}),
-    bool_encoding_fact_node(encoding: facts.encoding)
+    v2.std.logic.bool_encoding_fact_node(encoding: facts.encoding)
   )
 }
 
 fn model_core_bool_primitive_bundle() -> PrimitiveFactBundle {
   PrimitiveFactBundle {
-    substrate_carrier: bool_primitive_facts_node(facts: bool_primitive_facts),
-    spec_facts: model_core_bool_spec_facts(facts: bool_primitive_facts)
+    substrate_carrier: v2.std.logic.bool_primitive_facts_node(facts: v2.std.logic.bool_primitive_facts),
+    spec_facts: model_core_bool_spec_facts(facts: v2.std.logic.bool_primitive_facts)
   }
 }
 
-fn model_core_bool_inhabitance_witness() -> Node {
-  bool_boolean_algebra_node()
+fn model_core_bool_inhabitance_witness() -> v2.std.node.Node {
+  v2.std.algebra_structure_signature.bool_boolean_algebra_node()
 }
 
-fn model_core_bool_algebra_node() -> Node {
-  bool_boolean_algebra_type_node()
+fn model_core_bool_algebra_node() -> v2.std.node.Node {
+  v2.std.algebra_structure_signature.bool_boolean_algebra_type_node()
 }
 
 fn model_core_bool_inhabitance() -> AlgebraInhabitanceDecl {
   let witness = model_core_bool_inhabitance_witness()
   AlgebraInhabitanceDecl {
     algebra: model_core_bool_algebra_node(),
-    inhabitant: bool_node(),
+    inhabitant: v2.std.logic.bool_node(),
     witness: witness
   }
 }
 
-fn model_core_law_node(key: ModelCoreBoolLawKey) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn model_core_law_node(key: ModelCoreBoolLawKey) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^model_core_law_field_subject },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^model_core_law_field_subject },
         target: model_core_bool_inhabitance_witness(),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^model_core_law_field_algebra },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^model_core_law_field_algebra },
         target: model_core_bool_algebra_node(),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^model_core_law_field_kind },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^model_core_law_field_kind },
         target: model_core_atom(id: std.reflection.discriminant(v: key)),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
@@ -237,24 +211,24 @@ fn bool_model_core() -> ModelCore {
 
 type PrimitiveBundleSubstrateHead
   = PrimitiveBundleSubstrateHeadMissing
-  | PrimitiveBundleSubstrateHeadFound { substrate: Node }
+  | PrimitiveBundleSubstrateHeadFound { substrate: v2.std.node.Node }
 
-fn model_core_empty_conj_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn model_core_empty_conj_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn primitive_fact_bundle_substrate(bundle: PrimitiveFactBundle) -> Node {
+fn primitive_fact_bundle_substrate(bundle: PrimitiveFactBundle) -> v2.std.node.Node {
   match bundle {
     PrimitiveFactBundle { substrate_carrier: substrate, spec_facts: _ } => substrate
   }
 }
 
-fn primitive_fact_bundle_list_head_substrate(bundles: List<PrimitiveFactBundle>) -> Node {
-  match fold_list(
+fn primitive_fact_bundle_list_head_substrate(bundles: std.types.List<PrimitiveFactBundle>) -> v2.std.node.Node {
+  match std.algebra.fold_list(
     xs: bundles,
     empty: PrimitiveBundleSubstrateHeadMissing,
     cons: fn(acc, bundle) {
@@ -272,6 +246,6 @@ fn primitive_fact_bundle_list_head_substrate(bundles: List<PrimitiveFactBundle>)
   }
 }
 
-fn model_core_first_primitive_substrate(core: ModelCore) -> Node {
+fn model_core_first_primitive_substrate(core: ModelCore) -> v2.std.node.Node {
   primitive_fact_bundle_list_head_substrate(bundles: core.primitives)
 }

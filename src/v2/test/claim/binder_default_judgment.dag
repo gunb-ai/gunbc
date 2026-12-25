@@ -1,94 +1,89 @@
 module v2.test.claim.binder_default_judgment
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer }
-import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol }
 
-fn bdj_inhabiting() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int = 1) -> Int {\n  x\n}\n")
+fn bdj_inhabiting() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int = 1) -> Int {\n  x\n}\n")
 }
 
-fn bdj_not_inhabiting() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int = true) -> Int {\n  x\n}\n")
+fn bdj_not_inhabiting() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int = true) -> Int {\n  x\n}\n")
 }
 
-fn bdj_infers(o: Outcome<ResolvedTree>) -> Outcome<Bool> {
+fn bdj_infers(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<Bool> {
   match o {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: d } => Accepted { value: true, diagnostics: d }
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: true, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
       }
   }
 }
 
-fn bdj_refused_as_not_inhabiting(o: Outcome<Bool>) -> Bool {
+fn bdj_refused_as_not_inhabiting(o: v2.std.diagnostic.Outcome<Bool>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^infer_reason_default_does_not_inhabit_binder_type
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_reason_default_does_not_inhabit_binder_type
   }
 }
 
-fn bdj_inhabiting_inferred() -> Outcome<Bool> {
+fn bdj_inhabiting_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bdj_infers(o: bdj_inhabiting())
 }
 
-fn bdj_not_inhabiting_inferred() -> Outcome<Bool> {
+fn bdj_not_inhabiting_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bdj_infers(o: bdj_not_inhabiting())
 }
 
 test fn a_default_that_inhabits_its_binder_type_infers() -> Bool {
-  tpb_accepts(o: bdj_inhabiting_inferred())
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: bdj_inhabiting_inferred())
 }
 
 test fn a_default_that_does_not_inhabit_its_binder_type_refuses() -> Bool {
   bdj_refused_as_not_inhabiting(o: bdj_not_inhabiting_inferred())
 }
 
-fn bdj_outer_value_inferred() -> Outcome<Bool> {
-  bdj_infers(o: tpb_assemble(src: "module p\n\ndata d: Int = 1\n\nfn f(x: Int = d) -> Int {\n  x\n}\n"))
+fn bdj_outer_value_inferred() -> v2.std.diagnostic.Outcome<Bool> {
+  bdj_infers(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ndata d: Int = 1\n\nfn f(x: Int = d) -> Int {\n  x\n}\n"))
 }
 
-fn bdj_sibling_param_assembled() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(a: Int, x: Int = a) -> Int {\n  x\n}\n")
+fn bdj_sibling_param_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(a: Int, x: Int = a) -> Int {\n  x\n}\n")
 }
 
-fn bdj_type_param_as_default_assembled() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f<T>(x: Int = T) -> Int {\n  x\n}\n")
+fn bdj_type_param_as_default_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f<T>(x: Int = T) -> Int {\n  x\n}\n")
 }
 
-fn bdj_generic_default_inferred() -> Outcome<Bool> {
-  bdj_infers(o: tpb_assemble(src: "module p\n\nfn f<T>(x: T = 1) -> Int {\n  1\n}\n"))
+fn bdj_generic_default_inferred() -> v2.std.diagnostic.Outcome<Bool> {
+  bdj_infers(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f<T>(x: T = 1) -> Int {\n  1\n}\n"))
 }
 
-fn bdj_refused_with(o: Outcome<Bool>, reason: Symbol) -> Bool {
+fn bdj_refused_with(o: v2.std.diagnostic.Outcome<Bool>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
 test fn a_default_sees_an_outer_value_holds() -> Bool {
-  tpb_accepts(o: bdj_outer_value_inferred())
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: bdj_outer_value_inferred())
 }
 
 test fn a_default_does_not_see_a_sibling_parameter_holds() -> Bool {
-  !tpb_accepts(o: bdj_sibling_param_assembled())
+  !v2.test.claim.type_param_binder_frame.tpb_accepts(o: bdj_sibling_param_assembled())
 }
 
 test fn a_type_parameter_spelling_is_not_a_default_value_holds() -> Bool {
-  !tpb_accepts(o: bdj_type_param_as_default_assembled())
+  !v2.test.claim.type_param_binder_frame.tpb_accepts(o: bdj_type_param_as_default_assembled())
 }
 
 test fn a_generic_default_refuses_until_modeled_holds() -> Bool {
   bdj_refused_with(o: bdj_generic_default_inferred(), reason: ^infer_binder_default_generic_unmodeled)
 }
 
-fn bdj_generic_coproduct_default_inferred() -> Outcome<Bool> {
-  bdj_infers(o: tpb_assemble(src: "module p\n\ntype Box<T> = Full { value: T = 1 } | Empty\n"))
+fn bdj_generic_coproduct_default_inferred() -> v2.std.diagnostic.Outcome<Bool> {
+  bdj_infers(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\ntype Box<T> = Full { value: T = 1 } | Empty\n"))
 }
 
 test fn a_default_in_a_generic_coproduct_payload_refuses_until_modeled_holds() -> Bool {

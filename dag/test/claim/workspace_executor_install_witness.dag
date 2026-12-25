@@ -1,43 +1,31 @@
 module test.claim.workspace_executor_install_witness
 
-import std.types { Bool, String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.live_deploy.emit { microvm_slot_unit_file_with_workspace_root }
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionBoundAtEmission }
-import gunbc.live_deploy.release_environment { installed_release_unit }
-import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_file, microvm_slot_unit_timeout_stop_sec, microvm_controller_requires_ci_reservation_unit }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import gunbc.host.host_effect_realize {
-  MicrovmControllerInstallStep, MicrovmControllerInstallReady, MicrovmControllerInstallRefused,
-  microvm_controller_install_staging, microvm_controller_step_text, microvm_controller_step_name,
-}
-import std.algebra { length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn workspace_install_revision() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }
+fn workspace_install_revision() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }
 }
 
 fn installed_and_observed_controller_units_are_identical_control() -> Bool {
   let dir = "/var/lib/gunbc/fixture-release"
-  serialize_systemd_unit_file(file: microvm_slot_unit_file_with_workspace_root(release_dir: dir))
-    == serialize_systemd_unit_file(file: installed_release_unit(file: microvm_slot_unit_file(
-      release_dir: dir, timeout_stop_sec: microvm_slot_unit_timeout_stop_sec()), release_dir: dir))
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.microvm_slot_unit_file_with_workspace_root(release_dir: dir))
+    == extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.release_environment.installed_release_unit(file: gunbc.runner.runner_microvm_slot_unit.microvm_slot_unit_file(
+      release_dir: dir, timeout_stop_sec: gunbc.runner.runner_microvm_slot_unit.microvm_slot_unit_timeout_stop_sec()), release_dir: dir))
 }
 
-fn workspace_install_plan() -> List<MicrovmControllerInstallStep> {
-  match microvm_controller_install_staging(revision: workspace_install_revision(), checkout_root: "/fixture/checkout") {
-    MicrovmControllerInstallReady { steps: steps } => steps
-    MicrovmControllerInstallRefused { reason: _ } => []
+fn workspace_install_plan() -> std.types.List<gunbc.host.host_effect_realize.MicrovmControllerInstallStep> {
+  match gunbc.host.host_effect_realize.microvm_controller_install_staging(revision: workspace_install_revision(), checkout_root: "/fixture/checkout") {
+    gunbc.host.host_effect_realize.MicrovmControllerInstallReady { steps: steps } => steps
+    gunbc.host.host_effect_realize.MicrovmControllerInstallRefused { reason: _ } => []
   }
 }
 
 fn workspace_install_includes_executor_without_starting_it_control() -> Bool {
   let plan = workspace_install_plan()
-  let surface = join(map(plan, s => microvm_controller_step_text(step: s)), "\n")
-  let names = join(map(plan, s => microvm_controller_step_name(step: s)), "\n")
-  length(xs: plan) > 0
+  let surface = join(map(plan, s => gunbc.host.host_effect_realize.microvm_controller_step_text(step: s)), "\n")
+  let names = join(map(plan, s => gunbc.host.host_effect_realize.microvm_controller_step_name(step: s)), "\n")
+  std.algebra.length(xs: plan) > 0
     && string_contains(s: surface, pattern: "workspace-commissioning-executor.sh")
     && string_contains(s: surface, pattern: "workspace-commissioning-helper")
     && string_contains(s: surface, pattern: "gunbc-workspace-commissioning@.service")
@@ -49,8 +37,8 @@ fn workspace_install_includes_executor_without_starting_it_control() -> Bool {
 }
 
 fn workspace_install_does_not_restore_competing_ci_reservation_control() -> Bool {
-  let plan_surface = join(map(workspace_install_plan(), s => microvm_controller_step_text(step: s)), "\n")
-  !microvm_controller_requires_ci_reservation_unit()
+  let plan_surface = join(map(workspace_install_plan(), s => gunbc.host.host_effect_realize.microvm_controller_step_text(step: s)), "\n")
+  !gunbc.runner.runner_microvm_slot_unit.microvm_controller_requires_ci_reservation_unit()
     && !string_contains(s: plan_surface, pattern: "gunbc-microvm-slot-reserve.service")
 }
 

@@ -1,171 +1,117 @@
 module gunbc.machine_intake.host_interface_inventory
 
-import std.types { Bool, List, NonEmptyStr }
-import std.list { duplicated_by_key, first_where }
-import std.algebra { non_empty }
-import std.decl_ref { DeclarationRef, decl_field_ref, decl_ref }
-import extdeps.network.mac { render_mac_address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.machine_intake.ethernet {
-  AttachmentUnobserved,
-  BaseboardOnboard,
-  BmcDedicated,
-  BmcHostBus,
-  BmcNcsi,
-  ConfiguredLink,
-  EthtoolDriverInfo,
-  FunctionObserved,
-  FunctionUnobserved,
-  EthernetFunctionBinding,
-  HostData,
-  HostInterfaceListing,
-  InBandHostShell,
-  InterfaceReadingProvenance,
-  IpAddrShow,
-  IpmiLanPrint,
-  IpmiMacAddressField,
-  ModelRow,
-  NetworkctlStatus,
-  ObservedEthernetLan,
-  OperatorAtController,
-  PhysicalEthernetPort,
-  PortUnitUnobserved,
-  ObservedEthernetFunction,
-  PrebootNetwork,
-  ReadAt,
-  ReadBefore,
-  lan_configured_address,
-}
-import gunbc.machine_intake.mtjade1_factory_network { mtjade1_bmc_link_mac, mtjade1_bmc_observed_address }
-import gunbc.machine_intake.mtcollins1_platform_observation {
-  mtcollins1_dedicated_bmc_lan,
-  mtcollins1_host_nic_interface,
-  mtcollins1_second_bmc_lan,
-}
-import gunbc.host.host_primary_network_observed {
-  srv1_bmc_usb_nic_mac,
-  srv1_i210_mac,
-  srv1_primary_network_receipt_2026_10_25,
-}
-import gunbc.fleet.fleet_host_identity {
-  operator_host_mtcollins1,
-  operator_host_mtjade1,
-  operator_host_srv1,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
 
 type HostNetworkInterface {
-  host: HostIdentity
-  lan: ObservedEthernetLan
+  host: product.host_identity.HostIdentity
+  lan: gunbc.machine_intake.ethernet.ObservedEthernetLan
 }
 
 data mtcollins1_host_os_interface: HostNetworkInterface = HostNetworkInterface {
-  host: operator_host_mtcollins1,
-  lan: mtcollins1_host_nic_interface,
+  host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  lan: gunbc.machine_intake.mtcollins1_platform_observation.mtcollins1_host_nic_interface,
 }
 
 data mtcollins1_dedicated_bmc_interface: HostNetworkInterface = HostNetworkInterface {
-  host: operator_host_mtcollins1,
-  lan: mtcollins1_dedicated_bmc_lan,
+  host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  lan: gunbc.machine_intake.mtcollins1_platform_observation.mtcollins1_dedicated_bmc_lan,
 }
 
 data mtcollins1_shared_bmc_interface: HostNetworkInterface = HostNetworkInterface {
-  host: operator_host_mtcollins1,
-  lan: mtcollins1_second_bmc_lan,
+  host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  lan: gunbc.machine_intake.mtcollins1_platform_observation.mtcollins1_second_bmc_lan,
 }
 
-data srv1_host_data_port: PhysicalEthernetPort = PhysicalEthernetPort {
-  unit: PortUnitUnobserved { discriminator: "srv1 has no unit key in the intake model; the receipt names the device by kernel name only" },
+data srv1_host_data_port: gunbc.machine_intake.ethernet.PhysicalEthernetPort = gunbc.machine_intake.ethernet.PhysicalEthernetPort {
+  unit: gunbc.machine_intake.ethernet.PortUnitUnobserved { discriminator: "srv1 has no unit key in the intake model; the receipt names the device by kernel name only" },
   panel_label: "enP3p6s0 (I210, igb)",
   connector_label: "RJ45",
-  attachment: AttachmentUnobserved { discriminator: "the receipt gives the PCI address and driver, not the attachment class" },
+  attachment: gunbc.machine_intake.ethernet.AttachmentUnobserved { discriminator: "the receipt gives the PCI address and driver, not the attachment class" },
 }
 
-data srv1_host_os_lan: ObservedEthernetLan = ObservedEthernetLan {
-  binding: EthernetFunctionBinding { port: srv1_host_data_port, function: FunctionObserved { function: HostData } },
-  network_address: Present { value: srv1_primary_network_receipt_2026_10_25.lease.address },
-  link: ConfiguredLink { configured: srv1_i210_mac },
+data srv1_host_os_lan: gunbc.machine_intake.ethernet.ObservedEthernetLan = gunbc.machine_intake.ethernet.ObservedEthernetLan {
+  binding: gunbc.machine_intake.ethernet.EthernetFunctionBinding { port: srv1_host_data_port, function: gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.HostData } },
+  network_address: Present { value: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.lease.address },
+  link: gunbc.machine_intake.ethernet.ConfiguredLink { configured: gunbc.host.host_primary_network_observed.srv1_i210_mac },
   provenance: srv1_host_nic_reading,
 }
 
-data srv1_shared_bmc_port: PhysicalEthernetPort = PhysicalEthernetPort {
-  unit: PortUnitUnobserved { discriminator: "srv1 has no unit key in the intake model; the receipt names the device by kernel name only" },
+data srv1_shared_bmc_port: gunbc.machine_intake.ethernet.PhysicalEthernetPort = gunbc.machine_intake.ethernet.PhysicalEthernetPort {
+  unit: gunbc.machine_intake.ethernet.PortUnitUnobserved { discriminator: "srv1 has no unit key in the intake model; the receipt names the device by kernel name only" },
   panel_label: "enxaa7a13da73d3 (controller Ethernet controller as USB CDC-Ether)",
   connector_label: "none observed: the device is enumerated on the host's bus",
-  attachment: AttachmentUnobserved { discriminator: "enumerated as a USB CDC-Ether device at PCI 0003:05:00.0; the receipt shows no wire" },
+  attachment: gunbc.machine_intake.ethernet.AttachmentUnobserved { discriminator: "enumerated as a USB CDC-Ether device at PCI 0003:05:00.0; the receipt shows no wire" },
 }
 
-data srv1_shared_bmc_lan: ObservedEthernetLan = ObservedEthernetLan {
-  binding: EthernetFunctionBinding { port: srv1_shared_bmc_port, function: FunctionObserved { function: BmcHostBus } },
+data srv1_shared_bmc_lan: gunbc.machine_intake.ethernet.ObservedEthernetLan = gunbc.machine_intake.ethernet.ObservedEthernetLan {
+  binding: gunbc.machine_intake.ethernet.EthernetFunctionBinding { port: srv1_shared_bmc_port, function: gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.BmcHostBus } },
   network_address: none,
-  link: ConfiguredLink { configured: srv1_bmc_usb_nic_mac },
+  link: gunbc.machine_intake.ethernet.ConfiguredLink { configured: gunbc.host.host_primary_network_observed.srv1_bmc_usb_nic_mac },
   provenance: srv1_bmc_usb_nic_reading,
 }
 
 data srv1_host_os_interface: HostNetworkInterface = HostNetworkInterface {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   lan: srv1_host_os_lan,
 }
 
 data srv1_shared_bmc_interface: HostNetworkInterface = HostNetworkInterface {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   lan: srv1_shared_bmc_lan,
 }
 
-data srv1_host_nic_reading: InterfaceReadingProvenance = InterfaceReadingProvenance {
-  instrument: HostInterfaceListing { commands: [IpAddrShow, EthtoolDriverInfo, NetworkctlStatus] },
-  channel: InBandHostShell {
-    host_address: srv1_primary_network_receipt_2026_10_25.lease.address,
+data srv1_host_nic_reading: gunbc.machine_intake.ethernet.InterfaceReadingProvenance = gunbc.machine_intake.ethernet.InterfaceReadingProvenance {
+  instrument: gunbc.machine_intake.ethernet.HostInterfaceListing { commands: [gunbc.machine_intake.ethernet.IpAddrShow, gunbc.machine_intake.ethernet.EthtoolDriverInfo, gunbc.machine_intake.ethernet.NetworkctlStatus] },
+  channel: gunbc.machine_intake.ethernet.InBandHostShell {
+    host_address: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.lease.address,
     account: "briansrls",
   },
-  artifact: ModelRow { row: decl_field_ref(module_path: "gunbc.host.host_primary_network_observed", decl_name: "srv1_primary_network_receipt_2026_10_25", field_name: "nics") },
-  moment: ReadAt { instant: srv1_primary_network_receipt_2026_10_25.observed_at as Rfc3339Timestamp },
+  artifact: gunbc.machine_intake.ethernet.ModelRow { row: std.decl_ref.decl_field_ref(module_path: "gunbc.host.host_primary_network_observed", decl_name: "srv1_primary_network_receipt_2026_10_25", field_name: "nics") },
+  moment: gunbc.machine_intake.ethernet.ReadAt { instant: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.observed_at as extdeps.time.rfc3339.Rfc3339Timestamp },
   reading: "enP3p6s0 (igb, admin-up, carrier present, 1000 Mbps); the recorded DHCP lease names THIS address as its holder, and /etc/netplan/60-enP3p6s0.yaml is the operator's dhcp4 config for exactly this device",
 }
 
-data srv1_bmc_usb_nic_reading: InterfaceReadingProvenance = InterfaceReadingProvenance {
-  instrument: HostInterfaceListing { commands: [IpAddrShow, EthtoolDriverInfo, NetworkctlStatus] },
-  channel: InBandHostShell {
-    host_address: srv1_primary_network_receipt_2026_10_25.lease.address,
+data srv1_bmc_usb_nic_reading: gunbc.machine_intake.ethernet.InterfaceReadingProvenance = gunbc.machine_intake.ethernet.InterfaceReadingProvenance {
+  instrument: gunbc.machine_intake.ethernet.HostInterfaceListing { commands: [gunbc.machine_intake.ethernet.IpAddrShow, gunbc.machine_intake.ethernet.EthtoolDriverInfo, gunbc.machine_intake.ethernet.NetworkctlStatus] },
+  channel: gunbc.machine_intake.ethernet.InBandHostShell {
+    host_address: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.lease.address,
     account: "briansrls",
   },
-  artifact: ModelRow { row: decl_field_ref(module_path: "gunbc.host.host_primary_network_observed", decl_name: "srv1_primary_network_receipt_2026_10_25", field_name: "nics") },
-  moment: ReadAt { instant: srv1_primary_network_receipt_2026_10_25.observed_at as Rfc3339Timestamp },
+  artifact: gunbc.machine_intake.ethernet.ModelRow { row: std.decl_ref.decl_field_ref(module_path: "gunbc.host.host_primary_network_observed", decl_name: "srv1_primary_network_receipt_2026_10_25", field_name: "nics") },
+  moment: gunbc.machine_intake.ethernet.ReadAt { instant: gunbc.host.host_primary_network_observed.srv1_primary_network_receipt_2026_10_25.observed_at as extdeps.time.rfc3339.Rfc3339Timestamp },
   reading: "enxaa7a13da73d3 at PCI 0003:05:00.0, driver cdc_ether -- the controller's own Ethernet controller enumerated as a USB CDC-Ether NIC on the host's bus; admin-down and unconfigured in the same read",
 }
 
-data mtjade1_dedicated_bmc_port: PhysicalEthernetPort = PhysicalEthernetPort {
-  unit: PortUnitUnobserved { discriminator: "mtjade1 intake has no unit key on the factory-network observation" },
+data mtjade1_dedicated_bmc_port: gunbc.machine_intake.ethernet.PhysicalEthernetPort = gunbc.machine_intake.ethernet.PhysicalEthernetPort {
+  unit: gunbc.machine_intake.ethernet.PortUnitUnobserved { discriminator: "mtjade1 intake has no unit key on the factory-network observation" },
   panel_label: "BMC manageability port (rear RJ45 per the board specification)",
   connector_label: "RJ45",
-  attachment: BaseboardOnboard,
+  attachment: gunbc.machine_intake.ethernet.BaseboardOnboard,
 }
 
-data mtjade1_dedicated_bmc_lan: ObservedEthernetLan = ObservedEthernetLan {
-  binding: EthernetFunctionBinding { port: mtjade1_dedicated_bmc_port, function: FunctionObserved { function: BmcDedicated } },
-  network_address: mtjade1_bmc_observed_address(),
-  link: ConfiguredLink { configured: mtjade1_bmc_link_mac() },
+data mtjade1_dedicated_bmc_lan: gunbc.machine_intake.ethernet.ObservedEthernetLan = gunbc.machine_intake.ethernet.ObservedEthernetLan {
+  binding: gunbc.machine_intake.ethernet.EthernetFunctionBinding { port: mtjade1_dedicated_bmc_port, function: gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.BmcDedicated } },
+  network_address: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_address(),
+  link: gunbc.machine_intake.ethernet.ConfiguredLink { configured: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_link_mac() },
   provenance: mtjade1_bmc_link_reading,
 }
 
 data mtjade1_dedicated_bmc_interface: HostNetworkInterface = HostNetworkInterface {
-  host: operator_host_mtjade1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4,
   lan: mtjade1_dedicated_bmc_lan,
 }
 
-data mtjade1_bmc_link_reading: InterfaceReadingProvenance = InterfaceReadingProvenance {
-  instrument: IpmiLanPrint { channel: 1, output_field: IpmiMacAddressField },
-  channel: OperatorAtController,
-  artifact: ModelRow { row: decl_field_ref(module_path: "gunbc.machine_intake.mtjade1_factory_network", decl_name: "mtjade1_bmc_observed_network", field_name: "link") },
-  moment: ReadBefore {
-    bound: Iso8601CivilDate { year: 2026, month: 10, day: 3 },
-    bound_stated_by: decl_ref(module_path: "gunbc.machine_intake.mtjade1_factory_network", decl_name: "mtjade1_bmc_reconfigured_network"),
+data mtjade1_bmc_link_reading: gunbc.machine_intake.ethernet.InterfaceReadingProvenance = gunbc.machine_intake.ethernet.InterfaceReadingProvenance {
+  instrument: gunbc.machine_intake.ethernet.IpmiLanPrint { channel: 1, output_field: gunbc.machine_intake.ethernet.IpmiMacAddressField },
+  channel: gunbc.machine_intake.ethernet.OperatorAtController,
+  artifact: gunbc.machine_intake.ethernet.ModelRow { row: std.decl_ref.decl_field_ref(module_path: "gunbc.machine_intake.mtjade1_factory_network", decl_name: "mtjade1_bmc_observed_network", field_name: "link") },
+  moment: gunbc.machine_intake.ethernet.ReadBefore {
+    bound: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 10, day: 3 },
+    bound_stated_by: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_factory_network", decl_name: "mtjade1_bmc_reconfigured_network"),
   },
   reading: "the address is the one the operator read off the controller AND the one srv1's 90s tcpdump saw originating this unit's own ARP broadcasts -- ARP does not cross a router, so seeing it on the host's port is what establishes the shared segment. Quoted from the row's basis; not restated here.",
 }
 
-data host_network_interfaces: List<HostNetworkInterface> = [
+data host_network_interfaces: std.types.List<HostNetworkInterface> = [
   mtcollins1_host_os_interface,
   mtcollins1_dedicated_bmc_interface,
   mtcollins1_shared_bmc_interface,
@@ -175,30 +121,30 @@ data host_network_interfaces: List<HostNetworkInterface> = [
 ]
 
 type HostInterfaceGap
-  = FunctionUnread { host: HostIdentity, function: ObservedEthernetFunction, consulted: List<DeclarationRef>, statement: NonEmptyStr }
-  | HostNeverInventoried { host: HostIdentity }
-  | FunctionNotInventoried { host: HostIdentity, function: ObservedEthernetFunction }
+  = FunctionUnread { host: product.host_identity.HostIdentity, function: gunbc.machine_intake.ethernet.ObservedEthernetFunction, consulted: std.types.List<std.decl_ref.DeclarationRef>, statement: std.types.NonEmptyStr }
+  | HostNeverInventoried { host: product.host_identity.HostIdentity }
+  | FunctionNotInventoried { host: product.host_identity.HostIdentity, function: gunbc.machine_intake.ethernet.ObservedEthernetFunction }
 
 type HostFunctionInterface
-  = FunctionInterfaceRead { lan: ObservedEthernetLan }
+  = FunctionInterfaceRead { lan: gunbc.machine_intake.ethernet.ObservedEthernetLan }
   | FunctionInterfaceUnread { gap: HostInterfaceGap }
 
 type HostInterfaceInventory
-  = InventoryRead { rows: List<HostNetworkInterface> }
+  = InventoryRead { rows: std.types.List<HostNetworkInterface> }
   | InventoryUnread { gap: HostInterfaceGap }
 
-data host_interface_gaps: List<HostInterfaceGap> = [
+data host_interface_gaps: std.types.List<HostInterfaceGap> = [
   FunctionUnread {
-    host: operator_host_mtjade1,
-    function: HostData,
+    host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4,
+    function: gunbc.machine_intake.ethernet.HostData,
     consulted: [
-      decl_ref(module_path: "gunbc.machine_intake.mtjade1_factory_network", decl_name: "mtjade1_bmc_observed_network"),
+      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_factory_network", decl_name: "mtjade1_bmc_observed_network"),
     ],
     statement: "the interface the unit's own operating system uses has no link address in the mtjade1 intake modules, which carry controller readings only; it is not inferred from the controller's",
   },
 ]
 
-fn host_interface_gap_host(gap: HostInterfaceGap) -> HostIdentity {
+fn host_interface_gap_host(gap: HostInterfaceGap) -> product.host_identity.HostIdentity {
   match gap {
     FunctionUnread { host: h, function: _, consulted: _, statement: _ } => h
     HostNeverInventoried { host: h } => h
@@ -206,30 +152,30 @@ fn host_interface_gap_host(gap: HostInterfaceGap) -> HostIdentity {
   }
 }
 
-fn host_interface_inventory_for(host: HostIdentity) -> HostInterfaceInventory {
-  let rows = filter(xs: host_network_interfaces, predicate: row => host_identity_eq(a: row.host, b: host))
-  if non_empty(xs: rows) {
+fn host_interface_inventory_for(host: product.host_identity.HostIdentity) -> HostInterfaceInventory {
+  let rows = filter(xs: host_network_interfaces, predicate: row => product.host_identity.host_identity_eq(a: row.host, b: host))
+  if std.algebra.non_empty(xs: rows) {
     InventoryRead { rows: rows }
   } else {
-    match first_where(xs: host_interface_gaps, keep: gap => host_identity_eq(a: host_interface_gap_host(gap: gap), b: host)) {
+    match std.list.first_where(xs: host_interface_gaps, keep: gap => product.host_identity.host_identity_eq(a: host_interface_gap_host(gap: gap), b: host)) {
       Present { value: gap } => InventoryUnread { gap: gap }
       Absent => InventoryUnread { gap: HostNeverInventoried { host: host } }
     }
   }
 }
 
-fn host_interface_rows(host: HostIdentity) -> List<HostNetworkInterface> {
+fn host_interface_rows(host: product.host_identity.HostIdentity) -> std.types.List<HostNetworkInterface> {
   match host_interface_inventory_for(host: host) {
     InventoryRead { rows: rows } => rows
     InventoryUnread { gap: _ } => []
   }
 }
 
-fn host_function_interface(host: HostIdentity, function: ObservedEthernetFunction) -> HostFunctionInterface {
-  match first_where(xs: host_interface_rows(host: host), keep: row => row.lan.binding.function == FunctionObserved { function: function }) {
+fn host_function_interface(host: product.host_identity.HostIdentity, function: gunbc.machine_intake.ethernet.ObservedEthernetFunction) -> HostFunctionInterface {
+  match std.list.first_where(xs: host_interface_rows(host: host), keep: row => row.lan.binding.function == (gunbc.machine_intake.ethernet.FunctionObserved { function: function })) {
     Present { value: row } => FunctionInterfaceRead { lan: row.lan }
-    Absent => match first_where(xs: host_interface_gaps, keep: gap => match gap {
-      FunctionUnread { host: h, function: f, consulted: _, statement: _ } => host_identity_eq(a: h, b: host) && f == function
+    Absent => match std.list.first_where(xs: host_interface_gaps, keep: gap => match gap {
+      FunctionUnread { host: h, function: f, consulted: _, statement: _ } => product.host_identity.host_identity_eq(a: h, b: host) && f == function
       HostNeverInventoried { host: _ } => false
       FunctionNotInventoried { host: _, function: _ } => false
     }) {
@@ -239,18 +185,18 @@ fn host_function_interface(host: HostIdentity, function: ObservedEthernetFunctio
   }
 }
 
-fn host_controller_dedicated_interface(host: HostIdentity) -> HostFunctionInterface {
-  host_function_interface(host: host, function: BmcDedicated)
+fn host_controller_dedicated_interface(host: product.host_identity.HostIdentity) -> HostFunctionInterface {
+  host_function_interface(host: host, function: gunbc.machine_intake.ethernet.BmcDedicated)
 }
 
-fn host_operating_system_interface(host: HostIdentity) -> HostFunctionInterface {
-  host_function_interface(host: host, function: HostData)
+fn host_operating_system_interface(host: product.host_identity.HostIdentity) -> HostFunctionInterface {
+  host_function_interface(host: host, function: gunbc.machine_intake.ethernet.HostData)
 }
 
 fn host_interface_addresses_are_disjoint() -> Bool {
-  non_empty(xs: host_network_interfaces)
-    && duplicated_by_key(
+  std.algebra.non_empty(xs: host_network_interfaces)
+    && std.list.duplicated_by_key(
       xs: host_network_interfaces,
-      key: row => render_mac_address(addr: lan_configured_address(lan: row.lan)) as String,
+      key: row => extdeps.network.mac.render_mac_address(addr: gunbc.machine_intake.ethernet.lan_configured_address(lan: row.lan)) as String,
     ).length() == 0
 }

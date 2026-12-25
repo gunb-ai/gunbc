@@ -1,96 +1,65 @@
 module test.claim.roadmap.attempt_state_move_apply_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.optional { Present, Absent }
-import std.types { String, FilePath, NonEmptyStr, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.live_deploy.desired { srv1_lab_desired_deployment, selected_deployment_spec }
-import gunbc.live_deploy.emit { live_deploy_serve_unit_file_over }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
-import gunbc.live_deploy.unit_standing { service_unit_expectation_of, ServiceExpectationDerived, ServiceExpectationUnderivable }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision,
-  dashboard_instance_dispatch_attempt_state_root, DashboardMoveAttemptStateEntries, DashboardAssertLegacyWriterExcluded, DashboardRetireLegacyWriters,
-}
-import gunbc.roadmap.roadmap_dashboard_instance_apply { dashboard_apply_provision_op, legacy_writer_runs_of_show }
-import gunbc.roadmap.roadmap_dashboard_instance_observe { DashboardExecResult }
-import gunbc.roadmap.roadmap_attempt_identity_slots { attempt_identity_slots }
-import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, executor_privileged_operation_elevated_argv }
-import gunbc.roadmap.roadmap_attempt_state_layout_move {
-  LegacyWriterUnitReading, LegacyWriterUnitRead, LegacyWriterUnitUnreadable, LegacyWriterRunsOther, legacy_writer_exclusion, legacy_writer_retirement, legacy_writer_retirement_operations, legacy_writer_restore_operations,
-  LegacyWriterAlreadyExcluded, LegacyWriterRetireEtcFragment, LegacyWriterRetirementRefused, LegacyWriterExcluded, LegacyWriterNotExcluded,
-}
-import gunbc.roadmap.roadmap_attempt_state_layout_move { LegacyWriterFence, LegacyWriterUnit, LegacyWriterUnits, LegacyWriterUndeclared, LegacyWriterFenceConflict, LegacyWriterFenceRow, legacy_writer_fence_for, MoveRow, CarryBytes, move_hold_payload, move_readback_refusal }
-import extdeps.systemd { SystemdUnitLoadState, SystemdUnitActiveState, UnitLoaded, UnitLoadNotFound, UnitLoadMasked, Active, Inactive, Failed }
-import gunbc.roadmap.roadmap_dogfood_start_slots { dogfood_start_slots }
-import gunbc.roadmap.roadmap_attempt_identity_store_root {
-  attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready, attempt_identity_claim,
-  AttemptIdentityClaimed, AttemptIdentityClaimRefused, attempt_identity_slots_path,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fresh_instance(tag: String) -> HostDashboardInstance {
-  let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_attempt_state_move_wet_", tag, ".XXXXXX"], "")).path
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: join(["attempt-state-move-wet-", tag], "") as NonEmptyStr),
-    instance_id: join(["attempt-state-move-wet-", tag], "") as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: dir as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn fresh_instance(tag: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_attempt_state_move_wet_", tag, ".XXXXXX"], "")).path
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: join(["attempt-state-move-wet-", tag], "") as std.types.NonEmptyStr),
+    instance_id: join(["attempt-state-move-wet-", tag], "") as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: dir as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18106,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn parent_of(i: HostDashboardInstance) -> String {
-  dashboard_instance_dispatch_attempt_state_root(instance: i) as String
+fn parent_of(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: i) as String
 }
 
-fn member_of(i: HostDashboardInstance) -> String {
-  attempt_identity_slots_path(instance: i) as String
+fn member_of(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: i) as String
 }
 
-fn flat(i: HostDashboardInstance, name: String) -> String {
-  join([parent_of(i: i), "/", attempt_identity_slots.move.legacy_flat_prefix as String, name], "")
+fn flat(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, name: String) -> String {
+  join([parent_of(i: i), "/", gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move.legacy_flat_prefix as String, name], "")
 }
 
-fn plant(i: HostDashboardInstance) -> Bool {
-  shell.Mkdir.Parents(path: member_of(i: i) as FilePath).success
-    && Filesystem.Write(path: flat(i: i, name: "a-n1"), content: "minted_at: old\n").success
-    && Filesystem.Write(path: flat(i: i, name: "a-n2"), content: "minted_at: old\n").success
-    && Filesystem.Write(path: flat(i: i, name: "b-n7"), content: "minted_at: old\n").success
-    && Filesystem.Write(path: join([parent_of(i: i), "/belt-last-tick.json"], ""), content: "{}").success
+fn plant(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  extdeps.shell.shell.Mkdir.Parents(path: member_of(i: i) as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: flat(i: i, name: "a-n1"), content: "minted_at: old\n").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: flat(i: i, name: "a-n2"), content: "minted_at: old\n").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: flat(i: i, name: "b-n7"), content: "minted_at: old\n").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([parent_of(i: i), "/belt-last-tick.json"], ""), content: "{}").success
 }
 
-fn lw_unit(name: String) -> LegacyWriterUnit {
-  LegacyWriterUnit { name: name as NonEmptyStr, etc_fragment: join(["/etc/systemd/system/", name], "") as NonEmptyStr }
+fn lw_unit(name: String) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnit {
+  gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnit { name: name as std.types.NonEmptyStr, etc_fragment: join(["/etc/systemd/system/", name], "") as std.types.NonEmptyStr }
 }
 
-fn fence_stub(i: HostDashboardInstance, active: String, load: String) -> LegacyWriterFence {
+fn fence_stub(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, active: String, load: String) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence {
   let stub = join([parent_of(i: i), "/../fence-systemctl-", active, "-", load], "")
   let body = join(["#!/bin/sh\ncase \"$1\" in show) printf 'LoadState=", load, "\\nActiveState=", active, "\\nFragmentPath=\\n'; exit 0;; esac\nexit 1\n"], "")
-  let written = Filesystem.WriteCreateNewWithMode(path: stub, content: body, mode: 493).success || Filesystem.Read(path: stub).content == body
-  LegacyWriterUnits { systemctl: (if written { stub } else { "/nonexistent/fence-stub" }) as NonEmptyStr, units: [lw_unit(name: "legacy-dispatcher.service"), lw_unit(name: "legacy-dispatcher-two.service")], rollback_store: "/unused-store" as NonEmptyStr }
+  let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(path: stub, content: body, mode: 493).success || extdeps.filesystem.filesystem_io.Filesystem.Read(path: stub).content == body
+  gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: (if written { stub } else { "/nonexistent/fence-stub" }) as std.types.NonEmptyStr, units: [lw_unit(name: "legacy-dispatcher.service"), lw_unit(name: "legacy-dispatcher-two.service")], rollback_store: "/unused-store" as std.types.NonEmptyStr }
 }
 
-fn excluded_fence(i: HostDashboardInstance) -> LegacyWriterFence {
+fn excluded_fence(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence {
   fence_stub(i: i, active: "inactive", load: "masked")
 }
 
-fn run_move(i: HostDashboardInstance) -> Bool {
-  dashboard_apply_provision_op(
+fn run_move(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
     instance: i,
-    op: DashboardMoveAttemptStateEntries { row: attempt_identity_slots.move, fence: excluded_fence(i: i) },
-    temp_bundle: "/unused-bundle" as FilePath,
-    temp_verify_repo: "/unused-verify" as FilePath,
+    op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMoveAttemptStateEntries { row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move, fence: excluded_fence(i: i) },
+    temp_bundle: "/unused-bundle" as std.types.FilePath,
+    temp_verify_repo: "/unused-verify" as std.types.FilePath,
   ).success
 }
 
@@ -98,30 +67,30 @@ test fn apply_then_readback_has_the_ordinal_set_equal_and_the_max_preserved() ->
   let i = fresh_instance(tag: "apply")
   let ready = plant(i: i)
   let applied = run_move(i: i)
-  let members = split(s: Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")
-  let parent = Filesystem.List(path: parent_of(i: i)).entries
+  let members = split(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")
+  let parent = extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries
   ready && applied
     && length(xs: members) == 3
     && members.any(fn(m) { m == "a-n1.1" }) && members.any(fn(m) { m == "a-n2.1" })
     && members.any(fn(m) { m == "b-n7.1" })
     && !string_contains(s: parent, pattern: "attempt-identity-")
     && string_contains(s: parent, pattern: "belt-last-tick.json")
-    && string_contains(s: Filesystem.Read(path: join([member_of(i: i), "/b-n7.1"], "")).content, pattern: "held|")
+    && string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([member_of(i: i), "/b-n7.1"], "")).content, pattern: "held|")
 }
 
 test fn the_mint_is_unready_before_apply_and_ready_only_after() -> Bool {
   let i = fresh_instance(tag: "mint")
   let ready = plant(i: i)
-  let before_unready = match attempt_identity_store(instance: i) {
-    AttemptIdentityStoreReady { store: _ } => false
-    AttemptIdentityStoreUnready { detail } => string_contains(s: detail, pattern: "legacy flat attempt-identity entries")
+  let before_unready = match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_store(instance: i) {
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreReady { store: _ } => false
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreUnready { detail } => string_contains(s: detail, pattern: "legacy flat attempt-identity entries")
   }
-  ready && before_unready && run_move(i: i) && match attempt_identity_store(instance: i) {
-    AttemptIdentityStoreUnready { detail: _ } => false
-    AttemptIdentityStoreReady { store } =>
-      match attempt_identity_claim(store: store, node_id: "a", minted_at: "t", ordinal: 1) {
-        AttemptIdentityClaimRefused { detail: _ } => false
-        AttemptIdentityClaimed { ordinal: next } => next == 3
+  ready && before_unready && run_move(i: i) && match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_store(instance: i) {
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreReady { store } =>
+      match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_claim(store: store, node_id: "a", minted_at: "t", ordinal: 1) {
+        gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimRefused { detail: _ } => false
+        gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimed { ordinal: next } => next == 3
       }
   }
 }
@@ -130,33 +99,33 @@ test fn a_second_run_is_a_noop_that_changes_nothing() -> Bool {
   let i = fresh_instance(tag: "noop")
   let ready = plant(i: i)
   let first = run_move(i: i)
-  let members_after_first = Filesystem.List(path: member_of(i: i)).entries
+  let members_after_first = extdeps.filesystem.filesystem_io.Filesystem.List(path: member_of(i: i)).entries
   let second = run_move(i: i)
-  ready && first && second && Filesystem.List(path: member_of(i: i)).entries == members_after_first
+  ready && first && second && extdeps.filesystem.filesystem_io.Filesystem.List(path: member_of(i: i)).entries == members_after_first
 }
 
 test fn a_collision_is_refused_and_nothing_moves() -> Bool {
   let i = fresh_instance(tag: "collide")
   let ready = plant(i: i)
-  let seeded = Filesystem.Write(path: join([member_of(i: i), "/a-n1.1"], ""), content: "held|other").success
-  let refused = dashboard_apply_provision_op(
+  let seeded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([member_of(i: i), "/a-n1.1"], ""), content: "held|other").success
+  let refused = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
     instance: i,
-    op: DashboardMoveAttemptStateEntries { row: attempt_identity_slots.move, fence: excluded_fence(i: i) },
-    temp_bundle: "/unused-bundle" as FilePath,
-    temp_verify_repo: "/unused-verify" as FilePath,
+    op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMoveAttemptStateEntries { row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move, fence: excluded_fence(i: i) },
+    temp_bundle: "/unused-bundle" as std.types.FilePath,
+    temp_verify_repo: "/unused-verify" as std.types.FilePath,
   )
   ready && seeded && !refused.success
     && string_contains(s: refused.stderr, pattern: "differ from the legacy entry")
-    && string_contains(s: Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-a-n1")
-    && Filesystem.Read(path: join([member_of(i: i), "/a-n1.1"], "")).content == "held|other"
+    && string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-a-n1")
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([member_of(i: i), "/a-n1.1"], "")).content == "held|other"
 }
 
-fn move_of(i: HostDashboardInstance, row: MoveRow) -> DashboardExecResult {
-  dashboard_apply_provision_op(
+fn move_of(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, row: gunbc.roadmap.roadmap_attempt_state_layout_move.MoveRow) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
     instance: i,
-    op: DashboardMoveAttemptStateEntries { row: row, fence: excluded_fence(i: i) },
-    temp_bundle: "/unused-bundle" as FilePath,
-    temp_verify_repo: "/unused-verify" as FilePath,
+    op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMoveAttemptStateEntries { row: row, fence: excluded_fence(i: i) },
+    temp_bundle: "/unused-bundle" as std.types.FilePath,
+    temp_verify_repo: "/unused-verify" as std.types.FilePath,
   )
 }
 
@@ -164,20 +133,20 @@ test fn a_rerun_after_a_half_move_finishes_the_removal() -> Bool {
   let i = fresh_instance(tag: "half")
   let ready = plant(i: i)
   let slot = join([member_of(i: i), "/a-n1.1"], "")
-  let seeded = Filesystem.Write(path: slot, content: move_hold_payload()).success
-  let applied = move_of(i: i, row: attempt_identity_slots.move)
+  let seeded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: slot, content: gunbc.roadmap.roadmap_attempt_state_layout_move.move_hold_payload()).success
+  let applied = move_of(i: i, row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move)
   applied.success && ready && seeded
-    && !string_contains(s: Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-")
-    && Filesystem.Read(path: slot).content == move_hold_payload()
+    && !string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-")
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot).content == gunbc.roadmap.roadmap_attempt_state_layout_move.move_hold_payload()
 }
 
 test fn a_refused_write_removes_no_flat_entry() -> Bool {
   let i = fresh_instance(tag: "refused")
   let ready = plant(i: i)
-  let locked = shell.Chmod.RecursiveReadOnly(path: member_of(i: i) as FilePath).success
-  let refused = move_of(i: i, row: attempt_identity_slots.move)
-  let restored = shell.Chmod.RecursiveWritable(path: member_of(i: i) as FilePath).success
-  let parent = Filesystem.List(path: parent_of(i: i)).entries
+  let locked = extdeps.shell.shell.Chmod.RecursiveReadOnly(path: member_of(i: i) as std.types.FilePath).success
+  let refused = move_of(i: i, row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move)
+  let restored = extdeps.shell.shell.Chmod.RecursiveWritable(path: member_of(i: i) as std.types.FilePath).success
+  let parent = extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries
   ready && locked && restored && !refused.success
     && string_contains(s: refused.stderr, pattern: "create-only write")
     && string_contains(s: parent, pattern: "attempt-identity-a-n1")
@@ -185,46 +154,46 @@ test fn a_refused_write_removes_no_flat_entry() -> Bool {
     && string_contains(s: parent, pattern: "attempt-identity-b-n7")
 }
 
-fn plant_receipt(i: HostDashboardInstance, bytes: String) -> Bool {
-  shell.Mkdir.Parents(path: join([parent_of(i: i), "/", dogfood_start_slots.move.member as String], "") as FilePath).success
-    && Filesystem.Write(path: join([parent_of(i: i), "/dogfood-start-receipt.1"], ""), content: bytes).success
+fn plant_receipt(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, bytes: String) -> Bool {
+  extdeps.shell.shell.Mkdir.Parents(path: join([parent_of(i: i), "/", gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move.member as String], "") as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([parent_of(i: i), "/dogfood-start-receipt.1"], ""), content: bytes).success
 }
 
 test fn a_carry_bytes_row_moves_the_receipt_bytes_equal_under_the_same_name() -> Bool {
   let i = fresh_instance(tag: "carry")
   let bytes = "{\"schema\": \"dogfood-start-receipt/v6\", \"pr_number\": 424}"
   let ready = plant_receipt(i: i, bytes: bytes)
-  let applied = move_of(i: i, row: dogfood_start_slots.move)
+  let applied = move_of(i: i, row: gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move)
   ready && applied.success
-    && !string_contains(s: Filesystem.List(path: parent_of(i: i)).entries, pattern: "dogfood-start-receipt.")
-    && Filesystem.Read(path: join([parent_of(i: i), "/", dogfood_start_slots.move.member as String, "/dogfood-start-receipt.1"], "")).content == bytes
+    && !string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries, pattern: "dogfood-start-receipt.")
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([parent_of(i: i), "/", gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move.member as String, "/dogfood-start-receipt.1"], "")).content == bytes
 }
 
 test fn a_carry_bytes_destination_with_other_bytes_is_refused_and_the_receipt_stays() -> Bool {
   let i = fresh_instance(tag: "carrymismatch")
   let ready = plant_receipt(i: i, bytes: "legacy-receipt")
-  let seeded = Filesystem.Write(path: join([parent_of(i: i), "/", dogfood_start_slots.move.member as String, "/dogfood-start-receipt.1"], ""), content: "different").success
-  let refused = move_of(i: i, row: dogfood_start_slots.move)
+  let seeded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([parent_of(i: i), "/", gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move.member as String, "/dogfood-start-receipt.1"], ""), content: "different").success
+  let refused = move_of(i: i, row: gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move)
   ready && seeded && !refused.success
-    && Filesystem.Read(path: join([parent_of(i: i), "/dogfood-start-receipt.1"], "")).content == "legacy-receipt"
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([parent_of(i: i), "/dogfood-start-receipt.1"], "")).content == "legacy-receipt"
 }
 
-fn plant_sequences(i: HostDashboardInstance) -> Bool {
+fn plant_sequences(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   let entry = "minted_at: 2026-10-29T10:00:00Z\n"
-  shell.Mkdir.Parents(path: member_of(i: i) as FilePath).success
+  extdeps.shell.shell.Mkdir.Parents(path: member_of(i: i) as std.types.FilePath).success
     && [1, 2, 3, 4, 5].all(fn(k) {
-      Filesystem.Write(path: flat(i: i, name: join(["c-n", to_string(value: k)], "")), content: entry).success
-        && Filesystem.Write(path: flat(i: i, name: join(["d-n", to_string(value: k)], "")), content: entry).success
+      extdeps.filesystem.filesystem_io.Filesystem.Write(path: flat(i: i, name: join(["c-n", to_string(value: k)], "")), content: entry).success
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: flat(i: i, name: join(["d-n", to_string(value: k)], "")), content: entry).success
     })
 }
 
-fn next_ordinal(i: HostDashboardInstance, node: String) -> Int {
-  match attempt_identity_store(instance: i) {
-    AttemptIdentityStoreUnready { detail: _ } => 0 - 1
-    AttemptIdentityStoreReady { store } =>
-      match attempt_identity_claim(store: store, node_id: node, minted_at: "t", ordinal: 1) {
-        AttemptIdentityClaimRefused { detail: _ } => 0 - 2
-        AttemptIdentityClaimed { ordinal } => ordinal
+fn next_ordinal(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String) -> Int {
+  match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_store(instance: i) {
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreUnready { detail: _ } => 0 - 1
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreReady { store } =>
+      match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_claim(store: store, node_id: node, minted_at: "t", ordinal: 1) {
+        gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimRefused { detail: _ } => 0 - 2
+        gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimed { ordinal } => ordinal
       }
   }
 }
@@ -232,8 +201,8 @@ fn next_ordinal(i: HostDashboardInstance, node: String) -> Int {
 test fn the_numbering_survives_the_move_and_the_next_mint_continues_the_sequence() -> Bool {
   let i = fresh_instance(tag: "sequences")
   let ready = plant_sequences(i: i)
-  let applied = move_of(i: i, row: attempt_identity_slots.move)
-  let members = split(s: Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")
+  let applied = move_of(i: i, row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move)
+  let members = split(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")
   ready && applied.success
     && string_contains(s: applied.stdout, pattern: "c-n5: slot written, 31 legacy bytes read back")
     && length(xs: members) == 10
@@ -244,56 +213,56 @@ test fn the_numbering_survives_the_move_and_the_next_mint_continues_the_sequence
 test fn a_flat_entry_minted_after_the_move_refuses_the_mint_and_the_rerun_keeps_the_sequence() -> Bool {
   let i = fresh_instance(tag: "late")
   let ready = plant_sequences(i: i)
-  let first = move_of(i: i, row: attempt_identity_slots.move)
-  let late = Filesystem.Write(path: flat(i: i, name: "c-n6"), content: "minted_at: 2026-10-30T10:00:00Z\n").success
+  let first = move_of(i: i, row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move)
+  let late = extdeps.filesystem.filesystem_io.Filesystem.Write(path: flat(i: i, name: "c-n6"), content: "minted_at: 2026-10-30T10:00:00Z\n").success
   let refused_mint = next_ordinal(i: i, node: "c") == 0 - 1
-  let rerun = move_of(i: i, row: attempt_identity_slots.move)
+  let rerun = move_of(i: i, row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move)
   ready && first.success && late && refused_mint && rerun.success
-    && Filesystem.Read(path: join([member_of(i: i), "/c-n6.1"], "")).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([member_of(i: i), "/c-n6.1"], "")).success
     && next_ordinal(i: i, node: "c") == 7
 }
 
 test fn a_flat_entry_appearing_between_plan_and_readback_refuses_the_move() -> Bool {
-  let row = attempt_identity_slots.move
-  let refusal = move_readback_refusal(row: row, before_parent: "attempt-identity-c-n1", after_parent: "attempt-identity-c-n6", after_member: "c-n1.1")
+  let row = gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move
+  let refusal = gunbc.roadmap.roadmap_attempt_state_layout_move.move_readback_refusal(row: row, before_parent: "attempt-identity-c-n1", after_parent: "attempt-identity-c-n6", after_member: "c-n1.1")
   string_contains(s: refusal, pattern: "left legacy entries") && string_contains(s: refusal, pattern: "attempt-identity-c-n6")
 }
 
-fn carried_to(i: HostDashboardInstance) -> String {
-  Filesystem.Read(path: join([parent_of(i: i), "/", dogfood_start_slots.move.member as String, "/dogfood-start-receipt.1"], "")).content
+fn carried_to(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([parent_of(i: i), "/", gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move.member as String, "/dogfood-start-receipt.1"], "")).content
 }
 
 test fn a_carry_bytes_entry_with_a_trailing_newline_or_non_ascii_text_is_carried_byte_equal() -> Bool {
   let nl_bytes = "{\"schema\": \"dogfood-start-receipt/v6\"}\n"
   let nl = fresh_instance(tag: "trimnl")
   let nl_ready = plant_receipt(i: nl, bytes: nl_bytes)
-  let nl_moved = move_of(i: nl, row: dogfood_start_slots.move)
+  let nl_moved = move_of(i: nl, row: gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move)
   let uni_bytes = "{\"note\": \"café — 日本\"}\n\n"
   let uni = fresh_instance(tag: "trimuni")
   let uni_ready = plant_receipt(i: uni, bytes: uni_bytes)
-  let uni_moved = move_of(i: uni, row: dogfood_start_slots.move)
+  let uni_moved = move_of(i: uni, row: gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move)
   nl_ready && nl_moved.success && uni_ready && uni_moved.success
-    && !string_contains(s: Filesystem.List(path: parent_of(i: nl)).entries, pattern: "dogfood-start-receipt.")
+    && !string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: nl)).entries, pattern: "dogfood-start-receipt.")
     && carried_to(i: nl) == nl_bytes
-    && !string_contains(s: Filesystem.List(path: parent_of(i: uni)).entries, pattern: "dogfood-start-receipt.")
+    && !string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: uni)).entries, pattern: "dogfood-start-receipt.")
     && carried_to(i: uni) == uni_bytes
 }
 
 test fn a_carry_bytes_entry_ending_in_non_newline_whitespace_is_refused_before_any_write() -> Bool {
   let i = fresh_instance(tag: "trimcr")
   let ready = plant_receipt(i: i, bytes: "{\"schema\": \"dogfood-start-receipt/v6\"}  \r\n")
-  let refused = move_of(i: i, row: dogfood_start_slots.move)
+  let refused = move_of(i: i, row: gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move)
   ready && !refused.success && string_contains(s: refused.stderr, pattern: "other than newlines")
-    && string_contains(s: Filesystem.List(path: parent_of(i: i)).entries, pattern: "dogfood-start-receipt.1")
-    && string_length(s: Filesystem.List(path: join([parent_of(i: i), "/", dogfood_start_slots.move.member as String], "") ).entries) == 0
+    && string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries, pattern: "dogfood-start-receipt.1")
+    && string_length(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: join([parent_of(i: i), "/", gunbc.roadmap.roadmap_dogfood_start_slots.dogfood_start_slots.move.member as String], "") ).entries) == 0
 }
 
-fn move_with_fence(i: HostDashboardInstance, fence: LegacyWriterFence) -> DashboardExecResult {
-  dashboard_apply_provision_op(
+fn move_with_fence(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
     instance: i,
-    op: DashboardMoveAttemptStateEntries { row: attempt_identity_slots.move, fence: fence },
-    temp_bundle: "/unused-bundle" as FilePath,
-    temp_verify_repo: "/unused-verify" as FilePath,
+    op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMoveAttemptStateEntries { row: gunbc.roadmap.roadmap_attempt_identity_slots.attempt_identity_slots.move, fence: fence },
+    temp_bundle: "/unused-bundle" as std.types.FilePath,
+    temp_verify_repo: "/unused-verify" as std.types.FilePath,
   )
 }
 
@@ -302,10 +271,10 @@ test fn the_move_refuses_unless_the_legacy_writer_is_observed_stopped_and_masked
   let ready = plant(i: i)
   let running = move_with_fence(i: i, fence: fence_stub(i: i, active: "active", load: "loaded"))
   let unmasked = move_with_fence(i: i, fence: fence_stub(i: i, active: "inactive", load: "loaded"))
-  let unreadable = move_with_fence(i: i, fence: LegacyWriterUnits { systemctl: "/nonexistent/systemctl" as NonEmptyStr, units: [lw_unit(name: "legacy-dispatcher.service")], rollback_store: "/unused-store" as NonEmptyStr })
-  let undeclared = move_with_fence(i: i, fence: LegacyWriterUndeclared)
-  let untouched = string_contains(s: Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-a-n1")
-    && string_length(s: Filesystem.List(path: member_of(i: i)).entries) == 0
+  let unreadable = move_with_fence(i: i, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: "/nonexistent/systemctl" as std.types.NonEmptyStr, units: [lw_unit(name: "legacy-dispatcher.service")], rollback_store: "/unused-store" as std.types.NonEmptyStr })
+  let undeclared = move_with_fence(i: i, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared)
+  let untouched = string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-a-n1")
+    && string_length(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: member_of(i: i)).entries) == 0
   let moved = move_with_fence(i: i, fence: excluded_fence(i: i))
   ready
     && !running.success && string_contains(s: running.stderr, pattern: "is not stopped")
@@ -314,48 +283,48 @@ test fn the_move_refuses_unless_the_legacy_writer_is_observed_stopped_and_masked
     && !undeclared.success && string_contains(s: undeclared.stderr, pattern: "no legacy dispatcher unit is declared")
     && untouched
     && moved.success
-    && !string_contains(s: Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-")
-    && length(xs: split(s: Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")) == 3
+    && !string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-")
+    && length(xs: split(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")) == 3
 }
 
 test fn a_noop_move_does_not_need_the_fence() -> Bool {
   let i = fresh_instance(tag: "fencenoop")
-  shell.Mkdir.Parents(path: member_of(i: i) as FilePath).success && move_with_fence(i: i, fence: LegacyWriterUndeclared).success
+  extdeps.shell.shell.Mkdir.Parents(path: member_of(i: i) as std.types.FilePath).success && move_with_fence(i: i, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared).success
 }
 
 
-fn flipping_fence(i: HostDashboardInstance, quiet_calls: Int) -> LegacyWriterFence {
+fn flipping_fence(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, quiet_calls: Int) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence {
   let stub = join([parent_of(i: i), "/../fence-systemctl-flip-", to_string(value: quiet_calls)], "")
   let count = join([stub, ".n"], "")
   let body = join(["#!/bin/sh\nn=$(cat ", count, " 2>/dev/null || echo 0)\ncase \"$1\" in show) n=$((n+1)); echo $n > ", count, "; if [ $n -gt ", to_string(value: quiet_calls), " ]; then a=active; else a=inactive; fi; printf 'LoadState=masked\\nActiveState=%s\\nFragmentPath=\\n' $a; exit 0;; esac\nexit 1\n"], "")
-  let written = Filesystem.WriteCreateNewWithMode(path: stub, content: body, mode: 493).success || Filesystem.Read(path: stub).content == body
-  LegacyWriterUnits { systemctl: (if written { stub } else { "/nonexistent/fence-stub" }) as NonEmptyStr, units: [lw_unit(name: "legacy-dispatcher.service")], rollback_store: "/unused-store" as NonEmptyStr }
+  let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(path: stub, content: body, mode: 493).success || extdeps.filesystem.filesystem_io.Filesystem.Read(path: stub).content == body
+  gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: (if written { stub } else { "/nonexistent/fence-stub" }) as std.types.NonEmptyStr, units: [lw_unit(name: "legacy-dispatcher.service")], rollback_store: "/unused-store" as std.types.NonEmptyStr }
 }
 
 test fn the_exclusion_lifted_mid_cutover_stops_the_line_before_any_flat_entry_is_removed() -> Bool {
   let i = fresh_instance(tag: "midcut")
   let ready = plant(i: i)
   let stopped = move_with_fence(i: i, fence: flipping_fence(i: i, quiet_calls: 2))
-  let parent = Filesystem.List(path: parent_of(i: i)).entries
+  let parent = extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries
   let kept = string_contains(s: parent, pattern: "attempt-identity-a-n1")
     && string_contains(s: parent, pattern: "attempt-identity-a-n2")
     && string_contains(s: parent, pattern: "attempt-identity-b-n7")
-  let unready = match attempt_identity_store(instance: i) {
-    AttemptIdentityStoreReady { store: _ } => false
-    AttemptIdentityStoreUnready { detail } => string_contains(s: detail, pattern: "legacy flat attempt-identity entries")
+  let unready = match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_store(instance: i) {
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreReady { store: _ } => false
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreUnready { detail } => string_contains(s: detail, pattern: "legacy flat attempt-identity entries")
   }
   let rerun = move_with_fence(i: i, fence: excluded_fence(i: i))
   ready
     && !stopped.success && string_contains(s: stopped.stderr, pattern: "is not stopped")
     && kept && unready
     && rerun.success
-    && !string_contains(s: Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-")
-    && length(xs: split(s: Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")) == 3
+    && !string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_of(i: i)).entries, pattern: "attempt-identity-")
+    && length(xs: split(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: member_of(i: i)).entries, delimiter: "\n")) == 3
 }
 
 test fn a_noop_move_with_a_live_or_unmasked_writer_is_refused_and_with_an_excluded_one_proceeds() -> Bool {
   let i = fresh_instance(tag: "noopfence")
-  let ready = shell.Mkdir.Parents(path: member_of(i: i) as FilePath).success
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: member_of(i: i) as std.types.FilePath).success
   let running = move_with_fence(i: i, fence: fence_stub(i: i, active: "active", load: "loaded"))
   let unmasked = move_with_fence(i: i, fence: fence_stub(i: i, active: "inactive", load: "loaded"))
   let held = move_with_fence(i: i, fence: excluded_fence(i: i))
@@ -365,60 +334,60 @@ test fn a_noop_move_with_a_live_or_unmasked_writer_is_refused_and_with_an_exclud
     && held.success
 }
 
-fn gate_with(i: HostDashboardInstance, f: LegacyWriterFence) -> DashboardExecResult {
-  dashboard_apply_provision_op(
+fn gate_with(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, f: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
     instance: i,
-    op: DashboardAssertLegacyWriterExcluded { fence: f },
-    temp_bundle: "/unused-bundle" as FilePath,
-    temp_verify_repo: "/unused-verify" as FilePath,
+    op: gunbc.roadmap.roadmap_dashboard_instance.DashboardAssertLegacyWriterExcluded { fence: f },
+    temp_bundle: "/unused-bundle" as std.types.FilePath,
+    temp_verify_repo: "/unused-verify" as std.types.FilePath,
   )
 }
 
 test fn the_activation_gate_refuses_a_running_writer() -> Bool {
   let i = fresh_instance(tag: "gate1")
-  let ready = shell.Mkdir.Parents(path: parent_of(i: i) as FilePath).success
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: parent_of(i: i) as std.types.FilePath).success
   let r = gate_with(i: i, f: fence_stub(i: i, active: "active", load: "masked"))
   ready && !r.success && string_contains(s: r.stderr, pattern: "must not be activated")
 }
 
 test fn the_activation_gate_refuses_an_unmasked_writer() -> Bool {
   let i = fresh_instance(tag: "gate2")
-  let ready = shell.Mkdir.Parents(path: parent_of(i: i) as FilePath).success
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: parent_of(i: i) as std.types.FilePath).success
   let r = gate_with(i: i, f: fence_stub(i: i, active: "inactive", load: "loaded"))
   ready && !r.success && string_contains(s: r.stderr, pattern: "still loadable")
 }
 
 test fn the_activation_gate_passes_an_excluded_writer() -> Bool {
   let i = fresh_instance(tag: "gate3")
-  let ready = shell.Mkdir.Parents(path: parent_of(i: i) as FilePath).success
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: parent_of(i: i) as std.types.FilePath).success
   ready && gate_with(i: i, f: excluded_fence(i: i)).success
 }
 
 test fn two_fence_rows_for_one_instance_are_a_typed_conflict_that_refuses_the_move_and_the_noop() -> Bool {
   let i = fresh_instance(tag: "dupfence")
-  let id = "dup-instance" as NonEmptyStr
-  let row = LegacyWriterFenceRow { instance_id: id, fence: LegacyWriterUnits { systemctl: "/usr/bin/systemctl" as NonEmptyStr, units: [lw_unit(name: "a.service")], rollback_store: "/unused-store" as NonEmptyStr } }
-  let other = LegacyWriterFenceRow { instance_id: id, fence: LegacyWriterUndeclared }
-  let single = match legacy_writer_fence_for(rows: [row], instance_id: id) { LegacyWriterUnits { systemctl: _, units: _, rollback_store: _ } => true, LegacyWriterUndeclared => false, LegacyWriterFenceConflict { instance_id: _, rows: _ } => false }
-  let conflict = match legacy_writer_fence_for(rows: [row, other], instance_id: id) { LegacyWriterFenceConflict { instance_id: _, rows: n } => n == 2, LegacyWriterUnits { systemctl: _, units: _, rollback_store: _ } => false, LegacyWriterUndeclared => false }
+  let id = "dup-instance" as std.types.NonEmptyStr
+  let row = gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceRow { instance_id: id, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: "/usr/bin/systemctl" as std.types.NonEmptyStr, units: [lw_unit(name: "a.service")], rollback_store: "/unused-store" as std.types.NonEmptyStr } }
+  let other = gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceRow { instance_id: id, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared }
+  let single = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_fence_for(rows: [row], instance_id: id) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: _, units: _, rollback_store: _ } => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceConflict { instance_id: _, rows: _ } => false }
+  let conflict = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_fence_for(rows: [row, other], instance_id: id) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceConflict { instance_id: _, rows: n } => n == 2, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: _, units: _, rollback_store: _ } => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared => false }
   let ready = plant(i: i)
-  let refused = move_with_fence(i: i, fence: LegacyWriterFenceConflict { instance_id: id, rows: 2 })
+  let refused = move_with_fence(i: i, fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceConflict { instance_id: id, rows: 2 })
   single && conflict && ready && !refused.success && string_contains(s: refused.stderr, pattern: "declares 2 rows")
 }
 
 
-fn reading(load: SystemdUnitLoadState, active: SystemdUnitActiveState, fragment: String) -> LegacyWriterUnitReading {
-  LegacyWriterUnitRead { load_state: load, active_state: active, fragment_path: fragment, runs: LegacyWriterRunsOther }
+fn reading(load: extdeps.systemd.SystemdUnitLoadState, active: extdeps.systemd.SystemdUnitActiveState, fragment: String) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitReading {
+  gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitRead { load_state: load, active_state: active, fragment_path: fragment, runs: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther }
 }
 
-fn running_reading(exec_start: String) -> LegacyWriterUnitReading {
-  LegacyWriterUnitRead { load_state: UnitLoaded, active_state: Active, fragment_path: "/etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service", runs: legacy_writer_runs_of_show(row: srv1_lab_desired_deployment(), show: exec_start) }
+fn running_reading(exec_start: String) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitReading {
+  gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitRead { load_state: extdeps.systemd.UnitLoaded, active_state: extdeps.systemd.Active, fragment_path: "/etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service", runs: gunbc.roadmap.roadmap_dashboard_instance_apply.legacy_writer_runs_of_show(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment(), show: exec_start) }
 }
 
 fn successor_exec_start_for(revision: String) -> String {
-  match service_unit_expectation_of(file: live_deploy_serve_unit_file_over(spec: selected_deployment_spec(row: srv1_lab_desired_deployment()), revision: RevisionBoundAtEmission { revision: revision }, oidc_env: [])) {
-    ServiceExpectationDerived { expectation: e } => join(["{ path=/opt/gunbc/bin/gunbc ; argv[]=", e.exec_start, " ; ignore_errors=no }"], "")
-    ServiceExpectationUnderivable { detail: d } => d
+  match gunbc.live_deploy.unit_standing.service_unit_expectation_of(file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment()), revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }), oidc_env: [])) {
+    gunbc.live_deploy.unit_standing.ServiceExpectationDerived { expectation: e } => join(["{ path=/opt/gunbc/bin/gunbc ; argv[]=", e.exec_start, " ; ignore_errors=no }"], "")
+    gunbc.live_deploy.unit_standing.ServiceExpectationUnderivable { detail: d } => d
   }
 }
 
@@ -434,71 +403,71 @@ fn legacy_exec_start() -> String {
   "{ path=/opt/gunbc/bin/gunbc ; argv[]=/opt/gunbc/bin/gunbc serve --listen 127.0.0.1:18081 --handler roadmap_serve_handle_srv1_lab ; ignore_errors=no }"
 }
 
-fn unreadable_reading() -> LegacyWriterUnitReading {
-  LegacyWriterUnitUnreadable { detail: "systemctl show failed" }
+fn unreadable_reading() -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitReading {
+  gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitUnreadable { detail: "systemctl show failed" }
 }
 
-fn lab_unit() -> LegacyWriterUnit {
+fn lab_unit() -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnit {
   lw_unit(name: "gunbc-srv1-lab-codex-feedback-v0.service")
 }
 
-fn ops_text(ops: List<ExecutorPrivilegedOperation>) -> String {
-  join(map(ops, op => join(executor_privileged_operation_elevated_argv(op: op), " ")), " ; ")
+fn ops_text(ops: List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>) -> String {
+  join(map(ops, op => join(gunbc.executor_privileged_operation.executor_privileged_operation_elevated_argv(op: op), " ")), " ; ")
 }
 
 test fn exclusion_is_load_state_plus_active_state_not_is_enabled_masked() -> Bool {
-  let notfound = match legacy_writer_exclusion(unit: "u", reading: reading(load: UnitLoadNotFound, active: Inactive, fragment: "")) { LegacyWriterExcluded => true, LegacyWriterNotExcluded { reason: _ } => false }
-  let masked = match legacy_writer_exclusion(unit: "u", reading: reading(load: UnitLoadMasked, active: Failed, fragment: "")) { LegacyWriterExcluded => true, LegacyWriterNotExcluded { reason: _ } => false }
-  let loadable = match legacy_writer_exclusion(unit: "u", reading: reading(load: UnitLoaded, active: Inactive, fragment: "/etc/systemd/system/u")) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "still loadable") }
-  let running = match legacy_writer_exclusion(unit: "u", reading: reading(load: UnitLoadNotFound, active: Active, fragment: "")) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "is not stopped") }
-  let unreadable = match legacy_writer_exclusion(unit: "u", reading: unreadable_reading()) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "could not be read") }
+  let notfound = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: reading(load: extdeps.systemd.UnitLoadNotFound, active: extdeps.systemd.Inactive, fragment: "")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => false }
+  let masked = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: reading(load: extdeps.systemd.UnitLoadMasked, active: extdeps.systemd.Failed, fragment: "")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => false }
+  let loadable = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: reading(load: extdeps.systemd.UnitLoaded, active: extdeps.systemd.Inactive, fragment: "/etc/systemd/system/u")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "still loadable") }
+  let running = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: reading(load: extdeps.systemd.UnitLoadNotFound, active: extdeps.systemd.Active, fragment: "")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "is not stopped") }
+  let unreadable = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: unreadable_reading()) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "could not be read") }
   notfound && masked && loadable && running && unreadable
 }
 
 test fn an_etc_fragment_is_retired_by_stop_rename_and_reload_then_reads_excluded() -> Bool {
   let u = lab_unit()
-  let plan = legacy_writer_retirement(unit: u, reading: reading(load: UnitLoaded, active: Active, fragment: u.etc_fragment as String))
-  let ops = legacy_writer_retirement_operations(rollback_store: "/etc/systemd/system" as NonEmptyStr, unit: u, plan: plan)
-  let after = match legacy_writer_exclusion(unit: u.name as String, reading: reading(load: UnitLoadNotFound, active: Inactive, fragment: "")) { LegacyWriterExcluded => true, LegacyWriterNotExcluded { reason: _ } => false }
-  let is_etc = match plan { LegacyWriterRetireEtcFragment => true, LegacyWriterAlreadyExcluded => false, LegacyWriterRetirementRefused { reason: _ } => false }
+  let plan = gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement(unit: u, reading: reading(load: extdeps.systemd.UnitLoaded, active: extdeps.systemd.Active, fragment: u.etc_fragment as String))
+  let ops = gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement_operations(rollback_store: "/etc/systemd/system" as std.types.NonEmptyStr, unit: u, plan: plan)
+  let after = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: u.name as String, reading: reading(load: extdeps.systemd.UnitLoadNotFound, active: extdeps.systemd.Inactive, fragment: "")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => false }
+  let is_etc = match plan { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterAlreadyExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirementRefused { reason: _ } => false }
   is_etc && after
     && ops_text(ops: ops) == "/usr/bin/sudo -n /usr/bin/systemctl stop gunbc-srv1-lab-codex-feedback-v0.service ; /usr/bin/sudo -n /usr/bin/mv -n -- /etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service /etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service.retired-by-gunbc-apply ; /usr/bin/sudo -n /usr/bin/systemctl daemon-reload"
 }
 
 test fn a_vendor_fragment_refuses_because_no_mask_is_granted() -> Bool {
   let u = lab_unit()
-  match legacy_writer_retirement(unit: u, reading: reading(load: UnitLoaded, active: Inactive, fragment: "/usr/lib/systemd/system/x.service")) {
-    LegacyWriterRetirementRefused { reason: r } => string_contains(s: r, pattern: "no mask is granted")
-    LegacyWriterAlreadyExcluded => false
-    LegacyWriterRetireEtcFragment => false
+  match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement(unit: u, reading: reading(load: extdeps.systemd.UnitLoaded, active: extdeps.systemd.Inactive, fragment: "/usr/lib/systemd/system/x.service")) {
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirementRefused { reason: r } => string_contains(s: r, pattern: "no mask is granted")
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterAlreadyExcluded => false
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment => false
   }
 }
 
 test fn an_unreadable_unit_or_a_foreign_fragment_refuses_and_an_excluded_one_needs_nothing() -> Bool {
   let u = lab_unit()
-  let unreadable = match legacy_writer_retirement(unit: u, reading: unreadable_reading()) { LegacyWriterRetirementRefused { reason: _ } => true, LegacyWriterAlreadyExcluded => false, LegacyWriterRetireEtcFragment => false }
-  let foreign = match legacy_writer_retirement(unit: u, reading: reading(load: UnitLoaded, active: Inactive, fragment: "/run/systemd/system/x.service")) { LegacyWriterRetirementRefused { reason: r } => string_contains(s: r, pattern: "not the declared"), LegacyWriterAlreadyExcluded => false, LegacyWriterRetireEtcFragment => false }
-  let nothing = match legacy_writer_retirement(unit: u, reading: reading(load: UnitLoadNotFound, active: Inactive, fragment: "")) { LegacyWriterAlreadyExcluded => true, LegacyWriterRetireEtcFragment => false, LegacyWriterRetirementRefused { reason: _ } => false }
+  let unreadable = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement(unit: u, reading: unreadable_reading()) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirementRefused { reason: _ } => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterAlreadyExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment => false }
+  let foreign = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement(unit: u, reading: reading(load: extdeps.systemd.UnitLoaded, active: extdeps.systemd.Inactive, fragment: "/run/systemd/system/x.service")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirementRefused { reason: r } => string_contains(s: r, pattern: "not the declared"), gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterAlreadyExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment => false }
+  let nothing = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement(unit: u, reading: reading(load: extdeps.systemd.UnitLoadNotFound, active: extdeps.systemd.Inactive, fragment: "")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterAlreadyExcluded => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirementRefused { reason: _ } => false }
   unreadable && foreign && nothing
 }
 
 test fn rollback_restores_the_retained_fragment() -> Bool {
   let u = lab_unit()
-  let ops = legacy_writer_restore_operations(rollback_store: "/etc/systemd/system" as NonEmptyStr, unit: u, plan: LegacyWriterRetireEtcFragment)
+  let ops = gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_restore_operations(rollback_store: "/etc/systemd/system" as std.types.NonEmptyStr, unit: u, plan: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment)
   ops_text(ops: ops) == "/usr/bin/sudo -n /usr/bin/mv -n -- /etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service.retired-by-gunbc-apply /etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service ; /usr/bin/sudo -n /usr/bin/systemctl daemon-reload"
 }
 
-fn retire_with(i: HostDashboardInstance, f: LegacyWriterFence) -> DashboardExecResult {
-  dashboard_apply_provision_op(instance: i, op: DashboardRetireLegacyWriters { fence: f }, temp_bundle: "/unused-bundle" as FilePath, temp_verify_repo: "/unused-verify" as FilePath)
+fn retire_with(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, f: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(instance: i, op: gunbc.roadmap.roadmap_dashboard_instance.DashboardRetireLegacyWriters { fence: f }, temp_bundle: "/unused-bundle" as std.types.FilePath, temp_verify_repo: "/unused-verify" as std.types.FilePath)
 }
 
 test fn the_retirement_leg_passes_an_excluded_writer_and_refuses_the_rest() -> Bool {
   let i = fresh_instance(tag: "retire1")
-  let ready = shell.Mkdir.Parents(path: parent_of(i: i) as FilePath).success
+  let ready = extdeps.shell.shell.Mkdir.Parents(path: parent_of(i: i) as std.types.FilePath).success
   let ok = retire_with(i: i, f: fence_stub(i: i, active: "inactive", load: "not-found"))
   let loadable = retire_with(i: i, f: fence_stub(i: i, active: "inactive", load: "loaded"))
-  let unreadable = retire_with(i: i, f: LegacyWriterUnits { systemctl: "/nonexistent/systemctl" as NonEmptyStr, units: [lab_unit()], rollback_store: "/unused-store" as NonEmptyStr })
-  let undeclared = retire_with(i: i, f: LegacyWriterUndeclared)
+  let unreadable = retire_with(i: i, f: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: "/nonexistent/systemctl" as std.types.NonEmptyStr, units: [lab_unit()], rollback_store: "/unused-store" as std.types.NonEmptyStr })
+  let undeclared = retire_with(i: i, f: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared)
   ready && ok.success && string_contains(s: ok.stdout, pattern: "already excluded")
     && !loadable.success && string_contains(s: loadable.stderr, pattern: "not the declared")
     && !unreadable.success && string_contains(s: unreadable.stderr, pattern: "could not be read")
@@ -507,13 +476,13 @@ test fn the_retirement_leg_passes_an_excluded_writer_and_refuses_the_rest() -> B
 
 
 test fn a_running_unit_is_the_legacy_writer_by_what_it_runs_and_the_successor_under_the_same_name_is_excluded() -> Bool {
-  let legacy = match legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: legacy_exec_start())) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "is not stopped") }
-  let successor = match legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: successor_exec_start())) { LegacyWriterExcluded => true, LegacyWriterNotExcluded { reason: _ } => false }
-  let noexec = match legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: "")) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: _ } => true }
-  let unreadable = match legacy_writer_exclusion(unit: "u", reading: unreadable_reading()) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: _ } => true }
-  let other_handler = match legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: replace(successor_exec_start(), "roadmap_serve_handle_srv1_lab", "another_handler"))) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: _ } => true }
-  let not_a_commit = match legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: successor_exec_start_for(revision: "abc123"))) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: _ } => true }
-  let extra_word = match legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: replace(successor_exec_start(), " ; ignore_errors", " --extra ; ignore_errors"))) { LegacyWriterExcluded => false, LegacyWriterNotExcluded { reason: _ } => true }
-  let retire_successor = match legacy_writer_retirement(unit: lab_unit(), reading: running_reading(exec_start: successor_exec_start())) { LegacyWriterAlreadyExcluded => true, LegacyWriterRetireEtcFragment => false, LegacyWriterRetirementRefused { reason: _ } => false }
+  let legacy = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: legacy_exec_start())) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: r } => string_contains(s: r, pattern: "is not stopped") }
+  let successor = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: successor_exec_start())) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => false }
+  let noexec = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: "")) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => true }
+  let unreadable = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: unreadable_reading()) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => true }
+  let other_handler = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: replace(successor_exec_start(), "roadmap_serve_handle_srv1_lab", "another_handler"))) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => true }
+  let not_a_commit = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: successor_exec_start_for(revision: "abc123"))) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => true }
+  let extra_word = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: "u", reading: running_reading(exec_start: replace(successor_exec_start(), " ; ignore_errors", " --extra ; ignore_errors"))) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => true }
+  let retire_successor = match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement(unit: lab_unit(), reading: running_reading(exec_start: successor_exec_start())) { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterAlreadyExcluded => true, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment => false, gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirementRefused { reason: _ } => false }
   legacy && successor && noexec && unreadable && other_handler && not_a_commit && extra_word && retire_successor
 }

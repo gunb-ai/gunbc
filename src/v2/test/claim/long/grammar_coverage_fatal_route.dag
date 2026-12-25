@@ -1,17 +1,13 @@
 module v2.test.claim.long.grammar_coverage_fatal_route
 
-import v2.lens.enforcement.grammar_coverage { ParseRejected, grammar_coverage_ingest_source_text }
-import v2.std.logic { Bool }
-import v2.std.node { symbol_intern_lexeme }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data grammar_coverage_fatal_route_source: String = "module m.gc\n\ndata x: Int = 1 2\n"
 
 test fn real_parse_refusal_is_classified_by_its_fatal_cause_holds() -> Bool {
-  grammar_coverage_ingest_source_text(
+  v2.lens.enforcement.grammar_coverage.grammar_coverage_ingest_source_text(
     source_text: grammar_coverage_fatal_route_source,
-    file: symbol_intern_lexeme(lexeme: "grammar_coverage_fatal_route.dag")
-  ) == ParseRejected { stage: "parse", reason: ^parse_g0_tokens_remain }
+    file: v2.std.node.symbol_intern_lexeme(lexeme: "grammar_coverage_fatal_route.dag")
+  ) == v2.lens.enforcement.grammar_coverage.ParseRejected { stage: "parse", reason: ^parse_g0_tokens_remain }
 }

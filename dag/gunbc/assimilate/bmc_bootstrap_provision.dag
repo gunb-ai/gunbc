@@ -1,37 +1,31 @@
 module gunbc.assimilate.bmc_bootstrap_provision
 
-import gunbc.assimilate.bmc_token_federation { bmc_secrets_project_id, bmc_assimilator_account_id, bmc_assimilator_display_name }
-import extdeps.cloud.gcp.gcp { GcpService, GcpServiceUsage, GcpIam, GcpIamCredentials, GcpSts, GcpSecretManager, gcp_service_api_id, ServiceAccountEmail }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal }
-import std.types { Secret, List }
-import extdeps.cloud.gcp.iam_admin
-import extdeps.cloud.gcp.serviceusage
 
-data bmc_assimilate_service_deps: List<GcpService> = [
-  GcpServiceUsage,
-  GcpIam,
-  GcpIamCredentials,
-  GcpSts,
-  GcpSecretManager
+data bmc_assimilate_service_deps: std.types.List<extdeps.cloud.gcp.gcp.GcpService> = [
+  extdeps.cloud.gcp.gcp.GcpServiceUsage,
+  extdeps.cloud.gcp.gcp.GcpIam,
+  extdeps.cloud.gcp.gcp.GcpIamCredentials,
+  extdeps.cloud.gcp.gcp.GcpSts,
+  extdeps.cloud.gcp.gcp.GcpSecretManager
 ]
 
-data bmc_required_gcp_apis: List<String> = map(bmc_assimilate_service_deps, s => gcp_service_api_id(service: s))
+data bmc_required_gcp_apis: std.types.List<String> = map(bmc_assimilate_service_deps, s => extdeps.cloud.gcp.gcp.gcp_service_api_id(service: s))
 
 pattern bmc_bootstrap_provision_srv3() -> BmcBootstrapProvision
   uses net: std.resources.Network
 {
-  node auth: shell.GCloud.AuthPrintAccessToken()
+  node auth: extdeps.shell.shell.GCloud.AuthPrintAccessToken()
 
-  node enabled: gcp.ServiceUsage.BatchEnableServices(
+  node enabled: extdeps.cloud.gcp.serviceusage.gcp.ServiceUsage.BatchEnableServices(
     access_token: auth.access_token,
-    project_id: bmc_secrets_project_id,
+    project_id: gunbc.assimilate.bmc_token_federation.bmc_secrets_project_id,
     service_ids: bmc_required_gcp_apis
   )
 
   return match enabled {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       BmcBootstrapProvisionRefused { step: BmcBootstrapEnableServices, refusal: refusal }
-    RestAnswered { answer: _ } =>
+    extdeps.transports.rest.RestAnswered { answer: _ } =>
       bmc_bootstrap_create_service_account(access_token: auth.access_token)
   }
 }
@@ -44,47 +38,47 @@ type BmcBootstrapStep
 
 type BmcBootstrapProvision
   = BmcBootstrapProvisioned {
-      sa_email: ServiceAccountEmail
+      sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       pool_op: String
       provider_op: String
     }
-  | BmcBootstrapProvisionRefused { step: BmcBootstrapStep, refusal: RestRefusal }
+  | BmcBootstrapProvisionRefused { step: BmcBootstrapStep, refusal: extdeps.transports.rest.RestRefusal }
 
 pattern bmc_bootstrap_create_service_account(access_token: Secret) -> BmcBootstrapProvision
   uses net: std.resources.Network
 {
-  node sa: gcp.IamAdmin.CreateServiceAccount(
+  node sa: extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.CreateServiceAccount(
     access_token: access_token,
-    project_id: bmc_secrets_project_id,
-    account_id: bmc_assimilator_account_id,
-    display_name: bmc_assimilator_display_name
+    project_id: gunbc.assimilate.bmc_token_federation.bmc_secrets_project_id,
+    account_id: gunbc.assimilate.bmc_token_federation.bmc_assimilator_account_id,
+    display_name: gunbc.assimilate.bmc_token_federation.bmc_assimilator_display_name
   )
 
   return match sa {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       BmcBootstrapProvisionRefused { step: BmcBootstrapCreateServiceAccount, refusal: refusal }
-    RestAnswered { answer } =>
+    extdeps.transports.rest.RestAnswered { answer } =>
       bmc_bootstrap_create_pool(access_token: access_token, sa_email: answer.email)
   }
 }
 
 pattern bmc_bootstrap_create_pool(
   access_token: Secret,
-  sa_email: ServiceAccountEmail
+  sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail
 ) -> BmcBootstrapProvision
   uses net: std.resources.Network
 {
-  node pool: gcp.IamAdmin.CreateWorkloadIdentityPool(
+  node pool: extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.CreateWorkloadIdentityPool(
     access_token: access_token,
-    project_id: bmc_secrets_project_id,
+    project_id: gunbc.assimilate.bmc_token_federation.bmc_secrets_project_id,
     pool_id: bmc_wif_pool_id,
     display_name: bmc_wif_pool_display_name
   )
 
   return match pool {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       BmcBootstrapProvisionRefused { step: BmcBootstrapCreatePool, refusal: refusal }
-    RestAnswered { answer } =>
+    extdeps.transports.rest.RestAnswered { answer } =>
       bmc_bootstrap_create_provider(
         access_token: access_token,
         sa_email: sa_email,
@@ -95,14 +89,14 @@ pattern bmc_bootstrap_create_pool(
 
 pattern bmc_bootstrap_create_provider(
   access_token: Secret,
-  sa_email: ServiceAccountEmail,
+  sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
   pool_op: String
 ) -> BmcBootstrapProvision
   uses net: std.resources.Network
 {
-  node provider: gcp.IamAdmin.CreateWorkloadIdentityPoolProvider(
+  node provider: extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.CreateWorkloadIdentityPoolProvider(
     access_token: access_token,
-    project_id: bmc_secrets_project_id,
+    project_id: gunbc.assimilate.bmc_token_federation.bmc_secrets_project_id,
     pool_id: bmc_wif_pool_id,
     provider_id: bmc_wif_provider_id,
     issuer_uri: bmc_wif_issuer_uri,
@@ -111,9 +105,9 @@ pattern bmc_bootstrap_create_provider(
   )
 
   return match provider {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       BmcBootstrapProvisionRefused { step: BmcBootstrapCreateProvider, refusal: refusal }
-    RestAnswered { answer } =>
+    extdeps.transports.rest.RestAnswered { answer } =>
       BmcBootstrapProvisioned {
         sa_email: sa_email,
         pool_op: pool_op,

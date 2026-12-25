@@ -1,16 +1,35 @@
 module gunbc.planning.piece.v1_one_type_checker
 
-import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, owed_tests, NewModule, new_module }
 
-data v1_one_type_checker_witness_module: NewModule = new_module(path: "test.claim.v1_one_type_checker_witness")
+data v1_one_type_checker_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.v1_one_type_checker_witness")
 
-data v1_one_type_checker: Piece = Piece {
-  id: pid(s: "v1-one-type-checker"),
-  identity: minted(s: "rn_BAWAZN7VGX6SZFF3KX5ZFDKWK9"),
-  owner: NamespaceOwner,
-  name: "v1 checks every declared position with one type checker",
-  produces: [creates(module_path: v1_one_type_checker_witness_module)],
+data v1_one_type_checker: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v1-one-type-checker"),
+  identity: gunbc.planning.piece.minted(s: "rn_BAWAZN7VGX6SZFF3KX5ZFDKWK9"),
+  owner: gunbc.planning.piece.NamespaceOwner,
+  name: "v1 checks every declared position with one bidirectional type checker",
+  produces: [
+    gunbc.planning.piece.creates(module_path: v1_one_type_checker_witness_module),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "declared_type_inhabitance"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "declared_type_conformance_diags_core"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "record_field_type_diags"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "direct_call_optional_payload_diags"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "kernel_lane_admitted_position"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "nominal_product_head_name"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "nominal_coproduct_head_name"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "direct_call_arg_type_mismatch"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "direct_call_structured_application_mismatch_diags"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer_types", decl_name: "type_variables_identical_by_owner"),
+  ],
   delivers: [],
-  needs: [],
-  checks: [owed_tests(module_path: v1_one_type_checker_witness_module)],
+  needs: [
+    gunbc.planning.piece.v1_checked_patterns.v1_checked_patterns.id,
+    gunbc.planning.piece.v1_checked_applications.v1_checked_applications.id,
+    gunbc.planning.piece.settled_types_are_compared_by_one_function.settled_types_are_compared_by_one_function.id,
+    gunbc.planning.piece.applied_type_arguments_are_compared_by_declaration.applied_type_arguments_are_compared_by_declaration.id,
+    gunbc.planning.piece.aliases_of_kernel_types_settle_before_comparison.aliases_of_kernel_types_settle_before_comparison.id,
+    gunbc.planning.piece.a_payload_of_another_declared_type_refuses.a_payload_of_another_declared_type_refuses.id,
+    gunbc.planning.piece.a_kernel_value_is_refused_at_a_declared_type_however_it_is_named.a_kernel_value_is_refused_at_a_declared_type_however_it_is_named.id,
+  ],
+  checks: [gunbc.planning.piece.owed_tests(module_path: v1_one_type_checker_witness_module)],
 }

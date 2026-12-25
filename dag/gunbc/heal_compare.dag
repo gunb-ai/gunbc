@@ -1,44 +1,5 @@
 module gunbc.heal_compare
 
-import std.types { String, List, Bool, Int }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.algebra { trim }
-import std.optional { Optional, Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.posix.test_utility { test_symbolic_link_command, test_exists_command, test_regular_file_command, test_directory_command }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound, json_document_gap_text }
-import extdeps.exec.command { ArgvCommand }
-import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_stage0_wet_command }
-import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
-import extdeps.rust.cargo { cargo_default_target_relative_segment }
-import v2.compiler.self_host.stage0_crate_layout {
-  hand_maintained_stage0_filenames,
-  hand_maintained_stage0_dirs,
-  emitter_produced_divergent_stage0_files,
-}
-import v2.compiler.self_host.seed_retention_frontier { seed_retention_frontier_top_level_src_basenames }
-import gunbc.rust_emitted_edge { rust_module_emit_filename }
-import gunbc.generated_artifact { artifact_path }
-import gunbc.seed_build_artifact_emit { seed_build_productions }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
-import gunbc.instruments.seed_build_artifacts_regen { main_wet }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import gunbc.heal_check {
-  heal_stage0_mirror_directory,
-  HealFinding, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, EmittedNotCommitted, CommittedNotEmitted,
-  EmittedShadowsHandMaintained, HandMaintainedUndeclaredDivergence, DivergenceDeclarationDissolved,
-  DivergenceDeclarationUnproduced, HandMaintainedUnverifiable, ArtifactRefused, PartitionCrateDrifted,
-  PartitionBoundaryUnverifiable,
-  HealCheckOutcome, HealChecked, HealNotEmittable,
-  heal_finding_repairable, heal_finding_line, heal_outcome_report,
-  heal_list_has, heal_lines, heal_join_path,
-  HealRead, HealReadBytes, HealReadAbsent, heal_read,
-  HealRun, HealRan, HealNotSpawned, heal_run, heal_run_cause, heal_run_succeeded,
-  HealListing, HealListed, HealListingRefused, heal_mirror_listing, heal_emitted_dir,
-  heal_boundary_exit_file, heal_boundary_stdout_file, heal_boundary_stderr_file, heal_boundary_not_spawned_exit,
-  heal_recheck_command,
-}
 
 data heal_scan_max_depth: Int = 16
 
@@ -46,29 +7,29 @@ data heal_repair_max_generations: Int = 6
 
 type HealTest = HealTestTrue | HealTestFalse | HealTestUnknown { cause: String }
 
-fn heal_test_of(run: HealRun) -> HealTest {
+fn heal_test_of(run: gunbc.heal_check.HealRun) -> HealTest {
   match run {
-    HealNotSpawned { cause: c } => HealTestUnknown { cause: concat("test not spawned: ", c) }
-    HealRan { exit_code: code, stdout: _, stderr: err } =>
+    gunbc.heal_check.HealNotSpawned { cause: c } => HealTestUnknown { cause: concat("test not spawned: ", c) }
+    gunbc.heal_check.HealRan { exit_code: code, stdout: _, stderr: err } =>
       if code == 0 { HealTestTrue } else if code == 1 { HealTestFalse } else { HealTestUnknown { cause: concat(concat(concat("test exited ", to_string(code)), ": "), err) } }
   }
 }
 
-fn heal_test(command: ArgvCommand) -> HealTest {
-  heal_test_of(run: heal_run(command: command))
+fn heal_test(command: extdeps.exec.command.ArgvCommand) -> HealTest {
+  heal_test_of(run: gunbc.heal_check.heal_run(command: command))
 }
 
-fn heal_committed_mirrors(listing: String, hand: List<String>) -> List<String> {
-  filter(heal_lines(text: listing), n => ends_with(s: n, suffix: ".rs") && !heal_list_has(xs: hand, x: n))
+fn heal_committed_mirrors(listing: String, hand: std.types.List<String>) -> std.types.List<String> {
+  filter(gunbc.heal_check.heal_lines(text: listing), n => ends_with(s: n, suffix: ".rs") && !gunbc.heal_check.heal_list_has(xs: hand, x: n))
 }
 
-type HealCommitted = HealCommittedMirrors { committed: List<String> } | HealCommittedRefused { cause: String }
+type HealCommitted = HealCommittedMirrors { committed: std.types.List<String> } | HealCommittedRefused { cause: String }
 
 fn heal_committed_population() -> HealCommitted {
-  match heal_mirror_listing() {
-    HealListingRefused { cause: c } => HealCommittedRefused { cause: c }
-    HealListed { entries: listing } => {
-      let committed = heal_committed_mirrors(listing: listing, hand: hand_maintained_stage0_filenames())
+  match gunbc.heal_check.heal_mirror_listing() {
+    gunbc.heal_check.HealListingRefused { cause: c } => HealCommittedRefused { cause: c }
+    gunbc.heal_check.HealListed { entries: listing } => {
+      let committed = heal_committed_mirrors(listing: listing, hand: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames())
       if count(committed) == 0 {
         HealCommittedRefused { cause: "the committed generated population is empty" }
       } else {
@@ -79,16 +40,16 @@ fn heal_committed_population() -> HealCommitted {
 }
 
 type HealEmittedPopulation
-  = HealEmittedRoster { all_emitted: List<String>, emitted: List<String> }
+  = HealEmittedRoster { all_emitted: std.types.List<String>, emitted: std.types.List<String> }
   | HealEmittedRefused { cause: String }
 
 fn heal_emitted_population(work: String) -> HealEmittedPopulation {
-  match heal_read(path: heal_join_path(dir: heal_emitted_dir(work: work), name: "generated.txt")) {
-    HealReadAbsent { cause: why } => HealEmittedRefused { cause: concat("the emission wrote no generated roster: ", why) }
-    HealReadBytes { content: roster } => {
-      let hand = hand_maintained_stage0_filenames()
-      let all_emitted = heal_lines(text: roster)
-      let emitted = filter(all_emitted, n => !heal_list_has(xs: hand, x: n))
+  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_emitted_dir(work: work), name: "generated.txt")) {
+    gunbc.heal_check.HealReadAbsent { cause: why } => HealEmittedRefused { cause: concat("the emission wrote no generated roster: ", why) }
+    gunbc.heal_check.HealReadBytes { content: roster } => {
+      let hand = v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames()
+      let all_emitted = gunbc.heal_check.heal_lines(text: roster)
+      let emitted = filter(all_emitted, n => !gunbc.heal_check.heal_list_has(xs: hand, x: n))
       if count(emitted) == 0 {
         HealEmittedRefused { cause: "the emission declared no generated surface" }
       } else {
@@ -98,22 +59,22 @@ fn heal_emitted_population(work: String) -> HealEmittedPopulation {
   }
 }
 
-type HealScan = HealScanned { names: List<String> } | HealScanRefused { cause: String }
+type HealScan = HealScanned { names: std.types.List<String> } | HealScanRefused { cause: String }
 
 fn heal_rs_under(dir: String, depth: Int) -> HealScan {
   if depth > heal_scan_max_depth {
     HealScanRefused { cause: concat(concat(dir, " is deeper than the scan bound "), to_string(heal_scan_max_depth)) }
   } else {
-    let listed = Filesystem.List(path: dir)
+    let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
     if !listed.success {
       HealScanRefused { cause: concat(concat(concat("could not list ", dir), ": "), listed.error) }
     } else {
-      fold(heal_lines(text: listed.entries), init: HealScanned { names: [] }, f: fn(acc, name) {
+      fold(gunbc.heal_check.heal_lines(text: listed.entries), init: HealScanned { names: [] }, f: fn(acc, name) {
         match acc {
           HealScanRefused { cause: _ } => acc
           HealScanned { names: found } => {
-            let child = heal_join_path(dir: dir, name: name)
-            match heal_test(command: test_directory_command(path: child)) {
+            let child = gunbc.heal_check.heal_join_path(dir: dir, name: name)
+            match heal_test(command: extdeps.posix.test_utility.test_directory_command(path: child)) {
               HealTestUnknown { cause: c } => HealScanRefused { cause: concat(concat(child, ": "), c) }
               HealTestTrue =>
                 match heal_rs_under(dir: child, depth: depth + 1) {
@@ -132,106 +93,108 @@ fn heal_rs_under(dir: String, depth: Int) -> HealScan {
 type HealHome = HealHomeFound { home: String } | HealHomeNone | HealHomeUnknown { cause: String }
 
 fn heal_hand_home_of(basename: String) -> HealHome {
-  fold(hand_maintained_stage0_dirs(), init: HealHomeNone, f: fn(found, home) {
+  fold(v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs(), init: HealHomeNone, f: fn(found, home) {
     match found {
       HealHomeNone =>
-        match heal_rs_under(dir: heal_join_path(dir: heal_stage0_mirror_directory, name: home), depth: 0) {
+        match heal_rs_under(dir: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: home), depth: 0) {
           HealScanRefused { cause: c } => HealHomeUnknown { cause: c }
-          HealScanned { names: ns } => if heal_list_has(xs: ns, x: basename) { HealHomeFound { home: home } } else { HealHomeNone }
+          HealScanned { names: ns } => if gunbc.heal_check.heal_list_has(xs: ns, x: basename) { HealHomeFound { home: home } } else { HealHomeNone }
         }
       _ => found
     }
   })
 }
 
-type HealPartition = HealPartitionModules { modules: List<String> } | HealPartitionUnavailable { reason: String }
+type HealPartition = HealPartitionModules { modules: std.types.List<String> } | HealPartitionUnavailable { reason: String }
 
 fn heal_partition(emitted_dir: String) -> HealPartition {
-  match heal_read(path: heal_join_path(dir: emitted_dir, name: "partition.txt")) {
-    HealReadBytes { content: c } => HealPartitionModules { modules: heal_lines(text: c) }
-    HealReadAbsent { cause: _ } =>
-      match heal_read(path: heal_join_path(dir: emitted_dir, name: "partition-unavailable.txt")) {
-        HealReadBytes { content: c } => HealPartitionUnavailable { reason: trim(s: c) }
-        HealReadAbsent { cause: why } => HealPartitionUnavailable { reason: concat("the emission wrote neither partition roster: ", why) }
+  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "partition.txt")) {
+    gunbc.heal_check.HealReadBytes { content: c } => HealPartitionModules { modules: gunbc.heal_check.heal_lines(text: c) }
+    gunbc.heal_check.HealReadAbsent { cause: _ } =>
+      match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "partition-unavailable.txt")) {
+        gunbc.heal_check.HealReadBytes { content: c } => HealPartitionUnavailable { reason: std.algebra.trim(s: c) }
+        gunbc.heal_check.HealReadAbsent { cause: why } => HealPartitionUnavailable { reason: concat("the emission wrote neither partition roster: ", why) }
       }
   }
 }
 
-fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> HealFinding {
+data heal_emitted_not_committed_advice: String = "The module has no row in v2.workflow.rust_crate_partition. If the seed's own crate needs it (a module under src/v1, or one that v1.compiler.seed_host_policy seed_rust_module_inputs lists, or one that such a module reaches directly or through others), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; if it is meant for a partition crate, add its row there."
+
+fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> gunbc.heal_check.HealFinding {
   match partition {
     HealPartitionUnavailable { reason: r } =>
-      EmittedNotCommitted { basename: basename, why: concat("the declared partition could not be read: ", r) }
+      gunbc.heal_check.EmittedNotCommitted { basename: basename, why: concat("the declared partition could not be read: ", r) }
     HealPartitionModules { modules: ms } => {
-      let projecting = filter(ms, m => concat(rust_module_emit_filename(module_name: m), ".rs") == basename)
+      let projecting = filter(ms, m => concat(gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: m), ".rs") == basename)
       if count(projecting) == 1 {
-        MirrorAdmitted { basename: basename, module: join(projecting, "") }
+        gunbc.heal_check.MirrorAdmitted { basename: basename, module: join(projecting, "") }
       } else if count(projecting) == 0 {
-        EmittedNotCommitted { basename: basename, why: "it is not the mirror of any module the change's partition declares; add the module's row in v2.workflow.rust_crate_partition if it is meant to be one" }
+        gunbc.heal_check.EmittedNotCommitted { basename: basename, why: heal_emitted_not_committed_advice }
       } else {
-        EmittedNotCommitted { basename: basename, why: concat("it is the mirror of more than one declared module: ", join(projecting, ", ")) }
+        gunbc.heal_check.EmittedNotCommitted { basename: basename, why: concat("it is the mirror of more than one declared module: ", join(projecting, ", ")) }
       }
     }
   }
 }
 
-fn heal_population_findings(committed: List<String>, emitted: List<String>, partition: HealPartition) -> List<HealFinding> {
-  let retained = seed_retention_frontier_top_level_src_basenames()
-  let new_names = filter(emitted, n => !heal_list_has(xs: committed, x: n))
+fn heal_population_findings(committed: std.types.List<String>, emitted: std.types.List<String>, partition: HealPartition) -> std.types.List<gunbc.heal_check.HealFinding> {
+  let retained = v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_top_level_src_basenames()
+  let new_names = filter(emitted, n => !gunbc.heal_check.heal_list_has(xs: committed, x: n))
   let from_new = map(new_names, n => {
     match heal_hand_home_of(basename: n) {
-      HealHomeFound { home: h } => EmittedShadowsHandMaintained { basename: n, home: h }
-      HealHomeUnknown { cause: c } => HandMaintainedUnverifiable { basename: n, cause: concat("hand-maintained source could not be scanned for a collision: ", c) }
+      HealHomeFound { home: h } => gunbc.heal_check.EmittedShadowsHandMaintained { basename: n, home: h }
+      HealHomeUnknown { cause: c } => gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: concat("hand-maintained source could not be scanned for a collision: ", c) }
       HealHomeNone => heal_emitted_not_committed(basename: n, partition: partition)
     }
   })
-  let gone = map(filter(committed, n => !heal_list_has(xs: emitted, x: n) && !heal_list_has(xs: retained, x: n)), n => CommittedNotEmitted { basename: n })
+  let gone = map(filter(committed, n => !gunbc.heal_check.heal_list_has(xs: emitted, x: n) && !gunbc.heal_check.heal_list_has(xs: retained, x: n)), n => gunbc.heal_check.CommittedNotEmitted { basename: n })
   concat(from_new, gone)
 }
 
-fn heal_mirror_findings(committed: List<String>, emitted: List<String>, emitted_src: String) -> List<HealFinding> {
-  let both = filter(committed, n => heal_list_has(xs: emitted, x: n))
+fn heal_mirror_findings(committed: std.types.List<String>, emitted: std.types.List<String>, emitted_src: String) -> std.types.List<gunbc.heal_check.HealFinding> {
+  let both = filter(committed, n => gunbc.heal_check.heal_list_has(xs: emitted, x: n))
   fold(both, init: [], f: fn(acc, n) {
-    match heal_read(path: heal_join_path(dir: heal_stage0_mirror_directory, name: n)) {
-      HealReadAbsent { cause: why } => concat(acc, [HandMaintainedUnverifiable { basename: n, cause: concat("committed mirror unreadable: ", why) }])
-      HealReadBytes { content: committed_bytes } =>
-        match heal_read(path: heal_join_path(dir: emitted_src, name: n)) {
-          HealReadAbsent { cause: why } => concat(acc, [HandMaintainedUnverifiable { basename: n, cause: concat("emitted mirror unreadable: ", why) }])
-          HealReadBytes { content: emitted_bytes } => if committed_bytes == emitted_bytes { acc } else { concat(acc, [MirrorDrifted { basename: n }]) }
+    match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: n)) {
+      gunbc.heal_check.HealReadAbsent { cause: why } => concat(acc, [gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: concat("committed mirror unreadable: ", why) }])
+      gunbc.heal_check.HealReadBytes { content: committed_bytes } =>
+        match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_src, name: n)) {
+          gunbc.heal_check.HealReadAbsent { cause: why } => concat(acc, [gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: concat("emitted mirror unreadable: ", why) }])
+          gunbc.heal_check.HealReadBytes { content: emitted_bytes } => if committed_bytes == emitted_bytes { acc } else { concat(acc, [gunbc.heal_check.MirrorDrifted { basename: n }]) }
         }
     }
   })
 }
 
-fn heal_hand_read_failure(basename: String, emitted: List<String>, declared_divergent: Bool, cause: String) -> List<HealFinding> {
-  if heal_list_has(xs: emitted, x: basename) {
-    [HandMaintainedUnverifiable { basename: basename, cause: cause }]
+fn heal_hand_read_failure(basename: String, emitted: std.types.List<String>, declared_divergent: Bool, cause: String) -> std.types.List<gunbc.heal_check.HealFinding> {
+  if gunbc.heal_check.heal_list_has(xs: emitted, x: basename) {
+    [gunbc.heal_check.HandMaintainedUnverifiable { basename: basename, cause: cause }]
   } else if declared_divergent {
-    [DivergenceDeclarationUnproduced { basename: basename }]
+    [gunbc.heal_check.DivergenceDeclarationUnproduced { basename: basename }]
   } else {
     []
   }
 }
 
-fn heal_hand_findings(emitted: List<String>, emitted_src: String, work: String) -> List<HealFinding> {
-  let declared = emitter_produced_divergent_stage0_files()
-  fold(hand_maintained_stage0_filenames(), init: [], f: fn(acc, n) {
-    let is_declared = heal_list_has(xs: declared, x: n)
-    match heal_read(path: heal_join_path(dir: emitted_src, name: n)) {
-      HealReadAbsent { cause: why } =>
+fn heal_hand_findings(emitted: std.types.List<String>, emitted_src: String, work: String) -> std.types.List<gunbc.heal_check.HealFinding> {
+  let declared = v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_stage0_files()
+  fold(v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames(), init: [], f: fn(acc, n) {
+    let is_declared = gunbc.heal_check.heal_list_has(xs: declared, x: n)
+    match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_src, name: n)) {
+      gunbc.heal_check.HealReadAbsent { cause: why } =>
         concat(acc, heal_hand_read_failure(basename: n, emitted: emitted, declared_divergent: is_declared, cause: why))
-      HealReadBytes { content: emitted_bytes } => {
-        let normalized_path = heal_join_path(dir: work, name: concat("committed-", n))
-        let run = heal_run(command: gunbc_stage0_command(operation: "normalize-rust", operands: [heal_join_path(dir: heal_stage0_mirror_directory, name: n), normalized_path]))
-        if !heal_run_succeeded(run: run) {
-          concat(acc, [HandMaintainedUnverifiable { basename: n, cause: heal_run_cause(run: run) }])
+      gunbc.heal_check.HealReadBytes { content: emitted_bytes } => {
+        let normalized_path = gunbc.heal_check.heal_join_path(dir: work, name: concat("committed-", n))
+        let run = gunbc.heal_check.heal_run(command: gunbc.gunbc_cli_command.gunbc_stage0_command(operation: "normalize-rust", operands: [gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: n), normalized_path]))
+        if !gunbc.heal_check.heal_run_succeeded(run: run) {
+          concat(acc, [gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: gunbc.heal_check.heal_run_cause(run: run) }])
         } else {
-          match heal_read(path: normalized_path) {
-            HealReadAbsent { cause: why } => concat(acc, [HandMaintainedUnverifiable { basename: n, cause: why }])
-            HealReadBytes { content: committed_norm } =>
+          match gunbc.heal_check.heal_read(path: normalized_path) {
+            gunbc.heal_check.HealReadAbsent { cause: why } => concat(acc, [gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: why }])
+            gunbc.heal_check.HealReadBytes { content: committed_norm } =>
               if committed_norm != emitted_bytes {
-                if is_declared { acc } else { concat(acc, [HandMaintainedUndeclaredDivergence { basename: n }]) }
+                if is_declared { acc } else { concat(acc, [gunbc.heal_check.HandMaintainedUndeclaredDivergence { basename: n }]) }
               } else if is_declared {
-                concat(acc, [DivergenceDeclarationDissolved { basename: n }])
+                concat(acc, [gunbc.heal_check.DivergenceDeclarationDissolved { basename: n }])
               } else {
                 acc
               }
@@ -242,46 +205,46 @@ fn heal_hand_findings(emitted: List<String>, emitted_src: String, work: String) 
   })
 }
 
-fn heal_artifact_findings() -> List<HealFinding> {
-  fold(seed_build_productions(), init: [], f: fn(acc, p) {
-    let path = artifact_path(a: p.artifact)
+fn heal_artifact_findings() -> std.types.List<gunbc.heal_check.HealFinding> {
+  fold(gunbc.seed_build_artifact_emit.seed_build_productions(), init: [], f: fn(acc, p) {
+    let path = gunbc.generated_artifact.artifact_path(a: p.artifact)
     match p.generate() {
-      ArtifactGenerationRefused { reason: r } => concat(acc, [ArtifactRefused { path: path, cause: r }])
-      ArtifactGenerated { content: c } =>
-        match heal_read(path: path) {
-          HealReadAbsent { cause: _ } => concat(acc, [ArtifactDrifted { path: path }])
-          HealReadBytes { content: committed } => if committed == c { acc } else { concat(acc, [ArtifactDrifted { path: path }]) }
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: r } => concat(acc, [gunbc.heal_check.ArtifactRefused { path: path, cause: r }])
+      gunbc.generated_artifact_production.ArtifactGenerated { content: c } =>
+        match gunbc.heal_check.heal_read(path: path) {
+          gunbc.heal_check.HealReadAbsent { cause: _ } => concat(acc, [gunbc.heal_check.ArtifactDrifted { path: path }])
+          gunbc.heal_check.HealReadBytes { content: committed } => if committed == c { acc } else { concat(acc, [gunbc.heal_check.ArtifactDrifted { path: path }]) }
         }
     }
   })
 }
 
-type HealBoundaryReport = HealBoundaryDivergent { paths: List<String> } | HealBoundaryUnreadable { cause: String }
+type HealBoundaryReport = HealBoundaryDivergent { paths: std.types.List<String> } | HealBoundaryUnreadable { cause: String }
 
 data heal_partition_boundary_schema: String = "gunbc.partition_boundary_report.v1"
 
 fn heal_last_line(text: String) -> String {
-  fold(heal_lines(text: text), init: "", f: fn(acc, l) { if l != "" { l } else { acc } })
+  fold(gunbc.heal_check.heal_lines(text: text), init: "", f: fn(acc, l) { if l != "" { l } else { acc } })
 }
 
-fn heal_json_strings(xs: List<JsonValue>) -> HealBoundaryReport {
+fn heal_json_strings(xs: std.types.List<extdeps.languages.json.emit.JsonValue>) -> HealBoundaryReport {
   fold(xs, init: HealBoundaryDivergent { paths: [] }, f: fn(acc, x) {
     match acc {
       HealBoundaryUnreadable { cause: _ } => acc
       HealBoundaryDivergent { paths: ps } =>
         match x {
-          JsonString { value: v } => HealBoundaryDivergent { paths: concat(ps, [v]) }
+          extdeps.languages.json.emit.JsonString { value: v } => HealBoundaryDivergent { paths: concat(ps, [v]) }
           _ => HealBoundaryUnreadable { cause: "a divergent entry is not a string" }
         }
     }
   })
 }
 
-fn heal_json_member_string(v: JsonValue, key: String) -> String {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: m } =>
+fn heal_json_member_string(v: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: m } =>
       match m {
-        JsonString { value: x } => x
+        extdeps.languages.json.emit.JsonString { value: x } => x
         _ => ""
       }
     _ => ""
@@ -289,16 +252,16 @@ fn heal_json_member_string(v: JsonValue, key: String) -> String {
 }
 
 fn heal_partition_boundary_report(stdout: String) -> HealBoundaryReport {
-  match parse_json_document(s: heal_last_line(text: stdout)) {
-    JsonDocumentUnreadable { gap: g } => HealBoundaryUnreadable { cause: concat("the boundary report did not parse: ", json_document_gap_text(gap: g)) }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: heal_last_line(text: stdout)) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => HealBoundaryUnreadable { cause: concat("the boundary report did not parse: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       if heal_json_member_string(v: v, key: "schema") != heal_partition_boundary_schema {
         HealBoundaryUnreadable { cause: concat("the boundary report does not carry the schema ", heal_partition_boundary_schema) }
       } else {
-        match json_object_unique_member(v: v, key: "divergent") {
-          JsonMemberFound { value: d } =>
+        match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "divergent") {
+          extdeps.languages.json.parse.JsonMemberFound { value: d } =>
             match d {
-              JsonArray { elements: es } => heal_json_strings(xs: es)
+              extdeps.languages.json.emit.JsonArray { elements: es } => heal_json_strings(xs: es)
               _ => HealBoundaryUnreadable { cause: "the boundary report's divergent member is not a list" }
             }
           _ => HealBoundaryUnreadable { cause: "the boundary report carries no single divergent member" }
@@ -307,40 +270,40 @@ fn heal_partition_boundary_report(stdout: String) -> HealBoundaryReport {
   }
 }
 
-fn heal_partition_boundary_findings_of(run: HealRun) -> List<HealFinding> {
+fn heal_partition_boundary_findings_of(run: gunbc.heal_check.HealRun) -> std.types.List<gunbc.heal_check.HealFinding> {
   match run {
-    HealNotSpawned { cause: c } => [PartitionBoundaryUnverifiable { cause: concat("emit-partition-crates not spawned: ", c) }]
-    HealRan { exit_code: code, stdout: out, stderr: err } =>
+    gunbc.heal_check.HealNotSpawned { cause: c } => [gunbc.heal_check.PartitionBoundaryUnverifiable { cause: concat("emit-partition-crates not spawned: ", c) }]
+    gunbc.heal_check.HealRan { exit_code: code, stdout: out, stderr: err } =>
       match heal_partition_boundary_report(stdout: out) {
-        HealBoundaryUnreadable { cause: c } => [PartitionBoundaryUnverifiable { cause: concat(concat(concat(concat(c, "; exit "), to_string(code)), ": "), err) }]
+        HealBoundaryUnreadable { cause: c } => [gunbc.heal_check.PartitionBoundaryUnverifiable { cause: concat(concat(concat(concat(c, "; exit "), to_string(code)), ": "), err) }]
         HealBoundaryDivergent { paths: ps } =>
           if code == 0 && count(ps) == 0 {
             []
           } else if code == 1 && count(ps) > 0 {
-            map(ps, p => PartitionCrateDrifted { path: p })
+            map(ps, p => gunbc.heal_check.PartitionCrateDrifted { path: p })
           } else {
-            [PartitionBoundaryUnverifiable { cause: concat(concat(concat("the boundary report lists ", to_string(count(ps))), " drifted files against exit "), to_string(code)) }]
+            [gunbc.heal_check.PartitionBoundaryUnverifiable { cause: concat(concat(concat("the boundary report lists ", to_string(count(ps))), " drifted files against exit "), to_string(code)) }]
           }
       }
   }
 }
 
 fn heal_recorded_boundary_run(work: String) -> HealBoundaryRecord {
-  match heal_read(path: heal_join_path(dir: work, name: heal_boundary_exit_file)) {
-    HealReadAbsent { cause: why } => HealBoundaryRecordUnreadable { cause: concat("the exit: ", why) }
-    HealReadBytes { content: exit } =>
-      match heal_read(path: heal_join_path(dir: work, name: heal_boundary_stderr_file)) {
-        HealReadAbsent { cause: why } => HealBoundaryRecordUnreadable { cause: concat("the stderr: ", why) }
-        HealReadBytes { content: err } =>
-          if exit == heal_boundary_not_spawned_exit {
-            HealBoundaryRecorded { run: HealNotSpawned { cause: err } }
+  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: work, name: gunbc.heal_check.heal_boundary_exit_file)) {
+    gunbc.heal_check.HealReadAbsent { cause: why } => HealBoundaryRecordUnreadable { cause: concat("the exit: ", why) }
+    gunbc.heal_check.HealReadBytes { content: exit } =>
+      match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: work, name: gunbc.heal_check.heal_boundary_stderr_file)) {
+        gunbc.heal_check.HealReadAbsent { cause: why } => HealBoundaryRecordUnreadable { cause: concat("the stderr: ", why) }
+        gunbc.heal_check.HealReadBytes { content: err } =>
+          if exit == gunbc.heal_check.heal_boundary_not_spawned_exit {
+            HealBoundaryRecorded { run: gunbc.heal_check.HealNotSpawned { cause: err } }
           } else {
-            match heal_read(path: heal_join_path(dir: work, name: heal_boundary_stdout_file)) {
-              HealReadAbsent { cause: why } => HealBoundaryRecordUnreadable { cause: concat("the stdout: ", why) }
-              HealReadBytes { content: out } =>
+            match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: work, name: gunbc.heal_check.heal_boundary_stdout_file)) {
+              gunbc.heal_check.HealReadAbsent { cause: why } => HealBoundaryRecordUnreadable { cause: concat("the stdout: ", why) }
+              gunbc.heal_check.HealReadBytes { content: out } =>
                 match parse_int(s: exit) {
-                  Absent => HealBoundaryRecordUnreadable { cause: concat("the exit is not a number: ", exit) }
-                  Present { value: code } => HealBoundaryRecorded { run: HealRan { exit_code: code, stdout: out, stderr: err } }
+                  std.optional.Absent => HealBoundaryRecordUnreadable { cause: concat("the exit is not a number: ", exit) }
+                  std.optional.Present { value: code } => HealBoundaryRecorded { run: gunbc.heal_check.HealRan { exit_code: code, stdout: out, stderr: err } }
                 }
             }
           }
@@ -348,28 +311,28 @@ fn heal_recorded_boundary_run(work: String) -> HealBoundaryRecord {
   }
 }
 
-type HealBoundaryRecord = HealBoundaryRecorded { run: HealRun } | HealBoundaryRecordUnreadable { cause: String }
+type HealBoundaryRecord = HealBoundaryRecorded { run: gunbc.heal_check.HealRun } | HealBoundaryRecordUnreadable { cause: String }
 
-fn heal_partition_boundary_findings(work: String) -> List<HealFinding> {
+fn heal_partition_boundary_findings(work: String) -> std.types.List<gunbc.heal_check.HealFinding> {
   match heal_recorded_boundary_run(work: work) {
-    HealBoundaryRecordUnreadable { cause: c } => [PartitionBoundaryUnverifiable { cause: concat("the recorded boundary run could not be read: ", c) }]
+    HealBoundaryRecordUnreadable { cause: c } => [gunbc.heal_check.PartitionBoundaryUnverifiable { cause: concat("the recorded boundary run could not be read: ", c) }]
     HealBoundaryRecorded { run: r } => heal_partition_boundary_findings_of(run: r)
   }
 }
 
-fn heal_check_outcome_in(work: String) -> HealCheckOutcome {
-  let emitted_dir = heal_emitted_dir(work: work)
-  let emitted_src = heal_join_path(dir: emitted_dir, name: "src")
+fn heal_check_outcome_in(work: String) -> gunbc.heal_check.HealCheckOutcome {
+  let emitted_dir = gunbc.heal_check.heal_emitted_dir(work: work)
+  let emitted_src = gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "src")
   match heal_committed_population() {
-    HealCommittedRefused { cause: c } => HealNotEmittable { cause: c }
+    HealCommittedRefused { cause: c } => gunbc.heal_check.HealNotEmittable { cause: c }
     HealCommittedMirrors { committed: committed } =>
       match heal_emitted_population(work: work) {
-        HealEmittedRefused { cause: c } => HealNotEmittable { cause: c }
+        HealEmittedRefused { cause: c } => gunbc.heal_check.HealNotEmittable { cause: c }
         HealEmittedRoster { all_emitted: all_emitted, emitted: emitted } =>
-          HealChecked {
+          gunbc.heal_check.HealChecked {
             work: work,
             mirrors: count(committed),
-            artifacts: count(seed_build_productions()),
+            artifacts: count(gunbc.seed_build_artifact_emit.seed_build_productions()),
             findings: concat(
               concat(heal_population_findings(committed: committed, emitted: emitted, partition: heal_partition(emitted_dir: emitted_dir)), heal_mirror_findings(committed: committed, emitted: emitted, emitted_src: emitted_src)),
               concat(concat(heal_hand_findings(emitted: all_emitted, emitted_src: emitted_src, work: work), heal_artifact_findings()), heal_partition_boundary_findings(work: work))
@@ -379,25 +342,25 @@ fn heal_check_outcome_in(work: String) -> HealCheckOutcome {
   }
 }
 
-fn heal_report_written(work: String, report: String) -> ProcessExit {
-  let w = Filesystem.Write(path: heal_join_path(dir: work, name: "report.txt"), content: concat(report, "\n"))
-  if w.success { ExitSuccess } else { exit_failure(reason: concat(concat(report, "\nheal-check: the report could not be written: "), w.error)) }
+fn heal_report_written(work: String, report: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.heal_check.heal_join_path(dir: work, name: "report.txt"), content: concat(report, "\n"))
+  if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat(concat(report, "\nheal-check: the report could not be written: "), w.error)) }
 }
 
-fn heal_answer(exit: ProcessExit) -> CliWireResponse {
+fn heal_answer(exit: std.process.ProcessExit) -> gunbc.cli_wire.CliWireResponse {
   match exit {
-    ExitSuccess => CliWirePrintable { bytes: "", exit: exit }
-    ExitFailure { code: _, reason: r } => CliWirePrintable { bytes: r, exit: exit }
+    std.process.ExitSuccess => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: exit }
+    std.process.ExitFailure { code: _, reason: r } => gunbc.cli_wire.CliWirePrintable { bytes: r, exit: exit }
   }
 }
 
-fn heal_check_emitted(work: String) -> CliWireResponse {
+fn heal_check_emitted(work: String) -> gunbc.cli_wire.CliWireResponse {
   let outcome = heal_check_outcome_in(work: work)
-  let report = heal_outcome_report(outcome: outcome)
+  let report = gunbc.heal_check.heal_outcome_report(outcome: outcome)
   heal_answer(exit: match outcome {
-    HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
-      if count(fs) == 0 { heal_report_written(work: w, report: report) } else { exit_failure(reason: report) }
-    HealNotEmittable { cause: _ } => exit_failure(reason: report)
+    gunbc.heal_check.HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
+      if count(fs) == 0 { heal_report_written(work: w, report: report) } else { std.process.exit_failure(reason: report) }
+    gunbc.heal_check.HealNotEmittable { cause: _ } => std.process.exit_failure(reason: report)
   })
 }
 
@@ -425,23 +388,23 @@ fn heal_destination_verdict(link: HealTest, exists: HealTest, regular: HealTest,
 
 fn heal_destination_refusal(path: String, expect_present: Bool) -> String {
   heal_destination_verdict(
-    link: heal_test(command: test_symbolic_link_command(path: path)),
-    exists: heal_test(command: test_exists_command(path: path)),
-    regular: heal_test(command: test_regular_file_command(path: path)),
+    link: heal_test(command: extdeps.posix.test_utility.test_symbolic_link_command(path: path)),
+    exists: heal_test(command: extdeps.posix.test_utility.test_exists_command(path: path)),
+    regular: heal_test(command: extdeps.posix.test_utility.test_regular_file_command(path: path)),
     expect_present: expect_present,
   )
 }
 
 fn heal_install_one(basename: String, emitted_src: String, expect_present: Bool) -> String {
-  let dest = heal_join_path(dir: heal_stage0_mirror_directory, name: basename)
+  let dest = gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: basename)
   let refused = heal_destination_refusal(path: dest, expect_present: expect_present)
   if refused != "" {
     concat(concat(concat("refused to write ", dest), ": "), refused)
   } else {
-    match heal_read(path: heal_join_path(dir: emitted_src, name: basename)) {
-      HealReadAbsent { cause: why } => concat(concat(concat("emitted ", basename), " unreadable: "), why)
-      HealReadBytes { content: c } => {
-        let w = Filesystem.Write(path: dest, content: c)
+    match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_src, name: basename)) {
+      gunbc.heal_check.HealReadAbsent { cause: why } => concat(concat(concat("emitted ", basename), " unreadable: "), why)
+      gunbc.heal_check.HealReadBytes { content: c } => {
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: dest, content: c)
         if w.success { "" } else { concat(concat(concat("write ", basename), " failed: "), w.error) }
       }
     }
@@ -449,36 +412,37 @@ fn heal_install_one(basename: String, emitted_src: String, expect_present: Bool)
 }
 
 type HealRepairAction
-  = WriteSeedBuildArtifacts
+  = WriteProgressReport
+  | WriteSeedBuildArtifacts
   | InstallMirror { basename: String, expect_present: Bool }
   | WritePartitionCrates
   | RebuildCompiler
   | RecheckInFreshProcess { generation: Int }
 
-fn heal_repair_actions(findings: List<HealFinding>, generation: Int) -> List<HealRepairAction> {
-  let artifacts = if any(findings, f => match f { ArtifactDrifted { path: _ } => true  _ => false }) { [WriteSeedBuildArtifacts] } else { [] }
+fn heal_repair_actions(findings: std.types.List<gunbc.heal_check.HealFinding>, generation: Int) -> std.types.List<HealRepairAction> {
+  let artifacts = if any(findings, f => match f { gunbc.heal_check.ArtifactDrifted { path: _ } => true  _ => false }) { [WriteSeedBuildArtifacts] } else { [] }
   let mirrors = fold(findings, init: [], f: fn(acc, f) {
     match f {
-      MirrorDrifted { basename: b } => concat(acc, [InstallMirror { basename: b, expect_present: true }])
-      MirrorAdmitted { basename: b, module: _ } => concat(acc, [InstallMirror { basename: b, expect_present: false }])
+      gunbc.heal_check.MirrorDrifted { basename: b } => concat(acc, [InstallMirror { basename: b, expect_present: true }])
+      gunbc.heal_check.MirrorAdmitted { basename: b, module: _ } => concat(acc, [InstallMirror { basename: b, expect_present: false }])
       _ => acc
     }
   })
-  let partitions = if any(findings, f => match f { PartitionCrateDrifted { path: _ } => true  _ => false }) { [WritePartitionCrates] } else { [] }
-  concat(concat(concat(artifacts, mirrors), partitions), [RebuildCompiler, RecheckInFreshProcess { generation: generation + 1 }])
+  let partitions = if any(findings, f => match f { gunbc.heal_check.PartitionCrateDrifted { path: _ } => true  _ => false }) { [WritePartitionCrates] } else { [] }
+  concat([WriteProgressReport], concat(concat(concat(artifacts, mirrors), partitions), [RebuildCompiler, RecheckInFreshProcess { generation: generation + 1 }]))
 }
 
 type HealRepairStep
   = RepairAtFixedPoint
-  | RepairNeedsAuthor { findings: List<HealFinding> }
+  | RepairNeedsAuthor { findings: std.types.List<gunbc.heal_check.HealFinding> }
   | RepairOutOfGenerations
-  | RepairApply { actions: List<HealRepairAction> }
+  | RepairApply { actions: std.types.List<HealRepairAction> }
 
-fn heal_repair_step(findings: List<HealFinding>, generation: Int) -> HealRepairStep {
+fn heal_repair_step(findings: std.types.List<gunbc.heal_check.HealFinding>, generation: Int) -> HealRepairStep {
   if count(findings) == 0 {
     RepairAtFixedPoint
-  } else if any(findings, f => !heal_finding_repairable(f: f)) {
-    RepairNeedsAuthor { findings: filter(findings, f => !heal_finding_repairable(f: f)) }
+  } else if any(findings, f => !gunbc.heal_check.heal_finding_repairable(f: f)) {
+    RepairNeedsAuthor { findings: filter(findings, f => !gunbc.heal_check.heal_finding_repairable(f: f)) }
   } else if generation >= heal_repair_max_generations {
     RepairOutOfGenerations
   } else {
@@ -486,57 +450,68 @@ fn heal_repair_step(findings: List<HealFinding>, generation: Int) -> HealRepairS
   }
 }
 
-fn heal_rebuild_compiler() -> HealRun {
-  heal_run(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: cargo_default_target_relative_segment))
+fn heal_rebuild_compiler() -> gunbc.heal_check.HealRun {
+  gunbc.heal_check.heal_run(command: extdeps.rust.cargo_build.cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: extdeps.rust.cargo.cargo_default_target_relative_segment))
 }
 
-fn heal_repair_act(action: HealRepairAction, emitted_src: String) -> String {
+data heal_repair_progress_line_is_progress: String = "this line is progress, not the verdict: the verdict is the repair's exit"
+
+fn heal_repair_progress_report(generation: Int, report: String) -> String {
+  concat(concat(concat(concat(concat("heal-repair: generation ", to_string(generation)), " is repairing these findings; "), heal_repair_progress_line_is_progress), "\n"), report)
+}
+
+fn heal_repair_act(action: HealRepairAction, emitted_src: String, work: String, report: String, generation: Int) -> String {
   match action {
+    WriteProgressReport =>
+      match heal_report_written(work: work, report: heal_repair_progress_report(generation: generation, report: report)) {
+        std.process.ExitSuccess => ""
+        std.process.ExitFailure { code: _, reason: r } => concat("progress report: ", r)
+      }
     WriteSeedBuildArtifacts =>
-      match main_wet() {
-        ExitSuccess => ""
-        ExitFailure { code: _, reason: r } => concat("seed-build artifacts: ", r)
+      match gunbc.instruments.seed_build_artifacts_regen.main_wet() {
+        std.process.ExitSuccess => ""
+        std.process.ExitFailure { code: _, reason: r } => concat("seed-build artifacts: ", r)
       }
     InstallMirror { basename: b, expect_present: e } => heal_install_one(basename: b, emitted_src: emitted_src, expect_present: e)
     WritePartitionCrates => {
-      let run = heal_run(command: gunbc_stage0_wet_command(operation: "emit-partition-crates"))
-      if heal_run_succeeded(run: run) { "" } else { concat("partition crates: ", heal_run_cause(run: run)) }
+      let run = gunbc.heal_check.heal_run(command: gunbc.gunbc_cli_command.gunbc_stage0_wet_command(operation: "emit-partition-crates"))
+      if gunbc.heal_check.heal_run_succeeded(run: run) { "" } else { concat("partition crates: ", gunbc.heal_check.heal_run_cause(run: run)) }
     }
     RebuildCompiler => {
       let built = heal_rebuild_compiler()
-      if heal_run_succeeded(run: built) { "" } else { concat("the written tree's compiler did not build: ", heal_run_cause(run: built)) }
+      if gunbc.heal_check.heal_run_succeeded(run: built) { "" } else { concat("the written tree's compiler did not build: ", gunbc.heal_check.heal_run_cause(run: built)) }
     }
     RecheckInFreshProcess { generation: g } =>
-      match heal_recheck_command(generation: g) {
-        Absent => "the re-check command could not be derived from the layout"
-        Present { value: cmd } => {
-          let run = heal_run(command: cmd)
-          if heal_run_succeeded(run: run) { "" } else { heal_run_cause(run: run) }
+      match gunbc.heal_check.heal_recheck_command(generation: g) {
+        std.optional.Absent => "the re-check command could not be derived from the layout"
+        std.optional.Present { value: cmd } => {
+          let run = gunbc.heal_check.heal_run(command: cmd)
+          if gunbc.heal_check.heal_run_succeeded(run: run) { "" } else { gunbc.heal_check.heal_run_cause(run: run) }
         }
       }
   }
 }
 
-fn heal_repair_emitted(work: String, generation: Int) -> CliWireResponse {
+fn heal_repair_emitted(work: String, generation: Int) -> gunbc.cli_wire.CliWireResponse {
   heal_answer(exit: heal_repair_verdict(outcome: heal_check_outcome_in(work: work), generation: generation))
 }
 
-fn heal_repair_verdict(outcome: HealCheckOutcome, generation: Int) -> ProcessExit {
-  let report = heal_outcome_report(outcome: outcome)
+fn heal_repair_verdict(outcome: gunbc.heal_check.HealCheckOutcome, generation: Int) -> std.process.ProcessExit {
+  let report = gunbc.heal_check.heal_outcome_report(outcome: outcome)
   match outcome {
-    HealNotEmittable { cause: _ } => exit_failure(reason: report)
-    HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
+    gunbc.heal_check.HealNotEmittable { cause: _ } => std.process.exit_failure(reason: report)
+    gunbc.heal_check.HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
       match heal_repair_step(findings: fs, generation: generation) {
         RepairAtFixedPoint => heal_report_written(work: w, report: concat(concat(concat("heal-repair: fixed point at generation ", to_string(generation)), "\n"), report))
-        RepairNeedsAuthor { findings: bad } => exit_failure(reason: concat("heal-repair: refused, these findings need an author:\n", join(map(bad, f => heal_finding_line(f: f)), "\n")))
-        RepairOutOfGenerations => exit_failure(reason: concat(concat("heal-repair: no fixed point after ", to_string(heal_repair_max_generations)), concat(" generations; still drifting:\n", report)))
+        RepairNeedsAuthor { findings: bad } => std.process.exit_failure(reason: concat("heal-repair: refused, these findings need an author:\n", join(map(bad, f => gunbc.heal_check.heal_finding_line(f: f)), "\n")))
+        RepairOutOfGenerations => std.process.exit_failure(reason: concat(concat("heal-repair: no fixed point after ", to_string(heal_repair_max_generations)), concat(" generations; still drifting:\n", report)))
         RepairApply { actions: acts } => {
-          let emitted_src = heal_join_path(dir: heal_join_path(dir: w, name: "emitted"), name: "src")
-          let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src) } })
+          let emitted_src = gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_join_path(dir: w, name: "emitted"), name: "src")
+          let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src, work: w, report: report, generation: generation) } })
           if err != "" {
-            exit_failure(reason: concat(concat(concat("heal-repair: generation ", to_string(generation)), ": "), err))
+            std.process.exit_failure(reason: concat(concat(concat("heal-repair: generation ", to_string(generation)), ": "), err))
           } else {
-            heal_report_written(work: w, report: concat(concat(concat("heal-repair: generation ", to_string(generation)), " repaired these findings and rebuilt; a fresh process of the rebuilt compiler reached the fixed point and wrote its own report\n"), report))
+            std.process.ExitSuccess
           }
         }
       }

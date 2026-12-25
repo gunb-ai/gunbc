@@ -1,60 +1,15 @@
 module test.claim.model.serving_choice_witness
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.nat { Nat }
-import std.measure {
-  ByteSize, byte_size, byte_size_count,
-  TokenCount, token_count,
-  TokensPerSecond, tokens_per_second, tokens_per_second_count,
-}
-import gunbc.model.publication { ReleaseIdentity }
-import std.content_hash {
-  ContentHash, Sha256Digest, Sha256DigestHex, as_content_hash_cryptographic,
-  Fnv1a64StructuralDigestHex, structural_content_hash, as_content_hash_structural,
-}
-import extdeps.ollama.binary_release {
-  ollama_v0_32_9_release, ollama_v0_32_9_jetpack5_release, ollama_v0_32_9_jetpack6_release,
-}
-import gunbc.model.ollama_choice {
-  PrefillRateUnmeasuredAtFloor, SemanticContextUnverifiedAtFloor,
-  FreshPrefillObservation, prefill_rate_at_floor,
-  OllamaServingRealizationIdentity, serving_realization_equal, serving_realization_identity,
-  OllamaServingRuntimeIdentity, serving_runtime_identity_for_release,
-  serving_runtime_identity_from_observation,
-  ObservedOllamaLaunchConfiguration, observed_ollama_launch_configuration,
-  ExactRuntimeConfigurationIdentity, exact_runtime_configuration_identity,
-  observed_memory_attempt, observed_fresh_prefill,
-  ExecutedRequestReceipt, executed_request_receipt, NoModelOrRequestContextOverride,
-  RequestContextOverrideObserved,
-  SemanticContextEvidence,
-  OllamaRunnerMemoryObservation, memory_fit_evidence,
-  RunnerAttemptOutcome, RunnerServed, RunnerRefusedForMemory, RunnerFailedForOtherCause,
-  MemoryFitEvidence, MemoryFitEstablished, MemoryFitRefusedForMemory, MemoryFitContradicted,
-  MemoryFitAttemptFailedOtherwise, MemoryFitUnobserved,
-  MemoryFitContradictedAtConfiguration, MemoryAttemptFailedForNonMemoryCause,
-  EvidenceIdentityIncomparable, MemoryFitIdentityIncomparable,
-  outcome_is_memory_refusal, DoesNotFitMemory, ContextBelowFloor, PrefillBelowFloor,
-  RealizationComparison, RealizationSame, RealizationDifferent, RealizationIncomparable,
-  compare_serving_realization, realization_comparison_fold,
-  FreshSessionPrefill, WarmContinuation, serving_regime_wire,
-  OllamaQuantizedCandidate, OllamaServingConstraints,
-  OllamaCandidateVerdict, ServingCandidateAdmissible, ServingCandidateRejected,
-  RejectionAxis, DoesNotFitMemory, ContextBelowFloor, PrefillBelowFloor,
-  OllamaServingChoice, ChoseCandidate, NoCandidateAdmissible, SelectionUnanswerable,
-  UnanswerableCause, UnresolvedCandidateCouldWin, CrossReleaseQualityOrderAbsent, QualityRankTie,
-  ServingCandidateUnanswerable, MissingFact, MemoryFitUnobservedAtConfiguration,
-  qualify_ollama_candidate, choose_ollama_serving_candidate, verdict_is_admissible, verdict_is_unanswerable,
-}
 
-data serving_node: NonEmptyStr = "spark-a3ee" as NonEmptyStr
+data serving_node: std.types.NonEmptyStr = "spark-a3ee" as std.types.NonEmptyStr
 
-data fixture_node: NonEmptyStr = "fixture-node" as NonEmptyStr
+data fixture_node: std.types.NonEmptyStr = "fixture-node" as std.types.NonEmptyStr
 
-data ps_instrument: NonEmptyStr = "/api/ps size and size_vram after load at explicit num_ctx" as NonEmptyStr
+data ps_instrument: std.types.NonEmptyStr = "/api/ps size and size_vram after load at explicit num_ctx" as std.types.NonEmptyStr
 
-data ollama_runtime: OllamaServingRuntimeIdentity = serving_runtime_identity_for_release(rel: ollama_v0_32_9_release)
+data ollama_runtime: gunbc.model.ollama_choice.OllamaServingRuntimeIdentity = gunbc.model.ollama_choice.serving_runtime_identity_for_release(rel: extdeps.ollama.binary_release.ollama_v0_32_9_release)
 
-fn present_memory(xs: List<OllamaRunnerMemoryObservation?>) -> List<OllamaRunnerMemoryObservation> {
+fn present_memory(xs: std.types.List<gunbc.model.ollama_choice.OllamaRunnerMemoryObservation?>) -> std.types.List<gunbc.model.ollama_choice.OllamaRunnerMemoryObservation> {
   flat_map(xs, x =>
     match x {
       Present { value: v } => [v]
@@ -62,7 +17,7 @@ fn present_memory(xs: List<OllamaRunnerMemoryObservation?>) -> List<OllamaRunner
     })
 }
 
-fn present_prefill(xs: List<FreshPrefillObservation?>) -> List<FreshPrefillObservation> {
+fn present_prefill(xs: std.types.List<gunbc.model.ollama_choice.FreshPrefillObservation?>) -> std.types.List<gunbc.model.ollama_choice.FreshPrefillObservation> {
   flat_map(xs, x =>
     match x {
       Present { value: v } => [v]
@@ -70,17 +25,17 @@ fn present_prefill(xs: List<FreshPrefillObservation?>) -> List<FreshPrefillObser
     })
 }
 
-fn digest(hex: Sha256DigestHex) -> ContentHash {
-  as_content_hash_cryptographic(digest: Sha256Digest { hex: hex })
+fn digest(hex: std.content_hash.Sha256DigestHex) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest { hex: hex })
 }
 
 fn realization(
-  release_id: ReleaseIdentity,
-  quant: NonEmptyStr,
-  artifact: ContentHash,
-  runtime: OllamaServingRuntimeIdentity,
-) -> OllamaServingRealizationIdentity {
-  serving_realization_identity(
+  release_id: gunbc.model.publication.ReleaseIdentity,
+  quant: std.types.NonEmptyStr,
+  artifact: std.content_hash.ContentHash,
+  runtime: gunbc.model.ollama_choice.OllamaServingRuntimeIdentity,
+) -> gunbc.model.ollama_choice.OllamaServingRealizationIdentity {
+  gunbc.model.ollama_choice.serving_realization_identity(
     release_id: release_id,
     quant_label: quant,
     artifact_digest: artifact,
@@ -91,51 +46,51 @@ fn realization(
 fn served(
   b: FixtureBuild,
   node: HostIdentity,
-  instrument: NonEmptyStr,
-  depth: Nat,
-  sessions: Nat,
-  resident: Nat,
-) -> OllamaRunnerMemoryObservation? {
+  instrument: std.types.NonEmptyStr,
+  depth: std.nat.Nat,
+  sessions: std.nat.Nat,
+  resident: std.nat.Nat,
+) -> gunbc.model.ollama_choice.OllamaRunnerMemoryObservation? {
   attempt_of(b: b, node: node, instrument: instrument, depth: depth, sessions: sessions,
-    outcome: RunnerServed {
-      reported_total_buffer: byte_size(count: resident),
-      reported_gpu_buffer: byte_size(count: resident),
+    outcome: gunbc.model.ollama_choice.RunnerServed {
+      reported_total_buffer: std.measure.byte_size(count: resident),
+      reported_gpu_buffer: std.measure.byte_size(count: resident),
     })
 }
 
-fn iq2_xxs_footprint(depth: Nat, resident: Nat) -> OllamaRunnerMemoryObservation? {
+fn iq2_xxs_footprint(depth: std.nat.Nat, resident: std.nat.Nat) -> gunbc.model.ollama_choice.OllamaRunnerMemoryObservation? {
   served(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument,
     depth: depth, sessions: 1, resident: resident)
 }
 
-data deepseek_v4_flash_release: ReleaseIdentity = ReleaseIdentity {
-  publisher: "deepseek" as NonEmptyStr,
-  family: "DeepSeek-V4-Flash" as NonEmptyStr,
-  revision: "0731" as NonEmptyStr,
+data deepseek_v4_flash_release: gunbc.model.publication.ReleaseIdentity = gunbc.model.publication.ReleaseIdentity {
+  publisher: "deepseek" as std.types.NonEmptyStr,
+  family: "DeepSeek-V4-Flash" as std.types.NonEmptyStr,
+  revision: "0731" as std.types.NonEmptyStr,
 }
 
-data fixture_release: ReleaseIdentity = ReleaseIdentity {
-  publisher: "fixture-publisher" as NonEmptyStr,
-  family: "Fixture-Release" as NonEmptyStr,
-  revision: "1" as NonEmptyStr,
+data fixture_release: gunbc.model.publication.ReleaseIdentity = gunbc.model.publication.ReleaseIdentity {
+  publisher: "fixture-publisher" as std.types.NonEmptyStr,
+  family: "Fixture-Release" as std.types.NonEmptyStr,
+  revision: "1" as std.types.NonEmptyStr,
 }
 
-data qwen_release: ReleaseIdentity = ReleaseIdentity {
-  publisher: "qwen" as NonEmptyStr,
-  family: "Qwen3.6" as NonEmptyStr,
-  revision: "35B" as NonEmptyStr,
+data qwen_release: gunbc.model.publication.ReleaseIdentity = gunbc.model.publication.ReleaseIdentity {
+  publisher: "qwen" as std.types.NonEmptyStr,
+  family: "Qwen3.6" as std.types.NonEmptyStr,
+  revision: "35B" as std.types.NonEmptyStr,
 }
 
 type FixtureBuild {
-  release_id: ReleaseIdentity
-  quant: NonEmptyStr
-  artifact: ContentHash
-  runtime: OllamaServingRuntimeIdentity
-  configuration: ObservedOllamaLaunchConfiguration
+  release_id: gunbc.model.publication.ReleaseIdentity
+  quant: std.types.NonEmptyStr
+  artifact: std.content_hash.ContentHash
+  runtime: gunbc.model.ollama_choice.OllamaServingRuntimeIdentity
+  configuration: gunbc.model.ollama_choice.ObservedOllamaLaunchConfiguration
 }
 
-fn realization_of(b: FixtureBuild) -> OllamaServingRealizationIdentity {
-  serving_realization_identity(
+fn realization_of(b: FixtureBuild) -> gunbc.model.ollama_choice.OllamaServingRealizationIdentity {
+  gunbc.model.ollama_choice.serving_realization_identity(
     release_id: b.release_id, quant_label: b.quant, artifact_digest: b.artifact,
     runtime: b.runtime)
 }
@@ -143,12 +98,12 @@ fn realization_of(b: FixtureBuild) -> OllamaServingRealizationIdentity {
 fn attempt_of(
   b: FixtureBuild,
   node: HostIdentity,
-  instrument: NonEmptyStr,
-  depth: Nat,
-  sessions: Nat,
-  outcome: RunnerAttemptOutcome,
-) -> OllamaRunnerMemoryObservation? {
-  observed_memory_attempt(
+  instrument: std.types.NonEmptyStr,
+  depth: std.nat.Nat,
+  sessions: std.nat.Nat,
+  outcome: gunbc.model.ollama_choice.RunnerAttemptOutcome,
+) -> gunbc.model.ollama_choice.OllamaRunnerMemoryObservation? {
+  gunbc.model.ollama_choice.observed_memory_attempt(
     release_id: b.release_id, quant_label: b.quant, artifact_digest: b.artifact,
     runtime: b.runtime, configuration: b.configuration,
     node: node, instrument: instrument,
@@ -156,84 +111,84 @@ fn attempt_of(
     outcome: outcome)
 }
 
-fn fixture_receipt(depth: Nat, sessions: Nat, instrument: NonEmptyStr) -> ExecutedRequestReceipt {
-  executed_request_receipt(
+fn fixture_receipt(depth: std.nat.Nat, sessions: std.nat.Nat, instrument: std.types.NonEmptyStr) -> gunbc.model.ollama_choice.ExecutedRequestReceipt {
+  gunbc.model.ollama_choice.executed_request_receipt(
     prompt_eval_count: depth, concurrent_requests: sessions, instrument: instrument,
-    context_override: NoModelOrRequestContextOverride)
+    context_override: gunbc.model.ollama_choice.NoModelOrRequestContextOverride)
 }
 
 fn prefill_of(
   b: FixtureBuild,
   node: HostIdentity,
-  sessions: Nat,
-  depth: Nat,
-  rate: Nat,
-) -> FreshPrefillObservation? {
-  observed_fresh_prefill(
+  sessions: std.nat.Nat,
+  depth: std.nat.Nat,
+  rate: std.nat.Nat,
+) -> gunbc.model.ollama_choice.FreshPrefillObservation? {
+  gunbc.model.ollama_choice.observed_fresh_prefill(
     release_id: b.release_id, quant_label: b.quant, artifact_digest: b.artifact,
     runtime: b.runtime, configuration: b.configuration,
     node: node,
     receipt: fixture_receipt(depth: depth, sessions: sessions, instrument: prefill_instrument),
-    rate: tokens_per_second(count: rate))
+    rate: std.measure.tokens_per_second(count: rate))
 }
 
-data prefill_instrument: NonEmptyStr = "ollama /api/generate prompt_eval_count and duration" as NonEmptyStr
+data prefill_instrument: std.types.NonEmptyStr = "ollama /api/generate prompt_eval_count and duration" as std.types.NonEmptyStr
 
 
-data serving_configuration: ObservedOllamaLaunchConfiguration = observed_ollama_launch_configuration(
-  server_default_context: token_count(count: 1048576),
+data serving_configuration: gunbc.model.ollama_choice.ObservedOllamaLaunchConfiguration = gunbc.model.ollama_choice.observed_ollama_launch_configuration(
+  server_default_context: std.measure.token_count(count: 1048576),
   serving_slots: positive_slot_count(count: positive_measure_count(predecessor: 3)),
 )
 
-data one_slot_configuration: ObservedOllamaLaunchConfiguration = observed_ollama_launch_configuration(
-  server_default_context: token_count(count: 1048576),
+data one_slot_configuration: gunbc.model.ollama_choice.ObservedOllamaLaunchConfiguration = gunbc.model.ollama_choice.observed_ollama_launch_configuration(
+  server_default_context: std.measure.token_count(count: 1048576),
   serving_slots: positive_slot_count(count: positive_measure_count(predecessor: 0)),
 )
 
-data fixture_configuration: ObservedOllamaLaunchConfiguration = observed_ollama_launch_configuration(
-  server_default_context: token_count(count: 1048576),
+data fixture_configuration: gunbc.model.ollama_choice.ObservedOllamaLaunchConfiguration = gunbc.model.ollama_choice.observed_ollama_launch_configuration(
+  server_default_context: std.measure.token_count(count: 1048576),
   serving_slots: positive_slot_count(count: positive_measure_count(predecessor: 3)),
 )
 
-data b_iq2_xxs: FixtureBuild = FixtureBuild { release_id: deepseek_v4_flash_release, quant: "IQ2_XXS" as NonEmptyStr, artifact: digest(hex: "32af248f4cab44ffcb631298f66ff0bdf92a9350a3763a86b9a5b304fc4c1e64" as Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
-data b_iq3_s: FixtureBuild = FixtureBuild { release_id: deepseek_v4_flash_release, quant: "UD-IQ3_S" as NonEmptyStr, artifact: digest(hex: "5b7e1042cc9d3fa6081b4e2d7c3950ae61f8d24b0937ce5182a4f6b0d3e79c18" as Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
-data b_unmeasured: FixtureBuild = FixtureBuild { release_id: deepseek_v4_flash_release, quant: "UD-IQ4_XS" as NonEmptyStr, artifact: digest(hex: "9d2c48b6103fae57c81d0b2e64937fa5081c3d6e9b204f7a15c8e0b3d629f47a" as Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
-data b_qwen: FixtureBuild = FixtureBuild { release_id: qwen_release, quant: "Q8_0" as NonEmptyStr, artifact: digest(hex: "a41f70c39b2d85e6014c7f3a92b60d58e7139fac402b6d81c53e97a0f42b18d6" as Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
+data b_iq2_xxs: FixtureBuild = FixtureBuild { release_id: deepseek_v4_flash_release, quant: "IQ2_XXS" as std.types.NonEmptyStr, artifact: digest(hex: "32af248f4cab44ffcb631298f66ff0bdf92a9350a3763a86b9a5b304fc4c1e64" as std.content_hash.Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
+data b_iq3_s: FixtureBuild = FixtureBuild { release_id: deepseek_v4_flash_release, quant: "UD-IQ3_S" as std.types.NonEmptyStr, artifact: digest(hex: "5b7e1042cc9d3fa6081b4e2d7c3950ae61f8d24b0937ce5182a4f6b0d3e79c18" as std.content_hash.Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
+data b_unmeasured: FixtureBuild = FixtureBuild { release_id: deepseek_v4_flash_release, quant: "UD-IQ4_XS" as std.types.NonEmptyStr, artifact: digest(hex: "9d2c48b6103fae57c81d0b2e64937fa5081c3d6e9b204f7a15c8e0b3d629f47a" as std.content_hash.Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
+data b_qwen: FixtureBuild = FixtureBuild { release_id: qwen_release, quant: "Q8_0" as std.types.NonEmptyStr, artifact: digest(hex: "a41f70c39b2d85e6014c7f3a92b60d58e7139fac402b6d81c53e97a0f42b18d6" as std.content_hash.Sha256DigestHex), runtime: ollama_runtime, configuration: serving_configuration }
 
-fn fixture_build(quant: NonEmptyStr) -> FixtureBuild {
+fn fixture_build(quant: std.types.NonEmptyStr) -> FixtureBuild {
   FixtureBuild {
     release_id: fixture_release, quant: quant,
-    artifact: digest(hex: "ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00" as Sha256DigestHex),
-    runtime: serving_runtime_identity_for_release(rel: ollama_v0_32_9_jetpack6_release),
+    artifact: digest(hex: "ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00" as std.content_hash.Sha256DigestHex),
+    runtime: gunbc.model.ollama_choice.serving_runtime_identity_for_release(rel: extdeps.ollama.binary_release.ollama_v0_32_9_jetpack6_release),
     configuration: fixture_configuration,
   }
 }
 
-data b_fixture_low: FixtureBuild = fixture_build(quant: "LOW" as NonEmptyStr)
-data b_fixture_high: FixtureBuild = fixture_build(quant: "HIGH" as NonEmptyStr)
-data b_tied_a: FixtureBuild = fixture_build(quant: "TIED-A" as NonEmptyStr)
-data b_tied_b: FixtureBuild = fixture_build(quant: "TIED-B" as NonEmptyStr)
+data b_fixture_low: FixtureBuild = fixture_build(quant: "LOW" as std.types.NonEmptyStr)
+data b_fixture_high: FixtureBuild = fixture_build(quant: "HIGH" as std.types.NonEmptyStr)
+data b_tied_a: FixtureBuild = fixture_build(quant: "TIED-A" as std.types.NonEmptyStr)
+data b_tied_b: FixtureBuild = fixture_build(quant: "TIED-B" as std.types.NonEmptyStr)
 
-data r_iq2_xxs: OllamaServingRealizationIdentity = realization_of(b: b_iq2_xxs)
-data r_iq3_s: OllamaServingRealizationIdentity = realization_of(b: b_iq3_s)
-data r_unmeasured: OllamaServingRealizationIdentity = realization_of(b: b_unmeasured)
-data r_qwen: OllamaServingRealizationIdentity = realization_of(b: b_qwen)
-data r_fixture_low: OllamaServingRealizationIdentity = realization_of(b: b_fixture_low)
-data r_fixture_high: OllamaServingRealizationIdentity = realization_of(b: b_fixture_high)
-data r_tied_a: OllamaServingRealizationIdentity = realization_of(b: b_tied_a)
-data r_tied_b: OllamaServingRealizationIdentity = realization_of(b: b_tied_b)
+data r_iq2_xxs: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_iq2_xxs)
+data r_iq3_s: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_iq3_s)
+data r_unmeasured: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_unmeasured)
+data r_qwen: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_qwen)
+data r_fixture_low: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_fixture_low)
+data r_fixture_high: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_fixture_high)
+data r_tied_a: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_tied_a)
+data r_tied_b: gunbc.model.ollama_choice.OllamaServingRealizationIdentity = realization_of(b: b_tied_b)
 
-fn verified_at(r: OllamaServingRealizationIdentity, depth: Nat) -> SemanticContextEvidence? {
-  Present { value: SemanticContextEvidence {
+fn verified_at(r: gunbc.model.ollama_choice.OllamaServingRealizationIdentity, depth: std.nat.Nat) -> gunbc.model.ollama_choice.SemanticContextEvidence? {
+  Present { value: gunbc.model.ollama_choice.SemanticContextEvidence {
     realization: r,
-    verified_to: token_count(count: depth),
+    verified_to: std.measure.token_count(count: depth),
   } }
 }
 
-data build_iq2_xxs: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data build_iq2_xxs: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_iq2_xxs,
   quality_rank: 2,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: verified_at(r: r_iq2_xxs, depth: 400060),
   fresh_prefill_observations: present_prefill(xs: [
     prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 1, depth: 160060, rate: 253),
@@ -248,10 +203,10 @@ data build_iq2_xxs: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
   ]),
 }
 
-data build_iq3_s: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data build_iq3_s: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_iq3_s,
   quality_rank: 3,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: none,
   fresh_prefill_observations: [],
   runtime_memory_observations: present_memory(xs: [
@@ -260,143 +215,143 @@ data build_iq3_s: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
   ]),
 }
 
-fn installed() -> List<OllamaQuantizedCandidate> {
+fn installed() -> std.types.List<gunbc.model.ollama_choice.OllamaQuantizedCandidate> {
   [build_iq2_xxs, build_iq3_s]
 }
 
-data floor_400k: OllamaServingConstraints = OllamaServingConstraints {
-  context_floor: token_count(count: 400000),
+data floor_400k: gunbc.model.ollama_choice.OllamaServingConstraints = gunbc.model.ollama_choice.OllamaServingConstraints {
+  context_floor: std.measure.token_count(count: 400000),
   hot_sessions: 1,
-  prefill_floor: tokens_per_second(count: 0),
-  prefill_regime: FreshSessionPrefill,
+  prefill_floor: std.measure.tokens_per_second(count: 0),
+  prefill_regime: gunbc.model.ollama_choice.FreshSessionPrefill,
   configuration: serving_configuration,
 }
 
-data floor_400k_four_sessions: OllamaServingConstraints = OllamaServingConstraints {
-  context_floor: token_count(count: 400000),
+data floor_400k_four_sessions: gunbc.model.ollama_choice.OllamaServingConstraints = gunbc.model.ollama_choice.OllamaServingConstraints {
+  context_floor: std.measure.token_count(count: 400000),
   hot_sessions: 4,
-  prefill_floor: tokens_per_second(count: 0),
-  prefill_regime: FreshSessionPrefill,
+  prefill_floor: std.measure.tokens_per_second(count: 0),
+  prefill_regime: gunbc.model.ollama_choice.FreshSessionPrefill,
   configuration: serving_configuration,
 }
 
-data floor_8k: OllamaServingConstraints = OllamaServingConstraints {
-  context_floor: token_count(count: 8192),
+data floor_8k: gunbc.model.ollama_choice.OllamaServingConstraints = gunbc.model.ollama_choice.OllamaServingConstraints {
+  context_floor: std.measure.token_count(count: 8192),
   hot_sessions: 1,
-  prefill_floor: tokens_per_second(count: 0),
-  prefill_regime: FreshSessionPrefill,
+  prefill_floor: std.measure.tokens_per_second(count: 0),
+  prefill_regime: gunbc.model.ollama_choice.FreshSessionPrefill,
   configuration: serving_configuration,
 }
 
-fn chosen_label(choice: OllamaServingChoice) -> String {
+fn chosen_label(choice: gunbc.model.ollama_choice.OllamaServingChoice) -> String {
   match choice {
-    SelectionUnanswerable { cause: _, evaluations: _ } => "unanswerable"
-    NoCandidateAdmissible { rejections: _ } => "none"
-    ChoseCandidate { verdict: v } =>
+    gunbc.model.ollama_choice.SelectionUnanswerable { cause: _, evaluations: _ } => "unanswerable"
+    gunbc.model.ollama_choice.NoCandidateAdmissible { rejections: _ } => "none"
+    gunbc.model.ollama_choice.ChoseCandidate { verdict: v } =>
       match v {
-        ServingCandidateAdmissible { candidate: c, fit: _ } => c.realization.quant_label as String
-        ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => "none"
-        ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => "none"
+        gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: c, fit: _ } => c.realization.quant_label as String
+        gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => "none"
+        gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => "none"
       }
   }
 }
 
 
 test fn w_at_the_400k_floor_the_higher_quality_build_fits_and_is_still_unresolved() -> Bool {
-  match qualify_ollama_candidate(candidate: build_iq3_s, node: serving_node, constraints: floor_400k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(candidate: build_iq3_s, node: serving_node, constraints: floor_400k) {
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        SemanticContextUnverifiedAtFloor { floor: f, declared: d } =>
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: f, declared: d } =>
           token_count_value(t: f) == 400000 && token_count_value(t: d) == 1048576
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-        EvidenceIdentityIncomparable { axis: _ } => false
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
       }
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
   }
 }
 
 test fn w_the_real_roster_refuses_while_the_higher_rank_is_unresolved() -> Bool {
-  match choose_ollama_serving_candidate(
+  match gunbc.model.ollama_choice.choose_ollama_serving_candidate(
     candidates: installed(), node: serving_node, constraints: floor_400k) {
-    SelectionUnanswerable { cause: c, evaluations: e } =>
+    gunbc.model.ollama_choice.SelectionUnanswerable { cause: c, evaluations: e } =>
       length(e) == 2
         && match c {
-          UnresolvedCandidateCouldWin { unresolved_count: n } => n == 1
-          CrossReleaseQualityOrderAbsent { distinct_release_count: _ } => false
-          QualityRankTie { tied_count: _, rank: _ } => false
+          gunbc.model.ollama_choice.UnresolvedCandidateCouldWin { unresolved_count: n } => n == 1
+          gunbc.model.ollama_choice.CrossReleaseQualityOrderAbsent { distinct_release_count: _ } => false
+          gunbc.model.ollama_choice.QualityRankTie { tied_count: _, rank: _ } => false
         }
-        && length(filter(e, v => verdict_is_admissible(verdict: v))) == 1
-        && length(filter(e, v => verdict_is_unanswerable(verdict: v))) == 1
-    ChoseCandidate { verdict: _ } => false
-    NoCandidateAdmissible { rejections: _ } => false
+        && length(filter(e, v => gunbc.model.ollama_choice.verdict_is_admissible(verdict: v))) == 1
+        && length(filter(e, v => gunbc.model.ollama_choice.verdict_is_unanswerable(verdict: v))) == 1
+    gunbc.model.ollama_choice.ChoseCandidate { verdict: _ } => false
+    gunbc.model.ollama_choice.NoCandidateAdmissible { rejections: _ } => false
   }
 }
 
 test fn w_the_two_bit_build_is_resident_established_at_the_floor() -> Bool {
-  match memory_fit_evidence(
+  match gunbc.model.ollama_choice.memory_fit_evidence(
     observations: build_iq2_xxs.runtime_memory_observations,
     realization: r_iq2_xxs,
-    floor: token_count(count: 400000),
+    floor: std.measure.token_count(count: 400000),
     hot_sessions: 1,
     node: serving_node,
     configuration: serving_configuration,
   ) {
-    MemoryFitEstablished { by: o } =>
+    gunbc.model.ollama_choice.MemoryFitEstablished { by: o } =>
       token_count_value(t: o.context_depth) == 400000
         && match o.outcome {
-          RunnerServed { reported_total_buffer: t, reported_gpu_buffer: g } =>
-            byte_size_count(b: t) == 87692389907 && byte_size_count(b: g) == 87692389907
-          RunnerRefusedForMemory { detail: _ } => false
-          RunnerFailedForOtherCause { cause: _ } => false
+          gunbc.model.ollama_choice.RunnerServed { reported_total_buffer: t, reported_gpu_buffer: g } =>
+            std.measure.byte_size_count(b: t) == 87692389907 && std.measure.byte_size_count(b: g) == 87692389907
+          gunbc.model.ollama_choice.RunnerRefusedForMemory { detail: _ } => false
+          gunbc.model.ollama_choice.RunnerFailedForOtherCause { cause: _ } => false
         }
-    MemoryFitRefusedForMemory { by: _ } => false
-    MemoryFitContradicted { served: _, refused: _ } => false
-    MemoryFitAttemptFailedOtherwise { by: _ } => false
-    MemoryFitIdentityIncomparable { axis: _ } => false
-    MemoryFitUnobserved => false
+    gunbc.model.ollama_choice.MemoryFitRefusedForMemory { by: _ } => false
+    gunbc.model.ollama_choice.MemoryFitContradicted { served: _, refused: _ } => false
+    gunbc.model.ollama_choice.MemoryFitAttemptFailedOtherwise { by: _ } => false
+    gunbc.model.ollama_choice.MemoryFitIdentityIncomparable { axis: _ } => false
+    gunbc.model.ollama_choice.MemoryFitUnobserved => false
   }
 }
 
 test fn w_a_shallow_or_more_concurrent_demand_has_no_qualifying_footprint() -> Bool {
   let obs = build_iq2_xxs.runtime_memory_observations
-  is_unobserved(evidence: memory_fit_evidence(
+  is_unobserved(evidence: gunbc.model.ollama_choice.memory_fit_evidence(
       observations: obs, realization: r_iq2_xxs,
-      floor: token_count(count: 2000000), hot_sessions: 1, node: serving_node, configuration: serving_configuration))
-    && is_unobserved(evidence: memory_fit_evidence(
+      floor: std.measure.token_count(count: 2000000), hot_sessions: 1, node: serving_node, configuration: serving_configuration))
+    && is_unobserved(evidence: gunbc.model.ollama_choice.memory_fit_evidence(
       observations: obs, realization: r_iq2_xxs,
-      floor: token_count(count: 400000), hot_sessions: 2, node: serving_node, configuration: serving_configuration))
+      floor: std.measure.token_count(count: 400000), hot_sessions: 2, node: serving_node, configuration: serving_configuration))
 }
 
-fn is_unobserved(evidence: MemoryFitEvidence) -> Bool {
+fn is_unobserved(evidence: gunbc.model.ollama_choice.MemoryFitEvidence) -> Bool {
   match evidence {
-    MemoryFitIdentityIncomparable { axis: _ } => false
-    MemoryFitUnobserved => true
-    MemoryFitEstablished { by: _ } => false
-    MemoryFitRefusedForMemory { by: _ } => false
-    MemoryFitContradicted { served: _, refused: _ } => false
-    MemoryFitAttemptFailedOtherwise { by: _ } => false
+    gunbc.model.ollama_choice.MemoryFitIdentityIncomparable { axis: _ } => false
+    gunbc.model.ollama_choice.MemoryFitUnobserved => true
+    gunbc.model.ollama_choice.MemoryFitEstablished { by: _ } => false
+    gunbc.model.ollama_choice.MemoryFitRefusedForMemory { by: _ } => false
+    gunbc.model.ollama_choice.MemoryFitContradicted { served: _, refused: _ } => false
+    gunbc.model.ollama_choice.MemoryFitAttemptFailedOtherwise { by: _ } => false
   }
 }
 
-fn iq2_xxs_answers_for(r: OllamaServingRealizationIdentity, node: NonEmptyStr) -> Bool {
-  match memory_fit_evidence(
+fn iq2_xxs_answers_for(r: gunbc.model.ollama_choice.OllamaServingRealizationIdentity, node: std.types.NonEmptyStr) -> Bool {
+  match gunbc.model.ollama_choice.memory_fit_evidence(
     observations: build_iq2_xxs.runtime_memory_observations,
     realization: r,
-    floor: token_count(count: 400000),
+    floor: std.measure.token_count(count: 400000),
     hot_sessions: 1,
     node: node,
     configuration: serving_configuration,
   ) {
-    MemoryFitEstablished { by: _ } => true
-    MemoryFitRefusedForMemory { by: _ } => false
-    MemoryFitContradicted { served: _, refused: _ } => false
-    MemoryFitAttemptFailedOtherwise { by: _ } => false
-    MemoryFitIdentityIncomparable { axis: _ } => false
-    MemoryFitUnobserved => false
+    gunbc.model.ollama_choice.MemoryFitEstablished { by: _ } => true
+    gunbc.model.ollama_choice.MemoryFitRefusedForMemory { by: _ } => false
+    gunbc.model.ollama_choice.MemoryFitContradicted { served: _, refused: _ } => false
+    gunbc.model.ollama_choice.MemoryFitAttemptFailedOtherwise { by: _ } => false
+    gunbc.model.ollama_choice.MemoryFitIdentityIncomparable { axis: _ } => false
+    gunbc.model.ollama_choice.MemoryFitUnobserved => false
   }
 }
 
@@ -405,15 +360,15 @@ test fn w_evidence_from_another_realization_or_node_cannot_qualify() -> Bool {
     release_id: qwen_release, quant: r_iq2_xxs.quant_label, artifact: r_iq2_xxs.artifact_digest,
     runtime: r_iq2_xxs.runtime)
   let wrong_quant = realization(
-    release_id: r_iq2_xxs.release_id, quant: "IQ3_S" as NonEmptyStr, artifact: r_iq2_xxs.artifact_digest,
+    release_id: r_iq2_xxs.release_id, quant: "IQ3_S" as std.types.NonEmptyStr, artifact: r_iq2_xxs.artifact_digest,
     runtime: r_iq2_xxs.runtime)
   let wrong_artifact = realization(
     release_id: r_iq2_xxs.release_id, quant: r_iq2_xxs.quant_label,
-    artifact: digest(hex: "7e3b91d0a5c82f461937be04d2a86c50f18e2b7d940c36a1e582f4b0c7d91836" as Sha256DigestHex),
+    artifact: digest(hex: "7e3b91d0a5c82f461937be04d2a86c50f18e2b7d940c36a1e582f4b0c7d91836" as std.content_hash.Sha256DigestHex),
     runtime: r_iq2_xxs.runtime)
   let wrong_runtime = realization(
     release_id: r_iq2_xxs.release_id, quant: r_iq2_xxs.quant_label, artifact: r_iq2_xxs.artifact_digest,
-    runtime: serving_runtime_identity_for_release(rel: ollama_v0_32_9_jetpack5_release))
+    runtime: gunbc.model.ollama_choice.serving_runtime_identity_for_release(rel: extdeps.ollama.binary_release.ollama_v0_32_9_jetpack5_release))
   iq2_xxs_answers_for(r: r_iq2_xxs, node: serving_node)
     && !iq2_xxs_answers_for(r: wrong_release, node: serving_node)
     && !iq2_xxs_answers_for(r: wrong_quant, node: serving_node)
@@ -423,7 +378,7 @@ test fn w_evidence_from_another_realization_or_node_cannot_qualify() -> Bool {
 }
 
 test fn w_a_retrieval_receipt_from_another_realization_does_not_qualify() -> Bool {
-  let borrowed = OllamaQuantizedCandidate {
+  let borrowed = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
     realization: r_iq3_s,
     quality_rank: build_iq3_s.quality_rank,
     declared_context: build_iq3_s.declared_context,
@@ -431,22 +386,22 @@ test fn w_a_retrieval_receipt_from_another_realization_does_not_qualify() -> Boo
     fresh_prefill_observations: build_iq3_s.fresh_prefill_observations,
     runtime_memory_observations: build_iq3_s.runtime_memory_observations,
   }
-  match qualify_ollama_candidate(candidate: borrowed, node: serving_node, constraints: floor_400k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(candidate: borrowed, node: serving_node, constraints: floor_400k) {
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       is_semantic_gap(missing: m)
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
   }
 }
 
 test fn w_a_prefill_receipt_from_another_realization_does_not_qualify() -> Bool {
-  match prefill_rate_at_floor(
+  match gunbc.model.ollama_choice.prefill_rate_at_floor(
     observations: build_iq2_xxs.fresh_prefill_observations,
     realization: r_qwen,
     node: serving_node,
     hot_sessions: 1,
-    floor: token_count(count: 400000),
-    regime: FreshSessionPrefill,
+    floor: std.measure.token_count(count: 400000),
+    regime: gunbc.model.ollama_choice.FreshSessionPrefill,
     configuration: serving_configuration,
   ) {
     Present { value: _ } => false
@@ -454,26 +409,26 @@ test fn w_a_prefill_receipt_from_another_realization_does_not_qualify() -> Bool 
   }
 }
 
-data fixture_instrument: NonEmptyStr = "declared fixture, not a reading" as NonEmptyStr
+data fixture_instrument: std.types.NonEmptyStr = "declared fixture, not a reading" as std.types.NonEmptyStr
 
-fn fixture_footprint(b: FixtureBuild, resident: Nat) -> OllamaRunnerMemoryObservation? {
+fn fixture_footprint(b: FixtureBuild, resident: std.nat.Nat) -> gunbc.model.ollama_choice.OllamaRunnerMemoryObservation? {
   served(b: b, node: fixture_node, instrument: fixture_instrument,
     depth: 1048576, sessions: 1, resident: resident)
 }
 
 fn fixture_attempt(
   b: FixtureBuild,
-  depth: Nat,
-  outcome: RunnerAttemptOutcome,
-) -> OllamaRunnerMemoryObservation? {
+  depth: std.nat.Nat,
+  outcome: gunbc.model.ollama_choice.RunnerAttemptOutcome,
+) -> gunbc.model.ollama_choice.OllamaRunnerMemoryObservation? {
   attempt_of(b: b, node: fixture_node, instrument: fixture_instrument,
     depth: depth, sessions: 1, outcome: outcome)
 }
 
-data fixture_low_rank: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data fixture_low_rank: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_fixture_low,
   quality_rank: 1,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: verified_at(r: r_fixture_low, depth: 400060),
   fresh_prefill_observations: present_prefill(xs: [
     prefill_of(b: b_fixture_low, node: fixture_node, sessions: 1, depth: 400060, rate: 500),
@@ -481,10 +436,10 @@ data fixture_low_rank: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
   runtime_memory_observations: present_memory(xs: [fixture_footprint(b: b_fixture_low, resident: 28000000000)]),
 }
 
-data fixture_high_rank: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data fixture_high_rank: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_fixture_high,
   quality_rank: 9,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: verified_at(r: r_fixture_high, depth: 400060),
   fresh_prefill_observations: present_prefill(xs: [
     prefill_of(b: b_fixture_high, node: fixture_node, sessions: 1, depth: 400060, rate: 400),
@@ -493,39 +448,39 @@ data fixture_high_rank: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
 }
 
 test fn w_the_higher_quality_candidate_wins_when_both_are_admissible() -> Bool {
-  chosen_label(choice: choose_ollama_serving_candidate(
+  chosen_label(choice: gunbc.model.ollama_choice.choose_ollama_serving_candidate(
     candidates: [fixture_low_rank, fixture_high_rank],
     node: fixture_node, constraints: floor_8k)) == "HIGH"
-    && chosen_label(choice: choose_ollama_serving_candidate(
+    && chosen_label(choice: gunbc.model.ollama_choice.choose_ollama_serving_candidate(
       candidates: [fixture_high_rank, fixture_low_rank],
       node: fixture_node, constraints: floor_8k)) == "HIGH"
 }
 
 test fn w_a_declared_context_never_qualifies_without_a_retrieval_receipt() -> Bool {
-  match qualify_ollama_candidate(candidate: build_iq3_s, node: serving_node, constraints: floor_8k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(candidate: build_iq3_s, node: serving_node, constraints: floor_8k) {
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        SemanticContextUnverifiedAtFloor { floor: _, declared: d } =>
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: d } =>
           token_count_value(t: d) == 1048576
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-        EvidenceIdentityIncomparable { axis: _ } => false
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
   }
 }
 
 test fn w_a_shallow_prefill_observation_does_not_answer_a_deeper_floor() -> Bool {
-  match prefill_rate_at_floor(
+  match gunbc.model.ollama_choice.prefill_rate_at_floor(
     observations: present_prefill(xs: [prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 1, depth: 160060, rate: 253)]),
     realization: r_iq2_xxs,
     node: serving_node,
     hot_sessions: 1,
-    floor: token_count(count: 400000),
-    regime: FreshSessionPrefill,
+    floor: std.measure.token_count(count: 400000),
+    regime: gunbc.model.ollama_choice.FreshSessionPrefill,
     configuration: serving_configuration,
   ) {
     Absent => true
@@ -534,98 +489,98 @@ test fn w_a_shallow_prefill_observation_does_not_answer_a_deeper_floor() -> Bool
 }
 
 fn rejection_on_memory_for(
-  rejections: List<OllamaCandidateVerdict>,
-  quant: NonEmptyStr,
+  rejections: std.types.List<gunbc.model.ollama_choice.OllamaCandidateVerdict>,
+  quant: std.types.NonEmptyStr,
 ) -> Bool {
   length(filter(rejections, v =>
     match v {
-      ServingCandidateRejected { identity: _, quant_label: q, axis: a } =>
+      gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: q, axis: a } =>
         (q as String) == (quant as String)
           && match a {
-            DoesNotFitMemory { observed: o } =>
+            gunbc.model.ollama_choice.DoesNotFitMemory { observed: o } =>
               token_count_value(t: o.context_depth) == 400000
-                && outcome_is_memory_refusal(o: o)
-            ContextBelowFloor { declared: _, floor: _ } => false
-            PrefillBelowFloor { measured: _, floor: _ } => false
+                && gunbc.model.ollama_choice.outcome_is_memory_refusal(o: o)
+            gunbc.model.ollama_choice.ContextBelowFloor { declared: _, floor: _ } => false
+            gunbc.model.ollama_choice.PrefillBelowFloor { measured: _, floor: _ } => false
           }
-      ServingCandidateAdmissible { candidate: _, fit: _ } => false
-      ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
+      gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+      gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
     })) == 1
 }
 
 test fn w_nothing_admissible_refuses_and_reports_every_rejection() -> Bool {
-  match choose_ollama_serving_candidate(
+  match gunbc.model.ollama_choice.choose_ollama_serving_candidate(
     candidates: [oom_low(), oom_high()],
     node: fixture_node,
     constraints: floor_400k,
   ) {
-    NoCandidateAdmissible { rejections: r } =>
-      rejection_on_memory_for(rejections: r, quant: "LOW" as NonEmptyStr)
-        && rejection_on_memory_for(rejections: r, quant: "HIGH" as NonEmptyStr)
+    gunbc.model.ollama_choice.NoCandidateAdmissible { rejections: r } =>
+      rejection_on_memory_for(rejections: r, quant: "LOW" as std.types.NonEmptyStr)
+        && rejection_on_memory_for(rejections: r, quant: "HIGH" as std.types.NonEmptyStr)
         && length(r) == 2
-    ChoseCandidate { verdict: _ } => false
-    SelectionUnanswerable { cause: _, evaluations: _ } => false
+    gunbc.model.ollama_choice.ChoseCandidate { verdict: _ } => false
+    gunbc.model.ollama_choice.SelectionUnanswerable { cause: _, evaluations: _ } => false
   }
 }
 
 test fn w_a_fresh_prefill_receipt_does_not_answer_a_warm_continuation_floor() -> Bool {
   let deep_fresh = present_prefill(xs: [prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 1, depth: 400060, rate: 135)])
-  match prefill_rate_at_floor(
+  match gunbc.model.ollama_choice.prefill_rate_at_floor(
     observations: deep_fresh, realization: r_iq2_xxs,
     node: serving_node, hot_sessions: 1,
-    floor: token_count(count: 400000), regime: WarmContinuation, configuration: serving_configuration) {
+    floor: std.measure.token_count(count: 400000), regime: gunbc.model.ollama_choice.WarmContinuation, configuration: serving_configuration) {
     Present { value: _ } => false
     Absent =>
-      match prefill_rate_at_floor(
+      match gunbc.model.ollama_choice.prefill_rate_at_floor(
         observations: deep_fresh, realization: r_iq2_xxs,
         node: serving_node, hot_sessions: 1,
-        floor: token_count(count: 400000), regime: FreshSessionPrefill, configuration: serving_configuration) {
+        floor: std.measure.token_count(count: 400000), regime: gunbc.model.ollama_choice.FreshSessionPrefill, configuration: serving_configuration) {
         Absent => false
-        Present { value: r } => tokens_per_second_count(r: r) == 135
+        Present { value: r } => std.measure.tokens_per_second_count(r: r) == 135
       }
   }
 }
 
 test fn w_a_warm_floor_over_fresh_only_receipts_is_unanswerable() -> Bool {
-  let warm_400k = OllamaServingConstraints {
-    context_floor: token_count(count: 400000),
+  let warm_400k = gunbc.model.ollama_choice.OllamaServingConstraints {
+    context_floor: std.measure.token_count(count: 400000),
     hot_sessions: 1,
-    prefill_floor: tokens_per_second(count: 1),
-    prefill_regime: WarmContinuation,
+    prefill_floor: std.measure.tokens_per_second(count: 1),
+    prefill_regime: gunbc.model.ollama_choice.WarmContinuation,
     configuration: serving_configuration,
   }
-  match qualify_ollama_candidate(candidate: build_iq2_xxs, node: serving_node, constraints: warm_400k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(candidate: build_iq2_xxs, node: serving_node, constraints: warm_400k) {
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: g } =>
-          serving_regime_wire(regime: g) == "warm-continuation"
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-        EvidenceIdentityIncomparable { axis: _ } => false
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: g } =>
+          gunbc.model.ollama_choice.serving_regime_wire(regime: g) == "warm-continuation"
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
   }
 }
 
-fn is_semantic_gap(missing: MissingFact) -> Bool {
+fn is_semantic_gap(missing: gunbc.model.ollama_choice.MissingFact) -> Bool {
   match missing {
-    SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => true
-    MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
-    MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-    MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-    EvidenceIdentityIncomparable { axis: _ } => false
-    PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+    gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => true
+    gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
+    gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+    gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+    gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+    gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
   }
 }
 
 fn with_memory_observations(
-  base: OllamaQuantizedCandidate,
-  observations: List<OllamaRunnerMemoryObservation>,
-) -> OllamaQuantizedCandidate {
-  OllamaQuantizedCandidate {
+  base: gunbc.model.ollama_choice.OllamaQuantizedCandidate,
+  observations: std.types.List<gunbc.model.ollama_choice.OllamaRunnerMemoryObservation>,
+) -> gunbc.model.ollama_choice.OllamaQuantizedCandidate {
+  gunbc.model.ollama_choice.OllamaQuantizedCandidate {
     realization: base.realization,
     quality_rank: base.quality_rank,
     declared_context: base.declared_context,
@@ -635,84 +590,84 @@ fn with_memory_observations(
   }
 }
 
-data out_of_memory: RunnerAttemptOutcome = RunnerRefusedForMemory {
-  detail: "llama_model_load: unable to allocate KV cache buffer" as NonEmptyStr,
+data out_of_memory: gunbc.model.ollama_choice.RunnerAttemptOutcome = gunbc.model.ollama_choice.RunnerRefusedForMemory {
+  detail: "llama_model_load: unable to allocate KV cache buffer" as std.types.NonEmptyStr,
 }
 
-fn oom_low() -> OllamaQuantizedCandidate {
+fn oom_low() -> gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   with_memory_observations(base: fixture_low_rank,
     observations: present_memory(xs: [fixture_attempt(b: b_fixture_low, depth: 400000, outcome: out_of_memory)]))
 }
 
-fn oom_high() -> OllamaQuantizedCandidate {
+fn oom_high() -> gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   with_memory_observations(base: fixture_high_rank,
     observations: present_memory(xs: [fixture_attempt(b: b_fixture_high, depth: 400000, outcome: out_of_memory)]))
 }
 
 test fn w_only_a_typed_memory_refusal_rejects_on_memory() -> Bool {
   let broken = with_memory_observations(base: fixture_low_rank, observations: present_memory(xs: [
-    fixture_attempt(b: b_fixture_low, depth: 400000, outcome: RunnerFailedForOtherCause {
-      cause: "chat template rendering failed" as NonEmptyStr,
+    fixture_attempt(b: b_fixture_low, depth: 400000, outcome: gunbc.model.ollama_choice.RunnerFailedForOtherCause {
+      cause: "chat template rendering failed" as std.types.NonEmptyStr,
     }),
   ]))
-  let rejects_on_memory = match qualify_ollama_candidate(
+  let rejects_on_memory = match gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: oom_low(), node: fixture_node, constraints: floor_400k) {
-    ServingCandidateRejected { identity: _, quant_label: _, axis: a } =>
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: a } =>
       match a {
-        DoesNotFitMemory { observed: _ } => true
-        ContextBelowFloor { declared: _, floor: _ } => false
-        PrefillBelowFloor { measured: _, floor: _ } => false
+        gunbc.model.ollama_choice.DoesNotFitMemory { observed: _ } => true
+        gunbc.model.ollama_choice.ContextBelowFloor { declared: _, floor: _ } => false
+        gunbc.model.ollama_choice.PrefillBelowFloor { measured: _, floor: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
   }
-  let other_is_unanswerable = match qualify_ollama_candidate(
+  let other_is_unanswerable = match gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: broken, node: fixture_node, constraints: floor_400k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        MemoryAttemptFailedForNonMemoryCause { cause: c } =>
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: c } =>
           (c as String) == "chat template rendering failed"
-        EvidenceIdentityIncomparable { axis: _ } => false
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
   }
   rejects_on_memory && other_is_unanswerable
 }
 
-fn is_contradiction_refusal(verdict: OllamaCandidateVerdict) -> Bool {
+fn is_contradiction_refusal(verdict: gunbc.model.ollama_choice.OllamaCandidateVerdict) -> Bool {
   match verdict {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        MemoryFitContradictedAtConfiguration { floor: f, sessions: n } =>
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: f, sessions: n } =>
           token_count_value(t: f) == 400000 && n == 1
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-        EvidenceIdentityIncomparable { axis: _ } => false
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
   }
 }
 
 fn fixture_served_at(
   b: FixtureBuild,
-  depth: Nat,
-  sessions: Nat,
-  resident: Nat,
-) -> OllamaRunnerMemoryObservation? {
+  depth: std.nat.Nat,
+  sessions: std.nat.Nat,
+  resident: std.nat.Nat,
+) -> gunbc.model.ollama_choice.OllamaRunnerMemoryObservation? {
   served(b: b, node: fixture_node, instrument: fixture_instrument,
     depth: depth, sessions: sessions, resident: resident)
 }
 
 test fn w_a_success_at_the_floor_survives_an_oom_above_it() -> Bool {
-  is_admissible(verdict: qualify_ollama_candidate(
+  is_admissible(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: with_memory_observations(base: fixture_low_rank, observations: present_memory(xs: [
       fixture_served_at(b: b_fixture_low, depth: 400000, sessions: 1, resident: 28000000000),
       fixture_attempt(b: b_fixture_low, depth: 1048576, outcome: out_of_memory),
@@ -725,33 +680,33 @@ test fn w_one_candidate_answers_admissible_quiet_and_rejected_busy() -> Bool {
     fixture_served_at(b: b_fixture_low, depth: 400000, sessions: 1, resident: 28000000000),
     attempt_of(b: b_fixture_low, node: fixture_node, instrument: fixture_instrument, depth: 400000, sessions: 4, outcome: out_of_memory),
   ]))
-  is_admissible(verdict: qualify_ollama_candidate(
+  is_admissible(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: mixed, node: fixture_node, constraints: floor_400k))
-    && is_memory_rejection(verdict: qualify_ollama_candidate(
+    && is_memory_rejection(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
       candidate: mixed, node: fixture_node, constraints: floor_400k_four_sessions))
 }
 
 test fn w_contradictory_attempts_refuse_in_both_orders_and_at_both_magnitudes() -> Bool {
   let big_success = fixture_footprint(b: b_fixture_low, resident: 99000000000)
   let small_failure = fixture_attempt(b: b_fixture_low, depth: 400000, outcome: out_of_memory)
-  is_contradiction_refusal(verdict: qualify_ollama_candidate(
+  is_contradiction_refusal(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: with_memory_observations(base: fixture_low_rank,
       observations: present_memory(xs: [big_success, small_failure])),
     node: fixture_node, constraints: floor_400k))
-    && is_contradiction_refusal(verdict: qualify_ollama_candidate(
+    && is_contradiction_refusal(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
       candidate: with_memory_observations(base: fixture_low_rank,
         observations: present_memory(xs: [small_failure, big_success])),
       node: fixture_node, constraints: floor_400k))
 }
 
 test fn w_the_large_buffer_success_alone_still_admits() -> Bool {
-  match qualify_ollama_candidate(
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: with_memory_observations(base: fixture_low_rank,
       observations: present_memory(xs: [fixture_footprint(b: b_fixture_low, resident: 99000000000)])),
     node: fixture_node, constraints: floor_400k) {
-    ServingCandidateAdmissible { candidate: _, fit: _ } => true
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => true
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
   }
 }
 
@@ -762,11 +717,11 @@ test fn w_a_refusal_generalizes_to_no_easier_point_but_a_success_does() -> Bool 
     observations: present_memory(xs: [fixture_attempt(b: b_fixture_low, depth: 400000, outcome: out_of_memory)]))
   let served_deep = with_memory_observations(base: fixture_low_rank,
     observations: present_memory(xs: [fixture_footprint(b: b_fixture_low, resident: 28000000000)]))
-  is_unobserved_verdict(verdict: qualify_ollama_candidate(
+  is_unobserved_verdict(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: refused_deep, node: fixture_node, constraints: floor_400k))
-    && is_memory_rejection(verdict: qualify_ollama_candidate(
+    && is_memory_rejection(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
       candidate: refused_at_point, node: fixture_node, constraints: floor_400k))
-    && is_admissible(verdict: qualify_ollama_candidate(
+    && is_admissible(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
       candidate: served_deep, node: fixture_node, constraints: floor_400k))
 }
 
@@ -778,59 +733,59 @@ test fn w_the_concurrency_axis_carries_the_same_asymmetry() -> Bool {
     served(b: b_fixture_low, node: fixture_node, instrument: fixture_instrument,
       depth: 400000, sessions: 4, resident: 28000000000),
   ]))
-  is_unobserved_verdict(verdict: qualify_ollama_candidate(
+  is_unobserved_verdict(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: refused_at_four, node: fixture_node, constraints: floor_400k))
-    && is_admissible(verdict: qualify_ollama_candidate(
+    && is_admissible(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
       candidate: served_at_four, node: fixture_node, constraints: floor_400k))
 }
 
-fn is_unobserved_verdict(verdict: OllamaCandidateVerdict) -> Bool {
+fn is_unobserved_verdict(verdict: gunbc.model.ollama_choice.OllamaCandidateVerdict) -> Bool {
   match verdict {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => true
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-        EvidenceIdentityIncomparable { axis: _ } => false
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => true
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
   }
 }
 
-fn is_memory_rejection(verdict: OllamaCandidateVerdict) -> Bool {
+fn is_memory_rejection(verdict: gunbc.model.ollama_choice.OllamaCandidateVerdict) -> Bool {
   match verdict {
-    ServingCandidateRejected { identity: _, quant_label: _, axis: a } =>
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: a } =>
       match a {
-        DoesNotFitMemory { observed: _ } => true
-        ContextBelowFloor { declared: _, floor: _ } => false
-        PrefillBelowFloor { measured: _, floor: _ } => false
+        gunbc.model.ollama_choice.DoesNotFitMemory { observed: _ } => true
+        gunbc.model.ollama_choice.ContextBelowFloor { declared: _, floor: _ } => false
+        gunbc.model.ollama_choice.PrefillBelowFloor { measured: _, floor: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
   }
 }
 
-fn is_admissible(verdict: OllamaCandidateVerdict) -> Bool {
-  verdict_is_admissible(verdict: verdict)
+fn is_admissible(verdict: gunbc.model.ollama_choice.OllamaCandidateVerdict) -> Bool {
+  gunbc.model.ollama_choice.verdict_is_admissible(verdict: verdict)
 }
 
-data busy_only_prefill: List<FreshPrefillObservation> = present_prefill(xs: [prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 4, depth: 400060, rate: 90)])
+data busy_only_prefill: std.types.List<gunbc.model.ollama_choice.FreshPrefillObservation> = present_prefill(xs: [prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 4, depth: 400060, rate: 90)])
 
 test fn w_a_busier_prefill_reading_does_not_answer_a_quieter_demand() -> Bool {
-  match prefill_rate_at_floor(
+  match gunbc.model.ollama_choice.prefill_rate_at_floor(
     observations: busy_only_prefill, realization: r_iq2_xxs,
     node: serving_node, hot_sessions: 1,
-    floor: token_count(count: 400000), regime: FreshSessionPrefill, configuration: serving_configuration) {
+    floor: std.measure.token_count(count: 400000), regime: gunbc.model.ollama_choice.FreshSessionPrefill, configuration: serving_configuration) {
     Present { value: _ } => false
-    Absent => match prefill_rate_at_floor(
+    Absent => match gunbc.model.ollama_choice.prefill_rate_at_floor(
       observations: busy_only_prefill, realization: r_iq2_xxs,
       node: serving_node, hot_sessions: 4,
-      floor: token_count(count: 400000), regime: FreshSessionPrefill, configuration: serving_configuration) {
+      floor: std.measure.token_count(count: 400000), regime: gunbc.model.ollama_choice.FreshSessionPrefill, configuration: serving_configuration) {
       Absent => false
-      Present { value: r } => tokens_per_second_count(r: r) == 90
+      Present { value: r } => std.measure.tokens_per_second_count(r: r) == 90
     }
   }
 }
@@ -839,7 +794,7 @@ test fn w_a_prefill_reading_at_lower_concurrency_or_another_node_does_not_qualif
   match quiet_rate_at(node: serving_node, hot: 1) {
     Absent => false
     Present { value: r } =>
-      tokens_per_second_count(r: r) == 135
+      std.measure.tokens_per_second_count(r: r) == 135
         && match quiet_rate_at(node: serving_node, hot: 4) {
           Present { value: _ } => false
           Absent => match quiet_rate_at(node: fixture_node, hot: 1) {
@@ -850,29 +805,29 @@ test fn w_a_prefill_reading_at_lower_concurrency_or_another_node_does_not_qualif
   }
 }
 
-fn quiet_rate_at(node: NonEmptyStr, hot: Nat) -> TokensPerSecond? {
-  prefill_rate_at_floor(
+fn quiet_rate_at(node: std.types.NonEmptyStr, hot: std.nat.Nat) -> std.measure.TokensPerSecond? {
+  gunbc.model.ollama_choice.prefill_rate_at_floor(
     observations: present_prefill(xs: [prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 1, depth: 400060, rate: 135)]),
     realization: r_iq2_xxs,
     node: node,
     hot_sessions: hot,
-    floor: token_count(count: 400000),
-    regime: FreshSessionPrefill, configuration: serving_configuration)
+    floor: std.measure.token_count(count: 400000),
+    regime: gunbc.model.ollama_choice.FreshSessionPrefill, configuration: serving_configuration)
 }
 
-fn structural_digest(hex: Fnv1a64StructuralDigestHex) -> ContentHash {
-  as_content_hash_structural(structural: structural_content_hash(digest: hex))
+fn structural_digest(hex: std.content_hash.Fnv1a64StructuralDigestHex) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: std.content_hash.structural_content_hash(digest: hex))
 }
 
 data b_iq2_xxs_structural_artifact: FixtureBuild = FixtureBuild {
   release_id: b_iq2_xxs.release_id,
   quant: b_iq2_xxs.quant,
-  artifact: structural_digest(hex: "32af248f4cab44ff" as Fnv1a64StructuralDigestHex),
+  artifact: structural_digest(hex: "32af248f4cab44ff" as std.content_hash.Fnv1a64StructuralDigestHex),
   runtime: b_iq2_xxs.runtime,
   configuration: b_iq2_xxs.configuration,
 }
 
-fn r_iq2_xxs_structural_artifact() -> OllamaServingRealizationIdentity {
+fn r_iq2_xxs_structural_artifact() -> gunbc.model.ollama_choice.OllamaServingRealizationIdentity {
   realization_of(b: b_iq2_xxs_structural_artifact)
 }
 
@@ -883,27 +838,27 @@ test fn w_an_irrelevant_cross_family_reading_does_not_stall_the_candidate() -> B
     served(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument,
       depth: 400000, sessions: 1, resident: 87692389907),
   ]))
-  is_admissible(verdict: qualify_ollama_candidate(
+  is_admissible(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: mixed, node: serving_node, constraints: floor_400k))
 }
 
-fn incomparable_axis_of_verdict(verdict: OllamaCandidateVerdict) -> NonEmptyStr? {
+fn incomparable_axis_of_verdict(verdict: gunbc.model.ollama_choice.OllamaCandidateVerdict) -> std.types.NonEmptyStr? {
   match verdict {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        EvidenceIdentityIncomparable { axis: a } => Present { value: a }
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => none
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => none
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => none
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => none
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => none
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: a } => Present { value: a }
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => none
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => none
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => none
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => none
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => none
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => none
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => none
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => none
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => none
   }
 }
 
-fn refuses_on_artifact_digest(verdict: OllamaCandidateVerdict) -> Bool {
+fn refuses_on_artifact_digest(verdict: gunbc.model.ollama_choice.OllamaCandidateVerdict) -> Bool {
   match incomparable_axis_of_verdict(verdict: verdict) {
     Present { value: a } => (a as String) == "artifact digest"
     Absent => false
@@ -911,28 +866,28 @@ fn refuses_on_artifact_digest(verdict: OllamaCandidateVerdict) -> Bool {
 }
 
 test fn w_a_cross_family_semantic_receipt_refuses_rather_than_reading_as_unverified() -> Bool {
-  let c = OllamaQuantizedCandidate {
+  let c = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
     realization: r_iq2_xxs,
     quality_rank: 1,
-    declared_context: token_count(count: 1048576),
+    declared_context: std.measure.token_count(count: 1048576),
     semantic_context: verified_at(r: r_iq2_xxs_structural_artifact(), depth: 400060),
     fresh_prefill_observations: present_prefill(xs: [prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 1, depth: 400060, rate: 135)]),
     runtime_memory_observations: present_memory(xs: [served(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument, depth: 400000, sessions: 1, resident: 87692389907)]),
   }
-  refuses_on_artifact_digest(verdict: qualify_ollama_candidate(
+  refuses_on_artifact_digest(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: c, node: serving_node, constraints: floor_400k))
 }
 
 test fn w_a_cross_family_prefill_receipt_refuses_rather_than_reading_as_unmeasured() -> Bool {
-  let c = OllamaQuantizedCandidate {
+  let c = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
     realization: r_iq2_xxs,
     quality_rank: 1,
-    declared_context: token_count(count: 1048576),
+    declared_context: std.measure.token_count(count: 1048576),
     semantic_context: verified_at(r: r_iq2_xxs, depth: 400060),
     fresh_prefill_observations: present_prefill(xs: [prefill_of(b: b_iq2_xxs_structural_artifact, node: serving_node, sessions: 1, depth: 400060, rate: 135)]),
     runtime_memory_observations: present_memory(xs: [served(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument, depth: 400000, sessions: 1, resident: 87692389907)]),
   }
-  refuses_on_artifact_digest(verdict: qualify_ollama_candidate(
+  refuses_on_artifact_digest(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: c, node: serving_node, constraints: floor_400k))
 }
 
@@ -943,7 +898,7 @@ test fn w_a_redundant_incomparable_success_does_not_overturn_established_fit() -
     served(b: b_iq2_xxs_structural_artifact, node: serving_node, instrument: ps_instrument,
       depth: 1048576, sessions: 1, resident: 88865253620),
   ]))
-  is_admissible(verdict: qualify_ollama_candidate(
+  is_admissible(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: c, node: serving_node, constraints: floor_400k))
 }
 
@@ -954,35 +909,35 @@ test fn w_an_incomparable_exact_refusal_beside_a_success_still_stalls() -> Bool 
     attempt_of(b: b_iq2_xxs_structural_artifact, node: serving_node, instrument: ps_instrument,
       depth: 400000, sessions: 1, outcome: out_of_memory),
   ]))
-  refuses_on_artifact_digest(verdict: qualify_ollama_candidate(
+  refuses_on_artifact_digest(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: c, node: serving_node, constraints: floor_400k))
 }
 
-fn failure_cause_reported(observations: List<OllamaRunnerMemoryObservation>) -> NonEmptyStr? {
-  match qualify_ollama_candidate(
+fn failure_cause_reported(observations: std.types.List<gunbc.model.ollama_choice.OllamaRunnerMemoryObservation>) -> std.types.NonEmptyStr? {
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: with_memory_observations(base: build_iq2_xxs, observations: observations),
     node: serving_node, constraints: floor_400k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        MemoryAttemptFailedForNonMemoryCause { cause: c } => Present { value: c }
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => none
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => none
-        EvidenceIdentityIncomparable { axis: _ } => none
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => none
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => none
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: c } => Present { value: c }
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => none
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => none
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => none
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => none
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => none
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => none
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => none
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => none
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => none
   }
 }
 
 test fn w_two_failures_differing_only_in_cause_report_the_same_one_in_both_orders() -> Bool {
   let template = attempt_of(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument,
     depth: 400000, sessions: 1,
-    outcome: RunnerFailedForOtherCause { cause: "template render failed" as NonEmptyStr })
+    outcome: gunbc.model.ollama_choice.RunnerFailedForOtherCause { cause: "template render failed" as std.types.NonEmptyStr })
   let transport = attempt_of(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument,
     depth: 400000, sessions: 1,
-    outcome: RunnerFailedForOtherCause { cause: "transport reset" as NonEmptyStr })
+    outcome: gunbc.model.ollama_choice.RunnerFailedForOtherCause { cause: "transport reset" as std.types.NonEmptyStr })
   match failure_cause_reported(observations: present_memory(xs: [template, transport])) {
     Absent => false
     Present { value: a } =>
@@ -993,11 +948,11 @@ test fn w_two_failures_differing_only_in_cause_report_the_same_one_in_both_order
   }
 }
 
-data floor_400k_prefill_100: OllamaServingConstraints = OllamaServingConstraints {
-  context_floor: token_count(count: 400000),
+data floor_400k_prefill_100: gunbc.model.ollama_choice.OllamaServingConstraints = gunbc.model.ollama_choice.OllamaServingConstraints {
+  context_floor: std.measure.token_count(count: 400000),
   hot_sessions: 1,
-  prefill_floor: tokens_per_second(count: 100),
-  prefill_regime: FreshSessionPrefill,
+  prefill_floor: std.measure.tokens_per_second(count: 100),
+  prefill_regime: gunbc.model.ollama_choice.FreshSessionPrefill,
   configuration: serving_configuration,
 }
 
@@ -1006,36 +961,36 @@ test fn w_a_slower_incomparable_prefill_beside_a_passing_one_stalls_at_the_rate_
     prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 1, depth: 400060, rate: 135),
     prefill_of(b: b_iq2_xxs_structural_artifact, node: serving_node, sessions: 1, depth: 400060, rate: 50),
   ]
-  let c = OllamaQuantizedCandidate {
+  let c = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
     realization: r_iq2_xxs,
     quality_rank: 1,
-    declared_context: token_count(count: 1048576),
+    declared_context: std.measure.token_count(count: 1048576),
     semantic_context: verified_at(r: r_iq2_xxs, depth: 400060),
     fresh_prefill_observations: present_prefill(xs: rows),
     runtime_memory_observations: present_memory(xs: [served(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument, depth: 400000, sessions: 1, resident: 87692389907)]),
   }
-  refuses_on_artifact_digest(verdict: qualify_ollama_candidate(
+  refuses_on_artifact_digest(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: c, node: serving_node, constraints: floor_400k_prefill_100))
 }
 
 fn incomparable_beside_comparable_failure(reversed: Bool) -> Bool {
   let comparable = attempt_of(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument,
     depth: 400000, sessions: 1,
-    outcome: RunnerFailedForOtherCause { cause: "z" as NonEmptyStr })
+    outcome: gunbc.model.ollama_choice.RunnerFailedForOtherCause { cause: "z" as std.types.NonEmptyStr })
   let unalignable = attempt_of(b: b_iq2_xxs_structural_artifact, node: serving_node,
     instrument: ps_instrument, depth: 400000, sessions: 1,
-    outcome: RunnerFailedForOtherCause { cause: "a" as NonEmptyStr })
+    outcome: gunbc.model.ollama_choice.RunnerFailedForOtherCause { cause: "a" as std.types.NonEmptyStr })
   let rows = if reversed { [unalignable, comparable] } else { [comparable, unalignable] }
-  refuses_on_artifact_digest(verdict: qualify_ollama_candidate(
+  refuses_on_artifact_digest(verdict: gunbc.model.ollama_choice.qualify_ollama_candidate(
     candidate: with_memory_observations(base: build_iq2_xxs, observations: present_memory(xs: rows)),
     node: serving_node, constraints: floor_400k))
 }
 
 test fn w_the_same_two_prefill_rows_answer_once_their_identity_is_comparable() -> Bool {
-  let c = OllamaQuantizedCandidate {
+  let c = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
     realization: r_iq2_xxs,
     quality_rank: 1,
-    declared_context: token_count(count: 1048576),
+    declared_context: std.measure.token_count(count: 1048576),
     semantic_context: verified_at(r: r_iq2_xxs, depth: 400060),
     fresh_prefill_observations: present_prefill(xs: [
       prefill_of(b: b_iq2_xxs, node: serving_node, sessions: 1, depth: 400060, rate: 135),
@@ -1043,20 +998,20 @@ test fn w_the_same_two_prefill_rows_answer_once_their_identity_is_comparable() -
     ]),
     runtime_memory_observations: present_memory(xs: [served(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument, depth: 400000, sessions: 1, resident: 87692389907)]),
   }
-  match qualify_ollama_candidate(candidate: c, node: serving_node, constraints: floor_400k_prefill_100) {
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => true
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(candidate: c, node: serving_node, constraints: floor_400k_prefill_100) {
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => true
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: _ } => false
   }
 }
 
 test fn w_the_same_two_failures_report_a_cause_once_their_identity_is_comparable() -> Bool {
   let comparable = attempt_of(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument,
     depth: 400000, sessions: 1,
-    outcome: RunnerFailedForOtherCause { cause: "z" as NonEmptyStr })
+    outcome: gunbc.model.ollama_choice.RunnerFailedForOtherCause { cause: "z" as std.types.NonEmptyStr })
   let alignable = attempt_of(b: b_iq2_xxs, node: serving_node, instrument: ps_instrument,
     depth: 400000, sessions: 1,
-    outcome: RunnerFailedForOtherCause { cause: "a" as NonEmptyStr })
+    outcome: gunbc.model.ollama_choice.RunnerFailedForOtherCause { cause: "a" as std.types.NonEmptyStr })
   match failure_cause_reported(observations: present_memory(xs: [comparable, alignable])) {
     Present { value: _ } => true
     Absent => false
@@ -1073,18 +1028,18 @@ test fn w_a_cross_family_digest_refuses_rather_than_reading_as_unobserved() -> B
     served(b: b_iq2_xxs_structural_artifact, node: serving_node, instrument: ps_instrument,
       depth: 400000, sessions: 1, resident: 87692389907),
   ]))
-  match qualify_ollama_candidate(candidate: cross_family, node: serving_node, constraints: floor_400k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(candidate: cross_family, node: serving_node, constraints: floor_400k) {
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        EvidenceIdentityIncomparable { axis: a } => (a as String) == "artifact digest"
-        MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: a } => (a as String) == "artifact digest"
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
       }
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
   }
 }
 
@@ -1093,29 +1048,29 @@ test fn w_realization_comparison_reaches_all_three_states_and_different_wins() -
   let other_release_cross_family = realization(
     release_id: qwen_release,
     quant: r_iq2_xxs.quant_label,
-    artifact: structural_digest(hex: "32af248f4cab44ff" as Fnv1a64StructuralDigestHex),
+    artifact: structural_digest(hex: "32af248f4cab44ff" as std.content_hash.Fnv1a64StructuralDigestHex),
     runtime: ollama_runtime,
   )
-  is_same(c: compare_serving_realization(a: r_iq2_xxs, b: r_iq2_xxs))
-    && is_different(c: compare_serving_realization(a: r_iq2_xxs, b: r_qwen))
-    && is_incomparable(c: compare_serving_realization(a: r_iq2_xxs, b: cross_family))
-    && is_different(c: compare_serving_realization(a: r_iq2_xxs, b: other_release_cross_family))
+  is_same(c: gunbc.model.ollama_choice.compare_serving_realization(a: r_iq2_xxs, b: r_iq2_xxs))
+    && is_different(c: gunbc.model.ollama_choice.compare_serving_realization(a: r_iq2_xxs, b: r_qwen))
+    && is_incomparable(c: gunbc.model.ollama_choice.compare_serving_realization(a: r_iq2_xxs, b: cross_family))
+    && is_different(c: gunbc.model.ollama_choice.compare_serving_realization(a: r_iq2_xxs, b: other_release_cross_family))
 }
 
-fn is_same(c: RealizationComparison) -> Bool {
-  realization_comparison_fold(comparison: c, same: true, different: false, incomparable: false)
+fn is_same(c: gunbc.model.ollama_choice.RealizationComparison) -> Bool {
+  gunbc.model.ollama_choice.realization_comparison_fold(comparison: c, same: true, different: false, incomparable: false)
 }
 
-fn is_different(c: RealizationComparison) -> Bool {
-  realization_comparison_fold(comparison: c, same: false, different: true, incomparable: false)
+fn is_different(c: gunbc.model.ollama_choice.RealizationComparison) -> Bool {
+  gunbc.model.ollama_choice.realization_comparison_fold(comparison: c, same: false, different: true, incomparable: false)
 }
 
-fn is_incomparable(c: RealizationComparison) -> Bool {
-  realization_comparison_fold(comparison: c, same: false, different: false, incomparable: true)
+fn is_incomparable(c: gunbc.model.ollama_choice.RealizationComparison) -> Bool {
+  gunbc.model.ollama_choice.realization_comparison_fold(comparison: c, same: false, different: false, incomparable: true)
 }
 
-fn attempt_from_receipt(r: ExecutedRequestReceipt) -> OllamaRunnerMemoryObservation? {
-  observed_memory_attempt(
+fn attempt_from_receipt(r: gunbc.model.ollama_choice.ExecutedRequestReceipt) -> gunbc.model.ollama_choice.OllamaRunnerMemoryObservation? {
+  gunbc.model.ollama_choice.observed_memory_attempt(
     release_id: b_iq2_xxs.release_id, quant_label: b_iq2_xxs.quant,
     artifact_digest: b_iq2_xxs.artifact, runtime: b_iq2_xxs.runtime,
     configuration: serving_configuration,
@@ -1123,17 +1078,17 @@ fn attempt_from_receipt(r: ExecutedRequestReceipt) -> OllamaRunnerMemoryObservat
     outcome: out_of_memory)
 }
 
-fn receipt_admits(r: ExecutedRequestReceipt) -> Bool {
+fn receipt_admits(r: gunbc.model.ollama_choice.ExecutedRequestReceipt) -> Bool {
   match attempt_from_receipt(r: r) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
-fn plain_receipt(depth: Nat, sessions: Nat) -> ExecutedRequestReceipt {
-  executed_request_receipt(
+fn plain_receipt(depth: std.nat.Nat, sessions: std.nat.Nat) -> gunbc.model.ollama_choice.ExecutedRequestReceipt {
+  gunbc.model.ollama_choice.executed_request_receipt(
     prompt_eval_count: depth, concurrent_requests: sessions, instrument: ps_instrument,
-    context_override: NoModelOrRequestContextOverride)
+    context_override: gunbc.model.ollama_choice.NoModelOrRequestContextOverride)
 }
 
 test fn w_a_point_its_configuration_could_not_have_produced_has_no_observation() -> Bool {
@@ -1144,18 +1099,18 @@ test fn w_a_point_its_configuration_could_not_have_produced_has_no_observation()
 }
 
 test fn w_an_observed_request_override_moves_the_bound_the_server_default_set() -> Bool {
-  receipt_admits(r: executed_request_receipt(
+  receipt_admits(r: gunbc.model.ollama_choice.executed_request_receipt(
     prompt_eval_count: 2000000, concurrent_requests: 1, instrument: ps_instrument,
-    context_override: RequestContextOverrideObserved { effective_context: token_count(count: 2000000) }))
-    && !receipt_admits(r: executed_request_receipt(
+    context_override: gunbc.model.ollama_choice.RequestContextOverrideObserved { effective_context: std.measure.token_count(count: 2000000) }))
+    && !receipt_admits(r: gunbc.model.ollama_choice.executed_request_receipt(
       prompt_eval_count: 2000000, concurrent_requests: 1, instrument: ps_instrument,
-      context_override: RequestContextOverrideObserved { effective_context: token_count(count: 500000) }))
+      context_override: gunbc.model.ollama_choice.RequestContextOverrideObserved { effective_context: std.measure.token_count(count: 500000) }))
 }
 
-data build_unmeasured: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data build_unmeasured: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_unmeasured,
   quality_rank: 4,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: verified_at(r: r_unmeasured, depth: 400060),
   fresh_prefill_observations: present_prefill(xs: [
     prefill_of(b: b_unmeasured, node: serving_node, sessions: 1, depth: 400060, rate: 135),
@@ -1164,40 +1119,40 @@ data build_unmeasured: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
 }
 
 test fn w_an_unmeasured_candidate_is_unanswerable_not_rejected() -> Bool {
-  match qualify_ollama_candidate(candidate: build_unmeasured, node: serving_node, constraints: floor_400k) {
-    ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
+  match gunbc.model.ollama_choice.qualify_ollama_candidate(candidate: build_unmeasured, node: serving_node, constraints: floor_400k) {
+    gunbc.model.ollama_choice.ServingCandidateUnanswerable { identity: _, quant_label: _, missing: m } =>
       match m {
-        MemoryFitUnobservedAtConfiguration { floor: f, sessions: n } =>
+        gunbc.model.ollama_choice.MemoryFitUnobservedAtConfiguration { floor: f, sessions: n } =>
           token_count_value(t: f) == 400000 && n == 1
-        MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
-        MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
-        EvidenceIdentityIncomparable { axis: _ } => false
-        PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
-        SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
+        gunbc.model.ollama_choice.MemoryFitContradictedAtConfiguration { floor: _, sessions: _ } => false
+        gunbc.model.ollama_choice.MemoryAttemptFailedForNonMemoryCause { cause: _ } => false
+        gunbc.model.ollama_choice.EvidenceIdentityIncomparable { axis: _ } => false
+        gunbc.model.ollama_choice.PrefillRateUnmeasuredAtFloor { floor: _, regime: _ } => false
+        gunbc.model.ollama_choice.SemanticContextUnverifiedAtFloor { floor: _, declared: _ } => false
       }
-    ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
-    ServingCandidateAdmissible { candidate: _, fit: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => false
+    gunbc.model.ollama_choice.ServingCandidateAdmissible { candidate: _, fit: _ } => false
   }
 }
 
 test fn w_selection_refuses_while_an_unresolved_candidate_could_win() -> Bool {
-  match choose_ollama_serving_candidate(
+  match gunbc.model.ollama_choice.choose_ollama_serving_candidate(
     candidates: [build_iq2_xxs, build_unmeasured], node: serving_node, constraints: floor_400k) {
-    SelectionUnanswerable { cause: c, evaluations: _ } =>
+    gunbc.model.ollama_choice.SelectionUnanswerable { cause: c, evaluations: _ } =>
       match c {
-        UnresolvedCandidateCouldWin { unresolved_count: n } => n == 1
-        CrossReleaseQualityOrderAbsent { distinct_release_count: _ } => false
-        QualityRankTie { tied_count: _, rank: _ } => false
+        gunbc.model.ollama_choice.UnresolvedCandidateCouldWin { unresolved_count: n } => n == 1
+        gunbc.model.ollama_choice.CrossReleaseQualityOrderAbsent { distinct_release_count: _ } => false
+        gunbc.model.ollama_choice.QualityRankTie { tied_count: _, rank: _ } => false
       }
-    ChoseCandidate { verdict: _ } => false
-    NoCandidateAdmissible { rejections: _ } => false
+    gunbc.model.ollama_choice.ChoseCandidate { verdict: _ } => false
+    gunbc.model.ollama_choice.NoCandidateAdmissible { rejections: _ } => false
   }
 }
 
-data other_release: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data other_release: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_qwen,
   quality_rank: 3,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: verified_at(r: r_qwen, depth: 400060),
   fresh_prefill_observations: present_prefill(xs: [
     prefill_of(b: b_qwen, node: serving_node, sessions: 1, depth: 400060, rate: 900),
@@ -1209,24 +1164,24 @@ data other_release: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
 }
 
 test fn w_two_admissible_releases_refuse_for_want_of_a_cross_release_order() -> Bool {
-  match choose_ollama_serving_candidate(
+  match gunbc.model.ollama_choice.choose_ollama_serving_candidate(
     candidates: [build_iq2_xxs, other_release], node: serving_node, constraints: floor_400k) {
-    SelectionUnanswerable { cause: c, evaluations: _ } =>
+    gunbc.model.ollama_choice.SelectionUnanswerable { cause: c, evaluations: _ } =>
       match c {
-        CrossReleaseQualityOrderAbsent { distinct_release_count: n } => n == 2
-        UnresolvedCandidateCouldWin { unresolved_count: _ } => false
-        QualityRankTie { tied_count: _, rank: _ } => false
+        gunbc.model.ollama_choice.CrossReleaseQualityOrderAbsent { distinct_release_count: n } => n == 2
+        gunbc.model.ollama_choice.UnresolvedCandidateCouldWin { unresolved_count: _ } => false
+        gunbc.model.ollama_choice.QualityRankTie { tied_count: _, rank: _ } => false
       }
-    ChoseCandidate { verdict: _ } => false
-    NoCandidateAdmissible { rejections: _ } => false
+    gunbc.model.ollama_choice.ChoseCandidate { verdict: _ } => false
+    gunbc.model.ollama_choice.NoCandidateAdmissible { rejections: _ } => false
   }
 }
 
 
-data fixture_tied_a: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data fixture_tied_a: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_tied_a,
   quality_rank: 5,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: verified_at(r: r_tied_a, depth: 400060),
   fresh_prefill_observations: present_prefill(xs: [
     prefill_of(b: b_tied_a, node: fixture_node, sessions: 1, depth: 400060, rate: 500),
@@ -1234,10 +1189,10 @@ data fixture_tied_a: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
   runtime_memory_observations: present_memory(xs: [fixture_footprint(b: b_tied_a, resident: 28000000000)]),
 }
 
-data fixture_tied_b: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
+data fixture_tied_b: gunbc.model.ollama_choice.OllamaQuantizedCandidate = gunbc.model.ollama_choice.OllamaQuantizedCandidate {
   realization: r_tied_b,
   quality_rank: 5,
-  declared_context: token_count(count: 1048576),
+  declared_context: std.measure.token_count(count: 1048576),
   semantic_context: verified_at(r: r_tied_b, depth: 400060),
   fresh_prefill_observations: present_prefill(xs: [
     prefill_of(b: b_tied_b, node: fixture_node, sessions: 1, depth: 400060, rate: 500),
@@ -1245,22 +1200,22 @@ data fixture_tied_b: OllamaQuantizedCandidate = OllamaQuantizedCandidate {
   runtime_memory_observations: present_memory(xs: [fixture_footprint(b: b_tied_b, resident: 29000000000)]),
 }
 
-fn is_tie_refusal(choice: OllamaServingChoice) -> Bool {
+fn is_tie_refusal(choice: gunbc.model.ollama_choice.OllamaServingChoice) -> Bool {
   match choice {
-    SelectionUnanswerable { cause: c, evaluations: _ } =>
+    gunbc.model.ollama_choice.SelectionUnanswerable { cause: c, evaluations: _ } =>
       match c {
-        QualityRankTie { tied_count: n, rank: r } => n == 2 && r == 5
-        UnresolvedCandidateCouldWin { unresolved_count: _ } => false
-        CrossReleaseQualityOrderAbsent { distinct_release_count: _ } => false
+        gunbc.model.ollama_choice.QualityRankTie { tied_count: n, rank: r } => n == 2 && r == 5
+        gunbc.model.ollama_choice.UnresolvedCandidateCouldWin { unresolved_count: _ } => false
+        gunbc.model.ollama_choice.CrossReleaseQualityOrderAbsent { distinct_release_count: _ } => false
       }
-    ChoseCandidate { verdict: _ } => false
-    NoCandidateAdmissible { rejections: _ } => false
+    gunbc.model.ollama_choice.ChoseCandidate { verdict: _ } => false
+    gunbc.model.ollama_choice.NoCandidateAdmissible { rejections: _ } => false
   }
 }
 
 test fn w_tied_quality_ranks_refuse_in_both_roster_orders() -> Bool {
-  is_tie_refusal(choice: choose_ollama_serving_candidate(
+  is_tie_refusal(choice: gunbc.model.ollama_choice.choose_ollama_serving_candidate(
     candidates: [fixture_tied_a, fixture_tied_b], node: fixture_node, constraints: floor_8k))
-    && is_tie_refusal(choice: choose_ollama_serving_candidate(
+    && is_tie_refusal(choice: gunbc.model.ollama_choice.choose_ollama_serving_candidate(
       candidates: [fixture_tied_b, fixture_tied_a], node: fixture_node, constraints: floor_8k))
 }

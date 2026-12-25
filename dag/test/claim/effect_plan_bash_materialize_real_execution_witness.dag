@@ -1,59 +1,35 @@
 module test.claim.effect_plan_bash_materialize_real_execution_witness
 
-import std.algebra { trim }
 
-import gunbc.bash_materialized_transport { bash_materialized_transport }
-import gunbc.output_policy { ExpectFailure }
-import v2.std.effect_plan { Call, Do, EffectPlan, EffectPlanStep, If, Let }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.operation_argv {
-  OperationInputBinding,
-  OperationRef,
-  operation_argv_bind_text
-}
-import v2.std.orchestration {
-  ExprCmdSubst,
-  ExprLit,
-  ExprVarRef,
-  FailFast,
-  Not,
-  StrEq
-}
-import v2.workflow.effect_plan_bash_materialize {
-  BashPlanEffect,
-  bash_bind_operation_invocation,
-  bash_bind_operation_invocation_host_env_executable,
-  effect_plan_bash_materialize
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn wet_ref(path: String, service: String, operation: String) -> OperationRef {
-  OperationRef { path: path, service: service, operation: operation }
+fn wet_ref(path: String, service: String, operation: String) -> std.operation_argv.OperationRef {
+  std.operation_argv.OperationRef { path: path, service: service, operation: operation }
 }
 
 fn wet_invocation(
   path: String,
   service: String,
   operation: String,
-  bindings: List<OperationInputBinding>
-) -> BashPlanEffect {
-  bash_bind_operation_invocation(
+  bindings: List<std.operation_argv.OperationInputBinding>
+) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
+  v2.workflow.effect_plan_bash_materialize.bash_bind_operation_invocation(
     at: wet_ref(path: path, service: service, operation: operation),
     bindings: bindings
   )
 }
 
-fn wet_test_path(operation: String, path: String) -> BashPlanEffect {
+fn wet_test_path(operation: String, path: String) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
   wet_invocation(
     path: "dag/extdeps/shell.dag",
     service: "shell.Test",
     operation: operation,
-    bindings: [operation_argv_bind_text(name: "path", text: path)]
+    bindings: [std.operation_argv.operation_argv_bind_text(name: "path", text: path)]
   )
 }
 
-fn wet_id_uid() -> BashPlanEffect {
+fn wet_id_uid() -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
   wet_invocation(
     path: "dag/extdeps/tools/id.dag",
     service: "os.Id",
@@ -63,26 +39,26 @@ fn wet_id_uid() -> BashPlanEffect {
 }
 
 fn wet_plan(
-  steps: List<EffectPlanStep<BashPlanEffect>>
-) -> EffectPlan<BashPlanEffect> {
-  EffectPlan { steps: steps, on_failure: FailFast }
+  steps: List<v2.std.effect_plan.EffectPlanStep<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>>
+) -> v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
+  v2.std.effect_plan.EffectPlan { steps: steps, on_failure: v2.std.orchestration.FailFast }
 }
 
-fn wet_exec_succeeds_with_output(plan: EffectPlan<BashPlanEffect>) -> Bool {
-  match bash_materialized_transport(materialization: effect_plan_bash_materialize(plan: plan)) {
+fn wet_exec_succeeds_with_output(plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>) -> Bool {
+  match gunbc.bash_materialized_transport.bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan)) {
     Present { value: script } => {
-      let result = shell.Exec.Run(script: script)
-      result.success && string_length(s: trim(s: result.stdout)) > 0
+      let result = extdeps.shell.exec.shell.Exec.Run(script: script)
+      result.success && string_length(s: std.algebra.trim(s: result.stdout)) > 0
     }
     Absent => false
   }
 }
 
-fn wet_exec_fails_without_output(plan: EffectPlan<BashPlanEffect>) -> Bool {
-  match bash_materialized_transport(materialization: effect_plan_bash_materialize(plan: plan)) {
+fn wet_exec_fails_without_output(plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>) -> Bool {
+  match gunbc.bash_materialized_transport.bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan)) {
     Present { value: script } => {
-      let result = shell.Exec.Run(script: script, expect: ExpectFailure)
-      !result.success && trim(s: result.stdout) == ""
+      let result = extdeps.shell.exec.shell.Exec.Run(script: script, expect: gunbc.output_policy.ExpectFailure)
+      !result.success && std.algebra.trim(s: result.stdout) == ""
     }
     Absent => false
   }
@@ -90,27 +66,27 @@ fn wet_exec_fails_without_output(plan: EffectPlan<BashPlanEffect>) -> Bool {
 
 test fn effect_plan_bash_two_declared_operations_execute() -> Bool {
   wet_exec_succeeds_with_output(plan: wet_plan(steps: [
-    Do { effect: wet_test_path(operation: "IsExecutable", path: "/bin/sh") },
-    Do { effect: wet_id_uid() }
+    v2.std.effect_plan.Do { effect: wet_test_path(operation: "IsExecutable", path: "/bin/sh") },
+    v2.std.effect_plan.Do { effect: wet_id_uid() }
   ]))
 }
 
 test fn effect_plan_bash_fail_fast_prevents_later_operation_execution() -> Bool {
   wet_exec_fails_without_output(plan: wet_plan(steps: [
-    Do { effect: wet_test_path(operation: "IsFile", path: "/gunbc-wave-a-definitely-absent") },
-    Do { effect: wet_id_uid() }
+    v2.std.effect_plan.Do { effect: wet_test_path(operation: "IsFile", path: "/gunbc-wave-a-definitely-absent") },
+    v2.std.effect_plan.Do { effect: wet_id_uid() }
   ]))
 }
 
 test fn effect_plan_bash_metachar_and_newline_cannot_open_a_statement() -> Bool {
   let metachar = wet_exec_fails_without_output(plan: wet_plan(steps: [
-    Do { effect: wet_test_path(
+    v2.std.effect_plan.Do { effect: wet_test_path(
       operation: "IsFile",
       path: "/tmp/absent; printf PWN"
     ) }
   ]))
   let newline = wet_exec_fails_without_output(plan: wet_plan(steps: [
-    Do { effect: wet_test_path(
+    v2.std.effect_plan.Do { effect: wet_test_path(
       operation: "IsFile",
       path: "/tmp/absent\nid -u"
     ) }
@@ -118,22 +94,22 @@ test fn effect_plan_bash_metachar_and_newline_cannot_open_a_statement() -> Bool 
   metachar && newline
 }
 
-fn wet_id_uid_via(env_var: String) -> BashPlanEffect {
-  bash_bind_operation_invocation_host_env_executable(
+fn wet_id_uid_via(env_var: String) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
+  v2.workflow.effect_plan_bash_materialize.bash_bind_operation_invocation_host_env_executable(
     at: wet_ref(path: "dag/extdeps/tools/id.dag", service: "os.Id", operation: "Uid"),
     bindings: [],
     env_var: env_var
   )
 }
 
-fn wet_printf(text: String) -> EffectPlanStep<BashPlanEffect> {
-  Call { callee: "printf", args: ["%s", text] }
+fn wet_printf(text: String) -> v2.std.effect_plan.EffectPlanStep<v2.workflow.effect_plan_bash_materialize.BashPlanEffect> {
+  v2.std.effect_plan.Call { callee: "printf", args: ["%s", text] }
 }
 
-fn wet_exec_stdout_is(plan: EffectPlan<BashPlanEffect>, expected: String) -> Bool {
-  match bash_materialized_transport(materialization: effect_plan_bash_materialize(plan: plan)) {
+fn wet_exec_stdout_is(plan: v2.std.effect_plan.EffectPlan<v2.workflow.effect_plan_bash_materialize.BashPlanEffect>, expected: String) -> Bool {
+  match gunbc.bash_materialized_transport.bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: plan)) {
     Present { value: script } => {
-      let result = shell.Exec.Run(script: script)
+      let result = extdeps.shell.exec.shell.Exec.Run(script: script)
       result.success && result.stdout == expected
     }
     Absent => false
@@ -142,33 +118,33 @@ fn wet_exec_stdout_is(plan: EffectPlan<BashPlanEffect>, expected: String) -> Boo
 
 test fn effect_plan_bash_let_binds_a_variable_a_later_operation_executes_through() -> Bool {
   let lit = wet_exec_succeeds_with_output(plan: wet_plan(steps: [
-    Let { name: "TOOL", value: ExprLit { spelling: "id" } },
-    Do { effect: wet_id_uid_via(env_var: "TOOL") }
+    v2.std.effect_plan.Let { name: "TOOL", value: v2.std.orchestration.ExprLit { spelling: "id" } },
+    v2.std.effect_plan.Do { effect: wet_id_uid_via(env_var: "TOOL") }
   ]))
   let var_ref = wet_exec_succeeds_with_output(plan: wet_plan(steps: [
-    Let { name: "FIRST", value: ExprLit { spelling: "id" } },
-    Let { name: "TOOL", value: ExprVarRef { name: "FIRST" } },
-    Do { effect: wet_id_uid_via(env_var: "TOOL") }
+    v2.std.effect_plan.Let { name: "FIRST", value: v2.std.orchestration.ExprLit { spelling: "id" } },
+    v2.std.effect_plan.Let { name: "TOOL", value: v2.std.orchestration.ExprVarRef { name: "FIRST" } },
+    v2.std.effect_plan.Do { effect: wet_id_uid_via(env_var: "TOOL") }
   ]))
   let cmdsubst = wet_exec_succeeds_with_output(plan: wet_plan(steps: [
-    Let { name: "TOOL", value: ExprCmdSubst { callee: "printf", args: ["%s", "id"] } },
-    Do { effect: wet_id_uid_via(env_var: "TOOL") }
+    v2.std.effect_plan.Let { name: "TOOL", value: v2.std.orchestration.ExprCmdSubst { callee: "printf", args: ["%s", "id"] } },
+    v2.std.effect_plan.Do { effect: wet_id_uid_via(env_var: "TOOL") }
   ]))
   lit && var_ref && cmdsubst
 }
 
 test fn effect_plan_bash_RED_let_value_with_metacharacters_stays_one_word_and_cannot_run() -> Bool {
   let lit = wet_exec_fails_without_output(plan: wet_plan(steps: [
-    Let { name: "TOOL", value: ExprLit { spelling: "id; printf PWN" } },
-    Do { effect: wet_id_uid_via(env_var: "TOOL") }
+    v2.std.effect_plan.Let { name: "TOOL", value: v2.std.orchestration.ExprLit { spelling: "id; printf PWN" } },
+    v2.std.effect_plan.Do { effect: wet_id_uid_via(env_var: "TOOL") }
   ]))
   let cmdsubst_arg = wet_exec_fails_without_output(plan: wet_plan(steps: [
-    Let { name: "TOOL", value: ExprCmdSubst { callee: "printf", args: ["%s", "id; printf PWN"] } },
-    Do { effect: wet_id_uid_via(env_var: "TOOL") }
+    v2.std.effect_plan.Let { name: "TOOL", value: v2.std.orchestration.ExprCmdSubst { callee: "printf", args: ["%s", "id; printf PWN"] } },
+    v2.std.effect_plan.Do { effect: wet_id_uid_via(env_var: "TOOL") }
   ]))
   let newline = wet_exec_fails_without_output(plan: wet_plan(steps: [
-    Let { name: "TOOL", value: ExprLit { spelling: "true\nprintf PWN" } },
-    Do { effect: wet_id_uid_via(env_var: "TOOL") }
+    v2.std.effect_plan.Let { name: "TOOL", value: v2.std.orchestration.ExprLit { spelling: "true\nprintf PWN" } },
+    v2.std.effect_plan.Do { effect: wet_id_uid_via(env_var: "TOOL") }
   ]))
   lit && cmdsubst_arg && newline
 }
@@ -184,10 +160,10 @@ test fn effect_plan_bash_call_runs_the_callee_with_each_arg_round_tripped_exactl
 
 test fn effect_plan_bash_RED_call_callee_with_metacharacters_is_a_name_and_cannot_run() -> Bool {
   wet_exec_fails_without_output(plan: wet_plan(steps: [
-    Call { callee: "true; printf PWN", args: [] }
+    v2.std.effect_plan.Call { callee: "true; printf PWN", args: [] }
   ]))
     && wet_exec_fails_without_output(plan: wet_plan(steps: [
-      Call { callee: "true\nprintf PWN", args: [] },
+      v2.std.effect_plan.Call { callee: "true\nprintf PWN", args: [] },
       wet_printf(text: "after")
     ]))
 }
@@ -197,26 +173,26 @@ test fn effect_plan_bash_if_selects_the_observed_branch() -> Bool {
   let else_ = wet_plan(steps: [wet_printf(text: "else")])
   wet_exec_stdout_is(
     plan: wet_plan(steps: [
-      If { cond: StrEq { lhs: "a", rhs: "a" }, then_: then_, else_: Present { value: else_ } }
+      v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" }, then_: then_, else_: Present { value: else_ } }
     ]),
     expected: "then"
   )
     && wet_exec_stdout_is(
       plan: wet_plan(steps: [
-        If { cond: StrEq { lhs: "a", rhs: "b" }, then_: then_, else_: Present { value: else_ } }
+        v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "b" }, then_: then_, else_: Present { value: else_ } }
       ]),
       expected: "else"
     )
     && wet_exec_stdout_is(
       plan: wet_plan(steps: [
-        If { cond: Not { inner: StrEq { lhs: "a", rhs: "b" } }, then_: then_, else_: Absent },
+        v2.std.effect_plan.If { cond: v2.std.orchestration.Not { inner: v2.std.orchestration.StrEq { lhs: "a", rhs: "b" } }, then_: then_, else_: Absent },
         wet_printf(text: "after")
       ]),
       expected: "thenafter"
     )
     && wet_exec_stdout_is(
       plan: wet_plan(steps: [
-        If { cond: StrEq { lhs: "a", rhs: "b" }, then_: then_, else_: Absent },
+        v2.std.effect_plan.If { cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "b" }, then_: then_, else_: Absent },
         wet_printf(text: "after")
       ]),
       expected: "after"
@@ -227,8 +203,8 @@ test fn effect_plan_bash_RED_if_operand_with_metacharacters_compares_as_one_word
   let payload = "a; printf PWN | id -u"
   wet_exec_stdout_is(
     plan: wet_plan(steps: [
-      If {
-        cond: StrEq { lhs: payload, rhs: payload },
+      v2.std.effect_plan.If {
+        cond: v2.std.orchestration.StrEq { lhs: payload, rhs: payload },
         then_: wet_plan(steps: [wet_printf(text: "eq")]),
         else_: Present { value: wet_plan(steps: [wet_printf(text: "ne")]) }
       }
@@ -237,8 +213,8 @@ test fn effect_plan_bash_RED_if_operand_with_metacharacters_compares_as_one_word
   )
     && wet_exec_stdout_is(
       plan: wet_plan(steps: [
-        If {
-          cond: StrEq { lhs: payload, rhs: "a" },
+        v2.std.effect_plan.If {
+          cond: v2.std.orchestration.StrEq { lhs: payload, rhs: "a" },
           then_: wet_plan(steps: [wet_printf(text: "eq")]),
           else_: Present { value: wet_plan(steps: [wet_printf(text: "ne")]) }
         }
@@ -249,10 +225,10 @@ test fn effect_plan_bash_RED_if_operand_with_metacharacters_compares_as_one_word
 
 test fn effect_plan_bash_if_branch_fail_fast_stops_the_branch_and_the_plan() -> Bool {
   wet_exec_fails_without_output(plan: wet_plan(steps: [
-    If {
-      cond: StrEq { lhs: "a", rhs: "a" },
+    v2.std.effect_plan.If {
+      cond: v2.std.orchestration.StrEq { lhs: "a", rhs: "a" },
       then_: wet_plan(steps: [
-        Do { effect: wet_test_path(operation: "IsFile", path: "/gunbc-wave-a-definitely-absent") },
+        v2.std.effect_plan.Do { effect: wet_test_path(operation: "IsFile", path: "/gunbc-wave-a-definitely-absent") },
         wet_printf(text: "inside")
       ]),
       else_: Absent

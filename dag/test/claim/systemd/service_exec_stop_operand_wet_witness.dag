@@ -1,74 +1,58 @@
 module test.claim.systemd.service_exec_stop_operand_wet_witness
 
-import std.types { String, List, Bool, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_tail, trim }
-import std.env_binding { EnvBinding, EnvSet }
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.tools.env { env_absolute_program, env_prefixed_args }
-import extdeps.tools.id { id_user_name_argv, id_group_name_command }
-import extdeps.tools.gnu_coreutils { install_directory_owned_words_before_operand }
-import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, declared_directory_mode }
-import extdeps.systemd.service_exec {
-  ExecLiteral, ExecVariable, ExecWordPart,
-  InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable,
-  ExecStopOperandCommandReady, ExecStopOperandCommandRefused, exec_stop_operand_command,
-}
-import gunbc.spool_queue { SpoolListed, SpoolListingUnreadable, spool_directory_listing }
 
-fn run_text(words: List<String>) -> String {
+fn run_text(words: std.types.List<String>) -> String {
   match words.first() {
-    Absent => ""
-    Present { value: program } =>
-      match list_tail(xs: words) {
-        Absent => ""
-        Present { value: arguments } => {
-          let ran = shell.Exec.RunArgv(program: program, arguments: arguments)
-          if ran.exit_code == 0 { trim(s: ran.stdout) } else { "" }
+    std.optional.Absent => ""
+    std.optional.Present { value: program } =>
+      match std.algebra.list_tail(xs: words) {
+        std.optional.Absent => ""
+        std.optional.Present { value: arguments } => {
+          let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: program, arguments: arguments)
+          if ran.exit_code == 0 { std.algebra.trim(s: ran.stdout) } else { "" }
         }
       }
   }
 }
 
-fn stop_operand(prefix: String) -> List<ExecWordPart> {
+fn stop_operand(prefix: String) -> std.types.List<extdeps.systemd.service_exec.ExecWordPart> {
   [
-    ExecLiteral { text: prefix },
-    ExecVariable { variable: InvocationIdVariable },
-    ExecLiteral { text: "+" },
-    ExecVariable { variable: ServiceResultVariable },
-    ExecLiteral { text: "+" },
-    ExecVariable { variable: ExitCodeVariable },
-    ExecLiteral { text: "+" },
-    ExecVariable { variable: ExitStatusVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: prefix },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.InvocationIdVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: "+" },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ServiceResultVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: "+" },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ExitCodeVariable },
+    extdeps.systemd.service_exec.ExecLiteral { text: "+" },
+    extdeps.systemd.service_exec.ExecVariable { variable: extdeps.systemd.service_exec.ExitStatusVariable },
   ]
 }
 
-data stop_environment: List<EnvBinding> = [
-  EnvSet { name: "INVOCATION_ID", value: "0123456789abcdef0123456789abcdef" },
-  EnvSet { name: "SERVICE_RESULT", value: "exit-code" },
-  EnvSet { name: "EXIT_CODE", value: "exited" },
-  EnvSet { name: "EXIT_STATUS", value: "3" },
+data stop_environment: std.types.List<std.env_binding.EnvBinding> = [
+  std.env_binding.EnvSet { name: "INVOCATION_ID", value: "0123456789abcdef0123456789abcdef" },
+  std.env_binding.EnvSet { name: "SERVICE_RESULT", value: "exit-code" },
+  std.env_binding.EnvSet { name: "EXIT_CODE", value: "exited" },
+  std.env_binding.EnvSet { name: "EXIT_STATUS", value: "3" },
 ]
 
 test fn the_stop_operand_is_composed_from_the_hook_environment_by_the_real_shell() -> Bool {
-  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_stop_operand.XXXXXX").path as String
-  let user = run_text(words: id_user_name_argv())
-  let group = run_text(words: argv_words(command: id_group_name_command()))
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_stop_operand.XXXXXX").path as String
+  let user = run_text(words: extdeps.tools.id.id_user_name_argv())
+  let group = run_text(words: extdeps.exec.command.argv_words(command: extdeps.tools.id.id_group_name_command()))
   if user == "" || group == "" {
     false
   } else {
-    match exec_stop_operand_command(
-      command: install_directory_owned_words_before_operand(mode: declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse), owner: user as NonEmptyStr, group: group as NonEmptyStr),
+    match extdeps.systemd.service_exec.exec_stop_operand_command(
+      command: extdeps.tools.gnu_coreutils.install_directory_owned_words_before_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse), owner: user as std.types.NonEmptyStr, group: group as std.types.NonEmptyStr),
       operand: stop_operand(prefix: join([dir, "/r+"], "")),
     ) {
-      ExecStopOperandCommandRefused { reason: _ } => false
-      ExecStopOperandCommandReady { command } => {
-        let ran = shell.Exec.RunArgv(program: env_absolute_program().invocation as String, arguments: env_prefixed_args(bindings: stop_environment, command_argv: argv_words(command: command)))
+      extdeps.systemd.service_exec.ExecStopOperandCommandRefused { reason: _ } => false
+      extdeps.systemd.service_exec.ExecStopOperandCommandReady { command } => {
+        let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: extdeps.tools.env.env_absolute_program().invocation as String, arguments: extdeps.tools.env.env_prefixed_args(bindings: stop_environment, command_argv: extdeps.exec.command.argv_words(command: command)))
         ran.exit_code == 0
-          && (match spool_directory_listing(directory: dir) {
-            SpoolListed { names } => names == ["r+0123456789abcdef0123456789abcdef+exit-code+exited+3"]
-            SpoolListingUnreadable { reason: _ } => false
+          && (match gunbc.spool_queue.spool_directory_listing(directory: dir) {
+            gunbc.spool_queue.SpoolListed { names } => names == ["r+0123456789abcdef0123456789abcdef+exit-code+exited+3"]
+            gunbc.spool_queue.SpoolListingUnreadable { reason: _ } => false
           })
       }
     }

@@ -1,41 +1,17 @@
 module gunbc.compute.work_request
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.algebra { trim }
-import extdeps.rust.rustup { rustup_toolchain_file_channel, RustupChannelReading, RustupChannelNamed, RustupChannelAbsent, RustupChannelUnsupportedForm }
-import std.measure { Kibibyte, kibibyte_count }
-import std.content_hash { Fnv1a64Structural, Sha256Digest, sha256_digest_wire_form }
-import extdeps.systemd.systemd_run { SystemdRunOptionWordsRefusedCause, systemd_run_option_words_refused_cause_detail }
-import std.decl_ref { decl_ref }
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_null_sha1_object_id }
-import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsComposition, CommitTreeComposition }
-import gunbc.seed_build_inputs { seed_build_input_members }
-import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir }
-import extdeps.bazel.label { Label, render_label }
-import gunbc.compute.declared_operation { declared_operation_arguments, declared_operation_outputs }
-import gunbc.compute.declared_operation_key { DeclaredOperationKey, declared_operation_word }
-import gunbc.compute.work_output { DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot }
-import extdeps.languages.json.emit {
-  JsonValue, json_object, json_kv, json_string, json_int, json_array, serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  JsonString,
-}
-
 type SourceProvenance
-  = GitTreeProvenance { tree: GitObjectId }
+  = GitTreeProvenance { tree: extdeps.git.object_store.GitObjectId }
   | WorktreeProvenance { path: String }
 
 type WorkSubject {
-  manifest: Sha256Digest
+  manifest: std.content_hash.Sha256Digest
   provenance: SourceProvenance
 }
 
 type WorkToolchainRequirement {
-  target_triple: NonEmptyStr
-  rustc_release_prefix: NonEmptyStr
+  target_triple: std.types.NonEmptyStr
+  rustc_release_prefix: std.types.NonEmptyStr
 }
 
 type ToolchainMismatchField = TargetTripleMismatch | RustcReleaseMismatch
@@ -54,7 +30,7 @@ type AdmittedToolchain sole_constructor {
 
 type ToolchainAdmission
   = ToolchainAdmitted { admitted: AdmittedToolchain }
-  | ToolchainMismatch { field: ToolchainMismatchField, declared: NonEmptyStr, observed: NonEmptyStr }
+  | ToolchainMismatch { field: ToolchainMismatchField, declared: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
 
 fn work_toolchain_admit(requirement: WorkToolchainRequirement, observed: WorkToolchainIdentity) -> ToolchainAdmission {
   if observed.target_triple != requirement.target_triple {
@@ -70,55 +46,55 @@ fn work_toolchain_admit(requirement: WorkToolchainRequirement, observed: WorkToo
 
 fn work_toolchain_admitted(requirement: WorkToolchainRequirement, observed: WorkToolchainIdentity) -> AdmittedToolchain
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.work_request", decl_name: "work_toolchain_admit"),
-    decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
-    decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.work_request", decl_name: "work_toolchain_admit"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
   ]
   = AdmittedToolchain { requirement: requirement, observed: observed }
 
-fn work_build_slice_directory(m: ReadSetMember) -> List<NonEmptyStr> {
+fn work_build_slice_directory(m: v2.std.read_set.ReadSetMember) -> std.types.List<std.types.NonEmptyStr> {
   match m {
-    ReadSetDir { path } => [path as NonEmptyStr]
-    ReadSetFile { path: _ } => []
-    ReadSetProbe { path: _ } => []
+    v2.std.read_set.ReadSetDir { path } => [path as std.types.NonEmptyStr]
+    v2.std.read_set.ReadSetFile { path: _ } => []
+    v2.std.read_set.ReadSetProbe { path: _ } => []
   }
 }
 
-fn work_build_slice_file(m: ReadSetMember) -> List<NonEmptyStr> {
+fn work_build_slice_file(m: v2.std.read_set.ReadSetMember) -> std.types.List<std.types.NonEmptyStr> {
   match m {
-    ReadSetDir { path: _ } => []
-    ReadSetFile { path } => [path as NonEmptyStr]
-    ReadSetProbe { path } => [path as NonEmptyStr]
+    v2.std.read_set.ReadSetDir { path: _ } => []
+    v2.std.read_set.ReadSetFile { path } => [path as std.types.NonEmptyStr]
+    v2.std.read_set.ReadSetProbe { path } => [path as std.types.NonEmptyStr]
   }
 }
 
-data work_build_slice_source: SourceComposition = DeclaredRootsComposition {
-  directory_roots: flat_map(seed_build_input_members, m => work_build_slice_directory(m: m)),
-  file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
+data work_build_slice_source: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition {
+  directory_roots: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_directory(m: m)),
+  file_paths: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
-data work_declared_source_roots: List<NonEmptyStr> = ["dag" as NonEmptyStr, "src" as NonEmptyStr]
+data work_declared_source_roots: std.types.List<std.types.NonEmptyStr> = ["dag" as std.types.NonEmptyStr, "src" as std.types.NonEmptyStr]
 
-fn work_root_covers(root: NonEmptyStr, path: NonEmptyStr) -> Bool {
+fn work_root_covers(root: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> Bool {
   (root as String) == (path as String) || starts_with(s: path as String, prefix: join([root as String, "/"], ""))
 }
 
-data work_declared_source: SourceComposition = DeclaredRootsComposition {
+data work_declared_source: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition {
   directory_roots: concat(
     work_declared_source_roots,
-    flat_map(seed_build_input_members, m => work_build_slice_directory(m: m))
+    flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_directory(m: m))
       |> filter(d => !any(work_declared_source_roots, r => work_root_covers(root: r, path: d))),
   ),
-  file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
+  file_paths: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
-data work_claim_run_source: SourceComposition = CommitTreeComposition
+data work_claim_run_source: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.fabric.fabric_source_snapshot.CommitTreeComposition
 
 type WorkTarget
-  = TargetDeclared { triple: NonEmptyStr }
+  = TargetDeclared { triple: std.types.NonEmptyStr }
   | TargetIsExecutingHost
 
-fn work_target_triple(target: WorkTarget, observed: WorkToolchainIdentity) -> NonEmptyStr {
+fn work_target_triple(target: WorkTarget, observed: WorkToolchainIdentity) -> std.types.NonEmptyStr {
   match target {
     TargetDeclared { triple } => triple
     TargetIsExecutingHost => observed.target_triple
@@ -129,14 +105,14 @@ type WorkToolchainRequired
   = ToolchainRequired { requirement: WorkToolchainRequirement }
   | ToolchainRequirementRefused { cause: String }
 
-fn work_toolchain_requirement(toolchain_file: String?, target_triple: NonEmptyStr) -> WorkToolchainRequired {
+fn work_toolchain_requirement(toolchain_file: String?, target_triple: std.types.NonEmptyStr) -> WorkToolchainRequired {
   match toolchain_file {
     Absent => ToolchainRequirementRefused { cause: "the subject carries no rust-toolchain.toml" }
     Present { value: text } =>
-      match rustup_toolchain_file_channel(text: text) {
-        RustupChannelNamed { channel } => ToolchainRequired { requirement: WorkToolchainRequirement { target_triple: target_triple, rustc_release_prefix: channel } }
-        RustupChannelAbsent => ToolchainRequirementRefused { cause: "the subject's rust-toolchain.toml names no channel" }
-        RustupChannelUnsupportedForm { form } => ToolchainRequirementRefused { cause: join(["the subject's rust-toolchain.toml channel uses a form the reader does not cover: ", form], "") }
+      match extdeps.rust.rustup.rustup_toolchain_file_channel(text: text) {
+        extdeps.rust.rustup.RustupChannelNamed { channel } => ToolchainRequired { requirement: WorkToolchainRequirement { target_triple: target_triple, rustc_release_prefix: channel } }
+        extdeps.rust.rustup.RustupChannelAbsent => ToolchainRequirementRefused { cause: "the subject's rust-toolchain.toml names no channel" }
+        extdeps.rust.rustup.RustupChannelUnsupportedForm { form } => ToolchainRequirementRefused { cause: join(["the subject's rust-toolchain.toml channel uses a form the reader does not cover: ", form], "") }
       }
   }
 }
@@ -154,15 +130,15 @@ type GunbcBinary = GunbcDriver {}
 
 data GunbcDriver: GunbcBinary = GunbcDriver {}
 
-fn gunbc_binary_name(b: GunbcBinary) -> NonEmptyStr {
+fn gunbc_binary_name(b: GunbcBinary) -> std.types.NonEmptyStr {
   match b {
-    GunbcDriver => "gunbc" as NonEmptyStr
+    GunbcDriver => "gunbc" as std.types.NonEmptyStr
   }
 }
 
-fn gunbc_cargo_package(b: GunbcBinary) -> NonEmptyStr {
+fn gunbc_cargo_package(b: GunbcBinary) -> std.types.NonEmptyStr {
   match b {
-    GunbcDriver => "v1-compiler" as NonEmptyStr
+    GunbcDriver => "v1-compiler" as std.types.NonEmptyStr
   }
 }
 
@@ -171,11 +147,11 @@ fn work_binary_declared_path(profile: CargoProfile, b: GunbcBinary) -> String {
 }
 
 type WorkOperation
-  = BuildGunbcBinaries { profile: CargoProfile, bins: List<GunbcBinary> }
-  | CompileEntry { entry: FilePath }
-  | RunClaims { entry: FilePath, functions: NonEmptyStr, hermetic: Bool, window: ClaimDiffWindow? }
-  | TestGateSubject { label: Label }
-  | RunDeclared { row: DeclaredOperationKey }
+  = BuildGunbcBinaries { profile: CargoProfile, bins: std.types.List<GunbcBinary> }
+  | CompileEntry { entry: std.types.FilePath }
+  | RunClaims { entry: std.types.FilePath, functions: std.types.NonEmptyStr, hermetic: Bool, window: ClaimDiffWindow? }
+  | TestGateSubject { label: extdeps.bazel.label.Label }
+  | RunDeclared { row: gunbc.compute.declared_operation_key.DeclaredOperationKey }
 
 fn work_operation_kind(op: WorkOperation) -> String {
   match op {
@@ -188,8 +164,8 @@ fn work_operation_kind(op: WorkOperation) -> String {
 }
 
 type ClaimDiffWindow {
-  identity: Fnv1a64Structural
-  path: FilePath
+  identity: std.content_hash.Fnv1a64Structural
+  path: std.types.FilePath
 }
 
 fn work_operation_canonical(op: WorkOperation) -> String {
@@ -200,53 +176,53 @@ fn work_operation_canonical(op: WorkOperation) -> String {
     RunClaims { entry, functions, hermetic, window } =>
       join(["claims:", entry as String, ":", functions as String, ":", if hermetic { "hermetic" } else { "wet" },
         match window { Present { value: w } => join([":window=", w.identity.digest as String], "")  Absent => "" }], "")
-    TestGateSubject { label } => join(["gate:", render_label(l: label)], "")
-    RunDeclared { row } => join(["declared:", declared_operation_word(key: row) as String, ":", join(declared_operation_arguments(key: row, realization: []), " ")], "")
+    TestGateSubject { label } => join(["gate:", extdeps.bazel.label.render_label(l: label)], "")
+    RunDeclared { row } => join(["declared:", gunbc.compute.declared_operation_key.declared_operation_word(key: row) as String, ":", join(gunbc.compute.declared_operation.declared_operation_arguments(key: row, realization: []), " ")], "")
   }
 }
 
-data work_default_bins: List<GunbcBinary> = [GunbcDriver]
+data work_default_bins: std.types.List<GunbcBinary> = [GunbcDriver]
 
 fn work_default_build() -> WorkOperation {
   BuildGunbcBinaries { profile: CargoRelease, bins: work_default_bins }
 }
 
-fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
+fn work_declared_outputs(op: WorkOperation) -> std.types.List<gunbc.compute.work_output.DeclaredOutput> {
   match op {
     BuildGunbcBinaries { profile, bins } =>
-      map(bins, b => DeclaredOutput { root: TargetRoot, path: work_binary_declared_path(profile: profile, b: b) })
+      map(bins, b => gunbc.compute.work_output.DeclaredOutput { root: gunbc.compute.work_output.TargetRoot, path: work_binary_declared_path(profile: profile, b: b) })
     CompileEntry { entry: _ } => []
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
     TestGateSubject { label: _ } => []
-    RunDeclared { row } => declared_operation_outputs(key: row)
+    RunDeclared { row } => gunbc.compute.declared_operation.declared_operation_outputs(key: row)
   }
 }
 
 type WorkToolchainIdentity sole_constructor {
-  rustc_verbose: NonEmptyStr
-  target_triple: NonEmptyStr
-  cargo_version: NonEmptyStr
+  rustc_verbose: std.types.NonEmptyStr
+  target_triple: std.types.NonEmptyStr
+  cargo_version: std.types.NonEmptyStr
   cache: WorkCompilerCache
-  provider_revision: GitObjectId
-  environment: Sha256Digest?
+  provider_revision: extdeps.git.object_store.GitObjectId
+  environment: std.content_hash.Sha256Digest?
 }
 
 type WorkCompilerCache
-  = CompilerCacheRelease { version: NonEmptyStr }
+  = CompilerCacheRelease { version: std.types.NonEmptyStr }
   | NoCompilerCache
 
 fn work_toolchain_observed(
-  rustc_verbose: NonEmptyStr,
-  target_triple: NonEmptyStr,
-  cargo_version: NonEmptyStr,
-  cache_release: NonEmptyStr,
-  provider_revision: GitObjectId,
+  rustc_verbose: std.types.NonEmptyStr,
+  target_triple: std.types.NonEmptyStr,
+  cargo_version: std.types.NonEmptyStr,
+  cache_release: std.types.NonEmptyStr,
+  provider_revision: extdeps.git.object_store.GitObjectId,
 ) -> WorkToolchainIdentity
   admit_callers: [
-    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_key_names_environment_at"),
-    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_toolchain_decide"),
-    decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
-    decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_key_names_environment_at"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_toolchain_decide"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
   ]
   = WorkToolchainIdentity {
     rustc_verbose: rustc_verbose,
@@ -258,16 +234,16 @@ fn work_toolchain_observed(
   }
 
 fn work_toolchain_observed_restricted(
-  rustc_verbose: NonEmptyStr,
-  target_triple: NonEmptyStr,
-  cargo_version: NonEmptyStr,
-  service_tree: GitObjectId,
-  environment: Sha256Digest,
+  rustc_verbose: std.types.NonEmptyStr,
+  target_triple: std.types.NonEmptyStr,
+  cargo_version: std.types.NonEmptyStr,
+  service_tree: extdeps.git.object_store.GitObjectId,
+  environment: std.content_hash.Sha256Digest,
 ) -> WorkToolchainIdentity
   admit_callers: [
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_toolchain_decide"),
-    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_toolchain"),
-    decl_ref(module_path: "test.claim.compute.restricted_compile_build_receipt_wet_witness", decl_name: "rc_toolchain_observed"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_toolchain_decide"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_toolchain"),
+    std.decl_ref.decl_ref(module_path: "test.claim.compute.restricted_compile_build_receipt_wet_witness", decl_name: "rc_toolchain_observed"),
   ]
   = WorkToolchainIdentity {
     rustc_verbose: rustc_verbose,
@@ -280,7 +256,7 @@ fn work_toolchain_observed_restricted(
 
 fn rustc_verbose_host_triple(verbose: String) -> String? {
   match verbose.split(sep: "\n") |> filter(l => starts_with(s: l, prefix: "host: ")) |> first() {
-    Present { value: l } => Present { value: trim(s: l.replace(from: "host: ", to: "")) }
+    Present { value: l } => Present { value: std.algebra.trim(s: l.replace(from: "host: ", to: "")) }
     Absent => none
   }
 }
@@ -291,7 +267,7 @@ type WorkOutput {
 }
 
 type WorkOutcome
-  = WorkSucceeded { identity: String, outputs: List<WorkOutput>, log_path: String }
+  = WorkSucceeded { identity: String, outputs: std.types.List<WorkOutput>, log_path: String }
   | WorkFailed { identity: String, exit_code: Int, log_path: String }
   | WorkRefusedByInfrastructure { identity: String, cause: WorkInfrastructureRefusal }
   | WorkCancelled { identity: String, detail: String }
@@ -312,8 +288,8 @@ fn work_lease_expiry_stage_wire(s: WorkLeaseExpiryStage) -> String {
 }
 
 type UnitMemoryPeakReading
-  = UnitMemoryPeakAtMost { upper: Kibibyte }
-  | UnitMemoryPeakAtLeast { lower: Kibibyte, source: UnitMemoryPeakLowerSource }
+  = UnitMemoryPeakAtMost { upper: std.measure.Kibibyte }
+  | UnitMemoryPeakAtLeast { lower: std.measure.Kibibyte, source: UnitMemoryPeakLowerSource }
   | UnitMemoryPeakUnread { reason: String }
 
 type UnitMemoryPeakLowerSource
@@ -322,15 +298,15 @@ type UnitMemoryPeakLowerSource
 
 fn unit_memory_peak_text(peak: UnitMemoryPeakReading) -> String {
   match peak {
-    UnitMemoryPeakAtMost { upper } => join(["its manager reported a peak of at most ", to_string(value: kibibyte_count(k: upper)), " KiB"], "")
+    UnitMemoryPeakAtMost { upper } => join(["its manager reported a peak of at most ", to_string(value: std.measure.kibibyte_count(k: upper)), " KiB"], "")
     UnitMemoryPeakAtLeast { lower, source } => match source {
       UnitOwnCgroupPeak { own_limit_reached } =>
         if own_limit_reached {
-          join(["its peak was at least the grant, ", to_string(value: kibibyte_count(k: lower)), " KiB: the unit's own memory.peak reached it or its own memory.events.local counts an oom"], "")
+          join(["its peak was at least the grant, ", to_string(value: std.measure.kibibyte_count(k: lower)), " KiB: the unit's own memory.peak reached it or its own memory.events.local counts an oom"], "")
         } else {
-          join(["its own memory.peak read ", to_string(value: kibibyte_count(k: lower)), " KiB, below the grant, and its own memory.events.local counts no oom, so the kill did not come from the unit's own limit but from an enclosing limit"], "")
+          join(["its own memory.peak read ", to_string(value: std.measure.kibibyte_count(k: lower)), " KiB, below the grant, and its own memory.events.local counts no oom, so the kill did not come from the unit's own limit but from an enclosing limit"], "")
         }
-      CommandMaxResidentSet { command } => join(["its peak was at least ", to_string(value: kibibyte_count(k: lower)), " KiB, the largest resident set GNU time recorded for one process (", command, "), which is a lower bound and not the unit's peak"], "")
+      CommandMaxResidentSet { command } => join(["its peak was at least ", to_string(value: std.measure.kibibyte_count(k: lower)), " KiB, the largest resident set GNU time recorded for one process (", command, "), which is a lower bound and not the unit's peak"], "")
     }
     UnitMemoryPeakUnread { reason } => concat("its peak is unread: ", reason)
   }
@@ -339,7 +315,7 @@ fn unit_memory_peak_text(peak: UnitMemoryPeakReading) -> String {
 type WorkInfrastructureRefusal
   = ProducerInFlight { lease_path: String }
   | HostComputeCapacityFull { wire: String }
-  | HostBelowMemoryFloor { requested: Kibibyte, available: Kibibyte }
+  | HostBelowMemoryFloor { requested: std.measure.Kibibyte, available: std.measure.Kibibyte }
   | ComputeCapacityLedgerUnavailable { detail: String }
   | CheckoutUnavailable { detail: String }
   | StoreUnavailable { detail: String }
@@ -351,18 +327,18 @@ type WorkInfrastructureRefusal
   | SubjectUnresolved { detail: String }
   | ClaimRequestSubjectUnnameable { entry: String, function: String, reason: String }
   | ToolchainMismatchRefused { field: String, declared: String, observed: String }
-  | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak: UnitMemoryPeakReading, grant_was_ceiling: Bool }
+  | UnitMemoryGrantExceeded { class: String, granted: std.measure.Kibibyte, peak: UnitMemoryPeakReading, grant_was_ceiling: Bool }
   | UnitTimeGrantExceeded { class: String, granted_seconds_per_command: Int, elapsed_upper_seconds: Int? }
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
   | UnitCommandEndedWithoutVerdict { command: String, exit_status: Int, max_rss_kib: Int? }
   | UnitCommandKilledBySignal { command: String, signal: Int, max_rss_kib: Int? }
   | UnitCommandRunnerEnded { runner_status: Int, meaning: String }
   | ClaimModuleMadeNoObservation { entry: String, exit_status: Int, output: String }
-  | UnitEndedWithoutResult { result: String, process_end: String }
+  | UnitEndedWithoutResult { result: String, process_end: String, reason: String? }
   | UnitAnswerOverOutputBound { bound: Int, reached: Int }
   | BuildServiceUnreachable { exit_code: Int }
   | ClaimModuleNotRun { killed_entry: String }
-  | UnitLaunchRefused { cause: SystemdRunOptionWordsRefusedCause }
+  | UnitLaunchRefused { cause: extdeps.systemd.systemd_run.SystemdRunOptionWordsRefusedCause }
   | SeatStopObservationUnrenderable { detail: String }
   | SeatLeaseUnrenderable { detail: String }
   | IsolationUnrealized { missing: String, reason: String }
@@ -382,58 +358,30 @@ fn work_outcome_identity(o: WorkOutcome) -> String {
   }
 }
 
-type WorkEnding
-  = WorkEndedSucceeded
-  | WorkEndedFailed
-  | WorkEndedRefusedByInfrastructure
-  | WorkEndedCancelled
-  | WorkEndedOutputMismatch
-  | WorkEndedLeaseExpired
-
-fn work_outcome_ending_of(o: WorkOutcome) -> WorkEnding {
+fn work_outcome_ending_of(o: WorkOutcome) -> gunbc.compute.work_ending.WorkEnding {
   match o {
-    WorkSucceeded { identity: _, outputs: _, log_path: _ } => WorkEndedSucceeded
-    WorkFailed { identity: _, exit_code: _, log_path: _ } => WorkEndedFailed
-    WorkRefusedByInfrastructure { identity: _, cause: _ } => WorkEndedRefusedByInfrastructure
-    WorkCancelled { identity: _, detail: _ } => WorkEndedCancelled
-    WorkOutputMismatch { identity: _, detail: _ } => WorkEndedOutputMismatch
-    WorkLeaseExpired { identity: _, stage: _, detail: _ } => WorkEndedLeaseExpired
+    WorkSucceeded { identity: _, outputs: _, log_path: _ } => gunbc.compute.work_ending.WorkEndedSucceeded
+    WorkFailed { identity: _, exit_code: _, log_path: _ } => gunbc.compute.work_ending.WorkEndedFailed
+    WorkRefusedByInfrastructure { identity: _, cause: _ } => gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure
+    WorkCancelled { identity: _, detail: _ } => gunbc.compute.work_ending.WorkEndedCancelled
+    WorkOutputMismatch { identity: _, detail: _ } => gunbc.compute.work_ending.WorkEndedOutputMismatch
+    WorkLeaseExpired { identity: _, stage: _, detail: _ } => gunbc.compute.work_ending.WorkEndedLeaseExpired
   }
 }
 
-fn work_ending_wire(e: WorkEnding) -> String {
-  match e {
-    WorkEndedSucceeded => "succeeded"
-    WorkEndedFailed => "failed"
-    WorkEndedRefusedByInfrastructure => "refused_by_infrastructure"
-    WorkEndedCancelled => "cancelled"
-    WorkEndedOutputMismatch => "output_mismatch"
-    WorkEndedLeaseExpired => "lease_expired"
-  }
-}
-
-fn work_ending_decode(word: String) -> WorkEnding? {
-  if word == work_ending_wire(e: WorkEndedSucceeded) { Present { value: WorkEndedSucceeded } }
-  else if word == work_ending_wire(e: WorkEndedFailed) { Present { value: WorkEndedFailed } }
-  else if word == work_ending_wire(e: WorkEndedRefusedByInfrastructure) { Present { value: WorkEndedRefusedByInfrastructure } }
-  else if word == work_ending_wire(e: WorkEndedCancelled) { Present { value: WorkEndedCancelled } }
-  else if word == work_ending_wire(e: WorkEndedOutputMismatch) { Present { value: WorkEndedOutputMismatch } }
-  else if word == work_ending_wire(e: WorkEndedLeaseExpired) { Present { value: WorkEndedLeaseExpired } }
+fn work_ending_decode(word: String) -> gunbc.compute.work_ending.WorkEnding? {
+  if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedSucceeded) { Present { value: gunbc.compute.work_ending.WorkEndedSucceeded } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedFailed) { Present { value: gunbc.compute.work_ending.WorkEndedFailed } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure) { Present { value: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedCancelled) { Present { value: gunbc.compute.work_ending.WorkEndedCancelled } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedOutputMismatch) { Present { value: gunbc.compute.work_ending.WorkEndedOutputMismatch } }
+  else if word == gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedLeaseExpired) { Present { value: gunbc.compute.work_ending.WorkEndedLeaseExpired } }
   else { none }
 }
 
 fn work_outcome_ending(o: WorkOutcome) -> String {
-  work_ending_wire(e: work_outcome_ending_of(o: o))
+  gunbc.compute.work_ending.work_ending_wire(e: work_outcome_ending_of(o: o))
 }
-
-data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
-data work_refusal_claim_module_not_run_word: NonEmptyStr = "claim-module-not-run"
-data work_refusal_build_environment_moved_word: NonEmptyStr = "build-environment-moved"
-data work_refusal_time_grant_exceeded_word: NonEmptyStr = "time-grant-exceeded"
-data work_refusal_command_ended_without_verdict_word: NonEmptyStr = "command-ended-without-verdict"
-data work_refusal_command_killed_by_signal_word: NonEmptyStr = "command-killed-by-signal"
-data work_refusal_command_runner_ended_word: NonEmptyStr = "command-runner-ended"
-data work_refusal_claim_module_made_no_observation_word: NonEmptyStr = "claim-module-made-no-observation"
 
 fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
   match r {
@@ -443,7 +391,7 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     ComputeCapacityLedgerUnavailable { detail: _ } => "capacity-ledger-unavailable"
     CheckoutUnavailable { detail: _ } => "checkout-unavailable"
     StoreUnavailable { detail: _ } => "store-unavailable"
-    BuildEnvironmentMoved { before: _, after: _ } => work_refusal_build_environment_moved_word as String
+    BuildEnvironmentMoved { before: _, after: _ } => gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String
     BuildEnvironmentUnreread { reason: _ } => "build-environment-unreread"
     MaterializationStoreUndeclared { instance_id: _ } => "materialization-store-undeclared"
     ToolchainUnobserved { detail: _ } => "toolchain-unobserved"
@@ -451,17 +399,17 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     SubjectUnresolved { detail: _ } => "subject-unresolved"
     ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => "claim-subject-unnameable"
     ToolchainMismatchRefused { field: _, declared: _, observed: _ } => "toolchain-mismatch"
-    UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
-    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => work_refusal_time_grant_exceeded_word as String
+    UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String
+    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => gunbc.compute.work_ending.work_refusal_time_grant_exceeded_word as String
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
-    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => work_refusal_command_ended_without_verdict_word as String
-    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => work_refusal_command_killed_by_signal_word as String
-    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => work_refusal_command_runner_ended_word as String
-    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => work_refusal_claim_module_made_no_observation_word as String
-    UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
+    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => gunbc.compute.work_ending.work_refusal_command_ended_without_verdict_word as String
+    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => gunbc.compute.work_ending.work_refusal_command_killed_by_signal_word as String
+    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => gunbc.compute.work_ending.work_refusal_command_runner_ended_word as String
+    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => gunbc.compute.work_ending.work_refusal_claim_module_made_no_observation_word as String
+    UnitEndedWithoutResult { result: _, process_end: _, reason: _ } => "unit-ended-without-result"
     UnitAnswerOverOutputBound { bound: _, reached: _ } => "unit-answer-over-output-bound"
     BuildServiceUnreachable { exit_code: _ } => "build-service-unreachable"
-    ClaimModuleNotRun { killed_entry: _ } => work_refusal_claim_module_not_run_word as String
+    ClaimModuleNotRun { killed_entry: _ } => gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String
     UnitLaunchRefused { cause: _ } => "unit-launch-refused"
     SeatStopObservationUnrenderable { detail: _ } => "seat-stop-observation-unrenderable"
     SeatLeaseUnrenderable { detail: _ } => "seat-lease-unrenderable"
@@ -480,32 +428,11 @@ fn work_refusal_peak_text(max_rss_kib: Int?) -> String {
   }
 }
 
-type WorkRefusalWordRead
-  = WorkRefusalMemoryGrantExceededRead
-  | WorkRefusalTimeGrantExceededRead
-  | WorkRefusalClaimModuleNotRunRead
-  | WorkRefusalBuildEnvironmentMovedRead
-  | WorkRefusalWordUnmapped { word: String }
-
-fn work_refusal_word_read(word: String) -> WorkRefusalWordRead {
-  if (work_refusal_memory_grant_exceeded_word as String) == word {
-    WorkRefusalMemoryGrantExceededRead
-  } else if (work_refusal_time_grant_exceeded_word as String) == word {
-    WorkRefusalTimeGrantExceededRead
-  } else if (work_refusal_claim_module_not_run_word as String) == word {
-    WorkRefusalClaimModuleNotRunRead
-  } else if (work_refusal_build_environment_moved_word as String) == word {
-    WorkRefusalBuildEnvironmentMovedRead
-  } else {
-    WorkRefusalWordUnmapped { word: word }
-  }
-}
-
 fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
   match r {
     ProducerInFlight { lease_path } => join(["a producer already holds the lease at ", lease_path, "; attach later, do not start a second one"], "")
     HostComputeCapacityFull { wire } => join(["this host's compute memory pool has no room for another reservation: ", wire], "")
-    HostBelowMemoryFloor { requested, available } => join(["this class reserves ", to_string(value: kibibyte_count(k: requested)), " KiB and the host reports only ", to_string(value: kibibyte_count(k: available)), " KiB available, so the reservation would not have been backed by the machine"], "")
+    HostBelowMemoryFloor { requested, available } => join(["this class reserves ", to_string(value: std.measure.kibibyte_count(k: requested)), " KiB and the host reports only ", to_string(value: std.measure.kibibyte_count(k: available)), " KiB available, so the reservation would not have been backed by the machine"], "")
     ComputeCapacityLedgerUnavailable { detail } => join(["the host's compute capacity ledger could not be transacted: ", detail], "")
     CheckoutUnavailable { detail } => join(["checkout unavailable: ", detail], "")
     StoreUnavailable { detail } => join(["store unavailable: ", detail], "")
@@ -534,8 +461,11 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["xargs, which runs each of the unit's commands, exited ", to_string(value: runner_status), ": ", meaning, ". No command's own ending is read from that status, so the result is not reported as the work's failure"], "")
     ClaimModuleMadeNoObservation { entry, exit_status, output } =>
       join(["gunbc test exited ", to_string(value: exit_status), " for ", entry, ", which is its own statement that it made no observation, and printed no claim line; what it printed instead was:\n", output], "")
-    UnitEndedWithoutResult { result, process_end } =>
-      join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
+    UnitEndedWithoutResult { result, process_end, reason } =>
+      match reason {
+        std.optional.Present { value: why } => join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from. ", why], "")
+        std.optional.Absent => join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
+      }
     UnitAnswerOverOutputBound { bound, reached } =>
       join(["the unit's answer exceeded its output bound: it reached ", to_string(value: reached), " bytes against the bound of ", to_string(value: bound), " bytes and was cut there, so its end is missing and no result is read from it"], "")
     BuildServiceUnreachable { exit_code } =>
@@ -543,7 +473,7 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     ClaimModuleNotRun { killed_entry } =>
       join(["this module never started: the module run before it in the same unit, ", killed_entry, ", was stopped at one of the unit's grants (its own refusal names which), and that stopped the unit"], "")
     UnitLaunchRefused { cause } =>
-      join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", systemd_run_option_words_refused_cause_detail(cause: cause)], "")
+      join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", extdeps.systemd.systemd_run.systemd_run_option_words_refused_cause_detail(cause: cause)], "")
     SeatStopObservationUnrenderable { detail } =>
       join(["the unit was never launched: its stop hook could not be rendered, and a seat that starts without an observable end is the defect this route exists to close, not a seat to start anyway: ", detail], "")
     SeatLeaseUnrenderable { detail } =>
@@ -566,101 +496,101 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     SubmittedSourcePredatesOutputPolicy { refusal } =>
       join(["merge main: submitted source predates the output-policy installer: the gunbc built from it refused --require-output-policy under the policy the unit installs, so its answer would carry every output channel and outgrow the bound derived for the channels its reader reads; it stopped before compiling or running claims: ", refusal], "")
     UnitMemoryGrantExceeded { class, granted, peak, grant_was_ceiling } =>
-      join(["the unit was OOM-killed (its manager ended it with result oom-kill): class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
+      join(["the unit was OOM-killed (its manager ended it with result oom-kill): class ", class, " was granted ", to_string(value: std.measure.kibibyte_count(k: granted)),
         " KiB and ", unit_memory_peak_text(peak: peak),
         if grant_was_ceiling { "; the grant was this host's ceiling, so no larger reservation exists to retry under" } else { "; the grant was below the ceiling and the retry at the ceiling was not taken -- the consumption record says why" }], "")
   }
 }
 
-fn work_output_json(o: WorkOutput) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "declared", value: json_string(s: o.declared)),
-    json_kv(key: "blob", value: json_string(s: o.blob)),
+fn work_output_json(o: WorkOutput) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "declared", value: extdeps.languages.json.emit.json_string(s: o.declared)),
+    extdeps.languages.json.emit.json_kv(key: "blob", value: extdeps.languages.json.emit.json_string(s: o.blob)),
   ])
 }
 
-fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> JsonValue {
+fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
   work_outcome_json_with(o: o, subject_members: work_outcome_subject_members(subject: subject), op: op)
 }
 
-fn work_outcome_subject_members(subject: WorkSubject) -> List<JsonKeyValue> {
+fn work_outcome_subject_members(subject: WorkSubject) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   let provenance = match subject.provenance {
-    GitTreeProvenance { tree } => [json_kv(key: "subject_tree", value: json_string(s: git_object_id_wire_hex(oid: tree) as String))]
-    WorktreeProvenance { path } => [json_kv(key: "subject_worktree", value: json_string(s: path))]
+    GitTreeProvenance { tree } => [extdeps.languages.json.emit.json_kv(key: "subject_tree", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String))]
+    WorktreeProvenance { path } => [extdeps.languages.json.emit.json_kv(key: "subject_worktree", value: extdeps.languages.json.emit.json_string(s: path))]
   }
-  concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance)
+  concat([extdeps.languages.json.emit.json_kv(key: "subject_manifest", value: extdeps.languages.json.emit.json_string(s: std.content_hash.sha256_digest_wire_form(digest: subject.manifest) as String))], provenance)
 }
 
-fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> JsonValue {
+fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
   work_outcome_json_with(o: o, subject_members: [], op: op)
 }
 
-fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, op: WorkOperation) -> JsonValue {
+fn work_outcome_json_with(o: WorkOutcome, subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
   work_outcome_json_with_extra(o: o, subject_members: subject_members, extra: [], op: op)
 }
 
 fn work_outcome_json_with_extra(
   o: WorkOutcome,
-  subject_members: List<JsonKeyValue>,
-  extra: List<JsonKeyValue>,
+  subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+  extra: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
   op: WorkOperation,
-) -> JsonValue {
+) -> extdeps.languages.json.emit.JsonValue {
   let base = concat([
-    json_kv(key: "ending", value: json_string(s: work_outcome_ending(o: o))),
-    json_kv(key: "identity", value: json_string(s: work_outcome_identity(o: o))),
-    json_kv(key: "operation", value: json_string(s: work_operation_canonical(op: op))),
+    extdeps.languages.json.emit.json_kv(key: "ending", value: extdeps.languages.json.emit.json_string(s: work_outcome_ending(o: o))),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: work_outcome_identity(o: o))),
+    extdeps.languages.json.emit.json_kv(key: "operation", value: extdeps.languages.json.emit.json_string(s: work_operation_canonical(op: op))),
   ], subject_members)
-  json_object(members: concat(base, concat(extra, match o {
+  extdeps.languages.json.emit.json_object(members: concat(base, concat(extra, match o {
     WorkSucceeded { identity: _, outputs, log_path } => [
-      json_kv(key: "outputs", value: json_array(elements: map(outputs, x => work_output_json(o: x)))),
-      json_kv(key: "log_path", value: json_string(s: log_path)),
+      extdeps.languages.json.emit.json_kv(key: "outputs", value: extdeps.languages.json.emit.json_array(elements: map(outputs, x => work_output_json(o: x)))),
+      extdeps.languages.json.emit.json_kv(key: "log_path", value: extdeps.languages.json.emit.json_string(s: log_path)),
     ]
     WorkFailed { identity: _, exit_code, log_path } => [
-      json_kv(key: "exit_code", value: json_int(n: exit_code)),
-      json_kv(key: "log_path", value: json_string(s: log_path)),
+      extdeps.languages.json.emit.json_kv(key: "exit_code", value: extdeps.languages.json.emit.json_int(n: exit_code)),
+      extdeps.languages.json.emit.json_kv(key: "log_path", value: extdeps.languages.json.emit.json_string(s: log_path)),
     ]
     WorkRefusedByInfrastructure { identity: _, cause } => [
-      json_kv(key: "refusal", value: json_string(s: work_refusal_kind_word(r: cause))),
-      json_kv(key: "cause", value: json_string(s: work_refusal_detail(r: cause))),
+      extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: work_refusal_kind_word(r: cause))),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: work_refusal_detail(r: cause))),
     ]
     WorkCancelled { identity: _, detail } => [
-      json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
     WorkOutputMismatch { identity: _, detail } => [
-      json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
     WorkLeaseExpired { identity: _, stage, detail } => [
-      json_kv(key: "stage", value: json_string(s: work_lease_expiry_stage_wire(s: stage))),
-      json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "stage", value: extdeps.languages.json.emit.json_string(s: work_lease_expiry_stage_wire(s: stage))),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
   })))
 }
 
 fn work_outcome_wire(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> String {
-  serialize_json(v: work_outcome_json(o: o, subject: subject, op: op))
+  extdeps.languages.json.emit.serialize_json(v: work_outcome_json(o: o, subject: subject, op: op))
 }
 
 fn work_outcome_wire_unresolved(o: WorkOutcome, op: WorkOperation) -> String {
-  serialize_json(v: work_outcome_json_unresolved(o: o, op: op))
+  extdeps.languages.json.emit.serialize_json(v: work_outcome_json_unresolved(o: o, op: op))
 }
 
 type StoredOutcomeRead
   = StoredOutcomeFound { ending: String, identity: String, document: String }
   | StoredOutcomeUnreadable { reason: String }
 
-fn stored_outcome_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value } => match value { JsonString { value: s } => Present { value: s }  JsonNull => none  JsonBool { value: _ } => none  JsonNumber { lexeme: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated => none
-    JsonMemberNotAnObject => none
+fn stored_outcome_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } => match value { extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }  JsonNull => none  JsonBool { value: _ } => none  JsonNumber { lexeme: _ } => none  JsonArray { elements: _ } => none  JsonObject { members: _ } => none }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 fn stored_outcome_decode(text: String) -> StoredOutcomeRead {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } => StoredOutcomeUnreadable { reason: json_document_gap_text(gap: gap) }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => StoredOutcomeUnreadable { reason: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match stored_outcome_member(doc: doc, key: "ending") {
         Absent => StoredOutcomeUnreadable { reason: "stored outcome carries no string `ending`" }
         Present { value: ending } =>
@@ -677,7 +607,7 @@ type ProviderRefusalInvocationStanding
   | RefusalReportsWorkRan { ended_as: String }
   | RefusalLeavesInvocationUnestablished { reason: String }
 
-data work_refusal_never_invoked_words: List<String> = [
+data work_refusal_never_invoked_words: std.types.List<String> = [
   "producer-in-flight",
   "checkout-unavailable",
   "materialization-store-undeclared",
@@ -694,7 +624,7 @@ data work_refusal_never_invoked_words: List<String> = [
   "provider-closed-on-restricted-host",
 ]
 
-data work_refusal_ambiguous_invocation_words: List<String> = [
+data work_refusal_ambiguous_invocation_words: std.types.List<String> = [
   "host-capacity-full",
   "host-below-memory-floor",
   "capacity-ledger-unavailable",
@@ -703,7 +633,7 @@ data work_refusal_ambiguous_invocation_words: List<String> = [
 
 fn work_refusal_establishes_never_invoked(word: String) -> Bool {
   count(filter(work_refusal_never_invoked_words, w => w == word)) > 0
-    || word == work_refusal_claim_module_not_run_word as String
+    || word == gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String
 }
 
 fn work_refusal_ambiguously_follows_execution(word: String) -> Bool {
@@ -721,22 +651,22 @@ type WorkInvocationPhase
   | PhaseAttemptRan { ended_as: String }
   | PhaseUnreadable { reason: String }
 
-fn work_invocation_phase_decode(doc: JsonValue) -> WorkInvocationPhase {
-  match json_object_unique_member(v: doc, key: work_invocation_phase_member_key) {
-    JsonMemberAbsent => PhaseNotStated
-    JsonMemberDuplicated =>
+fn work_invocation_phase_decode(doc: extdeps.languages.json.emit.JsonValue) -> WorkInvocationPhase {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: work_invocation_phase_member_key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => PhaseNotStated
+    extdeps.languages.json.parse.JsonMemberDuplicated =>
       PhaseUnreadable { reason: "the outcome document carries its `invocation_phase` member more than once" }
-    JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
-    JsonMemberFound { value } =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+    extdeps.languages.json.parse.JsonMemberFound { value } =>
       match value {
-        JsonString { value: word } =>
+        extdeps.languages.json.emit.JsonString { value: word } =>
           if word == work_invocation_phase_before_word {
             PhaseBeforeInvocation
           } else if word == work_invocation_phase_ran_word {
-            match json_object_unique_member(v: doc, key: work_attempt_ended_as_member_key) {
-              JsonMemberFound { value: ended } =>
+            match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: work_attempt_ended_as_member_key) {
+              extdeps.languages.json.parse.JsonMemberFound { value: ended } =>
                 match ended {
-                  JsonString { value: text } =>
+                  extdeps.languages.json.emit.JsonString { value: text } =>
                     if text == "" {
                       PhaseUnreadable { reason: "the outcome document says the attempt ran but names an empty `attempt_ended_as`" }
                     } else {
@@ -744,11 +674,11 @@ fn work_invocation_phase_decode(doc: JsonValue) -> WorkInvocationPhase {
                     }
                   _ => PhaseUnreadable { reason: "the outcome document says the attempt ran but its `attempt_ended_as` is not a string" }
                 }
-              JsonMemberAbsent =>
+              extdeps.languages.json.parse.JsonMemberAbsent =>
                 PhaseUnreadable { reason: "the outcome document says the attempt ran but carries no `attempt_ended_as`" }
-              JsonMemberDuplicated =>
+              extdeps.languages.json.parse.JsonMemberDuplicated =>
                 PhaseUnreadable { reason: "the outcome document says the attempt ran with `attempt_ended_as` duplicated" }
-              JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+              extdeps.languages.json.parse.JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
             }
           } else {
             PhaseUnreadable { reason: join(["the outcome document names invocation phase ", word, ", which this vocabulary does not read"], "") }
@@ -784,24 +714,24 @@ type ProviderRefusalObservation
   | ProviderRefusalUnreadable { reason: String }
 
 fn provider_refusal_observation(document: String) -> ProviderRefusalObservation {
-  match parse_json_document(s: document) {
-    JsonDocumentUnreadable { gap } =>
-      ProviderRefusalUnreadable { reason: join(["the outcome document is not readable as JSON: ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: "refusal") {
-        JsonMemberAbsent => ProviderRefusalNotReported
-        JsonMemberDuplicated => ProviderRefusalUnreadable { reason: "the outcome document carries its `refusal` member more than once" }
-        JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
-        JsonMemberFound { value } =>
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      ProviderRefusalUnreadable { reason: join(["the outcome document is not readable as JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "refusal") {
+        extdeps.languages.json.parse.JsonMemberAbsent => ProviderRefusalNotReported
+        extdeps.languages.json.parse.JsonMemberDuplicated => ProviderRefusalUnreadable { reason: "the outcome document carries its `refusal` member more than once" }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+        extdeps.languages.json.parse.JsonMemberFound { value } =>
           match value {
-            JsonString { value: kind } =>
+            extdeps.languages.json.emit.JsonString { value: kind } =>
               if kind == "" {
                 ProviderRefusalUnreadable { reason: "the outcome document names an empty refusal kind" }
               } else {
-                match json_object_unique_member(v: doc, key: "cause") {
-                  JsonMemberFound { value: cause } =>
+                match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "cause") {
+                  extdeps.languages.json.parse.JsonMemberFound { value: cause } =>
                     match cause {
-                      JsonString { value: detail } =>
+                      extdeps.languages.json.emit.JsonString { value: detail } =>
                         ProviderRefusalReported {
                           kind: kind,
                           detail: detail,
@@ -809,11 +739,11 @@ fn provider_refusal_observation(document: String) -> ProviderRefusalObservation 
                         }
                       _ => ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but its `cause` is not a string"], "") }
                     }
-                  JsonMemberAbsent =>
+                  extdeps.languages.json.parse.JsonMemberAbsent =>
                     ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but carries no `cause`"], "") }
-                  JsonMemberDuplicated =>
+                  extdeps.languages.json.parse.JsonMemberDuplicated =>
                     ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " with its `cause` member duplicated"], "") }
-                  JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+                  extdeps.languages.json.parse.JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
                 }
               }
             _ => ProviderRefusalUnreadable { reason: "the outcome document's `refusal` member is not a string" }
@@ -854,14 +784,14 @@ fn work_outcome_json_refused_after_run(
   op: WorkOperation,
   ended_as: String,
   log_path: String,
-) -> JsonValue {
+) -> extdeps.languages.json.emit.JsonValue {
   work_outcome_json_with_extra(
     o: o,
     subject_members: work_outcome_subject_members(subject: subject),
     extra: concat([
-      json_kv(key: work_invocation_phase_member_key, value: json_string(s: work_invocation_phase_ran_word)),
-      json_kv(key: work_attempt_ended_as_member_key, value: json_string(s: ended_as)),
-    ], if log_path == "" { [] } else { [json_kv(key: "log_path", value: json_string(s: log_path))] }),
+      extdeps.languages.json.emit.json_kv(key: work_invocation_phase_member_key, value: extdeps.languages.json.emit.json_string(s: work_invocation_phase_ran_word)),
+      extdeps.languages.json.emit.json_kv(key: work_attempt_ended_as_member_key, value: extdeps.languages.json.emit.json_string(s: ended_as)),
+    ], if log_path == "" { [] } else { [extdeps.languages.json.emit.json_kv(key: "log_path", value: extdeps.languages.json.emit.json_string(s: log_path))] }),
     op: op,
   )
 }
@@ -873,7 +803,7 @@ fn work_outcome_wire_refused_after_run(
   ended_as: String,
   log_path: String,
 ) -> String {
-  serialize_json(v: work_outcome_json_refused_after_run(o: o, subject: subject, op: op, ended_as: ended_as, log_path: log_path))
+  extdeps.languages.json.emit.serialize_json(v: work_outcome_json_refused_after_run(o: o, subject: subject, op: op, ended_as: ended_as, log_path: log_path))
 }
 
 fn work_outcome_ended_after_execution(o: WorkOutcome) -> Bool {
@@ -906,8 +836,8 @@ fn stored_outcome_is_success(r: StoredOutcomeRead) -> Bool {
 }
 
 fn stored_outcome_subject_tree(document: String) -> String? {
-  match parse_json_document(s: document) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: doc } => stored_outcome_member(doc: doc, key: "subject_tree")
+  match extdeps.languages.json.parse.parse_json_document(s: document) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => stored_outcome_member(doc: doc, key: "subject_tree")
   }
 }

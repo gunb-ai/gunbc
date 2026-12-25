@@ -1,0 +1,41 @@
+module test.claim.qualified_optional_result_witness
+
+fn optional_result_fixture(return_type: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "std/optional.dag",
+        content: "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "helpers/labels.dag",
+        content: "module helpers.labels\ntype Label = String\n"
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "helpers/provider.dag",
+        content: concat("module helpers.provider\ntype Box<T> { item: T }\nfn maybe<T>(field: Box<T>) -> ", return_type, "? { none }\n")
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "reader.dag",
+        content: "module reader\nfn probe(field: helpers.provider.Box<Int>) -> Bool {\n  match helpers.provider.maybe(field: field) {\n    std.optional.Present { value: o } => true\n    std.optional.Absent => false\n  }\n}\n"
+      )
+    ],
+    entry: "reader.dag"
+  )
+}
+
+test fn generic_call_keeps_its_qualified_optional_result() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: optional_result_fixture(return_type: "helpers.labels.Label")
+  )
+}
+
+test fn missing_result_declaration_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: optional_result_fixture(return_type: "helpers.labels.Missing"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}

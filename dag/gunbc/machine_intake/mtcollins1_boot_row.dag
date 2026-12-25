@@ -1,36 +1,10 @@
 module gunbc.machine_intake.mtcollins1_boot_row
 
-import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_mtcollins1 }
-import std.types { NonEmptyStr, String }
-import std.measure { Second, second, ByteSize, byte_size }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import gunbc.host.boot_attempt { publish_allowance }
-import gunbc.host.boot_console_observation {
-  ConsoleReading, CaptureContents, console, console_reading,
-}
-import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
-  MegaRacBootRow, MegaRacIpmiReadPolicy, MegaRacRedfishReadPolicy, MegaRacAccountReceipt,
-  MegaRacConsoleReference,
-}
-import gunbc.machine_intake.mtcollins1_access_observation {
-  mtcollins1_endpoint, mtcollins1_boot_ipmi_read_deadline, mtcollins1_boot_ipmi_kill_after, mtcollins1_boot_control_route,
-}
-import gunbc.machine_intake.mtcollins1_memory_census_observation {
-  mtcollins1_slots, mtcollins1_census_sol_artifact_path,
-}
-import gunbc.machine_intake.mtcollins1_smpro_observation { mtcollins1_smpro_site }
-import gunbc.machine_intake.ampere_smpro_observation { smpro_site_probe_bound }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.machine_intake.mtcollins1_power_on_account {
-  PowerOnEvidence, mtcollins1_power_on_account, mtcollins1_power_on_account_text,
-  mtcollins1_power_on_account_notes,
-}
-import extdeps.bmc.access_profile { bmc_access_route_ipmi_cipher_suite }
 
 data mtcollins1_boot_retained_artifact_prefix: String = "artifacts/mtcollins1-boot-"
 data mtcollins1_boot_diagnostics_path: String = "artifacts/mtcollins1-boot-diagnostics.txt"
 
-data mtcollins1_boot_redfish_read_deadline: Second = second(count: 15)
+data mtcollins1_boot_redfish_read_deadline: std.measure.Second = std.measure.second(count: 15)
 
 data mtcollins1_boot_redfish_read_budget: Int = 48
 
@@ -38,19 +12,19 @@ data mtcollins1_boot_collection_page_bound: Int = 8
 
 data mtcollins1_boot_collection_member_bound: Int = 40
 
-data mtcollins1_boot_redfish_service_root_path: NonEmptyStr = "/redfish/v1/"
+data mtcollins1_boot_redfish_service_root_path: std.types.NonEmptyStr = "/redfish/v1/"
 
-data mtcollins1_census_reference_firmware_scope: NonEmptyStr = "the vendor firmware set installed before the 2026-10-02 update"
-data mtcollins1_census_reference_configuration_scope: NonEmptyStr = "two sockets, sixteen DIMMs (the 2026-09-10/11 census population)"
+data mtcollins1_census_reference_firmware_scope: std.types.NonEmptyStr = "the vendor firmware set installed before the 2026-10-02 update"
+data mtcollins1_census_reference_configuration_scope: std.types.NonEmptyStr = "two sockets, sixteen DIMMs (the 2026-09-10/11 census population)"
 
 fn mtcollins1_census_sockets() -> List<Int> {
   let empty: List<Int> = []
-  fold(map(mtcollins1_slots, s => s.processor_socket as Int), init: empty,
+  fold(map(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_slots, s => s.processor_socket as Int), init: empty,
     f: (acc, k) => if any(acc, j => j == k) { acc } else { concat(acc, [k]) })
 }
 
 fn mtcollins1_boot_ipmi_read_count() -> Int {
-  4 + smpro_site_probe_bound(standing: mtcollins1_smpro_site())
+  4 + gunbc.machine_intake.ampere_smpro_observation.smpro_site_probe_bound(standing: gunbc.machine_intake.mtcollins1_smpro_observation.mtcollins1_smpro_site())
 }
 
 fn mtcollins1_census_socket_count() -> Int {
@@ -61,11 +35,11 @@ fn mtcollins1_kvm_observer_dir(attempt: String) -> String {
   concat(mtcollins1_boot_retained_artifact_prefix, "kvm-", attempt)
 }
 
-fn mtcollins1_boot_console(path: String) -> ConsoleReading {
-  console(
+fn mtcollins1_boot_console(path: String) -> gunbc.host.boot_console_observation.ConsoleReading {
+  gunbc.host.boot_console_observation.console(
     path: path,
-    retained_prefix: mtcollins1_boot_retained_artifact_prefix as NonEmptyStr,
-    census_sol_reference_path: mtcollins1_census_sol_artifact_path,
+    retained_prefix: mtcollins1_boot_retained_artifact_prefix as std.types.NonEmptyStr,
+    census_sol_reference_path: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_census_sol_artifact_path,
     reference_firmware_scope: mtcollins1_census_reference_firmware_scope,
     reference_configuration_scope: mtcollins1_census_reference_configuration_scope,
   )
@@ -73,66 +47,66 @@ fn mtcollins1_boot_console(path: String) -> ConsoleReading {
 
 fn mtcollins1_boot_console_reading(
   path: String,
-  size: ByteSize,
-  capture: CaptureContents,
-  reference: CaptureContents,
-) -> ConsoleReading {
-  console_reading(
+  size: std.measure.ByteSize,
+  capture: gunbc.host.boot_console_observation.CaptureContents,
+  reference: gunbc.host.boot_console_observation.CaptureContents,
+) -> gunbc.host.boot_console_observation.ConsoleReading {
+  gunbc.host.boot_console_observation.console_reading(
     path: path,
     size: size,
     capture: capture,
     reference: reference,
-    retained_prefix: mtcollins1_boot_retained_artifact_prefix as NonEmptyStr,
-    census_sol_reference_path: mtcollins1_census_sol_artifact_path,
+    retained_prefix: mtcollins1_boot_retained_artifact_prefix as std.types.NonEmptyStr,
+    census_sol_reference_path: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_census_sol_artifact_path,
     reference_firmware_scope: mtcollins1_census_reference_firmware_scope,
     reference_configuration_scope: mtcollins1_census_reference_configuration_scope,
   )
 }
 
-fn mtcollins1_boot_account_receipt(e: PowerOnEvidence) -> MegaRacAccountReceipt {
-  let a = mtcollins1_power_on_account(e: e)
-  MegaRacAccountReceipt {
+fn mtcollins1_boot_account_receipt(e: gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacAccountReceipt {
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: e)
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacAccountReceipt {
     account: a,
-    text: mtcollins1_power_on_account_text(a: a),
-    notes: mtcollins1_power_on_account_notes(a: a),
+    text: gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account_text(a: a),
+    notes: gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account_notes(a: a),
   }
 }
 
 type MegaRacBootRowStanding
-  = BootRowFor { row: MegaRacBootRow }
-  | BootRowEndpointMismatch { expected: NonEmptyStr, observed: NonEmptyStr }
+  = BootRowFor { row: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootRow }
+  | BootRowEndpointMismatch { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
 
-data mtcollins1_boot_row_value: MegaRacBootRow = MegaRacBootRow {
-        controller: mtcollins1_endpoint,
-        operator_host: operator_host_mtcollins1 as NonEmptyStr,
-        label: allocated_canonical_hostname(allocation: fleet_machine_mtcollins1) as NonEmptyStr,
-        ipmi: MegaRacIpmiReadPolicy {
-          deadline: mtcollins1_boot_ipmi_read_deadline,
-          kill_after: mtcollins1_boot_ipmi_kill_after,
+data mtcollins1_boot_row_value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootRow = gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootRow {
+        controller: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint,
+        operator_host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr,
+        label: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_mtcollins1) as std.types.NonEmptyStr,
+        ipmi: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacIpmiReadPolicy {
+          deadline: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_ipmi_read_deadline,
+          kill_after: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_ipmi_kill_after,
           planned_reads: mtcollins1_boot_ipmi_read_count(),
         },
-        ipmi_cipher_suite: bmc_access_route_ipmi_cipher_suite(route: mtcollins1_boot_control_route.route),
-        redfish: MegaRacRedfishReadPolicy {
+        ipmi_cipher_suite: extdeps.bmc.access_profile.bmc_access_route_ipmi_cipher_suite(route: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_control_route.route),
+        redfish: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacRedfishReadPolicy {
           read_deadline: mtcollins1_boot_redfish_read_deadline,
           read_budget: mtcollins1_boot_redfish_read_budget,
           collection_page_bound: mtcollins1_boot_collection_page_bound,
           collection_member_bound: mtcollins1_boot_collection_member_bound,
           service_root_path: mtcollins1_boot_redfish_service_root_path,
         },
-        publish_allowance: publish_allowance,
+        publish_allowance: gunbc.host.boot_attempt.publish_allowance,
         sensor_sockets: mtcollins1_census_sockets(),
         retained_artifact_prefix: mtcollins1_boot_retained_artifact_prefix,
         diagnostics_path: mtcollins1_boot_diagnostics_path,
-        console_reference: MegaRacConsoleReference {
-          census_sol_artifact_path: mtcollins1_census_sol_artifact_path as NonEmptyStr,
+        console_reference: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacConsoleReference {
+          census_sol_artifact_path: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_census_sol_artifact_path as std.types.NonEmptyStr,
           reference_firmware_scope: mtcollins1_census_reference_firmware_scope,
           reference_configuration_scope: mtcollins1_census_reference_configuration_scope,
         },
 }
 
-fn mtcollins1_boot_row(controller: BmcControllerEndpoint) -> MegaRacBootRowStanding {
-  if controller.host != mtcollins1_endpoint.host {
-    BootRowEndpointMismatch { expected: mtcollins1_endpoint.host, observed: controller.host }
+fn mtcollins1_boot_row(controller: extdeps.bmc.endpoint.BmcControllerEndpoint) -> MegaRacBootRowStanding {
+  if controller.host != gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host {
+    BootRowEndpointMismatch { expected: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host, observed: controller.host }
   } else {
     BootRowFor { row: mtcollins1_boot_row_value }
   }

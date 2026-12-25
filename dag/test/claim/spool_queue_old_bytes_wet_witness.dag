@@ -1,115 +1,106 @@
 module test.claim.spool_queue_old_bytes_wet_witness
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-import extdeps.shell
-import std.optional { Present, Absent }
-import std.types { Bool, String, List, Int, FilePath }
-import gunbc.spool_queue {
-  SpoolKind, SpoolAttemptUnit, SpoolAttemptExit, SpoolPublication, SpoolRole, RolePending, RoleClaimed,
-  spool_open, spool_role_path, spool_role_presence, PresenceNone, PresenceAt, PresenceUnknown, spool_declared_roles, spool_queue_list, spool_queue_observe, spool_entry_key_of_name,
-  SpoolListed, SpoolListingUnreadable, SpoolKeyMinted, SpoolKeyRefused, EntryStanding, EntryAbsent, EntryAmbiguous, EntryObservationUnavailable,
-}
 
 data old_exit_entry: String = "wet-node+feedfacefeedface+worker+0123456789abcdef0123456789abcdef+success+exited+0"
 data old_unit_entry: String = "wet-node-2+feedfacefeedface"
 data old_publication_key: String = "0123456789abcdef"
 
-fn dir_of(kind: SpoolKind, root: String, role: SpoolRole) -> String {
-  match spool_role_path(store: spool_open(kind: kind, instance_root: root), role: role) {
-    Present { value: d } => d
-    Absent => "/nonexistent-role-dir"
+fn dir_of(kind: gunbc.spool_queue.SpoolKind, root: String, role: gunbc.spool_queue.SpoolRole) -> String {
+  match gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: kind, instance_root: root), role: role) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "/nonexistent-role-dir"
   }
 }
 
-fn make_role_dirs(kind: SpoolKind, root: String) -> Bool {
-  spool_declared_roles(kind: kind) |> all(r => shell.Mkdir.Parents(path: dir_of(kind: kind, root: root, role: r) as FilePath).success)
+fn make_role_dirs(kind: gunbc.spool_queue.SpoolKind, root: String) -> Bool {
+  gunbc.spool_queue.spool_declared_roles(kind: kind) |> all(r => extdeps.shell.shell.Mkdir.Parents(path: dir_of(kind: kind, root: root, role: r) as std.types.FilePath).success)
 }
 
-fn standing_in_pending(kind: SpoolKind, root: String, name: String) -> Bool {
-  let store = spool_open(kind: kind, instance_root: root)
-  match spool_entry_key_of_name(kind: kind, name: name) {
-    SpoolKeyRefused { detail: _ } => false
-    SpoolKeyMinted { key } =>
-      (match spool_queue_observe(store: store, key: key) {
-        EntryStanding { role } => role == RolePending
-        EntryAbsent => false
-        EntryAmbiguous { roles: _ } => false
-        EntryObservationUnavailable { detail: _ } => false
+fn standing_in_pending(kind: gunbc.spool_queue.SpoolKind, root: String, name: String) -> Bool {
+  let store = gunbc.spool_queue.spool_open(kind: kind, instance_root: root)
+  match gunbc.spool_queue.spool_entry_key_of_name(kind: kind, name: name) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: _ } => false
+    gunbc.spool_queue.SpoolKeyMinted { key } =>
+      (match gunbc.spool_queue.spool_queue_observe(store: store, key: key) {
+        gunbc.spool_queue.EntryStanding { role } => role == gunbc.spool_queue.RolePending
+        gunbc.spool_queue.EntryAbsent => false
+        gunbc.spool_queue.EntryAmbiguous { roles: _ } => false
+        gunbc.spool_queue.EntryObservationUnavailable { detail: _ } => false
       })
   }
 }
 
 test fn an_old_exit_hook_entry_reads_back_as_pending() -> Bool {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
   if root == "" {
     false
   } else {
     let unused = 0
-    let dir = dir_of(kind: SpoolAttemptExit, root: root, role: RolePending)
-    let made = make_role_dirs(kind: SpoolAttemptExit, root: root) && shell.Mkdir.Parents(path: join([dir, "/", old_exit_entry], "") as FilePath).success
-    made && standing_in_pending(kind: SpoolAttemptExit, root: root, name: old_exit_entry)
-      && (match spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: RolePending) {
-        SpoolListed { names } => count(names) == 1
-        SpoolListingUnreadable { reason: _ } => false
+    let dir = dir_of(kind: gunbc.spool_queue.SpoolAttemptExit, root: root, role: gunbc.spool_queue.RolePending)
+    let made = make_role_dirs(kind: gunbc.spool_queue.SpoolAttemptExit, root: root) && extdeps.shell.shell.Mkdir.Parents(path: join([dir, "/", old_exit_entry], "") as std.types.FilePath).success
+    made && standing_in_pending(kind: gunbc.spool_queue.SpoolAttemptExit, root: root, name: old_exit_entry)
+      && (match gunbc.spool_queue.spool_queue_list(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root), role: gunbc.spool_queue.RolePending) {
+        gunbc.spool_queue.SpoolListed { names } => count(names) == 1
+        gunbc.spool_queue.SpoolListingUnreadable { reason: _ } => false
       })
   }
 }
 
 test fn an_old_unit_spool_entry_with_a_hyphenated_node_reads_back_as_pending() -> Bool {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
   if root == "" {
     false
   } else {
     let unused = 0
-    let dir = dir_of(kind: SpoolAttemptUnit, root: root, role: RolePending)
-    let made = make_role_dirs(kind: SpoolAttemptUnit, root: root) && shell.Mkdir.Parents(path: join([dir, "/", old_unit_entry], "") as FilePath).success
-    made && standing_in_pending(kind: SpoolAttemptUnit, root: root, name: old_unit_entry)
-      && (match spool_queue_list(store: spool_open(kind: SpoolAttemptUnit, instance_root: root), role: RolePending) {
-        SpoolListed { names } => count(names) == 1
-        SpoolListingUnreadable { reason: _ } => false
+    let dir = dir_of(kind: gunbc.spool_queue.SpoolAttemptUnit, root: root, role: gunbc.spool_queue.RolePending)
+    let made = make_role_dirs(kind: gunbc.spool_queue.SpoolAttemptUnit, root: root) && extdeps.shell.shell.Mkdir.Parents(path: join([dir, "/", old_unit_entry], "") as std.types.FilePath).success
+    made && standing_in_pending(kind: gunbc.spool_queue.SpoolAttemptUnit, root: root, name: old_unit_entry)
+      && (match gunbc.spool_queue.spool_queue_list(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: root), role: gunbc.spool_queue.RolePending) {
+        gunbc.spool_queue.SpoolListed { names } => count(names) == 1
+        gunbc.spool_queue.SpoolListingUnreadable { reason: _ } => false
       })
   }
 }
 
 test fn an_old_publication_request_file_reads_back_as_pending() -> Bool {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
   if root == "" {
     false
   } else {
     let unused = 0
-    let dir = dir_of(kind: SpoolPublication, root: root, role: RolePending)
-    let made = make_role_dirs(kind: SpoolPublication, root: root) && shell.Mkdir.Parents(path: dir as FilePath).success && Filesystem.Write(path: join([dir, "/", old_publication_key, ".json"], ""), content: "{}").success
-    made && standing_in_pending(kind: SpoolPublication, root: root, name: old_publication_key)
-      && (match spool_queue_list(store: spool_open(kind: SpoolPublication, instance_root: root), role: RolePending) {
-        SpoolListed { names } => count(names) == 1
-        SpoolListingUnreadable { reason: _ } => false
+    let dir = dir_of(kind: gunbc.spool_queue.SpoolPublication, root: root, role: gunbc.spool_queue.RolePending)
+    let made = make_role_dirs(kind: gunbc.spool_queue.SpoolPublication, root: root) && extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath).success && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/", old_publication_key, ".json"], ""), content: "{}").success
+    made && standing_in_pending(kind: gunbc.spool_queue.SpoolPublication, root: root, name: old_publication_key)
+      && (match gunbc.spool_queue.spool_queue_list(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolPublication, instance_root: root), role: gunbc.spool_queue.RolePending) {
+        gunbc.spool_queue.SpoolListed { names } => count(names) == 1
+        gunbc.spool_queue.SpoolListingUnreadable { reason: _ } => false
       })
   }
 }
 
 
 test fn a_foreign_kind_key_cannot_read_as_no_presence_while_its_same_kind_twin_does() -> Bool {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
   if root == "" {
     false
   } else {
-    let made = make_role_dirs(kind: SpoolAttemptUnit, root: root)
-    let store = spool_open(kind: SpoolAttemptUnit, instance_root: root)
-    made && (match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: "twin-node+feedfacefeedface") {
-      SpoolKeyRefused { detail: _ } => false
-      SpoolKeyMinted { key: twin } =>
-        (match spool_role_presence(store: store, role: RolePending, key: twin) {
-          PresenceNone => true
-          PresenceAt { role: _ } => false
-          PresenceUnknown { detail: _ } => false
+    let made = make_role_dirs(kind: gunbc.spool_queue.SpoolAttemptUnit, root: root)
+    let store = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: root)
+    made && (match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: "twin-node+feedfacefeedface") {
+      gunbc.spool_queue.SpoolKeyRefused { detail: _ } => false
+      gunbc.spool_queue.SpoolKeyMinted { key: twin } =>
+        (match gunbc.spool_queue.spool_role_presence(store: store, role: gunbc.spool_queue.RolePending, key: twin) {
+          gunbc.spool_queue.PresenceNone => true
+          gunbc.spool_queue.PresenceAt { role: _ } => false
+          gunbc.spool_queue.PresenceUnknown { detail: _ } => false
         })
-    }) && (match spool_entry_key_of_name(kind: SpoolPublication, name: "0123456789abcdef") {
-      SpoolKeyRefused { detail: _ } => false
-      SpoolKeyMinted { key: foreign } =>
-        (match spool_role_presence(store: store, role: RolePending, key: foreign) {
-          PresenceUnknown { detail: _ } => true
-          PresenceNone => false
-          PresenceAt { role: _ } => false
+    }) && (match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolPublication, name: "0123456789abcdef") {
+      gunbc.spool_queue.SpoolKeyRefused { detail: _ } => false
+      gunbc.spool_queue.SpoolKeyMinted { key: foreign } =>
+        (match gunbc.spool_queue.spool_role_presence(store: store, role: gunbc.spool_queue.RolePending, key: foreign) {
+          gunbc.spool_queue.PresenceUnknown { detail: _ } => true
+          gunbc.spool_queue.PresenceNone => false
+          gunbc.spool_queue.PresenceAt { role: _ } => false
         })
     })
   }

@@ -1,35 +1,24 @@
 module gunbc.runner.runner_host_withdraw_record
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.optional { Absent, Present }
-import std.algebra { list_flat_map }
-import extdeps.languages.json.emit { JsonValue, JsonObject, JsonString, JsonArray, serialize_json, json_object, json_kv, json_string, json_array }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemFileObservation, FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused }
-import gunbc.filesystem_file_observe { filesystem_file_observation_of_path }
-import gunbc.fleet.fleet_converge_state_path { fleet_converge_state_root }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext, SshTarget }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent }
-import gunbc.runner.runner_slot_actuation { read_slot_over, SlotReadOutcome, SlotRead, SlotReadRefused, slot_is_masked, slot_state_active }
 
 type WithdrawnCertification {
-  unit: NonEmptyStr
-  registration: NonEmptyStr
+  unit: std.types.NonEmptyStr
+  registration: std.types.NonEmptyStr
 }
 
 type WithdrawnRecord {
   key: String
   host: String
-  units: List<NonEmptyStr>
-  certified: List<WithdrawnCertification>
+  units: std.types.List<std.types.NonEmptyStr>
+  certified: std.types.List<WithdrawnCertification>
   at: String
 }
 
 data runner_host_withdraw_record_file_prefix: String = "runner-host-withdraw-record-"
 
-fn runner_host_withdraw_record_path(host: String) -> NonEmptyStr {
-  let escaped = fold_host_chars(s: host)
-  join([fleet_converge_state_root as String, "/", runner_host_withdraw_record_file_prefix, escaped, ".json"], "") as NonEmptyStr
+fn runner_host_withdraw_record_path(host: String) -> std.types.NonEmptyStr {
+  let escaped = fold_host_chars(s: gunbc.fleet.installed_machine_key.installed_machine_key(host: host))
+  join([gunbc.fleet.fleet_converge_state_path.fleet_converge_state_root as String, "/", runner_host_withdraw_record_file_prefix, escaped, ".json"], "") as std.types.NonEmptyStr
 }
 
 fn fold_host_chars(s: String) -> String {
@@ -37,38 +26,38 @@ fn fold_host_chars(s: String) -> String {
 }
 
 fn runner_host_withdraw_record_text(r: WithdrawnRecord) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "key", value: json_string(s: r.key)),
-    json_kv(key: "host", value: json_string(s: r.host)),
-    json_kv(key: "at", value: json_string(s: r.at)),
-    json_kv(key: "units", value: json_array(elements: map(r.units, u => json_string(s: u as String)))),
-    json_kv(key: "certified", value: json_array(elements: map(r.certified, c => json_object(members: [
-      json_kv(key: "unit", value: json_string(s: c.unit as String)),
-      json_kv(key: "registration", value: json_string(s: c.registration as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: r.key)),
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: r.host)),
+    extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: r.at)),
+    extdeps.languages.json.emit.json_kv(key: "units", value: extdeps.languages.json.emit.json_array(elements: map(r.units, u => extdeps.languages.json.emit.json_string(s: u as String)))),
+    extdeps.languages.json.emit.json_kv(key: "certified", value: extdeps.languages.json.emit.json_array(elements: map(r.certified, c => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: c.unit as String)),
+      extdeps.languages.json.emit.json_kv(key: "registration", value: extdeps.languages.json.emit.json_string(s: c.registration as String)),
     ])))),
   ]))
 }
 
 fn withdrawn_record_of_text(text: String, expected_key: String) -> WithdrawnRecordReading {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => WithdrawnRecordUnreadable { cause: concat("the withdrawn record is not a JSON document: ", json_document_gap_text(gap: g)) }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => WithdrawnRecordUnreadable { cause: concat("the withdrawn record is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match doc {
-        JsonObject { members: ms } =>
+        extdeps.languages.json.emit.JsonObject { members: ms } =>
           if length(ms) != 5 {
             WithdrawnRecordUnreadable { cause: "the withdrawn record does not carry exactly the members key, host, at, units and certified" }
           } else {
-            match json_object_unique_member(v: doc, key: "key") {
-              JsonMemberFound { value: JsonString { value: k } } =>
+            match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "key") {
+              extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: k } } =>
                 if k != expected_key { WithdrawnRecordForeign { key: k } } else {
-                  match json_object_unique_member(v: doc, key: "host") {
-                    JsonMemberFound { value: JsonString { value: h } } =>
-                      match json_object_unique_member(v: doc, key: "at") {
-                        JsonMemberFound { value: JsonString { value: a } } =>
-                          match json_object_unique_member(v: doc, key: "units") {
-                            JsonMemberFound { value: JsonArray { elements: us } } =>
-                              match json_object_unique_member(v: doc, key: "certified") {
-                                JsonMemberFound { value: JsonArray { elements: cs } } => withdrawn_record_of_members(key: k, host: h, at: a, unit_elements: us, certified_elements: cs)
+                  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "host") {
+                    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: h } } =>
+                      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "at") {
+                        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: a } } =>
+                          match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "units") {
+                            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: us } } =>
+                              match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "certified") {
+                                extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: cs } } => withdrawn_record_of_members(key: k, host: h, at: a, unit_elements: us, certified_elements: cs)
                                 _ => WithdrawnRecordUnreadable { cause: "the withdrawn record's certified member is missing, duplicated or not an array" }
                               }
                             _ => WithdrawnRecordUnreadable { cause: "the withdrawn record's units member is missing, duplicated or not an array" }
@@ -86,66 +75,66 @@ fn withdrawn_record_of_text(text: String, expected_key: String) -> WithdrawnReco
   }
 }
 
-fn withdrawn_record_of_members(key: String, host: String, at: String, unit_elements: List<JsonValue>, certified_elements: List<JsonValue>) -> WithdrawnRecordReading {
-  let names = map(unit_elements, e => match e { JsonString { value: n } => n _ => "" })
+fn withdrawn_record_of_members(key: String, host: String, at: String, unit_elements: std.types.List<extdeps.languages.json.emit.JsonValue>, certified_elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> WithdrawnRecordReading {
+  let names = map(unit_elements, e => match e { extdeps.languages.json.emit.JsonString { value: n } => n _ => "" })
   if length(names) == 0 {
     WithdrawnRecordUnreadable { cause: "the withdrawn record lists no unit" }
   } else if any(names, n => n == "") {
     WithdrawnRecordUnreadable { cause: "the withdrawn record lists a unit that is not a non-empty string" }
   } else {
     match certified_rows_of(elements: certified_elements) {
-      Present { value: cs } => WithdrawnRecordOurs { record: WithdrawnRecord { key: key, host: host, at: at, units: map(names, n => n as NonEmptyStr), certified: cs } }
-      Absent => WithdrawnRecordUnreadable { cause: "the withdrawn record's certified rows are not unit/registration object pairs of non-empty strings" }
+      std.optional.Present { value: cs } => WithdrawnRecordOurs { record: WithdrawnRecord { key: key, host: host, at: at, units: map(names, n => n as std.types.NonEmptyStr), certified: cs } }
+      std.optional.Absent => WithdrawnRecordUnreadable { cause: "the withdrawn record's certified rows are not unit/registration object pairs of non-empty strings" }
     }
   }
 }
 
-fn certified_rows_of(elements: List<JsonValue>) -> List<WithdrawnCertification>? {
+fn certified_rows_of(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<WithdrawnCertification>? {
   let rows = map(elements, e => match e {
-    JsonObject { members: _ } =>
-      match json_object_unique_member(v: e, key: "unit") {
-        JsonMemberFound { value: JsonString { value: u } } =>
-          match json_object_unique_member(v: e, key: "registration") {
-            JsonMemberFound { value: JsonString { value: r0 } } => if u == "" || r0 == "" { none } else { Present { value: WithdrawnCertification { unit: u as NonEmptyStr, registration: r0 as NonEmptyStr } } }
+    extdeps.languages.json.emit.JsonObject { members: _ } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: e, key: "unit") {
+        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: u } } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: e, key: "registration") {
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: r0 } } => if u == "" || r0 == "" { none } else { std.optional.Present { value: WithdrawnCertification { unit: u as std.types.NonEmptyStr, registration: r0 as std.types.NonEmptyStr } } }
             _ => none
           }
         _ => none
       }
     _ => none
   })
-  if any(rows, x => match x { Absent => true Present { value: _ } => false }) {
-    Absent
+  if any(rows, x => match x { std.optional.Absent => true std.optional.Present { value: _ } => false }) {
+    std.optional.Absent
   } else {
-    Present { value: list_flat_map(rows, x => match x { Present { value: c } => [c] Absent => [] }) }
+    std.optional.Present { value: std.algebra.list_flat_map(rows, x => match x { std.optional.Present { value: c } => [c] std.optional.Absent => [] }) }
   }
 }
 
 type WithdrawnRecordReading = WithdrawnRecordAbsent | WithdrawnRecordUnreadable { cause: String } | WithdrawnRecordForeign { key: String } | WithdrawnRecordOurs { record: WithdrawnRecord }
 
 fn read_withdrawn_record(host: String, expected_key: String) -> WithdrawnRecordReading {
-  match filesystem_file_observation_of_path(path: runner_host_withdraw_record_path(host: host)) {
-    FilesystemFileAbsent(_) => WithdrawnRecordAbsent
-    FilesystemFileRead { path: _, content: c } => withdrawn_record_of_text(text: c, expected_key: expected_key)
-    FilesystemFileIndeterminate { cause: c } => WithdrawnRecordUnreadable { cause: c }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => WithdrawnRecordUnreadable { cause: c }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => WithdrawnRecordUnreadable { cause: c }
+  match gunbc.filesystem_file_observe.filesystem_file_observation_of_path(path: runner_host_withdraw_record_path(host: host)) {
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => WithdrawnRecordAbsent
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: c } => withdrawn_record_of_text(text: c, expected_key: expected_key)
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => WithdrawnRecordUnreadable { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => WithdrawnRecordUnreadable { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => WithdrawnRecordUnreadable { cause: c }
   }
 }
 
 fn write_withdrawn_record(host: String, r: WithdrawnRecord) -> Bool {
-  Filesystem.Write(path: runner_host_withdraw_record_path(host: host), content: runner_host_withdraw_record_text(r: r)).success
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: runner_host_withdraw_record_path(host: host), content: runner_host_withdraw_record_text(r: r)).success
 }
 
 fn clear_withdrawn_record(host: String) -> Bool {
-  match filesystem_file_observation_of_path(path: runner_host_withdraw_record_path(host: host)) {
-    FilesystemFileAbsent(_) => true
-    FilesystemFileRead { path: _, content: _ } => Filesystem.Delete(path: runner_host_withdraw_record_path(host: host)).success
+  match gunbc.filesystem_file_observe.filesystem_file_observation_of_path(path: runner_host_withdraw_record_path(host: host)) {
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => true
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => extdeps.filesystem.filesystem_io.Filesystem.Delete(path: runner_host_withdraw_record_path(host: host)).success
     _ => false
   }
 }
 
 fn runner_host_withdraw_identity(host: String) -> String {
-  join(["host=", fold_host_chars(s: host)], "")
+  join(["host=", fold_host_chars(s: gunbc.fleet.installed_machine_key.installed_machine_key(host: host))], "")
 }
 
 fn host_is_withdrawn(record: WithdrawnRecordReading, every_slot_masked_and_inactive: Bool) -> Bool {
@@ -169,14 +158,14 @@ fn runner_host_withdraw_record_observe_line(record: WithdrawnRecordReading, mask
   }
 }
 
-fn host_slots_all_masked_and_inactive_over(target: SshTarget, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> Bool {
-  length(units) > 0 && all(units, u => match read_slot_over(target: target, context: context, unit: u) {
-    SlotRead { reading: r } => slot_is_masked(r: r) && !slot_state_active(active: r.active)
-    SlotReadRefused { reason: _ } => false
+fn host_slots_all_masked_and_inactive_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, units: std.types.List<std.types.NonEmptyStr>) -> Bool {
+  length(units) > 0 && all(units, u => match gunbc.runner.runner_slot_actuation.read_slot_over(target: target, context: context, unit: u) {
+    gunbc.runner.runner_slot_actuation.SlotRead { reading: r } => gunbc.runner.runner_slot_actuation.slot_is_masked(r: r) && !gunbc.runner.runner_slot_actuation.slot_state_active(active: r.active)
+    gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: _ } => false
   })
 }
 
-fn runner_host_withdraw_observe_line_for(host: String, target: SshTarget, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> String {
+fn runner_host_withdraw_observe_line_for(host: String, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, units: std.types.List<std.types.NonEmptyStr>) -> String {
   let record = read_withdrawn_record(host: host, expected_key: runner_host_withdraw_identity(host: host))
   match record {
     WithdrawnRecordAbsent => ""
@@ -199,11 +188,11 @@ fn runner_host_withdrawal_standing(host: String) -> RunnerHostWithdrawalStanding
   }
 }
 
-fn activation_held_by_withdrawal(standing: RunnerHostWithdrawalStanding) -> NonEmptyStr? {
+fn activation_held_by_withdrawal(standing: RunnerHostWithdrawalStanding) -> std.types.NonEmptyStr? {
   match standing {
-    HostNotWithdrawn => Absent
-    HostWithdrawalHeld { at: t } => Present { value: join(["the withdrawn record stands, written at ", t], "") as NonEmptyStr }
-    HostWithdrawalUnreadable { cause: c } => Present { value: join(["the withdrawn record could not be read: ", c], "") as NonEmptyStr }
-    HostWithdrawalRecordForeign { key: k } => Present { value: join(["another identity's withdrawn record stands: ", k], "") as NonEmptyStr }
+    HostNotWithdrawn => std.optional.Absent
+    HostWithdrawalHeld { at: t } => std.optional.Present { value: join(["the withdrawn record stands, written at ", t], "") as std.types.NonEmptyStr }
+    HostWithdrawalUnreadable { cause: c } => std.optional.Present { value: join(["the withdrawn record could not be read: ", c], "") as std.types.NonEmptyStr }
+    HostWithdrawalRecordForeign { key: k } => std.optional.Present { value: join(["another identity's withdrawn record stands: ", k], "") as std.types.NonEmptyStr }
   }
 }

@@ -1,33 +1,26 @@
 module extdeps.bmc.ipmi_master_write_read
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.optional { Present }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.ipmitool_raw_reply { ipmitool_raw_byte_report }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.intel.com/content/www/us/en/products/docs/servers/ipmi/ipmi-second-gen-interface-spec-v2-rev1-1.html"
   }
 }
 
-data ipmitool_raw_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ipmitool_raw_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "linux.die.net/man/1/ipmitool"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmi_master_write_read",
       decl_name: "MasterWriteReadBus",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -44,12 +37,12 @@ type MasterWriteReadBus {
 
 fn master_write_read_bus_byte(bus: MasterWriteReadBus) -> Int? {
   if bus.channel < 0 || bus.channel > 15 || bus.bus_id < 0 || bus.bus_id > 7 { none } else {
-    Present { value: bus.channel * 16 + bus.bus_id * 2 + (match bus.bus_type { PublicBus => 0 PrivateBus => 1 }) }
+    std.optional.Present { value: bus.channel * 16 + bus.bus_id * 2 + (match bus.bus_type { PublicBus => 0 PrivateBus => 1 }) }
   }
 }
 
 fn master_write_read_slave_byte(seven_bit_address: Int) -> Int? {
-  if seven_bit_address < 0 || seven_bit_address > 127 { none } else { Present { value: seven_bit_address * 2 } }
+  if seven_bit_address < 0 || seven_bit_address > 127 { none } else { std.optional.Present { value: seven_bit_address * 2 } }
 }
 
 
@@ -74,6 +67,6 @@ fn master_write_read_completion_text(c: MasterWriteReadCompletion) -> String {
     CompletionBusError => "82h bus error"
     CompletionNakOnWrite => "83h NAK on write (no device acknowledged the address or the data)"
     CompletionTruncatedRead => "84h truncated read"
-    CompletionOtherCode { code: n } => concat("completion code ", ipmitool_raw_byte_report(n: n))
+    CompletionOtherCode { code: n } => concat("completion code ", extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_report(n: n))
   }
 }

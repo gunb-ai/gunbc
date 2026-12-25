@@ -1,74 +1,56 @@
 module test.claim.heal_check_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, String, Int }
-import std.optional { Optional, Present, Absent }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
-import gunbc.heal_check {
-  HealFinding, HandMaintainedUnverifiable, DivergenceDeclarationUnproduced, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, CommittedNotEmitted, PartitionCrateDrifted, PartitionBoundaryUnverifiable,
-  HealRun, HealRan, HealNotSpawned,
-  heal_recheck_command,
-}
-import gunbc.heal_compare {
-  HealTest, HealTestTrue, HealTestFalse, HealTestUnknown,
-  HealBoundaryReport, HealBoundaryDivergent, HealBoundaryUnreadable,
-  HealRepairAction, WriteSeedBuildArtifacts, InstallMirror, WritePartitionCrates, RebuildCompiler, RecheckInFreshProcess,
-  HealRepairStep, RepairAtFixedPoint, RepairNeedsAuthor, RepairOutOfGenerations, RepairApply,
-  heal_hand_read_failure,
-  heal_repair_step, heal_repair_actions, heal_destination_verdict, heal_partition_boundary_report,
-  heal_partition_boundary_findings_of, heal_repair_max_generations,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn action_name(a: HealRepairAction) -> String {
+fn action_name(a: gunbc.heal_compare.HealRepairAction) -> String {
   match a {
-    WriteSeedBuildArtifacts => "artifacts"
-    InstallMirror { basename: b, expect_present: e } => if e { concat("drifted:", b) } else { concat("admitted:", b) }
-    WritePartitionCrates => "partitions"
-    RebuildCompiler => "rebuild"
-    RecheckInFreshProcess { generation: g } => concat("recheck:", to_string(g))
+    gunbc.heal_compare.WriteProgressReport => "progress"
+    gunbc.heal_compare.WriteSeedBuildArtifacts => "artifacts"
+    gunbc.heal_compare.InstallMirror { basename: b, expect_present: e } => if e { concat("drifted:", b) } else { concat("admitted:", b) }
+    gunbc.heal_compare.WritePartitionCrates => "partitions"
+    gunbc.heal_compare.RebuildCompiler => "rebuild"
+    gunbc.heal_compare.RecheckInFreshProcess { generation: g } => concat("recheck:", to_string(g))
   }
 }
 
-fn plan_of(step: HealRepairStep) -> List<String> {
+fn plan_of(step: gunbc.heal_compare.HealRepairStep) -> std.types.List<String> {
   match step {
-    RepairApply { actions: acts } => map(acts, a => action_name(a: a))
+    gunbc.heal_compare.RepairApply { actions: acts } => map(acts, a => action_name(a: a))
     _ => ["not-apply"]
   }
 }
 
 test fn an_artifact_only_repair_rebuilds_and_rechecks_in_a_fresh_process() -> Bool {
-  plan_of(step: heal_repair_step(findings: [ArtifactDrifted { path: "src/v1/stage0/src/instrument_registry_generated.rs" }], generation: 1))
-    == ["artifacts", "rebuild", "recheck:2"]
+  plan_of(step: gunbc.heal_compare.heal_repair_step(findings: [gunbc.heal_check.ArtifactDrifted { path: "src/v1/stage0/src/instrument_registry_generated.rs" }], generation: 1))
+    == ["progress", "artifacts", "rebuild", "recheck:2"]
 }
 
 test fn every_repair_plan_ends_with_rebuild_then_a_fresh_recheck() -> Bool {
-  let fs = [MirrorDrifted { basename: "a.rs" }, PartitionCrateDrifted { path: "src/v1/stage0_v1_infer/src/lib.rs" }, MirrorAdmitted { basename: "b.rs", module: "v2.b" }, ArtifactDrifted { path: "x" }]
-  plan_of(step: heal_repair_step(findings: fs, generation: 3))
-    == ["artifacts", "drifted:a.rs", "admitted:b.rs", "partitions", "rebuild", "recheck:4"]
+  let fs = [gunbc.heal_check.MirrorDrifted { basename: "a.rs" }, gunbc.heal_check.PartitionCrateDrifted { path: "src/v1/stage0_v1_infer/src/lib.rs" }, gunbc.heal_check.MirrorAdmitted { basename: "b.rs", module: "v2.b" }, gunbc.heal_check.ArtifactDrifted { path: "x" }]
+  plan_of(step: gunbc.heal_compare.heal_repair_step(findings: fs, generation: 3))
+    == ["progress", "artifacts", "drifted:a.rs", "admitted:b.rs", "partitions", "rebuild", "recheck:4"]
 }
 
 test fn the_step_is_fixed_point_only_with_no_findings() -> Bool {
-  let fixed = match heal_repair_step(findings: [], generation: 2) { RepairAtFixedPoint => true  _ => false }
-  let author = match heal_repair_step(findings: [MirrorDrifted { basename: "a.rs" }, CommittedNotEmitted { basename: "c.rs" }], generation: 1) {
-    RepairNeedsAuthor { findings: bad } => count(bad) == 1
+  let fixed = match gunbc.heal_compare.heal_repair_step(findings: [], generation: 2) { gunbc.heal_compare.RepairAtFixedPoint => true  _ => false }
+  let author = match gunbc.heal_compare.heal_repair_step(findings: [(gunbc.heal_check.MirrorDrifted { basename: "a.rs" }), (gunbc.heal_check.CommittedNotEmitted { basename: "c.rs" })], generation: 1) {
+    gunbc.heal_compare.RepairNeedsAuthor { findings: bad } => count(bad) == 1
     _ => false
   }
-  let bound = match heal_repair_step(findings: [MirrorDrifted { basename: "a.rs" }], generation: heal_repair_max_generations) { RepairOutOfGenerations => true  _ => false }
-  let unverifiable = match heal_repair_step(findings: [PartitionBoundaryUnverifiable { cause: "x" }], generation: 1) { RepairNeedsAuthor { findings: _ } => true  _ => false }
+  let bound = match gunbc.heal_compare.heal_repair_step(findings: [(gunbc.heal_check.MirrorDrifted { basename: "a.rs" })], generation: gunbc.heal_compare.heal_repair_max_generations) { gunbc.heal_compare.RepairOutOfGenerations => true  _ => false }
+  let unverifiable = match gunbc.heal_compare.heal_repair_step(findings: [(gunbc.heal_check.PartitionBoundaryUnverifiable { cause: "x" })], generation: 1) { gunbc.heal_compare.RepairNeedsAuthor { findings: _ } => true  _ => false }
   fixed && author && bound && unverifiable
 }
 
 test fn a_mirror_destination_is_checked_before_it_is_written() -> Bool {
-  let link = heal_destination_verdict(link: HealTestTrue, exists: HealTestTrue, regular: HealTestTrue, expect_present: true)
-  let not_regular = heal_destination_verdict(link: HealTestFalse, exists: HealTestTrue, regular: HealTestFalse, expect_present: true)
-  let admitted_exists = heal_destination_verdict(link: HealTestFalse, exists: HealTestTrue, regular: HealTestTrue, expect_present: false)
-  let drifted_absent = heal_destination_verdict(link: HealTestFalse, exists: HealTestFalse, regular: HealTestFalse, expect_present: true)
-  let unknown = heal_destination_verdict(link: HealTestUnknown { cause: "not spawned" }, exists: HealTestFalse, regular: HealTestFalse, expect_present: false)
-  let drifted_ok = heal_destination_verdict(link: HealTestFalse, exists: HealTestTrue, regular: HealTestTrue, expect_present: true)
-  let admitted_ok = heal_destination_verdict(link: HealTestFalse, exists: HealTestFalse, regular: HealTestFalse, expect_present: false)
+  let link = gunbc.heal_compare.heal_destination_verdict(link: gunbc.heal_compare.HealTestTrue, exists: gunbc.heal_compare.HealTestTrue, regular: gunbc.heal_compare.HealTestTrue, expect_present: true)
+  let not_regular = gunbc.heal_compare.heal_destination_verdict(link: gunbc.heal_compare.HealTestFalse, exists: gunbc.heal_compare.HealTestTrue, regular: gunbc.heal_compare.HealTestFalse, expect_present: true)
+  let admitted_exists = gunbc.heal_compare.heal_destination_verdict(link: gunbc.heal_compare.HealTestFalse, exists: gunbc.heal_compare.HealTestTrue, regular: gunbc.heal_compare.HealTestTrue, expect_present: false)
+  let drifted_absent = gunbc.heal_compare.heal_destination_verdict(link: gunbc.heal_compare.HealTestFalse, exists: gunbc.heal_compare.HealTestFalse, regular: gunbc.heal_compare.HealTestFalse, expect_present: true)
+  let unknown = gunbc.heal_compare.heal_destination_verdict(link: gunbc.heal_compare.HealTestUnknown { cause: "not spawned" }, exists: gunbc.heal_compare.HealTestFalse, regular: gunbc.heal_compare.HealTestFalse, expect_present: false)
+  let drifted_ok = gunbc.heal_compare.heal_destination_verdict(link: gunbc.heal_compare.HealTestFalse, exists: gunbc.heal_compare.HealTestTrue, regular: gunbc.heal_compare.HealTestTrue, expect_present: true)
+  let admitted_ok = gunbc.heal_compare.heal_destination_verdict(link: gunbc.heal_compare.HealTestFalse, exists: gunbc.heal_compare.HealTestFalse, regular: gunbc.heal_compare.HealTestFalse, expect_present: false)
   link != "" && not_regular != "" && admitted_exists != "" && drifted_absent != "" && unknown != "" && drifted_ok == "" && admitted_ok == ""
 }
 
@@ -76,22 +58,22 @@ fn boundary_stdout(divergent: String) -> String {
   concat(concat("emit-partition-crates: checking\n{\"schema\":\"gunbc.partition_boundary_report.v1\",\"divergent\":[", divergent), "]}\n")
 }
 
-fn finding_paths(fs: List<HealFinding>) -> List<String> {
+fn finding_paths(fs: std.types.List<gunbc.heal_check.HealFinding>) -> std.types.List<String> {
   map(fs, f => match f {
-    PartitionCrateDrifted { path: p } => p
-    PartitionBoundaryUnverifiable { cause: _ } => "unverifiable"
+    gunbc.heal_check.PartitionCrateDrifted { path: p } => p
+    gunbc.heal_check.PartitionBoundaryUnverifiable { cause: _ } => "unverifiable"
     _ => "other"
   })
 }
 
 test fn the_partition_boundary_run_is_read_by_exit_and_report_together() -> Bool {
-  let agree = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: boundary_stdout(divergent: ""), stderr: "" })
-  let drift = heal_partition_boundary_findings_of(run: HealRan { exit_code: 1, stdout: boundary_stdout(divergent: "\"src/v1/stage0_v1_infer/src/lib.rs\""), stderr: "" })
-  let contradicts = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: boundary_stdout(divergent: "\"a\""), stderr: "" })
-  let refused = heal_partition_boundary_findings_of(run: HealRan { exit_code: 1, stdout: boundary_stdout(divergent: ""), stderr: "boom" })
-  let garbage = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: "no report", stderr: "" })
-  let schema = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: "{\"schema\":\"other\",\"divergent\":[]}", stderr: "" })
-  let unspawned = heal_partition_boundary_findings_of(run: HealNotSpawned { cause: "no binary" })
+  let agree = gunbc.heal_compare.heal_partition_boundary_findings_of(run: gunbc.heal_check.HealRan { exit_code: 0, stdout: boundary_stdout(divergent: ""), stderr: "" })
+  let drift = gunbc.heal_compare.heal_partition_boundary_findings_of(run: gunbc.heal_check.HealRan { exit_code: 1, stdout: boundary_stdout(divergent: "\"src/v1/stage0_v1_infer/src/lib.rs\""), stderr: "" })
+  let contradicts = gunbc.heal_compare.heal_partition_boundary_findings_of(run: gunbc.heal_check.HealRan { exit_code: 0, stdout: boundary_stdout(divergent: "\"a\""), stderr: "" })
+  let refused = gunbc.heal_compare.heal_partition_boundary_findings_of(run: gunbc.heal_check.HealRan { exit_code: 1, stdout: boundary_stdout(divergent: ""), stderr: "boom" })
+  let garbage = gunbc.heal_compare.heal_partition_boundary_findings_of(run: gunbc.heal_check.HealRan { exit_code: 0, stdout: "no report", stderr: "" })
+  let schema = gunbc.heal_compare.heal_partition_boundary_findings_of(run: gunbc.heal_check.HealRan { exit_code: 0, stdout: "{\"schema\":\"other\",\"divergent\":[]}", stderr: "" })
+  let unspawned = gunbc.heal_compare.heal_partition_boundary_findings_of(run: gunbc.heal_check.HealNotSpawned { cause: "no binary" })
   count(agree) == 0
     && finding_paths(fs: drift) == ["src/v1/stage0_v1_infer/src/lib.rs"]
     && finding_paths(fs: contradicts) == ["unverifiable"]
@@ -102,29 +84,186 @@ test fn the_partition_boundary_run_is_read_by_exit_and_report_together() -> Bool
 }
 
 test fn a_non_string_divergent_entry_is_unreadable() -> Bool {
-  match heal_partition_boundary_report(stdout: boundary_stdout(divergent: "1")) {
-    HealBoundaryUnreadable { cause: _ } => true
-    HealBoundaryDivergent { paths: _ } => false
+  match gunbc.heal_compare.heal_partition_boundary_report(stdout: boundary_stdout(divergent: "1")) {
+    gunbc.heal_compare.HealBoundaryUnreadable { cause: _ } => true
+    gunbc.heal_compare.HealBoundaryDivergent { paths: _ } => false
   }
 }
 
 test fn the_recheck_runs_the_rebuilt_binary_at_the_next_generation() -> Bool {
-  let recheck = match heal_recheck_command(generation: 2) {
-    Present { value: c } => argv_words(command: c)
-    Absent => []
+  let recheck = match gunbc.heal_check.heal_recheck_command(generation: 2) {
+    std.optional.Present { value: c } => extdeps.exec.command.argv_words(command: c)
+    std.optional.Absent => []
   }
-  let build = argv_words(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: "target"))
+  let build = extdeps.exec.command.argv_words(command: extdeps.rust.cargo_build.cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: "target"))
   any(recheck, w => w == "heal_repair_from") && any(recheck, w => w == "generation=2") && any(recheck, w => w == "dag/gunbc/heal_check.dag")
     && take(xs: skip(xs: build, n: count(build) - 2), n: 2) == ["--target-dir", "target"]
 }
 
 test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
   let name = "hand.rs"
-  let seen = heal_hand_read_failure(basename: name, emitted: [name], declared_divergent: false, cause: "read refused")
-  let ordinary = heal_hand_read_failure(basename: name, emitted: [], declared_divergent: false, cause: "missing")
-  let declared = heal_hand_read_failure(basename: name, emitted: [], declared_divergent: true, cause: "missing")
+  let seen = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: [name], declared_divergent: false, cause: "read refused")
+  let ordinary = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: [], declared_divergent: false, cause: "missing")
+  let declared = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: [], declared_divergent: true, cause: "missing")
   count(seen) == 1
-    && any(seen, f => match f { HandMaintainedUnverifiable { basename: b, cause: c } => b == name && c == "read refused"  _ => false })
+    && any(seen, f => match f { gunbc.heal_check.HandMaintainedUnverifiable { basename: b, cause: c } => b == name && c == "read refused"  _ => false })
     && count(ordinary) == 0
-    && any(declared, f => match f { DivergenceDeclarationUnproduced { basename: b } => b == name  _ => false })
+    && any(declared, f => match f { gunbc.heal_check.DivergenceDeclarationUnproduced { basename: b } => b == name  _ => false })
+}
+
+data heal_gate_slice_checkout: String = "sha256:cafe000000000000000000000000000000000000000000000000000000000000"
+
+data heal_gate_slice_carried: String = "sha256:beef000000000000000000000000000000000000000000000000000000000000"
+
+data heal_gate_malformed_slice_identity: String = "sha256:cafe00000000000000000000000000000000000000000000000000000000000"
+
+data heal_gate_sha1_slice_identity: String = "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+
+data heal_gate_candidate_binary: String = "candidate-gunbc-under-heal-gate"
+
+data heal_gate_unknown_line_label: String = "notes"
+
+fn gate_verb_output(checkout: String, carried: String) -> String {
+  concat(concat(concat(concat(concat(gunbc.heal_check.heal_build_slice_checkout_label, " "), checkout), "\n"), concat(concat(gunbc.heal_check.heal_build_slice_carried_label, " "), carried)), "\n")
+}
+
+fn gate_verb_line_text(label: String, identity: String) -> String {
+  concat(concat(label, " "), identity)
+}
+
+fn gate_verb_output_line(label: String, identity: String) -> String {
+  concat(gate_verb_line_text(label: label, identity: identity), "\n")
+}
+
+fn gate_verb_trailing_field_output(identity: String) -> String {
+  concat(gate_verb_output_line(label: gunbc.heal_check.heal_build_slice_checkout_label, identity: concat(identity, " extra")), gate_verb_output_line(label: gunbc.heal_check.heal_build_slice_carried_label, identity: identity))
+}
+
+fn gate_verb_unknown_line_output(identity: String, note: String) -> String {
+  concat(concat(gate_verb_output(checkout: identity, carried: identity), gate_verb_line_text(label: note, identity: identity)), "\n")
+}
+
+test fn the_build_slice_gate_proceeds_when_the_candidate_matches_the_checkout() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output(checkout: heal_gate_slice_checkout, carried: heal_gate_slice_checkout), stderr: "" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: i } => i == heal_gate_slice_checkout
+    gunbc.heal_check.HealBinaryRefused { cause: _, carried: _, checkout: _ } => false
+  }
+}
+
+test fn the_build_slice_gate_refuses_a_stale_candidate_naming_both_slices() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output(checkout: heal_gate_slice_checkout, carried: heal_gate_slice_carried), stderr: "" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c != "" && cc == heal_gate_slice_carried && ck == heal_gate_slice_checkout
+  }
+}
+
+test fn the_build_slice_gate_refuses_when_the_verb_exits_nonzero() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 1, stdout: gate_verb_output(checkout: heal_gate_slice_checkout, carried: heal_gate_slice_checkout), stderr: "the candidate refused the verb" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c != "" && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_when_the_verb_cannot_be_spawned() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealNotSpawned { cause: "no such file or directory" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c != "" && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_when_the_checkout_cannot_be_confirmed() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output_line(label: gunbc.heal_check.heal_build_slice_checkout_label, identity: heal_gate_slice_checkout), stderr: "" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      std.algebra.string_contains(s: c, pattern: gunbc.heal_check.heal_slice_missing_pair_reason) && c != "" && cc == "" && ck == ""
+  }
+}
+
+fn gate_verb_duplicate_checkout_output(first: String, second: String, carried: String) -> String {
+  concat(concat(concat(concat(concat(concat(concat(gunbc.heal_check.heal_build_slice_checkout_label, " "), first), "\n"), concat(concat(gunbc.heal_check.heal_build_slice_checkout_label, " "), second)), "\n"), concat(concat(gunbc.heal_check.heal_build_slice_carried_label, " "), carried)), "\n")
+}
+
+test fn the_build_slice_gate_refuses_malformed_but_equal_identities() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output(checkout: heal_gate_malformed_slice_identity, carried: heal_gate_malformed_slice_identity), stderr: "" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c == concat(gunbc.heal_check.heal_slice_identity_unreadable_cause, concat(concat(gunbc.heal_check.heal_build_slice_checkout_label, " "), heal_gate_malformed_slice_identity)) && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_an_identity_of_another_family() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output(checkout: heal_gate_sha1_slice_identity, carried: heal_gate_sha1_slice_identity), stderr: "" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c == concat(gunbc.heal_check.heal_slice_identity_unreadable_cause, concat(concat(gunbc.heal_check.heal_build_slice_checkout_label, " "), heal_gate_sha1_slice_identity)) && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_a_duplicate_checkout_line() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan {
+      exit_code: 0,
+      stdout: gate_verb_duplicate_checkout_output(first: heal_gate_slice_checkout, second: heal_gate_slice_carried, carried: heal_gate_slice_checkout),
+      stderr: "",
+    },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c == gunbc.heal_check.heal_slice_duplicate_line_cause && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_a_line_with_a_trailing_field() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan {
+      exit_code: 0,
+      stdout: gate_verb_trailing_field_output(identity: heal_gate_slice_checkout),
+      stderr: "",
+    },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c == concat(gunbc.heal_check.heal_slice_line_shape_cause, gate_verb_line_text(label: gunbc.heal_check.heal_build_slice_checkout_label, identity: concat(heal_gate_slice_checkout, " extra"))) && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_an_unknown_line() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan {
+      exit_code: 0,
+      stdout: gate_verb_unknown_line_output(identity: heal_gate_slice_checkout, note: heal_gate_unknown_line_label),
+      stderr: "",
+    },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c == concat(gunbc.heal_check.heal_slice_unknown_line_cause, gate_verb_line_text(label: heal_gate_unknown_line_label, identity: heal_gate_slice_checkout)) && cc == "" && ck == ""
+  }
 }

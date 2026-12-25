@@ -1,24 +1,18 @@
 module gunbc.git_workdir_free_route
 
-import std.types { String, List, Bool, Int }
-import gunbc.git_argv_route_wall {
-  spawn_git_argv_workdir_free,
-  GitWorkdirFreeSpawnAdmitted, GitWorkdirFreeSpawnRefused,
-}
-import extdeps.shell
 
 type GitWorkdirFreeRun
   = GitWorkdirFreeSpawned { exit_code: Int, stdout: String }
   | GitWorkdirFreeRefused
 
-fn run_git_argv_workdir_free(argv: List<String>) -> GitWorkdirFreeRun {
-  match spawn_git_argv_workdir_free(argv: argv) {
-    GitWorkdirFreeSpawnAdmitted { program: gate_program, arguments: arguments } =>
+fn run_git_argv_workdir_free(argv: std.types.List<String>) -> GitWorkdirFreeRun {
+  match gunbc.git_argv_route_wall.spawn_git_argv_workdir_free(argv: argv) {
+    gunbc.git_argv_route_wall.GitWorkdirFreeSpawnAdmitted { program: gate_program, arguments: arguments } =>
       {
-        let out = shell.Exec.RunArgv(program: gate_program, arguments: arguments)
+        let out = extdeps.shell.exec.shell.Exec.RunArgv(program: gate_program, arguments: arguments)
         GitWorkdirFreeSpawned { exit_code: out.exit_code, stdout: out.stdout }
       }
-    GitWorkdirFreeSpawnRefused => GitWorkdirFreeRefused
+    gunbc.git_argv_route_wall.GitWorkdirFreeSpawnRefused => GitWorkdirFreeRefused
   }
 }
 

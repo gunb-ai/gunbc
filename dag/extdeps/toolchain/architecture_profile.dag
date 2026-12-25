@@ -1,43 +1,36 @@
 module extdeps.toolchain.architecture_profile
 
-import extdeps.toolchain.types { Architecture }
-import extdeps.abi { ArchitecturalRegister, CallingConvention, StackLayout }
-import std.measure { BitWidth, ByteSize }
-import std.types { NonEmptyStr }
-import std.os.invocation { StableInvocationSurface }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Instruction_set_architecture"
   }
 }
 
 type Endianness = LittleEndian | BigEndian
 
-fn endianness_token(e: Endianness) -> NonEmptyStr {
+fn endianness_token(e: Endianness) -> std.types.NonEmptyStr {
   match e {
-    LittleEndian => "little" as NonEmptyStr
-    BigEndian => "big" as NonEmptyStr
+    LittleEndian => "little" as std.types.NonEmptyStr
+    BigEndian => "big" as std.types.NonEmptyStr
   }
 }
 
 type ArchitectureProfile {
-  architecture: Architecture
+  architecture: extdeps.toolchain.types.Architecture
 
-  word_width: BitWidth
-  pointer_width: BitWidth
+  word_width: std.measure.BitWidth
+  pointer_width: std.measure.BitWidth
   endianness: Endianness
-  page_size: ByteSize
-  default_alignment: ByteSize
-  register_file: List<ArchitecturalRegister>
-  calling_convention: CallingConvention
-  stack_layout: StackLayout
+  page_size: std.measure.ByteSize
+  default_alignment: std.measure.ByteSize
+  register_file: List<extdeps.abi.ArchitecturalRegister>
+  calling_convention: extdeps.abi.CallingConvention
+  stack_layout: extdeps.abi.StackLayout
 }
 
 type DeploymentTarget {
   profile: ArchitectureProfile
-  invocation: StableInvocationSurface
+  invocation: std.os.invocation.StableInvocationSurface
 }

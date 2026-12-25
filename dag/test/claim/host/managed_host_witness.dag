@@ -1,148 +1,77 @@
 module test.claim.host.managed_host_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.bmc.endpoint { BmcControllerEndpoint, AmiMegaRac }
-import extdeps.bmc.capability { bmc_firmware_release_identity_of_wire }
-import std.algebra { FreeSemigroup, string_contains }
-import extdeps.bmc.access_profile { BmcAccessObservation, BmcAccessObserved, BmcAccessUnobserved }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.managed_host_unit_hold { admit_unit_hold_subject, UnitHoldSubjectAdmitted, UnitHoldNotRequired, UnitHoldUndecided }
-import gunbc.host.managed_host {
-  managed_host_fixture,
-  managed_host_admission,
-  mtcollins1_managed_host_admission,
-  project_managed_host_admission,
-  OrdinaryMember,
-  managed_host_smpro_subject,
-  managed_hosts,
-}
-import extdeps.bmc.ipmi_master_write_read { MasterWriteReadBus, PrivateBus }
-import gunbc.machine_intake.mtcollins1_access_observation {
-  mtcollins1_access_observation, mtcollins1_observed_at,
-}
-import extdeps.board_authority { BoardFruRead, BoardFruIdentity }
-import extdeps.bmc.access_profile { BmcObservedIdentity }
-import gunbc.machine_intake.ampere_smpro_observation {
-  SmproTarget, SiteFromOperatorBrief, smpro_site_admit, SmproSiteRefused, SiteHasNoTargets, SmproSiteAdmitted,
-}
-import gunbc.host.bmc_control_binding {
-  bmc_control_binding, BmcControlBound, BmcControlAccessUnobserved, BmcControlNotSecured,
-  BmcControlEndpointMismatch, bmc_control_route_endpoint,
-}
-import gunbc.host.smpro_platform_capability {
-  SmproPlatformStanding, SmproPlatformCarried, SmproPlatformNotCarried,
-  SmproPlatformUnestablished, SmproSubjectOutcome, SmproSubjectMinted, SmproSubjectNotCarried,
-  SmproSubjectUnestablished, SmproSubjectSiteRefused, SmproSubjectEndpointMismatch,
-  smpro_subject_absence_reason,
-  smpro_facility, smpro_facility_of_families, SmproFacilityStanding, SmproFacilityCarried,
-  SmproFacilityNotCarried, SmproFacilityUnestablished,
-  SmproUnestablishedCause, NoBoardRowBound, SmproPlatformSiteRefused,
-  smpro_platform_join_obligation, SmproJoinOwesEndpoint, SmproJoinNoEndpointOwed, SmproJoinRefused,
-  SmproJoinRefusal, SmproJoinSiteRefused, SmproJoinPlatformUnestablished,
-  MixedRosterWithoutInstalledSelection, AccessUnobserved, ControlRouteNotSecured, ControlEndpointMismatch,
-}
-import extdeps.cpu.types { SoCFamily, soc_family_architecture, soc_family_eq }
-import extdeps.toolchain.types { Aarch64 }
-import extdeps.cpu.ampere { altra_q6430_catalog, ampere_altra_soc_family, ampere_altra_max_soc_family }
-import extdeps.cpu.amd { ryzen_9_7950x3d_catalog }
-import gunbc.hostname_allocation { fleet_machine_registry }
-import gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash {
-  mtcollins1_bmc_secure_standing_predates_reflash,
-}
-import gunbc.host.host_reset_subject_roster {
-  OrdinaryResetRosterHost,
-  ResetRosterHostUnderDeclaredDrop,
-  ResetSubjectAdmitted,
-  ResetSubjectControllerNotAdmitted,
-  ResetSubjectHoldUndecided,
-  ResetSubjectNoSelection,
-  ResetSubjectUnbound,
-  admit_reset_subject,
-  reset_subject_roster,
-  reset_subject_roster_of,
-}
 
-import gunbc.host.megarac_managed_host { megarac_operation_evidence }
-import gunbc.machine_intake.megarac_operation_evidence {
-  megarac_operation_evidence_fixture_for,
-  megarac_operation_evidence_fixture_none,
-}
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.host.megarac_operation_standing { MegaRacOperationEvidence }
-import std.content_hash { content_hash_of_value }
-import std.decl_ref { decl_ref }
 
-fn witness_evidence_reporting(h: ManagedHost, build: BmcFirmwareReleaseIdentity) -> MegaRacOperationEvidence
+fn witness_evidence_reporting(h: ManagedHost, build: BmcFirmwareReleaseIdentity) -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence
   admit_callers: [
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_capable_host_with_no_reset_selection_is_absent_from_the_roster"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_capable_host_with_no_reset_selection_is_absent_from_the_roster"),
   ]
 {
   match h.access {
-    BmcAccessObserved { observation: o } => megarac_operation_evidence_fixture_for(
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => gunbc.machine_intake.megarac_operation_evidence.megarac_operation_evidence_fixture_for(
       endpoint: o.endpoint,
-      identity: BmcObservedIdentity {
+      identity: extdeps.bmc.access_profile.BmcObservedIdentity {
         board: o.identity.board,
         chassis_part_number: o.identity.chassis_part_number,
         firmware: build,
       },
-      evidence: EvidenceRef {
+      evidence: gunbc.machine_intake.receipt.EvidenceRef {
         label: "hypothetical roster-witness build reading (no artifact behind it)",
-        digest: content_hash_of_value(value: "roster witness hypothetical build reading"),
+        digest: std.content_hash.content_hash_of_value(value: "roster witness hypothetical build reading"),
       },
-      observed_at: mtcollins1_observed_at,
+      observed_at: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_observed_at,
     )
-    BmcAccessUnobserved { endpoint: _ } => megarac_operation_evidence_fixture_none()
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => gunbc.machine_intake.megarac_operation_evidence.megarac_operation_evidence_fixture_none()
   }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_reset_roster_is_exactly_mtcollins1_through_the_binding_and_admission() -> Bool {
-  let hosts = managed_hosts()
-  let roster = reset_subject_roster(evidence: megarac_operation_evidence())
+  let hosts = gunbc.host.managed_host.managed_hosts()
+  let roster = gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence())
   count(hosts) == 1
     && hosts |> all(h =>
-      (h.host as String) == (operator_host_mtcollins1 as String)
-        && match bmc_control_binding(observed: h.access, secured: h.secure) {
-          BmcControlBound { route: r } => (bmc_control_route_endpoint(route: r).host as String) != ""
-          BmcControlAccessUnobserved { endpoint: _ } => false
-          BmcControlNotSecured { cause: _ } => false
-          BmcControlEndpointMismatch { observed: _, secured: _ } => false
+      (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
+        && match gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure) {
+          gunbc.host.bmc_control_binding.BmcControlBound { route: r } => (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String) != ""
+          gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+          gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+          gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
         }
-        && match admit_reset_subject(evidence: megarac_operation_evidence(), host: h) {
-          ResetSubjectAdmitted { subject: _ } => true
-          ResetSubjectUnbound { standing: _ } => false
-          ResetSubjectNoSelection { host: _, cause: _ } => false
-          ResetSubjectControllerNotAdmitted { admission: _ } => false
-          ResetSubjectHoldUndecided { host: _ } => false
+        && match gunbc.host.host_reset_subject_roster.admit_reset_subject(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: h) {
+          gunbc.host.host_reset_subject_roster.ResetSubjectAdmitted { subject: _ } => true
+          gunbc.host.host_reset_subject_roster.ResetSubjectUnbound { standing: _ } => false
+          gunbc.host.host_reset_subject_roster.ResetSubjectNoSelection { host: _, cause: _ } => false
+          gunbc.host.host_reset_subject_roster.ResetSubjectControllerNotAdmitted { admission: _ } => false
+          gunbc.host.host_reset_subject_roster.ResetSubjectHoldUndecided { host: _ } => false
         }
-        && match admit_unit_hold_subject(host: h) {
-          UnitHoldSubjectAdmitted { subject: _ } => true
-          UnitHoldNotRequired { host: _ } => false
-          UnitHoldUndecided { host: _ } => false
+        && match gunbc.host.managed_host_unit_hold.admit_unit_hold_subject(host: h) {
+          gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: _ } => true
+          gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: _ } => false
+          gunbc.host.managed_host_unit_hold.UnitHoldUndecided { host: _ } => false
         })
     && count(roster) == 1
     && roster |> all(r => match r {
-      OrdinaryResetRosterHost { host: _ } => false
-      ResetRosterHostUnderDeclaredDrop { host: h, drop: _ } => (h as String) == (operator_host_mtcollins1 as String)
+      gunbc.host.host_reset_subject_roster.OrdinaryResetRosterHost { host: _ } => false
+      gunbc.host.host_reset_subject_roster.ResetRosterHostUnderDeclaredDrop { host: h, drop: _ } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
     })
 }
 
-fn one_family(family: SoCFamily) -> FreeSemigroup<SoCFamily> {
-  FreeSemigroup { head: family, tail: [] }
+fn one_family(family: extdeps.cpu.types.SoCFamily) -> std.algebra.FreeSemigroup<extdeps.cpu.types.SoCFamily> {
+  std.algebra.FreeSemigroup { head: family, tail: [] }
 }
 
-fn two_families(first: SoCFamily, second: SoCFamily) -> FreeSemigroup<SoCFamily> {
-  FreeSemigroup { head: first, tail: [second] }
+fn two_families(first: extdeps.cpu.types.SoCFamily, second: extdeps.cpu.types.SoCFamily) -> std.algebra.FreeSemigroup<extdeps.cpu.types.SoCFamily> {
+  std.algebra.FreeSemigroup { head: first, tail: [second] }
 }
 
-fn observation_with_unbound_board(o: BmcAccessObservation, host: String) -> BmcAccessObservation {
-  let with_board = BmcAccessObservation {
-    endpoint: BmcControllerEndpoint { host: host as NonEmptyStr },
-    identity: BmcObservedIdentity {
-      board: BoardFruRead {
-        fru: BoardFruIdentity {
+fn observation_with_unbound_board(o: extdeps.bmc.access_profile.BmcAccessObservation, host: String) -> extdeps.bmc.access_profile.BmcAccessObservation {
+  let with_board = extdeps.bmc.access_profile.BmcAccessObservation {
+    endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: host as std.types.NonEmptyStr },
+    identity: extdeps.bmc.access_profile.BmcObservedIdentity {
+      board: extdeps.board_authority.BoardFruRead {
+        fru: extdeps.board_authority.BoardFruIdentity {
           manufacturer: "UNBOUND-FIXTURE-VENDOR",
           product: "UNBOUND-FIXTURE-BOARD",
           part_number: none,
@@ -162,9 +91,9 @@ fn observation_with_unbound_board(o: BmcAccessObservation, host: String) -> BmcA
   with_board
 }
 
-fn observation_at(o: BmcAccessObservation, host: String) -> BmcAccessObservation {
-  BmcAccessObservation {
-    endpoint: BmcControllerEndpoint { host: host as NonEmptyStr },
+fn observation_at(o: extdeps.bmc.access_profile.BmcAccessObservation, host: String) -> extdeps.bmc.access_profile.BmcAccessObservation {
+  extdeps.bmc.access_profile.BmcAccessObservation {
+    endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: host as std.types.NonEmptyStr },
     identity: o.identity,
     discovered_surfaces: o.discovered_surfaces,
     boot_control_routes: o.boot_control_routes,
@@ -177,448 +106,448 @@ fn observation_at(o: BmcAccessObservation, host: String) -> BmcAccessObservation
 }
 
 test fn w_a_secured_account_beside_another_controllers_access_is_not_bound_or_rostered() -> Bool {
-  managed_hosts() |> all(h => {
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
     let crossed = match h.access {
-      BmcAccessUnobserved { endpoint: _ } => h
-      BmcAccessObserved { observation: o } =>
-        managed_host_fixture(host: h.host, access: BmcAccessObserved { observation: observation_at(o: o, host: "fixture-other-bmc") }, secure: h.secure, smpro: h.smpro)
+      extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => h
+      extdeps.bmc.access_profile.BmcAccessObserved { observation: o } =>
+        gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_at(o: o, host: "fixture-other-bmc") }, secure: h.secure, smpro: h.smpro)
     }
-    let mismatched = match bmc_control_binding(observed: crossed.access, secured: crossed.secure) {
-      BmcControlEndpointMismatch { observed: ob, secured: _ } => (ob.host as String) == "fixture-other-bmc"
-      BmcControlBound { route: _ } => false
-      BmcControlAccessUnobserved { endpoint: _ } => false
-      BmcControlNotSecured { cause: _ } => false
+    let mismatched = match gunbc.host.bmc_control_binding.bmc_control_binding(observed: crossed.access, secured: crossed.secure) {
+      gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: ob, secured: _ } => (ob.host as String) == "fixture-other-bmc"
+      gunbc.host.bmc_control_binding.BmcControlBound { route: _ } => false
+      gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+      gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
     }
-    mismatched && count(reset_subject_roster_of(evidence: megarac_operation_evidence(), hosts: [crossed])) == 0
-  }) && count(managed_hosts()) == 1
+    mismatched && count(gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), hosts: [crossed])) == 0
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_capable_host_with_no_reset_selection_is_absent_from_the_roster() -> Bool {
-  managed_hosts() |> all(h => {
-    let uncatalogued = bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "9.9.9")
-    let unselected = managed_host_fixture(host: "fixture-unselected-host", access: h.access, secure: h.secure, smpro: h.smpro)
-    let bound = match bmc_control_binding(observed: unselected.access, secured: unselected.secure) {
-      BmcControlBound { route: _ } => true
-      BmcControlAccessUnobserved { endpoint: _ } => false
-      BmcControlNotSecured { cause: _ } => false
-      BmcControlEndpointMismatch { observed: _, secured: _ } => false
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let uncatalogued = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "9.9.9")
+    let unselected = gunbc.host.managed_host.managed_host_fixture(host: "fixture-unselected-host", access: h.access, secure: h.secure, smpro: h.smpro)
+    let bound = match gunbc.host.bmc_control_binding.bmc_control_binding(observed: unselected.access, secured: unselected.secure) {
+      gunbc.host.bmc_control_binding.BmcControlBound { route: _ } => true
+      gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+      gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+      gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
     }
-    let refused = match admit_reset_subject(evidence: witness_evidence_reporting(h, uncatalogued), host: unselected) {
-      ResetSubjectNoSelection { host: x, cause: _ } => (x as String) == "fixture-unselected-host"
-      ResetSubjectAdmitted { subject: _ } => false
-      ResetSubjectUnbound { standing: _ } => false
-      ResetSubjectControllerNotAdmitted { admission: _ } => false
-      ResetSubjectHoldUndecided { host: _ } => false
+    let refused = match gunbc.host.host_reset_subject_roster.admit_reset_subject(evidence: witness_evidence_reporting(h, uncatalogued), host: unselected) {
+      gunbc.host.host_reset_subject_roster.ResetSubjectNoSelection { host: x, cause: _ } => (x as String) == "fixture-unselected-host"
+      gunbc.host.host_reset_subject_roster.ResetSubjectAdmitted { subject: _ } => false
+      gunbc.host.host_reset_subject_roster.ResetSubjectUnbound { standing: _ } => false
+      gunbc.host.host_reset_subject_roster.ResetSubjectControllerNotAdmitted { admission: _ } => false
+      gunbc.host.host_reset_subject_roster.ResetSubjectHoldUndecided { host: _ } => false
     }
-    let roster_unselected = reset_subject_roster_of(evidence: witness_evidence_reporting(h, uncatalogued), hosts: [unselected])
-    let roster_capable = reset_subject_roster_of(evidence: megarac_operation_evidence(), hosts: [h])
+    let roster_unselected = gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: witness_evidence_reporting(h, uncatalogued), hosts: [unselected])
+    let roster_capable = gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), hosts: [h])
     bound && refused && count(roster_unselected) == 0 && count(roster_capable) == 1
-      && roster_capable |> all(r => (r as String) == (operator_host_mtcollins1 as String))
-  }) && count(managed_hosts()) == 1
+      && roster_capable |> all(r => (r as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String))
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_bound_selectable_host_with_no_hold_decision_is_not_a_reset_subject() -> Bool {
-  managed_hosts() |> all(h => {
-    let undecided = managed_host_fixture(host: "fixture-undecided-host", access: h.access, secure: h.secure, smpro: h.smpro)
-    let refused = match admit_reset_subject(evidence: megarac_operation_evidence(), host: undecided) {
-      ResetSubjectHoldUndecided { host: x } => (x as String) == "fixture-undecided-host"
-      ResetSubjectAdmitted { subject: _ } => false
-      ResetSubjectUnbound { standing: _ } => false
-      ResetSubjectNoSelection { host: _, cause: _ } => false
-      ResetSubjectControllerNotAdmitted { admission: _ } => false
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let undecided = gunbc.host.managed_host.managed_host_fixture(host: "fixture-undecided-host", access: h.access, secure: h.secure, smpro: h.smpro)
+    let refused = match gunbc.host.host_reset_subject_roster.admit_reset_subject(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: undecided) {
+      gunbc.host.host_reset_subject_roster.ResetSubjectHoldUndecided { host: x } => (x as String) == "fixture-undecided-host"
+      gunbc.host.host_reset_subject_roster.ResetSubjectAdmitted { subject: _ } => false
+      gunbc.host.host_reset_subject_roster.ResetSubjectUnbound { standing: _ } => false
+      gunbc.host.host_reset_subject_roster.ResetSubjectNoSelection { host: _, cause: _ } => false
+      gunbc.host.host_reset_subject_roster.ResetSubjectControllerNotAdmitted { admission: _ } => false
     }
-    let roster = reset_subject_roster_of(evidence: megarac_operation_evidence(), hosts: [undecided, h])
+    let roster = gunbc.host.host_reset_subject_roster.reset_subject_roster_of(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), hosts: [undecided, h])
     refused && count(roster) == 1
-      && roster |> all(r => (r as String) == (operator_host_mtcollins1 as String))
-  }) && count(managed_hosts()) == 1
+      && roster |> all(r => (r as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String))
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_the_real_row_mints_its_smpro_subject_through_its_binding() -> Bool {
-  managed_hosts() |> all(h => match bmc_control_binding(observed: h.access, secured: h.secure) {
-    BmcControlBound { route: r } => match managed_host_smpro_subject(host: h, control: bmc_control_binding(observed: h.access, secured: h.secure)) {
-      SmproSubjectNotCarried { family: _ } => false
-      SmproSubjectUnestablished { cause: _ } => false
-      SmproSubjectSiteRefused { cause: _ } => false
-      SmproSubjectEndpointMismatch { bound: _, site: _ } => false
-      SmproSubjectMinted { subject: s } =>
-          (s.endpoint.host as String) == (bmc_control_route_endpoint(route: r).host as String)
-            && (s.site.endpoint.host as String) == (bmc_control_route_endpoint(route: r).host as String)
+  gunbc.host.managed_host.managed_hosts() |> all(h => match gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure) {
+    gunbc.host.bmc_control_binding.BmcControlBound { route: r } => match gunbc.host.managed_host.managed_host_smpro_subject(host: h, control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure)) {
+      gunbc.host.smpro_platform_capability.SmproSubjectNotCarried { family: _ } => false
+      gunbc.host.smpro_platform_capability.SmproSubjectUnestablished { cause: _ } => false
+      gunbc.host.smpro_platform_capability.SmproSubjectSiteRefused { cause: _ } => false
+      gunbc.host.smpro_platform_capability.SmproSubjectEndpointMismatch { bound: _, site: _ } => false
+      gunbc.host.smpro_platform_capability.SmproSubjectMinted { subject: s } =>
+          (s.endpoint.host as String) == (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String)
+            && (s.site.endpoint.host as String) == (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String)
             && s.site.control.socket == 0
-            && (s.host as String) == (operator_host_mtcollins1 as String)
+            && (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
     }
-    BmcControlAccessUnobserved { endpoint: _ } => false
-    BmcControlNotSecured { cause: _ } => false
-    BmcControlEndpointMismatch { observed: _, secured: _ } => false
-  }) && count(managed_hosts()) == 1
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_an_x86_machine_with_no_smpro_is_a_valid_controlled_machine() -> Bool {
-  managed_hosts() |> all(h => {
-    let smpro_not_carried = match smpro_facility_of_families(
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let smpro_not_carried = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(
       families: one_family(family: amd_7950x3d_soc_family)) {
-      SmproFacilityNotCarried { family: f } => (f.name as String) == "Ryzen 9 7950X3D"
-      SmproFacilityCarried { family: _ } => false
-      SmproFacilityUnestablished { cause: _ } => false
+      gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: f } => (f.name as String) == "Ryzen 9 7950X3D"
+      gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+      gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
     }
-    let licenses_no_read = match smpro_facility_of_families(families: one_family(family: amd_7950x3d_soc_family)) {
-      SmproFacilityCarried { family: _ } => false
-      SmproFacilityNotCarried { family: _ } => true
-      SmproFacilityUnestablished { cause: _ } => true
+    let licenses_no_read = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(families: one_family(family: amd_7950x3d_soc_family)) {
+      gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+      gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+      gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => true
       }
-    let control_bound = match bmc_control_binding(observed: h.access, secured: h.secure) {
-      BmcControlBound { route: _ } => true
+    let control_bound = match gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure) {
+      gunbc.host.bmc_control_binding.BmcControlBound { route: _ } => true
       _ => false
     }
     smpro_not_carried && licenses_no_read && control_bound
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
-data aarch64_family_outside_the_cited_set: SoCFamily = SoCFamily {
+data aarch64_family_outside_the_cited_set: extdeps.cpu.types.SoCFamily = extdeps.cpu.types.SoCFamily {
   name: "Aarch64-Family-Outside-The-Cited-Set",
-  models: FreeSemigroup { head: altra_q6430_catalog, tail: [] },
+  models: std.algebra.FreeSemigroup { head: extdeps.cpu.ampere.altra_q6430_catalog, tail: [] },
 }
 
 test fn w_an_aarch64_family_the_cited_set_does_not_name_is_not_carried() -> Bool {
-  let premise_is_aarch64 = match soc_family_architecture(family: aarch64_family_outside_the_cited_set) {
-    Present { value: arch } => arch == Aarch64
+  let premise_is_aarch64 = match extdeps.cpu.types.soc_family_architecture(family: aarch64_family_outside_the_cited_set) {
+    Present { value: arch } => arch == extdeps.toolchain.types.Aarch64
     Absent => false
   }
-  let not_carried = match smpro_facility_of_families(
+  let not_carried = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(
     families: one_family(family: aarch64_family_outside_the_cited_set)) {
-    SmproFacilityNotCarried { family: f } =>
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: f } =>
       (f.name as String) == (aarch64_family_outside_the_cited_set.name as String)
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityUnestablished { cause: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
   }
-  let no_read = match smpro_facility_of_families(families: one_family(family: aarch64_family_outside_the_cited_set)) {
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityNotCarried { family: _ } => true
-    SmproFacilityUnestablished { cause: _ } => true
+  let no_read = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(families: one_family(family: aarch64_family_outside_the_cited_set)) {
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => true
     }
   premise_is_aarch64 && not_carried && no_read
 }
 
 test fn w_an_unknown_family_is_unestablished_and_never_not_carried() -> Bool {
-  let never_observed = match smpro_facility(access: BmcAccessUnobserved { endpoint: fixture_bmc_endpoint }) {
-    SmproFacilityUnestablished { cause: AccessUnobserved { endpoint: e } } =>
+  let never_observed = match gunbc.host.smpro_platform_capability.smpro_facility(access: (extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: fixture_bmc_endpoint })) {
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: gunbc.host.smpro_platform_capability.AccessUnobserved { endpoint: e } } =>
       (e.host as String) == (fixture_bmc_endpoint.host as String)
-    SmproFacilityUnestablished { cause: _ } => false
-    SmproFacilityNotCarried { family: _ } => false
-    SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
   }
-  let board_unbound = match smpro_facility(access: BmcAccessObserved {
-      observation: observation_with_unbound_board(o: mtcollins1_access_observation, host: "fixture-unbound-bmc") }) {
-    SmproFacilityUnestablished { cause: NoBoardRowBound { endpoint: e } } =>
+  let board_unbound = match gunbc.host.smpro_platform_capability.smpro_facility(access: (extdeps.bmc.access_profile.BmcAccessObserved {
+      observation: observation_with_unbound_board(o: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation, host: "fixture-unbound-bmc") })) {
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: gunbc.host.smpro_platform_capability.NoBoardRowBound { endpoint: e } } =>
       (e.host as String) == "fixture-unbound-bmc"
-    SmproFacilityUnestablished { cause: _ } => false
-    SmproFacilityNotCarried { family: _ } => false
-    SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
   }
-  let causes_differ = match smpro_facility(access: BmcAccessUnobserved { endpoint: fixture_bmc_endpoint }) {
-    SmproFacilityUnestablished { cause: AccessUnobserved { endpoint: _ } } =>
-      match smpro_facility(access: BmcAccessObserved {
-          observation: observation_with_unbound_board(o: mtcollins1_access_observation, host: "fixture-unbound-bmc") }) {
-        SmproFacilityUnestablished { cause: NoBoardRowBound { endpoint: _ } } => true
+  let causes_differ = match gunbc.host.smpro_platform_capability.smpro_facility(access: (extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: fixture_bmc_endpoint })) {
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: gunbc.host.smpro_platform_capability.AccessUnobserved { endpoint: _ } } =>
+      match gunbc.host.smpro_platform_capability.smpro_facility(access: (extdeps.bmc.access_profile.BmcAccessObserved {
+          observation: observation_with_unbound_board(o: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation, host: "fixture-unbound-bmc") })) {
+        gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: gunbc.host.smpro_platform_capability.NoBoardRowBound { endpoint: _ } } => true
         _ => false
       }
     _ => false
   }
-  let no_read = match smpro_facility(access: BmcAccessObserved { observation: observation_with_unbound_board(o: mtcollins1_access_observation, host: "fixture-no-edge") }) {
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityNotCarried { family: _ } => true
-    SmproFacilityUnestablished { cause: _ } => true
+  let no_read = match gunbc.host.smpro_platform_capability.smpro_facility(access: (extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_with_unbound_board(o: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation, host: "fixture-no-edge") })) {
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => true
     }
-  let unbound_licenses_no_read = match smpro_facility(access: BmcAccessUnobserved { endpoint: fixture_bmc_endpoint }) {
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityNotCarried { family: _ } => true
-    SmproFacilityUnestablished { cause: _ } => true
+  let unbound_licenses_no_read = match gunbc.host.smpro_platform_capability.smpro_facility(access: (extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: fixture_bmc_endpoint })) {
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => true
     }
-  let board_unbound_licenses_no_read = match smpro_facility(access: BmcAccessObserved { observation: observation_with_unbound_board(o: mtcollins1_access_observation, host: "fixture-unbound-bmc") }) {
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityNotCarried { family: _ } => true
-    SmproFacilityUnestablished { cause: _ } => true
+  let board_unbound_licenses_no_read = match gunbc.host.smpro_platform_capability.smpro_facility(access: (extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_with_unbound_board(o: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation, host: "fixture-unbound-bmc") })) {
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => true
     }
   never_observed && board_unbound && causes_differ && no_read
     && unbound_licenses_no_read && board_unbound_licenses_no_read
 }
 
-data fixture_bmc_endpoint: BmcControllerEndpoint = BmcControllerEndpoint {
+data fixture_bmc_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint {
   host: "fixture-unbound-bmc",
 }
 
 test fn w_the_amps_board_establishes_the_smpro_facility_as_carried() -> Bool {
-  managed_hosts() |> all(h => {
-    match smpro_facility(access: h.access) {
-      SmproFacilityCarried { family: f } =>
-        (f.name as String) == (ampere_altra_soc_family.name as String)
-      SmproFacilityNotCarried { family: _ } => false
-      SmproFacilityUnestablished { cause: _ } => false
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    match gunbc.host.smpro_platform_capability.smpro_facility(access: h.access) {
+      gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: f } =>
+        (f.name as String) == (extdeps.cpu.ampere.ampere_altra_soc_family.name as String)
+      gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => false
+      gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_a_board_admitting_carrying_and_non_carrying_families_is_unestablished() -> Bool {
-  let mixed = match smpro_facility_of_families(
-    families: two_families(first: amd_7950x3d_soc_family, second: ampere_altra_max_soc_family)) {
-    SmproFacilityUnestablished { cause: MixedRosterWithoutInstalledSelection { total: t, carrying: c } } =>
+  let mixed = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(
+    families: two_families(first: amd_7950x3d_soc_family, second: extdeps.cpu.ampere.ampere_altra_max_soc_family)) {
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: gunbc.host.smpro_platform_capability.MixedRosterWithoutInstalledSelection { total: t, carrying: c } } =>
       t == 2 && c == 1
-    SmproFacilityUnestablished { cause: _ } => false
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityNotCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => false
   }
-  let no_read = match smpro_facility_of_families(families: two_families(first: amd_7950x3d_soc_family, second: ampere_altra_max_soc_family)) {
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityNotCarried { family: _ } => true
-    SmproFacilityUnestablished { cause: _ } => true
+  let no_read = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(families: two_families(first: amd_7950x3d_soc_family, second: extdeps.cpu.ampere.ampere_altra_max_soc_family)) {
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => true
     }
-  let unanimous_still_carries = match smpro_facility_of_families(
-    families: two_families(first: ampere_altra_soc_family, second: ampere_altra_max_soc_family)) {
-    SmproFacilityCarried { family: _ } => true
+  let unanimous_still_carries = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(
+    families: two_families(first: extdeps.cpu.ampere.ampere_altra_soc_family, second: extdeps.cpu.ampere.ampere_altra_max_soc_family)) {
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => true
     _ => false
   }
-  let unanimous_no_still_absent = match smpro_facility_of_families(
+  let unanimous_no_still_absent = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(
     families: one_family(family: amd_7950x3d_soc_family)) {
-    SmproFacilityNotCarried { family: _ } => true
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
     _ => false
   }
   mixed && no_read && unanimous_still_carries && unanimous_no_still_absent
 }
 
-data altra_named_impostor_family: SoCFamily = SoCFamily {
+data altra_named_impostor_family: extdeps.cpu.types.SoCFamily = extdeps.cpu.types.SoCFamily {
   name: "Altra",
-  models: FreeSemigroup { head: ryzen_9_7950x3d_catalog, tail: [] },
+  models: std.algebra.FreeSemigroup { head: extdeps.cpu.amd.ryzen_9_7950x3d_catalog, tail: [] },
 }
 
 test fn w_an_impostor_family_named_altra_does_not_carry_smpro() -> Bool {
-  let same_name = (altra_named_impostor_family.name as String) == (ampere_altra_soc_family.name as String)
-  let different_family = soc_family_eq(a: altra_named_impostor_family, b: ampere_altra_soc_family) == false
-  let not_carried = match smpro_facility_of_families(families: one_family(family: altra_named_impostor_family)) {
-    SmproFacilityNotCarried { family: _ } => true
-    SmproFacilityCarried { family: _ } => false
-    SmproFacilityUnestablished { cause: _ } => false
+  let same_name = (altra_named_impostor_family.name as String) == (extdeps.cpu.ampere.ampere_altra_soc_family.name as String)
+  let different_family = extdeps.cpu.types.soc_family_eq(a: altra_named_impostor_family, b: extdeps.cpu.ampere.ampere_altra_soc_family) == false
+  let not_carried = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(families: one_family(family: altra_named_impostor_family)) {
+    gunbc.host.smpro_platform_capability.SmproFacilityNotCarried { family: _ } => true
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => false
+    gunbc.host.smpro_platform_capability.SmproFacilityUnestablished { cause: _ } => false
   }
-  let real_carried = match smpro_facility_of_families(families: one_family(family: ampere_altra_soc_family)) {
-    SmproFacilityCarried { family: _ } => true
+  let real_carried = match gunbc.host.smpro_platform_capability.smpro_facility_of_families(families: one_family(family: extdeps.cpu.ampere.ampere_altra_soc_family)) {
+    gunbc.host.smpro_platform_capability.SmproFacilityCarried { family: _ } => true
     _ => false
   }
   same_name && different_family && not_carried && real_carried
 }
 
 test fn w_a_platform_that_does_not_carry_smpro_binds_no_pass_subject() -> Bool {
-  managed_hosts() |> all(h => {
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
     let carried_and_binds = match h.smpro {
-      SmproPlatformCarried { family: _, site: _ } => true
+      gunbc.host.smpro_platform_capability.SmproPlatformCarried { family: _, site: _ } => true
       _ => false
-    } && match managed_host_smpro_subject(
-      host: h, control: bmc_control_binding(observed: h.access, secured: h.secure)) {
-      SmproSubjectMinted { subject: _ } => true
-      _ => false
-    }
-    let not_carried_binds_nothing = match managed_host_smpro_subject(
-      host: managed_host_fixture(host: h.host, access: h.access, secure: h.secure,
-        smpro: SmproPlatformNotCarried { family: amd_7950x3d_soc_family }),
-      control: bmc_control_binding(observed: h.access, secured: h.secure)) {
-      SmproSubjectNotCarried { family: f } => soc_family_eq(a: f, b: amd_7950x3d_soc_family)
+    } && match gunbc.host.managed_host.managed_host_smpro_subject(
+      host: h, control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure)) {
+      gunbc.host.smpro_platform_capability.SmproSubjectMinted { subject: _ } => true
       _ => false
     }
-    let unknown_binds_nothing_with_its_own_reason = match managed_host_smpro_subject(
-      host: managed_host_fixture(host: h.host, access: h.access, secure: h.secure,
-        smpro: SmproPlatformUnestablished {
-          cause: MixedRosterWithoutInstalledSelection { total: 2, carrying: 1 },
-        }),
-      control: bmc_control_binding(observed: h.access, secured: h.secure)) {
-      SmproSubjectUnestablished {
-        cause: MixedRosterWithoutInstalledSelection { total: 2, carrying: 1 },
+    let not_carried_binds_nothing = match gunbc.host.managed_host.managed_host_smpro_subject(
+      host: gunbc.host.managed_host.managed_host_fixture(host: h.host, access: h.access, secure: h.secure,
+        smpro: (gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: amd_7950x3d_soc_family })),
+      control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure)) {
+      gunbc.host.smpro_platform_capability.SmproSubjectNotCarried { family: f } => extdeps.cpu.types.soc_family_eq(a: f, b: amd_7950x3d_soc_family)
+      _ => false
+    }
+    let unknown_binds_nothing_with_its_own_reason = match gunbc.host.managed_host.managed_host_smpro_subject(
+      host: gunbc.host.managed_host.managed_host_fixture(host: h.host, access: h.access, secure: h.secure,
+        smpro: (gunbc.host.smpro_platform_capability.SmproPlatformUnestablished {
+          cause: (gunbc.host.smpro_platform_capability.MixedRosterWithoutInstalledSelection { total: 2, carrying: 1 }),
+        })),
+      control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure)) {
+      gunbc.host.smpro_platform_capability.SmproSubjectUnestablished {
+        cause: gunbc.host.smpro_platform_capability.MixedRosterWithoutInstalledSelection { total: 2, carrying: 1 },
       } => true
       _ => false
     }
-    let still_controlled = match bmc_control_binding(observed: h.access, secured: h.secure) {
-      BmcControlBound { route: _ } => true
+    let still_controlled = match gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure) {
+      gunbc.host.bmc_control_binding.BmcControlBound { route: _ } => true
       _ => false
     }
     carried_and_binds && not_carried_binds_nothing && unknown_binds_nothing_with_its_own_reason && still_controlled
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_the_supplied_x86_specimen_is_managed_and_carries_no_smpro_site() -> Bool {
-  let real = first(managed_hosts())
+  let real = first(gunbc.host.managed_host.managed_hosts())
   match real {
     Absent => false
     Present { value: h } => {
-      let x86 = managed_host_fixture(
+      let x86 = gunbc.host.managed_host.managed_host_fixture(
         host: h.host,
         access: h.access,
         secure: h.secure,
-       
-        smpro: SmproPlatformNotCarried { family: amd_7950x3d_soc_family },
+
+        smpro: gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: amd_7950x3d_soc_family },
       )
       let platform_not_carried = match x86.smpro {
-        SmproPlatformNotCarried { family: f } => soc_family_eq(a: f, b: amd_7950x3d_soc_family)
+        gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: f } => extdeps.cpu.types.soc_family_eq(a: f, b: amd_7950x3d_soc_family)
         _ => false
       }
-      let route_binds = match bmc_control_binding(observed: x86.access, secured: x86.secure) {
-        BmcControlBound { route: r } => true
+      let route_binds = match gunbc.host.bmc_control_binding.bmc_control_binding(observed: x86.access, secured: x86.secure) {
+        gunbc.host.bmc_control_binding.BmcControlBound { route: r } => true
         _ => false
       }
-      let control = bmc_control_binding(observed: x86.access, secured: x86.secure)
-      let no_subject = match managed_host_smpro_subject(host: x86, control: control) {
-        SmproSubjectNotCarried { family: _ } => true
+      let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: x86.access, secured: x86.secure)
+      let no_subject = match gunbc.host.managed_host.managed_host_smpro_subject(host: x86, control: control) {
+        gunbc.host.smpro_platform_capability.SmproSubjectNotCarried { family: _ } => true
         _ => false
       }
-      let outcome = managed_host_smpro_subject(host: x86, control: control)
-      let text = smpro_subject_absence_reason(outcome: outcome) as String
+      let outcome = gunbc.host.managed_host.managed_host_smpro_subject(host: x86, control: control)
+      let text = gunbc.host.smpro_platform_capability.smpro_subject_absence_reason(outcome: outcome) as String
       let expected = join(["the platform does not carry the SMpro interface: the bound board's SoC family ",
         (amd_7950x3d_soc_family.name as String),
         " is not among the cited SMpro-carrying families, so there is no pass to take"], "") as String
       let false_controller_message = "mtcollins1 has no bound controller to read SMpro through"
       let text_names_the_platform = text == expected
         && text != false_controller_message
-        && text != (smpro_subject_absence_reason(outcome: SmproSubjectUnestablished {
-             cause: MixedRosterWithoutInstalledSelection { total: 2, carrying: 1 } }) as String)
+        && text != (gunbc.host.smpro_platform_capability.smpro_subject_absence_reason(outcome: gunbc.host.smpro_platform_capability.SmproSubjectUnestablished {
+             cause: gunbc.host.smpro_platform_capability.MixedRosterWithoutInstalledSelection { total: 2, carrying: 1 } }) as String)
       platform_not_carried && route_binds && no_subject && text_names_the_platform
     }
   }
 }
 
-data amd_7950x3d_soc_family: SoCFamily = SoCFamily {
+data amd_7950x3d_soc_family: extdeps.cpu.types.SoCFamily = extdeps.cpu.types.SoCFamily {
   name: "Ryzen 9 7950X3D",
-  models: FreeSemigroup { head: ryzen_9_7950x3d_catalog, tail: [] },
+  models: std.algebra.FreeSemigroup { head: extdeps.cpu.amd.ryzen_9_7950x3d_catalog, tail: [] },
 }
 
 
 test fn w_only_an_absent_interface_joins_the_roster_a_failed_read_does_not() -> Bool {
-  let not_carried_joins = match smpro_platform_join_obligation(
-    standing: SmproPlatformNotCarried { family: amd_7950x3d_soc_family }) {
-    SmproJoinNoEndpointOwed => true
-    SmproJoinOwesEndpoint { host: _ } => false
-    SmproJoinRefused { cause: _ } => false
+  let not_carried_joins = match gunbc.host.smpro_platform_capability.smpro_platform_join_obligation(
+    standing: (gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: amd_7950x3d_soc_family })) {
+    gunbc.host.smpro_platform_capability.SmproJoinNoEndpointOwed => true
+    gunbc.host.smpro_platform_capability.SmproJoinOwesEndpoint { host: _ } => false
+    gunbc.host.smpro_platform_capability.SmproJoinRefused { cause: _ } => false
   }
-  let site_refused_refuses = match smpro_platform_join_obligation(
-    standing: SmproPlatformSiteRefused { family: ampere_altra_soc_family, cause: SiteHasNoTargets }) {
-    SmproJoinRefused { cause: cause } => match cause {
-      SmproJoinSiteRefused { cause: SiteHasNoTargets } => true
-      SmproJoinSiteRefused { cause: SiteControlNotATarget { socket: _ } } => false
-      SmproJoinSiteRefused { cause: SiteControlAmbiguous { socket: _, matches: _ } } => false
-      SmproJoinSiteRefused { cause: SiteSocketRepeated { socket: _ } } => false
-      SmproJoinSiteRefused { cause: SiteAddressRepeated { seven_bit_address: _ } } => false
-      SmproJoinPlatformUnestablished { cause: _ } => false
+  let site_refused_refuses = match gunbc.host.smpro_platform_capability.smpro_platform_join_obligation(
+    standing: (gunbc.host.smpro_platform_capability.SmproPlatformSiteRefused { family: extdeps.cpu.ampere.ampere_altra_soc_family, cause: gunbc.machine_intake.ampere_smpro_observation.SiteHasNoTargets })) {
+    gunbc.host.smpro_platform_capability.SmproJoinRefused { cause: cause } => match cause {
+      gunbc.host.smpro_platform_capability.SmproJoinSiteRefused { cause: gunbc.machine_intake.ampere_smpro_observation.SiteHasNoTargets } => true
+      gunbc.host.smpro_platform_capability.SmproJoinSiteRefused { cause: SiteControlNotATarget { socket: _ } } => false
+      gunbc.host.smpro_platform_capability.SmproJoinSiteRefused { cause: SiteControlAmbiguous { socket: _, matches: _ } } => false
+      gunbc.host.smpro_platform_capability.SmproJoinSiteRefused { cause: SiteSocketRepeated { socket: _ } } => false
+      gunbc.host.smpro_platform_capability.SmproJoinSiteRefused { cause: SiteAddressRepeated { seven_bit_address: _ } } => false
+      gunbc.host.smpro_platform_capability.SmproJoinPlatformUnestablished { cause: _ } => false
     }
-    SmproJoinNoEndpointOwed => false
-    SmproJoinOwesEndpoint { host: _ } => false
+    gunbc.host.smpro_platform_capability.SmproJoinNoEndpointOwed => false
+    gunbc.host.smpro_platform_capability.SmproJoinOwesEndpoint { host: _ } => false
   }
-  let unestablished_refuses = match smpro_platform_join_obligation(
-    standing: SmproPlatformUnestablished { cause: NoBoardRowBound { endpoint: fixture_bmc_endpoint } }) {
-    SmproJoinRefused { cause: SmproJoinPlatformUnestablished { cause: NoBoardRowBound { endpoint: e } } } =>
+  let unestablished_refuses = match gunbc.host.smpro_platform_capability.smpro_platform_join_obligation(
+    standing: (gunbc.host.smpro_platform_capability.SmproPlatformUnestablished { cause: (gunbc.host.smpro_platform_capability.NoBoardRowBound { endpoint: fixture_bmc_endpoint }) })) {
+    gunbc.host.smpro_platform_capability.SmproJoinRefused { cause: gunbc.host.smpro_platform_capability.SmproJoinPlatformUnestablished { cause: gunbc.host.smpro_platform_capability.NoBoardRowBound { endpoint: e } } } =>
       (e.host as String) == (fixture_bmc_endpoint.host as String)
-    SmproJoinRefused { cause: _ } => false
-    SmproJoinNoEndpointOwed => false
-    SmproJoinOwesEndpoint { host: _ } => false
+    gunbc.host.smpro_platform_capability.SmproJoinRefused { cause: _ } => false
+    gunbc.host.smpro_platform_capability.SmproJoinNoEndpointOwed => false
+    gunbc.host.smpro_platform_capability.SmproJoinOwesEndpoint { host: _ } => false
   }
-  let carried_owes_its_endpoint = managed_hosts() |> all(h =>
+  let carried_owes_its_endpoint = gunbc.host.managed_host.managed_hosts() |> all(h =>
     match h.smpro {
-      SmproPlatformCarried { family: _, site: s } => match smpro_platform_join_obligation(standing: h.smpro) {
-        SmproJoinOwesEndpoint { host: joined } => (joined as String) == (s.endpoint.host as String)
-        SmproJoinNoEndpointOwed => false
-        SmproJoinRefused { cause: _ } => false
+      gunbc.host.smpro_platform_capability.SmproPlatformCarried { family: _, site: s } => match gunbc.host.smpro_platform_capability.smpro_platform_join_obligation(standing: h.smpro) {
+        gunbc.host.smpro_platform_capability.SmproJoinOwesEndpoint { host: joined } => (joined as String) == (s.endpoint.host as String)
+        gunbc.host.smpro_platform_capability.SmproJoinNoEndpointOwed => false
+        gunbc.host.smpro_platform_capability.SmproJoinRefused { cause: _ } => false
       }
       _ => false
-    }) && count(managed_hosts()) == 1
+    }) && count(gunbc.host.managed_host.managed_hosts()) == 1
   not_carried_joins && site_refused_refuses && unestablished_refuses && carried_owes_its_endpoint
 }
 
 test fn w_a_refused_smpro_site_on_a_bound_route_reports_a_refused_site_not_a_missing_controller() -> Bool {
-  managed_hosts() |> all(h => {
-    let refused = managed_host_fixture(
+  gunbc.host.managed_host.managed_hosts() |> all(h => {
+    let refused = gunbc.host.managed_host.managed_host_fixture(
       host: h.host, access: h.access, secure: h.secure,
-      smpro: SmproPlatformSiteRefused { family: ampere_altra_soc_family, cause: SiteHasNoTargets },
+      smpro: gunbc.host.smpro_platform_capability.SmproPlatformSiteRefused { family: extdeps.cpu.ampere.ampere_altra_soc_family, cause: gunbc.machine_intake.ampere_smpro_observation.SiteHasNoTargets },
     )
-    let control = bmc_control_binding(observed: refused.access, secured: refused.secure)
+    let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: refused.access, secured: refused.secure)
     match control {
-      BmcControlBound { route: _ } => {
-        let outcome = managed_host_smpro_subject(host: refused, control: control)
+      gunbc.host.bmc_control_binding.BmcControlBound { route: _ } => {
+        let outcome = gunbc.host.managed_host.managed_host_smpro_subject(host: refused, control: control)
         let names_the_cause = match outcome {
-          SmproSubjectSiteRefused { cause: cause } => match cause {
-            SiteHasNoTargets => true
+          gunbc.host.smpro_platform_capability.SmproSubjectSiteRefused { cause: cause } => match cause {
+            gunbc.machine_intake.ampere_smpro_observation.SiteHasNoTargets => true
             SiteControlNotATarget { socket: _ } => false
             SiteControlAmbiguous { socket: _, matches: _ } => false
             SiteSocketRepeated { socket: _ } => false
             SiteAddressRepeated { seven_bit_address: _ } => false
           }
-          SmproSubjectMinted { subject: _ } => false
-          SmproSubjectEndpointMismatch { bound: _, site: _ } => false
-          SmproSubjectNotCarried { family: _ } => false
-          SmproSubjectUnestablished { cause: _ } => false
+          gunbc.host.smpro_platform_capability.SmproSubjectMinted { subject: _ } => false
+          gunbc.host.smpro_platform_capability.SmproSubjectEndpointMismatch { bound: _, site: _ } => false
+          gunbc.host.smpro_platform_capability.SmproSubjectNotCarried { family: _ } => false
+          gunbc.host.smpro_platform_capability.SmproSubjectUnestablished { cause: _ } => false
         }
-        let text = smpro_subject_absence_reason(outcome: outcome) as String
-        let says_a_controller_is_bound = string_contains(s: text, pattern: "a controller is bound")
-        let does_not_claim_no_controller = !string_contains(s: text, pattern: "no bound controller")
-          && !string_contains(s: text, pattern: "does not carry the SMpro interface")
+        let text = gunbc.host.smpro_platform_capability.smpro_subject_absence_reason(outcome: outcome) as String
+        let says_a_controller_is_bound = std.algebra.string_contains(s: text, pattern: "a controller is bound")
+        let does_not_claim_no_controller = !std.algebra.string_contains(s: text, pattern: "no bound controller")
+          && !std.algebra.string_contains(s: text, pattern: "does not carry the SMpro interface")
         names_the_cause && says_a_controller_is_bound && does_not_claim_no_controller
       }
-      BmcControlAccessUnobserved { endpoint: _ } => false
-      BmcControlNotSecured { cause: _ } => false
-      BmcControlEndpointMismatch { observed: _, secured: _ } => false
+      gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+      gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+      gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
     }
-  }) && count(managed_hosts()) == 1
+  }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
 
 test fn w_admission_admits_a_platform_that_carries_no_smpro_interface() -> Bool {
-  match mtcollins1_managed_host_admission() {
+  match gunbc.host.managed_host.mtcollins1_managed_host_admission() {
     Absent => false
     Present { value: r } => {
-      let carried = project_managed_host_admission(
+      let carried = gunbc.host.managed_host.project_managed_host_admission(
         record: r,
         current_subject: Present { value: r.binding.subject },
-        allocations: fleet_machine_registry,
+        allocations: gunbc.hostname_allocation.fleet_machine_registry,
       )
       let carried_is_a_member = match carried {
         Present { value: m } => match m {
-          OrdinaryMember { host: h } => (h.host as String) == (operator_host_mtcollins1 as String)
+          gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
           _ => false
         }
         Absent => false
       }
-      let not_carried = project_managed_host_admission(
-        record: managed_host_admission(
+      let not_carried = gunbc.host.managed_host.project_managed_host_admission(
+        record: gunbc.host.managed_host.managed_host_admission(
           host: r.host, binding: r.binding, access: r.access, secure: r.secure,
-          smpro: SmproPlatformNotCarried { family: amd_7950x3d_soc_family },
+          smpro: gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: amd_7950x3d_soc_family },
           receipt: r.receipt,
           current_subject: Present { value: r.binding.subject },
           covering_drop: r.covering_drop,
         ),
         current_subject: Present { value: r.binding.subject },
-        allocations: fleet_machine_registry,
+        allocations: gunbc.hostname_allocation.fleet_machine_registry,
       )
       let not_carried_is_a_member = match not_carried {
         Present { value: m } => match m {
-          OrdinaryMember { host: h } => (h.host as String) == (operator_host_mtcollins1 as String)
+          gunbc.host.managed_host.OrdinaryMember { host: h } => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
           _ => false
         }
         Absent => false
       }
-      let site_refused = project_managed_host_admission(
-        record: managed_host_admission(
+      let site_refused = gunbc.host.managed_host.project_managed_host_admission(
+        record: gunbc.host.managed_host.managed_host_admission(
           host: r.host, binding: r.binding, access: r.access, secure: r.secure,
-          smpro: SmproPlatformSiteRefused {
-            family: ampere_altra_soc_family, cause: SiteHasNoTargets,
+          smpro: gunbc.host.smpro_platform_capability.SmproPlatformSiteRefused {
+            family: extdeps.cpu.ampere.ampere_altra_soc_family, cause: gunbc.machine_intake.ampere_smpro_observation.SiteHasNoTargets,
           },
           receipt: r.receipt,
           current_subject: Present { value: r.binding.subject },
           covering_drop: r.covering_drop,
         ),
         current_subject: Present { value: r.binding.subject },
-        allocations: fleet_machine_registry,
+        allocations: gunbc.hostname_allocation.fleet_machine_registry,
       )
-      let unknown = project_managed_host_admission(
-        record: managed_host_admission(
+      let unknown = gunbc.host.managed_host.project_managed_host_admission(
+        record: gunbc.host.managed_host.managed_host_admission(
           host: r.host, binding: r.binding, access: r.access, secure: r.secure,
-          smpro: SmproPlatformUnestablished { cause: NoBoardRowBound { endpoint: fixture_bmc_endpoint } },
+          smpro: gunbc.host.smpro_platform_capability.SmproPlatformUnestablished { cause: gunbc.host.smpro_platform_capability.NoBoardRowBound { endpoint: fixture_bmc_endpoint } },
           receipt: r.receipt,
           current_subject: Present { value: r.binding.subject },
           covering_drop: r.covering_drop,
         ),
         current_subject: Present { value: r.binding.subject },
-        allocations: fleet_machine_registry,
+        allocations: gunbc.hostname_allocation.fleet_machine_registry,
       )
       let refused_read_refuses = match site_refused {
         Absent => true
@@ -634,39 +563,39 @@ test fn w_admission_admits_a_platform_that_carries_no_smpro_interface() -> Bool 
 }
 
 test fn w_a_row_whose_smpro_site_names_another_controller_mints_no_subject() -> Bool {
-  managed_hosts() |> all(h =>
-    match smpro_site_admit(
-      endpoint: BmcControllerEndpoint { host: "fixture-other-bmc" },
-      bus: MasterWriteReadBus { channel: 0, bus_id: 2, bus_type: PrivateBus },
-      targets: [SmproTarget { socket: 0, seven_bit_address: 79 }],
+  gunbc.host.managed_host.managed_hosts() |> all(h =>
+    match gunbc.machine_intake.ampere_smpro_observation.smpro_site_admit(
+      endpoint: (extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-other-bmc" }),
+      bus: (extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus { channel: 0, bus_id: 2, bus_type: extdeps.bmc.ipmi_master_write_read.PrivateBus }),
+      targets: [(gunbc.machine_intake.ampere_smpro_observation.SmproTarget { socket: 0, seven_bit_address: 79 })],
       control_socket: 0,
-      evidence: SiteFromOperatorBrief { relay: "fixture", private_bus_is_a_bet: true },
+      evidence: (gunbc.machine_intake.ampere_smpro_observation.SiteFromOperatorBrief { relay: "fixture", private_bus_is_a_bet: true }),
     ) {
-      SmproSiteRefused { cause: _ } => false
-      SmproSiteAdmitted { site: admitted_site } => {
-        let crossed = managed_host_fixture(
+      gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefused { cause: _ } => false
+      gunbc.machine_intake.ampere_smpro_observation.SmproSiteAdmitted { site: admitted_site } => {
+        let crossed = gunbc.host.managed_host.managed_host_fixture(
           host: h.host, access: h.access, secure: h.secure,
-          smpro: SmproPlatformCarried { family: ampere_altra_soc_family, site: admitted_site },
+          smpro: gunbc.host.smpro_platform_capability.SmproPlatformCarried { family: extdeps.cpu.ampere.ampere_altra_soc_family, site: admitted_site },
         )
-        match bmc_control_binding(observed: crossed.access, secured: crossed.secure) {
-          BmcControlBound { route: r } =>
-            match managed_host_smpro_subject(
+        match gunbc.host.bmc_control_binding.bmc_control_binding(observed: crossed.access, secured: crossed.secure) {
+          gunbc.host.bmc_control_binding.BmcControlBound { route: r } =>
+            match gunbc.host.managed_host.managed_host_smpro_subject(
               host: crossed,
-              control: bmc_control_binding(observed: crossed.access, secured: crossed.secure),
+              control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: crossed.access, secured: crossed.secure),
             ) {
-              SmproSubjectEndpointMismatch { bound: bd, site: st } =>
+              gunbc.host.smpro_platform_capability.SmproSubjectEndpointMismatch { bound: bd, site: st } =>
                 (st.host as String) == "fixture-other-bmc"
-                  && (bd.host as String) == (bmc_control_route_endpoint(route: r).host as String)
-              SmproSubjectMinted { subject: _ } => false
-              SmproSubjectSiteRefused { cause: _ } => false
-              SmproSubjectNotCarried { family: _ } => false
-              SmproSubjectUnestablished { cause: _ } => false
+                  && (bd.host as String) == (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String)
+              gunbc.host.smpro_platform_capability.SmproSubjectMinted { subject: _ } => false
+              gunbc.host.smpro_platform_capability.SmproSubjectSiteRefused { cause: _ } => false
+              gunbc.host.smpro_platform_capability.SmproSubjectNotCarried { family: _ } => false
+              gunbc.host.smpro_platform_capability.SmproSubjectUnestablished { cause: _ } => false
             }
-          BmcControlAccessUnobserved { endpoint: _ } => false
-          BmcControlNotSecured { cause: _ } => false
-          BmcControlEndpointMismatch { observed: _, secured: _ } => false
+          gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => false
+          gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => false
+          gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => false
         }
       }
     }
-  ) && count(managed_hosts()) == 1
+  ) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }

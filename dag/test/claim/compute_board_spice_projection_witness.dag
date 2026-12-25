@@ -1,132 +1,88 @@
 module test.claim.compute_board_spice_projection_witness
 
-import std.types { String, NonEmptyStr, List }
-import std.measure { Measure }
-import product.compute_board.analog {
-  AnalogCircuitIntent,
-  CapacitorInstance,
-  ComponentModelBinding,
-  ElectricalComponentInstance,
-  ElectricalModelAbsent,
-  ElectricalModelCited,
-  IdealLumped,
-  IndependentVoltageSourceInstance,
-  ResistorInstance,
-  VendorSubcircuit,
-}
-import product.electrical.connectivity {
-  ComponentInstanceIdentity,
-  ElectricalDesignIdentity,
-  ElectricalNet,
-  NetIdentity,
-  TerminalIdentity,
-  component_identity_eq,
-  component_instance_identity,
-  component_local_label,
-  net_identity,
-  net_identity_eq,
-  net_local_label,
-  terminal_ref,
-}
-import product.compute_board.spice_projection {
-  ComponentModelBindingMissing,
-  ElectricalModelUnavailable,
-  ModelFidelityNotEmittable,
-  SpiceProjection,
-  SpiceSliceProjected,
-  SpiceSliceRefused,
-  TerminalOnNoNet,
-  TerminalOnMultipleNets,
-  DuplicateModelBinding,
-  IdentityNotSpellableInTarget,
-  NetNotSpellableInTarget,
-  project_analog_to_spice,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.compute_board.article { BoardArticleIdentity, article_identity_eq }
 
-data fixture_design: ElectricalDesignIdentity = "test.compute_board_spice_projection.fixture" as ElectricalDesignIdentity
+data fixture_design: product.electrical.connectivity.ElectricalDesignIdentity = "test.compute_board_spice_projection.fixture" as product.electrical.connectivity.ElectricalDesignIdentity
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fixture_identity: BoardArticleIdentity = BoardArticleIdentity { name: "synthetic fixture", revision: "0" }
+data fixture_identity: product.compute_board.article.BoardArticleIdentity = product.compute_board.article.BoardArticleIdentity { name: "synthetic fixture", revision: "0" }
 
-data rail_net: NetIdentity = net_identity(design: fixture_design, local_identity: "rail")
+data rail_net: product.electrical.connectivity.NetIdentity = product.electrical.connectivity.net_identity(design: fixture_design, local_identity: "rail")
 
-data return_net: NetIdentity = net_identity(design: fixture_design, local_identity: "rtn")
+data return_net: product.electrical.connectivity.NetIdentity = product.electrical.connectivity.net_identity(design: fixture_design, local_identity: "rtn")
 
-data sense_resistor: ElectricalComponentInstance = ResistorInstance {
-  identity: component_instance_identity(design: fixture_design, local_identity: "sense"),
+data sense_resistor: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.ResistorInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: fixture_design, local_identity: "sense"),
   part: "series sense resistor",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  resistance: Measure { count: 10 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  resistance: std.measure.Measure { count: 10 },
 }
 
-data decoupling_capacitor: ElectricalComponentInstance = CapacitorInstance {
-  identity: component_instance_identity(design: fixture_design, local_identity: "decap"),
+data decoupling_capacitor: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.CapacitorInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: fixture_design, local_identity: "decap"),
   part: "bulk decoupling capacitor",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  capacitance: Measure { count: 100 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  capacitance: std.measure.Measure { count: 100 },
 }
 
-data rail_supply: ElectricalComponentInstance = IndependentVoltageSourceInstance {
-  identity: component_instance_identity(design: fixture_design, local_identity: "rail_src"),
+data rail_supply: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.IndependentVoltageSourceInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: fixture_design, local_identity: "rail_src"),
   part: "standby rail source",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  potential_difference: Measure { count: 12 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  potential_difference: std.measure.Measure { count: 12 },
 }
 
-fn nets_for(components: List<ElectricalComponentInstance>) -> List<ElectricalNet> {
+fn nets_for(components: std.types.List<product.compute_board.analog.ElectricalComponentInstance>) -> std.types.List<product.electrical.connectivity.ElectricalNet> {
   [
-    ElectricalNet {
+    product.electrical.connectivity.ElectricalNet {
       identity: rail_net,
       members: fold(components, init: [], f: fn(acc, c) {
-        append(acc, items: [terminal_ref(component: c.identity, terminal: c.positive_terminal)])
+        append(acc, items: [product.electrical.connectivity.terminal_ref(component: c.identity, terminal: c.positive_terminal)])
       }),
     },
-    ElectricalNet {
+    product.electrical.connectivity.ElectricalNet {
       identity: return_net,
       members: fold(components, init: [], f: fn(acc, c) {
-        append(acc, items: [terminal_ref(component: c.identity, terminal: c.negative_terminal)])
+        append(acc, items: [product.electrical.connectivity.terminal_ref(component: c.identity, terminal: c.negative_terminal)])
       }),
     },
   ]
 }
 
-fn circuit_with(components: List<ElectricalComponentInstance>) -> AnalogCircuitIntent {
-  AnalogCircuitIntent {
+fn circuit_with(components: std.types.List<product.compute_board.analog.ElectricalComponentInstance>) -> product.compute_board.analog.AnalogCircuitIntent {
+  product.compute_board.analog.AnalogCircuitIntent {
     title: "standby rail slice",
     components: components,
     nets: nets_for(components: components),
   }
 }
 
-fn ideal_binding(c: ElectricalComponentInstance) -> ComponentModelBinding {
-  ComponentModelBinding {
+fn ideal_binding(c: product.compute_board.analog.ElectricalComponentInstance) -> product.compute_board.analog.ComponentModelBinding {
+  product.compute_board.analog.ComponentModelBinding {
     component: c.identity,
-    standing: ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: IdealLumped },
+    standing: product.compute_board.analog.ElectricalModelCited { model_card: "ideal lumped passive at declared fidelity", fidelity: product.compute_board.analog.IdealLumped },
   }
 }
 
-fn absent_binding(c: ElectricalComponentInstance) -> ComponentModelBinding {
-  ComponentModelBinding { component: c.identity, standing: ElectricalModelAbsent }
+fn absent_binding(c: product.compute_board.analog.ElectricalComponentInstance) -> product.compute_board.analog.ComponentModelBinding {
+  product.compute_board.analog.ComponentModelBinding { component: c.identity, standing: product.compute_board.analog.ElectricalModelAbsent }
 }
 
-fn subcircuit_binding(c: ElectricalComponentInstance) -> ComponentModelBinding {
-  ComponentModelBinding {
+fn subcircuit_binding(c: product.compute_board.analog.ElectricalComponentInstance) -> product.compute_board.analog.ComponentModelBinding {
+  product.compute_board.analog.ComponentModelBinding {
     component: c.identity,
-    standing: ElectricalModelCited { model_card: "vendor ESR/ESL subcircuit", fidelity: VendorSubcircuit },
+    standing: product.compute_board.analog.ElectricalModelCited { model_card: "vendor ESR/ESL subcircuit", fidelity: product.compute_board.analog.VendorSubcircuit },
   }
 }
 
 fn project(
-  components: List<ElectricalComponentInstance>,
-  bindings: List<ComponentModelBinding>
-) -> SpiceProjection {
-  project_analog_to_spice(
+  components: std.types.List<product.compute_board.analog.ElectricalComponentInstance>,
+  bindings: std.types.List<product.compute_board.analog.ComponentModelBinding>
+) -> product.compute_board.spice_projection.SpiceProjection {
+  product.compute_board.spice_projection.project_analog_to_spice(
     article_identity: fixture_identity,
     intent: circuit_with(components: components),
     bindings: bindings,
@@ -139,27 +95,27 @@ test fn w_modelled_circuit_emits_expected_deck_bytes() -> Bool {
     components: [rail_supply, sense_resistor, decoupling_capacitor],
     bindings: [ideal_binding(c: rail_supply), ideal_binding(c: sense_resistor), ideal_binding(c: decoupling_capacitor)]
   ) {
-    SpiceSliceProjected { receipt: r } =>
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: r } =>
       r.source == "standby rail slice\nVrail_src rail 0 12\nRsense rail 0 10k\nCdecap rail 0 100n"
-        && article_identity_eq(a: r.source_article, b: fixture_identity)
-    SpiceSliceRefused { cause: _ } => false
+        && product.compute_board.article.article_identity_eq(a: r.source_article, b: fixture_identity)
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: _ } => false
   }
 }
 
-data perturbed_resistor: ElectricalComponentInstance = ResistorInstance {
-  identity: component_instance_identity(design: fixture_design, local_identity: "sense"),
+data perturbed_resistor: product.compute_board.analog.ElectricalComponentInstance = product.compute_board.analog.ResistorInstance {
+  identity: product.electrical.connectivity.component_instance_identity(design: fixture_design, local_identity: "sense"),
   part: "series sense resistor",
-  positive_terminal: "1" as TerminalIdentity,
-  negative_terminal: "2" as TerminalIdentity,
-  resistance: Measure { count: 47 },
+  positive_terminal: "1" as product.electrical.connectivity.TerminalIdentity,
+  negative_terminal: "2" as product.electrical.connectivity.TerminalIdentity,
+  resistance: std.measure.Measure { count: 47 },
 }
 
 test fn w_one_perturbed_value_changes_the_deck() -> Bool {
   match project(components: [perturbed_resistor], bindings: [ideal_binding(c: perturbed_resistor)]) {
-    SpiceSliceProjected { receipt: r } =>
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: r } =>
       r.source == "standby rail slice\nRsense rail 0 47k"
         && r.source != "standby rail slice\nRsense rail 0 10k"
-    SpiceSliceRefused { cause: _ } => false
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: _ } => false
   }
 }
 
@@ -168,97 +124,97 @@ test fn w_unmodelled_element_refuses_and_emits_nothing() -> Bool {
     components: [sense_resistor, decoupling_capacitor],
     bindings: [ideal_binding(c: sense_resistor), absent_binding(c: decoupling_capacitor)]
   ) {
-    SpiceSliceRefused { cause: c } =>
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: c } =>
       match c {
-        ElectricalModelUnavailable { part: p } => (p as String) == "bulk decoupling capacitor"
-        ModelFidelityNotEmittable { part: _, model_card: _ } => false
-        ComponentModelBindingMissing { part: _ } => false
-        TerminalOnNoNet { part: _ } => false
-        TerminalOnMultipleNets { part: _ } => false
-        DuplicateModelBinding { component: _ } => false
-        IdentityNotSpellableInTarget { component: _ } => false
-        NetNotSpellableInTarget { net: _ } => false
+        product.compute_board.spice_projection.ElectricalModelUnavailable { part: p } => (p as String) == "bulk decoupling capacitor"
+        product.compute_board.spice_projection.ModelFidelityNotEmittable { part: _, model_card: _ } => false
+        product.compute_board.spice_projection.ComponentModelBindingMissing { part: _ } => false
+        product.compute_board.spice_projection.TerminalOnNoNet { part: _ } => false
+        product.compute_board.spice_projection.TerminalOnMultipleNets { part: _ } => false
+        product.compute_board.spice_projection.DuplicateModelBinding { component: _ } => false
+        product.compute_board.spice_projection.IdentityNotSpellableInTarget { component: _ } => false
+        product.compute_board.spice_projection.NetNotSpellableInTarget { net: _ } => false
       }
-    SpiceSliceProjected { receipt: _ } => false
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
   }
 }
 
 test fn w_model_standing_alone_decides_the_arm() -> Bool {
   match project(components: [decoupling_capacitor], bindings: [ideal_binding(c: decoupling_capacitor)]) {
-    SpiceSliceProjected { receipt: _ } =>
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } =>
       match project(components: [decoupling_capacitor], bindings: [absent_binding(c: decoupling_capacitor)]) {
-        SpiceSliceRefused { cause: _ } => true
-        SpiceSliceProjected { receipt: _ } => false
+        product.compute_board.spice_projection.SpiceSliceRefused { cause: _ } => true
+        product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
       }
-    SpiceSliceRefused { cause: _ } => false
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: _ } => false
   }
 }
 
 test fn w_vendor_subcircuit_refuses_rather_than_emitting_an_ideal_part() -> Bool {
   match project(components: [decoupling_capacitor], bindings: [subcircuit_binding(c: decoupling_capacitor)]) {
-    SpiceSliceRefused { cause: c } =>
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: c } =>
       match c {
-        ModelFidelityNotEmittable { part: p, model_card: mc } =>
+        product.compute_board.spice_projection.ModelFidelityNotEmittable { part: p, model_card: mc } =>
           (p as String) == "bulk decoupling capacitor" && (mc as String) == "vendor ESR/ESL subcircuit"
-        ElectricalModelUnavailable { part: _ } => false
-        ComponentModelBindingMissing { part: _ } => false
-        TerminalOnNoNet { part: _ } => false
-        TerminalOnMultipleNets { part: _ } => false
-        DuplicateModelBinding { component: _ } => false
-        IdentityNotSpellableInTarget { component: _ } => false
-        NetNotSpellableInTarget { net: _ } => false
+        product.compute_board.spice_projection.ElectricalModelUnavailable { part: _ } => false
+        product.compute_board.spice_projection.ComponentModelBindingMissing { part: _ } => false
+        product.compute_board.spice_projection.TerminalOnNoNet { part: _ } => false
+        product.compute_board.spice_projection.TerminalOnMultipleNets { part: _ } => false
+        product.compute_board.spice_projection.DuplicateModelBinding { component: _ } => false
+        product.compute_board.spice_projection.IdentityNotSpellableInTarget { component: _ } => false
+        product.compute_board.spice_projection.NetNotSpellableInTarget { net: _ } => false
       }
-    SpiceSliceProjected { receipt: _ } => false
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
   }
 }
 
 test fn w_missing_binding_is_not_an_absent_model() -> Bool {
   match project(components: [decoupling_capacitor], bindings: []) {
-    SpiceSliceRefused { cause: c } =>
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: c } =>
       match c {
-        ComponentModelBindingMissing { part: p } => (p as String) == "bulk decoupling capacitor"
-        ElectricalModelUnavailable { part: _ } => false
-        ModelFidelityNotEmittable { part: _, model_card: _ } => false
-        TerminalOnNoNet { part: _ } => false
-        TerminalOnMultipleNets { part: _ } => false
-        DuplicateModelBinding { component: _ } => false
-        IdentityNotSpellableInTarget { component: _ } => false
-        NetNotSpellableInTarget { net: _ } => false
+        product.compute_board.spice_projection.ComponentModelBindingMissing { part: p } => (p as String) == "bulk decoupling capacitor"
+        product.compute_board.spice_projection.ElectricalModelUnavailable { part: _ } => false
+        product.compute_board.spice_projection.ModelFidelityNotEmittable { part: _, model_card: _ } => false
+        product.compute_board.spice_projection.TerminalOnNoNet { part: _ } => false
+        product.compute_board.spice_projection.TerminalOnMultipleNets { part: _ } => false
+        product.compute_board.spice_projection.DuplicateModelBinding { component: _ } => false
+        product.compute_board.spice_projection.IdentityNotSpellableInTarget { component: _ } => false
+        product.compute_board.spice_projection.NetNotSpellableInTarget { net: _ } => false
       }
-    SpiceSliceProjected { receipt: _ } => false
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
   }
 }
 
-data floating_circuit: AnalogCircuitIntent = AnalogCircuitIntent {
+data floating_circuit: product.compute_board.analog.AnalogCircuitIntent = product.compute_board.analog.AnalogCircuitIntent {
   title: "standby rail slice",
   components: [sense_resistor],
   nets: [
-    ElectricalNet {
+    product.electrical.connectivity.ElectricalNet {
       identity: rail_net,
-      members: [terminal_ref(component: sense_resistor.identity, terminal: sense_resistor.positive_terminal)],
+      members: [product.electrical.connectivity.terminal_ref(component: sense_resistor.identity, terminal: sense_resistor.positive_terminal)],
     },
   ],
 }
 
 test fn w_terminal_on_no_net_refuses_rather_than_defaulting_to_reference() -> Bool {
-  match project_analog_to_spice(
+  match product.compute_board.spice_projection.project_analog_to_spice(
     article_identity: fixture_identity,
     intent: floating_circuit,
     bindings: [ideal_binding(c: sense_resistor)],
     reference: return_net
   ) {
-    SpiceSliceRefused { cause: c } =>
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: c } =>
       match c {
-        TerminalOnNoNet { part: p } => (p as String) == "series sense resistor"
-        ElectricalModelUnavailable { part: _ } => false
-        ModelFidelityNotEmittable { part: _, model_card: _ } => false
-        ComponentModelBindingMissing { part: _ } => false
-        TerminalOnMultipleNets { part: _ } => false
-        DuplicateModelBinding { component: _ } => false
-        IdentityNotSpellableInTarget { component: _ } => false
-        NetNotSpellableInTarget { net: _ } => false
+        product.compute_board.spice_projection.TerminalOnNoNet { part: p } => (p as String) == "series sense resistor"
+        product.compute_board.spice_projection.ElectricalModelUnavailable { part: _ } => false
+        product.compute_board.spice_projection.ModelFidelityNotEmittable { part: _, model_card: _ } => false
+        product.compute_board.spice_projection.ComponentModelBindingMissing { part: _ } => false
+        product.compute_board.spice_projection.TerminalOnMultipleNets { part: _ } => false
+        product.compute_board.spice_projection.DuplicateModelBinding { component: _ } => false
+        product.compute_board.spice_projection.IdentityNotSpellableInTarget { component: _ } => false
+        product.compute_board.spice_projection.NetNotSpellableInTarget { net: _ } => false
       }
-    SpiceSliceProjected { receipt: _ } => false
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
   }
 }
 
@@ -267,56 +223,56 @@ test fn w_duplicate_model_binding_refuses_in_either_order() -> Bool {
     components: [sense_resistor],
     bindings: [ideal_binding(c: sense_resistor), subcircuit_binding(c: sense_resistor)]
   ) {
-    SpiceSliceRefused { cause: c } =>
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: c } =>
       match c {
-        DuplicateModelBinding { component: id } =>
+        product.compute_board.spice_projection.DuplicateModelBinding { component: id } =>
           (id as String) == "sense"
             && match project(
               components: [sense_resistor],
               bindings: [subcircuit_binding(c: sense_resistor), ideal_binding(c: sense_resistor)]
             ) {
-              SpiceSliceRefused { cause: c2 } =>
-                match c2 { DuplicateModelBinding { component: _ } => true, _ => false }
-              SpiceSliceProjected { receipt: _ } => false
+              product.compute_board.spice_projection.SpiceSliceRefused { cause: c2 } =>
+                match c2 { product.compute_board.spice_projection.DuplicateModelBinding { component: _ } => true, _ => false }
+              product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
             }
         _ => false
       }
-    SpiceSliceProjected { receipt: _ } => false
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
   }
 }
 
-fn shorted_circuit() -> AnalogCircuitIntent {
-  AnalogCircuitIntent {
+fn shorted_circuit() -> product.compute_board.analog.AnalogCircuitIntent {
+  product.compute_board.analog.AnalogCircuitIntent {
     title: "standby rail slice",
     components: [sense_resistor],
     nets: append(nets_for(components: [sense_resistor]), items: [
-      ElectricalNet {
-        identity: net_identity(design: fixture_design, local_identity: "shorting_net"),
-        members: [terminal_ref(component: sense_resistor.identity, terminal: sense_resistor.positive_terminal)],
+      product.electrical.connectivity.ElectricalNet {
+        identity: product.electrical.connectivity.net_identity(design: fixture_design, local_identity: "shorting_net"),
+        members: [product.electrical.connectivity.terminal_ref(component: sense_resistor.identity, terminal: sense_resistor.positive_terminal)],
       },
     ]),
   }
 }
 
 test fn w_terminal_on_two_nets_refuses_as_a_short() -> Bool {
-  match project_analog_to_spice(
+  match product.compute_board.spice_projection.project_analog_to_spice(
     article_identity: fixture_identity,
     intent: shorted_circuit(),
     bindings: [ideal_binding(c: sense_resistor)],
     reference: return_net
   ) {
-    SpiceSliceRefused { cause: c } =>
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: c } =>
       match c {
-        TerminalOnMultipleNets { part: p } => (p as String) == "series sense resistor"
+        product.compute_board.spice_projection.TerminalOnMultipleNets { part: p } => (p as String) == "series sense resistor"
         _ => false
       }
-    SpiceSliceProjected { receipt: _ } => false
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: _ } => false
   }
 }
 
 test fn w_same_circuit_without_the_extra_net_emits() -> Bool {
   match project(components: [sense_resistor], bindings: [ideal_binding(c: sense_resistor)]) {
-    SpiceSliceProjected { receipt: r } => r.source == "standby rail slice\nRsense rail 0 10k"
-    SpiceSliceRefused { cause: _ } => false
+    product.compute_board.spice_projection.SpiceSliceProjected { receipt: r } => r.source == "standby rail slice\nRsense rail 0 10k"
+    product.compute_board.spice_projection.SpiceSliceRefused { cause: _ } => false
   }
 }

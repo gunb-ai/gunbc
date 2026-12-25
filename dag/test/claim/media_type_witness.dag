@@ -1,53 +1,46 @@
 module test.claim.media_type_witness
 
-import extdeps.http.server {
-  MediaType, MediaTopLevel, TopLevelText, TopLevelApplication,
-  MediaTypeParameter, charset_utf8, media_type_wire_label,
-  text_html_utf8, text_plain_utf8, application_json_utf8,
-  text_javascript_utf8, application_octet_stream,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_preset_wire_strings_byte_exact() -> Bool {
-  media_type_wire_label(m: text_html_utf8) == "text/html; charset=utf-8"
-    && media_type_wire_label(m: text_plain_utf8) == "text/plain; charset=utf-8"
-    && media_type_wire_label(m: application_json_utf8) == "application/json; charset=utf-8"
-    && media_type_wire_label(m: text_javascript_utf8) == "text/javascript; charset=utf-8"
-    && media_type_wire_label(m: application_octet_stream) == "application/octet-stream"
+  extdeps.http.server.media_type_wire_label(m: extdeps.http.server.text_html_utf8) == "text/html; charset=utf-8"
+    && extdeps.http.server.media_type_wire_label(m: extdeps.http.server.text_plain_utf8) == "text/plain; charset=utf-8"
+    && extdeps.http.server.media_type_wire_label(m: extdeps.http.server.application_json_utf8) == "application/json; charset=utf-8"
+    && extdeps.http.server.media_type_wire_label(m: extdeps.http.server.text_javascript_utf8) == "text/javascript; charset=utf-8"
+    && extdeps.http.server.media_type_wire_label(m: extdeps.http.server.application_octet_stream) == "application/octet-stream"
 }
 
 test fn witness_octet_stream_has_no_charset() -> Bool {
-  count(application_octet_stream.parameters) == 0
-    && !string_contains(s: media_type_wire_label(m: application_octet_stream), pattern: "charset")
-    && count(text_html_utf8.parameters) == 1
-    && string_contains(s: media_type_wire_label(m: text_html_utf8), pattern: "; charset=utf-8")
+  count(extdeps.http.server.application_octet_stream.parameters) == 0
+    && !string_contains(s: extdeps.http.server.media_type_wire_label(m: extdeps.http.server.application_octet_stream), pattern: "charset")
+    && count(extdeps.http.server.text_html_utf8.parameters) == 1
+    && string_contains(s: extdeps.http.server.media_type_wire_label(m: extdeps.http.server.text_html_utf8), pattern: "; charset=utf-8")
 }
 
 test fn witness_structure_projects() -> Bool {
-  text_html_utf8.top_level == TopLevelText
-    && text_html_utf8.subtype == "html"
-    && application_json_utf8.top_level == TopLevelApplication
-    && charset_utf8.name == "charset"
-    && charset_utf8.value == "utf-8"
+  extdeps.http.server.text_html_utf8.top_level == extdeps.http.server.TopLevelText
+    && extdeps.http.server.text_html_utf8.subtype == "html"
+    && extdeps.http.server.application_json_utf8.top_level == extdeps.http.server.TopLevelApplication
+    && extdeps.http.server.charset_utf8.name == "charset"
+    && extdeps.http.server.charset_utf8.value == "utf-8"
 }
 
-fn perturbed_charset_media_type() -> MediaType {
-  MediaType {
-    top_level: TopLevelText,
+fn perturbed_charset_media_type() -> extdeps.http.server.MediaType {
+  extdeps.http.server.MediaType {
+    top_level: extdeps.http.server.TopLevelText,
     subtype: "html",
-    parameters: [MediaTypeParameter { name: "charset", value: "utf-16" }],
+    parameters: [extdeps.http.server.MediaTypeParameter { name: "charset", value: "utf-16" }],
   }
 }
 
 test fn witness_perturbed_parameter_reds() -> Bool {
-  media_type_wire_label(m: perturbed_charset_media_type()) != "text/html; charset=utf-8"
-    && media_type_wire_label(m: perturbed_charset_media_type()) == "text/html; charset=utf-16"
+  extdeps.http.server.media_type_wire_label(m: perturbed_charset_media_type()) != "text/html; charset=utf-8"
+    && extdeps.http.server.media_type_wire_label(m: perturbed_charset_media_type()) == "text/html; charset=utf-16"
 }
 
 test fn witness_perturbed_subtype_reds() -> Bool {
-  let bad = MediaType { top_level: TopLevelText, subtype: "xml", parameters: [charset_utf8] }
-  media_type_wire_label(m: bad) != media_type_wire_label(m: text_html_utf8)
-    && media_type_wire_label(m: bad) == "text/xml; charset=utf-8"
+  let bad = extdeps.http.server.MediaType { top_level: extdeps.http.server.TopLevelText, subtype: "xml", parameters: [extdeps.http.server.charset_utf8] }
+  extdeps.http.server.media_type_wire_label(m: bad) != extdeps.http.server.media_type_wire_label(m: extdeps.http.server.text_html_utf8)
+    && extdeps.http.server.media_type_wire_label(m: bad) == "text/xml; charset=utf-8"
 }

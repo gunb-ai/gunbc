@@ -1,302 +1,163 @@
 module gunbc.fleet.fleet_cpu_heat_rejection
 
-import std.types { Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.measure { Hertz, Milliwatt, Watt, celsius, hertz, milliwatt, milliwatt_count, milliwatt_to_watt_floor, watt, watt_count }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.cpu.types { CpuModelCatalogRow, CpuUsagePower, cpu_model_catalog_row_eq }
-import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_max_m12830_usage_power, altra_q8030_catalog }
-import extdeps.cpu.amd { epyc_7702p_catalog }
-import extdeps.cooling.types { CpuCoolerCatalogRow, CoolerPublishedResistanceCurve }
-import extdeps.cooling.dynatron { dynatron_w1_catalog, dynatron_a26_resistance_curve, dynatron_a38_resistance_curve }
-import extdeps.fans.types { FanCatalogRow }
-import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
-import extdeps.fans.noctua { noctua_nf_a9_hs_pwm_catalog }
-import product.node_power_envelope {
-  CpuDesignWorstCase,
-  CpuDesignWorstCaseAtClockCeiling,
-  CpuLoad,
-  CpuPowerDerived,
-  CpuPowerReading,
-  CpuPowerRefused,
-  CpuPowerScaledToClock,
-  CpuRatedUsageAtClockCeiling,
-  CpuRatedUsageWorkload,
-  CpuUsageEvidenceForeign,
-  cpu_power,
-}
-import product.cooler_heat_rejection {
-  CoolerLawEstablished,
-  CoolerLawRefusal,
-  CoolerLawRefused,
-  CoolerLawResult,
-  CoolerResistanceLaw,
-  HeatRejectionTarget,
-  RequiredCoolerFanSpeed,
-  law_from_curve,
-  law_from_rated_power,
-  required_fan_speed,
-  worse_requirement,
-}
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1,
-  operator_host_srv2,
-  operator_host_srv3,
-  operator_host_srv4,
-  operator_host_srv14,
-  operator_host_021171,
-  operator_host_6ce85c,
-  operator_host_e2d4b7,
-  operator_host_ba61f9,
-  operator_host_33d28b,
-  operator_host_c7692b,
-}
-import gunbc.fleet.cpu_freq_cap_boot_state {
-  CeilingStands,
-  CeilingStandingUnsaid,
-  CeilingSuperseded,
-  CpuFreqCapMechanism,
-  FigureStated,
-  FigureUnread,
-  cpu_freq_cap_mechanisms_on,
-}
-
-data fleet_cpu_heat_rejection_target: HeatRejectionTarget = HeatRejectionTarget {
-  inlet: celsius(count: 30),
-  held_at: celsius(count: 85),
-}
-
-type CoolerLawSource
-  = FromPublishedCurve { curve: CoolerPublishedResistanceCurve, fan_count: Int }
-  | FromRatedPowerOnly { cooler: CpuCoolerCatalogRow, fan: FanCatalogRow, fan_count: Int }
-  | CoolerRatingUnpublished { cooler_model: NonEmptyStr, fan: FanCatalogRow, fan_count: Int, read_obligation: NonEmptyStr }
-
-type HostCoolerCandidates
-  = CoolerInstalled { source: CoolerLawSource }
-  | CoolerOneOf { candidates: List<CoolerLawSource>, unresolved_because: NonEmptyStr, evidence: List<NonEmptyStr> }
-
-type HostProcessorBinding
-  = ProcessorKnown { cpu: CpuModelCatalogRow }
-  | ProcessorUnread { read_obligation: NonEmptyStr }
-
-type HostCpuCoolingSubject {
-  host: HostIdentity
-  processor: HostProcessorBinding
-  cooler: HostCoolerCandidates
-  bound_on: NonEmptyStr
+data fleet_cpu_heat_rejection_target: product.cooler_heat_rejection.HeatRejectionTarget = product.cooler_heat_rejection.HeatRejectionTarget {
+  inlet: std.measure.celsius(count: 30),
+  held_at: std.measure.celsius(count: 85),
 }
 
 type CpuPackagePowerAtCeilingReading {
-  host: HostIdentity
-  ceiling: Hertz
-  package_power: Watt
-  observed_on: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  ceiling: std.measure.Hertz
+  package_power: std.measure.Watt
+  observed_on: std.types.NonEmptyStr
 }
 
-data cpu_package_power_at_ceiling_readings: List<CpuPackagePowerAtCeilingReading> = []
+data cpu_package_power_at_ceiling_readings: std.types.List<CpuPackagePowerAtCeilingReading> = []
 
 type CpuPackagePowerAtPartialLoadReading {
-  host: HostIdentity
-  ceiling: Hertz
-  busy_core_tenths: Nat?
+  host: product.host_identity.HostIdentity
+  ceiling: std.measure.Hertz
+  busy_core_tenths: std.nat.Nat?
   power: PartialLoadRailPower
-  observed_on: NonEmptyStr
+  observed_on: std.types.NonEmptyStr
 }
 
 type PartialLoadRailPower
-  = ApmXgeneRails { cpu_power: Milliwatt, io_power: Milliwatt, instrument: NonEmptyStr }
-  | BmcRegulatorRails { core_vrd: RailPowerSpan, soc_vrd: RailPowerSpan, dimm_vrs: RailPowerSpan, reads: Nat }
+  = ApmXgeneRails { cpu_power: std.measure.Milliwatt, io_power: std.measure.Milliwatt, instrument: std.types.NonEmptyStr }
+  | BmcRegulatorRails { core_vrd: RailPowerSpan, soc_vrd: RailPowerSpan, dimm_vrs: RailPowerSpan, reads: std.nat.Nat }
 
-type RailPowerSpan { low: Watt, high: Watt }
+type RailPowerSpan { low: std.measure.Watt, high: std.measure.Watt }
 
-fn rail_span(low: Nat, high: Nat) -> RailPowerSpan {
-  RailPowerSpan { low: watt(count: low), high: watt(count: high) }
+fn rail_span(low: std.nat.Nat, high: std.nat.Nat) -> RailPowerSpan {
+  RailPowerSpan { low: std.measure.watt(count: low), high: std.measure.watt(count: high) }
 }
 
-fn partial_load_package_power(r: CpuPackagePowerAtPartialLoadReading) -> Watt {
+fn partial_load_package_power(r: CpuPackagePowerAtPartialLoadReading) -> std.measure.Watt {
   match r.power {
     ApmXgeneRails { cpu_power: c, io_power: i, instrument: _ } =>
-      milliwatt_to_watt_floor(w: milliwatt(count: milliwatt_count(w: c) + milliwatt_count(w: i)))
+      std.measure.milliwatt_to_watt_floor(w: std.measure.milliwatt(count: std.measure.milliwatt_count(w: c) + std.measure.milliwatt_count(w: i)))
     BmcRegulatorRails { core_vrd: c, soc_vrd: s, dimm_vrs: _, reads: _ } =>
-      watt(count: watt_count(w: c.low) + watt_count(w: s.low))
+      std.measure.watt(count: std.measure.watt_count(w: c.low) + std.measure.watt_count(w: s.low))
   }
 }
 
-data partial_load_instrument_2026_12_07: NonEmptyStr = "two 10 s samples per host over ssh: the busy fraction from /proc/stat over each sample, and the apm_xgene hwmon CPU power and IO power inputs, each the mean of ten 1 s reads"
+data partial_load_instrument_2026_12_07: std.types.NonEmptyStr = "two 10 s samples per host over ssh: the busy fraction from /proc/stat over each sample, and the apm_xgene hwmon CPU power and IO power inputs, each the mean of ten 1 s reads"
 
-fn apm_xgene_reading(host: HostIdentity, ceiling_khz: Nat, busy_core_tenths: Nat, cpu_milliwatts: Nat, io_milliwatts: Nat, observed_on: NonEmptyStr) -> CpuPackagePowerAtPartialLoadReading {
+fn apm_xgene_reading(host: product.host_identity.HostIdentity, ceiling_khz: std.nat.Nat, busy_core_tenths: std.nat.Nat, cpu_milliwatts: std.nat.Nat, io_milliwatts: std.nat.Nat, observed_on: std.types.NonEmptyStr) -> CpuPackagePowerAtPartialLoadReading {
   CpuPackagePowerAtPartialLoadReading {
     host: host,
-    ceiling: hertz(count: ceiling_khz * 1000),
-    busy_core_tenths: Present { value: busy_core_tenths },
-    power: ApmXgeneRails { cpu_power: milliwatt(count: cpu_milliwatts), io_power: milliwatt(count: io_milliwatts), instrument: partial_load_instrument_2026_12_07 },
+    ceiling: std.measure.hertz(count: ceiling_khz * 1000),
+    busy_core_tenths: std.optional.Present { value: busy_core_tenths },
+    power: ApmXgeneRails { cpu_power: std.measure.milliwatt(count: cpu_milliwatts), io_power: std.measure.milliwatt(count: io_milliwatts), instrument: partial_load_instrument_2026_12_07 },
     observed_on: observed_on,
   }
 }
 
-fn regulator_reading(host: HostIdentity, ceiling_khz: Nat, core: RailPowerSpan, soc: RailPowerSpan, dimm: RailPowerSpan) -> CpuPackagePowerAtPartialLoadReading {
+fn regulator_reading(host: product.host_identity.HostIdentity, ceiling_khz: std.nat.Nat, core: RailPowerSpan, soc: RailPowerSpan, dimm: RailPowerSpan) -> CpuPackagePowerAtPartialLoadReading {
   CpuPackagePowerAtPartialLoadReading {
     host: host,
-    ceiling: hertz(count: ceiling_khz * 1000),
-    busy_core_tenths: Absent,
+    ceiling: std.measure.hertz(count: ceiling_khz * 1000),
+    busy_core_tenths: std.optional.Absent,
     power: BmcRegulatorRails { core_vrd: core, soc_vrd: soc, dimm_vrs: dimm, reads: 3 },
     observed_on: "2026-12-07 ~09:20 UTC, three BMC reads 2 s apart",
   }
 }
 
-data cpu_package_power_at_partial_load_readings: List<CpuPackagePowerAtPartialLoadReading> = [
-  apm_xgene_reading(host: operator_host_srv1, ceiling_khz: 2000000, busy_core_tenths: 171, cpu_milliwatts: 29200, io_milliwatts: 8200, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 57 C"),
-  apm_xgene_reading(host: operator_host_srv1, ceiling_khz: 2000000, busy_core_tenths: 282, cpu_milliwatts: 35300, io_milliwatts: 9100, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
-  apm_xgene_reading(host: operator_host_srv2, ceiling_khz: 2000000, busy_core_tenths: 163, cpu_milliwatts: 25800, io_milliwatts: 10800, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 45 C"),
-  apm_xgene_reading(host: operator_host_srv2, ceiling_khz: 2000000, busy_core_tenths: 157, cpu_milliwatts: 27800, io_milliwatts: 11300, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
-  apm_xgene_reading(host: operator_host_srv3, ceiling_khz: 1500000, busy_core_tenths: 71, cpu_milliwatts: 20600, io_milliwatts: 7800, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 65-67 C with the W1's fan at 2400 rpm (22 % duty)"),
-  apm_xgene_reading(host: operator_host_srv3, ceiling_khz: 1500000, busy_core_tenths: 62, cpu_milliwatts: 20600, io_milliwatts: 7900, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
-  apm_xgene_reading(host: operator_host_srv4, ceiling_khz: 1500000, busy_core_tenths: 113, cpu_milliwatts: 19800, io_milliwatts: 7300, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 57 C"),
-  apm_xgene_reading(host: operator_host_srv4, ceiling_khz: 1500000, busy_core_tenths: 77, cpu_milliwatts: 19500, io_milliwatts: 7300, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
-  apm_xgene_reading(host: operator_host_srv14, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21400, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 63 C with the W1's fan at 2600 rpm"),
-  apm_xgene_reading(host: operator_host_srv14, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21000, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
-  regulator_reading(host: operator_host_srv1, ceiling_khz: 2000000, core: rail_span(low: 34, high: 38), soc: rail_span(low: 8, high: 9), dimm: rail_span(low: 36, high: 39)),
-  regulator_reading(host: operator_host_srv2, ceiling_khz: 2000000, core: rail_span(low: 22, high: 27), soc: rail_span(low: 10, high: 12), dimm: rail_span(low: 13, high: 17)),
-  regulator_reading(host: operator_host_srv3, ceiling_khz: 1500000, core: rail_span(low: 16, high: 17), soc: rail_span(low: 7, high: 8), dimm: rail_span(low: 24, high: 26)),
-  regulator_reading(host: operator_host_srv4, ceiling_khz: 1500000, core: rail_span(low: 19, high: 21), soc: rail_span(low: 7, high: 8), dimm: rail_span(low: 27, high: 29)),
-  regulator_reading(host: operator_host_srv14, ceiling_khz: 1600000, core: rail_span(low: 20, high: 21), soc: rail_span(low: 6, high: 6), dimm: rail_span(low: 11, high: 12)),
+data cpu_package_power_at_partial_load_readings: std.types.List<CpuPackagePowerAtPartialLoadReading> = [
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, ceiling_khz: 2000000, busy_core_tenths: 171, cpu_milliwatts: 29200, io_milliwatts: 8200, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 57 C"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, ceiling_khz: 2000000, busy_core_tenths: 282, cpu_milliwatts: 35300, io_milliwatts: 9100, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, ceiling_khz: 2000000, busy_core_tenths: 163, cpu_milliwatts: 25800, io_milliwatts: 10800, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 45 C"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, ceiling_khz: 2000000, busy_core_tenths: 157, cpu_milliwatts: 27800, io_milliwatts: 11300, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, ceiling_khz: 1500000, busy_core_tenths: 71, cpu_milliwatts: 20600, io_milliwatts: 7800, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 65-67 C with the W1's fan at 2400 rpm (22 % duty)"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, ceiling_khz: 1500000, busy_core_tenths: 62, cpu_milliwatts: 20600, io_milliwatts: 7900, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, ceiling_khz: 1500000, busy_core_tenths: 113, cpu_milliwatts: 19800, io_milliwatts: 7300, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 57 C"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, ceiling_khz: 1500000, busy_core_tenths: 77, cpu_milliwatts: 19500, io_milliwatts: 7300, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21400, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 63 C with the W1's fan at 2600 rpm"),
+  apm_xgene_reading(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21000, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  regulator_reading(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, ceiling_khz: 2000000, core: rail_span(low: 34, high: 38), soc: rail_span(low: 8, high: 9), dimm: rail_span(low: 36, high: 39)),
+  regulator_reading(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, ceiling_khz: 2000000, core: rail_span(low: 22, high: 27), soc: rail_span(low: 10, high: 12), dimm: rail_span(low: 13, high: 17)),
+  regulator_reading(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, ceiling_khz: 1500000, core: rail_span(low: 16, high: 17), soc: rail_span(low: 7, high: 8), dimm: rail_span(low: 24, high: 26)),
+  regulator_reading(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, ceiling_khz: 1500000, core: rail_span(low: 19, high: 21), soc: rail_span(low: 7, high: 8), dimm: rail_span(low: 27, high: 29)),
+  regulator_reading(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, ceiling_khz: 1600000, core: rail_span(low: 20, high: 21), soc: rail_span(low: 6, high: 6), dimm: rail_span(low: 11, high: 12)),
 ]
 
-fn partial_load_readings_on(host: HostIdentity, readings: List<CpuPackagePowerAtPartialLoadReading>) -> List<CpuPackagePowerAtPartialLoadReading> {
-  filter(readings, r => host_identity_eq(a: r.host, b: host))
+fn partial_load_readings_on(host: product.host_identity.HostIdentity, readings: std.types.List<CpuPackagePowerAtPartialLoadReading>) -> std.types.List<CpuPackagePowerAtPartialLoadReading> {
+  filter(readings, r => product.host_identity.host_identity_eq(a: r.host, b: host))
 }
 
-data w1_law_source: CoolerLawSource = FromRatedPowerOnly { cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog, fan_count: 1 }
+data cpu_rated_usage_powers: std.types.List<extdeps.cpu.types.CpuUsagePower> = [extdeps.cpu.ampere.altra_max_m12830_usage_power]
 
-data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerRatingUnpublished {
-  cooler_model: "Noctua NH-D9 AMP-4926 4U" as NonEmptyStr,
-  fan: noctua_nf_a9_hs_pwm_catalog,
-  fan_count: 2,
-  read_obligation: "Noctua rates coolers by its NSPR index, not in watts, and prints no thermal-resistance curve; a host reading on srv1 or srv2 grounds a law for this cooler. No ALTRAD8UD board reads inlet (sdr on all five BMCs, 2026-12-08), so the reading is two points at one read-back duty on both NF-A9 HS-PWM fans, minutes apart, where inlet cancels: the change in TEMP_SOC over the change in package power (PWR_Core_VRD + PWR_SOC_VRD), both from gunbc.bmc.altrad8ud_rail_power -- the run gunbc.plans.host_thermal_operating_point section 7a designs" as NonEmptyStr,
+fn rated_usage_power_for(cpu: extdeps.cpu.types.CpuModelCatalogRow) -> extdeps.cpu.types.CpuUsagePower? {
+  filter(cpu_rated_usage_powers, u => extdeps.cpu.types.cpu_model_catalog_row_eq(a: u.subject, b: cpu)).first()
 }
 
-data epyc_two_u_cooler_candidates: HostCoolerCandidates = CoolerOneOf {
-  candidates: [
-    FromPublishedCurve { curve: dynatron_a26_resistance_curve, fan_count: 1 },
-    FromPublishedCurve { curve: dynatron_a38_resistance_curve, fan_count: 1 },
-  ],
-  unresolved_because: "operator 2026-12-06: every EPYC host is assumed to carry a 2U Dynatron SP3 cooler, A26 or A38, without saying which host has which" as NonEmptyStr,
-  evidence: [
-    "ken's CPU fan read about 11,100 rpm in the 2026-12-06 fan census; only the A38's DF126025BU-PWMH (11000 rpm +/- 10 %) reaches that, the A26's DF126025BH-PWM tops out at 8000 rpm +/- 10 % -- so ken probably carries the A38" as NonEmptyStr,
-  ],
-}
-
-data fleet_cpu_cooling_subjects: List<HostCpuCoolingSubject> = [
-  HostCpuCoolingSubject { host: operator_host_srv1, processor: ProcessorKnown { cpu: altra_max_m12830_catalog }, cooler: CoolerInstalled { source: nh_d9_amp_4926_law_source }, bound_on: "dmidecode -t processor on srv1 2026-12-06 (M128-30, 128 cores); cooler operator 2026-12-06 (the Noctua 4U)" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_srv2, processor: ProcessorKnown { cpu: altra_max_m12830_catalog }, cooler: CoolerInstalled { source: nh_d9_amp_4926_law_source }, bound_on: "dmidecode -t processor on srv2 2026-12-06 (M128-30, 128 cores); cooler operator 2026-12-06 (the Noctua 4U)" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_srv3, processor: ProcessorKnown { cpu: altra_max_m12830_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "gunbc.fleet.fleet_physical_inventory (M128-30, W1 cooler_01)" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_srv4, processor: ProcessorKnown { cpu: altra_max_m12830_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "gunbc.fleet.fleet_physical_inventory (M128-30, W1 cooler_02)" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_srv14, processor: ProcessorKnown { cpu: altra_q8030_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "butch: lscpu 2026-11-10 (gunbc.fleet.fleet_intent srv14_cpu, Q80-30); cooler operator 2026-12-06 (every LGA4926 host but srv1/srv2 carries the W1)" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_021171, processor: ProcessorKnown { cpu: altra_q8030_catalog }, cooler: CoolerInstalled { source: w1_law_source }, bound_on: "bobo: lscpu in the one approved read-only probe 2026-12-16 (80 Neoverse-N1 cores, one socket, 1 thread per core, CPU max MHz 3000.0000), and dmidecode -t processor on srv15 2026-12-16T15:20Z (Q80-30, 80 cores, max speed 3000 MHz); cooler operator 2026-12-06 (every LGA4926 host but srv1/srv2 carries the W1)" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_33d28b, processor: ProcessorKnown { cpu: altra_max_m12830_catalog }, cooler: CoolerOneOf { candidates: [w1_law_source, nh_d9_amp_4926_law_source], unresolved_because: "sam's cooler has not been read and arrived after the operator's 2026-12-06 statement that every LGA4926 host but srv1/srv2 carries the W1, so that statement is not extended to it" as NonEmptyStr, evidence: [] }, bound_on: "sam: lscpu in the one approved read-only probe 2026-12-16 (128 Neoverse-N1 cores, one socket, 1 thread per core, CPU max MHz 3000.0000); among Altra Max parts only the M128-30 is 128 cores at 3.0 GHz, so the part is inferred from that read and not from a dmidecode -t processor model string" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_c7692b, processor: ProcessorKnown { cpu: altra_max_m12830_catalog }, cooler: CoolerOneOf { candidates: [w1_law_source, nh_d9_amp_4926_law_source], unresolved_because: "john-tok's cooler has not been read and arrived after the operator's 2026-12-06 statement that every LGA4926 host but srv1/srv2 carries the W1, so that statement is not extended to it" as NonEmptyStr, evidence: [] }, bound_on: "john-tok: lscpu in the one read-only probe 2026-12-17T10:58:57Z (128 Neoverse-N1 cores, one socket, 1 thread per core, CPU max MHz 3000.0000); the part M128-30 is the install session's 2026-12-17 read, relayed by the coordinating session, and among Altra Max parts only the M128-30 is 128 cores at 3.0 GHz, which agrees" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_6ce85c, processor: ProcessorKnown { cpu: epyc_7702p_catalog }, cooler: epyc_two_u_cooler_candidates, bound_on: "dan: EPYC 7702P (operator 2026-10-17 attestation, gunbc.machine_intake.supermicro_h11ssl_first_contact); cooler operator 2026-12-06" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_e2d4b7, processor: ProcessorKnown { cpu: epyc_7702p_catalog }, cooler: epyc_two_u_cooler_candidates, bound_on: "ken: EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit_observation); cooler operator 2026-12-06" as NonEmptyStr },
-  HostCpuCoolingSubject { host: operator_host_ba61f9, processor: ProcessorKnown { cpu: epyc_7702p_catalog }, cooler: epyc_two_u_cooler_candidates, bound_on: "john: EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt); cooler operator 2026-12-06" as NonEmptyStr },
-]
-
-fn mechanism_ceiling_today(m: CpuFreqCapMechanism) -> Hertz? {
-  match m.standing {
-    CeilingStands { applied_on: _ } => Present { value: m.ceiling }
-    CeilingSuperseded { applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: f, why: _ } =>
-      match f {
-        FigureStated { ceiling: c } => Present { value: c }
-        FigureUnread { what_would_discharge_it: _ } => none
-      }
-    CeilingStandingUnsaid { applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: f } =>
-      match f {
-        FigureStated { ceiling: c } => Present { value: c }
-        FigureUnread { what_would_discharge_it: _ } => none
-      }
-  }
-}
-
-fn host_clock_ceiling(host: HostIdentity) -> Hertz? {
-  match cpu_freq_cap_mechanisms_on(host: host).first() {
-    Absent => none
-    Present { value: m } => mechanism_ceiling_today(m: m)
-  }
-}
-
-data cpu_rated_usage_powers: List<CpuUsagePower> = [altra_max_m12830_usage_power]
-
-fn rated_usage_power_for(cpu: CpuModelCatalogRow) -> CpuUsagePower? {
-  filter(cpu_rated_usage_powers, u => cpu_model_catalog_row_eq(a: u.subject, b: cpu)).first()
-}
-
-fn cpu_heat_load(cpu: CpuModelCatalogRow, ceiling: Hertz?) -> CpuLoad {
+fn cpu_heat_load(cpu: extdeps.cpu.types.CpuModelCatalogRow, ceiling: std.measure.Hertz?) -> product.node_power_envelope.CpuLoad {
   match rated_usage_power_for(cpu: cpu) {
-    Present { value: u } =>
+    std.optional.Present { value: u } =>
       match ceiling {
-        none => CpuRatedUsageWorkload { usage: u }
-        Present { value: c } => CpuRatedUsageAtClockCeiling { usage: u, ceiling: c }
+        none => product.node_power_envelope.CpuRatedUsageWorkload { usage: u }
+        std.optional.Present { value: c } => product.node_power_envelope.CpuRatedUsageAtClockCeiling { usage: u, ceiling: c }
       }
-    Absent =>
+    std.optional.Absent =>
       match ceiling {
-        none => CpuDesignWorstCase
-        Present { value: c } => CpuDesignWorstCaseAtClockCeiling { ceiling: c }
+        none => product.node_power_envelope.CpuDesignWorstCase
+        std.optional.Present { value: c } => product.node_power_envelope.CpuDesignWorstCaseAtClockCeiling { ceiling: c }
       }
   }
 }
 
-fn cpu_heat_at_clock(cpu: CpuModelCatalogRow, ceiling: Hertz) -> CpuPowerReading {
-  cpu_power(cpu: cpu, load: cpu_heat_load(cpu: cpu, ceiling: Present { value: ceiling }), cap: Absent)
+fn cpu_heat_at_clock(cpu: extdeps.cpu.types.CpuModelCatalogRow, ceiling: std.measure.Hertz) -> product.node_power_envelope.CpuPowerReading {
+  product.node_power_envelope.cpu_power(cpu: cpu, load: cpu_heat_load(cpu: cpu, ceiling: std.optional.Present { value: ceiling }), cap: std.optional.Absent)
 }
 
-fn host_cpu_load(host: HostIdentity, cpu: CpuModelCatalogRow) -> CpuLoad {
-  cpu_heat_load(cpu: cpu, ceiling: host_clock_ceiling(host: host))
+fn host_cpu_load(host: product.host_identity.HostIdentity, cpu: extdeps.cpu.types.CpuModelCatalogRow) -> product.node_power_envelope.CpuLoad {
+  cpu_heat_load(cpu: cpu, ceiling: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host))
 }
 
 type HostCpuHeat
   = HeatMeasuredAtCeiling { reading: CpuPackagePowerAtCeilingReading }
-  | HeatFromCatalogPower { power: CpuPowerReading, bound: Watt, expected: Watt }
+  | HeatFromCatalogPower { power: product.node_power_envelope.CpuPowerReading, bound: std.measure.Watt, expected: std.measure.Watt }
 
 type HostHeatRejectionGap
-  = ProcessorNotRead { read_obligation: NonEmptyStr }
-  | CpuPowerNotDerived { power: CpuPowerReading }
-  | CoolerNotRated { cooler_model: NonEmptyStr, read_obligation: NonEmptyStr }
-  | CoolerLawNotEstablished { cause: CoolerLawRefusal }
+  = ProcessorNotRead { read_obligation: std.types.NonEmptyStr }
+  | CpuPowerNotDerived { power: product.node_power_envelope.CpuPowerReading }
+  | CoolerNotRated { cooler_model: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
+  | CoolerLawNotEstablished { cause: product.cooler_heat_rejection.CoolerLawRefusal }
   | CoolerCandidatesEmpty
 
 type HostCpuHeatRejection
   = HostHeatRejectionDerived {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       heat: HostCpuHeat
-      bound_requirement: RequiredCoolerFanSpeed
-      expected_requirement: RequiredCoolerFanSpeed
+      bound_requirement: product.cooler_heat_rejection.RequiredCoolerFanSpeed
+      expected_requirement: product.cooler_heat_rejection.RequiredCoolerFanSpeed
       candidate_count: Int
     }
-  | HostHeatRejectionUnresolved { host: HostIdentity, gap: HostHeatRejectionGap }
+  | HostHeatRejectionUnresolved { host: product.host_identity.HostIdentity, gap: HostHeatRejectionGap }
 
-fn reading_for_host(host: HostIdentity, readings: List<CpuPackagePowerAtCeilingReading>) -> CpuPackagePowerAtCeilingReading? {
-  filter(readings, r => host_identity_eq(a: r.host, b: host)).first()
+fn reading_for_host(host: product.host_identity.HostIdentity, readings: std.types.List<CpuPackagePowerAtCeilingReading>) -> CpuPackagePowerAtCeilingReading? {
+  filter(readings, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first()
 }
 
-fn heat_from_catalog(host: HostIdentity, cpu: CpuModelCatalogRow) -> HostCpuHeat? {
-  let reading = cpu_power(cpu: cpu, load: host_cpu_load(host: host, cpu: cpu), cap: Absent)
+fn heat_from_catalog(host: product.host_identity.HostIdentity, cpu: extdeps.cpu.types.CpuModelCatalogRow) -> HostCpuHeat? {
+  let reading = product.node_power_envelope.cpu_power(cpu: cpu, load: host_cpu_load(host: host, cpu: cpu), cap: std.optional.Absent)
   match reading {
-    CpuPowerDerived { watts: w, standing: _ } => Present { value: HeatFromCatalogPower { power: reading, bound: w, expected: w } }
-    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
-      Present { value: HeatFromCatalogPower { power: reading, bound: b, expected: x } }
-    CpuPowerRefused { utilisation: _, read_obligation: _ } => none
-    CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => none
+    product.node_power_envelope.CpuPowerDerived { watts: w, standing: _ } => std.optional.Present { value: HeatFromCatalogPower { power: reading, bound: w, expected: w } }
+    product.node_power_envelope.CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
+      std.optional.Present { value: HeatFromCatalogPower { power: reading, bound: b, expected: x } }
+    product.node_power_envelope.CpuPowerRefused { utilisation: _, read_obligation: _ } => none
+    product.node_power_envelope.CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => none
   }
 }
 
-fn heat_bound(heat: HostCpuHeat) -> Watt {
+fn heat_bound(heat: HostCpuHeat) -> std.measure.Watt {
   match heat {
     HeatMeasuredAtCeiling { reading: r } => r.package_power
     HeatFromCatalogPower { power: _, bound: b, expected: _ } => b
   }
 }
 
-fn heat_expected(heat: HostCpuHeat) -> Watt {
+fn heat_expected(heat: HostCpuHeat) -> std.measure.Watt {
   match heat {
     HeatMeasuredAtCeiling { reading: r } => r.package_power
     HeatFromCatalogPower { power: _, bound: _, expected: x } => x
@@ -304,45 +165,38 @@ fn heat_expected(heat: HostCpuHeat) -> Watt {
 }
 
 type CandidateLaw
-  = CandidateLawKnown { law: CoolerResistanceLaw }
+  = CandidateLawKnown { law: product.cooler_heat_rejection.CoolerResistanceLaw }
   | CandidateLawGap { gap: HostHeatRejectionGap }
 
-fn law_for_source(source: CoolerLawSource) -> CandidateLaw {
+fn law_for_source(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource) -> CandidateLaw {
   match source {
-    CoolerRatingUnpublished { cooler_model: m, fan: _, fan_count: _, read_obligation: o } => CandidateLawGap { gap: CoolerNotRated { cooler_model: m, read_obligation: o } }
-    FromPublishedCurve { curve: c, fan_count: _ } => candidate_from_result(result: law_from_curve(curve: c))
-    FromRatedPowerOnly { cooler: c, fan: f, fan_count: _ } => candidate_from_result(result: law_from_rated_power(cooler: c, fan: f))
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerRatingUnpublished { cooler_model: m, fan: _, fan_count: _, read_obligation: o } => CandidateLawGap { gap: CoolerNotRated { cooler_model: m, read_obligation: o } }
+    gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: c, fan_count: _ } => candidate_from_result(result: product.cooler_heat_rejection.law_from_curve(curve: c))
+    gunbc.fleet.fleet_cpu_cooling_subject.FromRatedPowerOnly { cooler: c, fan: f, fan_count: _ } => candidate_from_result(result: product.cooler_heat_rejection.law_from_rated_power(cooler: c, fan: f))
   }
 }
 
-fn candidate_from_result(result: CoolerLawResult) -> CandidateLaw {
+fn candidate_from_result(result: product.cooler_heat_rejection.CoolerLawResult) -> CandidateLaw {
   match result {
-    CoolerLawEstablished { law: l } => CandidateLawKnown { law: l }
-    CoolerLawRefused { cause: c } => CandidateLawGap { gap: CoolerLawNotEstablished { cause: c } }
-  }
-}
-
-fn candidate_sources(cooler: HostCoolerCandidates) -> List<CoolerLawSource> {
-  match cooler {
-    CoolerInstalled { source: s } => [s]
-    CoolerOneOf { candidates: c, unresolved_because: _, evidence: _ } => c
+    product.cooler_heat_rejection.CoolerLawEstablished { law: l } => CandidateLawKnown { law: l }
+    product.cooler_heat_rejection.CoolerLawRefused { cause: c } => CandidateLawGap { gap: CoolerLawNotEstablished { cause: c } }
   }
 }
 
 type CandidateFold
   = FoldEmpty
-  | FoldRequirement { requirement: RequiredCoolerFanSpeed }
+  | FoldRequirement { requirement: product.cooler_heat_rejection.RequiredCoolerFanSpeed }
   | FoldGap { gap: HostHeatRejectionGap }
 
-fn fold_requirement(acc: CandidateFold, next: RequiredCoolerFanSpeed) -> CandidateFold {
+fn fold_requirement(acc: CandidateFold, next: product.cooler_heat_rejection.RequiredCoolerFanSpeed) -> CandidateFold {
   match acc {
     FoldEmpty => FoldRequirement { requirement: next }
-    FoldRequirement { requirement: r } => FoldRequirement { requirement: worse_requirement(a: r, b: next) }
+    FoldRequirement { requirement: r } => FoldRequirement { requirement: product.cooler_heat_rejection.worse_requirement(a: r, b: next) }
     FoldGap { gap: g } => FoldGap { gap: g }
   }
 }
 
-fn worst_requirement_over(sources: List<CoolerLawSource>, heat: Watt, target: HeatRejectionTarget) -> CandidateFold {
+fn worst_requirement_over(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource>, heat: std.measure.Watt, target: product.cooler_heat_rejection.HeatRejectionTarget) -> CandidateFold {
   fold(
     sources,
     init: FoldEmpty,
@@ -352,34 +206,34 @@ fn worst_requirement_over(sources: List<CoolerLawSource>, heat: Watt, target: He
         _ =>
           match law_for_source(source: source) {
             CandidateLawGap { gap: g } => FoldGap { gap: g }
-            CandidateLawKnown { law: l } => fold_requirement(acc: acc, next: required_fan_speed(law: l, heat: heat, target: target))
+            CandidateLawKnown { law: l } => fold_requirement(acc: acc, next: product.cooler_heat_rejection.required_fan_speed(law: l, heat: heat, target: target))
           }
       },
   )
 }
 
 fn host_heat_rejection(
-  subject: HostCpuCoolingSubject,
-  readings: List<CpuPackagePowerAtCeilingReading>,
-  target: HeatRejectionTarget,
+  subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject,
+  readings: std.types.List<CpuPackagePowerAtCeilingReading>,
+  target: product.cooler_heat_rejection.HeatRejectionTarget,
 ) -> HostCpuHeatRejection {
   match subject.processor {
-    ProcessorUnread { read_obligation: o } => HostHeatRejectionUnresolved { host: subject.host, gap: ProcessorNotRead { read_obligation: o } }
-    ProcessorKnown { cpu: cpu } => {
+    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: o } => HostHeatRejectionUnresolved { host: subject.host, gap: ProcessorNotRead { read_obligation: o } }
+    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: cpu } => {
       let heat = match reading_for_host(host: subject.host, readings: readings) {
-        Present { value: r } => Present { value: HeatMeasuredAtCeiling { reading: r } }
-        Absent => heat_from_catalog(host: subject.host, cpu: cpu)
+        std.optional.Present { value: r } => std.optional.Present { value: HeatMeasuredAtCeiling { reading: r } }
+        std.optional.Absent => heat_from_catalog(host: subject.host, cpu: cpu)
       }
       match heat {
-        none => HostHeatRejectionUnresolved { host: subject.host, gap: CpuPowerNotDerived { power: cpu_power(cpu: cpu, load: host_cpu_load(host: subject.host, cpu: cpu), cap: Absent) } }
-        Present { value: h } => requirements_for(subject: subject, heat: h, target: target)
+        none => HostHeatRejectionUnresolved { host: subject.host, gap: CpuPowerNotDerived { power: product.node_power_envelope.cpu_power(cpu: cpu, load: host_cpu_load(host: subject.host, cpu: cpu), cap: std.optional.Absent) } }
+        std.optional.Present { value: h } => requirements_for(subject: subject, heat: h, target: target)
       }
     }
   }
 }
 
-fn requirements_for(subject: HostCpuCoolingSubject, heat: HostCpuHeat, target: HeatRejectionTarget) -> HostCpuHeatRejection {
-  let sources = candidate_sources(cooler: subject.cooler)
+fn requirements_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, heat: HostCpuHeat, target: product.cooler_heat_rejection.HeatRejectionTarget) -> HostCpuHeatRejection {
+  let sources = gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler)
   match worst_requirement_over(sources: sources, heat: heat_bound(heat: heat), target: target) {
     FoldEmpty => HostHeatRejectionUnresolved { host: subject.host, gap: CoolerCandidatesEmpty }
     FoldGap { gap: g } => HostHeatRejectionUnresolved { host: subject.host, gap: g }
@@ -399,15 +253,16 @@ fn requirements_for(subject: HostCpuCoolingSubject, heat: HostCpuHeat, target: H
   }
 }
 
-fn fleet_cpu_heat_rejection() -> List<HostCpuHeatRejection> {
-  map(fleet_cpu_cooling_subjects, s => host_heat_rejection(subject: s, readings: cpu_package_power_at_ceiling_readings, target: fleet_cpu_heat_rejection_target))
+fn fleet_cpu_heat_rejection() -> std.types.List<HostCpuHeatRejection> {
+  map(gunbc.fleet.fleet_cpu_cooling_subject.fleet_cpu_cooling_subjects, s => host_heat_rejection(subject: s, readings: cpu_package_power_at_ceiling_readings, target: fleet_cpu_heat_rejection_target))
 }
 
-fn host_heat_rejection_on(host: HostIdentity) -> HostCpuHeatRejection? {
+fn host_heat_rejection_on(host: product.host_identity.HostIdentity) -> HostCpuHeatRejection? {
   filter(fleet_cpu_heat_rejection(), r =>
     match r {
-      HostHeatRejectionDerived { host: h, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: _ } => host_identity_eq(a: h, b: host)
-      HostHeatRejectionUnresolved { host: h, gap: _ } => host_identity_eq(a: h, b: host)
+      HostHeatRejectionDerived { host: h, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: _ } => product.host_identity.host_identity_eq(a: h, b: host)
+      HostHeatRejectionUnresolved { host: h, gap: _ } => product.host_identity.host_identity_eq(a: h, b: host)
     }
   ).first()
 }
+

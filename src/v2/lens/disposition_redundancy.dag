@@ -1,33 +1,29 @@
 module v2.lens.disposition_redundancy
 
-import v2.lens.common.construction_justification { ConstructionJustification }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.disposition { Disposition, Scaffold, Terminal }
-import std.algebra { count_where }
 
-fn disposition_binds_present(d: Disposition, present: List<DeclarationRef>) -> Bool {
+fn disposition_binds_present(d: std.disposition.Disposition, present: List<std.decl_ref.DeclarationRef>) -> Bool {
   match d {
-    Scaffold { dissolves_to: _, bind } =>
-      any(xs: present, predicate: fn(p) { declaration_ref_eq(a: p, b: bind) })
-    Terminal { reason: _ } => false
+    std.disposition.Scaffold { dissolves_to: _, bind } =>
+      any(xs: present, predicate: fn(p) { std.decl_ref.declaration_ref_eq(a: p, b: bind) })
+    std.disposition.Terminal { reason: _ } => false
   }
 }
 
-fn disposition_redundancy_violation_count(dispositions: List<Disposition>, present: List<DeclarationRef>) -> Int {
-  count_where(xs: dispositions, predicate: fn(d) { disposition_binds_present(d: d, present: present) })
+fn disposition_redundancy_violation_count(dispositions: List<std.disposition.Disposition>, present: List<std.decl_ref.DeclarationRef>) -> Int {
+  std.algebra.count_where(xs: dispositions, predicate: fn(d) { disposition_binds_present(d: d, present: present) })
 }
 
-fn disposition_is_terminal(d: Disposition) -> Bool {
+fn disposition_is_terminal(d: std.disposition.Disposition) -> Bool {
   match d {
-    Terminal { reason: _ } => true
-    Scaffold { dissolves_to: _, bind: _ } => false
+    std.disposition.Terminal { reason: _ } => true
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => false
   }
 }
 
-fn terminal_count(dispositions: List<Disposition>) -> Int {
-  count_where(xs: dispositions, predicate: fn(d) { disposition_is_terminal(d: d) })
+fn terminal_count(dispositions: List<std.disposition.Disposition>) -> Int {
+  std.algebra.count_where(xs: dispositions, predicate: fn(d) { disposition_is_terminal(d: d) })
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SubstrateMandatoryTag }
 }

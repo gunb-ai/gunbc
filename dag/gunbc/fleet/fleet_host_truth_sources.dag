@@ -1,115 +1,85 @@
 module gunbc.fleet.fleet_host_truth_sources
 
-import std.types { NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import extdeps.systemd {
-  SystemdCgroupMemoryLimit,
-  MemoryLimitBytes,
-  MemoryLimitUnbounded,
-  MemoryLimitAbsent,
-}
-import gunbc.fleet.fleet_host_key_enrollment { enrolled_fingerprint_for }
-import gunbc.fleet.fleet_host_truth_read {
-  HostTruthAxis,
-  HostTruthExpectation,
-  HostTruthRead,
-  HostTruthValue,
-  TruthSize,
-  TruthUnbounded,
-  TruthMarking,
-  HostTruthObserved,
-  HostTruthReadBlank,
-  HostTruthReadRefused,
-  HostTruthDeclared,
-  HostTruthNothingDeclared,
-  HostTruthReadCause,
-  HostTruthCgroupLimitUnreadable,
-  TruthCapBindsDeclaredWorkingSet,
-  TruthSlotSwapBackingDeclared,
-  TruthIdentityAnchoredNotAddressed,
-  host_truth_host_text,
-}
 
 fn host_truth_source_receipt(carrier: String) -> String {
   "gunbc.fleet.fleet_host_truth_sources <- " + carrier
 }
 
-fn host_truth_cap_read(host: NonEmptyStr, at_run: NonEmptyStr, limit: SystemdCgroupMemoryLimit) -> HostTruthRead {
+fn host_truth_cap_read(host: std.types.NonEmptyStr, at_run: std.types.NonEmptyStr, limit: extdeps.systemd.SystemdCgroupMemoryLimit) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
   match limit {
-    MemoryLimitBytes { bytes: b } => HostTruthObserved {
+    extdeps.systemd.MemoryLimitBytes { bytes: b } => gunbc.fleet.fleet_host_truth_read.HostTruthObserved {
       host: host,
-      axis: TruthCapBindsDeclaredWorkingSet,
-      observed: TruthSize { size: b },
+      axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet,
+      observed: gunbc.fleet.fleet_host_truth_read.TruthSize { size: b },
       at_run: at_run,
       receipt: host_truth_source_receipt(carrier: "gunbc.host.host_memory_envelope_observe memory.high")
     }
-    MemoryLimitUnbounded => HostTruthObserved {
+    extdeps.systemd.MemoryLimitUnbounded => gunbc.fleet.fleet_host_truth_read.HostTruthObserved {
       host: host,
-      axis: TruthCapBindsDeclaredWorkingSet,
-      observed: TruthUnbounded,
+      axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet,
+      observed: gunbc.fleet.fleet_host_truth_read.TruthUnbounded,
       at_run: at_run,
       receipt: host_truth_source_receipt(carrier: "gunbc.host.host_memory_envelope_observe memory.high=infinity")
     }
-    MemoryLimitAbsent => HostTruthReadRefused {
+    extdeps.systemd.MemoryLimitAbsent => gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused {
       host: host,
-      axis: TruthCapBindsDeclaredWorkingSet,
-      cause: HostTruthCgroupLimitUnreadable { property: "memory.high at " + host_truth_host_text(host: host) + "'s leaf" }
+      axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet,
+      cause: gunbc.fleet.fleet_host_truth_read.HostTruthCgroupLimitUnreadable { property: "memory.high at " + gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: host) + "'s leaf" }
     }
   }
 }
 
-fn host_truth_leaf_swap_read(host: NonEmptyStr, at_run: NonEmptyStr, limit: SystemdCgroupMemoryLimit) -> HostTruthRead {
+fn host_truth_leaf_swap_read(host: std.types.NonEmptyStr, at_run: std.types.NonEmptyStr, limit: extdeps.systemd.SystemdCgroupMemoryLimit) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
   match limit {
-    MemoryLimitBytes { bytes: b } => HostTruthObserved {
+    extdeps.systemd.MemoryLimitBytes { bytes: b } => gunbc.fleet.fleet_host_truth_read.HostTruthObserved {
       host: host,
-      axis: TruthSlotSwapBackingDeclared,
-      observed: TruthSize { size: b },
+      axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared,
+      observed: gunbc.fleet.fleet_host_truth_read.TruthSize { size: b },
       at_run: at_run,
       receipt: host_truth_source_receipt(carrier: "gunbc.host.host_memory_envelope_observe memory.swap.max")
     }
-    MemoryLimitUnbounded => HostTruthObserved {
+    extdeps.systemd.MemoryLimitUnbounded => gunbc.fleet.fleet_host_truth_read.HostTruthObserved {
       host: host,
-      axis: TruthSlotSwapBackingDeclared,
-      observed: TruthUnbounded,
+      axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared,
+      observed: gunbc.fleet.fleet_host_truth_read.TruthUnbounded,
       at_run: at_run,
       receipt: host_truth_source_receipt(carrier: "gunbc.host.host_memory_envelope_observe memory.swap.max=infinity")
     }
-    MemoryLimitAbsent => HostTruthReadRefused {
+    extdeps.systemd.MemoryLimitAbsent => gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused {
       host: host,
-      axis: TruthSlotSwapBackingDeclared,
-      cause: HostTruthCgroupLimitUnreadable { property: "memory.swap.max at " + host_truth_host_text(host: host) + "'s leaf" }
+      axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared,
+      cause: gunbc.fleet.fleet_host_truth_read.HostTruthCgroupLimitUnreadable { property: "memory.swap.max at " + gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: host) + "'s leaf" }
     }
   }
 }
 
 
 
-fn host_truth_identity_expectation(host: NonEmptyStr, declared_by: String) -> HostTruthExpectation {
-  match enrolled_fingerprint_for(host: host_truth_host_text(host: host)) {
-    Present { value: fingerprint } => HostTruthDeclared {
+fn host_truth_identity_expectation(host: std.types.NonEmptyStr, declared_by: String) -> gunbc.fleet.fleet_host_truth_read.HostTruthExpectation {
+  match gunbc.fleet.fleet_host_keys.enrolled_fingerprint_for(host: gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: host)) {
+    std.optional.Present { value: fingerprint } => gunbc.fleet.fleet_host_truth_read.HostTruthDeclared {
       host: host,
-      axis: TruthIdentityAnchoredNotAddressed,
-      expected: TruthMarking { text: fingerprint },
+      axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed,
+      expected: gunbc.fleet.fleet_host_truth_read.TruthMarking { text: fingerprint },
       declared_by: declared_by
     }
-    Absent => HostTruthNothingDeclared {
+    std.optional.Absent => gunbc.fleet.fleet_host_truth_read.HostTruthNothingDeclared {
       host: host,
-      axis: TruthIdentityAnchoredNotAddressed,
-      because: "no enrolled host-key row for " + host_truth_host_text(host: host) + " in gunbc.fleet.fleet_host_key_enrollment -- an unenrolled key is the model's gap to name, not the host's to fail"
+      axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed,
+      because: "no enrolled host-key row for " + gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: host) + " in gunbc.fleet.fleet_host_key_enrollment -- an unenrolled key is the model's gap to name, not the host's to fail"
     }
   }
 }
 
-fn host_truth_identity_read(host: NonEmptyStr, at_run: NonEmptyStr, presented: NonEmptyStr?) -> HostTruthRead {
+fn host_truth_identity_read(host: std.types.NonEmptyStr, at_run: std.types.NonEmptyStr, presented: std.types.NonEmptyStr?) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
   match presented {
-    Present { value: fingerprint } => HostTruthObserved {
+    std.optional.Present { value: fingerprint } => gunbc.fleet.fleet_host_truth_read.HostTruthObserved {
       host: host,
-      axis: TruthIdentityAnchoredNotAddressed,
-      observed: TruthMarking { text: fingerprint },
+      axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed,
+      observed: gunbc.fleet.fleet_host_truth_read.TruthMarking { text: fingerprint },
       at_run: at_run,
       receipt: host_truth_source_receipt(carrier: "gunbc.fleet.fleet_host_key_step scan receipt, third field of the known_hosts line")
     }
-    Absent => HostTruthReadBlank { host: host, axis: TruthIdentityAnchoredNotAddressed }
+    std.optional.Absent => gunbc.fleet.fleet_host_truth_read.HostTruthReadBlank { host: host, axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed }
   }
 }

@@ -1,81 +1,6 @@
 module v2.lens.module_graph
 
-import std.types { List, Map }
-import v2.compiler.normalized_tree { normalized_tree_record_declarations, normalized_tree_resource_declarations }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import v2.lens.reference_deps { import_rows_from_parsed_module, ImportRowsOk, ImportRowsFailed }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.algebra { Cons, Empty, FreeMonoid, collection_concat_shape, list_append, list_snoc_item, contains, fold_list, is_empty, list_map, list_reverse, empty_map, map_insert, string_contains }
-import std.host_text { starts_with, string_length, substring }
-import v2.std.witness { map_get_checked }
-import std.optional {
-  Absent,
-  Optional,
-  Present
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Textual,
-  Unavailable,
-  WholeFile,
-  bind_outcome,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node { Node, Symbol, symbol_eq }
-import v2.std.qualified_name {
-  QualifiedName,
-  qualified_name_to_dotted_string
-}
-import v2.std.text { String, string_eq }
-import v2.compiler.program_assembly {
-  dag_prepared_grammar,
-  dag_prepared_lex,
-  located_module_roots_from_source_root_ingest,
-}
-import v2.compiler.module_file_read {
-  ModuleFileAbsent,
-  ModuleFileDisagrees,
-  ModuleFileNoDeclaration,
-  ModuleFileRead,
-  ModuleFileUnread,
-  module_file_presence_acquired,
-  module_source_read,
-  module_source_read_acquired,
-}
-import v2.compiler.reference_site_collector {
-  ReferenceSiteCollection,
-  UnreadableModuleRoot,
-  collect_module_reference_sites
-}
-import v2.compiler.resolution_provenance {
-  ReferenceSite
-}
-import v2.compiler.source_authority {
-  ModuleNameDerived,
-  ModuleFileNotNamed,
-  SourceRef,
-  SourceRootIngest,
-  module_name_for_file
-}
-import v2.cli.repository_layout { repository_tree_of_root_argument, repository_module_file_of_path, repository_storage_layout }
-import v2.compiler.source_authority_read {
-  source_root_ingest_from_source_refs,
-  ObservedSourceRead,
-  observe_source_file
-}
-import v2.extdeps.languages.dag {
-  dag_language_model,
-  qualified_name_from_module_node,
-  dag_surface_edge_label,
-}
 
 type ModuleDeclarationFact {
   module: String
@@ -93,9 +18,9 @@ type ModuleDeclarationReading
   | ModuleDeclarationNotThere { module_name: String, cause: String }
   | ModuleDeclarationUnreadable { module_name: String, cause: String }
 
-fn module_declaration_readings(module_names: List<String>) -> List<ModuleDeclarationReading> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => list_map(
+fn module_declaration_readings(module_names: std.types.List<String>) -> std.types.List<ModuleDeclarationReading> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.list_map(
       xs: module_names,
       f: fn(n) {
         ModuleDeclarationUnreadable {
@@ -104,20 +29,20 @@ fn module_declaration_readings(module_names: List<String>) -> List<ModuleDeclara
         }
       },
     )
-    Accepted { value: prepared } => {
-      let lex = dag_prepared_lex()
-      list_map(
+    v2.std.diagnostic.Accepted { value: prepared } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      std.algebra.list_map(
         xs: module_names,
         f: fn(name) {
-          match module_source_read(module_name: name, prepared: prepared, lex: lex) {
-            ModuleFileRead { path: p, declared_module: d, imports: _ } =>
+          match v2.compiler.module_file_read.module_source_read(module_name: name, prepared: prepared, lex: lex) {
+            v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: d, imports: _ } =>
               ModuleDeclarationRead { fact: ModuleDeclarationFact { module: d, path: p } },
-            ModuleFileDisagrees { path: p, requested: _, declared: d } =>
+            v2.compiler.module_file_read.ModuleFileDisagrees { path: p, requested: _, declared: d } =>
               ModuleDeclarationNotThere {
                 module_name: name,
                 cause: concat("the file at ", concat(p, concat(" declares ", concat(d, ": it is not the file this name's path holds")))),
               },
-            ModuleFileAbsent { path: p, established: e, cause: c } =>
+            v2.compiler.module_file_read.ModuleFileAbsent { path: p, established: e, cause: c } =>
               if e {
                 ModuleDeclarationNotThere { module_name: name, cause: c }
               } else {
@@ -126,12 +51,12 @@ fn module_declaration_readings(module_names: List<String>) -> List<ModuleDeclara
                   cause: concat("the parent listing could not state whether ", concat(p, " is listed, so its absence is not established: ", c)),
                 }
               }
-            ModuleFileNoDeclaration { path: p, cause: c } =>
+            v2.compiler.module_file_read.ModuleFileNoDeclaration { path: p, cause: c } =>
               ModuleDeclarationNotThere {
                 module_name: name,
                 cause: concat(p, concat(" is present and parses, and carries no module line: ", c)),
               }
-            ModuleFileUnread { path: p, cause: c } =>
+            v2.compiler.module_file_read.ModuleFileUnread { path: p, cause: c } =>
               ModuleDeclarationUnreadable { module_name: name, cause: concat(p, concat(": ", c)) }
           }
         },
@@ -142,36 +67,36 @@ fn module_declaration_readings(module_names: List<String>) -> List<ModuleDeclara
 
 fn module_declaration_reading(module_name: String) -> ModuleDeclarationReading {
   match module_declaration_readings(module_names: [module_name]) {
-    Cons { head: reading, tail: _ } => reading
-    Empty => ModuleDeclarationUnreadable {
+    std.algebra.Cons { head: reading, tail: _ } => reading
+    std.algebra.Empty => ModuleDeclarationUnreadable {
       module_name: module_name,
       cause: "no reading was taken",
     }
   }
 }
 
-fn module_declaration_unread(readings: List<ModuleDeclarationReading>) -> List<ModuleDeclarationReading> {
-  fold_list(
+fn module_declaration_unread(readings: std.types.List<ModuleDeclarationReading>) -> std.types.List<ModuleDeclarationReading> {
+  std.algebra.fold_list(
     xs: readings,
     empty: [],
     cons: fn(acc, reading) {
       match reading {
         ModuleDeclarationRead { fact: _ } => acc
         ModuleDeclarationNotThere { module_name: _, cause: _ } => acc
-        ModuleDeclarationUnreadable { module_name: _, cause: _ } => list_snoc_item(xs: acc, item: reading)
+        ModuleDeclarationUnreadable { module_name: _, cause: _ } => std.algebra.list_snoc_item(xs: acc, item: reading)
       }
     },
   )
 }
 
-fn module_declaration_not_there(readings: List<ModuleDeclarationReading>) -> List<String> {
-  fold_list(
+fn module_declaration_not_there(readings: std.types.List<ModuleDeclarationReading>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: readings,
     empty: [],
     cons: fn(acc, reading) {
       match reading {
         ModuleDeclarationRead { fact: _ } => acc
-        ModuleDeclarationNotThere { module_name: m, cause: _ } => list_snoc_item(xs: acc, item: m)
+        ModuleDeclarationNotThere { module_name: m, cause: _ } => std.algebra.list_snoc_item(xs: acc, item: m)
         ModuleDeclarationUnreadable { module_name: _, cause: _ } => acc
       }
     },
@@ -179,20 +104,20 @@ fn module_declaration_not_there(readings: List<ModuleDeclarationReading>) -> Lis
 }
 
 fn module_declaration_reading_for(
-  readings: List<ModuleDeclarationReading>,
+  readings: std.types.List<ModuleDeclarationReading>,
   module_name: String,
-) -> Optional<ModuleDeclarationReading> {
-  fold_list(
+) -> std.optional.Optional<ModuleDeclarationReading> {
+  std.algebra.fold_list(
     xs: readings,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, reading) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if module_declaration_reading_name(reading: reading) == module_name {
-            Present { value: reading }
+            std.optional.Present { value: reading }
           } else {
-            Absent
+            std.optional.Absent
           }
       }
     },
@@ -215,25 +140,25 @@ fn module_is_declared(module_name: String) -> Bool {
   }
 }
 
-fn module_import_names(module_name: String) -> List<String> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: prepared } =>
-      match module_source_read(module_name: module_name, prepared: prepared, lex: dag_prepared_lex()) {
-        ModuleFileRead { path: _, declared_module: _, imports: names } => names
-        ModuleFileAbsent { path: _, established: _, cause: _ } => []
-        ModuleFileNoDeclaration { path: _, cause: _ } => []
-        ModuleFileUnread { path: _, cause: _ } => []
-        ModuleFileDisagrees { path: _, requested: _, declared: _ } => []
+fn module_import_names(module_name: String) -> std.types.List<String> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: prepared } =>
+      match v2.compiler.module_file_read.module_source_read(module_name: module_name, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: _, imports: names } => names
+        v2.compiler.module_file_read.ModuleFileAbsent { path: _, established: _, cause: _ } => []
+        v2.compiler.module_file_read.ModuleFileNoDeclaration { path: _, cause: _ } => []
+        v2.compiler.module_file_read.ModuleFileUnread { path: _, cause: _ } => []
+        v2.compiler.module_file_read.ModuleFileDisagrees { path: _, requested: _, declared: _ } => []
       }
   }
 }
 
 fn module_imports_module(module_name: String, imported: String) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: module_import_names(module_name: module_name),
     empty: false,
-    cons: fn(acc, name) { if acc { true } else { string_eq(a: name, b: imported) } }
+    cons: fn(acc, name) { if acc { true } else { v2.std.text.string_eq(a: name, b: imported) } }
   )
 }
 
@@ -245,25 +170,25 @@ type ModuleDependencyEdge {
 
 data dependency_edge_source_migration_note: String = "EDGE SOURCE, isolated as the single swappable fact producer (operator constraint, 2026-07-10, on the entry_file_touched reground): today dependency_resolution_facts_live unions import_resolution_facts_live with strict-tier reference_derived_import_resolution_facts_live (host twin selection_adjacency in cli_run.rs). The namespace-only resolution thread (operator-signed 2026-07-06) deletes the import grammar at its terminal step and derives dependencies from container.member references instead — when that lands, dependency_resolution_facts_live swaps to reference_derived_resolution_facts and nothing above it changes: dependency_closure, import_closure, and every consumer of the closure query are edge-source-agnostic by construction (they read ModuleDependencyEdge rows as data, never import syntax). Do not add a second edge producer beside the surviving edge reads; the swap replaces the body of the one that answers the question. (Record updated by gunbc.plans.interpreter_back_doors layer 1: dependency_resolution_facts_live is deleted with the four census builtins, and so is its keyed form dependency_resolution_facts_at_live with the interpreter builtin dependency_resolution_facts_at (manager ruling msg_30e84b1f). The surviving edge producers are the compiler reads -- v2.compiler.module_file_read module_source_read per named module (the re-homed live closure and this module's discovery walk) -- and the reference-derived twin.)"
 
-data reference_derived_edge_source_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data reference_derived_edge_source_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.lens.module_graph",
     decl_name: "reference_derived_resolution_facts",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 
 
 
-fn module_declaration_facts_via_read(module_name: String) -> List<ModuleDeclarationFact> {
-  fold_list(
-    xs: module_declaration_readings(module_names: list_snoc_item(xs: [], item: module_name)),
+fn module_declaration_facts_via_read(module_name: String) -> std.types.List<ModuleDeclarationFact> {
+  std.algebra.fold_list(
+    xs: module_declaration_readings(module_names: std.algebra.list_snoc_item(xs: [], item: module_name)),
     empty: [],
     cons: fn(acc, reading) {
       match reading {
-        ModuleDeclarationRead { fact: fact } => list_snoc_item(xs: acc, item: fact)
+        ModuleDeclarationRead { fact: fact } => std.algebra.list_snoc_item(xs: acc, item: fact)
         ModuleDeclarationNotThere { module_name: _, cause: _ } => acc
         ModuleDeclarationUnreadable { module_name: _, cause: _ } => acc
       }
@@ -279,10 +204,10 @@ fn import_fact_to_dependency_edge(edge: ImportResolutionFact) -> ModuleDependenc
   }
 }
 fn dependency_resolution_facts_accounted(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<String> {
+  pool_roots: std.types.List<String>,
+  importer_roots: std.types.List<String>,
+  exclude_substrings: std.types.List<String>
+) -> std.types.List<String> {
   dependency_resolution_facts_accounted(
     pool_roots: pool_roots,
     importer_roots: importer_roots,
@@ -291,10 +216,10 @@ fn dependency_resolution_facts_accounted(
 }
 
 fn dependency_resolution_facts_accounted_live(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<String> {
+  pool_roots: std.types.List<String>,
+  importer_roots: std.types.List<String>,
+  exclude_substrings: std.types.List<String>
+) -> std.types.List<String> {
   dependency_resolution_facts_accounted(
     pool_roots: pool_roots,
     importer_roots: importer_roots,
@@ -303,77 +228,77 @@ fn dependency_resolution_facts_accounted_live(
 }
 
 
-fn dependency_edges_from_import_facts(edges: List<ImportResolutionFact>) -> List<ModuleDependencyEdge> {
-  list_reverse(xs: fold_list(
+fn dependency_edges_from_import_facts(edges: std.types.List<ImportResolutionFact>) -> std.types.List<ModuleDependencyEdge> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: edges,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, edge) {
-      Cons { head: import_fact_to_dependency_edge(edge: edge), tail: acc }
+      std.algebra.Cons { head: import_fact_to_dependency_edge(edge: edge), tail: acc }
     }
   ))
 }
 
-data no_located_roots: List<LocatedModuleRoot> = []
+data no_located_roots: std.types.List<LocatedModuleRoot> = []
 
-data no_source_refs: List<SourceRef> = []
+data no_source_refs: std.types.List<v2.compiler.source_authority.SourceRef> = []
 
-data no_reference_derived_edges: List<ModuleDependencyEdge> = []
+data no_reference_derived_edges: std.types.List<ModuleDependencyEdge> = []
 
-data no_reference_sites: FreeMonoid<ReferenceSite> = Empty
+data no_reference_sites: std.algebra.FreeMonoid<v2.compiler.resolution_provenance.ReferenceSite> = std.algebra.Empty
 
-data no_declared_paths: FreeMonoid<String> = Empty
+data no_declared_paths: std.algebra.FreeMonoid<String> = std.algebra.Empty
 
 type ReferenceDerivedPool {
-  pool_roots: List<String>
-  roster: FreeMonoid<QualifiedName>
-  qn_by_path: Map<String, QualifiedName>
-  declared_paths: FreeMonoid<String>
+  pool_roots: std.types.List<String>
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>
+  qn_by_path: std.types.Map<String, v2.std.qualified_name.QualifiedName>
+  declared_paths: std.algebra.FreeMonoid<String>
 }
 
 type LocatedModuleRoot {
   path: String
-  root: Node
-  tree: Optional<v2.compiler.normalized_tree.NormalizedTree>
-  record_declarations: FreeMonoid<Symbol>
-  resource_declarations: FreeMonoid<Symbol>
+  root: v2.std.node.Node
+  tree: std.optional.Optional<v2.compiler.normalized_tree.NormalizedTree>
+  record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
+  resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>
 }
 
 type ReferenceDerivedEdgeFold {
-  edges: List<ModuleDependencyEdge>
-  unreadable_roots: FreeMonoid<UnreadableModuleRoot>
+  edges: std.types.List<ModuleDependencyEdge>
+  unreadable_roots: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.UnreadableModuleRoot>
 }
 
 data empty_reference_derived_edge_fold: ReferenceDerivedEdgeFold = ReferenceDerivedEdgeFold {
   edges: [],
-  unreadable_roots: Empty
+  unreadable_roots: std.algebra.Empty
 }
 
 fn reference_derived_edge_fold_is_total(fold: ReferenceDerivedEdgeFold) -> Bool {
-  is_empty(xs: fold.unreadable_roots)
+  std.algebra.is_empty(xs: fold.unreadable_roots)
 }
 
-fn reference_derived_path_excluded(path: String, exclude_substrings: List<String>) -> Bool {
-  any(xs: exclude_substrings, predicate: fn(sub) { string_contains(s: path, pattern: sub) })
+fn reference_derived_path_excluded(path: String, exclude_substrings: std.types.List<String>) -> Bool {
+  any(xs: exclude_substrings, predicate: fn(sub) { std.algebra.string_contains(s: path, pattern: sub) })
 }
 
-fn reference_derived_path_under_roots(path: String, roots: List<String>) -> Bool {
-  any(xs: roots, predicate: fn(root) { starts_with(text: path, prefix: concat(root, "/")) })
+fn reference_derived_path_under_roots(path: String, roots: std.types.List<String>) -> Bool {
+  any(xs: roots, predicate: fn(root) { std.host_text.starts_with(text: path, prefix: concat(root, "/")) })
 }
 
 fn path_is_under_pool_root(path: String, root: String) -> Bool {
-  path == root || starts_with(text: path, prefix: concat(root, "/"))
+  path == root || std.host_text.starts_with(text: path, prefix: concat(root, "/"))
 }
 
-fn discovering_pool_root(path: String, pool_roots: List<String>) -> Optional<String> {
-  fold_list(
+fn discovering_pool_root(path: String, pool_roots: std.types.List<String>) -> std.optional.Optional<String> {
+  std.algebra.fold_list(
     xs: pool_roots,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, root) {
       match acc {
-        Present { value: found } => Present { value: found }
-        Absent => match path_is_under_pool_root(path: path, root: root) {
-          true => Present { value: root }
-          false => Absent
+        std.optional.Present { value: found } => std.optional.Present { value: found }
+        std.optional.Absent => match path_is_under_pool_root(path: path, root: root) {
+          true => std.optional.Present { value: root }
+          false => std.optional.Absent
         }
       }
     }
@@ -382,26 +307,26 @@ fn discovering_pool_root(path: String, pool_roots: List<String>) -> Optional<Str
 
 fn source_root_of_declared_path(
   path: String,
-  pool_roots: List<String>
-) -> Outcome<v2.std.cross_tree.import_model.SourceRootRef> {
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<v2.std.cross_tree.import_model.SourceRootRef> {
   match discovering_pool_root(path: path, pool_roots: pool_roots) {
-    Absent =>
-      outcome_rejected(
-        d: Diagnostic {
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
+        d: v2.std.diagnostic.Diagnostic {
           reason: ^declared_module_pool_root_unknown,
-          at: Textual { file: ^declared_module_pool_root_unknown, extent: WholeFile },
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.Textual { file: ^declared_module_pool_root_unknown, extent: v2.std.diagnostic.WholeFile },
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }
       )
-    Present { value: origin } =>
-      match repository_tree_of_root_argument(argument: origin) {
-        Present { value: tree } => outcome_accepted(value: tree)
-        Absent =>
-          outcome_rejected(
-            d: Diagnostic {
+    std.optional.Present { value: origin } =>
+      match v2.cli.repository_layout.repository_tree_of_root_argument(argument: origin) {
+        std.optional.Present { value: tree } => v2.std.diagnostic.outcome_accepted(value: tree)
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            d: v2.std.diagnostic.Diagnostic {
               reason: ^declared_module_source_root_undetermined,
-              at: Textual { file: ^declared_module_source_root_undetermined, extent: WholeFile },
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.Textual { file: ^declared_module_source_root_undetermined, extent: v2.std.diagnostic.WholeFile },
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }
           )
       }
@@ -409,21 +334,21 @@ fn source_root_of_declared_path(
 }
 
 fn source_refs_from_declared_minted(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>,
-  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> SourceRef
-) -> Outcome<List<SourceRef>> {
-  fold_list(
+  declared: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>,
+  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.SourceRef
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.source_authority.SourceRef>> {
+  std.algebra.fold_list(
     xs: declared,
-    empty: outcome_accepted(value: no_source_refs),
+    empty: v2.std.diagnostic.outcome_accepted(value: no_source_refs),
     cons: fn(acc, fact) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: acc,
         f: fn(refs) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: source_root_of_declared_path(path: fact.path, pool_roots: pool_roots),
             f: fn(tree) {
-              outcome_accepted(value: list_snoc_item(xs: refs, item: mint(fact.path, tree)))
+              v2.std.diagnostic.outcome_accepted(value: std.algebra.list_snoc_item(xs: refs, item: mint(fact.path, tree)))
             }
           )
         }
@@ -433,30 +358,30 @@ fn source_refs_from_declared_minted(
 }
 
 fn observe_declared_paths(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<List<ObservedSourceRead>> {
-  fold_list(
+  declared: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>> {
+  std.algebra.fold_list(
     xs: declared,
-    empty: outcome_accepted(value: no_observed_reads),
+    empty: v2.std.diagnostic.outcome_accepted(value: no_observed_reads),
     cons: fn(acc, fact) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: acc,
         f: fn(observed) {
           if observation_path_already_present(xs: observed, path: fact.path) {
-            outcome_accepted(value: observed)
+            v2.std.diagnostic.outcome_accepted(value: observed)
           } else {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: source_root_of_declared_path(path: fact.path, pool_roots: pool_roots),
               f: fn(tree) {
-                bind_outcome(
+                v2.std.diagnostic.bind_outcome(
                   o: v2.compiler.source_authority_read.observe_source_file(
                     path: fact.path,
                     source_root: tree
                   ),
                   f: fn(observation) {
-                    outcome_accepted(
-                      value: list_snoc_item(xs: observed, item: observation)
+                    v2.std.diagnostic.outcome_accepted(
+                      value: std.algebra.list_snoc_item(xs: observed, item: observation)
                     )
                   }
                 )
@@ -469,8 +394,8 @@ fn observe_declared_paths(
   )
 }
 
-fn observation_path_already_present(xs: List<ObservedSourceRead>, path: String) -> Bool {
-  fold_list(
+fn observation_path_already_present(xs: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>, path: String) -> Bool {
+  std.algebra.fold_list(
     xs: xs,
     empty: false,
     cons: fn(acc, observation) {
@@ -480,40 +405,40 @@ fn observation_path_already_present(xs: List<ObservedSourceRead>, path: String) 
 }
 
 fn snoc_observations_unseen(
-  acc: List<ObservedSourceRead>,
-  more: List<ObservedSourceRead>
-) -> List<ObservedSourceRead> {
-  fold_list(
+  acc: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>,
+  more: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
+) -> std.types.List<v2.compiler.source_authority_read.ObservedSourceRead> {
+  std.algebra.fold_list(
     xs: more,
     empty: acc,
     cons: fn(inner, observation) {
       if observation_path_already_present(xs: inner, path: observation.source_ref.path) {
         inner
       } else {
-        list_snoc_item(xs: inner, item: observation)
+        std.algebra.list_snoc_item(xs: inner, item: observation)
       }
     }
   )
 }
 
 fn source_refs_from_declared(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<List<SourceRef>> {
+  declared: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.source_authority.SourceRef>> {
   source_refs_from_declared_minted(declared: declared, pool_roots: pool_roots, mint: observed_source_mint)
 }
 
 fn observed_source_mint(
   path: String,
   source_root: v2.std.cross_tree.import_model.SourceRootRef
-) -> SourceRef {
+) -> v2.compiler.source_authority.SourceRef {
   v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: path, source_root: source_root)
 }
 
 fn placeholder_source_refs_from_declared(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<List<SourceRef>> {
+  declared: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.source_authority.SourceRef>> {
   source_refs_from_declared_minted(
     declared: declared,
     pool_roots: pool_roots,
@@ -522,24 +447,24 @@ fn placeholder_source_refs_from_declared(
 }
 
 fn located_roots_from_source_root_ingest(
-  ingest: SourceRootIngest
-) -> Outcome<List<LocatedModuleRoot>> {
-  bind_outcome(
-    o: located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()),
+  ingest: v2.compiler.source_authority.SourceRootIngest
+) -> v2.std.diagnostic.Outcome<std.types.List<LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(ingest: ingest, lm: v2.extdeps.languages.dag.dag_language_model()),
     f: fn(located) {
-      outcome_accepted(
-        value: fold_list(
+      v2.std.diagnostic.outcome_accepted(
+        value: std.algebra.fold_list(
           xs: located,
           empty: no_located_roots,
           cons: fn(acc, item) {
-            list_snoc_item(
+            std.algebra.list_snoc_item(
               xs: acc,
               item: LocatedModuleRoot {
                 path: item.path,
                 root: item.tree.root,
-                tree: Present { value: item.tree },
-                record_declarations: normalized_tree_record_declarations(t: item.tree),
-                resource_declarations: normalized_tree_resource_declarations(t: item.tree)
+                tree: std.optional.Present { value: item.tree },
+                record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: item.tree),
+                resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: item.tree)
               }
             )
           }
@@ -549,74 +474,74 @@ fn located_roots_from_source_root_ingest(
   )
 }
 
-fn site_is_import_syntax_mention(site: ReferenceSite) -> Bool {
+fn site_is_import_syntax_mention(site: v2.compiler.resolution_provenance.ReferenceSite) -> Bool {
   fold(site.position, init: false, f: fn(found, label) {
     found
-      || (label == dag_surface_edge_label(edge: ^dag_surface_import_decl))
-      || (label == dag_surface_edge_label(edge: ^dag_surface_import_block))
-      || (label == dag_surface_edge_label(edge: ^dag_surface_import_decl_qualified_name))
+      || (label == v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_import_decl))
+      || (label == v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_import_block))
+      || (label == v2.extdeps.languages.dag.dag_surface_edge_label(edge: ^dag_surface_import_decl_qualified_name))
   })
 }
 
 fn reference_sites_excluding_import_syntax(
-  sites: FreeMonoid<ReferenceSite>
-) -> FreeMonoid<ReferenceSite> {
-  fold_list(
+  sites: std.algebra.FreeMonoid<v2.compiler.resolution_provenance.ReferenceSite>
+) -> std.algebra.FreeMonoid<v2.compiler.resolution_provenance.ReferenceSite> {
+  std.algebra.fold_list(
     xs: sites,
     empty: no_reference_sites,
     cons: fn(acc, site) {
       if site_is_import_syntax_mention(site: site) {
         acc
       } else {
-        list_snoc_item(xs: acc, item: site)
+        std.algebra.list_snoc_item(xs: acc, item: site)
       }
     }
   )
 }
 
 fn snoc_reference_edge_unique(
-  acc: List<ModuleDependencyEdge>,
+  acc: std.types.List<ModuleDependencyEdge>,
   edge: ModuleDependencyEdge
-) -> List<ModuleDependencyEdge> {
+) -> std.types.List<ModuleDependencyEdge> {
   if any(xs: acc, predicate: fn(existing) {
     existing.path == edge.path && existing.target_module == edge.target_module
   }) {
     acc
   } else {
-    list_snoc_item(xs: acc, item: edge)
+    std.algebra.list_snoc_item(xs: acc, item: edge)
   }
 }
 
-fn resolved_reference_paths(n: Node, acc: List<QualifiedName>) -> List<QualifiedName> {
+fn resolved_reference_paths(n: v2.std.node.Node, acc: std.types.List<v2.std.qualified_name.QualifiedName>) -> std.types.List<v2.std.qualified_name.QualifiedName> {
   let here = match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
-    Present { value: p } => list_snoc_item(xs: acc, item: p)
-    Absent => acc
+    std.optional.Present { value: p } => std.algebra.list_snoc_item(xs: acc, item: p)
+    std.optional.Absent => acc
   }
   fold(n.children, init: here, f: fn(a, e) { resolved_reference_paths(n: e.target, acc: a) })
 }
 
 fn resolved_owner_dotted(
-  resolved_root: Node,
-  roster: FreeMonoid<QualifiedName>,
-  self_qn: QualifiedName
-) -> List<String> {
-  fold_list(
+  resolved_root: v2.std.node.Node,
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  self_qn: v2.std.qualified_name.QualifiedName
+) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: resolved_reference_paths(n: resolved_root, acc: []),
     empty: [],
     cons: fn(acc, p) {
       match v2.std.qualified_name.qualified_name_owning_module(roster: roster, target: p) {
-        Present { value: owner } =>
+        std.optional.Present { value: owner } =>
           if owner == self_qn {
             acc
           } else {
-            let dotted = qualified_name_to_dotted_string(qn: owner)
-            if contains(xs: acc, item: dotted, eq: string_eq) {
+            let dotted = v2.std.qualified_name.qualified_name_to_dotted_string(qn: owner)
+            if std.algebra.contains(xs: acc, item: dotted, eq: v2.std.text.string_eq) {
               acc
             } else {
-              list_snoc_item(xs: acc, item: dotted)
+              std.algebra.list_snoc_item(xs: acc, item: dotted)
             }
           }
-        Absent => acc
+        std.optional.Absent => acc
       }
     }
   )
@@ -624,9 +549,9 @@ fn resolved_owner_dotted(
 
 fn edges_from_resolved_owners(
   rel_path: String,
-  owners: List<String>
-) -> List<ModuleDependencyEdge> {
-  fold_list(
+  owners: std.types.List<String>
+) -> std.types.List<ModuleDependencyEdge> {
+  std.algebra.fold_list(
     xs: owners,
     empty: no_reference_derived_edges,
     cons: fn(acc, o) {
@@ -643,24 +568,24 @@ fn edges_from_resolved_owners(
 }
 
 fn reference_derived_pool_from_declared_facts(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
+  declared: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
 ) -> ReferenceDerivedPool {
-  let base = fold_list(
+  let base = std.algebra.fold_list(
     xs: declared,
     empty: empty_reference_derived_pool(),
     cons: fn(pool, fact) {
       match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: fact.path) {
-        Present { value: _ } => pool
-        Absent =>
+        std.optional.Present { value: _ } => pool
+        std.optional.Absent =>
           if fact.module == "" {
             pool
           } else {
             let module_qn = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: fact.module)
             ReferenceDerivedPool {
               pool_roots: pool.pool_roots,
-              roster: list_snoc_item(xs: pool.roster, item: module_qn),
-              qn_by_path: map_insert(m: pool.qn_by_path, key: fact.path, value: module_qn),
+              roster: std.algebra.list_snoc_item(xs: pool.roster, item: module_qn),
+              qn_by_path: std.algebra.map_insert(m: pool.qn_by_path, key: fact.path, value: module_qn),
               declared_paths: pool.declared_paths
             }
           }
@@ -676,14 +601,14 @@ fn reference_derived_pool_from_declared_facts(
 }
 
 fn load_reference_derived_pool(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<ReferenceDerivedPool> {
-  bind_outcome(
+  declared: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<ReferenceDerivedPool> {
+  v2.std.diagnostic.bind_outcome(
     o: load_declared_paths_from_declared_facts(declared: declared, pool_roots: pool_roots),
     f: fn(declared_paths) {
       let base = reference_derived_pool_from_declared_facts(declared: declared, pool_roots: pool_roots)
-      outcome_accepted(
+      v2.std.diagnostic.outcome_accepted(
         value: ReferenceDerivedPool {
           pool_roots: base.pool_roots,
           roster: base.roster,
@@ -695,9 +620,9 @@ fn load_reference_derived_pool(
   )
 }
 
-fn sites_for_reference_edge_fold(root: Node) -> ReferenceSiteCollection {
-  let collected = collect_module_reference_sites(root: root)
-  ReferenceSiteCollection {
+fn sites_for_reference_edge_fold(root: v2.std.node.Node) -> v2.compiler.reference_site_collector.ReferenceSiteCollection {
+  let collected = v2.compiler.reference_site_collector.collect_module_reference_sites(root: root)
+  v2.compiler.reference_site_collector.ReferenceSiteCollection {
     sites: reference_sites_excluding_import_syntax(sites: collected.sites),
     unreadable_roots: collected.unreadable_roots
   }
@@ -705,7 +630,7 @@ fn sites_for_reference_edge_fold(root: Node) -> ReferenceSiteCollection {
 
 fn emit_reference_edges_for_located_root(
   path: String,
-  root: Node,
+  root: v2.std.node.Node,
   pool: ReferenceDerivedPool
 ) -> ReferenceDerivedEdgeFold {
   reference_edges_for_located_root_sites(
@@ -718,29 +643,29 @@ fn emit_reference_edges_for_located_root(
 
 fn reference_edges_for_located_root_sites(
   path: String,
-  root: Node,
+  root: v2.std.node.Node,
   pool: ReferenceDerivedPool,
-  collected: ReferenceSiteCollection
+  collected: v2.compiler.reference_site_collector.ReferenceSiteCollection
 ) -> ReferenceDerivedEdgeFold {
   match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: path) {
-    Absent =>
+    std.optional.Absent =>
       ReferenceDerivedEdgeFold {
         edges: no_reference_derived_edges,
         unreadable_roots: collected.unreadable_roots
       }
-    Present { value: module_qn } =>
-      match import_rows_from_parsed_module(root: root) {
-        ImportRowsFailed { reason: _ } =>
+    std.optional.Present { value: module_qn } =>
+      match v2.lens.reference_deps.import_rows_from_parsed_module(root: root) {
+        v2.lens.reference_deps.ImportRowsFailed { reason: _ } =>
           ReferenceDerivedEdgeFold {
             edges: no_reference_derived_edges,
             unreadable_roots: collected.unreadable_roots
           }
-        ImportRowsOk { rows } =>
+        v2.lens.reference_deps.ImportRowsOk { rows } =>
           ReferenceDerivedEdgeFold {
             edges: fold_reference_sites_to_edges(
               sites: collected.sites,
-              targets: list_map(xs: rows, f: fn(row) { row.target }),
-              bindings: Empty,
+              targets: std.algebra.list_map(xs: rows, f: fn(row) { row.target }),
+              bindings: std.algebra.Empty,
               roster: pool.roster,
               backing: pool.declared_paths,
               self_qn: module_qn,
@@ -753,52 +678,52 @@ fn reference_edges_for_located_root_sites(
 }
 
 type SiteImportWalkState {
-  p_rest: QualifiedName
-  t_rest: QualifiedName
+  p_rest: v2.std.qualified_name.QualifiedName
+  t_rest: v2.std.qualified_name.QualifiedName
   aligned: Bool
-  found: Optional<String>
+  found: std.optional.Optional<String>
 }
 
 fn site_import_walk_step(
   st: SiteImportWalkState,
-  sym: Symbol,
-  roster: FreeMonoid<QualifiedName>,
-  backing: FreeMonoid<String>,
-  self_qn: QualifiedName
+  sym: v2.std.node.Symbol,
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  backing: std.algebra.FreeMonoid<String>,
+  self_qn: v2.std.qualified_name.QualifiedName
 ) -> SiteImportWalkState {
   match st.found {
-    Present { value: seen } => st
-    Absent =>
+    std.optional.Present { value: seen } => st
+    std.optional.Absent =>
       if !st.aligned {
         st
       } else {
         match st.t_rest {
-          Empty => st
-          Cons { head: tsym, tail: ttail } =>
-            if !symbol_eq(a: tsym, b: sym) {
+          std.algebra.Empty => st
+          std.algebra.Cons { head: tsym, tail: ttail } =>
+            if !v2.std.node.symbol_eq(a: tsym, b: sym) {
               SiteImportWalkState { p_rest: st.p_rest, t_rest: st.t_rest, aligned: false, found: st.found }
             } else {
               match st.p_rest {
-                Empty =>
+                std.algebra.Empty =>
                   SiteImportWalkState { p_rest: st.p_rest, t_rest: st.t_rest, aligned: false, found: st.found }
-                Cons { head: psym, tail: ptail } =>
-                  if !symbol_eq(a: psym, b: tsym) {
+                std.algebra.Cons { head: psym, tail: ptail } =>
+                  if !v2.std.node.symbol_eq(a: psym, b: tsym) {
                     SiteImportWalkState { p_rest: st.p_rest, t_rest: st.t_rest, aligned: false, found: st.found }
                   } else {
-                    let candidate = list_append(left: ttail, right: ptail)
+                    let candidate = std.algebra.list_append(left: ttail, right: ptail)
                     match declaration_backed_owner(candidate: candidate, roster: roster, backing: backing) {
-                      Present { value: owner_dotted } =>
-                        if owner_dotted == qualified_name_to_dotted_string(qn: self_qn) {
-                          SiteImportWalkState { p_rest: ptail, t_rest: ttail, aligned: st.aligned, found: Absent }
+                      std.optional.Present { value: owner_dotted } =>
+                        if owner_dotted == v2.std.qualified_name.qualified_name_to_dotted_string(qn: self_qn) {
+                          SiteImportWalkState { p_rest: ptail, t_rest: ttail, aligned: st.aligned, found: std.optional.Absent }
                         } else {
                           SiteImportWalkState {
                             p_rest: ptail,
                             t_rest: ttail,
                             aligned: st.aligned,
-                            found: Present { value: owner_dotted }
+                            found: std.optional.Present { value: owner_dotted }
                           }
                         }
-                      Absent =>
+                      std.optional.Absent =>
                         SiteImportWalkState { p_rest: ptail, t_rest: ttail, aligned: st.aligned, found: st.found }
                     }
                   }
@@ -810,25 +735,25 @@ fn site_import_walk_step(
 }
 
 fn import_prefixed_owner_dotted(
-  spelling: QualifiedName,
-  target: QualifiedName,
-  roster: FreeMonoid<QualifiedName>,
-  backing: FreeMonoid<String>,
-  self_qn: QualifiedName
-) -> Optional<String> {
-  let walked = fold_list(
+  spelling: v2.std.qualified_name.QualifiedName,
+  target: v2.std.qualified_name.QualifiedName,
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  backing: std.algebra.FreeMonoid<String>,
+  self_qn: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<String> {
+  let walked = std.algebra.fold_list(
     xs: target,
-    empty: SiteImportWalkState { p_rest: spelling, t_rest: target, aligned: true, found: Absent },
+    empty: SiteImportWalkState { p_rest: spelling, t_rest: target, aligned: true, found: std.optional.Absent },
     cons: fn(st, sym) { site_import_walk_step(st: st, sym: sym, roster: roster, backing: backing, self_qn: self_qn) }
   )
   walked.found
 }
 
-fn declared_paths_from_roots(roots: FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>) -> FreeMonoid<String> {
+fn declared_paths_from_roots(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>) -> std.algebra.FreeMonoid<String> {
   match v2.compiler.name_resolve.validate_module_roots(roots: roots) {
-    Rejected { diagnostics: _ } => no_declared_paths
-    Accepted { value: validated, diagnostics: _ } =>
-      fold_list(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => no_declared_paths
+    v2.std.diagnostic.Accepted { value: validated, diagnostics: _ } =>
+      std.algebra.fold_list(
         xs: std.algebra.map_support_keys(
           m: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
             index: v2.std.symbol_index.empty_symbol_index(),
@@ -837,46 +762,46 @@ fn declared_paths_from_roots(roots: FreeMonoid<v2.compiler.normalized_tree.Norma
         ),
         empty: no_declared_paths,
         cons: fn(acc, key) {
-          list_snoc_item(xs: acc, item: qualified_name_to_dotted_string(qn: key))
+          std.algebra.list_snoc_item(xs: acc, item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: key))
         }
       )
   }
 }
 
-fn declared_paths_from_tree_list(trees: List<v2.compiler.normalized_tree.NormalizedTree>) -> FreeMonoid<String> {
+fn declared_paths_from_tree_list(trees: std.types.List<v2.compiler.normalized_tree.NormalizedTree>) -> std.algebra.FreeMonoid<String> {
   declared_paths_from_roots(
-    roots: fold_list(
+    roots: std.algebra.fold_list(
       xs: trees,
-      empty: Empty,
-      cons: fn(acc, tree) { list_snoc_item(xs: acc, item: tree) }
+      empty: std.algebra.Empty,
+      cons: fn(acc, tree) { std.algebra.list_snoc_item(xs: acc, item: tree) }
     )
   )
 }
 
-fn declared_paths_from_located_ingest(ingest: SourceRootIngest) -> FreeMonoid<String> {
-  match located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()) {
-    Accepted { value: located, diagnostics: _ } =>
+fn declared_paths_from_located_ingest(ingest: v2.compiler.source_authority.SourceRootIngest) -> std.algebra.FreeMonoid<String> {
+  match v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(ingest: ingest, lm: v2.extdeps.languages.dag.dag_language_model()) {
+    v2.std.diagnostic.Accepted { value: located, diagnostics: _ } =>
       declared_paths_from_tree_list(
-        trees: fold_list(
+        trees: std.algebra.fold_list(
           xs: located,
-          empty: Empty,
-          cons: fn(acc, item) { list_snoc_item(xs: acc, item: item.tree) }
+          empty: std.algebra.Empty,
+          cons: fn(acc, item) { std.algebra.list_snoc_item(xs: acc, item: item.tree) }
         )
       )
-    Rejected { diagnostics: _ } => no_declared_paths
+    v2.std.diagnostic.Rejected { diagnostics: _ } => no_declared_paths
   }
 }
 
-fn load_declared_paths_from_source_refs(refs: List<SourceRef>) -> Outcome<FreeMonoid<String>> {
-  outcome_accepted(
-    value: fold_list(
+fn load_declared_paths_from_source_refs(refs: std.types.List<v2.compiler.source_authority.SourceRef>) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<String>> {
+  v2.std.diagnostic.outcome_accepted(
+    value: std.algebra.fold_list(
       xs: refs,
       empty: no_declared_paths,
       cons: fn(acc, ref) {
-        match source_root_ingest_from_source_refs(refs: [ref]) {
-          Accepted { value: ingest, diagnostics: _ } =>
-            list_append(left: acc, right: declared_paths_from_located_ingest(ingest: ingest))
-          Rejected { diagnostics: _ } => acc
+        match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: [ref]) {
+          v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
+            std.algebra.list_append(left: acc, right: declared_paths_from_located_ingest(ingest: ingest))
+          v2.std.diagnostic.Rejected { diagnostics: _ } => acc
         }
       }
     )
@@ -884,17 +809,17 @@ fn load_declared_paths_from_source_refs(refs: List<SourceRef>) -> Outcome<FreeMo
 }
 
 fn load_declared_paths_from_declared_facts(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<FreeMonoid<String>> {
-  let refs = fold_list(
+  declared: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<String>> {
+  let refs = std.algebra.fold_list(
     xs: declared,
     empty: no_source_refs,
     cons: fn(acc, fact) {
       match source_root_of_declared_path(path: fact.path, pool_roots: pool_roots) {
-        Accepted { value: tree, diagnostics: _ } =>
-          list_snoc_item(xs: acc, item: observed_source_mint(path: fact.path, source_root: tree))
-        Rejected { diagnostics: _ } => acc
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+          std.algebra.list_snoc_item(xs: acc, item: observed_source_mint(path: fact.path, source_root: tree))
+        v2.std.diagnostic.Rejected { diagnostics: _ } => acc
       }
     }
   )
@@ -902,44 +827,44 @@ fn load_declared_paths_from_declared_facts(
 }
 
 fn strip_owner_prefix(
-  candidate: QualifiedName,
-  owner: QualifiedName
-) -> Optional<QualifiedName> {
+  candidate: v2.std.qualified_name.QualifiedName,
+  owner: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match owner {
-    Empty => Present { value: candidate }
-    Cons { head: osym, tail: otail } =>
+    std.algebra.Empty => std.optional.Present { value: candidate }
+    std.algebra.Cons { head: osym, tail: otail } =>
       match candidate {
-        Cons { head: csym, tail: ctail } =>
-          if symbol_eq(a: csym, b: osym) {
+        std.algebra.Cons { head: csym, tail: ctail } =>
+          if v2.std.node.symbol_eq(a: csym, b: osym) {
             strip_owner_prefix(candidate: ctail, owner: otail)
           } else {
-            Absent
+            std.optional.Absent
           }
-        Empty => Absent
+        std.algebra.Empty => std.optional.Absent
       }
   }
 }
 
 fn declaration_backed_owner(
-  candidate: QualifiedName,
-  roster: FreeMonoid<QualifiedName>,
-  backing: FreeMonoid<String>
-) -> Optional<String> {
+  candidate: v2.std.qualified_name.QualifiedName,
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  backing: std.algebra.FreeMonoid<String>
+) -> std.optional.Optional<String> {
   match v2.std.qualified_name.qualified_name_owning_module(roster: roster, target: candidate) {
-    Absent => Absent
-    Present { value: owner } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: owner } =>
       match strip_owner_prefix(candidate: candidate, owner: owner) {
-        Absent => Absent
-        Present { value: rest } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: rest } =>
           match rest {
-            Empty => Absent
-            Cons { head: _, tail: _ } =>
+            std.algebra.Empty => std.optional.Absent
+            std.algebra.Cons { head: _, tail: _ } =>
               if any(xs: backing, predicate: fn(dotted) {
-                dotted == qualified_name_to_dotted_string(qn: candidate)
+                dotted == v2.std.qualified_name.qualified_name_to_dotted_string(qn: candidate)
               }) {
-                Present { value: qualified_name_to_dotted_string(qn: owner) }
+                std.optional.Present { value: v2.std.qualified_name.qualified_name_to_dotted_string(qn: owner) }
               } else {
-                Absent
+                std.optional.Absent
               }
           }
       }
@@ -947,49 +872,49 @@ fn declaration_backed_owner(
 }
 
 fn binding_owner_for_head(
-  head_sym: Symbol,
-  rest: QualifiedName,
+  head_sym: v2.std.node.Symbol,
+  rest: v2.std.qualified_name.QualifiedName,
   row: v2.std.namespace_alias.AliasBindingRow,
-  roster: FreeMonoid<QualifiedName>,
-  backing: FreeMonoid<String>,
-  self_qn: QualifiedName
-) -> Optional<String> {
-  if symbol_eq(a: row.binding, b: head_sym) {
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  backing: std.algebra.FreeMonoid<String>,
+  self_qn: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<String> {
+  if v2.std.node.symbol_eq(a: row.binding, b: head_sym) {
     match declaration_backed_owner(
-      candidate: list_append(left: row.target, right: rest),
+      candidate: std.algebra.list_append(left: row.target, right: rest),
       roster: roster,
       backing: backing
     ) {
-      Present { value: owner_dotted } =>
-        if owner_dotted == qualified_name_to_dotted_string(qn: self_qn) {
-          Absent
+      std.optional.Present { value: owner_dotted } =>
+        if owner_dotted == v2.std.qualified_name.qualified_name_to_dotted_string(qn: self_qn) {
+          std.optional.Absent
         } else {
-          Present { value: owner_dotted }
+          std.optional.Present { value: owner_dotted }
         }
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 fn binding_head_owner(
-  spelling: QualifiedName,
-  bindings: FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
-  roster: FreeMonoid<QualifiedName>,
-  backing: FreeMonoid<String>,
-  self_qn: QualifiedName
-) -> Optional<String> {
+  spelling: v2.std.qualified_name.QualifiedName,
+  bindings: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  backing: std.algebra.FreeMonoid<String>,
+  self_qn: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<String> {
   match spelling {
-    Empty => Absent
-    Cons { head: head_sym, tail: rest } =>
-      fold_list(
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: head_sym, tail: rest } =>
+      std.algebra.fold_list(
         xs: bindings,
-        empty: Absent,
+        empty: std.optional.Absent,
         cons: fn(acc, row) {
           match acc {
-            Present { value: seen } => Present { value: seen }
-            Absent => binding_owner_for_head(
+            std.optional.Present { value: seen } => std.optional.Present { value: seen }
+            std.optional.Absent => binding_owner_for_head(
               head_sym: head_sym,
               rest: rest,
               row: row,
@@ -1004,28 +929,28 @@ fn binding_head_owner(
 }
 
 fn site_owner_dotted(
-  spelling: QualifiedName,
-  targets: FreeMonoid<QualifiedName>,
-  bindings: FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
-  roster: FreeMonoid<QualifiedName>,
-  backing: FreeMonoid<String>,
-  self_qn: QualifiedName
-) -> Optional<String> {
+  spelling: v2.std.qualified_name.QualifiedName,
+  targets: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  bindings: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  backing: std.algebra.FreeMonoid<String>,
+  self_qn: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<String> {
   match declaration_backed_owner(candidate: spelling, roster: roster, backing: backing) {
-    Present { value: owner_dotted } =>
-      if owner_dotted == qualified_name_to_dotted_string(qn: self_qn) {
-        Absent
+    std.optional.Present { value: owner_dotted } =>
+      if owner_dotted == v2.std.qualified_name.qualified_name_to_dotted_string(qn: self_qn) {
+        std.optional.Absent
       } else {
-        Present { value: owner_dotted }
+        std.optional.Present { value: owner_dotted }
       }
-    Absent =>
-      match fold_list(
+    std.optional.Absent =>
+      match std.algebra.fold_list(
         xs: targets,
-        empty: Absent,
+        empty: std.optional.Absent,
         cons: fn(acc, target) {
           match acc {
-            Present { value: seen } => Present { value: seen }
-            Absent =>
+            std.optional.Present { value: seen } => (std.optional.Present { value: seen })
+            std.optional.Absent =>
               import_prefixed_owner_dotted(
                 spelling: spelling,
                 target: target,
@@ -1036,8 +961,8 @@ fn site_owner_dotted(
           }
         }
       ) {
-        Present { value: seen } => Present { value: seen }
-        Absent =>
+        std.optional.Present { value: seen } => std.optional.Present { value: seen }
+        std.optional.Absent =>
           binding_head_owner(
             spelling: spelling,
             bindings: bindings,
@@ -1050,15 +975,15 @@ fn site_owner_dotted(
 }
 
 fn fold_reference_sites_to_edges(
-  sites: FreeMonoid<ReferenceSite>,
-  targets: FreeMonoid<QualifiedName>,
-  bindings: FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
-  roster: FreeMonoid<QualifiedName>,
-  backing: FreeMonoid<String>,
-  self_qn: QualifiedName,
+  sites: std.algebra.FreeMonoid<v2.compiler.resolution_provenance.ReferenceSite>,
+  targets: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  bindings: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  roster: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  backing: std.algebra.FreeMonoid<String>,
+  self_qn: v2.std.qualified_name.QualifiedName,
   rel_path: String
-) -> List<ModuleDependencyEdge> {
-  fold_list(
+) -> std.types.List<ModuleDependencyEdge> {
+  std.algebra.fold_list(
     xs: sites,
     empty: no_reference_derived_edges,
     cons: fn(acc, site) {
@@ -1070,8 +995,8 @@ fn fold_reference_sites_to_edges(
         backing: backing,
         self_qn: self_qn
       ) {
-        Absent => acc
-        Present { value: dotted } =>
+        std.optional.Absent => acc
+        std.optional.Present { value: dotted } =>
           snoc_reference_edge_unique(
             acc: acc,
             edge: ModuleDependencyEdge { path: rel_path, target_module: dotted, target_declared: true }
@@ -1084,39 +1009,39 @@ fn fold_reference_sites_to_edges(
 fn empty_reference_derived_pool() -> ReferenceDerivedPool {
   ReferenceDerivedPool {
     pool_roots: [],
-    roster: Empty,
-    qn_by_path: empty_map(),
-    declared_paths: Empty
+    roster: std.algebra.Empty,
+    qn_by_path: std.algebra.empty_map(),
+    declared_paths: std.algebra.Empty
   }
 }
 
 fn reference_derived_pool_from_located_roots(
-  items: List<LocatedModuleRoot>,
-  pool_roots: List<String>
+  items: std.types.List<LocatedModuleRoot>,
+  pool_roots: std.types.List<String>
 ) -> ReferenceDerivedPool {
-  let base = fold_list(
+  let base = std.algebra.fold_list(
     xs: items,
     empty: empty_reference_derived_pool(),
     cons: fn(pool, item) {
-      match qualified_name_from_module_node(root: item.root) {
-        Rejected { diagnostics: _ } =>
+      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
           ReferenceDerivedPool {
             pool_roots: pool.pool_roots,
             roster: pool.roster,
             qn_by_path: pool.qn_by_path,
             declared_paths: pool.declared_paths
           }
-        Accepted { value: module_qn, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
           ReferenceDerivedPool {
             pool_roots: pool.pool_roots,
-            roster: list_snoc_item(xs: pool.roster, item: module_qn),
-            qn_by_path: map_insert(m: pool.qn_by_path, key: item.path, value: module_qn),
-            declared_paths: list_append(
+            roster: std.algebra.list_snoc_item(xs: pool.roster, item: module_qn),
+            qn_by_path: std.algebra.map_insert(m: pool.qn_by_path, key: item.path, value: module_qn),
+            declared_paths: std.algebra.list_append(
               left: pool.declared_paths,
               right: match item.tree {
-                Present { value: tree } =>
-                  declared_paths_from_roots(roots: list_snoc_item(xs: Empty, item: tree))
-                Absent => no_declared_paths
+                std.optional.Present { value: tree } =>
+                  declared_paths_from_roots(roots: std.algebra.list_snoc_item(xs: std.algebra.Empty, item: tree))
+                std.optional.Absent => no_declared_paths
               }
             )
           }
@@ -1132,58 +1057,58 @@ fn reference_derived_pool_from_located_roots(
 }
 
 fn reference_derived_edges_from_located_roots(
-  items: List<LocatedModuleRoot>,
-  pool_roots: List<String>
+  items: std.types.List<LocatedModuleRoot>,
+  pool_roots: std.types.List<String>
 ) -> ReferenceDerivedEdgeFold {
   let pool = reference_derived_pool_from_located_roots(items: items, pool_roots: pool_roots)
-  fold_list(
+  std.algebra.fold_list(
     xs: items,
     empty: empty_reference_derived_edge_fold,
     cons: fn(acc, item) {
       let piece = emit_reference_edges_for_located_root(path: item.path, root: item.root, pool: pool)
       ReferenceDerivedEdgeFold {
-        edges: list_append(left: acc.edges, right: piece.edges),
-        unreadable_roots: list_append(left: acc.unreadable_roots, right: piece.unreadable_roots)
+        edges: std.algebra.list_append(left: acc.edges, right: piece.edges),
+        unreadable_roots: std.algebra.list_append(left: acc.unreadable_roots, right: piece.unreadable_roots)
       }
     }
   )
 }
 
-fn importer_absent_from_reference_pool() -> Outcome<ReferenceDerivedEdgeFold> {
-  outcome_rejected(
-    d: Diagnostic {
+fn importer_absent_from_reference_pool() -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.outcome_rejected(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^reference_derived_importer_absent_from_pool,
-      at: Textual { file: ^reference_derived_importer_absent_from_pool, extent: WholeFile },
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.Textual { file: ^reference_derived_importer_absent_from_pool, extent: v2.std.diagnostic.WholeFile },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
 fn reference_derived_importer_root_via_keyed_read(
   path: String,
-  pool_roots: List<String>
-) -> Outcome<Optional<Node>> {
-  bind_outcome(
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  v2.std.diagnostic.bind_outcome(
     o: source_root_of_declared_path(path: path, pool_roots: pool_roots),
     f: fn(tree) {
-      bind_outcome(
-        o: source_root_ingest_from_source_refs(refs: [observed_source_mint(path: path, source_root: tree)]),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: [observed_source_mint(path: path, source_root: tree)]),
         f: fn(ingest) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: located_roots_from_source_root_ingest(ingest: ingest),
             f: fn(items) {
-              outcome_accepted(
-                value: fold_list(
+              v2.std.diagnostic.outcome_accepted(
+                value: std.algebra.fold_list(
                   xs: items,
-                  empty: Absent,
+                  empty: std.optional.Absent,
                   cons: fn(acc, item) {
                     match acc {
-                      Present { value: seen } => Present { value: seen }
-                      Absent =>
+                      std.optional.Present { value: seen } => std.optional.Present { value: seen }
+                      std.optional.Absent =>
                         if item.path == path {
-                          Present { value: item.root }
+                          std.optional.Present { value: item.root }
                         } else {
-                          Absent
+                          std.optional.Absent
                         }
                     }
                   }
@@ -1199,29 +1124,29 @@ fn reference_derived_importer_root_via_keyed_read(
 
 fn reference_derived_importer_located_root_via_keyed_read(
   path: String,
-  pool_roots: List<String>
-) -> Outcome<Optional<LocatedModuleRoot>> {
-  bind_outcome(
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
     o: source_root_of_declared_path(path: path, pool_roots: pool_roots),
     f: fn(tree) {
-      bind_outcome(
-        o: source_root_ingest_from_source_refs(refs: [observed_source_mint(path: path, source_root: tree)]),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: [observed_source_mint(path: path, source_root: tree)]),
         f: fn(ingest) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: located_roots_from_source_root_ingest(ingest: ingest),
             f: fn(items) {
-              outcome_accepted(
-                value: fold_list(
+              v2.std.diagnostic.outcome_accepted(
+                value: std.algebra.fold_list(
                   xs: items,
-                  empty: Absent,
+                  empty: std.optional.Absent,
                   cons: fn(acc, item) {
                     match acc {
-                      Present { value: seen } => Present { value: seen }
-                      Absent =>
+                      std.optional.Present { value: seen } => std.optional.Present { value: seen }
+                      std.optional.Absent =>
                         if item.path == path {
-                          Present { value: item }
+                          std.optional.Present { value: item }
                         } else {
-                          Absent
+                          std.optional.Absent
                         }
                     }
                   }
@@ -1235,55 +1160,55 @@ fn reference_derived_importer_located_root_via_keyed_read(
   )
 }
 
-fn importer_identity_missing_refusal() -> Outcome<ReferenceDerivedEdgeFold> {
-  outcome_rejected(
-    d: Diagnostic {
+fn importer_identity_missing_refusal() -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.outcome_rejected(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^reference_derived_importer_identity_missing,
-      at: Textual { file: ^reference_derived_importer_identity_missing, extent: WholeFile },
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.Textual { file: ^reference_derived_importer_identity_missing, extent: v2.std.diagnostic.WholeFile },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
-fn importer_tree_unreadable_refusal() -> Outcome<ReferenceDerivedEdgeFold> {
-  outcome_rejected(
-    d: Diagnostic {
+fn importer_tree_unreadable_refusal() -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.outcome_rejected(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^reference_derived_importer_tree_unreadable,
-      at: Textual { file: ^reference_derived_importer_tree_unreadable, extent: WholeFile },
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.Textual { file: ^reference_derived_importer_tree_unreadable, extent: v2.std.diagnostic.WholeFile },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
 fn captured_import_target_paths(
   tree: v2.compiler.normalized_tree.NormalizedTree
-) -> FreeMonoid<QualifiedName> {
-  fold_list(
+) -> std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
     xs: v2.compiler.normalized_tree.normalized_tree_imported_modules(tree: tree),
-    empty: Empty,
-    cons: fn(acc, row) { list_snoc_item(xs: acc, item: row.target) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: row.target) }
   )
 }
 
 fn emit_reference_edges_for_importer(
   path: String,
   pool: ReferenceDerivedPool
-) -> Outcome<ReferenceDerivedEdgeFold> {
+) -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
   match reference_derived_importer_located_root_via_keyed_read(
     path: path,
     pool_roots: pool.pool_roots
   ) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: Absent, diagnostics: _ } => importer_absent_from_reference_pool()
-    Accepted { value: Present { value: item }, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => importer_absent_from_reference_pool()
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: item }, diagnostics: _ } =>
       match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: path) {
-        Absent => importer_identity_missing_refusal()
-        Present { value: module_qn } =>
+        std.optional.Absent => importer_identity_missing_refusal()
+        std.optional.Present { value: module_qn } =>
           match item.tree {
-            Absent => importer_tree_unreadable_refusal()
-            Present { value: tree } => {
+            std.optional.Absent => importer_tree_unreadable_refusal()
+            std.optional.Present { value: tree } => {
               let collected = sites_for_reference_edge_fold(root: item.root)
-              outcome_accepted(
+              v2.std.diagnostic.outcome_accepted(
                 value: ReferenceDerivedEdgeFold {
                   edges: fold_reference_sites_to_edges(
                     sites: collected.sites,
@@ -1306,10 +1231,10 @@ fn emit_reference_edges_for_importer(
 data reference_derived_importer_membership: Bool = false
 
 fn reference_derived_importer_in_population(
-  population: List<LocatedModuleRoot>,
+  population: std.types.List<LocatedModuleRoot>,
   importer_path: String
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: population,
     empty: reference_derived_importer_membership,
     cons: fn(acc, item) {
@@ -1322,21 +1247,21 @@ fn reference_derived_importer_in_population(
   )
 }
 
-fn reference_derived_importer_not_in_population() -> Outcome<ReferenceDerivedEdgeFold> {
-  outcome_rejected(
-    d: Diagnostic {
+fn reference_derived_importer_not_in_population() -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.outcome_rejected(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^reference_derived_importer_not_in_population,
-      at: Textual { file: ^reference_derived_importer_not_in_population, extent: WholeFile },
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.Textual { file: ^reference_derived_importer_not_in_population, extent: v2.std.diagnostic.WholeFile },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
 fn reference_derived_edges_for_importer_over_population(
-  population: List<LocatedModuleRoot>,
+  population: std.types.List<LocatedModuleRoot>,
   importer_path: String,
-  pool_roots: List<String>
-) -> Outcome<ReferenceDerivedEdgeFold> {
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
   if !reference_derived_importer_in_population(population: population, importer_path: importer_path) {
     reference_derived_importer_not_in_population()
   } else {
@@ -1348,19 +1273,19 @@ fn reference_derived_edges_for_importer_over_population(
 }
 
 fn append_outcome_edge_folds(
-  acc: Outcome<ReferenceDerivedEdgeFold>,
-  more: Outcome<ReferenceDerivedEdgeFold>
-) -> Outcome<ReferenceDerivedEdgeFold> {
-  bind_outcome(
+  acc: v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold>,
+  more: v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold>
+) -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.bind_outcome(
     o: acc,
     f: fn(acc_fold) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: more,
         f: fn(more_fold) {
-          outcome_accepted(
+          v2.std.diagnostic.outcome_accepted(
             value: ReferenceDerivedEdgeFold {
-              edges: list_append(left: acc_fold.edges, right: more_fold.edges),
-              unreadable_roots: list_append(
+              edges: std.algebra.list_append(left: acc_fold.edges, right: more_fold.edges),
+              unreadable_roots: std.algebra.list_append(
                 left: acc_fold.unreadable_roots,
                 right: more_fold.unreadable_roots
               )
@@ -1374,67 +1299,67 @@ fn append_outcome_edge_folds(
 
 fn outcome_from_reference_derived_edge_fold(
   fold: ReferenceDerivedEdgeFold
-) -> Outcome<List<ModuleDependencyEdge>> {
+) -> v2.std.diagnostic.Outcome<std.types.List<ModuleDependencyEdge>> {
   match fold.unreadable_roots |> first {
-    Absent => outcome_accepted(value: fold.edges)
-    Present { value: unreadable } =>
-      outcome_rejected(
-        d: Diagnostic {
+    std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: fold.edges)
+    std.optional.Present { value: unreadable } =>
+      v2.std.diagnostic.outcome_rejected(
+        d: v2.std.diagnostic.Diagnostic {
           reason: ^reference_derived_graph_unreadable_roots,
           at: unreadable.locus,
-          correction: Unavailable { reason: ExternalContractUnknown }
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }
       )
   }
 }
 
-data no_module_names: List<String> = []
+data no_module_names: std.types.List<String> = []
 
-data no_closure_refusal_diagnostics: List<Diagnostic> = []
+data no_closure_refusal_diagnostics: std.types.List<v2.std.diagnostic.Diagnostic> = []
 
-data no_declaration_facts: List<ModuleDeclarationFact> = []
+data no_declaration_facts: std.types.List<ModuleDeclarationFact> = []
 
-data no_observed_reads: List<ObservedSourceRead> = []
+data no_observed_reads: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead> = []
 
-fn module_names_of(facts: List<ModuleDeclarationFact>) -> FreeMonoid<String> {
-  fold_list(
+fn module_names_of(facts: std.types.List<ModuleDeclarationFact>) -> std.algebra.FreeMonoid<String> {
+  std.algebra.fold_list(
     xs: facts,
     empty: no_paths,
     cons: fn(acc, fact) {
-      if contains(xs: acc, item: fact.module, eq: string_eq) {
+      if std.algebra.contains(xs: acc, item: fact.module, eq: v2.std.text.string_eq) {
         acc
       } else {
-        list_snoc_item(xs: acc, item: fact.module)
+        std.algebra.list_snoc_item(xs: acc, item: fact.module)
       }
     }
   )
 }
 
-fn fact_path_already_present(xs: List<ModuleDeclarationFact>, fact: ModuleDeclarationFact) -> Bool {
-  contains(
-    xs: fold_list(
+fn fact_path_already_present(xs: std.types.List<ModuleDeclarationFact>, fact: ModuleDeclarationFact) -> Bool {
+  std.algebra.contains(
+    xs: std.algebra.fold_list(
       xs: xs,
       empty: no_paths,
-      cons: fn(acc, prior) { list_snoc_item(xs: acc, item: prior.path) }
+      cons: fn(acc, prior) { std.algebra.list_snoc_item(xs: acc, item: prior.path) }
     ),
     item: fact.path,
-    eq: string_eq
+    eq: v2.std.text.string_eq
   )
 }
 
 fn keyed_module_is_declared(module_name: String) -> Bool {
-  !is_empty(xs: module_declaration_facts_via_read(module_name: module_name))
+  !std.algebra.is_empty(xs: module_declaration_facts_via_read(module_name: module_name))
 }
 
 fn keyed_owner_of_reference_chain(
-  chain: QualifiedName
-) -> Optional<String> {
-  if is_empty(xs: chain) {
-    Absent
+  chain: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<String> {
+  if std.algebra.is_empty(xs: chain) {
+    std.optional.Absent
   } else {
-    let name = qualified_name_to_dotted_string(qn: chain)
+    let name = v2.std.qualified_name.qualified_name_to_dotted_string(qn: chain)
     if keyed_module_is_declared(module_name: name) {
-      Present { value: name }
+      std.optional.Present { value: name }
     } else {
       keyed_owner_of_reference_chain(
         chain: v2.std.qualified_name.qualified_name_init(qn: chain)
@@ -1443,57 +1368,57 @@ fn keyed_owner_of_reference_chain(
   }
 }
 
-fn reference_site_module_demands(tree: v2.compiler.normalized_tree.NormalizedTree) -> FreeMonoid<String> {
+fn reference_site_module_demands(tree: v2.compiler.normalized_tree.NormalizedTree) -> std.algebra.FreeMonoid<String> {
   let candidates = v2.compiler.module_acquisition.acquisition_reference_texts(
     collection: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
       root: tree.root,
       imported: std.algebra.list_map(xs: tree.import_bindings, f: fn(row) { row.binding })
     )
   )
-  fold_list(
+  std.algebra.fold_list(
     xs: candidates,
     empty: no_module_names,
     cons: fn(acc, text) {
       match keyed_owner_of_reference_chain(
         chain: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: text)
       ) {
-        Present { value: owner } =>
-          if contains(xs: acc, item: owner, eq: string_eq) {
+        std.optional.Present { value: owner } =>
+          if std.algebra.contains(xs: acc, item: owner, eq: v2.std.text.string_eq) {
             acc
           } else {
-            list_snoc_item(xs: acc, item: owner)
+            std.algebra.list_snoc_item(xs: acc, item: owner)
           }
-        Absent => acc
+        std.optional.Absent => acc
       }
     }
   )
 }
 
 fn located_import_demands_from_located(
-  located: List<v2.compiler.program_assembly.LocatedNormalizedTree>
-) -> List<String> {
-  fold_list(
+  located: std.types.List<v2.compiler.program_assembly.LocatedNormalizedTree>
+) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: located,
     empty: no_module_names,
     cons: fn(acc, item) {
-      let from_imports = fold_list(
+      let from_imports = std.algebra.fold_list(
         xs: v2.compiler.normalized_tree.normalized_tree_imported_modules(tree: item.tree),
         empty: acc,
         cons: fn(inner, target) {
-          list_snoc_item(
+          std.algebra.list_snoc_item(
             xs: inner,
-            item: qualified_name_to_dotted_string(qn: target.target)
+            item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: target.target)
           )
         }
       )
-      fold_list(
+      std.algebra.fold_list(
         xs: reference_site_module_demands(tree: item.tree),
         empty: from_imports,
         cons: fn(inner, owner) {
-          if contains(xs: inner, item: owner, eq: string_eq) {
+          if std.algebra.contains(xs: inner, item: owner, eq: v2.std.text.string_eq) {
             inner
           } else {
-            list_snoc_item(xs: inner, item: owner)
+            std.algebra.list_snoc_item(xs: inner, item: owner)
           }
         }
       )
@@ -1502,20 +1427,20 @@ fn located_import_demands_from_located(
 }
 
 fn located_import_demands_minted(
-  facts: List<ModuleDeclarationFact>,
-  pool_roots: List<String>,
-  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> SourceRef
-) -> Outcome<List<String>> {
-  bind_outcome(
+  facts: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>,
+  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.SourceRef
+) -> v2.std.diagnostic.Outcome<std.types.List<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: source_refs_from_declared_minted(declared: facts, pool_roots: pool_roots, mint: mint),
     f: fn(refs) {
-      bind_outcome(
-        o: source_root_ingest_from_source_refs(refs: refs),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
         f: fn(ingest) {
-          bind_outcome(
-            o: located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(ingest: ingest, lm: v2.extdeps.languages.dag.dag_language_model()),
             f: fn(located) {
-              outcome_accepted(value: located_import_demands_from_located(located: located))
+              v2.std.diagnostic.outcome_accepted(value: located_import_demands_from_located(located: located))
             }
           )
         }
@@ -1525,23 +1450,23 @@ fn located_import_demands_minted(
 }
 
 fn located_import_demands_from_observations(
-  observations: List<ObservedSourceRead>
-) -> Outcome<List<String>> {
-  let ingest = fold_list(
+  observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
+) -> v2.std.diagnostic.Outcome<std.types.List<String>> {
+  let ingest = std.algebra.fold_list(
     xs: observations,
-    empty: Empty,
-    cons: fn(acc, observation) { list_snoc_item(xs: acc, item: observation.witness) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, observation) { std.algebra.list_snoc_item(xs: acc, item: observation.witness) }
   )
-  bind_outcome(
-    o: located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()),
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(ingest: ingest, lm: v2.extdeps.languages.dag.dag_language_model()),
     f: fn(located) {
-      outcome_accepted(value: located_import_demands_from_located(located: located))
+      v2.std.diagnostic.outcome_accepted(value: located_import_demands_from_located(located: located))
     }
   )
 }
 
-fn demanded_refs_are_readable(refs: List<SourceRef>) -> Bool {
-  fold_list(
+fn demanded_refs_are_readable(refs: std.types.List<v2.compiler.source_authority.SourceRef>) -> Bool {
+  std.algebra.fold_list(
     xs: refs,
     empty: true,
     cons: fn(acc, ref) {
@@ -1550,39 +1475,39 @@ fn demanded_refs_are_readable(refs: List<SourceRef>) -> Bool {
   )
 }
 
-fn demanded_ref_is_readable(ref: SourceRef) -> Bool {
+fn demanded_ref_is_readable(ref: v2.compiler.source_authority.SourceRef) -> Bool {
   match v2.compiler.source_authority_read.source_ref_read_result_to_outcome(
     result: v2.compiler.source_authority_read.dag_source_read_result_from_ref(ref: ref)
   ) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn closure_step_for_module_minted(
   module_name: String,
-  importer_names: FreeMonoid<String>,
-  pool_roots: List<String>,
-  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> SourceRef
+  importer_names: std.algebra.FreeMonoid<String>,
+  pool_roots: std.types.List<String>,
+  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.SourceRef
 ) -> ClosureStep {
   let facts = module_declaration_facts_via_read(module_name: module_name)
-  if is_empty(xs: facts) {
+  if std.algebra.is_empty(xs: facts) {
     ClosureStep {
       reached: no_module_names,
-      unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+      unresolved: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
       unreadable: no_module_names,
       facts: no_declaration_facts,
       observations: no_observed_reads
     }
   } else {
-    if !contains(xs: importer_names, item: module_name, eq: string_eq) {
+    if !std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq) {
       match source_refs_from_declared_minted(declared: facts, pool_roots: pool_roots, mint: mint) {
-        Accepted { value: refs, diagnostics: _ } =>
-          if is_empty(xs: refs) || !demanded_refs_are_readable(refs: refs) {
+        v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
+          if std.algebra.is_empty(xs: refs) || !demanded_refs_are_readable(refs: refs) {
             ClosureStep {
               reached: no_module_names,
               unresolved: no_module_names,
-              unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+              unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
               facts: no_declaration_facts,
               observations: no_observed_reads
             }
@@ -1595,18 +1520,18 @@ fn closure_step_for_module_minted(
               observations: no_observed_reads
             }
           }
-        Rejected { diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
           ClosureStep {
             reached: no_module_names,
             unresolved: no_module_names,
-            unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+            unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
             facts: no_declaration_facts,
             observations: no_observed_reads
           }
       }
     } else {
       match located_import_demands_minted(facts: facts, pool_roots: pool_roots, mint: mint) {
-      Accepted { value: demands, diagnostics: _ } =>
+      v2.std.diagnostic.Accepted { value: demands, diagnostics: _ } =>
         ClosureStep {
           reached: demands,
           unresolved: no_module_names,
@@ -1614,11 +1539,11 @@ fn closure_step_for_module_minted(
           facts: facts,
           observations: no_observed_reads
         }
-        Rejected { diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
           ClosureStep {
             reached: no_module_names,
             unresolved: no_module_names,
-            unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+            unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
             facts: facts,
             observations: no_observed_reads
           }
@@ -1629,32 +1554,32 @@ fn closure_step_for_module_minted(
 
 fn closure_step_for_module_observed(
   module_name: String,
-  importer_names: FreeMonoid<String>,
-  pool_roots: List<String>
+  importer_names: std.algebra.FreeMonoid<String>,
+  pool_roots: std.types.List<String>
 ) -> ClosureStep {
   let facts = module_declaration_facts_via_read(module_name: module_name)
-  if is_empty(xs: facts) {
+  if std.algebra.is_empty(xs: facts) {
     ClosureStep {
       reached: no_module_names,
-      unresolved: list_snoc_item(xs: no_module_names, item: module_name),
+      unresolved: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
       unreadable: no_module_names,
       facts: no_declaration_facts,
       observations: no_observed_reads
     }
   } else {
     match observe_declared_paths(declared: facts, pool_roots: pool_roots) {
-      Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.Rejected { diagnostics: _ } =>
         ClosureStep {
           reached: no_module_names,
           unresolved: no_module_names,
-          unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+          unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
           facts: facts,
           observations: no_observed_reads
         }
-      Accepted { value: observations, diagnostics: _ } =>
-        if contains(xs: importer_names, item: module_name, eq: string_eq) {
+      v2.std.diagnostic.Accepted { value: observations, diagnostics: _ } =>
+        if std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq) {
           match located_import_demands_from_observations(observations: observations) {
-            Accepted { value: demands, diagnostics: _ } =>
+            v2.std.diagnostic.Accepted { value: demands, diagnostics: _ } =>
               ClosureStep {
                 reached: demands,
                 unresolved: no_module_names,
@@ -1662,11 +1587,11 @@ fn closure_step_for_module_observed(
                 facts: facts,
                 observations: observations
               }
-            Rejected { diagnostics: _ } =>
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
               ClosureStep {
                 reached: no_module_names,
                 unresolved: no_module_names,
-                unreadable: list_snoc_item(xs: no_module_names, item: module_name),
+                unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
                 facts: facts,
                 observations: no_observed_reads
               }
@@ -1684,28 +1609,28 @@ fn closure_step_for_module_observed(
   }
 }
 
-fn unanswerable_demand_diagnostic(name: String) -> Diagnostic {
-  Diagnostic {
+fn unanswerable_demand_diagnostic(name: String) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^reference_derived_closure_demand_unanswerable,
     at: v2.std.diagnostic.DeclarationLocus { declaration: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: name) },
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn closure_load_refused_diagnostic(name: String) -> Diagnostic {
-  Diagnostic {
+fn closure_load_refused_diagnostic(name: String) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^reference_derived_closure_load_refused,
     at: v2.std.diagnostic.DeclarationLocus { declaration: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: name) },
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn closure_demand_unanswerable(names: FreeMonoid<String>) -> Outcome<List<ModuleDeclarationFact>> {
+fn closure_demand_unanswerable(names: std.algebra.FreeMonoid<String>) -> v2.std.diagnostic.Outcome<std.types.List<ModuleDeclarationFact>> {
   match names {
-    Empty => outcome_rejected(d: unanswerable_demand_diagnostic(name: ""))
-    Cons { head: first_name, tail: rest } =>
-      Rejected {
-        diagnostics: fold_list(
+    std.algebra.Empty => v2.std.diagnostic.outcome_rejected(d: unanswerable_demand_diagnostic(name: ""))
+    std.algebra.Cons { head: first_name, tail: rest } =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: std.algebra.fold_list(
           xs: rest,
           empty: v2.std.diagnostic.diagnostics_singleton(d: unanswerable_demand_diagnostic(name: first_name)),
           cons: fn(acc, name) {
@@ -1720,38 +1645,38 @@ fn closure_demand_unanswerable(names: FreeMonoid<String>) -> Outcome<List<Module
 }
 
 fn closure_refusal_diagnostics(
-  unanswered: FreeMonoid<String>,
-  unreadable: FreeMonoid<String>
+  unanswered: std.algebra.FreeMonoid<String>,
+  unreadable: std.algebra.FreeMonoid<String>
 ) -> v2.std.diagnostic.NonEmptyDiagnostics {
-  let unanswered_all = fold_list(
+  let unanswered_all = std.algebra.fold_list(
     xs: unanswered,
     empty: no_closure_refusal_diagnostics,
     cons: fn(acc, name) {
-      list_snoc_item(xs: acc, item: unanswerable_demand_diagnostic(name: name))
+      std.algebra.list_snoc_item(xs: acc, item: unanswerable_demand_diagnostic(name: name))
     }
   )
-  let all = fold_list(
+  let all = std.algebra.fold_list(
     xs: unreadable,
     empty: unanswered_all,
     cons: fn(acc, name) {
-      list_snoc_item(xs: acc, item: closure_load_refused_diagnostic(name: name))
+      std.algebra.list_snoc_item(xs: acc, item: closure_load_refused_diagnostic(name: name))
     }
   )
   match all {
-    Empty => v2.std.diagnostic.NonEmptyDiagnostics {
+    std.algebra.Empty => v2.std.diagnostic.NonEmptyDiagnostics {
       head: unanswerable_demand_diagnostic(name: ""),
       tail: no_closure_refusal_diagnostics
     }
-    Cons { head: first_diagnostic, tail: rest } =>
+    std.algebra.Cons { head: first_diagnostic, tail: rest } =>
       v2.std.diagnostic.NonEmptyDiagnostics { head: first_diagnostic, tail: rest }
   }
 }
 
 fn closure_refusal(
-  unanswered: FreeMonoid<String>,
-  unreadable: FreeMonoid<String>
-) -> Outcome<List<ModuleDeclarationFact>> {
-  Rejected {
+  unanswered: std.algebra.FreeMonoid<String>,
+  unreadable: std.algebra.FreeMonoid<String>
+) -> v2.std.diagnostic.Outcome<std.types.List<ModuleDeclarationFact>> {
+  v2.std.diagnostic.Rejected {
     diagnostics: closure_refusal_diagnostics(
       unanswered: unanswered,
       unreadable: unreadable
@@ -1760,10 +1685,10 @@ fn closure_refusal(
 }
 
 fn closure_observations_refusal(
-  unanswered: FreeMonoid<String>,
-  unreadable: FreeMonoid<String>
-) -> Outcome<ClosureFactsAndObservations> {
-  Rejected {
+  unanswered: std.algebra.FreeMonoid<String>,
+  unreadable: std.algebra.FreeMonoid<String>
+) -> v2.std.diagnostic.Outcome<ClosureFactsAndObservations> {
+  v2.std.diagnostic.Rejected {
     diagnostics: closure_refusal_diagnostics(
       unanswered: unanswered,
       unreadable: unreadable
@@ -1772,10 +1697,10 @@ fn closure_observations_refusal(
 }
 
 fn declared_facts_closing_import_modules_minted(
-  importers: List<ModuleDeclarationFact>,
-  pool_roots: List<String>,
-  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> SourceRef
-) -> Outcome<List<ModuleDeclarationFact>> {
+  importers: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>,
+  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.SourceRef
+) -> v2.std.diagnostic.Outcome<std.types.List<ModuleDeclarationFact>> {
   let seeds = module_names_of(facts: importers)
   let walked = import_closure_bfs_walk(
     state: ImportClosureBfsState {
@@ -1795,35 +1720,35 @@ fn declared_facts_closing_import_modules_minted(
       )
     }
   )
-  if is_empty(xs: walked.unresolved) && is_empty(xs: walked.unreadable) {
-    outcome_accepted(value: walked.facts)
+  if std.algebra.is_empty(xs: walked.unresolved) && std.algebra.is_empty(xs: walked.unreadable) {
+    v2.std.diagnostic.outcome_accepted(value: walked.facts)
   } else {
     closure_refusal(unanswered: walked.unresolved, unreadable: walked.unreadable)
   }
 }
 
 fn declared_facts_closing_import_modules(
-  importers: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<List<ModuleDeclarationFact>> {
+  importers: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.types.List<ModuleDeclarationFact>> {
   match declared_facts_and_observations_closing_import_modules(
     importers: importers,
     pool_roots: pool_roots
   ) {
-    Accepted{value: walked, diagnostics: _} => outcome_accepted(value: walked.facts),
-    Rejected{diagnostics: diagnostics} => Rejected {diagnostics: diagnostics}
+    v2.std.diagnostic.Accepted{value: walked, diagnostics: _} => v2.std.diagnostic.outcome_accepted(value: walked.facts),
+    v2.std.diagnostic.Rejected{diagnostics: diagnostics} => v2.std.diagnostic.Rejected {diagnostics: diagnostics}
   }
 }
 
 type ClosureFactsAndObservations {
-  facts: List<ModuleDeclarationFact>,
-  observations: List<ObservedSourceRead>
+  facts: std.types.List<ModuleDeclarationFact>,
+  observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
 }
 
 fn declared_facts_and_observations_closing_import_modules(
-  importers: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<ClosureFactsAndObservations> {
+  importers: std.types.List<ModuleDeclarationFact>,
+  pool_roots: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<ClosureFactsAndObservations> {
   let seeds = module_names_of(facts: importers)
   let walked = import_closure_bfs_walk(
     state: ImportClosureBfsState {
@@ -1842,8 +1767,8 @@ fn declared_facts_and_observations_closing_import_modules(
       )
     }
   )
-  if is_empty(xs: walked.unresolved) && is_empty(xs: walked.unreadable) {
-    outcome_accepted(
+  if std.algebra.is_empty(xs: walked.unresolved) && std.algebra.is_empty(xs: walked.unreadable) {
+    v2.std.diagnostic.outcome_accepted(
       value: ClosureFactsAndObservations {
         facts: walked.facts,
         observations: walked.observations
@@ -1858,15 +1783,15 @@ fn declared_facts_and_observations_closing_import_modules(
 }
 
 fn reference_derived_resolution_facts(
-  pool_roots: List<String>,
-  importers: List<ModuleDeclarationFact>,
-  exclude_substrings: List<String>
-) -> Outcome<List<ModuleDependencyEdge>> {
+  pool_roots: std.types.List<String>,
+  importers: std.types.List<ModuleDeclarationFact>,
+  exclude_substrings: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<std.types.List<ModuleDependencyEdge>> {
   let importers = filter(
     xs: importers,
     predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings) }
   )
-  bind_outcome(
+  v2.std.diagnostic.bind_outcome(
     o: declared_facts_and_observations_closing_import_modules(
       importers: importers,
       pool_roots: pool_roots
@@ -1876,32 +1801,32 @@ fn reference_derived_resolution_facts(
         |> filter(fact => !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings))
       let observations = closure.observations
         |> filter(observation => !reference_derived_path_excluded(path: observation.source_ref.path, exclude_substrings: exclude_substrings))
-      let declared_count = fold_list(
+      let declared_count = std.algebra.fold_list(
         xs: declared,
         empty: 0,
         cons: fn(acc, fact) { acc + 1 }
       )
-      let observation_count = fold_list(
+      let observation_count = std.algebra.fold_list(
         xs: observations,
         empty: 0,
         cons: fn(acc, observation) { acc + 1 }
       )
       if declared_count != observation_count {
-        outcome_rejected(
-          d: Diagnostic {
+        v2.std.diagnostic.outcome_rejected(
+          d: v2.std.diagnostic.Diagnostic {
             reason: ^reference_derived_observation_missing,
-            at: Textual { file: ^reference_derived_observation_missing, extent: WholeFile },
-            correction: Unavailable { reason: ExternalContractUnknown }
+            at: v2.std.diagnostic.Textual { file: ^reference_derived_observation_missing, extent: v2.std.diagnostic.WholeFile },
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
           }
         )
       } else {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: load_reference_derived_pool(declared: declared, pool_roots: pool_roots),
         f: fn(pool) {
-          bind_outcome(
-            o: fold_list(
+          v2.std.diagnostic.bind_outcome(
+            o: std.algebra.fold_list(
               xs: importers,
-              empty: outcome_accepted(value: empty_reference_derived_edge_fold),
+              empty: v2.std.diagnostic.outcome_accepted(value: empty_reference_derived_edge_fold),
               cons: fn(acc, fact) {
                 append_outcome_edge_folds(
                   acc: acc,
@@ -1920,119 +1845,119 @@ fn reference_derived_resolution_facts(
   )
 }
 
-data no_paths: FreeMonoid<String> = Empty
+data no_paths: std.algebra.FreeMonoid<String> = std.algebra.Empty
 
-data no_import_facts: List<ImportResolutionFact> = []
+data no_import_facts: std.types.List<ImportResolutionFact> = []
 
-fn add_unseen(acc: FreeMonoid<String>, item: String) -> FreeMonoid<String> {
-  if contains(xs: acc, item: item, eq: string_eq) {
+fn add_unseen(acc: std.algebra.FreeMonoid<String>, item: String) -> std.algebra.FreeMonoid<String> {
+  if std.algebra.contains(xs: acc, item: item, eq: v2.std.text.string_eq) {
     acc
   } else {
-    list_snoc_item(xs: acc, item: item)
+    std.algebra.list_snoc_item(xs: acc, item: item)
   }
 }
 
-fn union_unseen(acc: FreeMonoid<String>, more: FreeMonoid<String>) -> FreeMonoid<String> {
-  fold_list(xs: more, empty: acc, cons: fn(a, x) { add_unseen(acc: a, item: x) })
+fn union_unseen(acc: std.algebra.FreeMonoid<String>, more: std.algebra.FreeMonoid<String>) -> std.algebra.FreeMonoid<String> {
+  std.algebra.fold_list(xs: more, empty: acc, cons: fn(a, x) { add_unseen(acc: a, item: x) })
 }
 
 type ImportClosureBfsState {
-  reached: FreeMonoid<String>
-  queue: List<String>
-  unresolved: FreeMonoid<String>
-  unreadable: FreeMonoid<String>
-  facts: List<ModuleDeclarationFact>
-  observations: List<ObservedSourceRead>
+  reached: std.algebra.FreeMonoid<String>
+  queue: std.types.List<String>
+  unresolved: std.algebra.FreeMonoid<String>
+  unreadable: std.algebra.FreeMonoid<String>
+  facts: std.types.List<ModuleDeclarationFact>
+  observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
 }
 
 type ClosureStep {
-  reached: List<String>
-  unresolved: List<String>
-  unreadable: List<String>
-  facts: List<ModuleDeclarationFact>
-  observations: List<ObservedSourceRead>
+  reached: std.types.List<String>
+  unresolved: std.types.List<String>
+  unreadable: std.types.List<String>
+  facts: std.types.List<ModuleDeclarationFact>
+  observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
 }
 
 type ClosureResult {
-  reached: FreeMonoid<String>
-  unresolved: FreeMonoid<String>
-  unreadable: FreeMonoid<String>
-  facts: List<ModuleDeclarationFact>
-  observations: List<ObservedSourceRead>
+  reached: std.algebra.FreeMonoid<String>
+  unresolved: std.algebra.FreeMonoid<String>
+  unreadable: std.algebra.FreeMonoid<String>
+  facts: std.types.List<ModuleDeclarationFact>
+  observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
 }
 
-fn map_lookup_where_rejected_unreachable<K, V>(m: Map<K, V>, key: K) -> Optional<V> {
-  match map_get_checked(m: m, key: key) {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => Absent
+fn map_lookup_where_rejected_unreachable<K, V>(m: std.types.Map<K, V>, key: K) -> std.optional.Optional<V> {
+  match v2.std.witness.map_get_checked(m: m, key: key) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn build_module_to_path(nodes: List<ModuleDeclarationFact>) -> Map<String, String> {
-  fold_list(
+fn build_module_to_path(nodes: std.types.List<ModuleDeclarationFact>) -> std.types.Map<String, String> {
+  std.algebra.fold_list(
     xs: nodes,
-    empty: empty_map(),
+    empty: std.algebra.empty_map(),
     cons: fn(acc, node) {
-      map_insert(m: acc, key: node.module, value: node.path)
+      std.algebra.map_insert(m: acc, key: node.module, value: node.path)
     }
   )
 }
 
-fn snoc_facts_unseen(acc: List<ModuleDeclarationFact>, more: List<ModuleDeclarationFact>) -> List<ModuleDeclarationFact> {
-  fold_list(
+fn snoc_facts_unseen(acc: std.types.List<ModuleDeclarationFact>, more: std.types.List<ModuleDeclarationFact>) -> std.types.List<ModuleDeclarationFact> {
+  std.algebra.fold_list(
     xs: more,
     empty: acc,
     cons: fn(inner, fact) {
       if fact_path_already_present(xs: inner, fact: fact) {
         inner
       } else {
-        list_snoc_item(xs: inner, item: fact)
+        std.algebra.list_snoc_item(xs: inner, item: fact)
       }
     }
   )
 }
 
-fn snoc_unseen_list(acc: List<String>, item: String) -> List<String> {
-  if contains(xs: acc, item: item, eq: string_eq) {
+fn snoc_unseen_list(acc: std.types.List<String>, item: String) -> std.types.List<String> {
+  if std.algebra.contains(xs: acc, item: item, eq: v2.std.text.string_eq) {
     acc
   } else {
-    list_snoc_item(xs: acc, item: item)
+    std.algebra.list_snoc_item(xs: acc, item: item)
   }
 }
 
 fn extend_adjacency_for_dependency_edge(
-  acc: Map<String, List<String>>,
+  acc: std.types.Map<String, std.types.List<String>>,
   edge: ModuleDependencyEdge,
-  module_to_path: Map<String, String>
-) -> Map<String, List<String>> {
+  module_to_path: std.types.Map<String, String>
+) -> std.types.Map<String, std.types.List<String>> {
   match map_lookup_where_rejected_unreachable(m: module_to_path, key: edge.target_module) {
-    Present { value: imported_path } =>
+    std.optional.Present { value: imported_path } =>
       match map_lookup_where_rejected_unreachable(m: acc, key: edge.path) {
-        Present { value: existing } =>
-          map_insert(
+        std.optional.Present { value: existing } =>
+          std.algebra.map_insert(
             m: acc,
             key: edge.path,
             value: snoc_unseen_list(acc: existing, item: imported_path)
           )
-        Absent =>
-          map_insert(
+        std.optional.Absent =>
+          std.algebra.map_insert(
             m: acc,
             key: edge.path,
-            value: list_snoc_item(xs: no_paths, item: imported_path)
+            value: std.algebra.list_snoc_item(xs: no_paths, item: imported_path)
           )
       }
-    Absent => acc
+    std.optional.Absent => acc
   }
 }
 
 fn build_dependency_adjacency(
-  edges: List<ModuleDependencyEdge>,
-  nodes: List<ModuleDeclarationFact>
-) -> Map<String, List<String>> {
+  edges: std.types.List<ModuleDependencyEdge>,
+  nodes: std.types.List<ModuleDeclarationFact>
+) -> std.types.Map<String, std.types.List<String>> {
   let module_to_path = build_module_to_path(nodes: nodes)
-  fold_list(
+  std.algebra.fold_list(
     xs: edges,
-    empty: empty_map(),
+    empty: std.algebra.empty_map(),
     cons: fn(acc, edge) {
       extend_adjacency_for_dependency_edge(
         acc: acc,
@@ -2044,10 +1969,10 @@ fn build_dependency_adjacency(
 }
 
 fn extend_adjacency_for_edge(
-  acc: Map<String, List<String>>,
+  acc: std.types.Map<String, std.types.List<String>>,
   edge: ImportResolutionFact,
-  module_to_path: Map<String, String>
-) -> Map<String, List<String>> {
+  module_to_path: std.types.Map<String, String>
+) -> std.types.Map<String, std.types.List<String>> {
   extend_adjacency_for_dependency_edge(
     acc: acc,
     edge: import_fact_to_dependency_edge(edge: edge),
@@ -2056,9 +1981,9 @@ fn extend_adjacency_for_edge(
 }
 
 fn build_import_adjacency(
-  edges: List<ImportResolutionFact>,
-  nodes: List<ModuleDeclarationFact>
-) -> Map<String, List<String>> {
+  edges: std.types.List<ImportResolutionFact>,
+  nodes: std.types.List<ModuleDeclarationFact>
+) -> std.types.Map<String, std.types.List<String>> {
   build_dependency_adjacency(
     edges: dependency_edges_from_import_facts(edges: edges),
     nodes: nodes
@@ -2066,12 +1991,12 @@ fn build_import_adjacency(
 }
 
 fn bfs_absorb_neighbor(state: ImportClosureBfsState, path: String) -> ImportClosureBfsState {
-  if contains(xs: state.reached, item: path, eq: string_eq) {
+  if std.algebra.contains(xs: state.reached, item: path, eq: v2.std.text.string_eq) {
     state
   } else {
     ImportClosureBfsState {
-      reached: list_snoc_item(xs: state.reached, item: path),
-      queue: list_snoc_item(xs: state.queue, item: path),
+      reached: std.algebra.list_snoc_item(xs: state.reached, item: path),
+      queue: std.algebra.list_snoc_item(xs: state.queue, item: path),
       unresolved: state.unresolved,
       unreadable: state.unreadable,
       facts: state.facts,
@@ -2082,9 +2007,9 @@ fn bfs_absorb_neighbor(state: ImportClosureBfsState, path: String) -> ImportClos
 
 fn bfs_absorb_neighbors(
   state: ImportClosureBfsState,
-  neighbors: List<String>
+  neighbors: std.types.List<String>
 ) -> ImportClosureBfsState {
-  fold_list(
+  std.algebra.fold_list(
     xs: neighbors,
     empty: state,
     cons: fn(acc, path) { bfs_absorb_neighbor(state: acc, path: path) }
@@ -2096,7 +2021,7 @@ fn import_closure_bfs_walk(
   neighbours: fn(String) -> ClosureStep
 ) -> ClosureResult {
   match state.queue |> first {
-    Present { value: key } =>
+    std.optional.Present { value: key } =>
       let rest = state.queue |> skip(1)
       let step = neighbours(key)
       let absorbed = bfs_absorb_neighbors(
@@ -2121,7 +2046,7 @@ fn import_closure_bfs_walk(
         },
         neighbours: neighbours
       )
-    Absent => ClosureResult {
+    std.optional.Absent => ClosureResult {
       reached: state.reached,
       unresolved: state.unresolved,
       unreadable: state.unreadable,
@@ -2133,12 +2058,12 @@ fn import_closure_bfs_walk(
 
 fn dependency_closure_over_adjacency(
   entry_path: String,
-  adjacency: Map<String, List<String>>
-) -> FreeMonoid<String> {
+  adjacency: std.types.Map<String, std.types.List<String>>
+) -> std.algebra.FreeMonoid<String> {
   let walked = import_closure_bfs_walk(
     state: ImportClosureBfsState {
-      reached: list_snoc_item(xs: no_paths, item: entry_path),
-      queue: list_snoc_item(xs: no_paths, item: entry_path),
+      reached: std.algebra.list_snoc_item(xs: no_paths, item: entry_path),
+      queue: std.algebra.list_snoc_item(xs: no_paths, item: entry_path),
       unresolved: no_paths,
       unreadable: no_paths,
       facts: no_declaration_facts,
@@ -2147,8 +2072,8 @@ fn dependency_closure_over_adjacency(
     neighbours: fn(key) {
       ClosureStep {
         reached: match map_lookup_where_rejected_unreachable(m: adjacency, key: key) {
-          Present { value: paths } => paths
-          Absent => no_paths
+          std.optional.Present { value: paths } => paths
+          std.optional.Absent => no_paths
         },
         unresolved: no_paths,
         unreadable: no_paths,
@@ -2162,9 +2087,9 @@ fn dependency_closure_over_adjacency(
 
 fn dependency_closure(
   entry_path: String,
-  edges: List<ModuleDependencyEdge>,
-  nodes: List<ModuleDeclarationFact>
-) -> FreeMonoid<String> {
+  edges: std.types.List<ModuleDependencyEdge>,
+  nodes: std.types.List<ModuleDeclarationFact>
+) -> std.algebra.FreeMonoid<String> {
   dependency_closure_over_adjacency(
     entry_path: entry_path,
     adjacency: build_dependency_adjacency(edges: edges, nodes: nodes)
@@ -2173,9 +2098,9 @@ fn dependency_closure(
 
 fn import_closure(
   entry_path: String,
-  edges: List<ImportResolutionFact>,
-  nodes: List<ModuleDeclarationFact>
-) -> FreeMonoid<String> {
+  edges: std.types.List<ImportResolutionFact>,
+  nodes: std.types.List<ModuleDeclarationFact>
+) -> std.algebra.FreeMonoid<String> {
   dependency_closure(
     entry_path: entry_path,
     edges: dependency_edges_from_import_facts(edges: edges),
@@ -2183,356 +2108,38 @@ fn import_closure(
   )
 }
 
-data module_graph_exclude_substrings: List<String> = []
+data module_graph_exclude_substrings: std.types.List<String> = []
 
-fn running_program_source_closure() -> List<String> {
+fn running_program_source_closure() -> std.types.List<String> {
   running_program_source_closure()
 }
 
-fn keyed_import_facts() -> List<List<String>> {
-  keyed_import_facts()
-}
-
-fn keyed_import_fact_row(path: String) -> Optional<List<String>> {
-  match keyed_import_facts() {
-    Empty => Absent
-    Cons { head: row, tail: rest } => keyed_import_find_row(rows: Cons { head: row, tail: rest }, path: path)
-  }
-}
-
-fn keyed_import_find_row(rows: List<List<String>>, path: String) -> Optional<List<String>> {
-  match rows {
-    Empty => Absent
-    Cons { head: row, tail: rest } =>
-      match row {
-        Empty => keyed_import_find_row(rows: rest, path: path)
-        Cons { head: importer, tail: _ } =>
-          if importer == path { Present { value: row } } else { keyed_import_find_row(rows: rest, path: path) }
-      }
-  }
-}
-
-fn running_program_provider_demand_facts() -> List<List<String>> {
+fn running_program_provider_demand_facts() -> std.types.List<std.types.List<String>> {
   running_program_provider_demand_facts()
 }
 
-fn keyed_provider_demand_fact_row(path: String) -> Optional<List<String>> {
+fn keyed_provider_demand_fact_row(path: String) -> std.optional.Optional<std.types.List<String>> {
   match running_program_provider_demand_facts() {
-    Empty => Absent
-    Cons { head: row, tail: rest } => keyed_provider_demand_find_row(rows: Cons { head: row, tail: rest }, path: path)
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: row, tail: rest } => keyed_provider_demand_find_row(rows: std.algebra.Cons { head: row, tail: rest }, path: path)
   }
 }
 
-fn keyed_provider_demand_find_row(rows: List<List<String>>, path: String) -> Optional<List<String>> {
+fn keyed_provider_demand_find_row(rows: std.types.List<std.types.List<String>>, path: String) -> std.optional.Optional<std.types.List<String>> {
   match rows {
-    Empty => Absent
-    Cons { head: row, tail: rest } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: row, tail: rest } =>
       match row {
-        Empty => keyed_provider_demand_find_row(rows: rest, path: path)
-        Cons { head: importer, tail: _ } =>
-          if importer == path { Present { value: row } } else { keyed_provider_demand_find_row(rows: rest, path: path) }
+        std.algebra.Empty => keyed_provider_demand_find_row(rows: rest, path: path)
+        std.algebra.Cons { head: importer, tail: _ } =>
+          if importer == path { std.optional.Present { value: row } } else { keyed_provider_demand_find_row(rows: rest, path: path) }
       }
   }
-}
-
-fn demand_owner_edges_for_importer(fact: ModuleDeclarationFact) -> Outcome<ReferenceDerivedEdgeFold> {
-  match keyed_provider_demand_fact_row(path: fact.path) {
-    Absent =>
-      outcome_rejected(
-        d: Diagnostic {
-          reason: ^provider_demand_rows_unobserved,
-          at: Textual { file: ^provider_demand_rows_unobserved, extent: WholeFile },
-          correction: Unavailable { reason: ExternalContractUnknown }
-        }
-      )
-    Present { value: row } =>
-      outcome_accepted(
-        value: ReferenceDerivedEdgeFold {
-          edges: match row {
-            Cons { head: _, tail: providers } => demand_edges_from_providers(path: fact.path, providers: providers)
-            Empty => []
-          },
-          unreadable_roots: Empty
-        }
-      )
-  }
-}
-
-fn demand_edges_from_providers(path: String, providers: List<String>) -> List<ModuleDependencyEdge> {
-  std.algebra.fold_list_right(
-    xs: providers,
-    empty: [],
-    snoc: fn(acc, provider) {
-      std.algebra.list_snoc_item(xs: acc, item: ModuleDependencyEdge { path: path, target_module: provider, target_declared: true })
-    }
-  )
-}
-
-type KeyedImportClosureState {
-  reached: FreeMonoid<String>
-  visited: FreeMonoid<String>
-  queue: List<String>
-  refusal: Optional<KeyedImportClosureRefusal>
-}
-
-type KeyedImportClosureRefusal { module: String, cause: String }
-
-type KeyedImportFold
-  = KeyedImportFoldComplete { paths: FreeMonoid<String> }
-  | KeyedImportFoldRefused { module: String, cause: String }
-
-type KeyedImportAbsenceStep = AbsenceWalkPast | AbsenceRefuse { cause: String }
-
-fn keyed_import_absence_policy(path: String, established: Bool, cause: String) -> KeyedImportAbsenceStep {
-  if established {
-    AbsenceWalkPast
-  } else {
-    AbsenceRefuse { cause: concat("presence indeterminate for ", path, ": ", cause) }
-  }
-}
-
-fn keyed_import_excluded(name: String, exclude_substrings: List<String>) -> Bool {
-  fold_list(
-    xs: exclude_substrings,
-    empty: false,
-    cons: fn(acc, sub) { acc || string_contains(s: name, pattern: sub) }
-  )
-}
-
-fn keyed_import_mark_visited(state: KeyedImportClosureState, name: String) -> KeyedImportClosureState {
-  KeyedImportClosureState {
-    reached: state.reached,
-    visited: list_snoc_item(xs: state.visited, item: name),
-    queue: state.queue,
-    refusal: state.refusal
-  }
-}
-
-fn keyed_import_mark_refused(state: KeyedImportClosureState, name: String, cause: String) -> KeyedImportClosureState {
-  KeyedImportClosureState {
-    reached: state.reached,
-    visited: list_snoc_item(xs: state.visited, item: name),
-    queue: state.queue,
-    refusal: Present { value: KeyedImportClosureRefusal { module: name, cause: cause } }
-  }
-}
-
-fn keyed_import_absorb(
-  state: KeyedImportClosureState,
-  name: String,
-  exclude_substrings: List<String>,
-  acquisition: List<String>,
-  facts_route: Bool
-) -> KeyedImportClosureState {
-  if contains(xs: state.visited, item: name, eq: string_eq)
-    || contains(xs: state.queue, item: name, eq: string_eq)
-    || keyed_import_excluded(name: name, exclude_substrings: exclude_substrings) {
-    state
-  } else if facts_route {
-    keyed_import_absorb_facts(state: state, name: name, acquisition: acquisition)
-  } else {
-    keyed_import_absorb_probe(state: state, name: name)
-  }
-}
-
-fn keyed_import_absorb_facts(
-  state: KeyedImportClosureState,
-  name: String,
-  acquisition: List<String>
-) -> KeyedImportClosureState {
-  match module_file_presence_acquired(module_name: name, acquisition: acquisition) {
-    ModuleFileRead { path: p, declared_module: _, imports: _ } =>
-      match keyed_import_fact_row(path: p) {
-        Absent => keyed_import_mark_refused(
-          state: state,
-          name: name,
-          cause: concat("no emitted import fact for ", p, ": the loader never compiled this file, so the fold cannot answer for its edges")
-        )
-        Present { value: row } =>
-          match row {
-            Empty => keyed_import_mark_refused(
-              state: state,
-              name: name,
-              cause: concat("malformed emitted import row for ", p, ": an emitted row always names its importer path")
-            )
-            Cons { head: _, tail: targets } => KeyedImportClosureState {
-              reached: list_snoc_item(xs: state.reached, item: p),
-              visited: list_snoc_item(xs: state.visited, item: name),
-              queue: fold_list(
-                xs: targets,
-                empty: state.queue,
-                cons: fn(acc, im) { list_snoc_item(xs: acc, item: im) }
-              ),
-              refusal: state.refusal
-            }
-          }
-      }
-    ModuleFileAbsent { path: p, established: e, cause: c } =>
-      match keyed_import_absence_policy(path: p, established: e, cause: c) {
-        AbsenceWalkPast => keyed_import_mark_visited(state: state, name: name)
-        AbsenceRefuse { cause: rc } => keyed_import_mark_refused(state: state, name: name, cause: rc)
-      }
-    ModuleFileNoDeclaration { path: _, cause: c } => keyed_import_mark_refused(
-      state: state,
-      name: name,
-      cause: c
-    )
-    ModuleFileUnread { path: _, cause: c } => keyed_import_mark_refused(
-      state: state,
-      name: name,
-      cause: c
-    )
-    ModuleFileDisagrees { path: _, requested: _, declared: _ } => keyed_import_mark_refused(
-      state: state,
-      name: name,
-      cause: "declared module does not match the requested name"
-    )
-  }
-}
-
-fn keyed_import_absorb_probe(
-  state: KeyedImportClosureState,
-  name: String
-) -> KeyedImportClosureState {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => keyed_import_mark_refused(
-      state: state,
-      name: name,
-      cause: "prepared grammar refused"
-    )
-    Accepted { value: prepared } => match module_source_read_acquired(
-      module_name: name,
-      prepared: prepared,
-      lex: dag_prepared_lex(),
-      acquisition: no_paths
-    ) {
-      ModuleFileRead { path: p, declared_module: _, imports: ims } =>
-        KeyedImportClosureState {
-          reached: list_snoc_item(xs: state.reached, item: p),
-          visited: list_snoc_item(xs: state.visited, item: name),
-          queue: fold_list(
-            xs: ims,
-            empty: state.queue,
-            cons: fn(acc, im) { list_snoc_item(xs: acc, item: im) }
-          ),
-          refusal: state.refusal
-        }
-      ModuleFileAbsent { path: p, established: e, cause: c } =>
-        match keyed_import_absence_policy(path: p, established: e, cause: c) {
-          AbsenceWalkPast => keyed_import_mark_visited(state: state, name: name)
-          AbsenceRefuse { cause: rc } => keyed_import_mark_refused(state: state, name: name, cause: rc)
-        }
-      ModuleFileNoDeclaration { path: _, cause: c } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: c
-      )
-      ModuleFileUnread { path: _, cause: c } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: c
-      )
-      ModuleFileDisagrees { path: _, requested: _, declared: _ } => keyed_import_mark_refused(
-        state: state,
-        name: name,
-        cause: "declared module does not match the requested name"
-      )
-    }
-  }
-}
-
-fn keyed_import_walk(
-  state: KeyedImportClosureState,
-  exclude_substrings: List<String>,
-  acquisition: List<String>,
-  facts_route: Bool
-) -> KeyedImportFold {
-  match state.refusal {
-    Present { value: r } => KeyedImportFoldRefused { module: r.module, cause: r.cause }
-    Absent => match state.queue |> first {
-      Present { value: name } =>
-        let rest = state.queue |> skip(1)
-        let stepped = keyed_import_absorb(
-          state: KeyedImportClosureState {
-            reached: state.reached,
-            visited: state.visited,
-            queue: rest,
-            refusal: state.refusal
-          },
-          name: name,
-          exclude_substrings: exclude_substrings,
-          acquisition: acquisition,
-          facts_route: facts_route
-        )
-        keyed_import_walk(
-          state: stepped,
-          exclude_substrings: exclude_substrings,
-          acquisition: acquisition,
-          facts_route: facts_route
-        )
-      Absent => KeyedImportFoldComplete { paths: state.reached }
-    }
-  }
-}
-
-fn keyed_module_name_of_path(entry_path: String) -> String {
-  match repository_module_file_of_path(path: entry_path) {
-    Present { value: f } => match module_name_for_file(layout: repository_storage_layout(), file: f) {
-      ModuleNameDerived { name: n } => n
-      ModuleFileNotNamed { file: _, cause: _ } => ""
-    }
-    Absent => ""
-  }
-}
-
-fn dependency_closure_live_excluding(
-  entry_path: String,
-  pool_roots: List<String>,
-  exclude_substrings: List<String>
-) -> KeyedImportFold {
-  let entry_name = keyed_module_name_of_path(entry_path: entry_path)
-  if entry_name == "" {
-    KeyedImportFoldRefused { module: entry_path, cause: "layout law names no module for the entry path" }
-  } else {
-    let acquisition = running_program_source_closure()
-    let coherent = contains(xs: acquisition, item: entry_path, eq: string_eq)
-    keyed_import_walk(
-      state: KeyedImportClosureState {
-        reached: no_paths,
-        visited: no_paths,
-        queue: [entry_name],
-        refusal: Absent
-      },
-      exclude_substrings: exclude_substrings,
-      acquisition: if coherent { acquisition } else { no_paths },
-      facts_route: coherent
-    )
-  }
-}
-
-fn import_closure_live_excluding(
-  entry_path: String,
-  pool_roots: List<String>,
-  exclude_substrings: List<String>
-) -> KeyedImportFold {
-  dependency_closure_live_excluding(
-    entry_path: entry_path,
-    pool_roots: pool_roots,
-    exclude_substrings: exclude_substrings
-  )
-}
-
-fn import_closure_live(entry_path: String, pool_roots: List<String>) -> KeyedImportFold {
-  import_closure_live_excluding(
-    entry_path: entry_path,
-    pool_roots: pool_roots,
-    exclude_substrings: module_graph_exclude_substrings
-  )
 }
 
 fn strip_leading_dot_slash(s: String) -> String {
-  let start = if starts_with(text: s, prefix: "./") { 2 } else { 0 }
-  substring(text: s, start: start, end: string_length(text: s))
+  let start = if std.host_text.starts_with(text: s, prefix: "./") { 2 } else { 0 }
+  std.host_text.substring(text: s, start: start, end: std.host_text.string_length(text: s))
 }
 
 fn path_matches_touched(closure_path: String, touched_path: String) -> Bool {
@@ -2543,13 +2150,13 @@ fn path_matches_touched(closure_path: String, touched_path: String) -> Bool {
     || target.ends_with(suffix: file)
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
 
-data reference_derived_edge_source_dissolve_on: DissolutionCondition = unbound_dissolution(description: "NAMESPACE-XL STAGE XL-6 swaps dependency_resolution_facts_live onto this producer; until then the live edge source stays the import/reference union and this body stays the unused swap target")
+data reference_derived_edge_source_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "NAMESPACE-XL STAGE XL-6 swaps dependency_resolution_facts_live onto this producer; until then the live edge source stays the import/reference union and this body stays the unused swap target")
 
-data reference_derived_parse_tree_site_oracle_frontier: DissolutionCondition = unbound_dissolution(description: "The PARSE-tree site oracle (v2.test.claim.reference_derived_graph_call_arg_tree ca_parse_site_count) reports no site for a qualified spelling in TYPE position or as a BODY VALUE outside a call, while the production route over the normalized tree now derives the edge for both (positive controls: type_position_only_is_present_in_normalized_tree_holds, body_value_outside_call_is_present_in_normalized_tree_holds, flipped 2026-09-19 when gunbc#11574 Named type and data declarations at the graft). The same holds for a qualified spelling as a CALL ARGUMENT (positive controls call_argument_only_reference_is_present_in_normalized_tree_holds and v2.test.claim.reference_derived_graph_production_ingest production_route_call_argument_reference_yields_edge_holds, flipped 2026-10-01 once call-argument values lowered whole with their named labels conserved; the retired reference_derived_call_contents_frontier carried this row until then). Instruments still green on the absence: type_position_only_is_missing_from_parse_tree_today_holds, body_value_outside_call_is_missing_from_parse_tree_today_holds, call_argument_only_reference_is_missing_from_parse_tree_today_holds. Why the parse-only oracle misses those spellings is UNMEASURED (gunbc.design_argument::epistemic_humility: a read obligation, not a fact): the discriminator is walking ca_parse_site_count and the production collector over the same fixture and naming the first node at which they diverge. Closes when that walk lands and the parse-tree rows either flip or are retired with the oracle.")
+data reference_derived_parse_tree_site_oracle_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "The PARSE-tree site oracle (v2.test.claim.reference_derived_graph_call_arg_tree ca_parse_site_count) reports no site for a qualified spelling in TYPE position or as a BODY VALUE outside a call, while the production route over the normalized tree now derives the edge for both (positive controls: type_position_only_is_present_in_normalized_tree_holds, body_value_outside_call_is_present_in_normalized_tree_holds, flipped 2026-09-19 when gunbc#11574 Named type and data declarations at the graft). The same holds for a qualified spelling as a CALL ARGUMENT (positive controls call_argument_only_reference_is_present_in_normalized_tree_holds and v2.test.claim.reference_derived_graph_production_ingest production_route_call_argument_reference_yields_edge_holds, flipped 2026-10-01 once call-argument values lowered whole with their named labels conserved; the retired reference_derived_call_contents_frontier carried this row until then). Instruments still green on the absence: type_position_only_is_missing_from_parse_tree_today_holds, body_value_outside_call_is_missing_from_parse_tree_today_holds, call_argument_only_reference_is_missing_from_parse_tree_today_holds. Why the parse-only oracle misses those spellings is UNMEASURED (gunbc.design_argument::epistemic_humility: a read obligation, not a fact): the discriminator is walking ca_parse_site_count and the production collector over the same fixture and naming the first node at which they diverge. Closes when that walk lands and the parse-tree rows either flip or are retired with the oracle.")
 
 
-data reference_derived_bare_field_type_frontier: DissolutionCondition = unbound_dissolution(description: "Bare field type spelling survives residual reconstruct (not a silent drop). Named skip of field_decl_block type_decl is gunbc.recurring_failure_mode.type_decl_field_decl_block_not_named_at_graft. Instruments: v2.test.claim.reference_derived_graph_production_ingest production_route_bare_field_type_site_is_present_holds, production_tree_field_fixture_wrapper_name_survives_today_holds, production_tree_field_fixture_field_name_survives_today_holds, production_tree_field_fixture_field_type_survives_today_holds. Positive controls: production_route_bare_param_type_in_field_fixture_is_present_holds, production_tree_field_fixture_param_type_atom_is_present_holds, production_route_bare_local_type_position_site_is_present_holds.")
+data reference_derived_bare_field_type_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Bare field type spelling survives residual reconstruct (not a silent drop). Named skip of field_decl_block type_decl is gunbc.recurring_failure_mode.type_decl_field_decl_block_not_named_at_graft. Instruments: v2.test.claim.reference_derived_graph_production_ingest production_route_bare_field_type_site_is_present_holds, production_tree_field_fixture_wrapper_name_survives_today_holds, production_tree_field_fixture_field_name_survives_today_holds, production_tree_field_fixture_field_type_survives_today_holds. Positive controls: production_route_bare_param_type_in_field_fixture_is_present_holds, production_tree_field_fixture_param_type_atom_is_present_holds, production_route_bare_local_type_position_site_is_present_holds.")

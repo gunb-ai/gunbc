@@ -1,32 +1,7 @@
 module v2.test.claim.compiler.infer_free_monoid_element_inhabitance_witness
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject, resolution_context, resolve_in_context }
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.std.resolution_policy { default_name_resolution_policy }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.source_authority { SourceRootIngest }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Diagnostics, None, Outcome, Rejected, Some }
-import v2.std.node { Symbol }
-import std.optional { Absent, Present }
-import v2.test.claim.compiler.callback_argument_formal { caf_correction_type }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.std.text { String }
-import std.algebra { Empty, FreeMonoid }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness {
-  RcfInferAccepted,
-  RcfInferRefused,
-  RcfResolveRefused,
-  rcf_refusal,
-  rcf_verdict,
-  rcf_read_in
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fmj_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n\nfn string_concat_join(fields: FreeMonoid<String>, separator: String) -> String {\n  separator\n}\n"
 
@@ -49,58 +24,58 @@ data fmj_string_literal_source: String = "module gunbc.fmj_string_literal\n\nimp
 data fmj_undecided_fold_source: String = "module gunbc.fmj_undecided_fold\n\nfn fmj_f(x: Int) -> Int {\n  fold([x], init: 0, f: fn(a, e) { a })\n}\n"
 data fmj_undecided_generic_source: String = "module gunbc.fmj_undecided_generic\n\nfn fmj_f<T>(x: T) -> T {\n  x\n}\n"
 
-data fmj_ingest: SourceRootIngest = [
-  rcf_read_in(tree: DagTree, source: fmj_algebra_source, id: ^fmj_algebra_read, unit: ^fmj_algebra_cu, path: "dag/std/algebra.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_types_source, id: ^fmj_types_read, unit: ^fmj_types_cu, path: "dag/std/types.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_bool_source, id: ^fmj_bool_read, unit: ^fmj_bool_cu, path: "dag/gunbc/fmj_bool.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_int_source, id: ^fmj_int_read, unit: ^fmj_int_cu, path: "dag/gunbc/fmj_int.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_non_empty_source, id: ^fmj_non_empty_read, unit: ^fmj_non_empty_cu, path: "dag/gunbc/fmj_non_empty.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_segment_source, id: ^fmj_segment_read, unit: ^fmj_segment_cu, path: "dag/gunbc/fmj_segment.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_string_source, id: ^fmj_string_read, unit: ^fmj_string_cu, path: "dag/gunbc/fmj_string.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_email_source, id: ^fmj_email_read, unit: ^fmj_email_cu, path: "dag/gunbc/fmj_email.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_bool_literal_source, id: ^fmj_bool_literal_read, unit: ^fmj_bool_literal_cu, path: "dag/gunbc/fmj_bool_literal.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_string_literal_source, id: ^fmj_string_literal_read, unit: ^fmj_string_literal_cu, path: "dag/gunbc/fmj_string_literal.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_undecided_fold_source, id: ^fmj_undecided_fold_read, unit: ^fmj_undecided_fold_cu, path: "dag/gunbc/fmj_undecided_fold.dag"),
-  rcf_read_in(tree: DagTree, source: fmj_undecided_generic_source, id: ^fmj_undecided_generic_read, unit: ^fmj_undecided_generic_cu, path: "dag/gunbc/fmj_undecided_generic.dag")
+data fmj_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_algebra_source, id: ^fmj_algebra_read, unit: ^fmj_algebra_cu, path: "dag/std/algebra.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_types_source, id: ^fmj_types_read, unit: ^fmj_types_cu, path: "dag/std/types.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_bool_source, id: ^fmj_bool_read, unit: ^fmj_bool_cu, path: "dag/gunbc/fmj_bool.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_int_source, id: ^fmj_int_read, unit: ^fmj_int_cu, path: "dag/gunbc/fmj_int.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_non_empty_source, id: ^fmj_non_empty_read, unit: ^fmj_non_empty_cu, path: "dag/gunbc/fmj_non_empty.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_segment_source, id: ^fmj_segment_read, unit: ^fmj_segment_cu, path: "dag/gunbc/fmj_segment.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_string_source, id: ^fmj_string_read, unit: ^fmj_string_cu, path: "dag/gunbc/fmj_string.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_email_source, id: ^fmj_email_read, unit: ^fmj_email_cu, path: "dag/gunbc/fmj_email.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_bool_literal_source, id: ^fmj_bool_literal_read, unit: ^fmj_bool_literal_cu, path: "dag/gunbc/fmj_bool_literal.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_string_literal_source, id: ^fmj_string_literal_read, unit: ^fmj_string_literal_cu, path: "dag/gunbc/fmj_string_literal.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_undecided_fold_source, id: ^fmj_undecided_fold_read, unit: ^fmj_undecided_fold_cu, path: "dag/gunbc/fmj_undecided_fold.dag"),
+  v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: fmj_undecided_generic_source, id: ^fmj_undecided_generic_read, unit: ^fmj_undecided_generic_cu, path: "dag/gunbc/fmj_undecided_generic.dag")
 ]
 
-fn fmj_fixture_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
-  module_roots_from_source_root_ingest(ingest: fmj_ingest, lm: dag_language_model())
+fn fmj_fixture_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: fmj_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn fmj_resolve_subject(subject: String) -> Outcome<ResolvedTree> {
+fn fmj_resolve_subject(subject: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   match fmj_fixture_normalized() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: roots, diagnostics: _ } =>
-      resolve_in_context(
-        context: resolution_context(lm: dag_language_model(), roots: roots, index: source_root_index_empty(), active_roots: Empty, policy: default_name_resolution_policy()),
-        admission: Admission {
-          subject: ResolutionSubject { name: qualified_name_from_dotted_string(dotted: subject) },
-          imports: Empty
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      v2.compiler.name_resolve.resolve_in_context(
+        context: v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: roots, index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy()),
+        admission: v2.compiler.name_resolve.Admission {
+          subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: subject) },
+          imports: std.algebra.Empty
         }
       ).resolved
   }
 }
 
 fn fmj_refused_at_the_argument(subject: String) -> Bool {
-  match rcf_refusal(resolved: fmj_resolve_subject(subject: subject), reason: ^application_argument_does_not_inhabit) {
-    Absent => false
-    Present { value: d } =>
-      match caf_correction_type(d: d, name: ^fields) {
-        Absent => false
-        Present { value: _ } => true
+  match v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_refusal(resolved: fmj_resolve_subject(subject: subject), reason: ^application_argument_does_not_inhabit) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      match v2.test.claim.compiler.callback_argument_formal.caf_correction_type(d: d, name: ^fields) {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
       }
   }
 }
 
-fn fmj_admitted_advisory_reasons() -> List<Symbol> {
+fn fmj_admitted_advisory_reasons() -> List<v2.std.node.Symbol> {
   [^infer_grounding_not_derived]
 }
 
-fn fmj_only_admitted_advisories(d: Diagnostics) -> Bool {
+fn fmj_only_admitted_advisories(d: v2.std.diagnostic.Diagnostics) -> Bool {
   match d {
-    None => true
-    Some { diagnostics: nd } =>
+    v2.std.diagnostic.None => true
+    v2.std.diagnostic.Some { diagnostics: nd } =>
       fold(concat([nd.head], nd.tail), init: true, f: fn(acc, x) {
         acc && fold(fmj_admitted_advisory_reasons(), init: false, f: fn(found, r) { found || (x.reason == r) })
       })
@@ -108,18 +83,18 @@ fn fmj_only_admitted_advisories(d: Diagnostics) -> Bool {
 }
 
 fn fmj_accepted_and_decided(subject: String) -> Bool {
-  match rcf_verdict(resolved: fmj_resolve_subject(subject: subject)) {
-    RcfInferAccepted { diagnostics: ds } => fmj_only_admitted_advisories(d: ds)
-    RcfInferRefused { diagnostics: _ } => false
-    RcfResolveRefused => false
+  match v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_verdict(resolved: fmj_resolve_subject(subject: subject)) {
+    v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.RcfInferAccepted { diagnostics: ds } => fmj_only_admitted_advisories(d: ds)
+    v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.RcfInferRefused { diagnostics: _ } => false
+    v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.RcfResolveRefused => false
   }
 }
 
 fn fmj_accepted_but_undecided(subject: String) -> Bool {
-  match rcf_verdict(resolved: fmj_resolve_subject(subject: subject)) {
-    RcfInferAccepted { diagnostics: ds } => !fmj_only_admitted_advisories(d: ds)
-    RcfInferRefused { diagnostics: _ } => false
-    RcfResolveRefused => false
+  match v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.rcf_verdict(resolved: fmj_resolve_subject(subject: subject)) {
+    v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.RcfInferAccepted { diagnostics: ds } => !fmj_only_admitted_advisories(d: ds)
+    v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.RcfInferRefused { diagnostics: _ } => false
+    v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness.RcfResolveRefused => false
   }
 }
 

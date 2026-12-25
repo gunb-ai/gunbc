@@ -1,40 +1,27 @@
 module v2.test.claim.compiler.payload_binder_declared_type
 
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_list_peers }
-import v2.compiler.infer { infer }
-import v2.compiler.inferred_tree { ObligatedInferredTree }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Diagnostic, None, Outcome, Rejected, Some, diagnostics_fatal_reason }
-import v2.std.node { symbol_lexeme }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.algebra { list_snoc_item }
-import std.types { Bool, List, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data pbd_lib_artifact: Artifact = Artifact { kind: SourceFile, id: ^pbd_lib_artifact, file_path: "src/v2/pilot/pbd_lib.dag" }
+data pbd_lib_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^pbd_lib_artifact, file_path: "src/v2/pilot/pbd_lib.dag" }
 
 data pbd_lib_source: String = "module q.lib\n\ntype Diag {\n  code: Int\n}\n\ntype Res<T>\n  = Ok { value: T }\n  | Err { why: Diag }\n\nfn mk<T>() -> Res<T> {\n  Err { why: Diag { code: 0 } }\n}\n"
 
-fn pbd_peers() -> List<DagSourceReadWitness> {
-  list_snoc_item(xs: fmi_list_peers(), item: bla_source(src: pbd_lib_source, artifact: pbd_lib_artifact, cu: ^pbd_lib_cu))
+fn pbd_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.list_snoc_item(xs: v2.test.claim.compiler.infer_fold_member_instance.fmi_list_peers(), item: v2.test.claim.body_let_annotation.bla_source(src: pbd_lib_source, artifact: pbd_lib_artifact, cu: ^pbd_lib_cu))
 }
 
-fn pbd_inferred(src: String) -> Outcome<ObligatedInferredTree> {
-  match bla_assemble_with_peers(p_src: src, peers: pbd_peers()) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+fn pbd_inferred(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: pbd_peers()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.infer.infer(tree: tree)
   }
 }
 
-fn pbd_reason(src: String) -> Symbol {
+fn pbd_reason(src: String) -> v2.std.node.Symbol {
   match pbd_inferred(src: src) {
-    Accepted { value: _, diagnostics: _ } => ^accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 
@@ -46,25 +33,25 @@ data pbd_wrong_value: String = "module p\n\nimport q.lib { Res, Ok, Err }\n\nfn 
 
 data pbd_other_diag: String = "module p\n\nimport q.lib { Res, Ok, Err }\n\ntype Diag {\n  name: Bool\n}\n\nfn wrap(d: Diag) -> Res<Bool> {\n  Err { why: d }\n}\n"
 
-fn pbd_reason_text(acc: String, d: Diagnostic) -> String {
-  if d.reason == ^infer_grounding_not_derived { acc } else { join([acc, ",", symbol_lexeme(sym: d.reason)], "") }
+fn pbd_reason_text(acc: String, d: v2.std.diagnostic.Diagnostic) -> String {
+  if d.reason == ^infer_grounding_not_derived { acc } else { join([acc, ",", v2.std.node.symbol_lexeme(sym: d.reason)], "") }
 }
 
 fn pbd_verdict(src: String) -> String {
   match pbd_inferred(src: src) {
-    Rejected { diagnostics: d } => fold(d.tail, init: pbd_reason_text(acc: "rejected:", d: d.head), f: fn(acc, x) { pbd_reason_text(acc: acc, d: x) })
-    Accepted { value: _, diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } => fold(d.tail, init: pbd_reason_text(acc: "rejected:", d: d.head), f: fn(acc, x) { pbd_reason_text(acc: acc, d: x) })
+    v2.std.diagnostic.Accepted { value: _, diagnostics: ds } =>
       match ds {
-        None => "accepted:"
-        Some { diagnostics: d } => fold(d.tail, init: pbd_reason_text(acc: "accepted:", d: d.head), f: fn(acc, x) { pbd_reason_text(acc: acc, d: x) })
+        v2.std.diagnostic.None => "accepted:"
+        v2.std.diagnostic.Some { diagnostics: d } => fold(d.tail, init: pbd_reason_text(acc: "accepted:", d: d.head), f: fn(acc, x) { pbd_reason_text(acc: acc, d: x) })
       }
   }
 }
 
 fn pbd_is_accepted(src: String) -> Bool {
   match pbd_inferred(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
   }
 }
 

@@ -1,28 +1,25 @@
 module product.printed_chassis.chassis_clearances
 
-import std.types {Bool, Int, List, NonEmptyStr, String}
-import std.measure {Micrometer, micrometer, micrometer_count}
-import std.optional {Present, Absent}
 
 type ChassisGapStanding
-  = CaliperByOperator { instrument: NonEmptyStr, date: NonEmptyStr, positions: NonEmptyStr }
-  | EstimatedByOperator { bound: Micrometer, date: NonEmptyStr, positions: NonEmptyStr, bound_is: NonEmptyStr }
+  = CaliperByOperator { instrument: std.types.NonEmptyStr, date: std.types.NonEmptyStr, positions: std.types.NonEmptyStr }
+  | EstimatedByOperator { bound: std.measure.Micrometer, date: std.types.NonEmptyStr, positions: std.types.NonEmptyStr, bound_is: std.types.NonEmptyStr }
   | DeclaredConservativeByOperator {
-      bound: Micrometer,
-      reading: Micrometer?,
-      date: NonEmptyStr,
-      positions: NonEmptyStr,
-      basis: NonEmptyStr,
-      does_not_settle: NonEmptyStr,
+      bound: std.measure.Micrometer,
+      reading: std.measure.Micrometer?,
+      date: std.types.NonEmptyStr,
+      positions: std.types.NonEmptyStr,
+      basis: std.types.NonEmptyStr,
+      does_not_settle: std.types.NonEmptyStr,
     }
 
 type ChassisGap
-  = Measured { name: NonEmptyStr, from_point: NonEmptyStr, to_point: NonEmptyStr, distance: Micrometer, standing: ChassisGapStanding }
-  | NeedsMeasurement { name: NonEmptyStr, from_point: NonEmptyStr, to_point: NonEmptyStr, read_obligation: NonEmptyStr }
+  = Measured { name: std.types.NonEmptyStr, from_point: std.types.NonEmptyStr, to_point: std.types.NonEmptyStr, distance: std.measure.Micrometer, standing: ChassisGapStanding }
+  | NeedsMeasurement { name: std.types.NonEmptyStr, from_point: std.types.NonEmptyStr, to_point: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
 
-fn um(m: Micrometer) -> Int { micrometer_count(m: m) as Int }
+fn um(m: std.measure.Micrometer) -> Int { std.measure.micrometer_count(m: m) as Int }
 
-fn gap_name(g: ChassisGap) -> NonEmptyStr {
+fn gap_name(g: ChassisGap) -> std.types.NonEmptyStr {
   match g { Measured {name: n, from_point: _, to_point: _, distance: _, standing: _} => n NeedsMeasurement {name: n, from_point: _, to_point: _, read_obligation: _} => n }
 }
 
@@ -35,12 +32,12 @@ fn gap_is_measured(g: ChassisGap) -> Bool {
   }
 }
 
-fn measured_distance(g: ChassisGap) -> Micrometer? {
-  match g { Measured {name: _, from_point: _, to_point: _, distance: d, standing: _} => Present { value: d } NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => Absent }
+fn measured_distance(g: ChassisGap) -> std.measure.Micrometer? {
+  match g { Measured {name: _, from_point: _, to_point: _, distance: d, standing: _} => std.optional.Present { value: d } NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => std.optional.Absent }
 }
 
-fn gap_obligation(g: ChassisGap) -> NonEmptyStr? {
-  match g { Measured {name: _, from_point: _, to_point: _, distance: _, standing: _} => Absent NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: o} => Present { value: o } }
+fn gap_obligation(g: ChassisGap) -> std.types.NonEmptyStr? {
+  match g { Measured {name: _, from_point: _, to_point: _, distance: _, standing: _} => std.optional.Absent NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: o} => std.optional.Present { value: o } }
 }
 
 fn gap_is_estimate(g: ChassisGap) -> Bool {
@@ -52,18 +49,18 @@ fn gap_is_estimate(g: ChassisGap) -> Bool {
   }
 }
 
-fn gap_declared_bound(g: ChassisGap) -> Micrometer? {
+fn gap_declared_bound(g: ChassisGap) -> std.measure.Micrometer? {
   match g {
-    Measured {name: _, from_point: _, to_point: _, distance: _, standing: DeclaredConservativeByOperator {bound: b, reading: _, date: _, positions: _, basis: _, does_not_settle: _}} => Present { value: b }
-    Measured {name: _, from_point: _, to_point: _, distance: _, standing: EstimatedByOperator {bound: b, date: _, positions: _, bound_is: _}} => Present { value: b }
-    _ => Absent
+    Measured {name: _, from_point: _, to_point: _, distance: _, standing: DeclaredConservativeByOperator {bound: b, reading: _, date: _, positions: _, basis: _, does_not_settle: _}} => std.optional.Present { value: b }
+    Measured {name: _, from_point: _, to_point: _, distance: _, standing: EstimatedByOperator {bound: b, date: _, positions: _, bound_is: _}} => std.optional.Present { value: b }
+    _ => std.optional.Absent
   }
 }
 
-fn gap_declared_basis(g: ChassisGap) -> NonEmptyStr? {
+fn gap_declared_basis(g: ChassisGap) -> std.types.NonEmptyStr? {
   match g {
-    Measured {name: _, from_point: _, to_point: _, distance: _, standing: DeclaredConservativeByOperator {bound: _, reading: _, date: _, positions: _, basis: b, does_not_settle: _}} => Present { value: b }
-    _ => Absent
+    Measured {name: _, from_point: _, to_point: _, distance: _, standing: DeclaredConservativeByOperator {bound: _, reading: _, date: _, positions: _, basis: b, does_not_settle: _}} => std.optional.Present { value: b }
+    _ => std.optional.Absent
   }
 }
 
@@ -82,7 +79,7 @@ fn gap_display(g: ChassisGap) -> String {
     Measured {name: n, from_point: _, to_point: _, distance: d, standing: EstimatedByOperator {bound: bnd, date: dt, positions: p, bound_is: bw}} => join([n as String, ": about ", to_string(value: um(m: d) / 1000), " mm, estimated by the operator on ", dt as String, " (", p as String, "); +/-", to_string(value: um(m: bnd) / 1000), " mm (", bw as String, ")"], "")
     Measured {name: n, from_point: _, to_point: _, distance: d, standing: DeclaredConservativeByOperator {bound: bnd, reading: r, date: dt, positions: p, basis: bs, does_not_settle: uns}} => join([
       n as String, ": ", to_string(value: um(m: d) / 1000), " mm DECLARED BY THE OPERATOR as a conservative bound, on ", dt as String, " (", p as String, ")",
-      match r { Present { value: rd } => join(["; the operator reads it as about ", to_string(value: um(m: rd) / 1000), " mm and wrote the bound BELOW it"], "") Absent => "; the operator gave no reading, only leave" },
+      match r { std.optional.Present { value: rd } => join(["; the operator reads it as about ", to_string(value: um(m: rd) / 1000), " mm and wrote the bound BELOW it"], "") std.optional.Absent => "; the operator gave no reading, only leave" },
       "; operator's words: ", bs as String,
       "; not a caliper reading, and the bound itself is the design allowance -- ", to_string(value: um(m: bnd) / 1000), " mm may be spent",
       "; what it does NOT settle: ", uns as String,
@@ -95,10 +92,10 @@ data card_end_rear_fan_clearance: ChassisGap = Measured {
   name: "plug end to rear chassis fan",
   from_point: "the card's plug end: the outer face of the end cap the duct's plug and screw flange seat against (product.printed_chassis.gpu_duct a16_end_face)",
   to_point: "the nearest surface of the rear chassis fan assembly in the card's lane -- blade or shroud NOT distinguished by the operator's word",
-  distance: micrometer(count: 70000),
+  distance: std.measure.micrometer(count: 70000),
   standing: DeclaredConservativeByOperator {
-    bound: micrometer(count: 70000),
-    reading: Present { value: micrometer(count: 73000) },
+    bound: std.measure.micrometer(count: 70000),
+    reading: std.optional.Present { value: std.measure.micrometer(count: 73000) },
     date: "2026-10-26",
     positions: "one A16, one slot, said at the deck; the operator offered no instrument, no repeated slot, and no blade/shroud distinction",
     basis: "operator, 2026-10-26: 'i would put 70mm for now - its like 73mm but i want to be conservative'",
@@ -117,9 +114,9 @@ data deck_to_lid_clearance: ChassisGap = Measured {
   name: "deck to chassis lid, behind the plug end",
   from_point: "the chassis deck the cards' back faces rest on (product.printed_chassis.gpu_duct: the back face of a16_end_face)",
   to_point: "the chassis lid or whatever crosses above the card row behind the plug ends",
-  distance: micrometer(count: 120000),
+  distance: std.measure.micrometer(count: 120000),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 10000),
+    bound: std.measure.micrometer(count: 10000),
     date: "2026-10-27",
     positions: "operator's eye, one figure for the whole interior: 'from floor to t he lid is 120mm'. It is floor-to-lid, not deck-to-lid behind the plug ends -- the cards' own height and whatever the riser adds are inside it, and the region behind the ends was not read separately",
     bound_is: "this repository's width on a single by-eye figure taken at an unnamed place; no instrument, and the one place it was NOT taken is where the over-the-row home needs it",
@@ -130,9 +127,9 @@ data side_lane_width: ChassisGap = Measured {
   name: "free lane beside the card row",
   from_point: "the outer face of the outermost card's side (along the card's width axis, the 97.84 mm face)",
   to_point: "the first thing that is not free air along that axis: on the generous side the heatsink the operator's word reaches; on the other, the chassis edge",
-  distance: micrometer(count: 60000),
+  distance: std.measure.micrometer(count: 60000),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 10000),
+    bound: std.measure.micrometer(count: 10000),
     date: "2026-10-27",
     positions: "operator's eye, both outer sides of a TWO-card row: 'the outer edge of the other card has 60mm until it touches the heatsink', and 'the outer side of one card there are only a few mm til one edge of the chassis'. The binding side is the tight one; 'a few mm' is recorded as 0 rather than guessed upward, and the +/- is this repository's width on the word '60', not the operator's",
     bound_is: "the width this repository puts on a number given by eye; nothing was measured with an instrument, and the tight side was given as 'a few mm' with no number at all",
@@ -143,10 +140,10 @@ data neighbour_lane_width: ChassisGap = Measured {
   name: "lane between adjacent cards, behind the plug ends",
   from_point: "this card's own centre plane across the slot (the plane of the card's broad face)",
   to_point: "the nearest surface of the adjacent card's own duct or blower in the region behind the plug ends",
-  distance: micrometer(count: 70000),
+  distance: std.measure.micrometer(count: 70000),
   standing: DeclaredConservativeByOperator {
-    bound: micrometer(count: 70000),
-    reading: Absent,
+    bound: std.measure.micrometer(count: 70000),
+    reading: std.optional.Absent,
     date: "2026-10-26",
     positions: "the sides of the card row, said at the deck; the operator named no instrument and no side, and did not say what sits between two cards behind their ends",
     basis: "operator, 2026-10-26: 'yes, you can assume more than enough space on the sides, 70mm is fine'",
@@ -158,9 +155,9 @@ data inter_card_gap: ChassisGap = Measured {
   name: "clear gap between the two cards",
   from_point: "the broad face of one card",
   to_point: "the broad face of the other card, in the same slot row",
-  distance: micrometer(count: 46000),
+  distance: std.measure.micrometer(count: 46000),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 5000),
+    bound: std.measure.micrometer(count: 5000),
     date: "2026-10-27",
     positions: "operator's eye, one span: 'between the two cards is 46mm'. No instrument; not repeated at the plug end or the rear; the +/- is this repository's width on a by-eye number",
     bound_is: "this repository's width on the word '46mm' given by eye",
@@ -171,9 +168,9 @@ data card_to_rear_fans: ChassisGap = Measured {
   name: "each card to the front face of the chassis fans",
   from_point: "a card's rear end",
   to_point: "the front face of the chassis fans",
-  distance: micrometer(count: 70000),
+  distance: std.measure.micrometer(count: 70000),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 5000),
+    bound: std.measure.micrometer(count: 5000),
     date: "2026-10-27",
     positions: "operator's eye: 'There is 70mm between each card to the front of the chassis fans.' To the FRONT FACE of the fans, which is the nearer surface; the fan's blades sit behind it",
     bound_is: "this repository's width on a by-eye figure; agrees with the operator's declared 70 mm bound of 2026-10-26 and is not an instrument confirmation of it",
@@ -184,9 +181,9 @@ data power_connector_latch: ChassisGap = Measured {
   name: "8-pin power connector latch projection into the port",
   from_point: "the connector's port face",
   to_point: "the latch's innermost projection",
-  distance: micrometer(count: 3000),
+  distance: std.measure.micrometer(count: 3000),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 1000),
+    bound: std.measure.micrometer(count: 1000),
     date: "2026-10-27",
     positions: "operator's eye, one figure: 'the plug latch is 3mm'. The operator has said they will probably cut it: 'I can just cut it probably for now'",
     bound_is: "this repository's width on a by-eye figure of a small feature, where 1 mm is a large fraction of the thing being measured",
@@ -197,9 +194,9 @@ data outer_side_at_the_wall: ChassisGap = Measured {
   name: "outer face of the outermost card to the chassis edge",
   from_point: "the outer broad face of the card nearest the chassis wall",
   to_point: "that chassis wall",
-  distance: micrometer(count: 0),
+  distance: std.measure.micrometer(count: 0),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 3000),
+    bound: std.measure.micrometer(count: 3000),
     date: "2026-10-27",
     positions: "operator's eye, no instrument, no number: 'the outer side of one card there are only a few mm til one edge of the chassis'",
     bound_is: "this repository's width on the phrase 'a few mm', and the reason the distance below it is carried at zero -- what is known is an order of magnitude, not a clearance",
@@ -210,9 +207,9 @@ data card_end_to_chassis_fan_2026_10_29: ChassisGap = Measured {
   name: "plug end to the 120 mm chassis fan (re-read)",
   from_point: "the card's back (plug) end face",
   to_point: "the 120 mm chassis fan -- the face the operator judged from, blade or shroud again not distinguished",
-  distance: micrometer(count: 60000),
+  distance: std.measure.micrometer(count: 60000),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 1000),
+    bound: std.measure.micrometer(count: 1000),
     date: "2026-10-29",
     positions: "operator at the machine, one figure, correcting the allowance the design was admitted on: 'The gap from the card's back end to the 120 mm chassis fan is 60 mm, not the 70 mm your headroom used'",
     bound_is: "the by-eye allowance carried by this operator's other uninstrumented readings of features at this scale; the 10 mm this sits under the 2026-10-26 figure is recorded as a disagreement between readings, not added to this width",
@@ -223,9 +220,9 @@ data power_connector_head_protrusion: ChassisGap = Measured {
   name: "plugged 8-pin head projection behind the card end face",
   from_point: "the card's plug end face, around the connector opening",
   to_point: "the outermost point of the plugged 8-pin head, cable excluded -- the cable leaves the head and turns almost immediately, so what reaches behind the end is the head, not the run",
-  distance: micrometer(count: 6000),
+  distance: std.measure.micrometer(count: 6000),
   standing: EstimatedByOperator {
-    bound: micrometer(count: 1000),
+    bound: std.measure.micrometer(count: 1000),
     date: "2026-10-29",
     positions: "operator at the machine, plugged in: 'The plugged 8-pin head protrudes 6 mm, and the cable bends almost as soon as it leaves the head'",
     bound_is: "this repository's width on a by-eye figure of a 6 mm feature; the head is what is measured -- the bend is carried separately, below",
@@ -243,10 +240,10 @@ data single_card_side_allowance_2026_11_02: ChassisGap = Measured {
   name: "space beside the A16 in the single-card arrangement",
   from_point: "either side face of the A16, near its plug end",
   to_point: "the operator reports nothing beside the card; no far boundary was read",
-  distance: micrometer(count: 50000),
+  distance: std.measure.micrometer(count: 50000),
   standing: DeclaredConservativeByOperator {
-    bound: micrometer(count: 50000),
-    reading: Absent,
+    bound: std.measure.micrometer(count: 50000),
+    reading: std.optional.Absent,
     date: "2026-11-02",
     positions: "either side of the A16 in the current chassis, where no other card sits beside it",
     basis: "operator, 2026-11-02: 'theres nothing besides the card' and 'right now, practically, i would make sure it works on either side - i would assume ~50mm, but make sure you can easily switch the orientation'",
@@ -254,24 +251,32 @@ data single_card_side_allowance_2026_11_02: ChassisGap = Measured {
   },
 }
 
-data chassis_gaps: List<ChassisGap> = [card_end_rear_fan_clearance, single_card_side_allowance_2026_11_02, card_end_to_chassis_fan_2026_10_29, rear_fan_face_ambiguity, deck_to_lid_clearance, side_lane_width, neighbour_lane_width, inter_card_gap, card_to_rear_fans, power_connector_latch, power_connector_head_protrusion, cable_bend_keepout, outer_side_at_the_wall]
+data chassis_gaps: std.types.List<ChassisGap> = [card_end_rear_fan_clearance, single_card_side_allowance_2026_11_02, card_end_to_chassis_fan_2026_10_29, rear_fan_face_ambiguity, deck_to_lid_clearance, side_lane_width, neighbour_lane_width, inter_card_gap, card_to_rear_fans, power_connector_latch, power_connector_head_protrusion, cable_bend_keepout, outer_side_at_the_wall]
 
-fn plugged_head_worst_case_reach() -> Micrometer {
-  match power_connector_head_protrusion {
-    Measured {name: _, from_point: _, to_point: _, distance: d, standing: EstimatedByOperator {bound: b, date: _, positions: _, bound_is: _}} => micrometer(count: um(m: d) + um(m: b))
-    Measured {name: _, from_point: _, to_point: _, distance: d, standing: _} => d
-    NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => micrometer(count: 0)
+fn plugged_head_reach_for_gap(head_gap: ChassisGap) -> std.measure.Micrometer? {
+  match head_gap {
+    Measured {name: _, from_point: _, to_point: _, distance: d, standing: EstimatedByOperator {bound: b, date: _, positions: _, bound_is: _}} => std.optional.Present { value: std.measure.micrometer(count: std.nat.nat_add(a: std.measure.micrometer_count(m: d), b: std.measure.micrometer_count(m: b))) }
+    Measured {name: _, from_point: _, to_point: _, distance: d, standing: CaliperByOperator {instrument: _, date: _, positions: _}} => std.optional.Present { value: d }
+    Measured {name: _, from_point: _, to_point: _, distance: d, standing: DeclaredConservativeByOperator {bound: _, reading: _, date: _, positions: _, basis: _, does_not_settle: _}} => std.optional.Present { value: d }
+    NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: _} => std.optional.Absent
   }
 }
 
-fn chassis_gap(name: NonEmptyStr) -> ChassisGap? {
-  fold(chassis_gaps, init: Absent, f: (found, g) => match found { Present { value: v } => Present { value: v } Absent => if gap_name(g: g) == name { Present { value: g } } else { Absent } })
+fn plugged_head_worst_case_reach() -> std.measure.Micrometer {
+  match plugged_head_reach_for_gap(head_gap: power_connector_head_protrusion) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => std.measure.micrometer(count: 0)
+  }
 }
 
-fn remeasure_before_print(gaps: List<ChassisGap>) -> List<String> {
+fn chassis_gap(name: std.types.NonEmptyStr) -> ChassisGap? {
+  fold(chassis_gaps, init: std.optional.Absent, f: (found, g) => match found { std.optional.Present { value: v } => std.optional.Present { value: v } std.optional.Absent => if gap_name(g: g) == name { std.optional.Present { value: g } } else { std.optional.Absent } })
+}
+
+fn remeasure_before_print(gaps: std.types.List<ChassisGap>) -> std.types.List<String> {
   fold(gaps, init: [], f: (acc, g) => match gap_obligation(g: g) {
-    Present { value: o } => concat(acc, [gap_display(g: g)])
-    Absent => if gap_is_estimate(g: g) { concat(acc, [join(["re-read with an instrument before printing: ", gap_display(g: g)], "")]) } else if gap_is_measured(g: g) { acc } else { concat(acc, [join(["printing on the operator's declared bound, on their ruling -- the bound is not a measurement and this reading is still owed: ", gap_display(g: g)], "")]) }
+    std.optional.Present { value: o } => concat(acc, [gap_display(g: g)])
+    std.optional.Absent => if gap_is_estimate(g: g) { concat(acc, [join(["re-read with an instrument before printing: ", gap_display(g: g)], "")]) } else if gap_is_measured(g: g) { acc } else { concat(acc, [join(["printing on the operator's declared bound, on their ruling -- the bound is not a measurement and this reading is still owed: ", gap_display(g: g)], "")]) }
   })
 }
 
@@ -280,15 +285,15 @@ fn chassis_gaps_display() -> String {
 }
 
 type GapRoom
-  = Room { room: Micrometer, from: NonEmptyStr }
-  | OverSubscribed { shortfall: Micrometer, from: NonEmptyStr }
-  | NoReading { obligation: NonEmptyStr }
+  = Room { room: std.measure.Micrometer, from: std.types.NonEmptyStr }
+  | OverSubscribed { shortfall: std.measure.Micrometer, from: std.types.NonEmptyStr }
+  | NoReading { obligation: std.types.NonEmptyStr }
 
-fn standing_origin(g: ChassisGap) -> NonEmptyStr {
+fn standing_origin(g: ChassisGap) -> std.types.NonEmptyStr {
   match g {
     Measured {name: n, from_point: _, to_point: _, distance: _, standing: CaliperByOperator {instrument: i, date: d, positions: _}} => join([n, ": caliper reading (", i, ", ", d, ")"], "")
     Measured {name: n, from_point: _, to_point: _, distance: _, standing: DeclaredConservativeByOperator {bound: _, date: d, positions: p, basis: _, does_not_settle: _}} => join([n, ", declared by the operator on ", d, ": ", p], "")
-    Measured {name: n, from_point: _, to_point: _, distance: _, standing: EstimatedByOperator {bound: b, date: d, positions: p, bound_is: _}} => join([n, ", reported by the operator on ", d, " ('", p, "'), less the ", to_string(value: micrometer_count(m: b) / 1000), " mm width this repository puts on a figure given by eye"], "")
+    Measured {name: n, from_point: _, to_point: _, distance: _, standing: EstimatedByOperator {bound: b, date: d, positions: p, bound_is: _}} => join([n, ", reported by the operator on ", d, " ('", p, "'), less the ", to_string(value: std.measure.micrometer_count(m: b) / 1000), " mm width this repository puts on a figure given by eye"], "")
     NeedsMeasurement {name: n, from_point: _, to_point: _, read_obligation: _} => join([n, ": unread"], "")
   }
 }
@@ -296,11 +301,11 @@ fn standing_origin(g: ChassisGap) -> NonEmptyStr {
 fn gap_room(g: ChassisGap) -> GapRoom {
   match g {
     Measured {name: _, from_point: _, to_point: _, distance: dist, standing: _} =>
-      let face = micrometer_count(m: dist) as Int
-      let width = match gap_declared_bound(g: g) { Present { value: b } => micrometer_count(m: b) as Int Absent => 0 }
-      let limit = if gap_is_estimate(g: g) { face - width } else { if width > 0 { width } else { face } }
+      let face = std.measure.micrometer_count(m: dist) as Int
+      let width = match gap_declared_bound(g: g) { std.optional.Present { value: b } => std.measure.micrometer_count(m: b) as Int std.optional.Absent => 0 }
+      let limit = if gap_is_estimate(g: g) { face - width } else { match gap_declared_bound(g: g) { std.optional.Present { value: b } => std.measure.micrometer_count(m: b) as Int std.optional.Absent => face } }
       let origin = standing_origin(g: g)
-      if limit < 0 { OverSubscribed { shortfall: micrometer(count: 0 - limit), from: origin } } else { Room { room: micrometer(count: limit), from: origin } }
+      if limit < 0 { OverSubscribed { shortfall: std.measure.micrometer(count: 0 - limit), from: origin } } else { Room { room: std.measure.micrometer(count: limit), from: origin } }
     NeedsMeasurement {name: _, from_point: _, to_point: _, read_obligation: o} => NoReading { obligation: o }
   }
 }

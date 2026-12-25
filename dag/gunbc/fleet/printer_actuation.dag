@@ -1,284 +1,233 @@
 module gunbc.fleet.printer_actuation
-import extdeps.shell.exec {ProcessOutputAbsent,ProcessRefused}
-import std.scoped_authorization {AuthorizationRefused}
-import extdeps.languages.json.emit {JsonValue,JsonNull,JsonBool,JsonArray,JsonObject}
-import extdeps.languages.json.parse {JsonMemberAbsent,JsonMemberNotAnObject,JsonMemberDuplicated,JsonDocumentUnreadable}
-
-import extdeps.printing.bambu_lab_lan_protocol {BambuAmsTray,bambu_completed_or_idle_state,bambu_start_error_nonblocking}
-import extdeps.tools.hostname
-import std.algebra {trim,string_contains}
-import gunbc.fleet.print_record_stores {print_completion_legacy_entry}
-import gunbc.fleet.printer_federation {printer_lan_host_identity}
-import std.types { String, NonEmptyStr, Bool, Int }
-import std.integer { int_to_decimal_string }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.measure { second }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.content_hash { sha256_hex_digest, as_content_hash_cryptographic }
-import std.effect_grant { Execute, NamespacePosition, ServiceOpTree }
-import std.scoped_authorization { AuthorizationRequest, AuthorizationScope, AttemptIdentity, AuthorizedAction, ScopedAuthorization, authorize, AuthorizationPermitted }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.emit { JsonString, JsonNumber }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, json_object_unique_member, JsonMemberFound }
-import extdeps.shell.exec { ProcessOutputPresent }
-import gunbc.fleet.printer_report { report_using_session }
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity }
-import gunbc.fleet.printer_start_reconciliation {reconcile_start}
-import gunbc.fleet.printer_start_evidence_store {StartEvidenceStore,start_evidence_legacy_entry}
-import gunbc.fleet.printer_workflow_artifact {printer_starts_member_path,printer_state_directory,printer_starts_legacy_scan,PrinterStartsClean,PrinterStartsLegacyEntries,PrinterStartsUnreadable}
-import gunbc.host_state_root {HostStateTree}
-import gunbc.managed_directory {DirectoryOwnerGroupWritableSetgid,DeclaredDirectoryMode}
-import gunbc.owned_directory {OwnedDirectoryTarget}
-import std.durable_compare_and_set {ExpectSlotAbsent}
-import gunbc.durable_cas_file_store {SlotStore,file_slot_store,listed_slot_store,SlotStoreListed,SlotStoreAbsent,SlotStoreRefused,slot_observe,slot_commit,admit_cas_attempt_for_derived_payload,DefaultAccessCreateOnly,DerivedPayloadAdmitted,DerivedPayloadKeyNotSlotAddressable,CasCommitted,CasPreconditionFailed,CasStoreRefused,CasObservedReadable,CasObservedUnreadable,CasReadablePresent,CasReadableAbsent, slot_store_absent_detail }
-import gunbc.fleet.print_request {field}
-import gunbc.fleet.fleet_printer_access {PrinterCredentialSession,session_printer,session_version,read_existing_printer_session,PrinterSessionReady,PrinterSessionRefused}
-import gunbc.fleet.printer_project_delivery {
-  NamedByAttempt,
-  PrinterProjectPayload, identify_project_payload, PayloadIdentified, PayloadIdentificationRefused,
-  PayloadIdentificationRefusedResidueRemains, project_payload_digest, abandon_payload,
-  deliver_project_with_session, ProjectDelivered, ProjectDeliveryRefused,
-  ProjectDeliveryUnattempted, ProjectTransferredCleanupRefused, ProjectDeliveryProvisionRequired,
-  ProjectDeliveryRefusedResidueRemains, ProjectDeliveryUnattemptedResidueRemains,
-  ProjectDeliveryProvisionRequiredResidueRemains, receipt_remote_name,
-}
-import gunbc.fleet.printer_job_start {
-  start_print_with_session, PrintStartPublished, PrintStartRefused,
-  PrintStartOutcomeUnknown, PrintStartOutcomeUnknownResidueRemains,
-  PrintStartRefusedResidueRemains, PrintStartPublishedCleanupRefused,
-}
 
 
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.auth.approval_gate { approval_instant_now }
 
-fn print_subject(printer: PhysicalAssetIdentity, digest: String, version: String, attempt: String, printer_state: String, ams_slot: Int) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "printer", value: json_string(s: printer as String)),
-    json_kv(key: "project_sha256", value: json_string(s: digest)),
-    json_kv(key: "credential_version", value: json_string(s: version)),
-    json_kv(key: "filament_feed", value: json_string(s: concat("ams-slot-", int_to_decimal_string(value: ams_slot)))),
-    json_kv(key: "bed_clear_attestation", value: json_string(s: "operator confirms bed clear at approval")),
-    json_kv(key: "attempt", value: json_string(s: attempt)),
-    json_kv(key: "printer_state", value: json_string(s: printer_state)),
+
+fn print_subject(printer: product.placement_supply.PhysicalAssetIdentity, digest: String, version: String, attempt: String, printer_state: String, ams_slot: Int) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "printer", value: extdeps.languages.json.emit.json_string(s: printer as String)),
+    extdeps.languages.json.emit.json_kv(key: "project_sha256", value: extdeps.languages.json.emit.json_string(s: digest)),
+    extdeps.languages.json.emit.json_kv(key: "credential_version", value: extdeps.languages.json.emit.json_string(s: version)),
+    extdeps.languages.json.emit.json_kv(key: "filament_feed", value: extdeps.languages.json.emit.json_string(s: concat("ams-slot-", std.integer.int_to_decimal_string(value: ams_slot)))),
+    extdeps.languages.json.emit.json_kv(key: "bed_clear_attestation", value: extdeps.languages.json.emit.json_string(s: "operator confirms bed clear at approval")),
+    extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: attempt)),
+    extdeps.languages.json.emit.json_kv(key: "printer_state", value: extdeps.languages.json.emit.json_string(s: printer_state)),
   ]))
 }
 
-fn print_request(printer: PhysicalAssetIdentity, digest: String, version: String, attempt: String, printer_state: String, ams_slot: Int) -> AuthorizationRequest<String>? {
+fn print_request(printer: product.placement_supply.PhysicalAssetIdentity, digest: String, version: String, attempt: String, printer_state: String, ams_slot: Int) -> std.scoped_authorization.AuthorizationRequest<String>? {
   let subject = print_subject(printer: printer, digest: digest, version: version, attempt: attempt, printer_state: printer_state, ams_slot: ams_slot)
-  match sha256_hex_digest(hex: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: subject)))) {
+  match std.content_hash.sha256_hex_digest(hex: extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: subject)))) {
     Absent => none
-    Present { value: hash } => Present { value: AuthorizationRequest {
-      escalation_id: concat("printer-start-", hash.hex as String) as NonEmptyStr,
-      scopes: [AuthorizationScope {
-        verb: Execute,
-        resource: NamespacePosition { tree: ServiceOpTree { service: "bambu-lan" }, path: [printer as String] },
-        action: "gunbc.printer.project-file.start" as AuthorizedAction,
+    Present { value: hash } => Present { value: std.scoped_authorization.AuthorizationRequest {
+      escalation_id: concat("printer-start-", hash.hex as String) as std.types.NonEmptyStr,
+      scopes: [std.scoped_authorization.AuthorizationScope {
+        verb: std.effect_grant.Execute,
+        resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "bambu-lan" }, path: [printer as String] },
+        action: "gunbc.printer.project-file.start" as std.scoped_authorization.AuthorizedAction,
       }],
       subject: subject,
       purpose: join(["Print one prepared part on ", printer as String, ". Project SHA-256 ", digest,
         "; credential version ", version, "; batch ", attempt,
-        ". AMS slot ", int_to_decimal_string(value: ams_slot), ". Approve ONLY after checking the bed is clear NOW; approval confirms that check. No IAM or credential changes. One start only."], "") as NonEmptyStr,
-      attempt: attempt as AttemptIdentity,
-      intent_hash: as_content_hash_cryptographic(digest: hash),
+        ". AMS slot ", std.integer.int_to_decimal_string(value: ams_slot), ". Approve ONLY after checking the bed is clear NOW; approval confirms that check. No IAM or credential changes. One start only."], "") as std.types.NonEmptyStr,
+      attempt: attempt as std.scoped_authorization.AttemptIdentity,
+      intent_hash: std.content_hash.as_content_hash_cryptographic(digest: hash),
       destructive: false,
     } }
   }
 }
 
 fn printer_state_generation(text: String) -> String? {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {
-      JsonMemberFound { value: p } => {
-        let fields = map(["gcode_state", "gcode_file", "subtask_name", "print_type"], k => match json_object_unique_member(v: p, key: k) {
-          JsonMemberFound { value: JsonString { value: v } } => Present { value: json_kv(key: k, value: json_string(s: v)) }
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } => match extdeps.languages.json.parse.json_object_unique_member(v: root, key: "print") {
+      extdeps.languages.json.parse.JsonMemberFound { value: p } => {
+        let fields = map(["gcode_state", "gcode_file", "subtask_name", "print_type"], k => match extdeps.languages.json.parse.json_object_unique_member(v: p, key: k) {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: v } } => Present { value: extdeps.languages.json.emit.json_kv(key: k, value: extdeps.languages.json.emit.json_string(s: v)) }
           _ => none
         })
         if any(fields, f => match f { Absent => true Present { value: _ } => false }) { none }
-        else { Present { value: serialize_json(v: json_object(members: flat_map(fields, f => match f { Present { value: kv } => [kv] Absent => [] }))) } }
+        else { Present { value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: flat_map(fields, f => match f { Present { value: kv } => [kv] Absent => [] }))) } }
       }
       _ => none
     }
-    JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
   }
 }
 
-fn report_field_reading(p: JsonValue, key: String) -> String {
-  match json_object_unique_member(v: p, key: key) {
-    JsonMemberFound { value: JsonString { value: v } } => v
-    JsonMemberFound { value: JsonNumber { lexeme: n } } => n as String
-    JsonMemberFound {value:JsonNull}=>"unread" JsonMemberFound {value:JsonBool {value:_}}=>"unread" JsonMemberFound {value:JsonArray {elements:_}}=>"unread" JsonMemberFound {value:JsonObject {members:_}}=>"unread" JsonMemberAbsent=>"unread" JsonMemberNotAnObject=>"unread" JsonMemberDuplicated {count:_}=>"unread"
+fn report_field_reading(p: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match extdeps.languages.json.parse.json_object_unique_member(v: p, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: v } } => v
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: n } } => n as String
+    extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonNull}=>"unread" extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonBool {value:_}}=>"unread" extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonArray {elements:_}}=>"unread" extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonObject {members:_}}=>"unread" extdeps.languages.json.parse.JsonMemberAbsent=>"unread" extdeps.languages.json.parse.JsonMemberNotAnObject=>"unread" extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>"unread"
   }
 }
 
 fn report_readiness_reading(text: String) -> String {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {
-      JsonMemberFound { value: p } => join(["gcode_state=", report_field_reading(p: p, key: "gcode_state"), " print_error=", report_field_reading(p: p, key: "print_error")], "")
-      JsonMemberAbsent=>"report has no print object" JsonMemberNotAnObject=>"report has no print object" JsonMemberDuplicated {count:_}=>"report has no print object"
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } => match extdeps.languages.json.parse.json_object_unique_member(v: root, key: "print") {
+      extdeps.languages.json.parse.JsonMemberFound { value: p } => join(["gcode_state=", report_field_reading(p: p, key: "gcode_state"), " print_error=", report_field_reading(p: p, key: "print_error")], "")
+      extdeps.languages.json.parse.JsonMemberAbsent=>"report has no print object" extdeps.languages.json.parse.JsonMemberNotAnObject=>"report has no print object" extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>"report has no print object"
     }
-    JsonDocumentUnreadable { gap: _ } => "report unreadable"
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => "report unreadable"
   }
 }
 
 fn report_allows_start(text: String) -> Bool {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {
-      JsonMemberFound { value: p } => {
-        let idle = match json_object_unique_member(v: p, key: "gcode_state") {
-          JsonMemberFound { value: JsonString { value: state } } => bambu_completed_or_idle_state(state:state)
-          JsonMemberFound {value:JsonNull}=>false JsonMemberFound {value:JsonBool {value:_}}=>false JsonMemberFound {value:JsonNumber {lexeme:_}}=>false JsonMemberFound {value:JsonArray {elements:_}}=>false JsonMemberFound {value:JsonObject {members:_}}=>false JsonMemberAbsent=>false JsonMemberNotAnObject=>false JsonMemberDuplicated {count:_}=>false
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } => match extdeps.languages.json.parse.json_object_unique_member(v: root, key: "print") {
+      extdeps.languages.json.parse.JsonMemberFound { value: p } => {
+        let idle = match extdeps.languages.json.parse.json_object_unique_member(v: p, key: "gcode_state") {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: state } } => extdeps.printing.bambu_lab_lan_protocol.bambu_completed_or_idle_state(state:state)
+          extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonNull}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonBool {value:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonNumber {lexeme:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonArray {elements:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonObject {members:_}}=>false extdeps.languages.json.parse.JsonMemberAbsent=>false extdeps.languages.json.parse.JsonMemberNotAnObject=>false extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>false
         }
-        let clear = match json_object_unique_member(v: p, key: "print_error") {
-          JsonMemberFound { value: JsonNumber { lexeme: code } } => bambu_start_error_nonblocking(code:code as String)
-          JsonMemberFound {value:JsonNull}=>false JsonMemberFound {value:JsonBool {value:_}}=>false JsonMemberFound {value:JsonString {value:_}}=>false JsonMemberFound {value:JsonArray {elements:_}}=>false JsonMemberFound {value:JsonObject {members:_}}=>false JsonMemberAbsent=>false JsonMemberNotAnObject=>false JsonMemberDuplicated {count:_}=>false
+        let clear = match extdeps.languages.json.parse.json_object_unique_member(v: p, key: "print_error") {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: code } } => extdeps.printing.bambu_lab_lan_protocol.bambu_start_error_nonblocking(code:code as String)
+          extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonNull}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonBool {value:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonString {value:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonArray {elements:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonObject {members:_}}=>false extdeps.languages.json.parse.JsonMemberAbsent=>false extdeps.languages.json.parse.JsonMemberNotAnObject=>false extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>false
         }
         idle && clear
       }
-      JsonMemberAbsent=>false JsonMemberNotAnObject=>false JsonMemberDuplicated {count:_}=>false
+      extdeps.languages.json.parse.JsonMemberAbsent=>false extdeps.languages.json.parse.JsonMemberNotAnObject=>false extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>false
     }
-    JsonDocumentUnreadable {gap:_}=>false
+    extdeps.languages.json.parse.JsonDocumentUnreadable {gap:_}=>false
   }
 }
 
-fn attempt_claim_key(attempt:String) -> NonEmptyStr { concat("printer-attempt-",sha256_hex(message:bytes_octets(b:utf8_encode_bytes(s:attempt)))) as NonEmptyStr }
+fn attempt_claim_key(attempt:String) -> std.types.NonEmptyStr { concat("printer-attempt-",extdeps.crypto.sha2.sha256_hex(message:std.bytes.bytes_octets(b:std.bytes.utf8_encode_bytes(s:attempt)))) as std.types.NonEmptyStr }
 
-type PrinterStartClaimDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type PrinterStartClaimDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data printer_start_claim_slots: PrinterStartClaimDeclaration = PrinterStartClaimDeclaration {
-  member: "claims" as NonEmptyStr,
-  mode: DirectoryOwnerGroupWritableSetgid,
+  member: "claims" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid,
 }
 
-fn printer_start_claim_path(tree:HostStateTree) -> NonEmptyStr { printer_starts_member_path(tree:tree,member:printer_start_claim_slots.member) }
+fn printer_start_claim_path(tree:gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr { gunbc.fleet.printer_workflow_artifact.printer_starts_member_path(tree:tree,member:printer_start_claim_slots.member) }
 
-fn printer_start_claim_directory_target(tree:HostStateTree) -> OwnedDirectoryTarget {
-  printer_state_directory(member:printer_start_claim_slots.member as String,path:printer_start_claim_path(tree:tree),mode:printer_start_claim_slots.mode)
+fn printer_start_claim_directory_target(tree:gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.fleet.printer_workflow_artifact.printer_state_directory(member:printer_start_claim_slots.member as String,path:printer_start_claim_path(tree:tree),mode:printer_start_claim_slots.mode)
 }
 
-type PrinterStartClaims sole_constructor { slots:SlotStore }
+type PrinterStartClaims sole_constructor { slots:gunbc.durable_cas_file_store.SlotStore }
 
 type PrinterStartClaimsReading = PrinterStartClaimsReady {store:PrinterStartClaims} | PrinterStartClaimsUnready {detail:String}
 
-fn printer_start_claim_legacy_entry(name:String) -> Bool { (string_contains(s:name,pattern:".claimed") && !print_completion_legacy_entry(name:name) && !start_evidence_legacy_entry(name:name)) || name=="batch-state.json" }
+fn printer_start_claim_legacy_entry(name:String) -> Bool { (std.algebra.string_contains(s:name,pattern:".claimed") && !gunbc.fleet.print_record_stores.print_completion_legacy_entry(name:name) && !gunbc.fleet.printer_start_evidence_store.start_evidence_legacy_entry(name:name)) || name=="batch-state.json" }
 
-fn printer_start_claims(tree:HostStateTree) -> PrinterStartClaimsReading {
-  match printer_starts_legacy_scan(tree:tree,owns:n=>printer_start_claim_legacy_entry(name:n)) {
-    PrinterStartsUnreadable {detail:d}=>PrinterStartClaimsUnready {detail:d}
-    PrinterStartsLegacyEntries {names:n}=>PrinterStartClaimsUnready {detail:join(["printer-starts still holds the flat layout (",join(n,", "),"); the flat layout is retired, so these entries must be removed by hand"],"")}
-    PrinterStartsClean=>match listed_slot_store(member:printer_start_claim_slots.member as String,root:printer_start_claim_path(tree:tree)) {
-      SlotStoreAbsent {member:m,root:r}=>PrinterStartClaimsUnready {detail:slot_store_absent_detail(member:m,root:r)}
-      SlotStoreRefused {detail:d}=>PrinterStartClaimsUnready {detail:d}
-      SlotStoreListed {root:r}=>PrinterStartClaimsReady {store:PrinterStartClaims {slots:file_slot_store(root:r)}}
+fn printer_start_claims(tree:gunbc.host_state_root.HostStateTree) -> PrinterStartClaimsReading {
+  match gunbc.fleet.printer_workflow_artifact.printer_starts_legacy_scan(tree:tree,owns:n=>printer_start_claim_legacy_entry(name:n)) {
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsUnreadable {detail:d}=>PrinterStartClaimsUnready {detail:d}
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsLegacyEntries {names:n}=>PrinterStartClaimsUnready {detail:join(["printer-starts still holds the flat layout (",join(n,", "),"); the flat layout is retired, so these entries must be removed by hand"],"")}
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsClean=>match gunbc.durable_cas_file_store.listed_slot_store(member:printer_start_claim_slots.member as String,root:printer_start_claim_path(tree:tree)) {
+      gunbc.durable_cas_file_store.SlotStoreAbsent {member:m,root:r}=>PrinterStartClaimsUnready {detail:gunbc.durable_cas_file_store.slot_store_absent_detail(member:m,root:r)}
+      gunbc.durable_cas_file_store.SlotStoreRefused {detail:d}=>PrinterStartClaimsUnready {detail:d}
+      gunbc.durable_cas_file_store.SlotStoreListed {root:r}=>PrinterStartClaimsReady {store:PrinterStartClaims {slots:gunbc.durable_cas_file_store.file_slot_store(root:r)}}
     }
   }
 }
 
-fn start_claim_evidence_prefix(claims:PrinterStartClaims,key:NonEmptyStr) -> String { join([claims.slots.root as String,"/",key as String,".claimed"],"") }
+fn start_claim_evidence_prefix(claims:PrinterStartClaims,key:std.types.NonEmptyStr) -> String { join([claims.slots.root as String,"/",key as String,".claimed"],"") }
 
 type PrinterStartClaimWrite = PrinterStartClaimed | PrinterStartClaimRefused {cause:String}
 
-fn printer_start_claim_commit(claims:PrinterStartClaims,key:NonEmptyStr,subject:String) -> PrinterStartClaimWrite {
-  match admit_cas_attempt_for_derived_payload(key:key,expected:ExpectSlotAbsent,proposed:subject as NonEmptyStr) {
-    DerivedPayloadKeyNotSlotAddressable {key:_}=>PrinterStartClaimRefused {cause:"The attempt claim key is not slot addressable"}
-    DerivedPayloadAdmitted {verified:v}=>match slot_commit(store:claims.slots,publication:DefaultAccessCreateOnly,verified:v) {
-      CasCommitted {committed:_}=>match slot_observe(store:claims.slots,key:key) {
-        CasObservedReadable {readable:CasReadablePresent {version:read}}=>if (read.value as String)==subject {PrinterStartClaimed} else {PrinterStartClaimRefused {cause:"The claim read back differently from what was committed"}}
-        CasObservedReadable {readable:CasReadableAbsent}=>PrinterStartClaimRefused {cause:"The claim is absent after its commit"}
-        CasObservedUnreadable {cause:_}=>PrinterStartClaimRefused {cause:"The claim is unreadable after its commit"}
+fn printer_start_claim_commit(claims:PrinterStartClaims,key:std.types.NonEmptyStr,subject:String) -> PrinterStartClaimWrite {
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key:key,expected:std.durable_compare_and_set.ExpectSlotAbsent,proposed:subject as std.types.NonEmptyStr) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable {key:_}=>PrinterStartClaimRefused {cause:"The attempt claim key is not slot addressable"}
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted {verified:v}=>match gunbc.durable_cas_file_store.slot_commit(store:claims.slots,publication:gunbc.durable_cas_file_store.DefaultAccessCreateOnly,verified:v) {
+      std.durable_compare_and_set.CasCommitted {committed:_}=>match gunbc.durable_cas_file_store.slot_observe(store:claims.slots,key:key) {
+        std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadablePresent {version:read}}=>if (read.value as String)==subject {PrinterStartClaimed} else {PrinterStartClaimRefused {cause:"The claim read back differently from what was committed"}}
+        std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadableAbsent}=>PrinterStartClaimRefused {cause:"The claim is absent after its commit"}
+        std.durable_compare_and_set.CasObservedUnreadable {cause:_}=>PrinterStartClaimRefused {cause:"The claim is unreadable after its commit"}
       }
-      CasPreconditionFailed {expected:_,observed:_}=>PrinterStartClaimRefused {cause:"This attempt's start is already claimed"}
-      CasStoreRefused {cause:_}=>PrinterStartClaimRefused {cause:"The durable claim marker cannot be written"}
+      std.durable_compare_and_set.CasPreconditionFailed {expected:_,observed:_}=>PrinterStartClaimRefused {cause:"This attempt's start is already claimed"}
+      std.durable_compare_and_set.CasStoreRefused {cause:_}=>PrinterStartClaimRefused {cause:"The durable claim marker cannot be written"}
     }
   }
 }
 
-fn printer_start_claim_listed(claims:PrinterStartClaims,key:NonEmptyStr) -> Bool? {
-  match slot_observe(store:claims.slots,key:key) {
-    CasObservedReadable {readable:CasReadablePresent {version:_}}=>Present {value:true}
-    CasObservedReadable {readable:CasReadableAbsent}=>Present {value:false}
-    CasObservedUnreadable {cause:_}=>none
+fn printer_start_claim_listed(claims:PrinterStartClaims,key:std.types.NonEmptyStr) -> Bool? {
+  match gunbc.durable_cas_file_store.slot_observe(store:claims.slots,key:key) {
+    std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadablePresent {version:_}}=>Present {value:true}
+    std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadableAbsent}=>Present {value:false}
+    std.durable_compare_and_set.CasObservedUnreadable {cause:_}=>none
   }
 }
 
-fn printer_start_claim_version(claims:PrinterStartClaims,key:NonEmptyStr) -> NonEmptyStr? {
-  match slot_observe(store:claims.slots,key:key) {
-    CasObservedReadable {readable:CasReadablePresent {version:read}}=>match parse_json_document(s:read.value as String) {JsonDocumentParsed {value:v}=>field(v:v,key:"credential_version") JsonDocumentUnreadable {gap:_}=>none}
-    CasObservedReadable {readable:CasReadableAbsent}=>none
-    CasObservedUnreadable {cause:_}=>none
+fn printer_start_claim_version(claims:PrinterStartClaims,key:std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+  match gunbc.durable_cas_file_store.slot_observe(store:claims.slots,key:key) {
+    std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadablePresent {version:read}}=>match extdeps.languages.json.parse.parse_json_document(s:read.value as String) {extdeps.languages.json.parse.JsonDocumentParsed {value:v}=>gunbc.fleet.print_request.field(v:v,key:"credential_version") extdeps.languages.json.parse.JsonDocumentUnreadable {gap:_}=>none}
+    std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadableAbsent}=>none
+    std.durable_compare_and_set.CasObservedUnreadable {cause:_}=>none
   }
 }
 
 type ClaimedPrinterStart sole_constructor {
- printer:PhysicalAssetIdentity, path:String,digest:String,version:NonEmptyStr,credential_source:PrinterCredentialSource,session:PrinterCredentialSession,authorization:ScopedAuthorization<String>,request:AuthorizationRequest<String>,claims:PrinterStartClaims,evidence:StartEvidenceStore,ams_tray:BambuAmsTray,
+ printer:product.placement_supply.PhysicalAssetIdentity, path:String,digest:String,version:std.types.NonEmptyStr,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,authorization:std.scoped_authorization.ScopedAuthorization<String>,request:std.scoped_authorization.AuthorizationRequest<String>,claims:PrinterStartClaims,evidence:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray,
 }
-fn print_claimed_project(claim:ClaimedPrinterStart) -> ProcessExit {
+fn print_claimed_project(claim:ClaimedPrinterStart) -> std.process.ProcessExit {
   let printer=claim.printer
   let path=claim.path
   let digest=claim.digest
   let version=claim.version
   let credential_source=claim.credential_source
-  match identify_project_payload(payload: PrinterProjectPayload { local_path: path as NonEmptyStr, naming: NamedByAttempt { attempt: claim.request.attempt as NonEmptyStr } }) {
-    PayloadIdentificationRefused { local_path: _, cause: c } => exit_failure(reason: c as String)
-    PayloadIdentificationRefusedResidueRemains { local_path: _, residue_path: residue, cause: c } => exit_failure(reason: join(["Payload residue remains at ", residue as String, ": ", c as String], ""))
-    PayloadIdentified { payload: payload } =>
-      if (project_payload_digest(payload: payload).hex as String) != digest {
-        let cleaned = abandon_payload(payload: payload)
-        exit_failure(reason: if cleaned { "Project digest differs from the requested print; nothing uploaded" } else { "Project digest differs; private payload cleanup also failed" })
+  match gunbc.fleet.printer_project_delivery.identify_project_payload(payload: (gunbc.fleet.printer_project_delivery.PrinterProjectPayload { local_path: path as std.types.NonEmptyStr, naming: (gunbc.fleet.printer_project_delivery.NamedByAttempt { attempt: claim.request.attempt as std.types.NonEmptyStr }) })) {
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefused { local_path: _, cause: c } => std.process.exit_failure(reason: c as String)
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefusedResidueRemains { local_path: _, residue_path: residue, cause: c } => std.process.exit_failure(reason: join(["Payload residue remains at ", residue as String, ": ", c as String], ""))
+    gunbc.fleet.printer_project_delivery.PayloadIdentified { payload: payload } =>
+      if (gunbc.fleet.printer_project_delivery.project_payload_digest(payload: payload).hex as String) != digest {
+        let cleaned = gunbc.fleet.printer_project_delivery.abandon_payload(payload: payload)
+        std.process.exit_failure(reason: if cleaned { "Project digest differs from the requested print; nothing uploaded" } else { "Project digest differs; private payload cleanup also failed" })
       } else {
-        match deliver_project_with_session(session:claim.session, payload:payload) {
-          ProjectDelivered { receipt: receipt } => {
-            let remote = receipt_remote_name(r: receipt)
-            let still_idle=match report_using_session(session:claim.session) { ProcessOutputPresent {text:t}=>report_allows_start(text:t) && (match printer_state_generation(text:t) {Present {value:g}=>(match parse_json_document(s:claim.request.subject) {JsonDocumentParsed {value:v}=>(match json_object_unique_member(v:v,key:"printer_state") {JsonMemberFound {value:JsonString {value:acked}}=>acked==g _=>false}) JsonDocumentUnreadable {gap:_}=>false}) Absent=>false}) ProcessOutputAbsent=>false ProcessRefused {exit_code:_,stderr:_}=>false }
-            if !still_idle { return exit_failure(reason:"Printer no longer ready after upload; start withheld and claim retained") }
-            let fresh_authority=match approval_instant_now() {
+        match gunbc.fleet.printer_project_delivery.deliver_project_with_session(session:claim.session, payload:payload) {
+          gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: receipt } => {
+            let remote = gunbc.fleet.printer_project_delivery.receipt_remote_name(r: receipt)
+            let still_idle=match gunbc.fleet.printer_report.report_using_session(session:claim.session) { extdeps.shell.exec.ProcessOutputPresent {text:t}=>report_allows_start(text:t) && (match printer_state_generation(text:t) {Present {value:g}=>(match extdeps.languages.json.parse.parse_json_document(s:claim.request.subject) {extdeps.languages.json.parse.JsonDocumentParsed {value:v}=>(match extdeps.languages.json.parse.json_object_unique_member(v:v,key:"printer_state") {extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonString {value:acked}}=>acked==g _=>false}) extdeps.languages.json.parse.JsonDocumentUnreadable {gap:_}=>false}) Absent=>false}) extdeps.shell.exec.ProcessOutputAbsent=>false extdeps.shell.exec.ProcessRefused {exit_code:_,stderr:_}=>false }
+            if !still_idle { return std.process.exit_failure(reason:"Printer no longer ready after upload; start withheld and claim retained") }
+            let fresh_authority=match gunbc.auth.approval_gate.approval_instant_now() {
               Absent=>false
-              Present {value:now}=>match authorize(authorization:claim.authorization,request:claim.request,observed_at:now) {AuthorizationPermitted {grant:_}=>true AuthorizationRefused {cause:_}=>false}
+              Present {value:now}=>match std.scoped_authorization.authorize(authorization:claim.authorization,request:claim.request,observed_at:now) {std.scoped_authorization.AuthorizationPermitted {grant:_}=>true std.scoped_authorization.AuthorizationRefused {cause:_}=>false}
             }
-            if !fresh_authority { return exit_failure(reason:"Print approval expired or no longer matches after upload; claim retained") }
-            match start_print_with_session(session:claim.session, remote_name:remote, ams_tray:claim.ams_tray) {
-              PrintStartPublished { receipt: _ } => reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:"publish-acknowledged",cleanup_issue:"")
-              PrintStartRefused { printer: _, cause: c } => exit_failure(reason: c as String)
-              PrintStartRefusedResidueRemains { printer: _, cause: c } => exit_failure(reason: concat("Start refused; credential residue remains: ", c as String))
-              PrintStartOutcomeUnknown { printer: _, cause: c } => reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:c as String,cleanup_issue:"")
-              PrintStartOutcomeUnknownResidueRemains { printer: _, cause: c } => reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:"publish-uncertain",cleanup_issue:c as String)
-              PrintStartPublishedCleanupRefused { receipt: _, cause: c } => reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:"publish-acknowledged",cleanup_issue:c as String)
+            if !fresh_authority { return std.process.exit_failure(reason:"Print approval expired or no longer matches after upload; claim retained") }
+            match gunbc.fleet.printer_job_start.start_print_with_session(session:claim.session, remote_name:remote, ams_tray:claim.ams_tray) {
+              gunbc.fleet.printer_job_start.PrintStartPublished { receipt: _ } => gunbc.fleet.printer_start_reconciliation.reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:"publish-acknowledged",cleanup_issue:"")
+              gunbc.fleet.printer_job_start.PrintStartRefused { printer: _, cause: c } => std.process.exit_failure(reason: c as String)
+              gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: _, cause: c } => std.process.exit_failure(reason: concat("Start refused; credential residue remains: ", c as String))
+              gunbc.fleet.printer_job_start.PrintStartOutcomeUnknown { printer: _, cause: c } => gunbc.fleet.printer_start_reconciliation.reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:c as String,cleanup_issue:"")
+              gunbc.fleet.printer_job_start.PrintStartOutcomeUnknownResidueRemains { printer: _, cause: c } => gunbc.fleet.printer_start_reconciliation.reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:"publish-uncertain",cleanup_issue:c as String)
+              gunbc.fleet.printer_job_start.PrintStartPublishedCleanupRefused { receipt: _, cause: c } => gunbc.fleet.printer_start_reconciliation.reconcile_start(session:claim.session,remote:remote,version:version as String,digest:digest,credential_source:credential_source,evidence_prefix:start_claim_evidence_prefix(claims:claim.claims,key:attempt_claim_key(attempt:claim.request.attempt as String)),evidence_store:claim.evidence,claim_key:attempt_claim_key(attempt:claim.request.attempt as String),publish_standing:"publish-acknowledged",cleanup_issue:c as String)
             }
           }
-          ProjectDeliveryRefused { printer: _, cause: c } => exit_failure(reason: c as String)
-          ProjectDeliveryUnattempted { printer: _, cause: c } => exit_failure(reason: c as String)
-          ProjectDeliveryProvisionRequired { printer: _, desired: _ } => exit_failure(reason: "Credential absent; routine printing does not provision it")
-          ProjectTransferredCleanupRefused { receipt: _, cause: c } => exit_failure(reason: concat("Transferred but cleanup failed; start withheld: ", c as String))
-          ProjectDeliveryRefusedResidueRemains { printer: _, cause: c } => exit_failure(reason: concat("Delivery refused with residue: ", c as String))
-          ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: c } => exit_failure(reason: concat("Delivery unattempted with residue: ", c as String))
-          ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: c } => exit_failure(reason: concat("Credential absent with residue: ", c as String))
+          gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: c } => std.process.exit_failure(reason: c as String)
+          gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: c } => std.process.exit_failure(reason: c as String)
+          gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: _ } => std.process.exit_failure(reason: "Credential absent; routine printing does not provision it")
+          gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: _, cause: c } => std.process.exit_failure(reason: concat("Transferred but cleanup failed; start withheld: ", c as String))
+          gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: c } => std.process.exit_failure(reason: concat("Delivery refused with residue: ", c as String))
+          gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: c } => std.process.exit_failure(reason: concat("Delivery unattempted with residue: ", c as String))
+          gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: _, cause: c } => std.process.exit_failure(reason: concat("Credential absent with residue: ", c as String))
         }
       }
   }
 }
 
-fn start_authorized(claims:PrinterStartClaims,evidence:StartEvidenceStore,printer:PhysicalAssetIdentity,path:String,digest:String,version:NonEmptyStr,credential_source:PrinterCredentialSource,authorization:ScopedAuthorization<String>,request:AuthorizationRequest<String>,ams_tray:BambuAmsTray) -> ProcessExit {
+fn start_authorized(claims:PrinterStartClaims,evidence:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,printer:product.placement_supply.PhysicalAssetIdentity,path:String,digest:String,version:std.types.NonEmptyStr,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,authorization:std.scoped_authorization.ScopedAuthorization<String>,request:std.scoped_authorization.AuthorizationRequest<String>,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> std.process.ProcessExit {
 
- let host=os.Hostname.ReadShort()
- if !host.success || trim(s:host.value)!=(printer_lan_host_identity() as String) {return exit_failure(reason:"Printer start host mismatch")}
- let session = match read_existing_printer_session(printer:printer,version:version,credential_source:credential_source) {
-  PrinterSessionReady {session:s} => s
-  PrinterSessionRefused {cause:c} => return exit_failure(reason:concat("Post-decision printer credential could not be acquired; nothing uploaded or started: ",c as String))
+ let host=extdeps.tools.hostname.os.Hostname.ReadShort()
+ if !host.success || std.algebra.trim(s:host.value)!=(gunbc.fleet.printer_federation.printer_lan_host_identity() as String) {return std.process.exit_failure(reason:"Printer start host mismatch")}
+ let session = match gunbc.fleet.fleet_printer_access.read_existing_printer_session(printer:printer,version:version,credential_source:credential_source) {
+  gunbc.fleet.fleet_printer_access.PrinterSessionReady {session:s} => s
+  gunbc.fleet.fleet_printer_access.PrinterSessionRefused {cause:c} => return std.process.exit_failure(reason:concat("Post-decision printer credential could not be acquired; nothing uploaded or started: ",c as String))
  }
- if session_printer(s:session)!=printer || session_version(s:session)!=version {return exit_failure(reason:"Printer start host/session mismatch")}
+ if gunbc.fleet.fleet_printer_access.session_printer(s:session)!=printer || gunbc.fleet.fleet_printer_access.session_version(s:session)!=version {return std.process.exit_failure(reason:"Printer start host/session mismatch")}
  let claim_key=attempt_claim_key(attempt:request.attempt as String)
- let live_text=match report_using_session(session:session) {ProcessOutputPresent {text:t}=>t ProcessOutputAbsent=>return exit_failure(reason:"Printer report empty; nothing uploaded or started") ProcessRefused {exit_code:_,stderr:_}=>return exit_failure(reason:"Printer report unreadable; nothing uploaded or started")}
- if !Filesystem.Write(path:concat(start_claim_evidence_prefix(claims:claims,key:claim_key),".before-start.json"),content:live_text).success || !report_allows_start(text:live_text) {return exit_failure(reason:"Printer was not freshly observed IDLE/FINISH without a blocking print error; nothing uploaded or started")}
- let state=match printer_state_generation(text:live_text) {Present {value:g}=>g Absent=>return exit_failure(reason:"Printer state cannot be identified from the report; nothing uploaded or started")}
- let expected=match print_request(printer:printer,digest:digest,version:version as String,attempt:request.attempt as String,printer_state:state,ams_slot:ams_tray.index + 1) {Present {value:r}=>r Absent=>return exit_failure(reason:"Cannot bind start request")}
- if request.subject!=expected.subject || request.escalation_id!=expected.escalation_id {return exit_failure(reason:"The approval was given for other bytes or another printer state; nothing uploaded or started")}
- let now=match approval_instant_now() {Present {value:t}=>t Absent=>return exit_failure(reason:"Approval clock unavailable")}
- let permitted=match authorize(authorization:authorization,request:expected,observed_at:now) {AuthorizationPermitted {grant:_}=>true AuthorizationRefused {cause:_}=>false}
- if !permitted {return exit_failure(reason:"No current approval for this printer start")}
+ let live_text=match gunbc.fleet.printer_report.report_using_session(session:session) {extdeps.shell.exec.ProcessOutputPresent {text:t}=>t extdeps.shell.exec.ProcessOutputAbsent=>return std.process.exit_failure(reason:"Printer report empty; nothing uploaded or started") extdeps.shell.exec.ProcessRefused {exit_code:_,stderr:_}=>return std.process.exit_failure(reason:"Printer report unreadable; nothing uploaded or started")}
+ if !extdeps.filesystem.filesystem_io.Filesystem.Write(path:concat(start_claim_evidence_prefix(claims:claims,key:claim_key),".before-start.json"),content:live_text).success || !report_allows_start(text:live_text) {return std.process.exit_failure(reason:"Printer was not freshly observed IDLE/FINISH without a blocking print error; nothing uploaded or started")}
+ let state=match printer_state_generation(text:live_text) {Present {value:g}=>g Absent=>return std.process.exit_failure(reason:"Printer state cannot be identified from the report; nothing uploaded or started")}
+ let expected=match print_request(printer:printer,digest:digest,version:version as String,attempt:request.attempt as String,printer_state:state,ams_slot:ams_tray.index + 1) {Present {value:r}=>r Absent=>return std.process.exit_failure(reason:"Cannot bind start request")}
+ if request.subject!=expected.subject || request.escalation_id!=expected.escalation_id {return std.process.exit_failure(reason:"The approval was given for other bytes or another printer state; nothing uploaded or started")}
+ let now=match gunbc.auth.approval_gate.approval_instant_now() {Present {value:t}=>t Absent=>return std.process.exit_failure(reason:"Approval clock unavailable")}
+ let permitted=match std.scoped_authorization.authorize(authorization:authorization,request:expected,observed_at:now) {std.scoped_authorization.AuthorizationPermitted {grant:_}=>true std.scoped_authorization.AuthorizationRefused {cause:_}=>false}
+ if !permitted {return std.process.exit_failure(reason:"No current approval for this printer start")}
                     match printer_start_claim_commit(claims:claims,key:claim_key,subject:request.subject) {
-                      PrinterStartClaimRefused {cause:c}=>exit_failure(reason:join([c,"; do not replay"],""))
+                      PrinterStartClaimRefused {cause:c}=>std.process.exit_failure(reason:join([c,"; do not replay"],""))
                       PrinterStartClaimed=>print_claimed_project(claim:ClaimedPrinterStart {printer:printer,path:path,digest:digest,version:version,credential_source:credential_source,session:session,authorization:authorization,request:request,claims:claims,evidence:evidence,ams_tray:ams_tray})
                     }
 }

@@ -1,50 +1,22 @@
 module test.claim.runner.runner_replace_incarnation_seam_witness
 
-import std.types { String }
-import gunbc.fleet.fleet_intent { srv3_host }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.runner.runner_incarnation {
-  LocalRunnerSlotIncarnation,
-  runner_slot_incarnation,
-  local_runner_slot_incarnation_fields_match,
-}
-import gunbc.runner.runner_lifecycle {
-  RunnerReplacementCause,
-  ReplacementCauseConnectivityDetached,
-  ReplacementCauseOrphanedRegistration,
-  ReplacementCauseWedgedBroker,
-  ReplacementCauseOperatorForced,
-}
-import gunbc.host.host_effect {
-  HostEffect,
-  ReplaceRunnerIncarnation,
-  HostOs,
-  NodeControlPlane,
-  LocalShell,
-  host_effect_identity_evidence,
-  HostEffectIntent,
-}
-import gunbc.host.host_effect_realize { resolve_host_effect_cell, host_effect_apply, ReplaceRunnerIncarnationOnHost, IncompatibleCell }
-import gunbc.runner.runner_lifecycle_realize { runner_lifecycle_realize_replace_runner_incarnation }
-import std.realization_reconcile { Converged, NotConverged }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn srv3_os_target() -> NodeControlPlane {
-  HostOs { node: srv3_host }
+fn srv3_os_target() -> gunbc.host.host_effect.NodeControlPlane {
+  gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv3_host }
 }
 
-fn witness_replace_fixture_incarnation() -> LocalRunnerSlotIncarnation {
-  runner_slot_incarnation(host: operator_host_srv3, slot_index: 6, unit_active: true)
+fn witness_replace_fixture_incarnation() -> gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation {
+  gunbc.runner.runner_incarnation.runner_slot_incarnation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6, unit_active: true)
 }
 
-fn witness_replace_fixture_cause() -> RunnerReplacementCause {
-  ReplacementCauseConnectivityDetached { registration_id: 42 }
+fn witness_replace_fixture_cause() -> gunbc.runner.runner_lifecycle.RunnerReplacementCause {
+  gunbc.runner.runner_lifecycle.ReplacementCauseConnectivityDetached { registration_id: 42 }
 }
 
-fn witness_replace_fixture_effect() -> HostEffect {
-  ReplaceRunnerIncarnation {
+fn witness_replace_fixture_effect() -> gunbc.host.host_effect.HostEffect {
+  gunbc.host.host_effect.ReplaceRunnerIncarnation {
     from: witness_replace_fixture_incarnation(),
     cause: witness_replace_fixture_cause(),
   }
@@ -53,25 +25,25 @@ fn witness_replace_fixture_effect() -> HostEffect {
 test fn witness_replace_resolved_cell_preserves_from_and_cause() -> Bool {
   let from = witness_replace_fixture_incarnation()
   let cause = witness_replace_fixture_cause()
-  match resolve_host_effect_cell(target: srv3_os_target(), effect: witness_replace_fixture_effect()) {
-    ReplaceRunnerIncarnationOnHost { node: _, from: resolved_from, cause: resolved_cause } =>
-      local_runner_slot_incarnation_fields_match(left: from, right: resolved_from)
+  match gunbc.host.host_effect_realize.resolve_host_effect_cell(target: srv3_os_target(), effect: witness_replace_fixture_effect()) {
+    gunbc.host.host_effect_realize.ReplaceRunnerIncarnationOnHost { node: _, from: resolved_from, cause: resolved_cause } =>
+      gunbc.runner.runner_incarnation.local_runner_slot_incarnation_fields_match(left: from, right: resolved_from)
         && match resolved_cause {
-          ReplacementCauseConnectivityDetached { registration_id: id } => id == 42
-          ReplacementCauseOrphanedRegistration {} => false
-          ReplacementCauseWedgedBroker {} => false
-          ReplacementCauseOperatorForced { detail: _ } => false
+          gunbc.runner.runner_lifecycle.ReplacementCauseConnectivityDetached { registration_id: id } => id == 42
+          gunbc.runner.runner_lifecycle.ReplacementCauseOrphanedRegistration {} => false
+          gunbc.runner.runner_lifecycle.ReplacementCauseWedgedBroker {} => false
+          gunbc.runner.runner_lifecycle.ReplacementCauseOperatorForced { detail: _ } => false
         }
     _ => false
   }
 }
 
-fn witness_replace_fixture_intent() -> HostEffectIntent {
-  HostEffectIntent {
+fn witness_replace_fixture_intent() -> gunbc.host.host_effect.HostEffectIntent {
+  gunbc.host.host_effect.HostEffectIntent {
     target: srv3_os_target(),
     effect: witness_replace_fixture_effect(),
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
     privilege_denial: none,
   }
 }
@@ -79,54 +51,54 @@ fn witness_replace_fixture_intent() -> HostEffectIntent {
 test fn witness_replace_lifecycle_realizer_preserves_from_and_cause() -> Bool {
   let from = witness_replace_fixture_incarnation()
   let cause = witness_replace_fixture_cause()
-  match runner_lifecycle_realize_replace_runner_incarnation(intent: witness_replace_fixture_intent()) {
-    NotConverged { reason: _, applied: intent } =>
+  match gunbc.runner.runner_lifecycle_realize.runner_lifecycle_realize_replace_runner_incarnation(intent: witness_replace_fixture_intent()) {
+    std.realization_reconcile.NotConverged { reason: _, applied: intent } =>
       match intent.effect {
-        ReplaceRunnerIncarnation { from: applied_from, cause: applied_cause } =>
-          local_runner_slot_incarnation_fields_match(left: from, right: applied_from)
+        gunbc.host.host_effect.ReplaceRunnerIncarnation { from: applied_from, cause: applied_cause } =>
+          gunbc.runner.runner_incarnation.local_runner_slot_incarnation_fields_match(left: from, right: applied_from)
             && match applied_cause {
-              ReplacementCauseConnectivityDetached { registration_id: id } => id == 42
-              ReplacementCauseOrphanedRegistration {} => false
-              ReplacementCauseWedgedBroker {} => false
-              ReplacementCauseOperatorForced { detail: _ } => false
+              gunbc.runner.runner_lifecycle.ReplacementCauseConnectivityDetached { registration_id: id } => id == 42
+              gunbc.runner.runner_lifecycle.ReplacementCauseOrphanedRegistration {} => false
+              gunbc.runner.runner_lifecycle.ReplacementCauseWedgedBroker {} => false
+              gunbc.runner.runner_lifecycle.ReplacementCauseOperatorForced { detail: _ } => false
             }
         _ => false
       }
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_replace_host_effect_apply_routes_to_lifecycle_scaffold() -> Bool {
-  match host_effect_apply(
+  match gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_os_target(),
     effect: witness_replace_fixture_effect(),
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    NotConverged { reason: r, applied: intent } =>
+    std.realization_reconcile.NotConverged { reason: r, applied: intent } =>
       string_contains(s: r, pattern: "ReplaceRunnerIncarnation")
         && match intent.effect {
-          ReplaceRunnerIncarnation { from: applied_from, cause: applied_cause } =>
-            local_runner_slot_incarnation_fields_match(
+          gunbc.host.host_effect.ReplaceRunnerIncarnation { from: applied_from, cause: applied_cause } =>
+            gunbc.runner.runner_incarnation.local_runner_slot_incarnation_fields_match(
               left: witness_replace_fixture_incarnation(),
               right: applied_from,
             )
               && match applied_cause {
-                ReplacementCauseConnectivityDetached { registration_id: id } => id == 42
-                ReplacementCauseOrphanedRegistration {} => false
-                ReplacementCauseWedgedBroker {} => false
-                ReplacementCauseOperatorForced { detail: _ } => false
+                gunbc.runner.runner_lifecycle.ReplacementCauseConnectivityDetached { registration_id: id } => id == 42
+                gunbc.runner.runner_lifecycle.ReplacementCauseOrphanedRegistration {} => false
+                gunbc.runner.runner_lifecycle.ReplacementCauseWedgedBroker {} => false
+                gunbc.runner.runner_lifecycle.ReplacementCauseOperatorForced { detail: _ } => false
               }
           _ => false
         }
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_replace_incarnation_on_host_is_not_shell_script() -> Bool {
-  match resolve_host_effect_cell(target: srv3_os_target(), effect: witness_replace_fixture_effect()) {
-    ReplaceRunnerIncarnationOnHost { node: _, from: _, cause: _ } => true
-    IncompatibleCell { reason: _ } => false
+  match gunbc.host.host_effect_realize.resolve_host_effect_cell(target: srv3_os_target(), effect: witness_replace_fixture_effect()) {
+    gunbc.host.host_effect_realize.ReplaceRunnerIncarnationOnHost { node: _, from: _, cause: _ } => true
+    gunbc.host.host_effect_realize.IncompatibleCell { reason: _ } => false
     _ => false
   }
 }

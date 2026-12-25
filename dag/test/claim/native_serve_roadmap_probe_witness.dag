@@ -1,13 +1,10 @@
 module test.claim.native_serve_roadmap_probe_witness
 
-import std.types { Bool, String, List, Int }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.instruments.native_serve_roadmap_probe { native_serve_probe_standing }
 
 fn listening() -> String { "native-serve listening on 127.0.0.1:8080" }
 
-fn standing_with(responses: List<String>) -> ProcessExit {
-  native_serve_probe_standing(
+fn standing_with(responses: std.types.List<String>) -> std.process.ProcessExit {
+  gunbc.instruments.native_serve_roadmap_probe.native_serve_probe_standing(
     announcement: listening(),
     peer_announcement: "",
     peer_port: 8080,
@@ -32,37 +29,37 @@ fn response(status: Int, status_text: String, body: String) -> String {
 test fn the_standing_is_green_when_every_response_is_2xx() -> Bool {
   match standing_with(responses: [response(status: 200, status_text: "OK", body: "ok"),
     response(status: 204, status_text: "No Content", body: "")]) {
-    ExitSuccess {} => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess {} => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
 test fn the_standing_is_red_when_a_response_is_a_server_error() -> Bool {
   match standing_with(responses: [response(status: 200, status_text: "OK", body: "ok"),
     response(status: 500, status_text: "Internal Server Error", body: "error")]) {
-    ExitSuccess {} => false
-    ExitFailure { code: _, reason: _ } => true
+    std.process.ExitSuccess {} => false
+    std.process.ExitFailure { code: _, reason: _ } => true
   }
 }
 
 test fn the_standing_is_red_when_a_response_is_a_client_error() -> Bool {
   match standing_with(responses: [response(status: 200, status_text: "OK", body: "ok"),
     response(status: 404, status_text: "Not Found", body: "nope")]) {
-    ExitSuccess {} => false
-    ExitFailure { code: _, reason: _ } => true
+    std.process.ExitSuccess {} => false
+    std.process.ExitFailure { code: _, reason: _ } => true
   }
 }
 
 test fn the_standing_is_red_on_an_unparseable_response() -> Bool {
   match standing_with(responses: [response(status: 200, status_text: "OK", body: "ok"),
     "connection closed by peer before a status line"]) {
-    ExitSuccess {} => false
-    ExitFailure { code: _, reason: _ } => true
+    std.process.ExitSuccess {} => false
+    std.process.ExitFailure { code: _, reason: _ } => true
   }
 }
 
 test fn the_standing_is_red_when_the_door_never_listened() -> Bool {
-  match native_serve_probe_standing(
+  match gunbc.instruments.native_serve_roadmap_probe.native_serve_probe_standing(
     announcement: "refused: emit/build/start",
     peer_announcement: "",
     peer_port: 8080,
@@ -78,7 +75,7 @@ test fn the_standing_is_red_when_the_door_never_listened() -> Bool {
     unix_contended_stderrs: [],
     unix_contended_kept: [],
   ) {
-    ExitSuccess {} => false
-    ExitFailure { code: _, reason: _ } => true
+    std.process.ExitSuccess {} => false
+    std.process.ExitFailure { code: _, reason: _ } => true
   }
 }

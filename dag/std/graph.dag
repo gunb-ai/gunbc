@@ -1,13 +1,5 @@
 module std.graph
 
-import std.optional { Present, Absent }
-import std.termination {
-  ProofEdge,
-  DescentEvidence, Strict, NonIncreasing, DescentUnknown,
-  TerminationProof
-}
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, empty_map, list_flat_map, list_head, list_push, list_reverse, map_insert, map_lookup, skip }
-import std.types { Bool, List, Map, Set, String }
 
 type GraphEdge {
   caller: String
@@ -15,32 +7,33 @@ type GraphEdge {
 }
 
 type CallGraph {
-  edges: List<GraphEdge>
+  edges: std.types.List<GraphEdge>
 }
 
 type CallGraphAdjacencyViews {
-  forward: Map<String, List<String>>
-  reverse: Map<String, List<String>>
+  forward: std.types.Map<String, std.types.List<String>>
+  reverse: std.types.Map<String, std.types.List<String>>
 }
 
 type DfsFinishAcc {
-  visited: Set<String>
-  order: List<String>
+  visited: std.types.Set<String>
+  order: std.types.List<String>
 }
 
 type SccComponentAcc {
-  visited: Set<String>
-  members: List<String>
+  visited: std.types.Set<String>
+  members: std.types.List<String>
 }
 
-fn seed_adjacency_map(names: List<String>) -> Map<String, List<String>> {
-  let empty_neighbors: List<String> = []
-  names |> fold(init: empty_map(), f: (acc, name) =>
-    map_insert(acc, name, empty_neighbors)
+fn seed_adjacency_map(names: std.types.List<String>) -> std.types.Map<String, std.types.List<String>> {
+  let empty_neighbors: std.types.List<String> = []
+  let empty_adjacency: std.types.Map<String, std.types.List<String>> = std.algebra.empty_map()
+  names |> fold(init: empty_adjacency, f: (acc, name) =>
+    std.algebra.map_insert(acc, name, empty_neighbors)
   )
 }
 
-fn build_call_graph_from_proof_edges(names: List<String>, edges: List<ProofEdge>) -> CallGraph {
+fn build_call_graph_from_proof_edges(names: std.types.List<String>, edges: std.types.List<std.termination.ProofEdge>) -> CallGraph {
   CallGraph {
     edges: edges
       |> filter(e => e.caller != e.callee)
@@ -48,41 +41,41 @@ fn build_call_graph_from_proof_edges(names: List<String>, edges: List<ProofEdge>
   }
 }
 
-fn build_adjacency_views(names: List<String>, graph: CallGraph) -> CallGraphAdjacencyViews {
+fn build_adjacency_views(names: std.types.List<String>, graph: CallGraph) -> CallGraphAdjacencyViews {
   let initial_forward = seed_adjacency_map(names: names)
   let initial_reverse = seed_adjacency_map(names: names)
   graph.edges |> fold(init: CallGraphAdjacencyViews { forward: initial_forward, reverse: initial_reverse }, f: (acc, edge) =>
-    let forward_neighbors = match map_lookup(m: acc.forward, key: edge.caller) {
-      Present { value: ns } => concat(ns, [edge.callee])
-      Absent => [edge.callee]
+    let forward_neighbors = match std.algebra.map_lookup(m: acc.forward, key: edge.caller) {
+      std.optional.Present { value: ns } => concat(ns, [edge.callee])
+      std.optional.Absent => [edge.callee]
     }
-    let reverse_neighbors = match map_lookup(m: acc.reverse, key: edge.callee) {
-      Present { value: ns } => concat(ns, [edge.caller])
-      Absent => [edge.caller]
+    let reverse_neighbors = match std.algebra.map_lookup(m: acc.reverse, key: edge.callee) {
+      std.optional.Present { value: ns } => concat(ns, [edge.caller])
+      std.optional.Absent => [edge.caller]
     }
     CallGraphAdjacencyViews {
-      forward: map_insert(acc.forward, edge.caller, forward_neighbors),
-      reverse: map_insert(acc.reverse, edge.callee, reverse_neighbors)
+      forward: std.algebra.map_insert(acc.forward, edge.caller, forward_neighbors),
+      reverse: std.algebra.map_insert(acc.reverse, edge.callee, reverse_neighbors)
     }
   )
 }
 
-fn forward_adjacency(names: List<String>, graph: CallGraph) -> Map<String, List<String>> {
+fn forward_adjacency(names: std.types.List<String>, graph: CallGraph) -> std.types.Map<String, std.types.List<String>> {
   build_adjacency_views(names: names, graph: graph).forward
 }
 
-fn reverse_adjacency(names: List<String>, graph: CallGraph) -> Map<String, List<String>> {
+fn reverse_adjacency(names: std.types.List<String>, graph: CallGraph) -> std.types.Map<String, std.types.List<String>> {
   build_adjacency_views(names: names, graph: graph).reverse
 }
 
-fn dfs_finish_order(node: String, adjacency: Map<String, List<String>>, acc: DfsFinishAcc) -> DfsFinishAcc {
+fn dfs_finish_order(node: String, adjacency: std.types.Map<String, std.types.List<String>>, acc: DfsFinishAcc) -> DfsFinishAcc {
   if set_contains(acc.visited, node) {
     acc
   } else {
     let next_visited = set_insert(acc.visited, node)
-    let neighbors = match map_lookup(m: adjacency, key: node) {
-      Present { value: ns } => ns
-      Absent => []
+    let neighbors = match std.algebra.map_lookup(m: adjacency, key: node) {
+      std.optional.Present { value: ns } => ns
+      std.optional.Absent => []
     }
     let explored = neighbors |> fold(init: DfsFinishAcc { visited: next_visited, order: acc.order }, f: (inner, neighbor) =>
       dfs_finish_order(node: neighbor, adjacency: adjacency, acc: inner)
@@ -91,15 +84,15 @@ fn dfs_finish_order(node: String, adjacency: Map<String, List<String>>, acc: Dfs
   }
 }
 
-fn dfs_collect_component(node: String, adjacency: Map<String, List<String>>, acc: SccComponentAcc) -> SccComponentAcc {
+fn dfs_collect_component(node: String, adjacency: std.types.Map<String, std.types.List<String>>, acc: SccComponentAcc) -> SccComponentAcc {
   if set_contains(acc.visited, node) {
     acc
   } else {
     let next_visited = set_insert(acc.visited, node)
     let next_members = acc.members |> list_push(node)
-    let neighbors = match map_lookup(m: adjacency, key: node) {
-      Present { value: ns } => ns
-      Absent => []
+    let neighbors = match std.algebra.map_lookup(m: adjacency, key: node) {
+      std.optional.Present { value: ns } => ns
+      std.optional.Absent => []
     }
     neighbors |> fold(init: SccComponentAcc { visited: next_visited, members: next_members }, f: (inner, neighbor) =>
       dfs_collect_component(node: neighbor, adjacency: adjacency, acc: inner)
@@ -108,40 +101,40 @@ fn dfs_collect_component(node: String, adjacency: Map<String, List<String>>, acc
 }
 
 type SccComponentsAcc {
-  visited: Set<String>
-  components: List<List<String>>
+  visited: std.types.Set<String>
+  components: std.types.List<std.types.List<String>>
 }
 
 type SccFinishMapAcc {
-  visited: Map<String, Bool>
-  order: List<String>
+  visited: std.types.Map<String, Bool>
+  order: std.types.List<String>
 }
 
 type SccMemberMapAcc {
-  visited: Map<String, Bool>
-  members: List<String>
+  visited: std.types.Map<String, Bool>
+  members: std.types.List<String>
 }
 
 type SccComponentsMapAcc {
-  visited: Map<String, Bool>
-  components: List<List<String>>
+  visited: std.types.Map<String, Bool>
+  components: std.types.List<std.types.List<String>>
 }
 
-fn scc_visited_contains(visited: Map<String, Bool>, node: String) -> Bool {
-  match map_lookup(m: visited, key: node) {
-    Present { value: b } => b
-    Absent => false
+fn scc_visited_contains(visited: std.types.Map<String, Bool>, node: String) -> Bool {
+  match std.algebra.map_lookup(m: visited, key: node) {
+    std.optional.Present { value: b } => b
+    std.optional.Absent => false
   }
 }
 
-fn scc_dfs_finish_order(node: String, adjacency: Map<String, List<String>>, acc: SccFinishMapAcc) -> SccFinishMapAcc {
+fn scc_dfs_finish_order(node: String, adjacency: std.types.Map<String, std.types.List<String>>, acc: SccFinishMapAcc) -> SccFinishMapAcc {
   if scc_visited_contains(visited: acc.visited, node: node) {
     acc
   } else {
-    let next_visited = map_insert(m: acc.visited, key: node, value: true)
-    let neighbors = match map_lookup(m: adjacency, key: node) {
-      Present { value: ns } => ns
-      Absent => []
+    let next_visited = std.algebra.map_insert(m: acc.visited, key: node, value: true)
+    let neighbors = match std.algebra.map_lookup(m: adjacency, key: node) {
+      std.optional.Present { value: ns } => ns
+      std.optional.Absent => []
     }
     let explored = neighbors |> fold(init: SccFinishMapAcc { visited: next_visited, order: acc.order }, f: (inner, neighbor) =>
       scc_dfs_finish_order(node: neighbor, adjacency: adjacency, acc: inner)
@@ -150,15 +143,15 @@ fn scc_dfs_finish_order(node: String, adjacency: Map<String, List<String>>, acc:
   }
 }
 
-fn scc_dfs_collect_component(node: String, adjacency: Map<String, List<String>>, acc: SccMemberMapAcc) -> SccMemberMapAcc {
+fn scc_dfs_collect_component(node: String, adjacency: std.types.Map<String, std.types.List<String>>, acc: SccMemberMapAcc) -> SccMemberMapAcc {
   if scc_visited_contains(visited: acc.visited, node: node) {
     acc
   } else {
-    let next_visited = map_insert(m: acc.visited, key: node, value: true)
+    let next_visited = std.algebra.map_insert(m: acc.visited, key: node, value: true)
     let next_members = acc.members |> list_push(node)
-    let neighbors = match map_lookup(m: adjacency, key: node) {
-      Present { value: ns } => ns
-      Absent => []
+    let neighbors = match std.algebra.map_lookup(m: adjacency, key: node) {
+      std.optional.Present { value: ns } => ns
+      std.optional.Absent => []
     }
     neighbors |> fold(init: SccMemberMapAcc { visited: next_visited, members: next_members }, f: (inner, neighbor) =>
       scc_dfs_collect_component(node: neighbor, adjacency: adjacency, acc: inner)
@@ -167,15 +160,15 @@ fn scc_dfs_collect_component(node: String, adjacency: Map<String, List<String>>,
 }
 
 fn graph_strongly_connected_components(
-  names: List<String>,
+  names: std.types.List<String>,
   graph: CallGraph,
-) -> List<List<String>> {
+) -> std.types.List<std.types.List<String>> {
   let adjacency = build_adjacency_views(names: names, graph: graph)
-  let empty_visited: Map<String, Bool> = empty_map()
+  let empty_visited: std.types.Map<String, Bool> = std.algebra.empty_map()
   let finish = names |> fold(init: SccFinishMapAcc { visited: empty_visited, order: [] }, f: (acc, name) =>
     scc_dfs_finish_order(node: name, adjacency: adjacency.forward, acc: acc)
   )
-  let result = list_reverse(xs: finish.order) |> fold(init: SccComponentsMapAcc { visited: empty_visited, components: [] }, f: (acc, name) =>
+  let result = std.algebra.list_reverse(xs: finish.order) |> fold(init: SccComponentsMapAcc { visited: empty_visited, components: [] }, f: (acc, name) =>
     if scc_visited_contains(visited: acc.visited, node: name) {
       acc
     } else {
@@ -190,9 +183,9 @@ fn graph_strongly_connected_components(
 }
 
 fn graph_multi_node_scc_members(
-  names: List<String>,
+  names: std.types.List<String>,
   graph: CallGraph,
-) -> List<String> {
+) -> std.types.List<String> {
   graph_strongly_connected_components(names: names, graph: graph)
     |> fold(init: [], f: (acc, component) =>
       if (component |> count) > 1 {
@@ -203,14 +196,14 @@ fn graph_multi_node_scc_members(
     )
 }
 
-fn graph_has_multi_node_scc(names: List<String>, graph: CallGraph) -> Bool {
+fn graph_has_multi_node_scc(names: std.types.List<String>, graph: CallGraph) -> Bool {
   count(graph_multi_node_scc_members(names: names, graph: graph)) > 0
 }
 
 fn graph_cycle_members(
-  names: List<String>,
+  names: std.types.List<String>,
   graph: CallGraph,
-) -> List<String> {
+) -> std.types.List<String> {
   let self_scan = graph.edges
     |> filter(edge => edge.caller == edge.callee)
     |> fold(
@@ -221,7 +214,7 @@ fn graph_cycle_members(
         } else {
           DfsFinishAcc {
             visited: set_insert(acc.visited, edge.caller),
-            order: list_push(acc.order, edge.caller),
+            order: std.algebra.list_push(acc.order, edge.caller),
           }
         }
       },
@@ -239,7 +232,7 @@ fn graph_cycle_members(
 fn graph_reverse_reachable_members_from_views(
   views: CallGraphAdjacencyViews,
   start: String,
-) -> List<String> {
+) -> std.types.List<String> {
   let reached = dfs_collect_component(
     node: start,
     adjacency: views.reverse,
@@ -252,29 +245,29 @@ fn graph_reverse_reachable_members_from_views(
 }
 
 fn graph_reverse_reachable_members(
-  names: List<String>,
+  names: std.types.List<String>,
   graph: CallGraph,
   start: String,
-) -> List<String> {
+) -> std.types.List<String> {
   graph_reverse_reachable_members_from_views(
     views: build_adjacency_views(names: names, graph: graph),
     start: start,
   )
 }
 
-fn is_lexicographic_descent(evidence: List<DescentEvidence>) -> Bool {
-  match list_head(xs: evidence) {
-    Absent => false
-    Present { value: e } =>
+fn is_lexicographic_descent(evidence: std.types.List<std.termination.DescentEvidence>) -> Bool {
+  match std.algebra.list_head(xs: evidence) {
+    std.optional.Absent => false
+    std.optional.Present { value: e } =>
       match e {
-        Strict => true
-        NonIncreasing => is_lexicographic_descent(evidence: skip(xs: evidence, n: 1))
-        DescentUnknown => false
+        std.termination.Strict => true
+        std.termination.NonIncreasing => is_lexicographic_descent(evidence: std.algebra.skip(xs: evidence, n: 1))
+        std.termination.DescentUnknown => false
       }
   }
 }
 
-fn is_valid_proof(proof: TerminationProof, edges: List<ProofEdge>) -> Bool {
+fn is_valid_proof(proof: std.termination.TerminationProof, edges: std.types.List<std.termination.ProofEdge>) -> Bool {
   let expected_dims = proof.dimensions |> count
   let non_descending = edges |> filter(e =>
     (e.evidence |> count != expected_dims) || is_lexicographic_descent(evidence: e.evidence) == false
@@ -282,7 +275,7 @@ fn is_valid_proof(proof: TerminationProof, edges: List<ProofEdge>) -> Bool {
   let has_self_cycle = non_descending |> any(e => e.caller == e.callee)
   if has_self_cycle { false }
   else {
-    let members = list_flat_map(xs: edges, f: e => [e.caller, e.callee])
+    let members = std.algebra.list_flat_map(xs: edges, f: e => [e.caller, e.callee])
     let nd_graph = build_call_graph_from_proof_edges(names: members, edges: non_descending)
     graph_has_multi_node_scc(names: members, graph: nd_graph) == false
   }

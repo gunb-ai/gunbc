@@ -1,21 +1,16 @@
 module extdeps.languages.ecmascript.emit
 
-import std.types { String, Int, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.languages.json.emit { escape_json_string }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "tc39.es/ecma262/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.languages.ecmascript.emit", decl_name: "EsExpr", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.languages.ecmascript.emit", decl_name: "EsExpr", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
@@ -31,13 +26,13 @@ type EsExpr
   | EsInt { value: Int }
   | EsIdentifier { name: String }
   | EsNull
-  | EsPropertyPath { segments: List<String> }
-  | EsCall { callee: String, arguments: List<EsExpr> }
-  | EsArray { elements: List<EsExpr> }
-  | EsObject { members: List<EsMember> }
+  | EsPropertyPath { segments: std.types.List<String> }
+  | EsCall { callee: String, arguments: std.types.List<EsExpr> }
+  | EsArray { elements: std.types.List<EsExpr> }
+  | EsObject { members: std.types.List<EsMember> }
 
 fn es_string_literal(s: String) -> String {
-  join(["\"", escape_json_string(s: s), "\""], "")
+  join(["\"", extdeps.languages.json.emit.escape_json_string(s: s), "\""], "")
 }
 
 fn es_member_text(m: EsMember) -> String {

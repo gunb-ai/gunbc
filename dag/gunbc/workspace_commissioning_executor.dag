@@ -1,8 +1,5 @@
 module gunbc.workspace_commissioning_executor
 
-import std.types { String, Bool }
-import v2.std.orchestration { Pipeline, FailFast }
-import v2.workflow.orchestration_bash_emit_support { orch_bash_do, orch_bash_emit_pipeline }
 
 
 data workspace_executor_admit_transport: String = join([
@@ -104,17 +101,17 @@ data workspace_executor_bind_completed_invocation: String = join([
 ], "\n")
 
 fn workspace_commissioning_executor_script() -> String {
-  orch_bash_emit_pipeline(p: Pipeline {
+  v2.workflow.orchestration_bash_emit_support.orch_bash_emit_pipeline(p: v2.std.orchestration.Pipeline {
     steps: [
-      orch_bash_do(command: workspace_executor_admit_transport),
-      orch_bash_do(command: workspace_executor_read_systemd),
-      orch_bash_do(command: workspace_executor_drain_submission),
-      orch_bash_do(command: workspace_executor_submit_once),
-      orch_bash_do(command: workspace_executor_await_invocation),
-      orch_bash_do(command: workspace_executor_bind_completed_invocation),
-      orch_bash_do(command: workspace_executor_settle),
+      v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: workspace_executor_admit_transport),
+      v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: workspace_executor_read_systemd),
+      v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: workspace_executor_drain_submission),
+      v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: workspace_executor_submit_once),
+      v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: workspace_executor_await_invocation),
+      v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: workspace_executor_bind_completed_invocation),
+      v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: workspace_executor_settle),
     ],
-    on_failure: FailFast,
+    on_failure: v2.std.orchestration.FailFast,
   }, refused_poison: "__WORKSPACE_EXECUTOR_EMISSION_REFUSED__")
 }
 

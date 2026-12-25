@@ -1,23 +1,18 @@
 module extdeps.tools.util_linux_lsblk
 
-import std.types { NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.uri { Uri, Https }
 
-fn lsblk_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/lsblk")
+fn lsblk_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "/usr/bin/lsblk")
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/util-linux/util-linux/blob/master/misc-utils/lsblk.c"
   }
 }
 
-data lsblk_manual_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data lsblk_manual_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man8/lsblk.8.html"
   }
 }
@@ -29,8 +24,8 @@ type LsblkDeviceType
   | LsblkCrypt
   | LsblkLoop
   | LsblkRom
-  | LsblkOtherType { word: NonEmptyStr }
+  | LsblkOtherType { word: std.types.NonEmptyStr }
 
-fn lsblk_pairs_command(columns: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: lsblk_program(), arguments: ["-b", "-p", "-P", "-o", columns as String])
+fn lsblk_pairs_command(columns: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: lsblk_program(), arguments: ["-b", "-p", "-P", "-o", columns as String])
 }

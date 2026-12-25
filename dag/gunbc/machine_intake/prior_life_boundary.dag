@@ -1,115 +1,5 @@
 module gunbc.machine_intake.prior_life_boundary
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.content_hash { ContentHash, content_hash_of_value, content_hash_equal }
-import std.measure { positive_millisecond, PositiveMeasureSuccessor }
-import std.algebra { FreeSemigroup, Empty, length }
-import std.goal_assessment {
-  ObservationAttempt,
-  ObservationEstablished,
-  ObservationRefused,
-  GoalAssessment,
-  GoalSatisfied,
-  GoalDiverged,
-  GoalIndeterminate,
-  GoalAssessmentRefused,
-  GoalInspected,
-  GoalObservationRefused,
-}
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import extdeps.uri { Uri, uri_scheme_wire }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_int, json_bool, json_string, json_array, json_object, serialize_json }
-import extdeps.bmc.redfish_telemetry {
-  RedfishLogEntry,
-  RedfishLogService,
-  RedfishTelemetryPoint,
-  RedfishHealth,
-  RedfishHealthOk,
-  RedfishHealthWarning,
-  RedfishHealthCritical,
-  RedfishHealthOther,
-  RedfishHealthUnreported,
-  RedfishResourceState,
-  RedfishStateEnabled,
-  RedfishStateDisabled,
-  RedfishStateAbsent,
-  RedfishStateOther,
-  RedfishStateUnreported,
-  RedfishReading,
-  RedfishReadingValue,
-  RedfishReadingNull,
-  RedfishReadingMissing,
-  RedfishPointKind,
-  RedfishTemperatureCelsius,
-  RedfishRotationalRpm,
-  RedfishOtherReading,
-}
-import extdeps.bmc.redfish_virtual_media {
-  RedfishVirtualMediaObservation,
-  RedfishVirtualMediaConnectedVia,
-  ConnectedViaNotConnected,
-  ConnectedViaUri,
-  ConnectedViaApplet,
-  ConnectedViaOem,
-  RedfishVirtualMediaLocator,
-  UnderManager,
-  UnderSystem,
-  redfish_virtual_media_type_wire,
-}
-import gunbc.bmc_model {
-  BmcWorld,
-  BmcSelRecord,
-  BmcPower,
-  BmcBootOverride,
-  BmcPowerOn,
-  BmcPowerOff,
-  BootOverrideNone,
-  BootOverrideCdromEfiNextBoot,
-  bmc_redfish_account,
-}
-import gunbc.clock_read {
-  ObserverClockInstant,
-  ObserverClockObserved,
-  ObserverInstantSource,
-  ObserverClockReadAtRun,
-  ObserverClockModeled,
-  observer_clock_modeled,
-  observer_instant_millis,
-  order_observer_instants,
-}
-import gunbc.host_convergence_protocol { HostEffectDomainProjection, inspect_via_host_effect_projection }
-import gunbc.fleet.convergence_fold {
-  StepInstanceKey,
-  LegBudget,
-  LegCompletion,
-  LegCompletedWithin,
-  LegDeadlineElapsed,
-  LegFinishedBeforeItStarted,
-  LegCompletionUnobserved,
-  LegCompletedWithinDeadline,
-  leg_budget,
-  effect_leg_deadline,
-  complete_effect_leg,
-  LegDeadline,
-  leg_deadline_leg,
-  leg_completed_leg,
-}
-import gunbc.machine_intake.subject { MachineIntakeSubject, unit_key_equal }
-import gunbc.machine_intake.bmc_credential_policy {
-  BmcCredentialPolicyKey,
-  FactoryLoginBehaviour,
-  FactoryLoginForcesPasswordChange,
-}
-import gunbc.machine_intake.bmc_rotation_route {
-  AdmittedForcedFirstRotation,
-  RedfishAccountPasswordWrite,
-}
-import gunbc.machine_intake.bmc_secure {
-  BmcRedfishPasswordWriteDryStep,
-  bmc_redfish_password_write_completed,
-}
 
 type PriorLifeCarrier
   = PriorLifeBmcClock
@@ -121,7 +11,7 @@ type PriorLifeCarrier
   | PriorLifePowerState
   | PriorLifeSensorSnapshot
 
-data prior_life_carriers_all: List<PriorLifeCarrier> = [
+data prior_life_carriers_all: std.types.List<PriorLifeCarrier> = [
   PriorLifeBmcClock,
   PriorLifeSelAndEventLogs,
   PriorLifeRedfishLogCollections,
@@ -132,7 +22,7 @@ data prior_life_carriers_all: List<PriorLifeCarrier> = [
   PriorLifeSensorSnapshot,
 ]
 
-fn prior_life_carrier_label(c: PriorLifeCarrier) -> NonEmptyStr {
+fn prior_life_carrier_label(c: PriorLifeCarrier) -> std.types.NonEmptyStr {
   match c {
     PriorLifeBmcClock => "bmc-clock"
     PriorLifeSelAndEventLogs => "ipmi-sel"
@@ -154,30 +44,30 @@ type UnclearedBoundaryAdmission
   | UnclearedBoundaryNotAdmitted
 
 type PriorLifePolicy {
-  platform: DeclarationRef
-  required: List<PriorLifeCarrier>
+  platform: std.decl_ref.DeclarationRef
+  required: std.types.List<PriorLifeCarrier>
   uncleared_boundary: UnclearedBoundaryAdmission
 }
 
-data mt_collins_platform_ref: DeclarationRef = decl_ref(module_path: "extdeps.ampere.mt_collins_product_brief.subject", decl_name: "MtCollinsPublicProductBrief")
+data mt_collins_platform_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.ampere.mt_collins_product_brief.subject", decl_name: "MtCollinsPublicProductBrief")
 
-data mt_jade_platform_ref: DeclarationRef = decl_ref(module_path: "extdeps.ocp.mt_jade.subject", decl_name: "MtJadeSpecificationRevision")
+data mt_jade_platform_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.ocp.mt_jade.subject", decl_name: "MtJadeSpecificationRevision")
 
-data asrock_altrad8ud_platform_ref: DeclarationRef = decl_ref(module_path: "extdeps.boards.asrock_rack", decl_name: "asrock_altrad8ud_1l2t_catalog")
+data asrock_altrad8ud_platform_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.boards.asrock_rack", decl_name: "asrock_altrad8ud_1l2t_catalog")
 
-data prior_life_platform_policies: List<PriorLifePolicy> = [
+data prior_life_platform_policies: std.types.List<PriorLifePolicy> = [
   PriorLifePolicy { platform: mt_collins_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryAdmitted },
   PriorLifePolicy { platform: mt_jade_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryAdmitted },
   PriorLifePolicy { platform: asrock_altrad8ud_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryAdmitted },
 ]
 
-fn prior_life_policy_for(platform: DeclarationRef) -> PriorLifePolicy? {
-  prior_life_platform_policies |> filter(p => declaration_ref_eq(a: p.platform, b: platform)) |> first()
+fn prior_life_policy_for(platform: std.decl_ref.DeclarationRef) -> PriorLifePolicy? {
+  prior_life_platform_policies |> filter(p => std.decl_ref.declaration_ref_eq(a: p.platform, b: platform)) |> first()
 }
 
 type ArchivedObject {
-  digest: ContentHash
-  body: NonEmptyStr
+  digest: std.content_hash.ContentHash
+  body: std.types.NonEmptyStr
 }
 
 type DryArchiveStoreBehaviour
@@ -186,53 +76,53 @@ type DryArchiveStoreBehaviour
   | DryArchiveStoreCorruptsWrites
 
 type DryArchiveStore {
-  objects: List<ArchivedObject>
+  objects: std.types.List<ArchivedObject>
   behaviour: DryArchiveStoreBehaviour
 }
 
 type DryPriorLifeWorld {
-  bmc: BmcWorld
+  bmc: gunbc.bmc_model.BmcWorld
   store: DryArchiveStore
-  read_at_millis: EpochMs
-  write_returned_at_millis: EpochMs
+  read_at_millis: std.types.EpochMs
+  write_returned_at_millis: std.types.EpochMs
 }
 
-data prior_life_dry_realization_name: NonEmptyStr = "gunbc.machine_intake.prior_life_boundary dry realization over gunbc.bmc_model BmcWorld and a dry archive store" as NonEmptyStr
+data prior_life_dry_realization_name: std.types.NonEmptyStr = "gunbc.machine_intake.prior_life_boundary dry realization over gunbc.bmc_model BmcWorld and a dry archive store" as std.types.NonEmptyStr
 
 type PriorLifeRealization = PriorLifeRealizedDry | PriorLifeRealizedLive
 
-fn prior_life_realization_display(r: PriorLifeRealization) -> NonEmptyStr {
+fn prior_life_realization_display(r: PriorLifeRealization) -> std.types.NonEmptyStr {
   match r {
     PriorLifeRealizedDry => prior_life_dry_realization_name
     PriorLifeRealizedLive => prior_life_live_realization_name
   }
 }
 
-fn dry_prior_life_instant(millis: EpochMs) -> ObserverClockInstant
+fn dry_prior_life_instant(millis: std.types.EpochMs) -> gunbc.clock_read.ObserverClockInstant
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "srv15_wet_live_instant"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_applied"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "srv15_wet_live_instant"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_applied"),
   ]
 {
-  observer_clock_modeled(millis: millis, realization: prior_life_dry_realization_name)
+  gunbc.clock_read.observer_clock_modeled(millis: millis, realization: prior_life_dry_realization_name)
 }
 
 type CarrierPayload
-  = BmcClockPayload { date_time: NonEmptyStr }
-  | SelPayload { records: List<BmcSelRecord> }
-  | LogServicesPayload { services: List<RedfishLogService> }
-  | AccountEventsPayload { entries: List<RedfishLogEntry> }
-  | BootOverridePayload { boot_override: BmcBootOverride }
-  | VirtualMediaPayload { members: List<RedfishVirtualMediaObservation> }
-  | PowerStatePayload { power: BmcPower }
-  | SensorSnapshotPayload { points: List<RedfishTelemetryPoint> }
+  = BmcClockPayload { date_time: std.types.NonEmptyStr }
+  | SelPayload { records: std.types.List<gunbc.bmc_model.BmcSelRecord> }
+  | LogServicesPayload { services: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogService> }
+  | AccountEventsPayload { entries: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry> }
+  | BootOverridePayload { boot_override: gunbc.bmc_model.BmcBootOverride }
+  | VirtualMediaPayload { members: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation> }
+  | PowerStatePayload { power: gunbc.bmc_model.BmcPower }
+  | SensorSnapshotPayload { points: std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint> }
 
 type CarrierGapCause
   = CarrierSurfaceUnmodeled {}
-  | CarrierFirmwareCannotServe { detail: NonEmptyStr }
+  | CarrierFirmwareCannotServe { detail: std.types.NonEmptyStr }
 
 type CarrierCapture
   = CarrierCaptured { carrier: PriorLifeCarrier, payload: CarrierPayload }
@@ -245,153 +135,153 @@ fn capture_carrier_of(c: CarrierCapture) -> PriorLifeCarrier {
   }
 }
 
-fn arm(name: String, members: List<JsonKeyValue>) -> JsonValue {
-  json_object(members: concat([json_kv(key: "arm", value: json_string(s: name))], members))
+fn arm(name: String, members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: name))], members))
 }
 
-fn optional_text(v: NonEmptyStr?) -> JsonValue {
+fn optional_text(v: std.types.NonEmptyStr?) -> extdeps.languages.json.emit.JsonValue {
   match v {
-    Present { value: t } => arm(name: "Present", members: [json_kv(key: "value", value: json_string(s: t as String))])
+    Present { value: t } => arm(name: "Present", members: [extdeps.languages.json.emit.json_kv(key: "value", value: extdeps.languages.json.emit.json_string(s: t as String))])
     Absent => arm(name: "Absent", members: [])
   }
 }
 
-fn sel_record_json(r: BmcSelRecord) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id_hex", value: json_string(s: r.id_hex)),
-    json_kv(key: "date", value: json_string(s: r.date)),
-    json_kv(key: "time", value: json_string(s: r.time)),
-    json_kv(key: "sensor", value: json_string(s: r.sensor)),
-    json_kv(key: "event", value: json_string(s: r.event)),
-    json_kv(key: "state", value: json_string(s: r.state)),
+fn sel_record_json(r: gunbc.bmc_model.BmcSelRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id_hex", value: extdeps.languages.json.emit.json_string(s: r.id_hex)),
+    extdeps.languages.json.emit.json_kv(key: "date", value: extdeps.languages.json.emit.json_string(s: r.date)),
+    extdeps.languages.json.emit.json_kv(key: "time", value: extdeps.languages.json.emit.json_string(s: r.time)),
+    extdeps.languages.json.emit.json_kv(key: "sensor", value: extdeps.languages.json.emit.json_string(s: r.sensor)),
+    extdeps.languages.json.emit.json_kv(key: "event", value: extdeps.languages.json.emit.json_string(s: r.event)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: r.state)),
   ])
 }
 
-fn log_entry_json(e: RedfishLogEntry) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id", value: json_int(n: e.id)),
-    json_kv(key: "severity", value: json_string(s: e.severity as String)),
-    json_kv(key: "message", value: json_string(s: e.message as String)),
+fn log_entry_json(e: extdeps.bmc.redfish_telemetry.RedfishLogEntry) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: e.id)),
+    extdeps.languages.json.emit.json_kv(key: "severity", value: extdeps.languages.json.emit.json_string(s: e.severity as String)),
+    extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: e.message as String)),
   ])
 }
 
-fn log_service_json(s: RedfishLogService) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id", value: json_string(s: s.id as String)),
-    json_kv(key: "entries", value: json_array(elements: map(s.entries, e => log_entry_json(e: e)))),
+fn log_service_json(s: extdeps.bmc.redfish_telemetry.RedfishLogService) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: s.id as String)),
+    extdeps.languages.json.emit.json_kv(key: "entries", value: extdeps.languages.json.emit.json_array(elements: map(s.entries, e => log_entry_json(e: e)))),
   ])
 }
 
-fn health_json(h: RedfishHealth) -> JsonValue {
+fn health_json(h: extdeps.bmc.redfish_telemetry.RedfishHealth) -> extdeps.languages.json.emit.JsonValue {
   match h {
-    RedfishHealthOk => arm(name: "Ok", members: [])
-    RedfishHealthWarning => arm(name: "Warning", members: [])
-    RedfishHealthCritical => arm(name: "Critical", members: [])
-    RedfishHealthOther { health: x } => arm(name: "Other", members: [json_kv(key: "health", value: json_string(s: x as String))])
-    RedfishHealthUnreported => arm(name: "Unreported", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthOk => arm(name: "Ok", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthWarning => arm(name: "Warning", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthCritical => arm(name: "Critical", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishHealthOther { health: x } => arm(name: "Other", members: [extdeps.languages.json.emit.json_kv(key: "health", value: extdeps.languages.json.emit.json_string(s: x as String))])
+    extdeps.bmc.redfish_telemetry.RedfishHealthUnreported => arm(name: "Unreported", members: [])
   }
 }
 
-fn state_json(s: RedfishResourceState) -> JsonValue {
+fn state_json(s: extdeps.bmc.redfish_telemetry.RedfishResourceState) -> extdeps.languages.json.emit.JsonValue {
   match s {
-    RedfishStateEnabled => arm(name: "Enabled", members: [])
-    RedfishStateDisabled => arm(name: "Disabled", members: [])
-    RedfishStateAbsent => arm(name: "Absent", members: [])
-    RedfishStateOther { state: x } => arm(name: "Other", members: [json_kv(key: "state", value: json_string(s: x as String))])
-    RedfishStateUnreported => arm(name: "Unreported", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateEnabled => arm(name: "Enabled", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateDisabled => arm(name: "Disabled", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateAbsent => arm(name: "Absent", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishStateOther { state: x } => arm(name: "Other", members: [extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: x as String))])
+    extdeps.bmc.redfish_telemetry.RedfishStateUnreported => arm(name: "Unreported", members: [])
   }
 }
 
-fn reading_json(r: RedfishReading) -> JsonValue {
+fn reading_json(r: extdeps.bmc.redfish_telemetry.RedfishReading) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    RedfishReadingValue { whole: n } => arm(name: "Value", members: [json_kv(key: "whole", value: json_int(n: n))])
-    RedfishReadingNull => arm(name: "Null", members: [])
-    RedfishReadingMissing => arm(name: "Missing", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole: n } => arm(name: "Value", members: [extdeps.languages.json.emit.json_kv(key: "whole", value: extdeps.languages.json.emit.json_int(n: n))])
+    extdeps.bmc.redfish_telemetry.RedfishReadingNull => arm(name: "Null", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishReadingMissing => arm(name: "Missing", members: [])
   }
 }
 
-fn kind_json(k: RedfishPointKind) -> JsonValue {
+fn kind_json(k: extdeps.bmc.redfish_telemetry.RedfishPointKind) -> extdeps.languages.json.emit.JsonValue {
   match k {
-    RedfishTemperatureCelsius => arm(name: "TemperatureCelsius", members: [])
-    RedfishRotationalRpm => arm(name: "RotationalRpm", members: [])
-    RedfishOtherReading { reading_type: t } => arm(name: "Other", members: [json_kv(key: "reading_type", value: json_string(s: t as String))])
+    extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius => arm(name: "TemperatureCelsius", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishRotationalRpm => arm(name: "RotationalRpm", members: [])
+    extdeps.bmc.redfish_telemetry.RedfishOtherReading { reading_type: t } => arm(name: "Other", members: [extdeps.languages.json.emit.json_kv(key: "reading_type", value: extdeps.languages.json.emit.json_string(s: t as String))])
   }
 }
 
-fn sensor_json(p: RedfishTelemetryPoint) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: p.name as String)),
-    json_kv(key: "kind", value: kind_json(k: p.kind)),
-    json_kv(key: "reading", value: reading_json(r: p.reading)),
-    json_kv(key: "health", value: health_json(h: p.health)),
-    json_kv(key: "state", value: state_json(s: p.state)),
+fn sensor_json(p: extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: p.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "kind", value: kind_json(k: p.kind)),
+    extdeps.languages.json.emit.json_kv(key: "reading", value: reading_json(r: p.reading)),
+    extdeps.languages.json.emit.json_kv(key: "health", value: health_json(h: p.health)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: state_json(s: p.state)),
   ])
 }
 
-fn connected_via_json(c: RedfishVirtualMediaConnectedVia) -> JsonValue {
+fn connected_via_json(c: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaConnectedVia) -> extdeps.languages.json.emit.JsonValue {
   match c {
-    ConnectedViaNotConnected => arm(name: "NotConnected", members: [])
-    ConnectedViaUri => arm(name: "URI", members: [])
-    ConnectedViaApplet => arm(name: "Applet", members: [])
-    ConnectedViaOem => arm(name: "Oem", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected => arm(name: "NotConnected", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaUri => arm(name: "URI", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaApplet => arm(name: "Applet", members: [])
+    extdeps.bmc.redfish_virtual_media.ConnectedViaOem => arm(name: "Oem", members: [])
   }
 }
 
-fn locator_json(l: RedfishVirtualMediaLocator) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "parent", value: match l.parent {
-      UnderManager { manager_id: m } => arm(name: "UnderManager", members: [json_kv(key: "manager_id", value: json_string(s: m as String))])
-      UnderSystem { system_id: x } => arm(name: "UnderSystem", members: [json_kv(key: "system_id", value: json_string(s: x as String))])
+fn locator_json(l: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "parent", value: match l.parent {
+      extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: m } => arm(name: "UnderManager", members: [extdeps.languages.json.emit.json_kv(key: "manager_id", value: extdeps.languages.json.emit.json_string(s: m as String))])
+      extdeps.bmc.redfish_virtual_media.UnderSystem { system_id: x } => arm(name: "UnderSystem", members: [extdeps.languages.json.emit.json_kv(key: "system_id", value: extdeps.languages.json.emit.json_string(s: x as String))])
     }),
-    json_kv(key: "media_id", value: json_string(s: l.media_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "media_id", value: extdeps.languages.json.emit.json_string(s: l.media_id as String)),
   ])
 }
 
-fn uri_json(u: Uri) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "scheme", value: json_string(s: uri_scheme_wire(s: u.scheme) as String)),
-    json_kv(key: "locator", value: json_string(s: u.locator as String)),
+fn uri_json(u: extdeps.uri.Uri) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "scheme", value: extdeps.languages.json.emit.json_string(s: extdeps.uri.uri_scheme_wire(s: u.scheme) as String)),
+    extdeps.languages.json.emit.json_kv(key: "locator", value: extdeps.languages.json.emit.json_string(s: u.locator as String)),
   ])
 }
 
-fn virtual_media_json(v: RedfishVirtualMediaObservation) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "locator", value: locator_json(l: v.locator)),
-    json_kv(key: "media_types", value: json_array(elements: map(v.media_types, t => json_string(s: redfish_virtual_media_type_wire(t: t) as String)))),
-    json_kv(key: "connected_via", value: connected_via_json(c: v.connected_via)),
-    json_kv(key: "inserted", value: json_bool(b: v.inserted)),
-    json_kv(key: "image", value: match v.image { Present { value: u } => arm(name: "Present", members: [json_kv(key: "value", value: uri_json(u: u))])  Absent => arm(name: "Absent", members: []) }),
+fn virtual_media_json(v: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "locator", value: locator_json(l: v.locator)),
+    extdeps.languages.json.emit.json_kv(key: "media_types", value: extdeps.languages.json.emit.json_array(elements: map(v.media_types, t => extdeps.languages.json.emit.json_string(s: extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: t) as String)))),
+    extdeps.languages.json.emit.json_kv(key: "connected_via", value: connected_via_json(c: v.connected_via)),
+    extdeps.languages.json.emit.json_kv(key: "inserted", value: extdeps.languages.json.emit.json_bool(b: v.inserted)),
+    extdeps.languages.json.emit.json_kv(key: "image", value: match v.image { Present { value: u } => arm(name: "Present", members: [extdeps.languages.json.emit.json_kv(key: "value", value: uri_json(u: u))])  Absent => arm(name: "Absent", members: []) }),
   ])
 }
 
-fn payload_json(p: CarrierPayload) -> JsonValue {
+fn payload_json(p: CarrierPayload) -> extdeps.languages.json.emit.JsonValue {
   match p {
-    BmcClockPayload { date_time: t } => arm(name: "BmcClock", members: [json_kv(key: "date_time", value: json_string(s: t as String))])
-    SelPayload { records: rs } => arm(name: "Sel", members: [json_kv(key: "records", value: json_array(elements: map(rs, r => sel_record_json(r: r))))])
-    LogServicesPayload { services: ss } => arm(name: "LogServices", members: [json_kv(key: "services", value: json_array(elements: map(ss, s => log_service_json(s: s))))])
-    AccountEventsPayload { entries: es } => arm(name: "AccountEvents", members: [json_kv(key: "entries", value: json_array(elements: map(es, e => log_entry_json(e: e))))])
+    BmcClockPayload { date_time: t } => arm(name: "BmcClock", members: [extdeps.languages.json.emit.json_kv(key: "date_time", value: extdeps.languages.json.emit.json_string(s: t as String))])
+    SelPayload { records: rs } => arm(name: "Sel", members: [extdeps.languages.json.emit.json_kv(key: "records", value: extdeps.languages.json.emit.json_array(elements: map(rs, r => sel_record_json(r: r))))])
+    LogServicesPayload { services: ss } => arm(name: "LogServices", members: [extdeps.languages.json.emit.json_kv(key: "services", value: extdeps.languages.json.emit.json_array(elements: map(ss, s => log_service_json(s: s))))])
+    AccountEventsPayload { entries: es } => arm(name: "AccountEvents", members: [extdeps.languages.json.emit.json_kv(key: "entries", value: extdeps.languages.json.emit.json_array(elements: map(es, e => log_entry_json(e: e))))])
     BootOverridePayload { boot_override: o } =>
-      arm(name: "BootOverride", members: [json_kv(key: "boot_override", value: match o { BootOverrideNone => arm(name: "None", members: [])  BootOverridePxeNextBoot => arm(name: "PxeNextBoot", members: [])  BootOverrideCdromEfiNextBoot => arm(name: "CdromEfiNextBoot", members: []) })])
-    VirtualMediaPayload { members: vs } => arm(name: "VirtualMedia", members: [json_kv(key: "members", value: json_array(elements: map(vs, v => virtual_media_json(v: v))))])
+      arm(name: "BootOverride", members: [extdeps.languages.json.emit.json_kv(key: "boot_override", value: match o { gunbc.bmc_model.BootOverrideNone => arm(name: "None", members: [])  BootOverridePxeNextBoot => arm(name: "PxeNextBoot", members: [])  gunbc.bmc_model.BootOverrideCdromEfiNextBoot => arm(name: "CdromEfiNextBoot", members: []) })])
+    VirtualMediaPayload { members: vs } => arm(name: "VirtualMedia", members: [extdeps.languages.json.emit.json_kv(key: "members", value: extdeps.languages.json.emit.json_array(elements: map(vs, v => virtual_media_json(v: v))))])
     PowerStatePayload { power: w } =>
-      arm(name: "PowerState", members: [json_kv(key: "power", value: match w { BmcPowerOn => arm(name: "On", members: [])  BmcPowerOff => arm(name: "Off", members: []) })])
-    SensorSnapshotPayload { points: ps } => arm(name: "SensorSnapshot", members: [json_kv(key: "points", value: json_array(elements: map(ps, q => sensor_json(p: q))))])
+      arm(name: "PowerState", members: [extdeps.languages.json.emit.json_kv(key: "power", value: match w { gunbc.bmc_model.BmcPowerOn => arm(name: "On", members: [])  gunbc.bmc_model.BmcPowerOff => arm(name: "Off", members: []) })])
+    SensorSnapshotPayload { points: ps } => arm(name: "SensorSnapshot", members: [extdeps.languages.json.emit.json_kv(key: "points", value: extdeps.languages.json.emit.json_array(elements: map(ps, q => sensor_json(p: q))))])
   }
 }
 
-fn capture_json(c: CarrierCapture) -> JsonValue {
+fn capture_json(c: CarrierCapture) -> extdeps.languages.json.emit.JsonValue {
   match c {
     CarrierCaptured { carrier: k, payload: p } =>
-      arm(name: "Captured", members: [json_kv(key: "carrier", value: json_string(s: prior_life_carrier_label(c: k) as String)), json_kv(key: "payload", value: payload_json(p: p))])
+      arm(name: "Captured", members: [extdeps.languages.json.emit.json_kv(key: "carrier", value: extdeps.languages.json.emit.json_string(s: prior_life_carrier_label(c: k) as String)), extdeps.languages.json.emit.json_kv(key: "payload", value: payload_json(p: p))])
     CarrierGap { carrier: k, cause: g } =>
-      arm(name: "Gap", members: [json_kv(key: "carrier", value: json_string(s: prior_life_carrier_label(c: k) as String)), json_kv(key: "cause", value: match g {
+      arm(name: "Gap", members: [extdeps.languages.json.emit.json_kv(key: "carrier", value: extdeps.languages.json.emit.json_string(s: prior_life_carrier_label(c: k) as String)), extdeps.languages.json.emit.json_kv(key: "cause", value: match g {
         CarrierSurfaceUnmodeled {} => arm(name: "SurfaceUnmodeled", members: [])
-        CarrierFirmwareCannotServe { detail: d } => arm(name: "FirmwareCannotServe", members: [json_kv(key: "detail", value: json_string(s: d as String))])
+        CarrierFirmwareCannotServe { detail: d } => arm(name: "FirmwareCannotServe", members: [extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d as String))])
       })])
   }
 }
 
-fn capture_from_world(world: BmcWorld, carrier: PriorLifeCarrier) -> CarrierCapture {
+fn capture_from_world(world: gunbc.bmc_model.BmcWorld, carrier: PriorLifeCarrier) -> CarrierCapture {
   let surfaces = world.record_surfaces
   match carrier {
     PriorLifeBmcClock =>
@@ -426,44 +316,44 @@ fn capture_from_world(world: BmcWorld, carrier: PriorLifeCarrier) -> CarrierCapt
 }
 
 type LogServiceCursor {
-  service: NonEmptyStr
+  service: std.types.NonEmptyStr
   final_entry: Int?
 }
 
 type BaselineCursor sole_constructor {
   sel_final_record: String?
-  log_services: List<LogServiceCursor>
+  log_services: std.types.List<LogServiceCursor>
   account_events_final_entry: Int?
-  archive: ContentHash
+  archive: std.content_hash.ContentHash
 }
 
 type PriorLifeArchive sole_constructor {
-  subject: MachineIntakeSubject
-  captures: List<CarrierCapture>
-  body: NonEmptyStr
-  digest: ContentHash
-  read_at: ObserverClockInstant
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  captures: std.types.List<CarrierCapture>
+  body: std.types.NonEmptyStr
+  digest: std.content_hash.ContentHash
+  read_at: gunbc.clock_read.ObserverClockInstant
   cursor: BaselineCursor
 }
 
-fn last_of<T>(xs: List<T>) -> T? {
+fn last_of<T>(xs: std.types.List<T>) -> T? {
   xs.last()
 }
 
-fn int_json(v: Int?) -> JsonValue {
+fn int_json(v: Int?) -> extdeps.languages.json.emit.JsonValue {
   match v {
-    Present { value: n } => arm(name: "Present", members: [json_kv(key: "value", value: json_int(n: n))])
+    Present { value: n } => arm(name: "Present", members: [extdeps.languages.json.emit.json_kv(key: "value", value: extdeps.languages.json.emit.json_int(n: n))])
     Absent => arm(name: "Absent", members: [])
   }
 }
 
 type CursorPositions {
   sel_final_record: String?
-  log_services: List<LogServiceCursor>
+  log_services: std.types.List<LogServiceCursor>
   account_events_final_entry: Int?
 }
 
-fn cursor_positions_of(captures: List<CarrierCapture>) -> CursorPositions {
+fn cursor_positions_of(captures: std.types.List<CarrierCapture>) -> CursorPositions {
   fold(captures, init: CursorPositions { sel_final_record: none, log_services: [], account_events_final_entry: none }, f: (acc, c) => match c {
     CarrierGap { carrier: _, cause: _ } => acc
     CarrierCaptured { carrier: _, payload: p } =>
@@ -483,29 +373,29 @@ fn cursor_positions_of(captures: List<CarrierCapture>) -> CursorPositions {
   })
 }
 
-fn positions_json(p: CursorPositions) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "sel_final_record", value: match p.sel_final_record { Present { value: id } => optional_text(v: Present { value: id as NonEmptyStr })  Absent => optional_text(v: none) }),
-    json_kv(key: "log_services", value: json_array(elements: map(p.log_services, c => json_object(members: [json_kv(key: "service", value: json_string(s: c.service as String)), json_kv(key: "final_entry", value: int_json(v: c.final_entry))])))),
-    json_kv(key: "account_events_final_entry", value: int_json(v: p.account_events_final_entry)),
+fn positions_json(p: CursorPositions) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "sel_final_record", value: match p.sel_final_record { Present { value: id } => optional_text(v: Present { value: id as std.types.NonEmptyStr })  Absent => optional_text(v: none) }),
+    extdeps.languages.json.emit.json_kv(key: "log_services", value: extdeps.languages.json.emit.json_array(elements: map(p.log_services, c => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "service", value: extdeps.languages.json.emit.json_string(s: c.service as String)), extdeps.languages.json.emit.json_kv(key: "final_entry", value: int_json(v: c.final_entry))])))),
+    extdeps.languages.json.emit.json_kv(key: "account_events_final_entry", value: int_json(v: p.account_events_final_entry)),
   ])
 }
 
-fn build_prior_life_archive(subject: MachineIntakeSubject, captures: List<CarrierCapture>, read_at: ObserverClockInstant) -> PriorLifeArchive
+fn build_prior_life_archive(subject: gunbc.machine_intake.subject.MachineIntakeSubject, captures: std.types.List<CarrierCapture>, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "archive_of"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "archive_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_of"),
   ]
 {
   let positions = cursor_positions_of(captures: captures)
-  let body = serialize_json(v: json_object(members: [
-    json_kv(key: "archive", value: json_string(s: "gunbc.machine_intake.prior_life_boundary prior-life archive v1")),
-    json_kv(key: "unit_key", value: json_string(s: subject.subject.unit_key.value as String)),
-    json_kv(key: "attempt", value: json_string(s: (subject.attempt_id as NonEmptyStr) as String)),
-    json_kv(key: "captures", value: json_array(elements: map(captures, c => capture_json(c: c)))),
-    json_kv(key: "cursor", value: positions_json(p: positions)),
-  ])) as NonEmptyStr
-  let digest = content_hash_of_value(value: body)
+  let body = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "archive", value: extdeps.languages.json.emit.json_string(s: "gunbc.machine_intake.prior_life_boundary prior-life archive v1")),
+    extdeps.languages.json.emit.json_kv(key: "unit_key", value: extdeps.languages.json.emit.json_string(s: subject.subject.unit_key.value as String)),
+    extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: (subject.attempt_id as std.types.NonEmptyStr) as String)),
+    extdeps.languages.json.emit.json_kv(key: "captures", value: extdeps.languages.json.emit.json_array(elements: map(captures, c => capture_json(c: c)))),
+    extdeps.languages.json.emit.json_kv(key: "cursor", value: positions_json(p: positions)),
+  ])) as std.types.NonEmptyStr
+  let digest = std.content_hash.content_hash_of_value(value: body)
   PriorLifeArchive {
     subject: subject,
     captures: captures,
@@ -521,20 +411,20 @@ fn build_prior_life_archive(subject: MachineIntakeSubject, captures: List<Carrie
   }
 }
 
-fn archive_of(subject: MachineIntakeSubject, world: BmcWorld, read_at: ObserverClockInstant) -> PriorLifeArchive
+fn archive_of(subject: gunbc.machine_intake.subject.MachineIntakeSubject, world: gunbc.bmc_model.BmcWorld, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "observe_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "observe_prior_life"),
   ]
 {
   let captures = map(prior_life_carriers_all, c => capture_from_world(world: world, carrier: c))
   build_prior_life_archive(subject: subject, captures: captures, read_at: read_at)
 }
 
-fn prior_life_archive_digest(a: PriorLifeArchive) -> ContentHash {
+fn prior_life_archive_digest(a: PriorLifeArchive) -> std.content_hash.ContentHash {
   a.digest
 }
 
-fn prior_life_archive_body(a: PriorLifeArchive) -> NonEmptyStr {
+fn prior_life_archive_body(a: PriorLifeArchive) -> std.types.NonEmptyStr {
   a.body
 }
 
@@ -546,11 +436,11 @@ fn baseline_cursor_sel_final_record(c: BaselineCursor) -> String? {
   c.sel_final_record
 }
 
-fn baseline_cursor_log_services(c: BaselineCursor) -> List<LogServiceCursor> {
+fn baseline_cursor_log_services(c: BaselineCursor) -> std.types.List<LogServiceCursor> {
   c.log_services
 }
 
-fn baseline_cursor_archive(c: BaselineCursor) -> ContentHash {
+fn baseline_cursor_archive(c: BaselineCursor) -> std.content_hash.ContentHash {
   c.archive
 }
 
@@ -561,8 +451,8 @@ type PriorLifeObservation {
 
 type PriorLifeRequest {
   world: DryPriorLifeWorld
-  subject: MachineIntakeSubject
-  read_at: ObserverClockInstant
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  read_at: gunbc.clock_read.ObserverClockInstant
 }
 
 type PriorLifeGoal {
@@ -571,29 +461,29 @@ type PriorLifeGoal {
 
 type PriorLifeAssessRefusal
   = RequiredCarrierNotArchivable { carrier: PriorLifeCarrier, cause: CarrierGapCause }
-  | UnclearedBoundaryNotAdmittedByPolicy { platform: DeclarationRef }
+  | UnclearedBoundaryNotAdmittedByPolicy { platform: std.decl_ref.DeclarationRef }
 
 type PriorLifeDeviation
-  = ArchiveNotHeldByStore { digest: ContentHash }
+  = ArchiveNotHeldByStore { digest: std.content_hash.ContentHash }
 
 type PriorLifeArchivePlan sole_constructor {
   archive: PriorLifeArchive
 }
 
-fn store_object_at(store: DryArchiveStore, digest: ContentHash) -> ArchivedObject? {
-  store.objects |> filter(o => content_hash_equal(left: o.digest, right: digest)) |> first()
+fn store_object_at(store: DryArchiveStore, digest: std.content_hash.ContentHash) -> ArchivedObject? {
+  store.objects |> filter(o => std.content_hash.content_hash_equal(left: o.digest, right: digest)) |> first()
 }
 
-fn observe_prior_life(key: StepInstanceKey, request: PriorLifeRequest) -> ObservationAttempt<PriorLifeObservation, NonEmptyStr>
+fn observe_prior_life(key: gunbc.fleet.convergence_fold.StepInstanceKey, request: PriorLifeRequest) -> std.goal_assessment.ObservationAttempt<PriorLifeObservation, std.types.NonEmptyStr>
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_projection"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_projection"),
   ]
 {
   let archive = archive_of(subject: request.subject, world: request.world.bmc, read_at: request.read_at)
-  ObservationEstablished { observed: PriorLifeObservation { archive: archive, held: store_object_at(store: request.world.store, digest: archive.digest) } }
+  std.goal_assessment.ObservationEstablished { observed: PriorLifeObservation { archive: archive, held: store_object_at(store: request.world.store, digest: archive.digest) } }
 }
 
-fn first_required_gap(policy: PriorLifePolicy, captures: List<CarrierCapture>) -> PriorLifeAssessRefusal? {
+fn first_required_gap(policy: PriorLifePolicy, captures: std.types.List<CarrierCapture>) -> PriorLifeAssessRefusal? {
   fold(policy.required, init: none, f: (acc, req) => match acc {
     Present { value: r } => Present { value: r }
     Absent =>
@@ -608,61 +498,61 @@ fn first_required_gap(policy: PriorLifePolicy, captures: List<CarrierCapture>) -
   })
 }
 
-fn classify_prior_life_policy(policy: PriorLifePolicy, captures: List<CarrierCapture>) -> PriorLifeAssessRefusal? {
+fn classify_prior_life_policy(policy: PriorLifePolicy, captures: std.types.List<CarrierCapture>) -> PriorLifeAssessRefusal? {
   match policy.uncleared_boundary {
     UnclearedBoundaryNotAdmitted => Present { value: UnclearedBoundaryNotAdmittedByPolicy { platform: policy.platform } }
     UnclearedBoundaryAdmitted => first_required_gap(policy: policy, captures: captures)
   }
 }
 
-fn assess_prior_life(goal: PriorLifeGoal, observed: PriorLifeObservation) -> GoalAssessment<ArchivedObject, PriorLifeDeviation, NonEmptyStr, PriorLifeAssessRefusal> {
+fn assess_prior_life(goal: PriorLifeGoal, observed: PriorLifeObservation) -> std.goal_assessment.GoalAssessment<ArchivedObject, PriorLifeDeviation, std.types.NonEmptyStr, PriorLifeAssessRefusal> {
   match classify_prior_life_policy(policy: goal.policy, captures: observed.archive.captures) {
-    Present { value: r } => GoalAssessmentRefused { cause: r }
+    Present { value: r } => std.goal_assessment.GoalAssessmentRefused { cause: r }
     Absent =>
       match observed.held {
         Present { value: o } =>
           if (o.body as String) == (observed.archive.body as String) {
-            GoalSatisfied { evidence: o }
+            std.goal_assessment.GoalSatisfied { evidence: o }
           } else {
-            GoalDiverged { deviations: FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: Empty } }
+            std.goal_assessment.GoalDiverged { deviations: std.algebra.FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: std.algebra.Empty } }
           }
-        Absent => GoalDiverged { deviations: FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: Empty } }
+        Absent => std.goal_assessment.GoalDiverged { deviations: std.algebra.FreeSemigroup { head: ArchiveNotHeldByStore { digest: observed.archive.digest }, tail: std.algebra.Empty } }
       }
   }
 }
 
-fn decide_prior_life(assessment: GoalAssessment<ArchivedObject, PriorLifeDeviation, NonEmptyStr, PriorLifeAssessRefusal>) -> UpsertDecision<PriorLifeArchiveDue> {
+fn decide_prior_life(assessment: std.goal_assessment.GoalAssessment<ArchivedObject, PriorLifeDeviation, std.types.NonEmptyStr, PriorLifeAssessRefusal>) -> std.upsert_decision.UpsertDecision<PriorLifeArchiveDue> {
   match assessment {
-    GoalSatisfied { evidence: _ } => Noop
-    GoalDiverged { deviations: _ } => Apply { plan: PriorLifeArchiveDue {} }
-    GoalIndeterminate { known_deviations: _, unknowns: _ } => Refuse { reason: "the prior-life archive is indeterminate over what was read" as NonEmptyStr }
-    GoalAssessmentRefused { cause: _ } => Refuse { reason: "the prior-life archive is refused by its platform policy" as NonEmptyStr }
+    std.goal_assessment.GoalSatisfied { evidence: _ } => std.upsert_decision.Noop
+    std.goal_assessment.GoalDiverged { deviations: _ } => std.upsert_decision.Apply { plan: PriorLifeArchiveDue {} }
+    std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => std.upsert_decision.Refuse { reason: "the prior-life archive is indeterminate over what was read" as std.types.NonEmptyStr }
+    std.goal_assessment.GoalAssessmentRefused { cause: _ } => std.upsert_decision.Refuse { reason: "the prior-life archive is refused by its platform policy" as std.types.NonEmptyStr }
   }
 }
 
 type PriorLifeArchiveDue {}
 
-fn prior_life_projection() -> HostEffectDomainProjection<StepInstanceKey, PriorLifeGoal, PriorLifeRequest, PriorLifeObservation, ArchivedObject, PriorLifeDeviation, NonEmptyStr, NonEmptyStr, PriorLifeAssessRefusal, PriorLifeArchiveDue> {
-  HostEffectDomainProjection {
+fn prior_life_projection() -> gunbc.host_convergence_protocol.HostEffectDomainProjection<gunbc.fleet.convergence_fold.StepInstanceKey, PriorLifeGoal, PriorLifeRequest, PriorLifeObservation, ArchivedObject, PriorLifeDeviation, std.types.NonEmptyStr, std.types.NonEmptyStr, PriorLifeAssessRefusal, PriorLifeArchiveDue> {
+  gunbc.host_convergence_protocol.HostEffectDomainProjection {
     observe: observe_prior_life,
     assess: assess_prior_life,
     decide: decide_prior_life,
   }
 }
 
-data prior_life_archive_write_leg: DeclarationRef = decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive")
+data prior_life_archive_write_leg: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive")
 
-fn prior_life_archive_write_budget() -> LegBudget {
-  leg_budget(leg: prior_life_archive_write_leg, budget: positive_millisecond(count: PositiveMeasureSuccessor { predecessor: 29999 }))
+fn prior_life_archive_write_budget() -> gunbc.fleet.convergence_fold.LegBudget {
+  gunbc.fleet.convergence_fold.leg_budget(leg: prior_life_archive_write_leg, budget: std.measure.positive_millisecond(count: std.measure.PositiveMeasureSuccessor { predecessor: 29999 }))
 }
 
 type ArchiveWriteReceipt sole_constructor {
-  digest: ContentHash
-  completion: LegCompletion
+  digest: std.content_hash.ContentHash
+  completion: gunbc.fleet.convergence_fold.LegCompletion
 }
 
 type ArchiveReadBack sole_constructor {
-  digest: ContentHash
+  digest: std.content_hash.ContentHash
   held: ArchivedObject
 }
 
@@ -671,40 +561,40 @@ type DryArchiveWrite {
   receipt: ArchiveWriteReceipt
 }
 
-fn dry_write_archive(store: DryArchiveStore, plan: PriorLifeArchivePlan, budget: LegBudget, started_millis: EpochMs, returned_millis: EpochMs) -> DryArchiveWrite
+fn dry_write_archive(store: DryArchiveStore, plan: PriorLifeArchivePlan, budget: gunbc.fleet.convergence_fold.LegBudget, started_millis: std.types.EpochMs, returned_millis: std.types.EpochMs) -> DryArchiveWrite
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
   ]
 {
-  let deadline = effect_leg_deadline(budget: budget, started: dry_prior_life_instant(millis: started_millis))
+  let deadline = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: budget, started: dry_prior_life_instant(millis: started_millis))
   let finished = dry_prior_life_instant(millis: returned_millis)
   let written = match store.behaviour {
     DryArchiveStoreKeepsWrites => concat(store.objects, [ArchivedObject { digest: plan.archive.digest, body: plan.archive.body }])
     DryArchiveStoreLosesWrites => store.objects
-    DryArchiveStoreCorruptsWrites => concat(store.objects, [ArchivedObject { digest: plan.archive.digest, body: join([plan.archive.body as String, "corrupted"], "\n") as NonEmptyStr }])
+    DryArchiveStoreCorruptsWrites => concat(store.objects, [ArchivedObject { digest: plan.archive.digest, body: join([plan.archive.body as String, "corrupted"], "\n") as std.types.NonEmptyStr }])
   }
   DryArchiveWrite {
     store: DryArchiveStore { objects: written, behaviour: store.behaviour },
-    receipt: ArchiveWriteReceipt { digest: plan.archive.digest, completion: complete_effect_leg(deadline: deadline, finished: ObserverClockObserved { instant: finished }) },
+    receipt: ArchiveWriteReceipt { digest: plan.archive.digest, completion: gunbc.fleet.convergence_fold.complete_effect_leg(deadline: deadline, finished: gunbc.clock_read.ObserverClockObserved { instant: finished }) },
   }
 }
 
 type ArchiveReadBackStanding
   = ArchiveReadBackHeld { readback: ArchiveReadBack }
-  | ArchiveReadBackAbsent { digest: ContentHash }
-  | ArchiveReadBackDiffers { digest: ContentHash, read: ContentHash }
+  | ArchiveReadBackAbsent { digest: std.content_hash.ContentHash }
+  | ArchiveReadBackDiffers { digest: std.content_hash.ContentHash, read: std.content_hash.ContentHash }
 
 fn read_back_archive(store: DryArchiveStore, archive: PriorLifeArchive) -> ArchiveReadBackStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
   ]
 {
   match store_object_at(store: store, digest: archive.digest) {
     Absent => ArchiveReadBackAbsent { digest: archive.digest }
     Present { value: o } => {
-      let recomputed = content_hash_of_value(value: o.body)
-      if content_hash_equal(left: recomputed, right: archive.digest) && (o.body as String) == (archive.body as String) {
+      let recomputed = std.content_hash.content_hash_of_value(value: o.body)
+      if std.content_hash.content_hash_equal(left: recomputed, right: archive.digest) && (o.body as String) == (archive.body as String) {
         ArchiveReadBackHeld { readback: ArchiveReadBack { digest: archive.digest, held: o } }
       } else {
         ArchiveReadBackDiffers { digest: archive.digest, read: recomputed }
@@ -715,15 +605,15 @@ fn read_back_archive(store: DryArchiveStore, archive: PriorLifeArchive) -> Archi
 
 type PriorLifeApplication
   = ArchiveAlreadyHeld
-  | ArchiveWritten { write: ArchiveWriteReceipt, within: LegCompletedWithinDeadline }
+  | ArchiveWritten { write: ArchiveWriteReceipt, within: gunbc.fleet.convergence_fold.LegCompletedWithinDeadline }
 
 type PriorLifeBoundaryArm
   = LogsArchivedWithBaselineCursor { cursor: BaselineCursor }
 
 type PriorLifeBoundaryEstablished sole_constructor {
-  key: StepInstanceKey
-  consumed_identity: StepInstanceKey
-  subject: MachineIntakeSubject
+  key: gunbc.fleet.convergence_fold.StepInstanceKey
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
   policy: PriorLifePolicy
   archive: PriorLifeArchive
   application: PriorLifeApplication
@@ -733,11 +623,11 @@ type PriorLifeBoundaryEstablished sole_constructor {
   forced_write_inference: ForcedWritePreservesArchiveInference?
 }
 
-fn prior_life_receipt_key(r: PriorLifeBoundaryEstablished) -> StepInstanceKey {
+fn prior_life_receipt_key(r: PriorLifeBoundaryEstablished) -> gunbc.fleet.convergence_fold.StepInstanceKey {
   r.key
 }
 
-fn prior_life_receipt_consumed_identity(r: PriorLifeBoundaryEstablished) -> StepInstanceKey {
+fn prior_life_receipt_consumed_identity(r: PriorLifeBoundaryEstablished) -> gunbc.fleet.convergence_fold.StepInstanceKey {
   r.consumed_identity
 }
 
@@ -758,16 +648,16 @@ fn prior_life_receipt_realization(r: PriorLifeBoundaryEstablished) -> PriorLifeR
 }
 
 type PriorLifeRefusal
-  = PriorLifePolicyAbsent { platform: DeclarationRef }
+  = PriorLifePolicyAbsent { platform: std.decl_ref.DeclarationRef }
   | PriorLifeAssessmentRefused { cause: PriorLifeAssessRefusal }
-  | PriorLifeObservationRefused { cause: NonEmptyStr }
-  | PriorLifeDecisionRefused { reason: NonEmptyStr }
+  | PriorLifeObservationRefused { cause: std.types.NonEmptyStr }
+  | PriorLifeDecisionRefused { reason: std.types.NonEmptyStr }
   | PriorLifeSatisfiedWithoutEvidence
 
 type PriorLifeIncomplete
-  = ArchiveWriteLegNotCompleted { write: ArchiveWriteReceipt, completion: LegCompletion }
-  | ArchiveWrittenButNotReadBack { write: ArchiveWriteReceipt, digest: ContentHash }
-  | ArchiveReadBackDiffersFromWrite { write: ArchiveWriteReceipt, digest: ContentHash, read: ContentHash }
+  = ArchiveWriteLegNotCompleted { write: ArchiveWriteReceipt, completion: gunbc.fleet.convergence_fold.LegCompletion }
+  | ArchiveWrittenButNotReadBack { write: ArchiveWriteReceipt, digest: std.content_hash.ContentHash }
+  | ArchiveReadBackDiffersFromWrite { write: ArchiveWriteReceipt, digest: std.content_hash.ContentHash, read: std.content_hash.ContentHash }
 
 type PriorLifeArchiveOutcome
   = PriorLifeArchiveEstablished { receipt: PriorLifeBoundaryEstablished }
@@ -781,15 +671,15 @@ type DryPriorLifeStep {
 }
 
 type ArchivedEntryIdentity
-  = SelEntryIdentity { record: BmcSelRecord }
-  | LogServiceEntryIdentity { service: NonEmptyStr, entry: RedfishLogEntry }
-  | AccountEventEntryIdentity { entry: RedfishLogEntry }
+  = SelEntryIdentity { record: gunbc.bmc_model.BmcSelRecord }
+  | LogServiceEntryIdentity { service: std.types.NonEmptyStr, entry: extdeps.bmc.redfish_telemetry.RedfishLogEntry }
+  | AccountEventEntryIdentity { entry: extdeps.bmc.redfish_telemetry.RedfishLogEntry }
 
-fn bmc_sel_record_eq(a: BmcSelRecord, b: BmcSelRecord) -> Bool {
+fn bmc_sel_record_eq(a: gunbc.bmc_model.BmcSelRecord, b: gunbc.bmc_model.BmcSelRecord) -> Bool {
   ((a.id_hex as String) == (b.id_hex as String)) && ((a.date as String) == (b.date as String)) && ((a.time as String) == (b.time as String)) && ((a.sensor as String) == (b.sensor as String)) && ((a.event as String) == (b.event as String)) && ((a.state as String) == (b.state as String))
 }
 
-fn redfish_log_entry_eq(a: RedfishLogEntry, b: RedfishLogEntry) -> Bool {
+fn redfish_log_entry_eq(a: extdeps.bmc.redfish_telemetry.RedfishLogEntry, b: extdeps.bmc.redfish_telemetry.RedfishLogEntry) -> Bool {
   a.id == b.id && (a.severity as String) == (b.severity as String) && (a.message as String) == (b.message as String)
 }
 
@@ -801,7 +691,7 @@ fn archived_entry_identity_eq(a: ArchivedEntryIdentity, b: ArchivedEntryIdentity
   }
 }
 
-fn archived_entry_identities(captures: List<CarrierCapture>) -> List<ArchivedEntryIdentity> {
+fn archived_entry_identities(captures: std.types.List<CarrierCapture>) -> std.types.List<ArchivedEntryIdentity> {
   fold(captures, init: [], f: fn(acc, c) {
     match c {
       CarrierGap { carrier: _, cause: _ } => acc
@@ -824,11 +714,11 @@ type PostWriteEntryStanding
   | EntriesPresentNoneBeforeWrite { entries_seen: Int }
   | NoPriorLifeEntries {}
 
-fn prior_life_pre_write_standing(post: List<ArchivedEntryIdentity>, pre: List<ArchivedEntryIdentity>) -> PostWriteEntryStanding {
-  match post |> filter(e => 0 < length(xs: pre |> filter(p => archived_entry_identity_eq(a: e, b: p)))) |> first() {
+fn prior_life_pre_write_standing(post: std.types.List<ArchivedEntryIdentity>, pre: std.types.List<ArchivedEntryIdentity>) -> PostWriteEntryStanding {
+  match post |> filter(e => 0 < std.algebra.length(xs: pre |> filter(p => archived_entry_identity_eq(a: e, b: p)))) |> first() {
     Present { value: e } => PreWriteEntryPresent { entry: e }
     Absent => match post |> first() {
-      Present { value: _ } => EntriesPresentNoneBeforeWrite { entries_seen: length(xs: post) }
+      Present { value: _ } => EntriesPresentNoneBeforeWrite { entries_seen: std.algebra.length(xs: post) }
       Absent => NoPriorLifeEntries {}
     }
   }
@@ -838,48 +728,48 @@ type FactoryFreshOrQuarantine
   = ConfirmFactoryFresh {}
   | QuarantineUnit {}
 
-data prior_life_operator_decision_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when an operator decision surface consumes PriorLifeIndeterminateAcrossForcedWrite.options -- an authenticated operator route that records ConfirmFactoryFresh or QuarantineUnit for the named subject as its own sealed fact (with the deciding operator and instant) and admits or quarantines the unit accordingly; NOT satisfied by any run minting either variant itself" as NonEmptyStr,
+data prior_life_operator_decision_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when an operator decision surface consumes PriorLifeIndeterminateAcrossForcedWrite.options -- an authenticated operator route that records ConfirmFactoryFresh or QuarantineUnit for the named subject as its own sealed fact (with the deciding operator and instant) and admits or quarantines the unit accordingly; NOT satisfied by any run minting either variant itself" as std.types.NonEmptyStr,
 )
 
 type ForcedWritePreservesArchiveInference sole_constructor {
-  write: AdmittedForcedFirstRotation
-  vendor_row: BmcCredentialPolicyKey
-  vendor_behaviour: FactoryLoginBehaviour
+  write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation
+  vendor_row: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey
+  vendor_behaviour: gunbc.machine_intake.bmc_credential_policy.FactoryLoginBehaviour
 }
 
-fn forced_write_preserves_archive_inference(write: AdmittedForcedFirstRotation, vendor_row: BmcCredentialPolicyKey, vendor_behaviour: FactoryLoginBehaviour) -> ForcedWritePreservesArchiveInference
+fn forced_write_preserves_archive_inference(write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation, vendor_row: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey, vendor_behaviour: gunbc.machine_intake.bmc_credential_policy.FactoryLoginBehaviour) -> ForcedWritePreservesArchiveInference
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "admit_forced_first_rotation_precedes_prior_life"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "admit_forced_first_rotation_precedes_prior_life"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
   ]
 {
   ForcedWritePreservesArchiveInference { write: write, vendor_row: vendor_row, vendor_behaviour: vendor_behaviour }
 }
 
 type ForcedFirstRotationWriteLeg sole_constructor {
-  write: AdmittedForcedFirstRotation
-  deadline: LegDeadline
-  completed: LegCompletedWithinDeadline
+  write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation
+  deadline: gunbc.fleet.convergence_fold.LegDeadline
+  completed: gunbc.fleet.convergence_fold.LegCompletedWithinDeadline
 }
 
-data prior_life_forced_write_leg: DeclarationRef = decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "forced_first_rotation_apply_frontier")
+data prior_life_forced_write_leg: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "forced_first_rotation_apply_frontier")
 
-fn prior_life_forced_write_budget() -> LegBudget {
-  leg_budget(leg: prior_life_forced_write_leg, budget: positive_millisecond(count: PositiveMeasureSuccessor { predecessor: 9999 }))
+fn prior_life_forced_write_budget() -> gunbc.fleet.convergence_fold.LegBudget {
+  gunbc.fleet.convergence_fold.leg_budget(leg: prior_life_forced_write_leg, budget: std.measure.positive_millisecond(count: std.measure.PositiveMeasureSuccessor { predecessor: 9999 }))
 }
 
-fn forced_first_rotation_write_leg(write: AdmittedForcedFirstRotation, began_millis: EpochMs, finished_millis: EpochMs) -> ForcedFirstRotationWriteLeg?
+fn forced_first_rotation_write_leg(write: gunbc.machine_intake.bmc_rotation_route.AdmittedForcedFirstRotation, began_millis: std.types.EpochMs, finished_millis: std.types.EpochMs) -> ForcedFirstRotationWriteLeg?
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
   ]
 {
-  let deadline = effect_leg_deadline(budget: prior_life_forced_write_budget(), started: dry_prior_life_instant(millis: began_millis))
-  match complete_effect_leg(deadline: deadline, finished: ObserverClockObserved { instant: dry_prior_life_instant(millis: finished_millis) }) {
-    LegCompletedWithin { completed: within } => Present { value: ForcedFirstRotationWriteLeg { write: write, deadline: deadline, completed: within } }
-    LegDeadlineElapsed { deadline: _, finished: _ } => none
-    LegFinishedBeforeItStarted { deadline: _, finished: _ } => none
-    LegCompletionUnobserved { deadline: _, detail: _ } => none
+  let deadline = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: prior_life_forced_write_budget(), started: dry_prior_life_instant(millis: began_millis))
+  match gunbc.fleet.convergence_fold.complete_effect_leg(deadline: deadline, finished: (gunbc.clock_read.ObserverClockObserved { instant: dry_prior_life_instant(millis: finished_millis) })) {
+    gunbc.fleet.convergence_fold.LegCompletedWithin { completed: within } => Present { value: ForcedFirstRotationWriteLeg { write: write, deadline: deadline, completed: within } }
+    gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => none
+    gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => none
+    gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => none
   }
 }
 
@@ -889,14 +779,14 @@ type ForcedWritePreCaptureOrdering
   | PreCaptureOrderingWrongWay
 
 fn forced_write_pre_capture_ordering(
-  pre_read: ObserverClockInstant,
-  write_began: ObserverClockInstant,
-  write_finished: ObserverClockInstant,
-  post_read: ObserverClockInstant,
+  pre_read: gunbc.clock_read.ObserverClockInstant,
+  write_began: gunbc.clock_read.ObserverClockInstant,
+  write_finished: gunbc.clock_read.ObserverClockInstant,
+  post_read: gunbc.clock_read.ObserverClockInstant,
 ) -> ForcedWritePreCaptureOrdering {
-  match order_observer_instants(left: pre_read, right: write_began) {
+  match gunbc.clock_read.order_observer_instants(left: pre_read, right: write_began) {
     InstantBefore =>
-      match order_observer_instants(left: write_finished, right: post_read) {
+      match gunbc.clock_read.order_observer_instants(left: write_finished, right: post_read) {
         InstantBefore => PreCaptureOrderingHolds
         InstantClocksDiffer { left: _, right: _ } => PreCaptureInstantsFromDifferentClocks
         _ => PreCaptureOrderingWrongWay
@@ -913,32 +803,32 @@ type ForcedFirstRotationWriteTransition sole_constructor {
 }
 
 type ForcedFirstRotationWriteApplied sole_constructor {
-  account: NonEmptyStr
-  applied_at: ObserverClockInstant
+  account: std.types.NonEmptyStr
+  applied_at: gunbc.clock_read.ObserverClockInstant
 }
 
 fn forced_first_rotation_write_applied(
   leg: ForcedFirstRotationWriteLeg,
-  step: BmcRedfishPasswordWriteDryStep,
-  before: BmcWorld,
-  after: BmcWorld,
-  applied_at_millis: EpochMs,
+  step: gunbc.machine_intake.bmc_secure.BmcRedfishPasswordWriteDryStep,
+  before: gunbc.bmc_model.BmcWorld,
+  after: gunbc.bmc_model.BmcWorld,
+  applied_at_millis: std.types.EpochMs,
 ) -> ForcedFirstRotationWriteApplied?
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
   ]
 {
   match leg.write.request {
-    RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => {
-      let held_before = bmc_redfish_account(world: before, name: account as String)
-      let written_after = bmc_redfish_account(world: after, name: account as String)
+    gunbc.machine_intake.bmc_rotation_route.RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => {
+      let held_before = gunbc.bmc_model.bmc_redfish_account(world: before, name: account as String)
+      let written_after = gunbc.bmc_model.bmc_redfish_account(world: after, name: account as String)
       match held_before {
         Absent => none
         Present { value: held } =>
           match written_after {
             Absent => none
             Present { value: written } =>
-              if !held.forced_password_change || !bmc_redfish_password_write_completed(step: step) || written.forced_password_change || !written.enabled || written.locked || written.name != (account as String) {
+              if !held.forced_password_change || !gunbc.machine_intake.bmc_secure.bmc_redfish_password_write_completed(step: step) || written.forced_password_change || !written.enabled || written.locked || written.name != (account as String) {
                 none
               } else {
                 Present {
@@ -957,27 +847,27 @@ fn forced_first_rotation_write_applied(
 
 fn forced_first_rotation_write_transition(leg: ForcedFirstRotationWriteLeg, applied: ForcedFirstRotationWriteApplied, pre_capture: PriorLifeArchive?) -> ForcedFirstRotationWriteTransition?
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "forced_write_sequence_at"),
   ]
 {
   let leg_account = match leg.write.request {
-    RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => Present { value: account }
+    gunbc.machine_intake.bmc_rotation_route.RedfishAccountPasswordWrite { account: account, transport_operation: _, action_shape: _ } => Present { value: account }
     _ => Absent
   }
   let lands_inside_the_leg = match leg_account {
     Absent => false
     Present { value: account } =>
       (applied.account as String) == (account as String)
-        && (match order_observer_instants(left: leg.deadline.started, right: applied.applied_at) {
+        && (match gunbc.clock_read.order_observer_instants(left: leg.deadline.started, right: applied.applied_at) {
              InstantBefore =>
-               match order_observer_instants(left: applied.applied_at, right: leg.completed.finished) {
+               match gunbc.clock_read.order_observer_instants(left: applied.applied_at, right: leg.completed.finished) {
                  InstantBefore => true
                  _ => false
                }
              _ => false
            })
   }
-  if !declaration_ref_eq(a: leg_deadline_leg(d: leg.deadline), b: leg_completed_leg(c: leg.completed)) || !lands_inside_the_leg {
+  if !std.decl_ref.declaration_ref_eq(a: gunbc.fleet.convergence_fold.leg_deadline_leg(d: leg.deadline), b: gunbc.fleet.convergence_fold.leg_completed_leg(c: leg.completed)) || !lands_inside_the_leg {
     none
   } else {
     Present { value: ForcedFirstRotationWriteTransition { leg: leg, applied: applied, pre_capture: pre_capture } }
@@ -991,27 +881,27 @@ type PriorLifeForcedWriteContext sole_constructor {
 
 fn prior_life_forced_write_context(inference: ForcedWritePreservesArchiveInference, transition: ForcedFirstRotationWriteTransition) -> PriorLifeForcedWriteContext
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_forced_through_bmc_secure"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_forced_through_bmc_secure"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_ctx"),
   ]
 {
   PriorLifeForcedWriteContext { inference: inference, transition: transition }
 }
 
-fn forced_pre_capture_is_of_subject(archive: PriorLifeArchive, subject: MachineIntakeSubject) -> Bool {
-  unit_key_equal(a: archive.subject.subject.unit_key, b: subject.subject.unit_key) && ((archive.subject.attempt_id as NonEmptyStr) == (subject.attempt_id as NonEmptyStr))
+fn forced_pre_capture_is_of_subject(archive: PriorLifeArchive, subject: gunbc.machine_intake.subject.MachineIntakeSubject) -> Bool {
+  gunbc.machine_intake.subject.unit_key_equal(a: archive.subject.subject.unit_key, b: subject.subject.unit_key) && ((archive.subject.attempt_id as std.types.NonEmptyStr) == (subject.attempt_id as std.types.NonEmptyStr))
 }
 
 type PriorLifeIndeterminateAcrossForcedWrite sole_constructor {
-  key: StepInstanceKey
-  consumed_identity: StepInstanceKey
-  subject: MachineIntakeSubject
-  write_began: ObserverClockInstant
-  write_finished: ObserverClockInstant
+  key: gunbc.fleet.convergence_fold.StepInstanceKey
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  write_began: gunbc.clock_read.ObserverClockInstant
+  write_finished: gunbc.clock_read.ObserverClockInstant
   grounds: PreCaptureGroundsNothing
   standing: PostWriteEntryStanding
-  options: List<FactoryFreshOrQuarantine>
-  decision_frontier: DissolutionCondition
+  options: std.types.List<FactoryFreshOrQuarantine>
+  decision_frontier: std.dissolution.DissolutionCondition
 }
 
 type PreCaptureGroundsNothing
@@ -1023,16 +913,16 @@ type PreCaptureGroundsNothing
   | PreCaptureOrderedForThisRun {}
 
 fn prior_life_indeterminate_across_forced_write(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  write_began: ObserverClockInstant,
-  write_finished: ObserverClockInstant,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  write_began: gunbc.clock_read.ObserverClockInstant,
+  write_finished: gunbc.clock_read.ObserverClockInstant,
   grounds: PreCaptureGroundsNothing,
   standing: PostWriteEntryStanding,
 ) -> PriorLifeIndeterminateAcrossForcedWrite
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
   ]
 {
   PriorLifeIndeterminateAcrossForcedWrite {
@@ -1049,22 +939,22 @@ fn prior_life_indeterminate_across_forced_write(
 }
 
 fn dry_archive_prior_life_across_forced_write(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  platform: DeclarationRef,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  platform: std.decl_ref.DeclarationRef,
   world: DryPriorLifeWorld,
   across: PriorLifeForcedWriteContext?,
 ) -> DryPriorLifeStep
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_pre_write_entry_across_the_forced_write_establishes_normally"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the_forced_write"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_entries_present_none_before_the_write_are_indeterminate_across_the_forced_write"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_refusal_across_the_forced_write_stays_a_refusal"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_call_is_indeterminate"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_indeterminate_stop_carries_its_own_dissolution_trigger"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_pre_write_entry_across_the_forced_write_establishes_normally"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the_forced_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_entries_present_none_before_the_write_are_indeterminate_across_the_forced_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_refusal_across_the_forced_write_stays_a_refusal"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "forced_call_is_indeterminate"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_indeterminate_stop_carries_its_own_dissolution_trigger"),
   ]
 {
   let forced_inference = match across {
@@ -1149,11 +1039,11 @@ fn dry_archive_prior_life_across_forced_write(
   }
 }
 
-fn established(key: StepInstanceKey, consumed: StepInstanceKey, subject: MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, application: PriorLifeApplication, readback: ArchiveReadBack, realization: PriorLifeRealization, forced_inference: ForcedWritePreservesArchiveInference?) -> PriorLifeArchiveOutcome
+fn established(key: gunbc.fleet.convergence_fold.StepInstanceKey, consumed: gunbc.fleet.convergence_fold.StepInstanceKey, subject: gunbc.machine_intake.subject.MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, application: PriorLifeApplication, readback: ArchiveReadBack, realization: PriorLifeRealization, forced_inference: ForcedWritePreservesArchiveInference?) -> PriorLifeArchiveOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "write_then_read_back"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
   ]
 {
   PriorLifeArchiveEstablished {
@@ -1172,17 +1062,17 @@ fn established(key: StepInstanceKey, consumed: StepInstanceKey, subject: Machine
   }
 }
 
-fn write_then_read_back(key: StepInstanceKey, consumed: StepInstanceKey, subject: MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, world: DryPriorLifeWorld, forced_inference: ForcedWritePreservesArchiveInference?) -> DryPriorLifeStep
+fn write_then_read_back(key: gunbc.fleet.convergence_fold.StepInstanceKey, consumed: gunbc.fleet.convergence_fold.StepInstanceKey, subject: gunbc.machine_intake.subject.MachineIntakeSubject, policy: PriorLifePolicy, archive: PriorLifeArchive, world: DryPriorLifeWorld, forced_inference: ForcedWritePreservesArchiveInference?) -> DryPriorLifeStep
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life"),
   ]
 {
   let written = dry_write_archive(store: world.store, plan: PriorLifeArchivePlan { archive: archive }, budget: prior_life_archive_write_budget(), started_millis: world.read_at_millis, returned_millis: world.write_returned_at_millis)
   let outcome = match written.receipt.completion {
-    LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
-    LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
-    LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
-    LegCompletedWithin { completed: within } =>
+    gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
+    gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
+    gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: written.receipt, completion: written.receipt.completion } }
+    gunbc.fleet.convergence_fold.LegCompletedWithin { completed: within } =>
       match read_back_archive(store: written.store, archive: archive) {
         ArchiveReadBackAbsent { digest: d } => PriorLifeArchiveIncomplete { cause: ArchiveWrittenButNotReadBack { write: written.receipt, digest: d } }
         ArchiveReadBackDiffers { digest: d, read: r } => PriorLifeArchiveIncomplete { cause: ArchiveReadBackDiffersFromWrite { write: written.receipt, digest: d, read: r } }
@@ -1194,27 +1084,27 @@ fn write_then_read_back(key: StepInstanceKey, consumed: StepInstanceKey, subject
 }
 
 fn dry_archive_prior_life(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  platform: DeclarationRef,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  platform: std.decl_ref.DeclarationRef,
   world: DryPriorLifeWorld,
   forced_inference: ForcedWritePreservesArchiveInference?,
 ) -> DryPriorLifeStep
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_only_the_sel_final_record_with_the_other_carriers_absent_is_not_established"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_one_unmodeled_carrier_is_a_typed_gap_that_refuses"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_policy_refusal_writes_nothing"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_an_archive_already_held_is_a_noop_and_is_not_written_twice"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_pre_capture"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_lost_corrupted_or_late_write_is_incomplete_not_refused"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_baseline_cursor_is_derived_from_the_archive_it_was_read_from"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_virtual_media_connected_via_and_media_types_are_archived"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_locators_that_render_one_resource_path_archive_distinctly"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "pre_capture"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_archive_prior_life_across_forced_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_only_the_sel_final_record_with_the_other_carriers_absent_is_not_established"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_one_unmodeled_carrier_is_a_typed_gap_that_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_policy_refusal_writes_nothing"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_an_archive_already_held_is_a_noop_and_is_not_written_twice"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_pre_capture"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_lost_corrupted_or_late_write_is_incomplete_not_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_the_baseline_cursor_is_derived_from_the_archive_it_was_read_from"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_virtual_media_connected_via_and_media_types_are_archived"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_two_locators_that_render_one_resource_path_archive_distinctly"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "pre_capture"),
   ]
 {
   match prior_life_policy_for(platform: platform) {
@@ -1222,68 +1112,68 @@ fn dry_archive_prior_life(
     Present { value: policy } => {
       let projection = prior_life_projection()
       let request = PriorLifeRequest { world: world, subject: subject, read_at: dry_prior_life_instant(millis: world.read_at_millis) }
-      match inspect_via_host_effect_projection(subject: key, goal: PriorLifeGoal { policy: policy }, request: request, projection: projection) {
-        GoalObservationRefused { subject: _, goal: _, request: _, cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeObservationRefused { cause: c } }, store: world.store }
-        GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: a } =>
+      match gunbc.host_convergence_protocol.inspect_via_host_effect_projection(subject: key, goal: PriorLifeGoal { policy: policy }, request: request, projection: projection) {
+        std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeObservationRefused { cause: c } }, store: world.store }
+        std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: a } =>
           match projection.decide(a) {
-            Refuse { reason: why } =>
+            std.upsert_decision.Refuse { reason: why } =>
               match a {
-                GoalAssessmentRefused { cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeAssessmentRefused { cause: c } }, store: world.store }
-                GoalSatisfied { evidence: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
-                GoalDiverged { deviations: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
-                GoalIndeterminate { known_deviations: _, unknowns: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
+                std.goal_assessment.GoalAssessmentRefused { cause: c } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeAssessmentRefused { cause: c } }, store: world.store }
+                std.goal_assessment.GoalSatisfied { evidence: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
+                std.goal_assessment.GoalDiverged { deviations: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
+                std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeDecisionRefused { reason: why } }, store: world.store }
               }
-            Noop =>
+            std.upsert_decision.Noop =>
               match read_back_archive(store: world.store, archive: o.archive) {
                 ArchiveReadBackHeld { readback: rb } =>
                   DryPriorLifeStep { outcome: established(key: key, consumed: consumed_identity, subject: subject, policy: policy, archive: o.archive, application: ArchiveAlreadyHeld, readback: rb, realization: PriorLifeRealizedDry, forced_inference: forced_inference), store: world.store }
                 ArchiveReadBackAbsent { digest: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeSatisfiedWithoutEvidence }, store: world.store }
                 ArchiveReadBackDiffers { digest: _, read: _ } => DryPriorLifeStep { outcome: PriorLifeArchiveRefused { cause: PriorLifeSatisfiedWithoutEvidence }, store: world.store }
               }
-            Apply { plan: _ } => write_then_read_back(key: key, consumed: consumed_identity, subject: subject, policy: policy, archive: o.archive, world: world, forced_inference: forced_inference)
+            std.upsert_decision.Apply { plan: _ } => write_then_read_back(key: key, consumed: consumed_identity, subject: subject, policy: policy, archive: o.archive, world: world, forced_inference: forced_inference)
           }
       }
     }
   }
 }
 
-data prior_life_live_realization_name: NonEmptyStr = "gunbc.machine_intake.prior_life_boundary live realization over gunbc.machine_intake.prior_life_capture_live read-back captures and the private evidence store" as NonEmptyStr
+data prior_life_live_realization_name: std.types.NonEmptyStr = "gunbc.machine_intake.prior_life_boundary live realization over gunbc.machine_intake.prior_life_capture_live read-back captures and the private evidence store" as std.types.NonEmptyStr
 
-fn live_archive_of(subject: MachineIntakeSubject, captures: List<CarrierCapture>, read_at: ObserverClockInstant) -> PriorLifeArchive
+fn live_archive_of(subject: gunbc.machine_intake.subject.MachineIntakeSubject, captures: std.types.List<CarrierCapture>, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_prior_life_archive_plan"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_prior_life_archive_plan"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
   ]
 {
   build_prior_life_archive(subject: subject, captures: captures, read_at: read_at)
 }
 
-fn live_prior_life_archive_plan(subject: MachineIntakeSubject, captures: List<CarrierCapture>, read_at: ObserverClockInstant) -> PriorLifeArchive {
+fn live_prior_life_archive_plan(subject: gunbc.machine_intake.subject.MachineIntakeSubject, captures: std.types.List<CarrierCapture>, read_at: gunbc.clock_read.ObserverClockInstant) -> PriorLifeArchive {
   live_archive_of(subject: subject, captures: captures, read_at: read_at)
 }
 
 type LiveArchiveWriteFacts {
-  write_started_at: ObserverClockInstant,
-  write_returned_at: ObserverClockInstant,
-  store_read_back: Optional<NonEmptyStr>,
+  write_started_at: gunbc.clock_read.ObserverClockInstant,
+  write_returned_at: gunbc.clock_read.ObserverClockInstant,
+  store_read_back: Optional<std.types.NonEmptyStr>,
 }
 
 type LivePriorLifeFacts {
-  captures: List<CarrierCapture>,
-  read_at: ObserverClockInstant,
+  captures: std.types.List<CarrierCapture>,
+  read_at: gunbc.clock_read.ObserverClockInstant,
   write: LiveArchiveWriteFacts,
 }
 
 fn live_archive_prior_life(
-  key: StepInstanceKey,
-  consumed_identity: StepInstanceKey,
-  subject: MachineIntakeSubject,
-  platform: DeclarationRef,
+  key: gunbc.fleet.convergence_fold.StepInstanceKey,
+  consumed_identity: gunbc.fleet.convergence_fold.StepInstanceKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  platform: std.decl_ref.DeclarationRef,
   facts: LivePriorLifeFacts,
   forced_inference: ForcedWritePreservesArchiveInference?,
 ) -> PriorLifeArchiveOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_prior_life_step"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_prior_life_step"),
   ]
 {
   match prior_life_policy_for(platform: platform) {
@@ -1293,19 +1183,19 @@ fn live_archive_prior_life(
         Present { value: refusal } => PriorLifeArchiveRefused { cause: PriorLifeAssessmentRefused { cause: refusal } }
         Absent =>
           let archive = live_archive_of(subject: subject, captures: facts.captures, read_at: facts.read_at)
-          let deadline = effect_leg_deadline(budget: prior_life_archive_write_budget(), started: facts.write.write_started_at)
-          let completion = complete_effect_leg(deadline: deadline, finished: ObserverClockObserved { instant: facts.write.write_returned_at })
+          let deadline = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: prior_life_archive_write_budget(), started: facts.write.write_started_at)
+          let completion = gunbc.fleet.convergence_fold.complete_effect_leg(deadline: deadline, finished: gunbc.clock_read.ObserverClockObserved { instant: facts.write.write_returned_at })
           let receipt = ArchiveWriteReceipt { digest: archive.digest, completion: completion }
           match completion {
-            LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
-            LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
-            LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
-            LegCompletedWithin { completed: within } =>
+            gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
+            gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
+            gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => PriorLifeArchiveIncomplete { cause: ArchiveWriteLegNotCompleted { write: receipt, completion: completion } }
+            gunbc.fleet.convergence_fold.LegCompletedWithin { completed: within } =>
               match facts.write.store_read_back {
                 Absent => PriorLifeArchiveIncomplete { cause: ArchiveWrittenButNotReadBack { write: receipt, digest: archive.digest } }
                 Present { value: bytes } =>
-                  let recomputed = content_hash_of_value(value: bytes)
-                  if content_hash_equal(left: recomputed, right: archive.digest) && (bytes as String) == (archive.body as String) {
+                  let recomputed = std.content_hash.content_hash_of_value(value: bytes)
+                  if std.content_hash.content_hash_equal(left: recomputed, right: archive.digest) && (bytes as String) == (archive.body as String) {
                     established(
                       key: key,
                       consumed: consumed_identity,

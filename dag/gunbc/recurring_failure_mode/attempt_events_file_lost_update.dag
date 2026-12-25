@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.attempt_events_file_lost_update
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data attempt_events_file_lost_update: RecurringFailureMode = RecurringFailureMode {
-  identity: "attempt_events_file_lost_update" as NonEmptyStr,
+data attempt_events_file_lost_update: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "attempt_events_file_lost_update" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: MechanicallyPreventable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "an append-only attempt event log (the LogStore of the append-log design, reading through the existing JSONL readers) that every writer of an attempt's events appends to, sufficient for a writer outside the harness process (the belt) to add an event without reading or replacing the bytes of another writer" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable }, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "an append-only attempt event log (the LogStore of the append-log design, reading through the existing JSONL readers) that every writer of an attempt's events appends to, sufficient for a writer outside the harness process (the belt) to add an event without reading or replacing the bytes of another writer" } },
 
   receipts: [
     "INVALID STATE: the attempt's events file (provider-events.jsonl, read line by line by gunbc.roadmap.roadmap_provider_events) loses a line another writer already wrote, because each writer REPLACES the file from its own view. Inventory rows S10d58aea (gunbc.harness.harness_turn harness_write_events, whole-file rewrite of the turn's in-memory accumulator) and S3ee9afc1 (gunbc.harness.harness_cli harness_seat_wait_announce_and_sleep, Filesystem.Write of one line).",

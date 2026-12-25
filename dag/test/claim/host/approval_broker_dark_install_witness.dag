@@ -1,109 +1,47 @@
 module test.claim.host.approval_broker_dark_install_witness
 
-import gunbc.host.host_effect_realize {
-  DarkInstallStep,
-  DarkInstallVerdict,
-  DarkInstallRefused,
-  DarkInstallConverged,
-  DarkStepOwner,
-  DarkStepSnapshotReadback,
-  DarkStepSliceUnit,
-  DarkStepBrokerUnit,
-  DarkStepDaemonReload,
-  DarkStepEnable,
-  DarkStepRestart,
-  DarkStepSliceControl,
-  DarkStepDeviceStore,
-  DarkState,
-  DarkOk,
-  DarkFailed,
-  DarkLeg,
-  DarkLegArgv,
-  DarkLegStdin,
-  DarkLegExpectEmpty,
-  dark_run_legs,
-  dark_run_leg,
-  dark_state_directory_legs,
-  dark_state_directories_admit,
-  dark_expect_empty_state,
-  dark_unit_legs,
-  dark_slice_control_legs,
-  approval_broker_dark_install,
-  DarkStepSidecarEnv, DarkStepSidecarUnit, DarkStepSidecarRestart, DarkStepSidecarDaemonReload, DarkStepSidecarEnable,
-  DarkStepSidecarDigest, dark_sidecar_legs, dark_stage_sidecar_digest, dark_stage_sidecar, dark_sidecar_readback_not_local, DarkInstallInputs,
-  dark_snapshot_readback_legs_at,
-}
-import gunbc.live_deploy.emit { path_ancestors_inclusive, approval_broker_unit_emission, BrokerUnitBound }
-import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_locus }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.live_deploy.release_locus { approval_broker_release_locus_executables, RevisionBoundAtEmission }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name }
-import gunbc.host.host_effect_realize { RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused, ShellExecObserved }
-import gunbc.host.host_effect { LocalShell, HostEffectTransport, EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation }
-import gunbc.host.host_converge { SliceControlPlanDerived, SliceControlPlanNotOwed, SliceControlPlanRefused, slice_control_plan_for }
-import gunbc.host.host_axis_caps { slice_control_converge_argvs_for_unit }
-import std.algebra { list_map, non_empty_to_list, Cons, Empty, list_append, length }
-import gunbc.live_deploy.desired { deployment_spec_srv1, srv1_lab_desired_deployment, selected_deployment_spec }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_principal, fleet_posix_operator_user }
-import gunbc.auth.approval_broker_state_directories {
-  approval_broker_state_directories,
-  approval_decision_store_directory,
-}
-import gunbc.auth.approval_assertion_counter { approval_assertion_counter_directory, assertion_counter_slots_path }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.auth.approval_decision_store { approval_decision_store_root }
-import gunbc.managed_directory { managed_directory_admit, managed_directory_mode_octal, managed_directory_permissions, ManagedDirectory, ManagedDirectoryAdmitted, ManagedDirectoryRefused, DirectoryDependent, EntriesUnmanaged }
-import gunbc.ownership { Ensured }
-import std.effect_grant { Read, Write, Execute }
-import extdeps.access.posix { PosixUser, LoginShellUnobserved }
-import extdeps.tools.gnu_coreutils { coreutils_install_directory_owned_argv }
-import gunbc.live_deploy.spec { gunbc_approval_broker_unit_name }
-import extdeps.systemd.systemctl { systemctl_enable_argv, systemctl_restart_argv }
-import extdeps.sudo.elevation { sudo_elevate_command }
-import extdeps.tools.findutils { find_untrusted_entries_command }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rev() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }
+fn rev() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "0123456789abcdef0123456789abcdef01234567" }
 }
 
-fn step_of(s: DarkState) -> DarkInstallStep? {
+fn step_of(s: gunbc.host.host_effect_realize.DarkState) -> gunbc.host.host_effect_realize.DarkInstallStep? {
   match s {
-    DarkOk => none
-    DarkFailed { step: st, reason: _ } => Present { value: st }
+    gunbc.host.host_effect_realize.DarkOk => none
+    gunbc.host.host_effect_realize.DarkFailed { step: st, reason: _ } => Present { value: st }
   }
 }
 
-fn leg_step(l: DarkLeg) -> DarkInstallStep {
+fn leg_step(l: gunbc.host.host_effect_realize.DarkLeg) -> gunbc.host.host_effect_realize.DarkInstallStep {
   match l {
-    DarkLegArgv { step: s, command: _ } => s
-    DarkLegStdin { step: s, command: _, payload: _ } => s
-    DarkLegExpectEmpty { step: s, command: _ } => s
+    gunbc.host.host_effect_realize.DarkLegArgv { step: s, command: _ } => s
+    gunbc.host.host_effect_realize.DarkLegStdin { step: s, command: _, payload: _ } => s
+    gunbc.host.host_effect_realize.DarkLegExpectEmpty { step: s, command: _ } => s
   }
 }
 
 test fn the_unit_legs_enable_and_restart_only_the_broker_unit_after_a_daemon_reload() -> Bool {
-  match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
-    BrokerUnitBound{url: url} => {
-      let steps = map(dark_unit_legs(spec: deployment_spec_srv1(), revision: rev(), broker_base_url: url), l => leg_step(l: l))
-      steps == [DarkStepSliceUnit, DarkStepBrokerUnit, DarkStepDaemonReload, DarkStepEnable, DarkStepRestart]
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    gunbc.live_deploy.emit.BrokerUnitBound{url: url} => {
+      let steps = map(gunbc.host.host_effect_realize.dark_unit_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), broker_base_url: url), l => leg_step(l: l))
+      steps == [gunbc.host.host_effect_realize.DarkStepSliceUnit, gunbc.host.host_effect_realize.DarkStepBrokerUnit, gunbc.host.host_effect_realize.DarkStepDaemonReload, gunbc.host.host_effect_realize.DarkStepEnable, gunbc.host.host_effect_realize.DarkStepRestart]
     }
     _ => false
   }
 }
 
 test fn the_unit_legs_never_name_the_roadmap_unit() -> Bool {
-  match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
-    BrokerUnitBound{url: url} => {
-      let legs = dark_unit_legs(spec: deployment_spec_srv1(), revision: rev(), broker_base_url: url)
-      let broker = gunbc_approval_broker_unit_name
-      let roadmap = deployment_spec_srv1().service.unit_name as NonEmptyStr
-      let enable_broker = DarkLegArgv { step: DarkStepEnable, command: sudo_elevate_command(command: systemctl_enable_argv(unit: broker)) }
-      let restart_broker = DarkLegArgv { step: DarkStepRestart, command: sudo_elevate_command(command: systemctl_restart_argv(unit: broker)) }
-      let enable_roadmap = DarkLegArgv { step: DarkStepEnable, command: sudo_elevate_command(command: systemctl_enable_argv(unit: roadmap)) }
-      let restart_roadmap = DarkLegArgv { step: DarkStepRestart, command: sudo_elevate_command(command: systemctl_restart_argv(unit: roadmap)) }
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    gunbc.live_deploy.emit.BrokerUnitBound{url: url} => {
+      let legs = gunbc.host.host_effect_realize.dark_unit_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), broker_base_url: url)
+      let broker = gunbc.live_deploy.spec.gunbc_approval_broker_unit_name
+      let roadmap = gunbc.live_deploy.desired.deployment_spec_srv1().service.unit_name as std.types.NonEmptyStr
+      let enable_broker = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_enable_argv(unit: broker)) }
+      let restart_broker = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepRestart, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_restart_argv(unit: broker)) }
+      let enable_roadmap = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_enable_argv(unit: roadmap)) }
+      let restart_roadmap = gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepRestart, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_restart_argv(unit: roadmap)) }
       any(legs, l => l == enable_broker) && any(legs, l => l == restart_broker)
         && !any(legs, l => l == enable_roadmap) && !any(legs, l => l == restart_roadmap)
     }
@@ -111,88 +49,88 @@ test fn the_unit_legs_never_name_the_roadmap_unit() -> Bool {
   }
 }
 
-fn failed_exit(code: Int) -> RunArgvTransportOutcome {
-  RunArgvTransportObserved { observed: ShellExecObserved { success: false, exit_code: code, stdout: "", stderr: "boom" } }
+fn failed_exit(code: Int) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { success: false, exit_code: code, stdout: "", stderr: "boom" } }
 }
 
 test fn a_failing_leg_stops_the_line_at_its_step() -> Bool {
-  let first = dark_expect_empty_state(step: DarkStepSnapshotReadback, outcome: failed_exit(code: 1))
-  let after = dark_run_leg(state: first, leg: DarkLegArgv { step: DarkStepEnable, command: find_untrusted_entries_command(roots: ["/nonexistent-w6b/none"], top_only: true, owner: "root") }, transport: LocalShell)
-  step_of(s: first) == Present { value: DarkStepSnapshotReadback } && after == first
+  let first = gunbc.host.host_effect_realize.dark_expect_empty_state(step: gunbc.host.host_effect_realize.DarkStepSnapshotReadback, outcome: failed_exit(code: 1))
+  let after = gunbc.host.host_effect_realize.dark_run_leg(state: first, leg: gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: extdeps.tools.findutils.find_untrusted_entries_command(roots: ["/nonexistent-w6b/none"], top_only: true, owner: "root") }, transport: gunbc.host.host_effect.LocalShell)
+  step_of(s: first) == Present { value: gunbc.host.host_effect_realize.DarkStepSnapshotReadback } && after == first
 }
 
 test fn an_empty_clean_run_is_ok() -> Bool {
-  step_of(s: dark_expect_empty_state(step: DarkStepSnapshotReadback,
-    outcome: RunArgvTransportObserved { observed: ShellExecObserved { success: true, exit_code: 0, stdout: "", stderr: "" } })) == none
+  step_of(s: gunbc.host.host_effect_realize.dark_expect_empty_state(step: gunbc.host.host_effect_realize.DarkStepSnapshotReadback,
+    outcome: gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { success: true, exit_code: 0, stdout: "", stderr: "" } })) == none
 }
 
-data refusing_transport: HostEffectTransport = EmitArtifactThenThinRun {
-  bootstrap: BootstrapFragment { script: "true" },
-  invocation: ThinInvocation { argv: ["true"] },
+data refusing_transport: gunbc.host.host_effect.HostEffectTransport = gunbc.host.host_effect.EmitArtifactThenThinRun {
+  bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+  invocation: gunbc.host.host_effect.ThinInvocation { argv: ["true"] },
 }
 
-fn refused_step(l: DarkLeg) -> DarkInstallStep? {
-  step_of(s: dark_run_leg(state: DarkOk, leg: l, transport: refusing_transport))
+fn refused_step(l: gunbc.host.host_effect_realize.DarkLeg) -> gunbc.host.host_effect_realize.DarkInstallStep? {
+  step_of(s: gunbc.host.host_effect_realize.dark_run_leg(state: gunbc.host.host_effect_realize.DarkOk, leg: l, transport: refusing_transport))
 }
 
 test fn dark_run_leg_routes_each_leg_through_the_transport_to_its_own_step() -> Bool {
-  let cmd = find_untrusted_entries_command(roots: ["/nonexistent-w6b/none"], top_only: true, owner: "root")
-  refused_step(l: DarkLegArgv { step: DarkStepEnable, command: cmd }) == Present { value: DarkStepEnable }
-    && refused_step(l: DarkLegStdin { step: DarkStepSliceUnit, command: cmd, payload: "x" }) == Present { value: DarkStepSliceUnit }
-    && refused_step(l: DarkLegExpectEmpty { step: DarkStepSnapshotReadback, command: cmd }) == Present { value: DarkStepSnapshotReadback }
+  let cmd = extdeps.tools.findutils.find_untrusted_entries_command(roots: ["/nonexistent-w6b/none"], top_only: true, owner: "root")
+  refused_step(l: gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepEnable, command: cmd }) == Present { value: gunbc.host.host_effect_realize.DarkStepEnable }
+    && refused_step(l: gunbc.host.host_effect_realize.DarkLegStdin { step: gunbc.host.host_effect_realize.DarkStepSliceUnit, command: cmd, payload: "x" }) == Present { value: gunbc.host.host_effect_realize.DarkStepSliceUnit }
+    && refused_step(l: gunbc.host.host_effect_realize.DarkLegExpectEmpty { step: gunbc.host.host_effect_realize.DarkStepSnapshotReadback, command: cmd }) == Present { value: gunbc.host.host_effect_realize.DarkStepSnapshotReadback }
 }
 
 test fn an_empty_leg_list_is_ok() -> Bool {
-  step_of(s: dark_run_legs(legs: [], transport: LocalShell)) == none
+  step_of(s: gunbc.host.host_effect_realize.dark_run_legs(legs: [], transport: gunbc.host.host_effect.LocalShell)) == none
 }
 
 test fn slice_control_legs_follow_the_derived_plan() -> Bool {
-  match slice_control_plan_for(host: deployment_spec_srv1().target.host.identity) {
-    SliceControlPlanDerived { units: us } =>
-      let legs = dark_slice_control_legs(units: us)
-      let roster = non_empty_to_list(xs: us)
+  match gunbc.host.host_converge.slice_control_plan_for(host: gunbc.live_deploy.desired.deployment_spec_srv1().target.host.identity) {
+    gunbc.host.host_converge.SliceControlPlanDerived { units: us } =>
+      let legs = gunbc.host.host_effect_realize.dark_slice_control_legs(units: us)
+      let roster = std.algebra.non_empty_to_list(xs: us)
       let expected = flat_map(roster, u =>
-        list_map(xs: slice_control_converge_argvs_for_unit(u: u), f: argv =>
-          DarkLegArgv { step: DarkStepSliceControl, command: sudo_elevate_command(command: argv) }))
+        std.algebra.list_map(xs: gunbc.host.host_axis_caps.slice_control_converge_argvs_for_unit(u: u), f: argv =>
+          gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepSliceControl, command: extdeps.sudo.elevation.sudo_elevate_command(command: argv) }))
       count(legs) >= count(roster)
         && count(legs) == count(expected)
-        && all(legs, l => leg_step(l: l) == DarkStepSliceControl)
+        && all(legs, l => leg_step(l: l) == gunbc.host.host_effect_realize.DarkStepSliceControl)
         && all(expected, e => any(legs, l => l == e))
-    SliceControlPlanNotOwed => false
-    SliceControlPlanRefused { cause: _ } => false
+    gunbc.host.host_converge.SliceControlPlanNotOwed => false
+    gunbc.host.host_converge.SliceControlPlanRefused { cause: _ } => false
   }
 }
 
 test fn the_real_route_refuses_a_non_owning_spec_at_the_owner_step() -> Bool {
-  match approval_broker_dark_install(
-    spec: selected_deployment_spec(row: srv1_lab_desired_deployment()),
+  match gunbc.host.host_effect_realize.approval_broker_dark_install(
+    spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment()),
     revision: rev(),
-    principal: fleet_posix_ci_runner_principal(),
+    principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal(),
     source_root: "/nonexistent-w6b-source",
-    transport: LocalShell,
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    DarkInstallRefused { step: s, reason: _ } => s == DarkStepOwner
-    DarkInstallConverged { broker_tree_digest: _ } => false
+    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == gunbc.host.host_effect_realize.DarkStepOwner
+    gunbc.host.host_effect_realize.DarkInstallConverged { broker_tree_digest: _ } => false
   }
 }
 
 test fn the_broker_locus_enumerates_the_gunbc_and_sidecar_binaries() -> Bool {
-  approval_broker_release_locus_executables == [gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name]
+  gunbc.live_deploy.release_locus.approval_broker_release_locus_executables == [gunbc.ci.ci_release_bins.gunbc_release_bin_name, gunbc.ci.ci_release_bins.approval_device_crypto_serve_release_bin_name]
 }
 
-fn sidecar_plan() -> List<DarkLeg> {
-  dark_sidecar_legs(spec: deployment_spec_srv1(), revision: rev(), digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+fn sidecar_plan() -> std.types.List<gunbc.host.host_effect_realize.DarkLeg> {
+  gunbc.host.host_effect_realize.dark_sidecar_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 }
 
-fn inputs() -> DarkInstallInputs {
-  DarkInstallInputs { spec: deployment_spec_srv1(), revision: rev(), principal: fleet_posix_ci_runner_principal(), source_root: "/nonexistent-sidecar-source", transport: refusing_transport }
+fn inputs() -> gunbc.host.host_effect_realize.DarkInstallInputs {
+  gunbc.host.host_effect_realize.DarkInstallInputs { spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal(), source_root: "/nonexistent-sidecar-source", transport: refusing_transport }
 }
 
 test fn the_real_sidecar_plan_precedes_every_broker_unit_leg() -> Bool {
-  match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
-    BrokerUnitBound{url: url} => {
-      let unit_steps = map(dark_unit_legs(spec: deployment_spec_srv1(), revision: rev(), broker_base_url: url), l => leg_step(l: l))
-      map(sidecar_plan(), l => leg_step(l: l)) == [DarkStepSidecarEnv, DarkStepSidecarUnit, DarkStepSidecarDaemonReload, DarkStepSidecarEnable, DarkStepSidecarRestart]
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    gunbc.live_deploy.emit.BrokerUnitBound{url: url} => {
+      let unit_steps = map(gunbc.host.host_effect_realize.dark_unit_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: rev(), broker_base_url: url), l => leg_step(l: l))
+      map(sidecar_plan(), l => leg_step(l: l)) == [gunbc.host.host_effect_realize.DarkStepSidecarEnv, gunbc.host.host_effect_realize.DarkStepSidecarUnit, gunbc.host.host_effect_realize.DarkStepSidecarDaemonReload, gunbc.host.host_effect_realize.DarkStepSidecarEnable, gunbc.host.host_effect_realize.DarkStepSidecarRestart]
         && !any(unit_steps, u => any(map(sidecar_plan(), l => leg_step(l: l)), t => t == u))
     }
     _ => false
@@ -200,127 +138,127 @@ test fn the_real_sidecar_plan_precedes_every_broker_unit_leg() -> Bool {
 }
 
 test fn a_locus_missing_the_sidecar_binary_refuses_before_any_leg() -> Bool {
-  match dark_stage_sidecar_digest(i: inputs(), tree_digest: "t") {
-    DarkInstallRefused { step: s, reason: _ } => s == DarkStepSidecarDigest
-    DarkInstallConverged { broker_tree_digest: _ } => false
+  match gunbc.host.host_effect_realize.dark_stage_sidecar_digest(i: inputs(), tree_digest: "t") {
+    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == gunbc.host.host_effect_realize.DarkStepSidecarDigest
+    gunbc.host.host_effect_realize.DarkInstallConverged { broker_tree_digest: _ } => false
   }
 }
 
 test fn a_present_sidecar_binary_reaches_the_first_sidecar_leg() -> Bool {
-  match dark_stage_sidecar(i: inputs(), tree_digest: "t", deployed: "d") {
-    DarkInstallRefused { step: s, reason: _ } => s == DarkStepSidecarEnv
-    DarkInstallConverged { broker_tree_digest: _ } => false
+  match gunbc.host.host_effect_realize.dark_stage_sidecar(i: inputs(), tree_digest: "t", deployed: "d") {
+    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == gunbc.host.host_effect_realize.DarkStepSidecarEnv
+    gunbc.host.host_effect_realize.DarkInstallConverged { broker_tree_digest: _ } => false
   }
 }
 
 test fn a_non_local_transport_refuses_the_sidecar_readback() -> Bool {
-  match dark_sidecar_readback_not_local() {
-    DarkInstallRefused { step: s, reason: _ } => s == DarkStepSidecarReadback
-    DarkInstallConverged { broker_tree_digest: _ } => false
+  match gunbc.host.host_effect_realize.dark_sidecar_readback_not_local() {
+    gunbc.host.host_effect_realize.DarkInstallRefused { step: s, reason: _ } => s == gunbc.host.host_effect_realize.DarkStepSidecarReadback
+    gunbc.host.host_effect_realize.DarkInstallConverged { broker_tree_digest: _ } => false
   }
 }
 
-fn ancestor_readback_args(legs: List<DarkLeg>) -> List<String> {
+fn ancestor_readback_args(legs: std.types.List<gunbc.host.host_effect_realize.DarkLeg>) -> std.types.List<String> {
   match legs {
-    Empty => []
-    Cons { head: h, tail: _ } =>
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: _ } =>
       match h {
-        DarkLegExpectEmpty { step: DarkStepSnapshotReadback, command: c } => c.arguments
-        DarkLegExpectEmpty { step: _, command: _ } => []
-        DarkLegArgv { step: _, command: _ } => []
-        DarkLegStdin { step: _, command: _, payload: _ } => []
+        gunbc.host.host_effect_realize.DarkLegExpectEmpty { step: gunbc.host.host_effect_realize.DarkStepSnapshotReadback, command: c } => c.arguments
+        gunbc.host.host_effect_realize.DarkLegExpectEmpty { step: _, command: _ } => []
+        gunbc.host.host_effect_realize.DarkLegArgv { step: _, command: _ } => []
+        gunbc.host.host_effect_realize.DarkLegStdin { step: _, command: _, payload: _ } => []
       }
   }
 }
 
 test fn the_launcher_snapshot_readback_covers_every_ancestor_and_refuses_links() -> Bool {
-  let locus = attempt_system_unit_launcher_locus(instance: srv1_live_dashboard_instance())
-  let ancestors = path_ancestors_inclusive(path: locus.base)
-  let args = ancestor_readback_args(legs: dark_snapshot_readback_legs_at(locus: locus, dir: "/d"))
-  length(xs: ancestors) == 5
+  let locus = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  let ancestors = gunbc.live_deploy.emit.path_ancestors_inclusive(path: locus.base)
+  let args = ancestor_readback_args(legs: gunbc.host.host_effect_realize.dark_snapshot_readback_legs_at(locus: locus, dir: "/d"))
+  std.algebra.length(xs: ancestors) == 5
     && all(ancestors, p => any(args, a => a == p))
     && any(args, a => a == "l")
     && any(args, a => a == "/022")
 }
 
-fn counter_install_args() -> List<String> {
-  list_append(
+fn counter_install_args() -> std.types.List<String> {
+  std.algebra.list_append(
     left: ["-n"],
-    right: coreutils_install_directory_owned_argv(
-      mode: managed_directory_permissions(d: approval_assertion_counter_directory()).mode,
-      owner: fleet_posix_operator_user.name,
-      group: fleet_posix_operator_user.name,
-      path: assertion_counter_slots_path(tree: host_state_tree()),
+    right: extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_argv(
+      mode: gunbc.managed_directory.managed_directory_permissions(d: gunbc.auth.approval_assertion_counter.approval_assertion_counter_directory()).mode,
+      owner: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name,
+      group: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name,
+      path: gunbc.auth.approval_assertion_counter.assertion_counter_slots_path(tree: gunbc.host_state_root.host_state_tree()),
     ),
   )
 }
 
-fn counter_install_args_literal() -> List<String> {
+fn counter_install_args_literal() -> std.types.List<String> {
   ["-n", "install", "-d", "-m", "00700", "-o", "briansrls", "-g", "briansrls", "/var/lib/gunbc/approval-assertion-counters"]
 }
 
 test fn the_state_directory_plan_includes_the_assertion_counter_root() -> Bool {
-  let legs = dark_state_directory_legs()
+  let legs = gunbc.host.host_effect_realize.dark_state_directory_legs()
   any(legs, l => match l {
-    DarkLegArgv { step: DarkStepDeviceStore, command: c } =>
+    gunbc.host.host_effect_realize.DarkLegArgv { step: gunbc.host.host_effect_realize.DarkStepDeviceStore, command: c } =>
       c.arguments == counter_install_args() && c.arguments == counter_install_args_literal()
-    DarkLegArgv { step: _, command: _ } => false
-    DarkLegStdin { step: _, command: _, payload: _ } => false
-    DarkLegExpectEmpty { step: _, command: _ } => false
+    gunbc.host.host_effect_realize.DarkLegArgv { step: _, command: _ } => false
+    gunbc.host.host_effect_realize.DarkLegStdin { step: _, command: _, payload: _ } => false
+    gunbc.host.host_effect_realize.DarkLegExpectEmpty { step: _, command: _ } => false
   })
 }
 
 test fn the_census_names_every_broker_serve_path_state_root() -> Bool {
-  let rows = approval_broker_state_directories()
-  let paths = list_map(xs: rows, f: d => d.path as String)
+  let rows = gunbc.auth.approval_broker_state_directories.approval_broker_state_directories()
+  let paths = std.algebra.list_map(xs: rows, f: d => d.path as String)
   count(rows) == 4
     && any(paths, p => p == "/var/lib/gunbc/approval-devices")
     && any(paths, p => p == "/var/lib/gunbc/approval-jwks")
     && any(paths, p => p == "/var/lib/gunbc/approval-assertion-counters")
-    && any(paths, p => p == approval_decision_store_root as String)
+    && any(paths, p => p == gunbc.auth.approval_decision_store.approval_decision_store_root as String)
 }
 
 test fn the_counter_row_is_derived_and_shaped_for_the_live_host() -> Bool {
-  let d = approval_assertion_counter_directory()
-  d.path as String == assertion_counter_slots_path(tree: host_state_tree()) as String
-    && d.owner == fleet_posix_operator_user
-    && d.group_principal == fleet_posix_operator_user
-    && d.ownership == Ensured
-    && managed_directory_mode_octal(d: d) == "0700"
-    && (match managed_directory_admit(d: d) {
-         ManagedDirectoryAdmitted { dir: _ } => true
-         ManagedDirectoryRefused { member: _, path: _, writer: _ } => false
+  let d = gunbc.auth.approval_assertion_counter.approval_assertion_counter_directory()
+  d.path as String == gunbc.auth.approval_assertion_counter.assertion_counter_slots_path(tree: gunbc.host_state_root.host_state_tree()) as String
+    && d.owner == gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user
+    && d.group_principal == gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user
+    && d.ownership == gunbc.ownership.Ensured
+    && gunbc.managed_directory.managed_directory_mode_octal(d: d) == "0700"
+    && (match gunbc.managed_directory.managed_directory_admit(d: d) {
+         gunbc.managed_directory.ManagedDirectoryAdmitted { dir: _ } => true
+         gunbc.managed_directory.ManagedDirectoryRefused { member: _, path: _, writer: _ } => false
        })
 }
 
 test fn the_whole_census_admits() -> Bool {
-  match dark_state_directories_admit(directories: approval_broker_state_directories()) {
-    DarkOk => true
-    DarkFailed { step: _, reason: _ } => false
+  match gunbc.host.host_effect_realize.dark_state_directories_admit(directories: gunbc.auth.approval_broker_state_directories.approval_broker_state_directories()) {
+    gunbc.host.host_effect_realize.DarkOk => true
+    gunbc.host.host_effect_realize.DarkFailed { step: _, reason: _ } => false
   }
 }
 
 test fn a_census_row_with_an_uncovered_writer_refuses_the_install() -> Bool {
-  let outsider = PosixUser { name: "outsider", uid: 6001, gid: 6001, shell: LoginShellUnobserved }
-  let bad = ManagedDirectory {
+  let outsider = extdeps.access.posix.PosixUser { name: "outsider", uid: 6001, gid: 6001, shell: extdeps.access.posix.LoginShellUnobserved }
+  let bad = gunbc.managed_directory.ManagedDirectory {
     member: "approval-counter-sabotage",
     path: "/var/lib/gunbc/approval-assertion-counters",
-    owner: fleet_posix_operator_user,
-    group_principal: fleet_posix_operator_user,
-    dependents: [DirectoryDependent { who: outsider, needs: [Read, Write, Execute] }],
-    ownership: Ensured,
-    entries: EntriesUnmanaged,
+    owner: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user,
+    group_principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user,
+    dependents: [gunbc.managed_directory.DirectoryDependent { who: outsider, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] }],
+    ownership: gunbc.ownership.Ensured,
+    entries: gunbc.managed_directory.EntriesUnmanaged,
   }
-  match dark_state_directories_admit(directories: [approval_assertion_counter_directory(), bad]) {
-    DarkFailed { step: s, reason: r } => s == DarkStepDeviceStore && string_contains(s: r, pattern: "outsider")
-    DarkOk => false
+  match gunbc.host.host_effect_realize.dark_state_directories_admit(directories: [gunbc.auth.approval_assertion_counter.approval_assertion_counter_directory(), bad]) {
+    gunbc.host.host_effect_realize.DarkFailed { step: s, reason: r } => s == gunbc.host.host_effect_realize.DarkStepDeviceStore && std.algebra.string_contains(s: r, pattern: "outsider")
+    gunbc.host.host_effect_realize.DarkOk => false
   }
 }
 
 test fn the_decision_row_is_derived_owner_only() -> Bool {
-  let decision = approval_decision_store_directory()
-  decision.path as String == approval_decision_store_root as String
-    && managed_directory_mode_octal(d: decision) == "0700"
-    && decision.owner == fleet_posix_operator_user
-    && decision.ownership == Ensured
+  let decision = gunbc.auth.approval_broker_state_directories.approval_decision_store_directory()
+  decision.path as String == gunbc.auth.approval_decision_store.approval_decision_store_root as String
+    && gunbc.managed_directory.managed_directory_mode_octal(d: decision) == "0700"
+    && decision.owner == gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user
+    && decision.ownership == gunbc.ownership.Ensured
 }

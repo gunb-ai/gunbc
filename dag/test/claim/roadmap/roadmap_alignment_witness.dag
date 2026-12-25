@@ -1,123 +1,84 @@
 module test.claim.roadmap.roadmap_alignment_witness
 
-import gunbc.planning.piece { MintedIdentity, creates, new_module, Piece, Plan, PlanningOwner, pid, rid, minted, native_tests }
-import gunbc.planning.result { Result, plan_with_results }
 
-import gunbc.roadmap.roadmap_alignment_verdict { AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict, alignment_verdict_key }
-import std.types { Bool, String, Int, List, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.decl_ref { DeclarationRef, decl_ref, decl_field_eq, WholeDeclaration }
-import gunbc.roadmap.roadmap_alignment {
-  AlignmentChain, alignment_l0_pointer,
-  AlignmentChainLink,
-  AlignmentChained, AlignmentChainRowUndeclared,
-  alignment_chain, alignment_chain_for, alignment_chain_in, alignment_index, alignment_results_reaching,
-  AlignmentLevel,
-  TaskContractLevel, ResultIntentLevel, RootPrinciplesLevel,
-  AlignmentResolvedChain,
-  alignment_levels, alignment_levels_due,
-  AlignmentRefusal,
-  AlignmentRowUndeclared,
-  alignment_refusal_reason,
-  AlignmentResolution,
-  AlignmentReady, AlignmentUnresolved,
-  alignment_resolve_chain, alignment_resolve,
-  alignment_chain_fingerprint,
-  alignment_base_cadence_state,
-  AlignmentBinding, alignment_binding_text, alignment_binding_decode,
-  AlignmentBindingDecoded, AlignmentBindingNotDecodable, alignment_binding_schema,
-  AlignmentCadenceStep,
-  CadenceStepInterval, CadenceStepStopTheLine,
-  alignment_interval, alignment_interval_floor, alignment_interval_ceiling,
-  alignment_clamp_turns, alignment_next_interval,
-  alignment_cadence_base_turns, alignment_cadence_step_turns,
-  AlignmentCadenceState,
-  alignment_cadence_state_text, alignment_cadence_state_decode,
-  AlignmentCadenceStateDecoded, AlignmentCadenceStateNotDecodable,
-  alignment_cadence_state_schema,
-}
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, Pointer, NotDispatchable, AdmittedRoot }
-import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContract, ExecutionContractUnspecified, NotAgentWork }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_fields(headline: String, brief: String) -> TicketFields {
-  TicketFields { headline: headline, produces: [creates(module_path: new_module(path: brief))], needs: [], checks: [] }
+fn fixture_fields(headline: String, brief: String) -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: headline, produces: [gunbc.planning.piece.creates(module_path: gunbc.planning.piece.new_module(path: brief))], needs: [], checks: [] }
 }
 
-fn fixture_node(id: String, headline: String, brief: String) -> RoadmapNode {
-  RoadmapNode {
-    identity: join(["fixture_identity_", id], "") as MintedIdentity,
-    node: id as RoadmapNodeId,
-    line: TicketLine { ticket: fixture_fields(headline: headline, brief: brief) },
-    carriers: [] as List<Pointer>,
-    dispatch: NotDispatchable,
-    execution: ExecutionContractUnspecified,
+fn fixture_node(id: String, headline: String, brief: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: join(["fixture_identity_", id], "") as gunbc.planning.piece.MintedIdentity,
+    node: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: fixture_fields(headline: headline, brief: brief) },
+    carriers: [] as std.types.List<gunbc.roadmap.roadmap_model.Pointer>,
+    dispatch: gunbc.roadmap.roadmap_model.NotDispatchable,
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "alignment-fixture",
-    parent: Present { value: AdmittedRoot },
+    parent: Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot },
   }
 }
 
-fn fixture_nodes() -> List<RoadmapNode> {
+fn fixture_nodes() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   [
     fixture_node(id: "task-a", headline: "Task A headline", brief: "Task A boundary"),
     fixture_node(id: "task-b", headline: "Task B headline", brief: "Task B boundary"),
   ]
 }
 
-fn fixture_result(id: String, name: String) -> Result {
-  Result {
-    id: rid(s: id),
-    identity: minted(s: concat("rnfx_", id)),
+fn fixture_result(id: String, name: String) -> gunbc.planning.result.Result {
+  gunbc.planning.result.Result {
+    id: gunbc.planning.piece.rid(s: id),
+    identity: gunbc.planning.piece.minted(s: concat("rnfx_", id)),
     name: name,
-    checks: [native_tests(module_path: "v2.test.claim.fixture", anchor: "fixture_holds")],
+    checks: [gunbc.planning.piece.native_tests(module_path: "v2.test.claim.fixture", anchor: "fixture_holds")],
   }
 }
 
-fn result_one() -> Result { fixture_result(id: "result-one", name: "Result One name") }
+fn result_one() -> gunbc.planning.result.Result { fixture_result(id: "result-one", name: "Result One name") }
 
-fn result_two() -> Result { fixture_result(id: "result-two", name: "Result Two name") }
+fn result_two() -> gunbc.planning.result.Result { fixture_result(id: "result-two", name: "Result Two name") }
 
-fn fixture_piece(id: String, delivers: List<String>, needs: List<String>) -> Piece {
-  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_piece_", id)), owner: PlanningOwner, name: id, produces: [], delivers: map(delivers, r => rid(s: r)), needs: map(needs, n => pid(s: n)), checks: [] }
+fn fixture_piece(id: String, delivers: std.types.List<String>, needs: std.types.List<String>) -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: id), identity: gunbc.planning.piece.minted(s: concat("rnfx_piece_", id)), owner: gunbc.planning.piece.PlanningOwner, name: id, produces: [], delivers: map(delivers, r => gunbc.planning.piece.rid(s: r)), needs: map(needs, n => gunbc.planning.piece.pid(s: n)), checks: [] }
 }
 
-fn fixture_plan() -> Plan {
-  plan_with_results(pieces: [
+fn fixture_plan() -> gunbc.planning.piece.Plan {
+  gunbc.planning.result.plan_with_results(pieces: [
     fixture_piece(id: "top", delivers: ["result-one"], needs: ["base"]),
     fixture_piece(id: "dependent", delivers: [], needs: ["base"]),
     fixture_piece(id: "base", delivers: [], needs: []),
   ], results: [result_one(), result_two()])
 }
 
-fn result_ids(reached: List<Result>) -> List<String> { map(reached, r => r.id as String) }
+fn result_ids(reached: std.types.List<gunbc.planning.result.Result>) -> std.types.List<String> { map(reached, r => r.id as String) }
 
 test fn a_chain_runs_the_task_then_the_results_it_reaches_then_the_root_pointer() -> Bool {
-  match alignment_chain(node_id: "task-a", nodes: fixture_nodes(), reached: [result_one()]) {
-    AlignmentChained { task, results: reached, root } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_chain(node_id: "task-a", nodes: fixture_nodes(), reached: [result_one()]) {
+    gunbc.roadmap.roadmap_alignment.AlignmentChained { task, results: reached, root } =>
       task.node_id == "task-a"
         && task.purpose == "Task A headline"
         && task.boundary == "create Task A boundary"
         && result_ids(reached: reached) == ["result-one"]
         && root.module_path as String == "gunbc.design_document"
         && root.decl_name as String == "design_document"
-        && decl_field_eq(a: root.field, b: WholeDeclaration)
+        && std.decl_ref.decl_field_eq(a: root.field, b: std.decl_ref.WholeDeclaration)
     _ => false
   }
 }
 
 test fn a_piece_reaches_the_results_delivered_through_it_and_a_dependent_is_not_a_goal() -> Bool {
   let declared = [result_one(), result_two()]
-  result_ids(reached: alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "base")) == ["result-one"]
-    && result_ids(reached: alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "top")) == ["result-one"]
-    && result_ids(reached: alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "dependent")) == []
+  result_ids(reached: gunbc.roadmap.roadmap_alignment.alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "base")) == ["result-one"]
+    && result_ids(reached: gunbc.roadmap.roadmap_alignment.alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "top")) == ["result-one"]
+    && result_ids(reached: gunbc.roadmap.roadmap_alignment.alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "dependent")) == []
 }
 
 test fn a_task_that_reaches_no_result_still_resolves_its_own_contract() -> Bool {
-  match alignment_chain(node_id: "task-b", nodes: fixture_nodes(), reached: []) {
-    AlignmentChained { task, results: reached, root } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_chain(node_id: "task-b", nodes: fixture_nodes(), reached: []) {
+    gunbc.roadmap.roadmap_alignment.AlignmentChained { task, results: reached, root } =>
       task.node_id == "task-b"
         && count(reached) == 0
         && root.module_path as String == "gunbc.design_document"
@@ -126,185 +87,185 @@ test fn a_task_that_reaches_no_result_still_resolves_its_own_contract() -> Bool 
 }
 
 test fn an_undeclared_task_row_refuses_the_chain() -> Bool {
-  match alignment_chain(node_id: "ghost", nodes: fixture_nodes(), reached: []) {
-    AlignmentChainRowUndeclared { node_id } => node_id == "ghost"
+  match gunbc.roadmap.roadmap_alignment.alignment_chain(node_id: "ghost", nodes: fixture_nodes(), reached: []) {
+    gunbc.roadmap.roadmap_alignment.AlignmentChainRowUndeclared { node_id } => node_id == "ghost"
     _ => false
   }
 }
 
 test fn a_real_piece_under_a_delivering_piece_carries_that_result() -> Bool {
-  match alignment_chain_for(node_id: "literal-elaboration") {
-    AlignmentChained { task, results: reached, root: _ } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_chain_for(node_id: "literal-elaboration") {
+    gunbc.roadmap.roadmap_alignment.AlignmentChained { task, results: reached, root: _ } =>
       task.node_id == "literal-elaboration" && any(reached, r => (r.id as String) == "native-seven-typed")
     _ => false
   }
 }
 
 test fn the_base_intervals_are_magnitudinal_off_the_level_index_only() -> Bool {
-  alignment_interval(level_index: 0) == 20
-    && alignment_interval(level_index: 1) == 200
-    && alignment_interval(level_index: 2) == 2000
-    && alignment_interval(level_index: 3) == 20000
-    && alignment_cadence_base_turns == 20
-    && alignment_interval(level_index: 0) == alignment_cadence_base_turns
+  gunbc.roadmap.roadmap_alignment.alignment_interval(level_index: 0) == 20
+    && gunbc.roadmap.roadmap_alignment.alignment_interval(level_index: 1) == 200
+    && gunbc.roadmap.roadmap_alignment.alignment_interval(level_index: 2) == 2000
+    && gunbc.roadmap.roadmap_alignment.alignment_interval(level_index: 3) == 20000
+    && gunbc.roadmap.roadmap_alignment.alignment_cadence_base_turns == 20
+    && gunbc.roadmap.roadmap_alignment.alignment_interval(level_index: 0) == gunbc.roadmap.roadmap_alignment.alignment_cadence_base_turns
 }
 
 test fn the_declared_bounds_are_one_magnitude_around_the_base() -> Bool {
-  alignment_interval_floor(level_index: 0) == 2
-    && alignment_interval_ceiling(level_index: 0) == 20
-    && alignment_interval_floor(level_index: 1) == 20
-    && alignment_interval_ceiling(level_index: 1) == 200
-    && alignment_interval_floor(level_index: 2) == 200
-    && alignment_interval_ceiling(level_index: 2) == 2000
+  gunbc.roadmap.roadmap_alignment.alignment_interval_floor(level_index: 0) == 2
+    && gunbc.roadmap.roadmap_alignment.alignment_interval_ceiling(level_index: 0) == 20
+    && gunbc.roadmap.roadmap_alignment.alignment_interval_floor(level_index: 1) == 20
+    && gunbc.roadmap.roadmap_alignment.alignment_interval_ceiling(level_index: 1) == 200
+    && gunbc.roadmap.roadmap_alignment.alignment_interval_floor(level_index: 2) == 200
+    && gunbc.roadmap.roadmap_alignment.alignment_interval_ceiling(level_index: 2) == 2000
 }
 
 test fn aligned_widens_by_the_declared_step_and_never_past_the_ceiling() -> Bool {
-  match alignment_next_interval(level_index: 0, current: 20, verdict: Aligned) {
-    CadenceStepInterval { turns } => turns == 20
-    CadenceStepStopTheLine => false
+  match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 20, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned) {
+    gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == 20
+    gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
   }
-    && match alignment_next_interval(level_index: 0, current: 18, verdict: Aligned) {
-      CadenceStepInterval { turns } => turns == 20
-      CadenceStepStopTheLine => false
+    && match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 18, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned) {
+      gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == 20
+      gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
     }
-    && match alignment_next_interval(level_index: 0, current: 2, verdict: Aligned) {
-      CadenceStepInterval { turns } => turns == 4
-      CadenceStepStopTheLine => false
+    && match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 2, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned) {
+      gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == 4
+      gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
     }
 }
 
 test fn misaligned_shortens_by_the_declared_step_and_never_below_the_floor() -> Bool {
-  match alignment_next_interval(level_index: 0, current: 20, verdict: Misaligned { direction: "scope crept into the adjacent module" }) {
-    CadenceStepInterval { turns } => turns == 18
-    CadenceStepStopTheLine => false
+  match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 20, verdict: (gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "scope crept into the adjacent module" })) {
+    gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == 18
+    gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
   }
-    && match alignment_next_interval(level_index: 0, current: 2, verdict: Misaligned { direction: "scope crept into the adjacent module" }) {
-      CadenceStepInterval { turns } => turns == 2
-      CadenceStepStopTheLine => false
+    && match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 2, verdict: (gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "scope crept into the adjacent module" })) {
+      gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == 2
+      gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
     }
 }
 
 test fn extremely_misaligned_drops_to_the_floor_outright() -> Bool {
-  match alignment_next_interval(level_index: 1, current: 200, verdict: ExtremelyMisaligned { direction: "the work is off the project contract" }) {
-    CadenceStepInterval { turns } => turns == 20
-    CadenceStepStopTheLine => false
+  match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 1, current: 200, verdict: (gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: "the work is off the project contract" })) {
+    gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == 20
+    gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
   }
 }
 
 test fn catastrophically_misaligned_stops_the_line_rather_than_tuning() -> Bool {
-  match alignment_next_interval(level_index: 0, current: 20, verdict: CatastrophicallyMisaligned { reason: "the diff violates a root principle" }) {
-    CadenceStepStopTheLine => true
-    CadenceStepInterval { turns: _ } => false
+  match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 20, verdict: (gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason: "the diff violates a root principle" })) {
+    gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => true
+    gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns: _ } => false
   }
 }
 
 test fn a_routed_conflict_is_not_a_magnitude_and_tunes_nothing() -> Bool {
-  match alignment_next_interval(level_index: 0, current: 18, verdict: RoutedConflict { conflict: "the brief contradicts DESIGN.md on the same point" }) {
-    CadenceStepInterval { turns } => turns == 18
-    CadenceStepStopTheLine => false
+  match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 18, verdict: (gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: "the brief contradicts DESIGN.md on the same point" })) {
+    gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == 18
+    gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
   }
-    && match alignment_next_interval(level_index: 0, current: 18, verdict: RoutedConflict { conflict: "the brief contradicts DESIGN.md on the same point" }) {
-      CadenceStepInterval { turns } => turns == alignment_cadence_step_turns - alignment_cadence_step_turns + 18
-      CadenceStepStopTheLine => false
+    && match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: 0, current: 18, verdict: (gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: "the brief contradicts DESIGN.md on the same point" })) {
+      gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns == gunbc.roadmap.roadmap_alignment.alignment_cadence_step_turns - gunbc.roadmap.roadmap_alignment.alignment_cadence_step_turns + 18
+      gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => false
     }
 }
 
 test fn the_verdict_keys_name_the_five_arm_vocabulary() -> Bool {
-  alignment_verdict_key(v: Aligned) == "aligned"
-    && alignment_verdict_key(v: Misaligned { direction: "d" }) == "misaligned"
-    && alignment_verdict_key(v: ExtremelyMisaligned { direction: "d" }) == "extremely-misaligned"
-    && alignment_verdict_key(v: CatastrophicallyMisaligned { reason: "r" }) == "catastrophically-misaligned"
-    && alignment_verdict_key(v: RoutedConflict { conflict: "c" }) == "routed-conflict"
+  gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_key(v: gunbc.roadmap.roadmap_alignment_verdict.Aligned) == "aligned"
+    && gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_key(v: gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "d" }) == "misaligned"
+    && gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_key(v: gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: "d" }) == "extremely-misaligned"
+    && gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_key(v: gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason: "r" }) == "catastrophically-misaligned"
+    && gunbc.roadmap.roadmap_alignment_verdict.alignment_verdict_key(v: gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: "c" }) == "routed-conflict"
 }
 
 test fn the_clamp_is_monotone_in_the_level_for_any_demanded_turns() -> Bool {
   fold([1, 2, 3, 17, 20, 40, 196, 200, 500, 2000, 5000, 20000], init: true, f: fn(ok, t) {
     ok
-      && alignment_clamp_turns(level_index: 0, turns: t) <= alignment_clamp_turns(level_index: 1, turns: t)
-      && alignment_clamp_turns(level_index: 1, turns: t) <= alignment_clamp_turns(level_index: 2, turns: t)
+      && gunbc.roadmap.roadmap_alignment.alignment_clamp_turns(level_index: 0, turns: t) <= gunbc.roadmap.roadmap_alignment.alignment_clamp_turns(level_index: 1, turns: t)
+      && gunbc.roadmap.roadmap_alignment.alignment_clamp_turns(level_index: 1, turns: t) <= gunbc.roadmap.roadmap_alignment.alignment_clamp_turns(level_index: 2, turns: t)
   })
 }
 
-fn stepped_interval(level_index: Int, current: Int, verdict: AlignmentVerdict) -> Int {
-  match alignment_next_interval(level_index: level_index, current: current, verdict: verdict) {
-    CadenceStepInterval { turns } => turns
-    CadenceStepStopTheLine => 0
+fn stepped_interval(level_index: Int, current: Int, verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict) -> Int {
+  match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: level_index, current: current, verdict: verdict) {
+    gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => turns
+    gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => 0
   }
 }
 
 test fn a_verdict_step_at_adjacent_levels_preserves_the_ladder_order() -> Bool {
-  stepped_interval(level_index: 0, current: 20, verdict: Aligned) <= stepped_interval(level_index: 1, current: 200, verdict: Aligned)
-    && stepped_interval(level_index: 0, current: 20, verdict: Misaligned { direction: "d" }) <= stepped_interval(level_index: 1, current: 200, verdict: Misaligned { direction: "d" })
-    && stepped_interval(level_index: 0, current: 20, verdict: ExtremelyMisaligned { direction: "d" }) <= stepped_interval(level_index: 1, current: 200, verdict: ExtremelyMisaligned { direction: "d" })
-    && stepped_interval(level_index: 0, current: 20, verdict: RoutedConflict { conflict: "c" }) <= stepped_interval(level_index: 1, current: 200, verdict: RoutedConflict { conflict: "c" })
+  stepped_interval(level_index: 0, current: 20, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned) <= stepped_interval(level_index: 1, current: 200, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned)
+    && stepped_interval(level_index: 0, current: 20, verdict: gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "d" }) <= stepped_interval(level_index: 1, current: 200, verdict: gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "d" })
+    && stepped_interval(level_index: 0, current: 20, verdict: gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: "d" }) <= stepped_interval(level_index: 1, current: 200, verdict: gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: "d" })
+    && stepped_interval(level_index: 0, current: 20, verdict: gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: "c" }) <= stepped_interval(level_index: 1, current: 200, verdict: gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: "c" })
 }
 
-fn interval_streak(level_index: Int, current: Int, steps: Int, verdict: AlignmentVerdict) -> Int {
+fn interval_streak(level_index: Int, current: Int, steps: Int, verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict) -> Int {
   if steps <= 0 {
     current
   } else {
-    match alignment_next_interval(level_index: level_index, current: current, verdict: verdict) {
-      CadenceStepInterval { turns } => interval_streak(level_index: level_index, current: turns, steps: steps - 1, verdict: verdict)
-      CadenceStepStopTheLine => current
+    match gunbc.roadmap.roadmap_alignment.alignment_next_interval(level_index: level_index, current: current, verdict: verdict) {
+      gunbc.roadmap.roadmap_alignment.CadenceStepInterval { turns } => interval_streak(level_index: level_index, current: turns, steps: steps - 1, verdict: verdict)
+      gunbc.roadmap.roadmap_alignment.CadenceStepStopTheLine => current
     }
   }
 }
 
 test fn a_long_aligned_streak_can_never_fabricate_past_the_ceiling() -> Bool {
-  interval_streak(level_index: 0, current: 20, steps: 50, verdict: Aligned) == 20
-    && interval_streak(level_index: 1, current: 200, steps: 50, verdict: Aligned) == 200
-    && interval_streak(level_index: 0, current: 2, steps: 50, verdict: Aligned) == 20
+  interval_streak(level_index: 0, current: 20, steps: 50, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned) == 20
+    && interval_streak(level_index: 1, current: 200, steps: 50, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned) == 200
+    && interval_streak(level_index: 0, current: 2, steps: 50, verdict: gunbc.roadmap.roadmap_alignment_verdict.Aligned) == 20
 }
 
 test fn a_long_misaligned_streak_can_never_fabricate_past_the_floor() -> Bool {
-  interval_streak(level_index: 0, current: 20, steps: 50, verdict: Misaligned { direction: "scope creep" }) == 2
-    && interval_streak(level_index: 1, current: 200, steps: 100, verdict: Misaligned { direction: "scope creep" }) == 20
-    && interval_streak(level_index: 0, current: 20, steps: 50, verdict: ExtremelyMisaligned { direction: "off contract" }) == 2
+  interval_streak(level_index: 0, current: 20, steps: 50, verdict: gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "scope creep" }) == 2
+    && interval_streak(level_index: 1, current: 200, steps: 100, verdict: gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "scope creep" }) == 20
+    && interval_streak(level_index: 0, current: 20, steps: 50, verdict: gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: "off contract" }) == 2
 }
 
-fn sample_state() -> AlignmentCadenceState {
-  AlignmentCadenceState {
+fn sample_state() -> gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
+  gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
     level_intervals: [20, 200, 2000],
     last_verdicts: [
-      Aligned,
-      Misaligned { direction: "drifted into the adjacent module" },
-      RoutedConflict { conflict: "brief contradicts DESIGN on the same point" },
+      gunbc.roadmap.roadmap_alignment_verdict.Aligned,
+      gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "drifted into the adjacent module" },
+      gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: "brief contradicts DESIGN on the same point" },
     ],
   }
 }
 
 test fn the_cadence_state_codec_round_trips_the_per_lineage_record() -> Bool {
   let state = sample_state()
-  match alignment_cadence_state_decode(text: alignment_cadence_state_text(state: state)) {
-    AlignmentCadenceStateNotDecodable { reason: _ } => false
-    AlignmentCadenceStateDecoded { state: decoded } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(text: gunbc.roadmap.roadmap_alignment.alignment_cadence_state_text(state: state)) {
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: decoded } =>
       decoded.level_intervals == [20, 200, 2000]
         && count(decoded.last_verdicts) == 3
-        && alignment_cadence_state_text(state: decoded) == alignment_cadence_state_text(state: state)
+        && gunbc.roadmap.roadmap_alignment.alignment_cadence_state_text(state: decoded) == gunbc.roadmap.roadmap_alignment.alignment_cadence_state_text(state: state)
   }
 }
 
 test fn the_codec_carries_the_verdict_payloads_not_just_the_kinds() -> Bool {
-  let extreme = AlignmentCadenceState {
+  let extreme = gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
     level_intervals: [18],
-    last_verdicts: [ExtremelyMisaligned { direction: "the work is off the project contract" }],
+    last_verdicts: [gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: "the work is off the project contract" }],
   }
-  let catastrophic = AlignmentCadenceState {
+  let catastrophic = gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
     level_intervals: [20],
-    last_verdicts: [CatastrophicallyMisaligned { reason: "the diff violates a root principle" }],
+    last_verdicts: [gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason: "the diff violates a root principle" }],
   }
-  match alignment_cadence_state_decode(text: alignment_cadence_state_text(state: extreme)) {
-    AlignmentCadenceStateNotDecodable { reason: _ } => false
-    AlignmentCadenceStateDecoded { state: d1 } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(text: gunbc.roadmap.roadmap_alignment.alignment_cadence_state_text(state: extreme)) {
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: d1 } =>
       match d1.last_verdicts.first() {
-        Present { value: ExtremelyMisaligned { direction } } => direction == "the work is off the project contract"
+        Present { value: gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction } } => direction == "the work is off the project contract"
         _ => false
       }
-      && match alignment_cadence_state_decode(text: alignment_cadence_state_text(state: catastrophic)) {
-        AlignmentCadenceStateNotDecodable { reason: _ } => false
-        AlignmentCadenceStateDecoded { state: d2 } =>
+      && match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(text: gunbc.roadmap.roadmap_alignment.alignment_cadence_state_text(state: catastrophic)) {
+        gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason: _ } => false
+        gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: d2 } =>
           match d2.last_verdicts.first() {
-            Present { value: CatastrophicallyMisaligned { reason } } => reason == "the diff violates a root principle"
+            Present { value: gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason } } => reason == "the diff violates a root principle"
             _ => false
           }
       }
@@ -312,155 +273,155 @@ test fn the_codec_carries_the_verdict_payloads_not_just_the_kinds() -> Bool {
 }
 
 test fn a_document_without_the_schema_is_not_a_cadence_state() -> Bool {
-  match alignment_cadence_state_decode(text: "{\"level_intervals\": [20], \"last_verdicts\": []}") {
-    AlignmentCadenceStateNotDecodable { reason } => reason != ""
-    AlignmentCadenceStateDecoded { state: _ } => false
+  match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(text: "{\"level_intervals\": [20], \"last_verdicts\": []}") {
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason } => reason != ""
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: _ } => false
   }
-    && match alignment_cadence_state_decode(
+    && match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(
       text: join(["{\"schema\": \"roadmap-alignment-cadence-state/v2\", \"level_intervals\": [20], \"last_verdicts\": []}"], ""),
     ) {
-      AlignmentCadenceStateNotDecodable { reason: _ } => true
-      AlignmentCadenceStateDecoded { state: _ } => false
+      gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason: _ } => true
+      gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: _ } => false
     }
 }
 
 test fn a_state_whose_parallel_lists_disagree_refuses() -> Bool {
-  match alignment_cadence_state_decode(
+  match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(
     text: join([
-      "{\"schema\": \"", alignment_cadence_state_schema as String,
+      "{\"schema\": \"", gunbc.roadmap.roadmap_alignment.alignment_cadence_state_schema as String,
       "\", \"level_intervals\": [20], \"last_verdicts\": []}",
     ], ""),
   ) {
-    AlignmentCadenceStateNotDecodable { reason } => reason != ""
-    AlignmentCadenceStateDecoded { state: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason } => reason != ""
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: _ } => false
   }
 }
 
 test fn a_fabricated_non_positive_interval_refuses() -> Bool {
-  match alignment_cadence_state_decode(
+  match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(
     text: join([
-      "{\"schema\": \"", alignment_cadence_state_schema as String,
+      "{\"schema\": \"", gunbc.roadmap.roadmap_alignment.alignment_cadence_state_schema as String,
       "\", \"level_intervals\": [0], \"last_verdicts\": [{\"kind\": \"aligned\"}]}",
     ], ""),
   ) {
-    AlignmentCadenceStateNotDecodable { reason: _ } => true
-    AlignmentCadenceStateDecoded { state: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: _ } => false
   }
 }
 
 test fn an_unknown_verdict_kind_refuses() -> Bool {
-  match alignment_cadence_state_decode(
+  match gunbc.roadmap.roadmap_alignment.alignment_cadence_state_decode(
     text: join([
-      "{\"schema\": \"", alignment_cadence_state_schema as String,
+      "{\"schema\": \"", gunbc.roadmap.roadmap_alignment.alignment_cadence_state_schema as String,
       "\", \"level_intervals\": [20], \"last_verdicts\": [{\"kind\": \"vibes\"}]}",
     ], ""),
   ) {
-    AlignmentCadenceStateNotDecodable { reason: _ } => true
-    AlignmentCadenceStateDecoded { state: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateNotDecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_alignment.AlignmentCadenceStateDecoded { state: _ } => false
   }
 }
 
-fn task_a_link() -> AlignmentChainLink {
-  AlignmentChainLink { node_id: "task-a", purpose: "Task A headline", boundary: "Task A boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost" }
+fn task_a_link() -> gunbc.roadmap.roadmap_alignment.AlignmentChainLink {
+  gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: "task-a", purpose: "Task A headline", boundary: "Task A boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost" }
 }
 
-fn resolved_with(reached: List<Result>) -> AlignmentResolvedChain {
-  AlignmentResolvedChain { task: task_a_link(), results: reached, root: alignment_root_pointer_fixture() }
+fn resolved_with(reached: std.types.List<gunbc.planning.result.Result>) -> gunbc.roadmap.roadmap_alignment.AlignmentResolvedChain {
+  gunbc.roadmap.roadmap_alignment.AlignmentResolvedChain { task: task_a_link(), results: reached, root: alignment_root_pointer_fixture() }
 }
 
-fn three_level_resolved() -> AlignmentResolvedChain { resolved_with(reached: [result_one()]) }
+fn three_level_resolved() -> gunbc.roadmap.roadmap_alignment.AlignmentResolvedChain { resolved_with(reached: [result_one()]) }
 
-fn three_level_chained() -> AlignmentChain {
-  AlignmentChained { task: task_a_link(), results: [result_one()], root: alignment_root_pointer_fixture() }
+fn three_level_chained() -> gunbc.roadmap.roadmap_alignment.AlignmentChain {
+  gunbc.roadmap.roadmap_alignment.AlignmentChained { task: task_a_link(), results: [result_one()], root: alignment_root_pointer_fixture() }
 }
 
-fn alignment_root_pointer_fixture() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.design_document", decl_name: "design_document")
+fn alignment_root_pointer_fixture() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "design_document")
 }
 
-fn base_state() -> AlignmentCadenceState {
-  AlignmentCadenceState {
+fn base_state() -> gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
+  gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
     level_intervals: [20, 200, 2000, 20000],
-    last_verdicts: [Aligned, Aligned, Aligned, Aligned],
+    last_verdicts: [gunbc.roadmap.roadmap_alignment_verdict.Aligned, gunbc.roadmap.roadmap_alignment_verdict.Aligned, gunbc.roadmap.roadmap_alignment_verdict.Aligned, gunbc.roadmap.roadmap_alignment_verdict.Aligned],
   }
 }
 
 test fn with_base_intervals_the_due_set_grows_by_magnitude() -> Bool {
   let chain = three_level_resolved()
-  count(alignment_levels_due(chain: chain, turns_elapsed: 20, state: base_state())) == 1
-    && count(alignment_levels_due(chain: chain, turns_elapsed: 40, state: base_state())) == 1
-    && count(alignment_levels_due(chain: chain, turns_elapsed: 200, state: base_state())) == 2
-    && count(alignment_levels_due(chain: chain, turns_elapsed: 2000, state: base_state())) == 3
-    && count(alignment_levels_due(chain: chain, turns_elapsed: 20000, state: base_state())) == 3
-    && count(alignment_levels_due(chain: resolved_with(reached: []), turns_elapsed: 20000, state: base_state())) == 2
+  count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: chain, turns_elapsed: 20, state: base_state())) == 1
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: chain, turns_elapsed: 40, state: base_state())) == 1
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: chain, turns_elapsed: 200, state: base_state())) == 2
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: chain, turns_elapsed: 2000, state: base_state())) == 3
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: chain, turns_elapsed: 20000, state: base_state())) == 3
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: resolved_with(reached: []), turns_elapsed: 20000, state: base_state())) == 2
 }
 
 test fn turn_zero_is_dispatch_not_a_checkpoint_nothing_is_due() -> Bool {
-  count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 0, state: base_state())) == 0
-    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 0 - 5, state: base_state())) == 0
+  count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 0, state: base_state())) == 0
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 0 - 5, state: base_state())) == 0
 }
 
 test fn the_task_level_closes_every_due_set() -> Bool {
-  let due = alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 200, state: base_state())
+  let due = gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 200, state: base_state())
   count(due) == 2
     && match due.last() {
-      Present { value: TaskContractLevel { link } } => link.node_id == "task-a"
+      Present { value: gunbc.roadmap.roadmap_alignment.TaskContractLevel { link } } => link.node_id == "task-a"
       _ => false
     }
     && match due.first() {
-      Present { value: ResultIntentLevel { results: reached } } => result_ids(reached: reached) == ["result-one"]
+      Present { value: gunbc.roadmap.roadmap_alignment.ResultIntentLevel { results: reached } } => result_ids(reached: reached) == ["result-one"]
       _ => false
     }
 }
 
 test fn the_adaptive_state_replaces_the_base_interval_a_shortened_level_comes_due_sooner() -> Bool {
-  let adaptive = AlignmentCadenceState {
+  let adaptive = gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
     level_intervals: [20, 196, 2000, 20000],
-    last_verdicts: [Aligned, Misaligned { direction: "drift" }, Aligned, Aligned],
+    last_verdicts: [gunbc.roadmap.roadmap_alignment_verdict.Aligned, gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "drift" }, gunbc.roadmap.roadmap_alignment_verdict.Aligned, gunbc.roadmap.roadmap_alignment_verdict.Aligned],
   }
-  count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 980, state: base_state())) == 1
-    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 980, state: adaptive)) == 2
+  count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 980, state: base_state())) == 1
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 980, state: adaptive)) == 2
 }
 
 test fn a_state_that_predates_a_level_starts_that_level_at_its_declared_base() -> Bool {
-  let partial = AlignmentCadenceState {
+  let partial = gunbc.roadmap.roadmap_alignment.AlignmentCadenceState {
     level_intervals: [10],
-    last_verdicts: [Aligned],
+    last_verdicts: [gunbc.roadmap.roadmap_alignment_verdict.Aligned],
   }
-  count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 200, state: partial)) == 2
-    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 20, state: partial)) == 1
-    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 2000, state: partial)) == 3
+  count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 200, state: partial)) == 2
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 20, state: partial)) == 1
+    && count(gunbc.roadmap.roadmap_alignment.alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 2000, state: partial)) == 3
 }
 
 test fn an_undeclared_row_resolves_unresolved_refused_by_name() -> Bool {
-  let refusal_text = alignment_refusal_reason(cause: AlignmentRowUndeclared { node_id: "ghost" })
-  match alignment_resolve_chain(
-    chain: alignment_chain(node_id: "ghost", nodes: fixture_nodes(), reached: [result_one()]),
+  let refusal_text = gunbc.roadmap.roadmap_alignment.alignment_refusal_reason(cause: gunbc.roadmap.roadmap_alignment.AlignmentRowUndeclared { node_id: "ghost" })
+  match gunbc.roadmap.roadmap_alignment.alignment_resolve_chain(
+    chain: gunbc.roadmap.roadmap_alignment.alignment_chain(node_id: "ghost", nodes: fixture_nodes(), reached: [result_one()]),
     turns_elapsed: 200,
     state: base_state(),
   ) {
-    AlignmentUnresolved { cause } =>
+    gunbc.roadmap.roadmap_alignment.AlignmentUnresolved { cause } =>
       match cause {
-        AlignmentRowUndeclared { node_id } => node_id == "ghost"
+        gunbc.roadmap.roadmap_alignment.AlignmentRowUndeclared { node_id } => node_id == "ghost"
       }
-    AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => false
   }
     && string_contains(s: refusal_text, pattern: "ghost")
 }
 
 test fn the_ready_resolution_carries_the_chain_the_due_levels_and_the_rendered_prompt() -> Bool {
-  match alignment_resolve_chain(chain: three_level_chained(), turns_elapsed: 200, state: base_state()) {
-    AlignmentReady { chain, due_levels, rendered_prompt } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_resolve_chain(chain: three_level_chained(), turns_elapsed: 200, state: base_state()) {
+    gunbc.roadmap.roadmap_alignment.AlignmentReady { chain, due_levels, rendered_prompt } =>
       chain.task.node_id == "task-a"
         && result_ids(reached: chain.results) == ["result-one"]
         && count(due_levels) == 2
-        && count(alignment_levels(chain: chain)) == 3
+        && count(gunbc.roadmap.roadmap_alignment.alignment_levels(chain: chain)) == 3
         && rendered_prompt != ""
-    AlignmentUnresolved { cause: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentUnresolved { cause: _ } => false
   }
 }
 
-fn first_line_containing(lines: List<String>, needle: String, from: Int) -> Int? {
+fn first_line_containing(lines: std.types.List<String>, needle: String, from: Int) -> Int? {
   fold(lines, init: { seen: 0, hit: none }, f: fn(acc, line) {
     let already = match acc.hit {
       Present { value: _ } => true
@@ -478,7 +439,7 @@ fn first_line_containing(lines: List<String>, needle: String, from: Int) -> Int?
   }).hit
 }
 
-fn render_lists_ids_in_order(rendered: String, ordered_ids: List<String>) -> Bool {
+fn render_lists_ids_in_order(rendered: String, ordered_ids: std.types.List<String>) -> Bool {
   let lines = split(s: rendered, delimiter: "\n")
   let scan = fold(ordered_ids, init: { from: 0, ok: true }, f: fn(acc, id) {
     if !acc.ok {
@@ -498,9 +459,9 @@ fn render_lists_ids_in_order(rendered: String, ordered_ids: List<String>) -> Boo
 }
 
 test fn the_rendered_prompt_carries_the_root_the_results_and_the_task_in_order() -> Bool {
-  match alignment_resolve_chain(chain: three_level_chained(), turns_elapsed: 1, state: alignment_base_cadence_state()) {
-    AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
-      string_contains(s: rendered_prompt, pattern: alignment_l0_pointer)
+  match gunbc.roadmap.roadmap_alignment.alignment_resolve_chain(chain: three_level_chained(), turns_elapsed: 1, state: gunbc.roadmap.roadmap_alignment.alignment_base_cadence_state()) {
+    gunbc.roadmap.roadmap_alignment.AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
+      string_contains(s: rendered_prompt, pattern: gunbc.roadmap.roadmap_alignment.alignment_l0_pointer)
         && !string_contains(s: rendered_prompt, pattern: "Ask:")
         && string_contains(s: rendered_prompt, pattern: "L1 result intent: result-one: Result One name")
         && string_contains(s: rendered_prompt, pattern: "checks: native v2.test.claim.fixture::fixture_holds")
@@ -508,25 +469,25 @@ test fn the_rendered_prompt_carries_the_root_the_results_and_the_task_in_order()
         && string_contains(s: rendered_prompt, pattern: "red control: fixture red control")
         && !string_contains(s: rendered_prompt, pattern: "contribution to parent")
         && render_lists_ids_in_order(rendered: rendered_prompt, ordered_ids: ["result-one", "task-a"])
-    AlignmentUnresolved { cause: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentUnresolved { cause: _ } => false
   }
 }
 
 test fn a_chain_that_reaches_no_result_renders_the_task_directly_under_the_root() -> Bool {
-  match alignment_resolve_chain(chain: AlignmentChained { task: task_a_link(), results: [], root: alignment_root_pointer_fixture() }, turns_elapsed: 1, state: alignment_base_cadence_state()) {
-    AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_resolve_chain(chain: (gunbc.roadmap.roadmap_alignment.AlignmentChained { task: task_a_link(), results: [], root: alignment_root_pointer_fixture() }), turns_elapsed: 1, state: gunbc.roadmap.roadmap_alignment.alignment_base_cadence_state()) {
+    gunbc.roadmap.roadmap_alignment.AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
       string_contains(s: rendered_prompt, pattern: "L1 task contract: task-a: Task A headline")
         && !string_contains(s: rendered_prompt, pattern: "result intent")
-    AlignmentUnresolved { cause: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentUnresolved { cause: _ } => false
   }
 }
 
 test fn the_chain_fingerprint_moves_when_a_result_moves() -> Bool {
-  let base = alignment_chain_fingerprint(chain: resolved_with(reached: [result_one(), result_two()]))
-  let renamed = alignment_chain_fingerprint(chain: resolved_with(reached: [fixture_result(id: "result-one", name: "Result One renamed"), result_two()]))
-  let reordered = alignment_chain_fingerprint(chain: resolved_with(reached: [result_two(), result_one()]))
-  let dropped = alignment_chain_fingerprint(chain: resolved_with(reached: [result_one()]))
-  base == alignment_chain_fingerprint(chain: resolved_with(reached: [result_one(), result_two()]))
+  let base = gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: resolved_with(reached: [result_one(), result_two()]))
+  let renamed = gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: resolved_with(reached: [fixture_result(id: "result-one", name: "Result One renamed"), result_two()]))
+  let reordered = gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: resolved_with(reached: [result_two(), result_one()]))
+  let dropped = gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: resolved_with(reached: [result_one()]))
+  base == gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: resolved_with(reached: [result_one(), result_two()]))
     && base != renamed
     && base != reordered
     && base != dropped
@@ -534,8 +495,8 @@ test fn the_chain_fingerprint_moves_when_a_result_moves() -> Bool {
 }
 
 test fn production_resolution_carries_the_declared_result_and_never_a_dependent() -> Bool {
-  match alignment_resolve(node_id: "literal-elaboration", turns_elapsed: 1, state: alignment_base_cadence_state()) {
-    AlignmentReady { chain, due_levels: _, rendered_prompt } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_resolve(node_id: "literal-elaboration", turns_elapsed: 1, state: gunbc.roadmap.roadmap_alignment.alignment_base_cadence_state()) {
+    gunbc.roadmap.roadmap_alignment.AlignmentReady { chain, due_levels: _, rendered_prompt } =>
       any(chain.results, r => (r.id as String) == "native-seven-typed")
         && string_contains(s: rendered_prompt, pattern: "L1 result intent: native-seven-typed")
         && !string_contains(s: rendered_prompt, pattern: "result intent: native-seven:")
@@ -543,89 +504,89 @@ test fn production_resolution_carries_the_declared_result_and_never_a_dependent(
   }
 }
 
-fn dispatchable_node_ids() -> List<String> {
-  declared_roadmap_nodes()
+fn dispatchable_node_ids() -> std.types.List<String> {
+  gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
     |> filter(n => match n.execution {
-      ExecutionContract { validations: _, extra_capabilities: _, path_scope: _, source_roots: _ } => true
-      ExecutionContractUnspecified => false
-      NotAgentWork { mode: _ } => false
+      gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations: _, extra_capabilities: _, path_scope: _, source_roots: _ } => true
+      gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified => false
+      gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: _ } => false
     })
     |> map(n => n.node as String)
 }
 
 test fn every_dispatchable_node_resolves_its_task_contract() -> Bool {
-  let nodes = declared_roadmap_nodes()
-  let index = alignment_index(nodes: nodes)
+  let nodes = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
+  let index = gunbc.roadmap.roadmap_alignment.alignment_index(nodes: nodes)
   fold(dispatchable_node_ids(), init: true, f: fn(ok, id) {
-    ok && match alignment_chain_in(node_id: id, index: index, reached: []) {
-      AlignmentChained { task: _, results: _, root: _ } => true
+    ok && match gunbc.roadmap.roadmap_alignment.alignment_chain_in(node_id: id, index: index, reached: []) {
+      gunbc.roadmap.roadmap_alignment.AlignmentChained { task: _, results: _, root: _ } => true
       _ => false
     }
   })
 }
 
-fn sample_binding() -> AlignmentBinding {
-  AlignmentBinding { attempt_identity: "worker:task-a-deadbeef", fingerprint: alignment_chain_fingerprint(chain: three_level_resolved()) }
+fn sample_binding() -> gunbc.roadmap.roadmap_alignment.AlignmentBinding {
+  gunbc.roadmap.roadmap_alignment.AlignmentBinding { attempt_identity: "worker:task-a-deadbeef", fingerprint: gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: three_level_resolved()) }
 }
 
 test fn the_binding_codec_round_trips_the_identity_and_fingerprint() -> Bool {
   let binding = sample_binding()
-  match alignment_binding_decode(text: alignment_binding_text(binding: binding)) {
-    AlignmentBindingNotDecodable { reason: _ } => false
-    AlignmentBindingDecoded { binding: decoded } =>
+  match gunbc.roadmap.roadmap_alignment.alignment_binding_decode(text: gunbc.roadmap.roadmap_alignment.alignment_binding_text(binding: binding)) {
+    gunbc.roadmap.roadmap_alignment.AlignmentBindingNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentBindingDecoded { binding: decoded } =>
       decoded.attempt_identity == "worker:task-a-deadbeef"
         && decoded.fingerprint == binding.fingerprint
-        && alignment_binding_text(binding: decoded) == alignment_binding_text(binding: binding)
+        && gunbc.roadmap.roadmap_alignment.alignment_binding_text(binding: decoded) == gunbc.roadmap.roadmap_alignment.alignment_binding_text(binding: binding)
   }
 }
 
 test fn a_binding_without_the_schema_wall_refuses() -> Bool {
-  (match alignment_binding_decode(
+  (match gunbc.roadmap.roadmap_alignment.alignment_binding_decode(
     text: "{\"attempt_identity\": \"worker:task-a-deadbeef\", \"fingerprint\": \"fp\"}",
   ) {
-    AlignmentBindingNotDecodable { reason } => string_contains(s: reason, pattern: "schema")
-    AlignmentBindingDecoded { binding: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentBindingNotDecodable { reason } => string_contains(s: reason, pattern: "schema")
+    gunbc.roadmap.roadmap_alignment.AlignmentBindingDecoded { binding: _ } => false
   })
-    && (match alignment_binding_decode(
+    && (match gunbc.roadmap.roadmap_alignment.alignment_binding_decode(
       text: "{\"schema\": \"roadmap-alignment-binding/v2\", \"attempt_identity\": \"worker:task-a-deadbeef\", \"fingerprint\": \"fp\"}",
     ) {
-      AlignmentBindingNotDecodable { reason: _ } => true
-      AlignmentBindingDecoded { binding: _ } => false
+      gunbc.roadmap.roadmap_alignment.AlignmentBindingNotDecodable { reason: _ } => true
+      gunbc.roadmap.roadmap_alignment.AlignmentBindingDecoded { binding: _ } => false
     })
-    && (match alignment_binding_decode(
-      text: join(["{\"schema\": \"", alignment_binding_schema as String, "\", \"attempt_identity\": \"worker:task-a-deadbeef\"}"], ""),
+    && (match gunbc.roadmap.roadmap_alignment.alignment_binding_decode(
+      text: join(["{\"schema\": \"", gunbc.roadmap.roadmap_alignment.alignment_binding_schema as String, "\", \"attempt_identity\": \"worker:task-a-deadbeef\"}"], ""),
     ) {
-      AlignmentBindingNotDecodable { reason: _ } => true
-      AlignmentBindingDecoded { binding: _ } => false
+      gunbc.roadmap.roadmap_alignment.AlignmentBindingNotDecodable { reason: _ } => true
+      gunbc.roadmap.roadmap_alignment.AlignmentBindingDecoded { binding: _ } => false
     })
 }
 
-fn link_with(node_id: String, field: String, value: String) -> AlignmentChainLink {
-  let base = AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
+fn link_with(node_id: String, field: String, value: String) -> gunbc.roadmap.roadmap_alignment.AlignmentChainLink {
+  let base = gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
   if field == "purpose" {
-    AlignmentChainLink { node_id: node_id, purpose: value, boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
+    gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: value, boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
   } else if field == "boundary" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: value, current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
+    gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: "P", boundary: value, current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
   } else if field == "current_approach" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: value, red_control: "R", handback: "H", displaced_cost: "D" }
+    gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: value, red_control: "R", handback: "H", displaced_cost: "D" }
   } else if field == "red_control" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: value, handback: "H", displaced_cost: "D" }
+    gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: value, handback: "H", displaced_cost: "D" }
   } else if field == "handback" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: value, displaced_cost: "D" }
+    gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: value, displaced_cost: "D" }
   } else if field == "displaced_cost" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: value }
+    gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: value }
   } else {
     base
   }
 }
 
-fn chain_with_task(link: AlignmentChainLink) -> AlignmentResolvedChain {
-  AlignmentResolvedChain { task: link, results: [], root: alignment_root_pointer_fixture() }
+fn chain_with_task(link: gunbc.roadmap.roadmap_alignment.AlignmentChainLink) -> gunbc.roadmap.roadmap_alignment.AlignmentResolvedChain {
+  gunbc.roadmap.roadmap_alignment.AlignmentResolvedChain { task: link, results: [], root: alignment_root_pointer_fixture() }
 }
 
 test fn every_carried_field_moves_the_fingerprint() -> Bool {
-  let base = alignment_chain_fingerprint(chain: chain_with_task(link: link_with(node_id: "t", field: "", value: "")))
+  let base = gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: chain_with_task(link: link_with(node_id: "t", field: "", value: "")))
   fold(["purpose", "boundary", "current_approach", "red_control", "handback", "displaced_cost"], init: true, f: fn(ok, field) {
-    ok && base != alignment_chain_fingerprint(chain: chain_with_task(link: link_with(node_id: "t", field: field, value: "MUTATED")))
+    ok && base != gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: chain_with_task(link: link_with(node_id: "t", field: field, value: "MUTATED")))
   })
 }

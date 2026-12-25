@@ -1,40 +1,19 @@
 module test.claim.long.dp_m3_subject_ref_resolution_witness
 
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import std.algebra { list_snoc_item, length }
-import std.decl_ref { decl_ref }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Https, Uri }
-import v2.lens.enforcement.receipts { enforcement_red_probe_body_leaf }
-import v2.lens.module_graph { ModuleDeclarationFact }
-import v2.std.decl_index {
-  DeclFact,
-  FnItem,
-  SubjectLiteral,
-  SubjectNamedReference,
-  SubjectNotLiteral,
-  DeclarationNamedReference
-}
-import v2.std.decl_ref_resolution_host {
-  DeclarationRefAmbiguous,
-  DeclarationRefResolutionCensus,
-  resolve_declaration_ref
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data cron_subject_rows: List<ModuleDeclarationFact> = [
-  ModuleDeclarationFact { module: "extdeps.cron", path: "dag/extdeps/cron.dag" }
+data cron_subject_rows: List<v2.lens.module_graph.ModuleDeclarationFact> = [
+  v2.lens.module_graph.ModuleDeclarationFact { module: "extdeps.cron", path: "dag/extdeps/cron.dag" }
 ]
 
 test fn duplicate_subject_name_refuses_ambiguous() -> Bool {
   let facts = [
-    DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: FnItem, node: enforcement_red_probe_body_leaf, rel_path: "synthetic/a.dag" },
-    DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: FnItem, node: enforcement_red_probe_body_leaf, rel_path: "synthetic/b.dag" },
+    v2.std.decl_index.DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: v2.std.decl_index.FnItem, node: v2.lens.enforcement.receipts.enforcement_red_probe_body_leaf, rel_path: "synthetic/a.dag" },
+    v2.std.decl_index.DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: v2.std.decl_index.FnItem, node: v2.lens.enforcement.receipts.enforcement_red_probe_body_leaf, rel_path: "synthetic/b.dag" },
   ]
-  match resolve_declaration_ref(ref: decl_ref(module_path: "extdeps.cron", decl_name: "dp_m3b_duplicate_subject"), facts: facts, modules: cron_subject_rows) {
-    DeclarationRefAmbiguous { reference: _, candidates: c } => length(xs: c) == 2
+  match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: std.decl_ref.decl_ref(module_path: "extdeps.cron", decl_name: "dp_m3b_duplicate_subject"), facts: facts, modules: cron_subject_rows) {
+    v2.std.decl_ref_resolution_host.DeclarationRefAmbiguous { reference: _, candidates: c } => std.algebra.length(xs: c) == 2
     _ => false
   }
 }

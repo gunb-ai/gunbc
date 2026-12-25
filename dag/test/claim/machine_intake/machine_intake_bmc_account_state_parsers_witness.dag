@@ -1,40 +1,5 @@
 module test.claim.machine_intake.machine_intake_bmc_account_state_parsers_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.algebra { list_at_optional }
-import gunbc.machine_intake.bmc_account_state_parsers {
-  AccountEntryRead,
-  AccountEntryUnreadable,
-  AccountsCollectionRead,
-  AccountsCollectionUnreadable,
-  IpmiCensusAccepted,
-  IpmiCensusAuthenticationRefused,
-  IpmiCensusUnreadable,
-  IpmiUserAccessRowsMalformed,
-  IpmiUserAccessRowsRead,
-  ipmi_authenticated_census_read,
-  ipmi_lan_threshold_from_print,
-  ipmi_user_access_rows,
-  redfish_account_entry_from_body,
-  redfish_account_names_from_collection,
-  redfish_account_service_lockout_from_body,
-}
-import extdeps.bmc.redfish {
-  RedfishAccountServiceLockoutPropertiesNotAuthenticated,
-  RedfishAccountServiceLockoutPropertiesRead,
-  RedfishAccountServiceLockoutPropertiesUnreadable,
-}
-import extdeps.bmc.ipmi_channel {
-  IpmiChannelNumber,
-  IpmiLanBadPasswordThresholdNotAvailable,
-  IpmiLanBadPasswordThresholdRead,
-  IpmiLanBadPasswordThresholdReadFailed,
-  IpmiLanBadPasswordThresholdVerdict,
-  IpmiPrivilegeAdministrator,
-  IpmiPrivilegeNoAccess,
-  IpmiPrivilegeOem,
-}
 
 fn h11ssl_lan_print_capture() -> String {
   join(
@@ -55,9 +20,9 @@ fn h11ssl_lan_print_capture() -> String {
 }
 
 test fn the_h11ssl_lan_print_capture_decodes_the_served_threshold() -> Bool {
-  let verdict = ipmi_lan_threshold_from_print(text: h11ssl_lan_print_capture(), channel: 1)
+  let verdict = gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(text: h11ssl_lan_print_capture(), channel: 1)
   match verdict {
-    IpmiLanBadPasswordThresholdRead { channel: _, served: s } =>
+    extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead { channel: _, served: s } =>
       s.invalid_password_disable &&
         s.bad_password_threshold == 3 &&
         s.attempt_count_reset_secs == 300 &&
@@ -68,184 +33,402 @@ test fn the_h11ssl_lan_print_capture_decodes_the_served_threshold() -> Bool {
 
 test fn a_capture_without_the_threshold_is_not_available() -> Bool {
   let verdict =
-    ipmi_lan_threshold_from_print(
+    gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
       text: "IP Address Source       : DHCP Address\nIP Address              : 192.168.1.9",
       channel: 1,
     )
   match verdict {
-    IpmiLanBadPasswordThresholdNotAvailable { channel: _ } => true
+    extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdNotAvailable { channel: _ } => true
     _ => false
   }
 }
 
 test fn a_malformed_threshold_is_read_failed_never_a_default() -> Bool {
   let verdict =
-    ipmi_lan_threshold_from_print(
+    gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
       text: "Bad Password Threshold  : oops\nInvalid password disable: yes\nAttempt Count Reset Int.: 300\nUser Lockout Interval   : 300",
       channel: 1,
     )
   match verdict {
-    IpmiLanBadPasswordThresholdReadFailed { channel: _, detail: _ } => true
+    extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed { channel: _, detail: _ } => true
     _ => false
   }
 }
 
 test fn the_committed_getaccess_table_decodes_every_row() -> Bool {
   let getaccess_capture = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   admin            false   false      true       ADMINISTRATOR\n2   operator           false   false      true       ADMINISTRATOR\n3                  true    false      false      NO ACCESS\n4   OEM                false   false      true       OEM\n5                  false   false      false      NO ACCESS\n6                  false   false      false      NO ACCESS\n7                  false   false      false      NO ACCESS\n8                  false   false      false      NO ACCESS\n9                  false   false      false      NO ACCESS\n10                 false   false      false      NO ACCESS\n11                 false   false      false      NO ACCESS\n12                 false   false      false      NO ACCESS\n13                 false   false      false      NO ACCESS\n14                 false   false      false      NO ACCESS\n15                 false   false      false      NO ACCESS\n"
-  match ipmi_user_access_rows(text: getaccess_capture, channel: 1) {
-    IpmiUserAccessRowsRead { rows: rows } =>
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_user_access_rows(text: getaccess_capture, channel: 1) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiUserAccessRowsRead { rows: rows } =>
       rows.length() == 15
-        && (match list_at_optional(xs: rows, index: 0) {
-             Present { value: r } => r.user == 1 && r.channel == 1 && r.privilege == IpmiPrivilegeAdministrator
-             Absent => false
+        && (match std.algebra.list_at_optional(xs: rows, index: 0) {
+             std.optional.Present { value: r } => r.user == 1 && r.channel == 1 && r.privilege == extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator
+             std.optional.Absent => false
            })
-        && (match list_at_optional(xs: rows, index: 1) {
-             Present { value: r } => r.user == 2 && r.privilege == IpmiPrivilegeAdministrator
-             Absent => false
+        && (match std.algebra.list_at_optional(xs: rows, index: 1) {
+             std.optional.Present { value: r } => r.user == 2 && r.privilege == extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator
+             std.optional.Absent => false
            })
-        && (match list_at_optional(xs: rows, index: 2) {
-             Present { value: r } => r.user == 3 && r.privilege == IpmiPrivilegeNoAccess
-             Absent => false
+        && (match std.algebra.list_at_optional(xs: rows, index: 2) {
+             std.optional.Present { value: r } => r.user == 3 && r.privilege == extdeps.bmc.ipmi_channel.IpmiPrivilegeNoAccess
+             std.optional.Absent => false
            })
-        && (match list_at_optional(xs: rows, index: 3) {
-             Present { value: r } => r.user == 4 && r.privilege == IpmiPrivilegeOem
-             Absent => false
+        && (match std.algebra.list_at_optional(xs: rows, index: 3) {
+             std.optional.Present { value: r } => r.user == 4 && r.privilege == extdeps.bmc.ipmi_channel.IpmiPrivilegeOem
+             std.optional.Absent => false
            })
-        && (match list_at_optional(xs: rows, index: 14) {
-             Present { value: r } => r.user == 15 && r.privilege == IpmiPrivilegeNoAccess
-             Absent => false
+        && (match std.algebra.list_at_optional(xs: rows, index: 14) {
+             std.optional.Present { value: r } => r.user == 15 && r.privilege == extdeps.bmc.ipmi_channel.IpmiPrivilegeNoAccess
+             std.optional.Absent => false
            })
-    IpmiUserAccessRowsMalformed { detail: _ } => false
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiUserAccessRowsMalformed { detail: _ } => false
   }
 }
 
 test fn a_malformed_privilege_word_refuses_never_a_defaulted_row() -> Bool {
   let bad = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   admin            false   false      false      SUPERVISOR\n"
-  match ipmi_user_access_rows(text: bad, channel: 1) {
-    IpmiUserAccessRowsMalformed { detail: detail } => detail == "1   admin            false   false      false      SUPERVISOR"
-    IpmiUserAccessRowsRead { rows: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_user_access_rows(text: bad, channel: 1) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiUserAccessRowsMalformed { detail: detail } => detail == "1   admin            false   false      false      SUPERVISOR"
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiUserAccessRowsRead { rows: _ } => false
   }
 }
 
 test fn a_flag_column_of_garbage_refuses_though_the_carrier_drops_the_flags() -> Bool {
   let bad = "1   admin            false   maybe      true       ADMINISTRATOR"
-  match ipmi_user_access_rows(text: bad, channel: 1) {
-    IpmiUserAccessRowsMalformed { detail: detail } => detail == bad
-    IpmiUserAccessRowsRead { rows: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_user_access_rows(text: bad, channel: 1) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiUserAccessRowsMalformed { detail: detail } => detail == bad
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiUserAccessRowsRead { rows: _ } => false
   }
 }
 
 test fn an_authenticated_census_table_reads_as_accepted_with_its_rows() -> Bool {
   let table = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   root             false   false      true       ADMINISTRATOR\n"
-  match ipmi_authenticated_census_read(text: table, channel: 1) {
-    IpmiCensusAccepted { rows: rows } => rows.length() == 1 && (match list_at_optional(xs: rows, index: 0) {
-      Present { value: r } => r.user == 1 && r.channel == 1 && r.privilege == IpmiPrivilegeAdministrator
-      Absent => false
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: table, channel: 1) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAccepted { rows: rows } => rows.length() == 1 && (match std.algebra.list_at_optional(xs: rows, index: 0) {
+      std.optional.Present { value: r } => r.user == 1 && r.channel == 1 && r.privilege == extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator
+      std.optional.Absent => false
     })
     _ => false
   }
 }
 
 test fn a_refused_authenticated_credential_is_read_as_refused_not_malformed() -> Bool {
-  let rakp = match ipmi_authenticated_census_read(text: "Error (0): RAKP 2 HMAC is invalid", channel: 8) {
-    IpmiCensusAuthenticationRefused { detail: _ } => true
+  let rakp = match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: "Error (0): RAKP 2 HMAC is invalid", channel: 8) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAuthenticationRefused { detail: _ } => true
     _ => false
   }
-  let unknown = match ipmi_authenticated_census_read(text: "Error: Unauthorized name", channel: 8) {
-    IpmiCensusAuthenticationRefused { detail: _ } => true
+  let unknown = match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: "Error: Unauthorized name", channel: 8) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAuthenticationRefused { detail: _ } => true
     _ => false
   }
-  let priv = match ipmi_authenticated_census_read(text: "Insufficient privilege level", channel: 8) {
-    IpmiCensusAuthenticationRefused { detail: _ } => true
+  let priv = match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: "Insufficient privilege level", channel: 8) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAuthenticationRefused { detail: _ } => true
     _ => false
   }
   rakp && unknown && priv
 }
 
 test fn an_unestablished_session_is_unreadable_never_a_refused_credential() -> Bool {
-  match ipmi_authenticated_census_read(text: "Error: Unable to establish IPMI v2 / RMCP+ session", channel: 8) {
-    IpmiCensusUnreadable { detail: _ } => true
-    IpmiCensusAuthenticationRefused { detail: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: "Error: Unable to establish IPMI v2 / RMCP+ session", channel: 8) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusUnreadable { detail: _ } => true
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAuthenticationRefused { detail: _ } => false
     _ => false
   }
 }
 
 test fn an_unserved_command_is_unreadable_never_a_refused_credential() -> Bool {
-  match ipmi_authenticated_census_read(text: "Unknown command (0x00)", channel: 8) {
-    IpmiCensusUnreadable { detail: _ } => true
-    IpmiCensusAuthenticationRefused { detail: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: "Unknown command (0x00)", channel: 8) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusUnreadable { detail: _ } => true
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAuthenticationRefused { detail: _ } => false
     _ => false
   }
 }
 
 test fn an_empty_census_is_unreadable_never_a_refused_reading() -> Bool {
-  match ipmi_authenticated_census_read(text: "", channel: 8) {
-    IpmiCensusUnreadable { detail: _ } => true
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: "", channel: 8) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusUnreadable { detail: _ } => true
     _ => false
   }
 }
 
 test fn a_garbage_census_is_unreadable_never_a_defaulted_acceptance() -> Bool {
-  match ipmi_authenticated_census_read(text: "check-password: ok token invoked lookup successful", channel: 8) {
-    IpmiCensusUnreadable { detail: _ } => true
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: "check-password: ok token invoked lookup successful", channel: 8) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusUnreadable { detail: _ } => true
     _ => false
   }
 }
 
 test fn the_committed_srv13_accounts_collection_decodes_its_members() -> Bool {
   let body = "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts\",\"Members\":[{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\"}],\"Members@odata.count\":1}"
-  match redfish_account_names_from_collection(body: body) {
-    AccountsCollectionRead { names: names } =>
-      names.length() == 1 && (match list_at_optional(xs: names, index: 0) {
-        Present { value: n } => n == "root"
-        Absent => false
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_names_from_collection(body: body) {
+    gunbc.machine_intake.bmc_account_state_parsers.AccountsCollectionRead { names: names } =>
+      names.length() == 1 && (match std.algebra.list_at_optional(xs: names, index: 0) {
+        std.optional.Present { value: n } => n == "root"
+        std.optional.Absent => false
       })
-    AccountsCollectionUnreadable { detail: _ } => false
+    gunbc.machine_intake.bmc_account_state_parsers.AccountsCollectionUnreadable { detail: _ } => false
   }
 }
 
 test fn a_collection_whose_count_contradicts_its_members_is_unreadable() -> Bool {
   let body = "{\"Members\":[{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\"}],\"Members@odata.count\":2}"
-  match redfish_account_names_from_collection(body: body) {
-    AccountsCollectionUnreadable { detail: _ } => true
-    AccountsCollectionRead { names: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_names_from_collection(body: body) {
+    gunbc.machine_intake.bmc_account_state_parsers.AccountsCollectionUnreadable { detail: _ } => true
+    gunbc.machine_intake.bmc_account_state_parsers.AccountsCollectionRead { names: _ } => false
   }
 }
 
 test fn the_manager_account_body_decodes_name_enabled_and_identity() -> Bool {
   let body = "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\",\"UserName\":\"root\",\"Enabled\":true}"
-  match redfish_account_entry_from_body(body: body, managed_name: "root") {
-    AccountEntryRead { entry: e } => e.name == "root" && e.enabled && e.is_managed_account
-    AccountEntryUnreadable { detail: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_entry_from_body(body: body, managed_name: "root") {
+    gunbc.machine_intake.bmc_account_state_parsers.AccountEntryRead { entry: e } => e.name == "root" && e.enabled && e.is_managed_account
+    gunbc.machine_intake.bmc_account_state_parsers.AccountEntryUnreadable { detail: _ } => false
   }
 }
 
 test fn a_manager_account_without_enabled_is_unreadable_never_defaulted() -> Bool {
   let body = "{\"UserName\":\"root\"}"
-  match redfish_account_entry_from_body(body: body, managed_name: "root") {
-    AccountEntryUnreadable { detail: _ } => true
-    AccountEntryRead { entry: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_entry_from_body(body: body, managed_name: "root") {
+    gunbc.machine_intake.bmc_account_state_parsers.AccountEntryUnreadable { detail: _ } => true
+    gunbc.machine_intake.bmc_account_state_parsers.AccountEntryRead { entry: _ } => false
   }
 }
 
 test fn the_openbmc_account_service_body_decodes_the_lockout_props() -> Bool {
   let body = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":600,\"AccountLockoutCounterResetAfter\":600,\"AccountLockoutCounterResetEnabled\":true}"
-  match redfish_account_service_lockout_from_body(body: body) {
-    RedfishAccountServiceLockoutPropertiesRead { served: served } =>
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: body) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: served } =>
       served.account_lockout_threshold == 3
-        && (match served.account_lockout_duration { Present { value: d } => d == 600 Absent => false })
-        && (match served.account_lockout_counter_reset_after { Present { value: a } => a == 600 Absent => false })
-        && (match served.account_lockout_counter_reset_enabled { Present { value: e } => e Absent => false })
-    RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
-    RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+        && (match served.account_lockout_duration { std.optional.Present { value: d } => d == 600 std.optional.Absent => false })
+        && (match served.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 600 std.optional.Absent => false })
+        && (match served.account_lockout_counter_reset_enabled { std.optional.Present { value: e } => e std.optional.Absent => false })
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
   }
+}
+
+test fn a_negative_counter_reset_after_or_duration_is_malformed_never_absent() -> Bool {
+  let negative_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":-1}"
+  let negative_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":-1}"
+  let maximum_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":4294967295}"
+  let beyond_maximum_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":4294967296}"
+  let string_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":\"600\"}"
+  let null_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":null}"
+  let duplicated_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":300,\"AccountLockoutCounterResetAfter\":600}"
+  let null_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":null,\"AccountLockoutCounterResetAfter\":300}"
+  let zero_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":0}"
+  let served_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":300}"
+  let missing_reset = "{\"AccountLockoutThreshold\":3}"
+  let maximum_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":4294967295}"
+  let beyond_maximum_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":4294967296}"
+  let reset_is_negative = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: negative_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter is -1, which is negative")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let duration_is_negative = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: negative_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutDuration is -1, which is negative")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let beyond_maximum_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: beyond_maximum_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter 4294967296 is outside the served unsigned range")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let maximum_is_read = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: maximum_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 4294967295 std.optional.Absent => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let string_member_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: string_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutDuration is a string where a number was expected")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let null_reset_after_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: null_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter is null where an integer or a missing member was expected")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let duplicated_member_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: duplicated_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter is named 2 times in one object")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let null_duration_reads_absent = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: null_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      (match s.account_lockout_duration { std.optional.Absent => true std.optional.Present { value: _ } => false })
+        && (match s.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 300 std.optional.Absent => false })
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let zero_is_read = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: zero_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 0 std.optional.Absent => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let served_is_read = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: served_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 300 std.optional.Absent => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let missing_stays_absent = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: missing_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_counter_reset_after { std.optional.Absent => true std.optional.Present { value: _ } => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let duration_beyond_maximum_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: beyond_maximum_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutDuration 4294967296 is outside the served unsigned range")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let duration_maximum_is_read = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: maximum_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_duration { std.optional.Present { value: d } => d == 4294967295 std.optional.Absent => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  reset_is_negative
+    && duration_is_negative
+    && beyond_maximum_is_malformed
+    && maximum_is_read
+    && string_member_is_malformed
+    && null_reset_after_is_malformed
+    && duplicated_member_is_malformed
+    && null_duration_reads_absent
+    && zero_is_read
+    && served_is_read
+    && missing_stays_absent
+    && duration_beyond_maximum_is_malformed
+    && duration_maximum_is_read
+}
+
+test fn directly_constructed_counter_reset_after_above_the_limit_is_refused_at_the_sole_constructor() -> Bool {
+  let over = extdeps.bmc.redfish.redfish_account_service_lockout_served(
+    account_lockout_threshold: 3,
+    account_lockout_duration: std.optional.Absent {  },
+    account_lockout_counter_reset_after: std.optional.Present { value: 4294967296 },
+    account_lockout_counter_reset_enabled: std.optional.Absent {  },
+  )
+  let maximum = extdeps.bmc.redfish.redfish_account_service_lockout_served(
+    account_lockout_threshold: 3,
+    account_lockout_duration: std.optional.Absent {  },
+    account_lockout_counter_reset_after: std.optional.Present { value: 4294967295 },
+    account_lockout_counter_reset_enabled: std.optional.Absent {  },
+  )
+  (match over {
+    extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter 4294967296 is outside the served unsigned range")
+    extdeps.bmc.redfish.LockoutParametersAccepted { served: _ } => false
+    extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: _ } => false
+  })
+    && (match maximum {
+      extdeps.bmc.redfish.LockoutParametersAccepted { served: props } =>
+        match props.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 4294967295 std.optional.Absent => false }
+      extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: _ } => false
+      extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: _ } => false
+    })
+    && (match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+      account_lockout_threshold: 3,
+      account_lockout_duration: std.optional.Present { value: 4294967296 },
+      account_lockout_counter_reset_after: std.optional.Absent {  },
+      account_lockout_counter_reset_enabled: std.optional.Absent {  },
+    ) {
+      extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutDuration 4294967296 is outside the served unsigned range")
+      extdeps.bmc.redfish.LockoutParametersAccepted { served: _ } => false
+      extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: _ } => false
+    })
+    && (match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+      account_lockout_threshold: 3,
+      account_lockout_duration: std.optional.Present { value: 4294967295 },
+      account_lockout_counter_reset_after: std.optional.Absent {  },
+      account_lockout_counter_reset_enabled: std.optional.Absent {  },
+    ) {
+      extdeps.bmc.redfish.LockoutParametersAccepted { served: props } =>
+        match props.account_lockout_duration { std.optional.Present { value: d } => d == 4294967295 std.optional.Absent => false }
+      extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: _ } => false
+      extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: _ } => false
+    })
+}
+
+test fn a_parsed_lan_interval_at_the_limit_is_read_and_above_is_refused_never_stored() -> Bool {
+  let at_the_limit = gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
+    text: "Bad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 655350\nUser Lockout Interval   : 655350",
+    channel: 1,
+  )
+  let reset_above = gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
+    text: "Bad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 655351\nUser Lockout Interval   : 300",
+    channel: 1,
+  )
+  let interval_above = gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
+    text: "Bad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 300\nUser Lockout Interval   : 655351",
+    channel: 1,
+  )
+  (match at_the_limit {
+    extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead { channel: _, served: s } =>
+      s.attempt_count_reset_secs == 655350 && s.user_lockout_interval_secs == 655350
+    _ => false
+  })
+    && (match reset_above {
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed { channel: _, detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "Attempt Count Reset Int. 655351 is outside the served lockout interval range")
+      _ => false
+    })
+    && (match interval_above {
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed { channel: _, detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "User Lockout Interval 655351 is outside the served lockout interval range")
+      _ => false
+    })
+}
+
+
+fn lan_secs_three_hundred() -> std.nat.Nat { 300 }
+
+fn lan_secs_at_limit() -> std.nat.Nat { 655350 }
+
+fn lan_secs_above_limit() -> std.nat.Nat { 655351 }
+
+test fn a_directly_constructed_lan_interval_above_the_limit_is_refused_at_the_sole_constructor() -> Bool {
+  (match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
+    invalid_password_disable: true,
+    bad_password_threshold: 3,
+    attempt_count_reset_secs: lan_secs_at_limit(),
+    user_lockout_interval_secs: lan_secs_at_limit(),
+  ) {
+    extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: parameters } =>
+      parameters.attempt_count_reset_secs == 655350 && parameters.user_lockout_interval_secs == 655350
+    extdeps.bmc.ipmi_channel.IpmiLanLockoutIntervalOutOfRange { detail: _ } => false
+  })
+    && (match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
+      invalid_password_disable: true,
+      bad_password_threshold: 3,
+      attempt_count_reset_secs: lan_secs_above_limit(),
+      user_lockout_interval_secs: lan_secs_three_hundred(),
+    ) {
+      extdeps.bmc.ipmi_channel.IpmiLanLockoutIntervalOutOfRange { detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "Attempt Count Reset Int. 655351 is outside the served lockout interval range")
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: _ } => false
+    })
+    && (match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
+      invalid_password_disable: true,
+      bad_password_threshold: 3,
+      attempt_count_reset_secs: lan_secs_three_hundred(),
+      user_lockout_interval_secs: lan_secs_above_limit(),
+    ) {
+      extdeps.bmc.ipmi_channel.IpmiLanLockoutIntervalOutOfRange { detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "User Lockout Interval 655351 is outside the served lockout interval range")
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: _ } => false
+    })
 }
 
 test fn an_account_service_without_a_threshold_is_unreadable_never_zero() -> Bool {
   let body = "{\"AccountLockoutDuration\":600}"
-  match redfish_account_service_lockout_from_body(body: body) {
-    RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => true
-    RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
-    RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: body) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => true
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
   }
 }
