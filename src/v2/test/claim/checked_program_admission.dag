@@ -309,53 +309,13 @@ fn cpa_blocking_refusals_at_subject(source: String, wanted: String, subject: Str
   }
 }
 
-data cpa_forged_grounded_source: String = "module cpa_forged_grounded\nimport std.algebra { PartialFunction }\nimport std.optional { Absent, Optional }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge() -> GroundedProgram = GroundedProgram { root: node_synthetic(kind: TypeNode { connective: Atom { identity: ^cpa_forge_leaf } }, children: []), facts: PartialFunction { lookup: fn(n) { Absent } } }\n"
 
-data cpa_forged_checked_source: String = "module cpa_forged_checked\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: GroundedProgram { root: root, facts: facts }, discharged: complete }\n"
 
-data cpa_forged_discharge_source: String = "module cpa_forged_discharge\nimport v2.compiler.checked_program { DischargeComplete }\nimport v2.compiler.inferred_tree { RefinementObligation }\nimport std.types { List }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = DischargeComplete { discharged: obligations }\n"
 
-data cpa_forged_grounded_mint_source: String = "module cpa_forged_grounded_mint\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { GroundedProgram, admit_grounded_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = admit_grounded_program(root: root, facts: facts)\n"
 
-data cpa_forged_checked_mint_source: String = "module cpa_forged_checked_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, complete: DischargeComplete) -> Outcome<CheckedProgram> = admit_checked_program(grounded: grounded, discharged: complete)\n"
 
-data cpa_forged_discharge_mint_source: String = "module cpa_forged_discharge_mint\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_mint }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = discharge_complete_mint(discharged: obligations)\n"
 
-data cpa_forged_enrichment_source: String = "module cpa_forged_enrichment\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_enriched }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_enriched(program: program, facts: facts)\n"
 
-data cpa_forged_door_helper_source: String = "module cpa_forged_door_helper\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nimport v2.test.claim.checked_program_admission { cpa_grounded_from }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = cpa_grounded_from(root: root, facts: facts)\n"
-
-test fn forged_grounded_record_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_grounded_source, wanted: "SoleConstructorViolation") >= 1
-}
-
-test fn forged_checked_record_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_checked_source, wanted: "SoleConstructorViolation") >= 1
-}
-
-test fn forged_discharge_record_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_discharge_source, wanted: "SoleConstructorViolation") >= 1
-}
-
-test fn forged_grounded_mint_call_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_grounded_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
-
-test fn forged_checked_mint_call_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_checked_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
-
-test fn forged_discharge_mint_call_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_discharge_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
-
-test fn forged_enrichment_call_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_enrichment_source, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
-
-test fn forged_door_helper_call_refuses() -> Bool {
-  cpa_refusals(source: cpa_forged_door_helper_source, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
 
 data cpa_forged_chain_source: String = "module cpa_forged_chain\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nimport v2.test.claim.checked_program_admission { cpa_grounded_from }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> Outcome<CheckedProgram> =\n  match cpa_grounded_from(root: root, facts: facts) {\n    Accepted { value: grounded, diagnostics: _ } => admit_checked_program(grounded: grounded, discharged: complete)\n    Rejected { diagnostics: d } => Rejected { diagnostics: d }\n  }\n"
 

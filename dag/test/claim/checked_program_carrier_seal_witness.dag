@@ -1,0 +1,87 @@
+module test.claim.checked_program_carrier_seal_witness
+
+fn cps_blocking_at(source: String, wanted_class: String, wanted_subject: String) -> Int {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject))
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+fn cps_blocking_total(source: String) -> Int {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows))
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+data cps_forged_grounded_source: String = "module cpa_forged_grounded\nimport std.algebra { PartialFunction }\nimport std.optional { Absent, Optional }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge() -> GroundedProgram = GroundedProgram { root: node_synthetic(kind: TypeNode { connective: Atom { identity: ^cpa_forge_leaf } }, children: []), facts: PartialFunction { lookup: fn(n) { Absent } } }\n"
+
+data cps_forged_checked_source: String = "module cpa_forged_checked\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: GroundedProgram { root: root, facts: facts }, discharged: complete }\n"
+
+data cps_forged_discharge_source: String = "module cpa_forged_discharge\nimport v2.compiler.checked_program { DischargeComplete }\nimport v2.compiler.inferred_tree { RefinementObligation }\nimport std.types { List }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = DischargeComplete { discharged: obligations }\n"
+
+data cps_forged_grounded_mint_source: String = "module cpa_forged_grounded_mint\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { GroundedProgram, admit_grounded_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = admit_grounded_program(root: root, facts: facts)\n"
+
+data cps_forged_checked_mint_source: String = "module cpa_forged_checked_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, complete: DischargeComplete) -> Outcome<CheckedProgram> = admit_checked_program(grounded: grounded, discharged: complete)\n"
+
+data cps_forged_discharge_mint_source: String = "module cpa_forged_discharge_mint\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_mint }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = discharge_complete_mint(discharged: obligations)\n"
+
+data cps_forged_enrichment_source: String = "module cpa_forged_enrichment\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_enriched }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_enriched(program: program, facts: facts)\n"
+
+data cps_forged_door_helper_source: String = "module cpa_forged_door_helper\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nimport v2.test.claim.checked_program_admission { cpa_grounded_from }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = cpa_grounded_from(root: root, facts: facts)\n"
+
+data cps_door_source: String = "module cps_door\nimport v2.compiler.checked_program { CheckedProgram }\nimport v2.compiler.refinement_discharge { infer_and_discharge }\nimport v2.compiler.resolve { ResolvedTree }\nimport v2.std.diagnostic { Outcome }\nfn cps_door(tree: ResolvedTree) -> Outcome<CheckedProgram> = infer_and_discharge(tree: tree)\n"
+
+data cps_grounded_consumed_source: String = "module cps_grounded_consumed\nimport v2.compiler.checked_program { GroundedProgram, grounded_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: GroundedProgram) -> Node = grounded_program_root(program: program)\n"
+
+data cps_checked_consumed_source: String = "module cps_checked_consumed\nimport v2.compiler.checked_program { CheckedProgram, checked_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: CheckedProgram) -> Node = checked_program_root(program: program)\n"
+
+data cps_discharge_consumed_source: String = "module cps_discharge_consumed\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_obligations }\nimport std.types { List }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cps_use(complete: DischargeComplete) -> List<RefinementObligation> = discharge_complete_obligations(complete: complete)\n"
+
+test fn a_forged_grounded_record_refuses_at_its_sealed_type_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_grounded_source, wanted_class: "SoleConstructorViolation", wanted_subject: "GroundedProgram") == 1
+}
+
+test fn a_forged_checked_record_refuses_at_its_sealed_type_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_checked_source, wanted_class: "SoleConstructorViolation", wanted_subject: "CheckedProgram") == 1
+}
+
+test fn a_forged_discharge_record_refuses_at_its_sealed_type_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_discharge_source, wanted_class: "SoleConstructorViolation", wanted_subject: "DischargeComplete") == 1
+}
+
+test fn an_outside_admit_grounded_program_call_refuses_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_grounded_mint_source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: "admit_grounded_program") == 1
+}
+
+test fn an_outside_admit_checked_program_call_refuses_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_checked_mint_source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: "admit_checked_program") == 1
+}
+
+test fn an_outside_discharge_complete_mint_call_refuses_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_discharge_mint_source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: "discharge_complete_mint") == 1
+}
+
+test fn an_outside_checked_program_enriched_call_refuses_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_enrichment_source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: "checked_program_enriched") == 1
+}
+
+test fn an_outside_call_of_the_admitted_grounded_helper_refuses_holds() -> Bool {
+  cps_blocking_at(source: cps_forged_door_helper_source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: "cpa_grounded_from") == 1
+}
+
+test fn the_production_door_is_open_to_an_ordinary_module_holds() -> Bool {
+  cps_blocking_total(source: cps_door_source) == 0
+}
+
+test fn an_ordinary_module_consumes_a_grounded_program_holds() -> Bool {
+  cps_blocking_total(source: cps_grounded_consumed_source) == 0
+}
+
+test fn an_ordinary_module_consumes_a_checked_program_holds() -> Bool {
+  cps_blocking_total(source: cps_checked_consumed_source) == 0
+}
+
+test fn an_ordinary_module_consumes_a_discharge_complete_holds() -> Bool {
+  cps_blocking_total(source: cps_discharge_consumed_source) == 0
+}
