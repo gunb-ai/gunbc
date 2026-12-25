@@ -30,19 +30,14 @@ fn probe_posix_command_v_exists() -> Bool {
   r.exists
 }
 
-test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
-  if probe_clock_secs() == "1798070400" {
-    Held(label: "clock full path grounds 1798070400", evidence: [probe_clock_secs()])
-  } else {
-    Failed(finding: "clock full path did not ground the fixed value", evidence: [probe_clock_secs()])
-  }
+test fn clock_full_path_grounds_fixed_secs() -> Bool {
+  probe_clock_secs() == "1798070400"
+}
 
-test data env_full_and_short_present_and_equal: ClaimOutcome =
-  if probe_env_full_secs() != "" && probe_env_full_secs() == probe_env_short_secs() {
-    Held(label: "HOME present via full and short path, equal", evidence: ["present", "equal"])
-  } else {
-    Failed(finding: "HOME missing via some spelling or spellings disagree", evidence: ["present_or_equal"])
-  }
+test fn env_full_and_short_present_and_equal() -> Bool {
+  probe_env_full_secs() != "" && probe_env_full_secs() == probe_env_short_secs()
+}
 
-test data right_module_full_path_accepted: Bool =
+test fn right_module_full_path_accepted() -> Bool {
   probe_posix_command_v_exists()
+}
