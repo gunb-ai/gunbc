@@ -1,0 +1,37 @@
+module test.claim.machine_intake.megarac_login_refusal_texts_witness
+
+
+fn without_a_token(body: String) -> Bool {
+  match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: true, exit_code: 0, body: body) {
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithoutToken => true
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token: _ } => false
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenRefused { exit_code: _ } => false
+  }
+}
+
+test fn a_failed_login_reports_its_exit_code_and_a_fixed_sentence() -> Bool {
+  match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: false, exit_code: 22, body: "{ \"CSRFToken\": \"LOGIN-ANSWER-MARKER-4b7e\" }") {
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenRefused { exit_code: c } =>
+      (gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: c) as String) == "the login request failed: curl exit 22; the controller's answer is not shown"
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithoutToken => false
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token: _ } => false
+  }
+}
+
+test fn a_login_answered_without_a_readable_token_is_told_apart() -> Bool {
+  test.claim.machine_intake.megarac_login_refusal_texts_witness.without_a_token(body: "{ \"token\": \"LOGIN-ANSWER-MARKER-4b7e\" }")
+    && test.claim.machine_intake.megarac_login_refusal_texts_witness.without_a_token(body: "{ \"CSRFToken\": \"LOGIN-ANSWER-MARKER-4b7e\\nX\" }")
+    && test.claim.machine_intake.megarac_login_refusal_texts_witness.without_a_token(body: "LOGIN-ANSWER-MARKER-4b7e")
+}
+
+test fn a_login_answered_without_a_readable_token_reports_a_fixed_sentence() -> Bool {
+  (gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text as String) == "the session was opened, but no CSRFToken could be read from the answer; the answer is not shown, and a session may be left open on the controller"
+}
+
+test fn a_login_with_a_readable_token_is_opened_with_it() -> Bool {
+  match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: true, exit_code: 0, body: "{ \"CSRFToken\": \"t-1\" }") {
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token: t } => t == "t-1"
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithoutToken => false
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenRefused { exit_code: _ } => false
+  }
+}

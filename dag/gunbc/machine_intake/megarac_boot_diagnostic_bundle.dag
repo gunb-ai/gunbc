@@ -503,8 +503,9 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
       std.optional.Present { value: "a read-only presentation observation reached an attach decision; observations never attach and never open the handoff" }
     gunbc.machine_intake.megarac_media_attach.MegaRacShareUnreadable { detail: d } =>
       std.optional.Present { value: concat("the controller's remote-media share settings could not be read, so which share image names resolve in is UNKNOWN; nothing was written: ", d) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: d } => std.optional.Present { value: concat("session refused: ", d) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable { detail: d } => std.optional.Present { value: concat("session succeeded but no CSRFToken could be read from its document: ", d) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionNotRequested { reason: r } => std.optional.Present { value: concat("no session was requested: ", r as String) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: c } => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: c) as String }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text as String }
     gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered { detail: d } => std.optional.Present { value: concat("the CSRF header file could not be staged, so the session was refused rather than opened with the token on argv: ", d as String) }
     gunbc.machine_intake.megarac_media_attach.MegaRacImagesUnreadable { detail: d } => std.optional.Present { value: concat("images listing unreadable: ", d) }
     gunbc.machine_intake.megarac_media_attach.MegaRacImageListingEmpty =>
