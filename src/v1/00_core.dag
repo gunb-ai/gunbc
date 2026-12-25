@@ -256,6 +256,7 @@ type CompilerDiagnostic
   | UnlistedImportUse { name: String, span: std.types.SourceSpan }
   | ReferenceDerivedImportProviderUnknown { name: String, referencing_module: String, span: std.types.SourceSpan }
   | ReferenceDerivedImportExportUnproven { name: String, referencing_module: String, provider_module: String, span: std.types.SourceSpan }
+  | ReferenceDerivedImportUnresolvable { name: String, referencing_module: String, position: String, span: std.types.SourceSpan }
   | UnlistedVariantValueUse { name: String, span: std.types.SourceSpan }
   | AmbiguousReference { name: String, candidates: List<String>, span: std.types.SourceSpan }
   | SharedTypeSharingDisagreement { name: String, declarers: List<String>, span: std.types.SourceSpan }
@@ -485,6 +486,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> std.types.SourceSpan {
     UnlistedImportUse { name: _, span: s } => s
     ReferenceDerivedImportProviderUnknown { name: _, referencing_module: _, span: s } => s
     ReferenceDerivedImportExportUnproven { name: _, referencing_module: _, provider_module: _, span: s } => s
+    ReferenceDerivedImportUnresolvable { name: _, referencing_module: _, position: _, span: s } => s
     UnlistedVariantValueUse { name: _, span: s } => s
     AmbiguousReference { name: _, candidates: _, span: s } => s
     SharedTypeSharingDisagreement { name: _, declarers: _, span: s } => s
@@ -613,6 +615,8 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("no provider is present for '", n, "', referenced by module '", rm, "': the compile closure carries no module that declares the name, so no use-line can be synthesized and the emitted Rust references a name it never imported. The remedy is to AUTHOR AN IMPORT -- closure membership is driven by imports, so a name the module never imported is a name the closure was never asked to supply")
     ReferenceDerivedImportExportUnproven { name: n, referencing_module: rm, provider_module: p, span: _ } =>
       concat("the provider of '", n, "' is present but its export could not be established: module '", rm, "' references the name, the registry maps it to '", p, "', and that module's transitive export surface does not establish it. The remedy is NOT an import -- the provider is already in the closure -- it is that the emitter cannot prove an export the provider may well hold")
+    ReferenceDerivedImportUnresolvable { name: n, referencing_module: rm, position: pos, span: _ } =>
+      concat("a reference to '", n, "' in module '", rm, "' at the ", pos, " position resolves to no declaration: the emitter renders this name bare, cannot derive a use line for it, and will not write a bare name it cannot locate. The reference is refused at its own token; an import line would not answer it, because the fault is the missing resolved reference")
     UnlistedVariantValueUse { name: n, span: _ } => concat("unlisted variant value use '", n, "' (a coproduct arm referenced but not in any import's name list)")
     AmbiguousReference { name: n, candidates: cs, span: _ } => concat("ambiguous reference '", n, "': ", to_string(value: cs |> count), " candidates: ", join(cs, separator: ", "), " — qualify by containment path, alias, or rename")
     SharedTypeSharingDisagreement { name: n, declarers: ds, span: _ } => concat("declarers of '", n, "' disagree on whether it is a shared (Rc-wrapped) type: ", join(ds, separator: ", "), " — a leaf the emitter shares must be shared at every declaration; give the disagreeing declaration the same representation")
@@ -760,6 +764,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     UnlistedImportUse { name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     ReferenceDerivedImportProviderUnknown { name: _, referencing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     ReferenceDerivedImportExportUnproven { name: _, referencing_module: _, provider_module: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
+    ReferenceDerivedImportUnresolvable { name: _, referencing_module: _, position: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     UnlistedVariantValueUse { name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     AmbiguousReference { name: _, candidates: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     SharedTypeSharingDisagreement { name: _, declarers: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
