@@ -671,23 +671,8 @@ fn accounted_link_read(
     recorded: &super::demand_acquire::AcquiredReads,
     path: &str,
 ) -> Option<String> {
-    let referent = std::fs::canonicalize(workspace_root.join(path)).ok()?;
-    let at = super::module_index_path_key(&referent);
-    if !recorded
-        .facts
-        .iter()
-        .any(|(fact_kind, fact_path)| fact_kind == "file" && fact_path == &at)
-    {
-        return None;
-    }
-    if std::fs::canonicalize(workspace_root.join(&at))
-        .ok()
-        .as_deref()
-        != Some(referent.as_path())
-    {
-        return None;
-    }
-    observe(workspace_root, "file", &at).ok()
+    let _ = (workspace_root, recorded, path);
+    None
 }
 
 /// Observe the recorded facts at commit. `Err` names why this resolve's read set cannot key a program:
