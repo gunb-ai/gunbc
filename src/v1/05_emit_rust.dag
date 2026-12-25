@@ -4636,26 +4636,22 @@ fn value_reference_nodes(n: v1.std.core.Node, source_indices: Map<String, v1.std
   concat(own, concat(from_children, concat(from_optional, from_properties)))
 }
 
-fn reference_derived_rows_first_per_key(
-  rest: List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow>,
-  seen: Map<String, Bool>
-) -> List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow> {
-  match rest {
-    [] => []
-    [head, ...tail] =>
-      let key = reference_derived_row_key(r: head)
-      match map_get(seen, key) {
-        Present { value: _ } => reference_derived_rows_first_per_key(rest: tail, seen: seen)
-        Absent => concat(
-          [head],
-          reference_derived_rows_first_per_key(rest: tail, seen: map_insert(seen, key, true))
-        )
-      }
-  }
+fn reference_derived_seen_seed() -> Map<String, Bool> {
+  empty_map()
+}
+
+fn reference_derived_kept_seed() -> List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow> {
+  []
 }
 
 fn canonical_reference_derived_rows(rows: List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow>) -> List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow> {
-  reference_derived_rows_first_per_key(rest: rows, seen: empty_map())
+  rows |> fold(init: { seen: reference_derived_seen_seed(), kept: reference_derived_kept_seed() }, f: (acc, row) =>
+    if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: reference_derived_row_key(r: row)) {
+      { seen: acc.seen, kept: acc.kept }
+    } else {
+      { seen: map_insert(acc.seen, reference_derived_row_key(r: row), true), kept: concat(acc.kept, [row]) }
+    }
+  ).kept
 }
 
 fn reference_derived_row_key(r: gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow) -> String {
