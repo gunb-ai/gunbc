@@ -2860,10 +2860,10 @@ fn grammar_relation_row_backward_answer_from_productions(
   productions: std.types.List<FormalProduction>,
   emitted: v2.std.node.Node
 ) -> GrammarRelationRowBackwardAnswer {
-  let resolution = resolve_emitted_productions(productions: productions, emitted: emitted)
-  match resolution_emitted_production_match(resolution: resolution) {
+  let resolution = v2.std.grammar.resolve_emitted_productions(productions: productions, emitted: emitted)
+  match v2.std.grammar.resolution_emitted_production_match(resolution: resolution) {
     LhsExactProductionMatchOne { production: production } =>
-      match derive_grammar_relation_row_node_resolved(
+      match v2.std.grammar.derive_grammar_relation_row_node_resolved(
         production: production,
         resolution: resolution
       ) {
@@ -2872,7 +2872,7 @@ fn grammar_relation_row_backward_answer_from_productions(
       }
     LhsExactProductionMatchMany =>
       GrammarRelationRowBackwardAmbiguous {
-        diagnostic: grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: resolution.emitted)
+        diagnostic: v2.std.grammar.grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: resolution.emitted)
       }
     LhsExactProductionMatchNone => GrammarRelationRowBackwardNotFound
   }
@@ -2887,19 +2887,19 @@ fn grammar_relation_row_backward_answer_from_selection(
     BackwardRowOne { row: row } => GrammarRelationRowBackwardSelected { row: row }
     BackwardRowMany =>
       GrammarRelationRowBackwardAmbiguous {
-        diagnostic: grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
+        diagnostic: v2.std.grammar.grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
       }
     BackwardRowNone =>
-      grammar_relation_row_backward_answer_from_productions(productions: productions, emitted: emitted)
+      v2.std.grammar.grammar_relation_row_backward_answer_from_productions(productions: productions, emitted: emitted)
   }
 }
 
 fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v2.std.node.Node) -> GrammarRelationRowBackwardAnswer {
-  match grammar_relation_rules_formal_productions(rules: rules) {
+  match v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules) {
     v2.std.diagnostic.Accepted { value: productions, diagnostics: _ } =>
       match rules.kind {
         v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-          grammar_relation_row_backward_answer_from_selection(
+          v2.std.grammar.grammar_relation_row_backward_answer_from_selection(
             selection: fold(
               rules.children,
               init: BackwardRowNone,
@@ -2909,7 +2909,7 @@ fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v
                     if n == ^grammar_relation_rules_formal_productions {
                       acc
                     } else {
-                      backward_row_select_step(
+                      v2.std.grammar.backward_row_select_step(
                         acc: acc,
                         productions: productions,
                         emitted: emitted,

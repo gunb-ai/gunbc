@@ -1,25 +1,50 @@
 module test.claim.typed_refusals_emit_surface_class
 
+
 fn emit_surface_gap_for(reason: v2.std.node.Symbol) -> Bool {
   match v2.compiler.self_host.frontier_probe_types.frontier_classify_rejection_reason(reason: reason) {
+    v2.compiler.self_host.frontier_probe_types.SelfEmitReady => false
+    v2.compiler.self_host.frontier_probe_types.UpstreamSemanticRefusal {
+      diagnostic_class: _,
+      diagnostic_name: _
+    } => false
+    v2.compiler.self_host.frontier_probe_types.NameResolutionGap => false
     v2.compiler.self_host.frontier_probe_types.EmitSurfaceGap => true
-    _ => false
+    v2.compiler.self_host.frontier_probe_types.RealizationGap => false
+    v2.compiler.self_host.frontier_probe_types.FixtureCemented => false
+    v2.compiler.self_host.frontier_probe_types.UnknownProbeCause { reason: _ } => false
   }
 }
 
 fn unknown_probe_cause_for(reason: v2.std.node.Symbol) -> Bool {
   match v2.compiler.self_host.frontier_probe_types.frontier_classify_rejection_reason(reason: reason) {
+    v2.compiler.self_host.frontier_probe_types.SelfEmitReady => false
+    v2.compiler.self_host.frontier_probe_types.UpstreamSemanticRefusal {
+      diagnostic_class: _,
+      diagnostic_name: _
+    } => false
+    v2.compiler.self_host.frontier_probe_types.NameResolutionGap => false
+    v2.compiler.self_host.frontier_probe_types.EmitSurfaceGap => false
+    v2.compiler.self_host.frontier_probe_types.RealizationGap => false
+    v2.compiler.self_host.frontier_probe_types.FixtureCemented => false
     v2.compiler.self_host.frontier_probe_types.UnknownProbeCause { reason: carried } => carried == reason
-    _ => false
   }
 }
 
-test fn the_frontier_classifier_answers_emit_surface_gap_for_the_backward_row_refusals() -> Bool {
+test fn the_frontier_classifier_answers_emit_surface_gap_for_the_words_this_change_adds() -> Bool {
   emit_surface_gap_for(^grammar_relation_row_backward_selection_ambiguous)
     && emit_surface_gap_for(^grammar_relation_emitted_not_conj)
     && emit_surface_gap_for(^grammar_relation_emitted_conj_slot_surplus)
     && emit_surface_gap_for(^grammar_relation_emitted_conj_slot_missing)
     && emit_surface_gap_for(^grammar_relation_production_not_found)
+    && emit_surface_gap_for(^grammar_nested_occurrence_unit_missing)
+    && emit_surface_gap_for(^target_atom_realization_lookup_ambiguous)
+    && emit_surface_gap_for(^target_atom_realization_catalog_row_decode_invalid)
+    && emit_surface_gap_for(^target_atom_realization_display_name_decode_invalid)
+    && emit_surface_gap_for(^target_atom_realization_target_model_bundle_mismatch)
+    && emit_surface_gap_for(^target_constructor_template_decode_invalid)
+    && emit_surface_gap_for(^target_type_expression_decode_invalid)
+    && emit_surface_gap_for(^target_value_template_decode_invalid)
 }
 
 test fn a_reason_that_is_not_an_emission_word_stays_unknown_probe_cause() -> Bool {

@@ -312,3 +312,116 @@ test fn an_undecodable_formal_productions_catalog_answers_the_rules_unreadable_d
         && refusal_at(diagnostics: d, node: tr_unreadable_catalog_node())
   }
 }
+
+fn tr_success_emitted() -> v2.std.node.Node {
+  conj_node([positional_edge(atom_node(^typed_refusals_places_atom_t))])
+}
+
+fn tr_success_rules() -> v2.std.node.Node {
+  tr_derivation_rules(
+    productions: [
+      tr_production_node(
+        lhs: ^typed_refusals_places_lhs_a,
+        symbol: tr_bound_terminal_node(
+          terminal: ^typed_refusals_places_tok_1,
+          binding: ^typed_refusals_places_atom_t
+        )
+      )
+    ]
+  )
+}
+
+fn row_named_edge_targets(
+  row: v2.std.node.Node,
+  name: v2.std.node.Symbol
+) -> std.types.List<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: row.children,
+    empty: std.algebra.Empty,
+    cons: fn(acc, edge) {
+      match edge.label {
+        v2.std.node.Authored { name: n } =>
+          if n == name {
+            std.algebra.list_snoc_item(xs: acc, item: edge.target)
+          } else {
+            acc
+          }
+        v2.std.node.Positional => acc
+        v2.std.node.StructuralLabel { label: _ } => acc
+      }
+    }
+  )
+}
+
+fn row_named_edge_is(row: v2.std.node.Node, name: v2.std.node.Symbol, expected: v2.std.node.Node) -> Bool {
+  match std.algebra.list_head(xs: row_named_edge_targets(row: row, name: name)) {
+    std.optional.Present { value: target } =>
+      v2.std.node.content_hash(n: target) == v2.std.node.content_hash(n: expected)
+    std.optional.Absent => false
+  }
+}
+
+fn row_has_named_edge(row: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_head(xs: row_named_edge_targets(row: row, name: name)) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn tr_success_production_node(
+  rules: v2.std.node.Node
+) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules) {
+    v2.std.diagnostic.Accepted { value: productions, diagnostics: _ } =>
+      match std.algebra.list_head(xs: productions) {
+        std.optional.Present { value: production } =>
+          std.optional.optional_present(
+            value: v2.std.grammar.formal_production_to_node(production: production)
+          )
+        std.optional.Absent => std.optional.optional_absent()
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+  }
+}
+
+test fn a_derivation_that_succeeds_answers_the_row_it_derived() -> Bool {
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(
+    rules: tr_success_rules(),
+    emitted: tr_success_emitted()
+  ) {
+    v2.std.grammar.GrammarRelationRowBackwardSelected { row: row } =>
+      match tr_success_production_node(rules: tr_success_rules()) {
+        std.optional.Present { value: production_node } =>
+          row_named_edge_is(row: row, name: ^grammar_relation_field_emitted, expected: tr_success_emitted())
+            && row_named_edge_is(row: row, name: ^grammar_relation_field_production, expected: production_node)
+            && row_has_named_edge(row: row, name: ^grammar_relation_field_tokens)
+        std.optional.Absent => false
+      }
+    v2.std.grammar.GrammarRelationRowBackwardAmbiguous { diagnostic: _ } => false
+    v2.std.grammar.GrammarRelationRowBackwardNotFound => false
+    v2.std.grammar.GrammarRelationRowBackwardDerivationRefused { diagnostic: _ } => false
+    v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: _ } => false
+  }
+}
+
+test fn the_derivation_refusal_is_answered_at_the_backward_row_answer_by_its_variant() -> Bool {
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(
+    rules: tr_derivation_rules(productions: [tr_derivation_production(terminal: ^typed_refusals_places_tok_1)]),
+    emitted: tr_derivation_emitted()
+  ) {
+    v2.std.grammar.GrammarRelationRowBackwardSelected { row: _ } => false
+    v2.std.grammar.GrammarRelationRowBackwardAmbiguous { diagnostic: _ } => false
+    v2.std.grammar.GrammarRelationRowBackwardNotFound => false
+    v2.std.grammar.GrammarRelationRowBackwardDerivationRefused { diagnostic: diagnostic } =>
+      diagnostic.reason == ^grammar_relation_emitted_not_conj
+        && match diagnostic.at {
+             v2.std.diagnostic.Textual { file: _, extent: _ } => false
+             v2.std.diagnostic.NodeLocus { anchor: a } =>
+               v2.std.node.content_hash(n: a.at.node) == v2.std.node.content_hash(n: tr_derivation_emitted())
+             v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => false
+             v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => false
+             v2.std.diagnostic.DeclarationLocus { declaration: _ } => false
+           }
+    v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: _ } => false
+  }
+}
