@@ -1,39 +1,45 @@
-module dag.test.claim.v2_infer_declared_return_and_arms_read_off
-
-import dag.test.claim.core { Claim, claim, claim_frame, claim_row, claims_total, verdict_holds }
-import std.types { Bool, String }
-import v2.std.diagnostic { Outcome }
+module test.claim.v2_infer_declared_return_and_arms_read_off
 
 type V2roOutcome
   = V2roAccepted
   | V2roRefusedAt { stage: v2.std.node.Symbol, reason: v2.std.node.Symbol }
 
-fn v2ro_peer() -> String {
-  "module k.a\n\ntype Sum = A { v: Int } | B\n\ntype Rec { v: Int }\n\ntype Out<T> = Ok { value: T } | Bad { r: Rec }\n\nfn make_record() -> Rec { Rec { v: 1 } }\n\nfn make_sum() -> Sum { A { v: 1 } }\n\nfn make_ok(n: Int) -> Out<Int> { Ok { value: n } }\n"
+data v2ro_peer_text: String = "module k.a\n\ntype Sum = A { v: Int } | B\n\ntype Rec { v: Int }\n\ntype Out<T> = Ok { value: T } | Bad { r: Rec }\n\nfn make_record() -> Rec { Rec { v: 1 } }\n\nfn make_sum() -> Sum { A { v: 1 } }\n\nfn make_ok(n: Int) -> Out<Int> { Ok { value: n } }\n"
+
+data v2ro_peer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^v2ro_peer_artifact,
+  file_path: "src/v2/pilot/v2ro_peer.dag"
 }
 
-fn v2ro_assemble(consumer: String) -> Outcome<v2.compiler.resolve.ResolvedTree> {
+data v2ro_consumer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^v2ro_consumer_artifact,
+  file_path: "src/v2/pilot/v2ro_consumer.dag"
+}
+
+fn v2ro_assemble(consumer: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: std.algebra.cons(
-      head: std.compiler.source_authority.DagSourceReadWitness {
-        source: extdeps.communication.medium.Medium { carried: v2ro_peer(), fidelity: extdeps.communication.medium.EncodingFidelity.Lossless },
-        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.ArtifactKind.SourceFile, id: ^v2_readoff_peer_artifact, file_path: "src/v2/claim/v2_readoff_peer.dag" },
-        compilation_unit: ^v2_readoff_peer_cu,
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: v2ro_peer_text, fidelity: extdeps.communication.medium.Lossless },
+        artifact: v2ro_peer_artifact,
+        compilation_unit: ^v2ro_peer_cu,
         source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: std.algebra.cons(
-        head: std.compiler.source_authority.DagSourceReadWitness {
-          source: extdeps.communication.medium.Medium { carried: consumer, fidelity: extdeps.communication.medium.EncodingFidelity.Lossless },
-          artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.ArtifactKind.SourceFile, id: ^v2_readoff_consumer_artifact, file_path: "src/v2/claim/v2_readoff_consumer.dag" },
-          compilation_unit: ^v2_readoff_consumer_cu,
+      tail: std.algebra.Cons {
+        head: v2.compiler.source_authority.DagSourceReadWitness {
+          source: extdeps.communication.medium.Medium { carried: consumer, fidelity: extdeps.communication.medium.Lossless },
+          artifact: v2ro_consumer_artifact,
+          compilation_unit: ^v2ro_consumer_cu,
           source_root: v2.std.cross_tree.import_model.V2Tree
         },
-        tail: std.algebra.empty()
-      )
-    ),
+        tail: std.algebra.Empty
+      }
+    },
     admission: v2.compiler.name_resolve.Admission {
-      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.cons(head: ^probe, tail: std.algebra.empty()) },
-      imports: std.algebra.empty()
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^probe, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
     },
     lm: v2.extdeps.languages.dag.dag_language_model()
   )
@@ -57,7 +63,30 @@ fn v2ro_outcome(consumer: String) -> V2roOutcome {
   }
 }
 
-fn v2ro_a() -> V2roOutcome { v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { k.a.make_record() }\n") }
+fn v2ro_is_accepted(o: V2roOutcome) -> Bool {
+  match o {
+    V2roAccepted => true
+    _ => false
+  }
+}
+
+fn v2ro_refused_at(o: V2roOutcome, stage: v2.std.node.Symbol) -> Bool {
+  match o {
+    V2roRefusedAt { stage: s, reason: _ } => v2.std.node.symbol_eq(a: s, b: stage)
+    _ => false
+  }
+}
+
+fn v2ro_refused_with(o: V2roOutcome, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    V2roRefusedAt { stage: _, reason: r } => v2.std.node.symbol_eq(a: r, b: reason)
+    _ => false
+  }
+}
+
+fn v2ro_a() -> V2roOutcome {
+  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { k.a.make_record() }\n")
+}
 
 fn v2ro_b() -> V2roOutcome {
   v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { match true { true => k.a.make_sum(), false => k.a.make_record() } }\n")
@@ -91,52 +120,74 @@ fn v2ro_d3() -> V2roOutcome {
   v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { if true { k.a.make_sum() } else { k.a.make_sum() } }\n")
 }
 
-fn v2ro_is_accepted(o: V2roOutcome) -> Bool {
-  match o {
-    V2roAccepted => true
-    _ => false
-  }
+test fn d_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_d())
 }
 
-fn v2ro_refused_at(o: V2roOutcome, stage: v2.std.node.Symbol) -> Bool {
-  match o {
-    V2roRefusedAt { stage: s, reason: _ } => v2.std.node.symbol_eq(a: s, b: stage)
-    _ => false
-  }
+test fn d2_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_d2())
 }
 
-fn v2ro_refused_with(o: V2roOutcome, reason: v2.std.node.Symbol) -> Bool {
-  match o {
-    V2roRefusedAt { stage: _, reason: r } => v2.std.node.symbol_eq(a: r, b: reason)
-    _ => false
-  }
+test fn d3_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_d3())
 }
 
-fn v2_infer_declared_return_and_arms_read_off_witness() -> Claim {
-  claim_frame(
-    "v2 infer: match and if arms against a declared return, read off through v2.compiler.program_assembly.assemble_program_from_ingest and v2.compiler.infer.infer",
-    claims_total(
-      18,
-      [
-        claim_row("a_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_a()), "")),
-        claim_row("a_refused_at_infer", claim(v2ro_refused_at(o: v2ro_a(), stage: ^v2ro_stage_infer), "")),
-        claim_row("b_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_b()), "")),
-        claim_row("b_refused_at_infer", claim(v2ro_refused_at(o: v2ro_b(), stage: ^v2ro_stage_infer), "")),
-        claim_row("b_match_arm_type_mismatch_said", claim(v2ro_refused_with(o: v2ro_b(), reason: ^infer_match_arm_type_mismatch), "")),
-        claim_row("b2_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_b2()), "")),
-        claim_row("b2_refused_at_infer", claim(v2ro_refused_at(o: v2ro_b2(), stage: ^v2ro_stage_infer), "")),
-        claim_row("c_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_c()), "")),
-        claim_row("c_refused_at_infer", claim(v2ro_refused_at(o: v2ro_c(), stage: ^v2ro_stage_infer), "")),
-        claim_row("c_arms_declare_conflicting_types_said", claim(v2ro_refused_with(o: v2ro_c(), reason: ^infer_arms_declare_conflicting_types), "")),
-        claim_row("e_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_e()), "")),
-        claim_row("e_refused_at_infer", claim(v2ro_refused_at(o: v2ro_e(), stage: ^v2ro_stage_infer), "")),
-        claim_row("e2_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_e2()), "")),
-        claim_row("e2_refused_at_infer", claim(v2ro_refused_at(o: v2ro_e2(), stage: ^v2ro_stage_infer), "")),
-        claim_row("e2_match_arm_type_mismatch_said", claim(v2ro_refused_with(o: v2ro_e2(), reason: ^infer_match_arm_type_mismatch), "")),
-        claim_row("d_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_d()), "")),
-        claim_row("d2_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_d2()), "")),
-        claim_row("d3_accepted_through_infer", claim(v2ro_is_accepted(o: v2ro_d3()), "")),
-      ]
-    )
-  )
+test fn a_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_a())
+}
+
+test fn a_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_a(), stage: ^v2ro_stage_infer)
+}
+
+test fn b_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_b())
+}
+
+test fn b_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_b(), stage: ^v2ro_stage_infer)
+}
+
+test fn b_match_arm_type_mismatch_said() -> Bool {
+  v2ro_refused_with(o: v2ro_b(), reason: ^infer_match_arm_type_mismatch)
+}
+
+test fn b2_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_b2())
+}
+
+test fn b2_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_b2(), stage: ^v2ro_stage_infer)
+}
+
+test fn c_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_c())
+}
+
+test fn c_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_c(), stage: ^v2ro_stage_infer)
+}
+
+test fn c_arms_declare_conflicting_types_said() -> Bool {
+  v2ro_refused_with(o: v2ro_c(), reason: ^infer_arms_declare_conflicting_types)
+}
+
+test fn e_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_e())
+}
+
+test fn e_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_e(), stage: ^v2ro_stage_infer)
+}
+
+test fn e2_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_e2())
+}
+
+test fn e2_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_e2(), stage: ^v2ro_stage_infer)
+}
+
+test fn e2_match_arm_type_mismatch_said() -> Bool {
+  v2ro_refused_with(o: v2ro_e2(), reason: ^infer_match_arm_type_mismatch)
 }
