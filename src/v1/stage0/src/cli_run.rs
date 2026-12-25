@@ -12512,6 +12512,116 @@ fn across() -> String { ("abc" as pc.mid.Next) as String }
 
 #[cfg(test)]
 #[test]
+fn a_local_integer_fold_and_its_casts_keep_the_checked_types() {
+    use crate::v1_compiler_infer_env::{self as env, TypeReferenceDeclarationReading as Reading};
+    use crate::v1_std_core as core;
+    let files = [
+        (
+            "std/algebra.dag",
+            r#"module std.algebra
+type GroupCompletion<M> { pos: M, neg: M }
+type FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }
+fn fold_list<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A { empty }
+"#,
+        ),
+        (
+            "std/nat.dag",
+            r#"module std.nat
+type Nat = Zero | Succ { prev: std.nat.Nat }
+type DecimalDigit = D0 | D1
+fn decimal_digit_value(d: DecimalDigit) -> Int { 0 }
+"#,
+        ),
+        (
+            "v2/std/integer.dag",
+            r#"module v2.std.integer
+type Int = std.algebra.GroupCompletion<std.nat.Nat>
+fn int_add(a: Int, b: Int) -> Int { a + b }
+fn use_add(xs: std.algebra.FreeMonoid<std.nat.DecimalDigit>, digit: std.nat.DecimalDigit) -> Int {
+  std.algebra.fold_list(xs: xs, empty: std.nat.decimal_digit_value(d: digit),
+    cons: fn(acc, d) { int_add(a: acc, b: std.nat.decimal_digit_value(d: d)) })
+}
+fn cast_local() -> Int { 7.25 as Int }
+type N = Int
+fn cast_alias() -> Int { 7.25 as N }
+"#,
+        ),
+    ]
+    .into_iter()
+    .map(|(path, content)| {
+        Rc::new(v1_compiler_compile::SourceFile {
+            path: path.into(),
+            content: content.into(),
+        })
+    })
+    .collect();
+    let result = v1_compiler_compile::compile_to_resolved(Rc::new(files));
+    let graph = result.graph.as_ref().unwrap();
+    let module = graph
+        .modules
+        .iter()
+        .find(|m| m.type_env.module_path == "v2.std.integer")
+        .unwrap();
+    let indices = Rc::new(
+        result
+            .source_indices
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    let ctx =
+        v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
+    let mut failures: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+        .map(|d| core::diagnostic_to_message(d.diagnostic.clone()))
+        .collect();
+    for name in ["cast_local", "cast_alias"] {
+        let item = module.items.iter().find(|i| i.name == name).unwrap();
+        let mut work = vec![item.body.clone().unwrap()];
+        let cast = loop {
+            let n = work.pop().unwrap();
+            if matches!(&*n.expr_data, core::ExprData::ExprCast) {
+                break n;
+            }
+            work.extend(n.children.iter().cloned());
+        };
+        let checked = env::type_reference_declaration_reading(
+            core::cast_target(cast.clone()),
+            module.type_env.source_indices.clone(),
+            module.type_env.clone(),
+        );
+        let recorded = cast.type_annotation.as_ref().unwrap();
+        let agrees = match &*checked {
+            Reading::TypeReferenceNamesDeclaration { declaration } => {
+                recorded.declaration.as_ref() == Some(declaration)
+            }
+            Reading::TypeReferenceIsKernelType { name } => {
+                recorded.declaration.is_none()
+                    && core::resolved_node_is_kernel_identity_for_name(
+                        recorded.clone(),
+                        name.clone(),
+                    )
+            }
+            _ => false,
+        };
+        if !agrees {
+            failures.push(format!(
+                "{name} checked {checked:?}, recorded {:?} {:?}",
+                recorded.declaration, recorded.ident_span
+            ));
+        }
+        let answer = run_named_function(&ctx, &format!("v2.std.integer.{name}"), &[]);
+        if !matches!(answer, Ok(v1_interpreter::Value::Int(7))) {
+            failures.push(format!("{name} {answer:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
 fn a_kernel_cast_and_an_alias_keep_the_type_the_checker_selected() {
     use crate::v1_std_core::{self as core, InferredNode};
     let mut failures = Vec::new();
