@@ -63,36 +63,17 @@ fn symbol_index_mark_declared_binders(index: v2.std.symbol_index.SymbolIndex, qu
   }
 }
 
-fn fill_arrow_with_declared_return(n: v2.std.node.Node) -> Bool {
-  match n.kind {
+
+fn fill_target_is_direct_module_fn(target: v2.std.node.Node) -> Bool {
+  match target.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
-      match v2.std.node_query.node_arrow_declared_type_node_optional(arrow: n) {
-        std.optional.Present { value: _ } => true
-        std.optional.Absent => false
+      match v2.std.node_query.find_arrow_body_child(root: target) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     _ => false
   }
 }
-
-fn fill_target_is_direct_module_fn(target: v2.std.node.Node) -> Bool {
-  if v2.extdeps.languages.dag.service_payload_node_is_marked(node: target) {
-    false
-  } else {
-    match v2.std.type_binder.type_decl_view(target: target) {
-      v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => fill_arrow_with_declared_return(n: target)
-      v2.std.type_binder.PlainTypeDecl { member: _ } => false
-      v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => false
-      v2.std.type_binder.OpaqueTypeDecl { binders: _ } => false
-      v2.std.type_binder.NotATypeDecl =>
-        if v2.extdeps.languages.dag.dag_node_is_fn_decl(node: target) {
-          fill_arrow_with_declared_return(n: target)
-        } else {
-          false
-        }
-    }
-  }
-}
-
 
 fn symbol_index_fill_declared_child(
   index: v2.std.symbol_index.SymbolIndex,

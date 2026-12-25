@@ -251,6 +251,14 @@ test fn bph_row_as_alias_fn_refuses_unbound() -> Bool {
   bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_alias_fn), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
 }
 
+test fn bph_row_as_data_fn_typed_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_data_fn_typed), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_row_with_service_op_of_roster_name_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_with_service_op), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
 test fn bph_refused_roster_declaration_falls_back_to_primitive_contract() -> Bool {
   bph_admits(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_algebra_concat_row_is_record_type), bph_contract_peer(contract_src: bph_contract_base) ]) && bph_head_is_roster_row(head: ^concat)
 }
@@ -278,6 +286,10 @@ test fn bph_service_input_field_type_concat_refuses_unbound() -> Bool {
 test fn bph_service_output_field_type_concat_refuses_unbound() -> Bool {
   bph_refused_with(subject_src: bph_subject_service_output_field_type_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
 }
+
+data bph_algebra_concat_row_is_data_fn_typed: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n\nfn collection_count_shape() -> Int {\n  0\n}\n\ndata concat: fn(Int) -> Int = fn(x: Int) -> Int {\n  x\n}\n"
+
+data bph_algebra_concat_row_with_service_op: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n\nfn collection_count_shape() -> Int {\n  0\n}\n\nservice Probe {\n  operation concat {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
 
 data bph_algebra_concat_row_is_generic_alias_fn: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape<T> = fn(T) -> T\n"
 
