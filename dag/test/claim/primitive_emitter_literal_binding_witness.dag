@@ -461,9 +461,11 @@ test fn a_literal_backed_declaration_with_an_inadmissible_body_refuses() -> std.
     && match extdeps.languages.rust.emit.native_emitter_definition_decision(
       declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
       kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker) {
-      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
-      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unbacked } =>
-        unbacked.module_path == "planted.not.host_text" && unbacked.decl_name == "trim"
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: unbacked, primitive: _, refusal: refused } =>
+        unbacked.module_path == "planted.not.host_text"
+          && unbacked.decl_name == "trim"
+          && occurrences_in(haystack: refused, needle: "no row in native_emitter_literals names a primitive realized for it") == 1
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
       extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
       extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
     }
