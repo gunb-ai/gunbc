@@ -132,3 +132,213 @@ test fn add_version_refusal_of_undecodable_keeps_unknown_and_withholds_cause() -
 test fn add_version_credential_refusal_says_not_sent_without_unknown() -> Bool {
   gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal_fixture }) == concat("store: AddVersion was not sent and nothing was sent to the BMC: ", credential_withheld_text)
 }
+
+test fn read_back_refused_reason_keeps_names_and_drops_body_text() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_read_back_refused_reason(
+    host_label: "rack-7",
+    secret_id: "bmc-rack-7",
+    refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: readable_error_body })
+  !text.contains("ZQXV7T")
+    && text.contains("rack-7")
+    && text.contains("bmc-rack-7")
+    && text.contains("403")
+    && text.contains("status=INVALID_ARGUMENT")
+    && text.contains("reason=CREDENTIALS_MISSING")
+}
+
+test fn read_back_refused_reason_of_unreadable_body_says_so_plainly() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_read_back_refused_reason(
+    host_label: "rack-7",
+    secret_id: "bmc-rack-7",
+    refusal: extdeps.transports.rest.RestStatusRefused { status: 500, body: unreadable_body_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("rack-7")
+    && text.contains("bmc-rack-7")
+    && text.contains("500")
+    && text.contains("body not shown, not readable as an error record")
+}
+
+test fn read_back_refused_reason_of_transport_refusal_drops_cause_text() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_read_back_refused_reason(
+    host_label: "rack-7",
+    secret_id: "bmc-rack-7",
+    refusal: extdeps.transports.rest.RestTransportRefused { cause: transport_cause_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("rack-7")
+    && text.contains("transport refused (cause withheld on a credential path)")
+}
+
+test fn create_container_refusal_outcome_of_4xx_keeps_codes_without_body() -> Bool {
+  match gunbc.secret_provision_actuator.create_secret_container_refusal_outcome(
+    refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: readable_error_body }) {
+    std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: cause }, running: _ } =>
+      !cause.contains("ZQXV7T") && cause.contains("400") && cause.contains("status=INVALID_ARGUMENT")
+    _ => false
+  }
+}
+
+test fn create_container_refusal_outcome_of_server_error_keeps_status_and_codes() -> Bool {
+  match gunbc.secret_provision_actuator.create_secret_container_refusal_outcome(
+    refusal: extdeps.transports.rest.RestStatusRefused { status: 503, body: readable_error_body }) {
+    std.delivery.Uncertain { cause: cause } =>
+      !cause.contains("ZQXV7T")
+        && cause.contains("503")
+        && cause.contains("status=INVALID_ARGUMENT")
+        && cause.contains("reason=CREDENTIALS_MISSING")
+    _ => false
+  }
+}
+
+test fn create_container_refusal_outcome_of_credential_refusal_proves_not_sent() -> Bool {
+  match gunbc.secret_provision_actuator.create_secret_container_refusal_outcome(
+    refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal_fixture }) {
+    std.delivery.ProvenNotSent { cause: cause } =>
+      !cause.contains("ZQXV7T") && cause.contains("not sent, the credential was refused before dispatch (cause withheld on a credential path)")
+    _ => false
+  }
+}
+
+test fn create_container_refusal_outcome_of_undecodable_drops_cause_text() -> Bool {
+  match gunbc.secret_provision_actuator.create_secret_container_refusal_outcome(
+    refusal: extdeps.transports.rest.RestBodyUndecodable { status: 500, cause: undecodable_cause_with_marker }) {
+    std.delivery.Uncertain { cause: cause } =>
+      !cause.contains("ZQXV7T") && cause.contains("undecodable (cause withheld on a credential path)")
+    _ => false
+  }
+}
+
+test fn secret_observation_refusal_keeps_codes_without_body() -> Bool {
+  match gunbc.secret_provision_actuator.classify_secret_observation(
+    project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
+    secret_id: "bmc-witness-secret",
+    read: extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: readable_error_body } }) {
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: cause } =>
+      !cause.contains("ZQXV7T")
+        && cause.contains("the custody container could not be read")
+        && cause.contains("403")
+        && cause.contains("status=INVALID_ARGUMENT")
+    _ => false
+  }
+}
+
+test fn secret_observation_of_unreadable_body_says_so_plainly() -> Bool {
+  match gunbc.secret_provision_actuator.classify_secret_observation(
+    project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
+    secret_id: "bmc-witness-secret",
+    read: extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: 500, body: unreadable_body_with_marker } }) {
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: cause } =>
+      !cause.contains("ZQXV7T")
+        && cause.contains("500")
+        && cause.contains("body not shown, not readable as an error record")
+    _ => false
+  }
+}
+
+test fn secret_observation_of_absent_container_still_reports_absent() -> Bool {
+  match gunbc.secret_provision_actuator.classify_secret_observation(
+    project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
+    secret_id: "bmc-witness-secret",
+    read: extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: 404, body: unreadable_body_with_marker } }) {
+    gunbc.secret_provision_actuator.SecretContainerAbsent { project: _, secret_id: sid } => sid == "bmc-witness-secret"
+    _ => false
+  }
+}
+
+test fn secret_observation_transport_refusal_drops_cause_text() -> Bool {
+  match gunbc.secret_provision_actuator.classify_secret_observation(
+    project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
+    secret_id: "bmc-witness-secret",
+    read: extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: transport_cause_with_marker } }) {
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: cause } =>
+      !cause.contains("ZQXV7T") && cause.contains("transport refused (cause withheld on a credential path)")
+    _ => false
+  }
+}
+
+fn readback_outcome_payload() -> String {
+  extdeps.cloud.gcp.secret_manager.encode_sm_access_version_payload_wire(credential: "witness-credential-bytes" as Secret)
+}
+
+data stored_witness_identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity = "projects/gunbai-secrets/secrets/bmc-witness-secret/versions/7"
+
+data marker_witness_identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity = "projects/gunbai-secrets/secrets/bmc-witness-secret/versions/ZQXV7T"
+
+data marker_witness_readback_identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity = "projects/gunbai-secrets/secrets/bmc-witness-secret/versions/8-ZQXV7T"
+
+test fn readback_outcome_of_refused_readback_keeps_names_and_drops_body_text() -> Bool {
+  match gunbc.tools.bmc_onboard.bmc_readback_outcome(
+    secret_id: "bmc-rack-7",
+    host_label: "rack-7",
+    credential: "witness-credential-bytes" as Secret,
+    stored_identity: marker_witness_identity,
+    read: extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: readable_error_body } }) {
+    gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: reason } =>
+      !reason.contains("ZQXV7T")
+        && reason.contains("rack-7")
+        && reason.contains("bmc-rack-7")
+        && reason.contains("403")
+        && reason.contains("status=INVALID_ARGUMENT")
+    _ => false
+  }
+}
+
+test fn readback_outcome_of_mismatched_marker_names_refuses_without_names() -> Bool {
+  match gunbc.tools.bmc_onboard.bmc_readback_outcome(
+    secret_id: "bmc-rack-7",
+    host_label: "rack-7",
+    credential: "witness-credential-bytes" as Secret,
+    stored_identity: marker_witness_identity,
+    read: extdeps.transports.rest.RestAnswered { answer: gunbc.secret_provision_actuator.SecretCopyAccessAnswer {
+      data_b64: readback_outcome_payload(),
+      name: marker_witness_readback_identity } }) {
+    gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: reason } =>
+      !reason.contains("ZQXV7T")
+        && reason.contains("read-back mismatch")
+        && reason.contains("rack-7")
+        && reason.contains("bmc-rack-7")
+    _ => false
+  }
+}
+
+test fn readback_outcome_of_wrong_payload_refuses_without_names() -> Bool {
+  match gunbc.tools.bmc_onboard.bmc_readback_outcome(
+    secret_id: "bmc-rack-7",
+    host_label: "rack-7",
+    credential: "witness-credential-bytes" as Secret,
+    stored_identity: marker_witness_identity,
+    read: extdeps.transports.rest.RestAnswered { answer: gunbc.secret_provision_actuator.SecretCopyAccessAnswer {
+      data_b64: extdeps.cloud.gcp.secret_manager.encode_sm_access_version_payload_wire(credential: "other-credential-bytes" as Secret),
+      name: marker_witness_identity } }) {
+    gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: reason } =>
+      !reason.contains("ZQXV7T")
+        && reason.contains("read-back mismatch")
+        && reason.contains("rack-7")
+        && reason.contains("bmc-rack-7")
+    _ => false
+  }
+}
+
+test fn readback_outcome_of_matching_readback_establishes_custody() -> Bool {
+  match gunbc.tools.bmc_onboard.bmc_readback_outcome(
+    secret_id: "bmc-rack-7",
+    host_label: "rack-7",
+    credential: "witness-credential-bytes" as Secret,
+    stored_identity: stored_witness_identity,
+    read: extdeps.transports.rest.RestAnswered { answer: gunbc.secret_provision_actuator.SecretCopyAccessAnswer {
+      data_b64: readback_outcome_payload(),
+      name: stored_witness_identity } }) {
+    gunbc.tools.bmc_onboard.BmcCustodyEstablished => true
+    _ => false
+  }
+}
+
+test fn secret_observation_of_foreign_name_refuses_with_the_whole_sentence() -> Bool {
+  match gunbc.secret_provision_actuator.classify_secret_observation(
+    project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
+    secret_id: "bmc-witness-secret",
+    read: extdeps.transports.rest.RestAnswered { answer: "projects/gunbai-secrets/secrets/ZQXV7T" }) {
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: cause } =>
+      cause == "GetSecret returned a resource that does not name the requested secret, so a version added under it would land in a different container; the name is not shown"
+    _ => false
+  }
+}

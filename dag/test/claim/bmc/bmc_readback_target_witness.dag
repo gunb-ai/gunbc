@@ -37,3 +37,12 @@ test fn a_secret_without_a_version_segment_refuses() -> Bool {
     gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: _ } => false
   }
 }
+
+data marker_shaped_version_name: String = "projects/p/secrets/s/versions/ZQXV7T"
+
+test fn a_marker_shaped_version_name_is_still_addressed() -> Bool {
+  match gunbc.tools.bmc_onboard.bmc_readback_target(stored_name: marker_shaped_version_name) {
+    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: id, version: _ } => (id as String) == marker_shaped_version_name
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => false
+  }
+}
