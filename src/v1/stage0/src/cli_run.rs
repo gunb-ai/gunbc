@@ -15848,7 +15848,7 @@ mod node_frontier_plumbing_controls {
             !base.is_empty(),
             "the live roster must parse to a non-empty population, else this control is vacuous"
         );
-        const ANCHOR: &str = "data frozen_path_deferrals: List<FrozenPathDeferral> = [";
+        const ANCHOR: &str = "data frozen_path_deferrals: std.types.List<FrozenPathDeferral> = [";
         let planted = content.replacen(
             ANCHOR,
             &format!(
@@ -18420,6 +18420,44 @@ mod nfr_tests {
         assert!(
             refused.is_err(),
             "a duplicate path key must refuse loudly (fail-closed); got {refused:?}"
+        );
+    }
+
+    #[test]
+    fn nfr_frontier_reader_refuses_foreign_qualified_path_subject() {
+        let synthetic = "module a\n\n\
+             data non_fold_residue_frontier: List<FrontierRow> = [\n\
+               FrontierRow { subject: evil.PathSubject { path: \"f\" }, reason: r, dissolution: d }\n\
+             ]\n";
+        let refused = super::non_fold_residue_units_from_module_source_with("a.dag", synthetic);
+        assert!(
+            refused.is_err(),
+            "a foreign `evil.PathSubject` constructor must refuse, not pass on the last segment; \
+             got {refused:?}"
+        );
+        let message = refused.unwrap_err();
+        assert!(
+            message.contains("is not PathSubject"),
+            "the refusal must name the constructor check; got {message}"
+        );
+    }
+
+    #[test]
+    fn nfr_frontier_reader_accepts_the_qualified_authority_spelling() {
+        let synthetic = "module a\n\n\
+             data non_fold_residue_frontier: List<FrontierRow> = [\n\
+               FrontierRow {\n\
+                 subject: std.roster_frontier.PathSubject { path: \"f\" },\n\
+                 reason: std.roster_frontier.shared_reason,\n\
+                 dissolution: std.dissolution.unbound_dissolution(description: \"d\")\n\
+               }\n\
+             ]\n";
+        let units = super::non_fold_residue_units_from_module_source_with("a.dag", synthetic)
+            .expect("the live qualified spelling of the authority must parse");
+        assert_eq!(
+            units,
+            vec!["a.dag::f".to_string()],
+            "the qualified authority spelling resolves to the same site key as the bare one"
         );
     }
 

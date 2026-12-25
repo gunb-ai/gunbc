@@ -212,10 +212,15 @@ fn non_fold_residue_units_from_parse_source(
                 ExprData::ExprRecordLit { .. } => {
                     let variant_name =
                         crate::v1_std_core::authored_name_at(source_indices.clone(), value.clone());
-                    if variant_name != "PathSubject" {
+                    if !matches!(
+                        variant_name.as_str(),
+                        "PathSubject" | "std.roster_frontier.PathSubject"
+                    ) {
                         return Err(format!(
                             "nfr frontier reader: `subject` in a `{data_name}` row of \
-                                 {module_rel_path} is not PathSubject {{ ... }}"
+                                 {module_rel_path} is not PathSubject {{ ... }} \
+                                 (authored spellings accepted: `PathSubject`, \
+                                 `std.roster_frontier.PathSubject`)"
                         ));
                     }
                     let mut row_path: Option<String> = None;
