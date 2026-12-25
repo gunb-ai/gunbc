@@ -63,50 +63,49 @@ pub const CLAIM_ROUTE_VERDICT_WORD_HELD: &str = "HELD";
 pub const CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD: &str = "DID-NOT-HOLD";
 pub const CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED: &str = "UNOBSERVED";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClaimRouteOutcomeKind {
-    word: &'static str,
+pub enum ClaimRouteOutcomeKind {
+    Pass,
+    Fail,
+    NotBool,
+    RuntimeError,
+    BudgetInterrupted,
+    CompletedOverBudget,
+    HostToolUnresolved,
+    HostEffectRefused,
+    Panicked,
+    NotAttempted,
+    ExitFailure,
+    EntryMissing,
+    ClosureDiagnostics,
+    ResolveInfrastructure,
+    OperandSelectedNothing,
+    FixtureCheckRefused,
+    CacheNamespaceUnobserved,
 }
 
 impl ClaimRouteOutcomeKind {
     pub fn as_str(&self) -> &'static str {
-        self.word
+        match self {
+            Self::Pass => "Pass",
+            Self::Fail => "Fail",
+            Self::NotBool => "NotBool",
+            Self::RuntimeError => "RuntimeError",
+            Self::BudgetInterrupted => "BudgetInterrupted",
+            Self::CompletedOverBudget => "CompletedOverBudget",
+            Self::HostToolUnresolved => "HostToolUnresolved",
+            Self::HostEffectRefused => "HostEffectRefused",
+            Self::Panicked => "Panicked",
+            Self::NotAttempted => "NotAttempted",
+            Self::ExitFailure => "ExitFailure",
+            Self::EntryMissing => "EntryMissing",
+            Self::ClosureDiagnostics => "ClosureDiagnostics",
+            Self::ResolveInfrastructure => "ResolveInfrastructure",
+            Self::OperandSelectedNothing => "OperandSelectedNothing",
+            Self::FixtureCheckRefused => "FixtureCheckRefused",
+            Self::CacheNamespaceUnobserved => "CacheNamespaceUnobserved",
+        }
     }
 }
-
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_PASS: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "Pass" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_FAIL: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "Fail" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_NOT_BOOL: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "NotBool" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_RUNTIME_ERROR: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "RuntimeError" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_BUDGET_INTERRUPTED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "BudgetInterrupted" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_COMPLETED_OVER_BUDGET: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "CompletedOverBudget" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_HOST_TOOL_UNRESOLVED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "HostToolUnresolved" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_HOST_EFFECT_REFUSED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "HostEffectRefused" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_PANICKED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "Panicked" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_NOT_ATTEMPTED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "NotAttempted" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_EXIT_FAILURE: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "ExitFailure" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "EntryMissing" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "ClosureDiagnostics" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_RESOLVE_INFRASTRUCTURE: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "ResolveInfrastructure" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "OperandSelectedNothing" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "FixtureCheckRefused" };
-#[rustfmt::skip]
-pub const CLAIM_ROUTE_OUTCOME_KIND_CACHE_NAMESPACE_UNOBSERVED: ClaimRouteOutcomeKind = ClaimRouteOutcomeKind { word: "CacheNamespaceUnobserved" };
 
 pub const CLAIM_ROUTE_EVAL_STEP_STANDING_KEY: &str = "eval_step_standing";
 pub const CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY: &str = "eval_step_budget";
