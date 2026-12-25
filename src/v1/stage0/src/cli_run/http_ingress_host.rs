@@ -1171,7 +1171,6 @@ mod tests {
                 "serve_seam_direct_mode_ingress",
                 "serve_seam_probe",
                 "http_ingress_handler_identity",
-                "http_ingress_limits",
                 "http_ingress_fact_plan",
                 "http_ingress_listener_refusal",
             ],
