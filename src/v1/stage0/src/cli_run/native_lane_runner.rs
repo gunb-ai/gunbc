@@ -1713,7 +1713,9 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
     };
     let numbered = |name: &str| -> Result<u64, String> {
         match field(name)?.as_u64() {
-            Some(0) => Err(format!("{variant} field {name} is not a positive whole number")),
+            Some(0) => Err(format!(
+                "{variant} field {name} is not a positive whole number"
+            )),
             Some(n) => Ok(n),
             None => Err(format!("{variant} field {name} is not a whole number")),
         }
@@ -1726,7 +1728,9 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
                     "{variant} field {name} value is not a positive whole number"
                 )),
                 Some(n) => Ok(n),
-                None => Err(format!("{variant} field {name} value is not a whole number")),
+                None => Err(format!(
+                    "{variant} field {name} value is not a whole number"
+                )),
             },
         }
     };
@@ -1735,7 +1739,9 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
             None => Err(format!("{variant} field {name} carries no value")),
             Some(value) => match value.as_u64() {
                 Some(n) => Ok(n),
-                None => Err(format!("{variant} field {name} value is not a whole number")),
+                None => Err(format!(
+                    "{variant} field {name} value is not a whole number"
+                )),
             },
         }
     };
@@ -1776,7 +1782,9 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         "FileRefusalAtOccurrenceUnowned" => {
             format!("<occurrence-unowned {}>", counted("occurrence")?)
         }
-        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", named("file", "a file name")?),
+        "FileRefusalAtFileNotAbsorbed" => {
+            format!("<file-not-absorbed {}>", named("file", "a file name")?)
+        }
         "FileRefusalAtSpanNotRecorded" => format!(
             "<span-not-recorded {} in {}>",
             counted("occurrence")?,
