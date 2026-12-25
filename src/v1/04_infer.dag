@@ -2534,7 +2534,9 @@ fn kernel_value_declared_type_mismatch_bounded(
   let formal_carries_optional = formal.return_cardinality == v1.std.core.CardOptional
     || v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: formal)) == "Optional"
   let actual_base = if formal_carries_optional { actual } else { peel_where_refinement_base(ty: actual, type_env: type_env) }
-  if formal.connective == v1.std.core.Arrow || actual.connective == v1.std.core.Arrow {
+  if depth >= 16 {
+    true
+  } else if formal.connective == v1.std.core.Arrow || actual.connective == v1.std.core.Arrow {
     false
   } else {
     let formal_base = peel_where_refinement_base(ty: formal, type_env: type_env)
@@ -2547,6 +2549,8 @@ fn kernel_value_declared_type_mismatch_bounded(
       } else { formal_name_override }
       let name_exemption_is_the_kernel_s = kernel_value_name_exemption_is_the_kernel_s(
         formal_base: formal_base, formal_name: formal_name, type_env: type_env, source_indices: source_indices)
+      let same_declaration_both_sides = kernel_value_declared_refs_are_the_same_declaration(
+        formal_base: formal_base, actual_base: actual_base, type_env: type_env, source_indices: source_indices)
       let symbol_at_text = (is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: actual_base))
         && v1.std.core.qualified_last_segment(name: formal_name) == "String"
         && name_exemption_is_the_kernel_s
@@ -2555,7 +2559,10 @@ fn kernel_value_declared_type_mismatch_bounded(
           && v1.std.core.qualified_last_segment(name: formal_name) == v1.std.core.qualified_last_segment(name: actual_name))
         || std.coercion.dag_can_cast(source_type: actual_name, target_type: formal_name) {
         false
-      } else if v1.compiler.infer_types.structural_carrier_template_name(n: formal_base, source_indices: source_indices) == v1.compiler.infer_types.structural_carrier_template_name(n: actual_base, source_indices: source_indices) {
+      } else if same_declaration_both_sides
+        || (v1.compiler.infer_types.structural_carrier_template_name(n: formal_base, source_indices: source_indices)
+          == v1.compiler.infer_types.structural_carrier_template_name(n: actual_base, source_indices: source_indices)
+          && name_exemption_is_the_kernel_s) {
         false
       } else {
         if std.types.is_kernel_type(name: formal_name) {
@@ -2587,7 +2594,7 @@ fn kernel_value_declared_type_mismatch_bounded(
                 }
               } else if (decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0 {
                 decl_is_refinement_over_actual == false
-              } else if depth >= 16 || decl.name == "" || v1.std.core.qualified_last_segment(name: decl.name) == v1.std.core.qualified_last_segment(name: formal_name) {
+              } else if decl.name == "" || v1.std.core.qualified_last_segment(name: decl.name) == v1.std.core.qualified_last_segment(name: formal_name) {
                 declaration_without_body_refuses_kernel_value(
                   decl: decl, formal_name: formal_name, type_env: type_env, source_indices: source_indices)
               } else {
@@ -2615,6 +2622,23 @@ fn formal_declared_structure(formal_base: v1.std.core.Node, formal_name: String,
         Present { value: declaration } => Present { value: declaration }
         Absent => declaration_carried_by_formal_node(formal_base: formal_base, type_env: type_env)
       }
+  }
+}
+
+fn kernel_value_declared_refs_are_the_same_declaration(
+  formal_base: v1.std.core.Node,
+  actual_base: v1.std.core.Node,
+  type_env: v1.compiler.infer_env.TypeEnv,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  let formal_ref = v1.compiler.infer_env.type_reference_declaration_ref(n: formal_base, source_indices: source_indices, env: type_env)
+  let actual_ref = v1.compiler.infer_env.type_reference_declaration_ref(n: actual_base, source_indices: source_indices, env: type_env)
+  match formal_ref {
+    Absent => false
+    Present { value: f } => match actual_ref {
+      Absent => false
+      Present { value: a } => f.module_path == a.module_path && f.decl_name == a.decl_name
+    }
   }
 }
 
