@@ -487,6 +487,7 @@ fn hermetic_fixture_staleness_fails_closed() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(test, test)]
 fn record_response_drift_for_same_input_hash_fails_closed() -> Result<(), String> {
     let src = r#"module test.fixture_roundtrip
 
@@ -515,7 +516,7 @@ fn witness() -> Bool {
             &empty_inputs,
             &val_a,
             &ctx,
-            v1_interpreter::fixture_now_secs(&ctx).map_err(|e| format!("clock: {e}"))?,
+            1_700_000_000,
         )
         .map_err(|e| format!("first record: {e}"))?;
 
@@ -543,7 +544,7 @@ fn witness() -> Bool {
         &empty_inputs,
         &val_b,
         &ctx_b,
-        v1_interpreter::fixture_now_secs(&ctx_b).map_err(|e| format!("clock: {e}"))?,
+        1_700_000_000,
     );
     let _ = fs::remove_dir_all(&store_dir);
     match err {
@@ -602,6 +603,7 @@ fn witness() -> String {
     }
 }
 
+#[cfg_attr(test, test)]
 fn recorded_fixture_store_roundtrip_value() -> Result<(), String> {
     let src = r#"module test.fixture_roundtrip
 
@@ -630,10 +632,10 @@ fn witness() -> Bool {
             &empty_inputs,
             &val,
             &ctx,
-            v1_interpreter::fixture_now_secs(&ctx).map_err(|e| format!("clock: {e}"))?,
+            1_700_000_000,
         )
         .map_err(|e| format!("record: {e}"))?;
-    let now = v1_interpreter::fixture_now_secs(&ctx).map_err(|e| format!("clock: {e}"))?;
+    let now = 1_700_000_000;
     let fixture = store
         .lookup("Filesystem.Write", "0123456789abcdef", &empty_inputs, now)
         .map_err(|e| format!("lookup: {e}"))?;

@@ -61,6 +61,23 @@ pub(crate) fn module_storage_relative(module: &str) -> Result<String, String> {
     }
 }
 
+pub(super) fn module_at_path(file: &str) -> Option<String> {
+    use crate::source_layout_seed_projection_generated::{
+        LAYOUT_GOVERNED_ROOTS, LAYOUT_NAMESPACE_ROOTS,
+    };
+    let stem = file.strip_suffix(".dag")?;
+    LAYOUT_GOVERNED_ROOTS.iter().find_map(|dir| {
+        let relative = stem.strip_prefix(dir)?.strip_prefix('/')?.replace('/', ".");
+        std::iter::once(relative.clone())
+            .chain(
+                LAYOUT_NAMESPACE_ROOTS
+                    .iter()
+                    .map(|root| format!("{}.{}", root.namespace, relative)),
+            )
+            .find(|module| module_storage_relative(module).is_ok_and(|path| path == file))
+    })
+}
+
 fn module_name_segment_is_identifier(segment: &str) -> bool {
     let mut chars = segment.chars();
     let Some(first) = chars.next() else {
@@ -73,6 +90,20 @@ fn module_name_segment_is_identifier(segment: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::module_storage_relative;
+
+    #[test]
+    fn operation_paths_must_round_trip_through_the_layout() {
+        for (path, module) in [
+            ("dag/extdeps/shell.dag", Some("extdeps.shell")),
+            ("src/v2/std/text.dag", Some("v2.std.text")),
+            ("dag/../private.dag", None),
+            ("dag/extdeps.shell.dag", None),
+            ("/dag/extdeps/shell.dag", None),
+            ("dag/v2/std/text.dag", None),
+        ] {
+            assert_eq!(super::module_at_path(path).as_deref(), module);
+        }
+    }
 
     #[test]
     fn v2_elides_the_namespace_directory() {
