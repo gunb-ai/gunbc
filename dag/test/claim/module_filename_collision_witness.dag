@@ -45,3 +45,47 @@ test data distinct_filenames_still_compile: gunbc.instruments.multi_module_compi
       selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
       cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
+
+data duplicate_declaration_peer_source: String = "module mmfc.dupe\nfn dupe_peer_answer() -> Int { 7 }\n"
+data duplicate_declaration_entry_source: String = "module mmfc.dupe\nfn dupe_entry_answer() -> Int { 9 }\n"
+data distinct_declarations_peer_source: String = "module mmfc.dupe_peer\nfn dupe_peer_answer() -> Int { 7 }\n"
+data distinct_declarations_entry_source: String = "module mmfc.dupe_entry\nfn dupe_entry_answer() -> Int { 9 }\n"
+
+fn duplicate_declaration_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "mmfc/peer.dag", content: duplicate_declaration_peer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "mmfc/entry.dag", content: duplicate_declaration_entry_source)
+    ],
+    entry: "mmfc/entry.dag")
+}
+
+fn distinct_declarations_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "mmfc/peer.dag", content: distinct_declarations_peer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "mmfc/entry.dag", content: distinct_declarations_entry_source)
+    ],
+    entry: "mmfc/entry.dag")
+}
+
+fn duplicate_declaration_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
+  gunbc.instruments.multi_module_compile_fixture.selector_classes(
+    classes: ["DuplicateModule"],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
+}
+
+test data two_files_declaring_one_module_refuse_with_exactly_one_duplicate_module_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: duplicate_declaration_manifest(),
+    selector: duplicate_declaration_selector(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())
+
+test data the_same_two_files_under_different_module_names_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: distinct_declarations_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: distinct_declarations_manifest(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  ])
