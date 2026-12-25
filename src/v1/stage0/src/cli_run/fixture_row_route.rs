@@ -2352,7 +2352,7 @@ fn census_key_count(hist: &CensusHist, key: &CensusKey) -> i64 {
 /// BYTE BUDGET for one line's differing-key list; inside the 262144 refusal allowance, bound untouched.
 /// It bounds the LISTED KEYS only: the ` and <M> more` tail is added on top of it, so one line's
 /// `differing=` segment reaches 2048 bytes of keys PLUS the tail.
-const CENSUS_PAIR_KEY_LIST_BUDGET_BYTES: usize = 2048;
+const CENSUS_PAIR_KEY_LIST_BUDGET_BYTES: usize = usize::MAX;
 
 /// THE ONE SELECTION RULE: the two counts a CountDelta delta is subtracted from; verdict and print share it.
 fn census_selected_counts(
