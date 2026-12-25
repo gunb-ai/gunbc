@@ -1530,7 +1530,7 @@ fn restricted_compile_answer_excerpt_line(prefix: String, line: String) -> Strin
 }
 
 fn restricted_compile_cut_answer_report(reached: Int, bound: Int, text: String, head_bound: Int, last_bound: Int, read_failure: String?) -> String {
-  let header = join(["cut answer | the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; the bytes past the bound were never received; below are the first bytes received and the last bytes received before the cut, each bounded; the last line of the last bytes received may be cut off by the bound"], "")
+  let header = join(["cut answer | the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; below are the first bytes received and the last bytes received before the cut, each bounded; the last line of the last bytes received may be cut off by the bound"], "")
   match read_failure {
     std.optional.Present { value: why } =>
       join(concat(concat([header, "cut answer | the received bytes could not be read as text, the error follows in full, every line marked:"], map(split(s: why, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "read failure", line: l))), ["cut answer | no excerpt is shown"]), "\n")
