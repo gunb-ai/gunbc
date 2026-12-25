@@ -2307,21 +2307,12 @@ fn translate(
   tree: v2.compiler.inferred_tree.InferredTree,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
-  if v2.std.node.pending_owner_reference_at_any_depth(node: tree.root) {
-    v2.std.diagnostic.outcome_rejected(
-      v2.std.compilers.target_model.target_value_expr_diagnostic(
-        reason: ^translate_reason_pending_owner_reference_pattern,
-        node: tree.root
-      )
-    )
-  } else {
-    v2.std.diagnostic.bind_outcome(
-      o: translate_grounding_derived_gate_subtree(node_facts: tree.facts, root: tree.root),
-      f: fn(_) {
-        translate_node(node: tree.root, node_facts: tree.facts, target: target)
-      }
-    )
-  }
+  v2.std.diagnostic.bind_outcome(
+    o: translate_grounding_derived_gate_subtree(node_facts: tree.facts, root: tree.root),
+    f: fn(_) {
+      translate_node(node: tree.root, node_facts: tree.facts, target: target)
+    }
+  )
 }
 
 fn translate_emitted_tree(node: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.compiler.target_serialize.TargetNodeTree> {
