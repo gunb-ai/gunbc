@@ -33,6 +33,16 @@ type WireUncontractedShape {
   arm: UncontractedArm
 }
 
+type WireIssuerAlias1 = test.fixture.rest_exchange_replay_probe.WireIssuer
+
+type WireIssuerAlias2 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias1
+
+type WireIssuerAlias3 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias2
+
+type WireIssuerAlias4 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias3
+
+type WireIssuerAlias5 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias4
+
 service test.RestReplay {
   config { endpoint: "https://rest-replay.invalid" }
 
@@ -161,6 +171,27 @@ service test.RestReplay {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe_homonym.WireIssuer }
+  }
+
+  operation IssuerTwoAliases {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuerAlias2 }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuerAlias2 }
+  }
+
+  operation IssuerFiveAliases {
+    output { issuer: test.fixture.rest_exchange_replay_probe.WireIssuerAlias5 }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuerAlias5 }
+  }
+
+  operation IssuerNamedList {
+    output { issuer: test.fixture.rest_exchange_replay_probe_homonym.List }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe_homonym.List }
   }
 
   operation PoolOperation {

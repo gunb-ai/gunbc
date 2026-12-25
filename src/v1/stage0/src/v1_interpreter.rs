@@ -16978,15 +16978,19 @@ fn wire_type_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
 /// alias where it names one.
 fn wire_declared_shape(ty: &Rc<Node>, ctx: &InterpContext) -> Rc<Node> {
     let mut place = WirePlace::at_type(ty, ctx);
-    for _ in 0..4 {
-        let Some(owner) = place.owner(ctx) else { break };
+    let mut followed: Vec<Rc<Node>> = Vec::new();
+    while let Some(owner) = place.owner(ctx) {
         if owner.connective != Connective::NoConnective || wire_container(&owner, ctx).is_some() {
             return owner;
         }
-        match type_declaration_rhs(&owner) {
-            Some(rhs) => place = WirePlace::at_type(&rhs, ctx),
-            None => break,
+        let Some(rhs) = type_declaration_rhs(&owner) else {
+            break;
+        };
+        if followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
+            break;
         }
+        place = WirePlace::at_type(&rhs, ctx);
+        followed.push(owner);
     }
     wire_type_shape(ty, ctx)
 }
@@ -24140,7 +24144,7 @@ fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
     else {
         return false;
     };
-    authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("List")
+    wire_container(node, ctx) == Some("List")
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {
@@ -24243,7 +24247,7 @@ fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bo
         || matches!(
             field.inferred.as_deref(),
             Some(InferredNode::Resolved { node })
-                if authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("Optional")
+                if wire_container(node, ctx) == Some("Optional")
         )
 }
 
@@ -24284,7 +24288,8 @@ fn rest_declared_type_uninhabited_members(
             // (the coproduct leg is the wire contract's own authority, settled separately).
             return;
         }
-        if last == "Optional" {
+        let container = wire_container(ty, ctx);
+        if container == Some("Optional") {
             // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
             // to inhabit the T declared under the optional layer.
             let presented = match value {
@@ -24314,7 +24319,7 @@ fn rest_declared_type_uninhabited_members(
             }
             return;
         }
-        if last == "List" {
+        if container == Some("List") {
             if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
                 for (index, item) in items.iter().enumerate() {
                     rest_declared_type_uninhabited_members(
@@ -24328,7 +24333,7 @@ fn rest_declared_type_uninhabited_members(
             }
             return;
         }
-        if ty.connective != Connective::Conj || ty.children.is_empty() {
+        if container.is_some() || ty.connective != Connective::Conj || ty.children.is_empty() {
             // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
             return;
         }

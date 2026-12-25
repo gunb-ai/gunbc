@@ -693,3 +693,57 @@ test fn an_error_in_a_finished_operation_reads_as_an_error() -> Bool {
     v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }
+
+fn issuer_two_aliases(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerTwoAliases", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerTwoAliases() {
+      extdeps.transports.rest.RestAnswered { answer } => issuer_read(issuer_uri: answer.issuer.issuer_uri, state: answer.issuer.audience)
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+test fn a_type_behind_two_names_is_read_and_its_missing_member_refuses() -> Bool {
+  issuer_two_aliases(body: "{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}") == "READ u a"
+    && string_contains(s: issuer_two_aliases(body: "{\"issuerUri\":\"u\",\"state\":\"active\"}"), pattern: "issuer.audience")
+}
+
+fn issuer_five_aliases(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerFiveAliases", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerFiveAliases() {
+      extdeps.transports.rest.RestAnswered { answer } => issuer_read(issuer_uri: answer.issuer.issuer_uri, state: answer.issuer.audience)
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+test fn a_type_behind_five_names_is_read_and_its_missing_member_refuses() -> Bool {
+  issuer_five_aliases(body: "{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}") == "READ u a"
+    && string_contains(s: issuer_five_aliases(body: "{\"issuerUri\":\"u\",\"state\":\"active\"}"), pattern: "issuer.audience")
+}
+
+fn issuer_named_list(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuerNamedList", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuerNamedList() {
+      extdeps.transports.rest.RestAnswered { answer } => issuer_read(issuer_uri: answer.issuer.issuer_uri, state: answer.issuer.audience)
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+test fn an_own_record_named_like_a_container_is_read_and_its_missing_member_refuses() -> Bool {
+  issuer_named_list(body: "{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}") == "READ u a"
+    && string_contains(s: issuer_named_list(body: "{\"issuerUri\":\"u\",\"state\":\"active\"}"), pattern: "issuer.audience")
+}
