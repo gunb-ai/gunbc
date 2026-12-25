@@ -90,6 +90,21 @@ fn nfr_expr_ident(
                  {module_rel_path} is not an ident"
             )),
         },
+        // A dotted CALL (`a.b.c(args)`) parses to a method call whose receiver children[0] is
+        // the callee's field-access chain: unfold the receiver, which carries the whole path.
+        ExprData::ExprMethodCall { .. } => {
+            let receiver = value.children.first().cloned().ok_or_else(|| format!(
+                "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
+                 {module_rel_path} is not an ident"
+            ))?;
+            match super::ref_field_chain(&receiver) {
+                Some(segs) => Ok(segs.join(".")),
+                None => Err(format!(
+                    "nfr frontier reader: `{field}` in a `{NON_FOLD_RESIDUE_FRONTIER_DATA_NAME}` row of \
+                     {module_rel_path} is not an ident"
+                )),
+            }
+        }
         ExprData::ExprLiteral { value: lit } => match lit.as_ref() {
             LiteralValue::LitStr { value: s } => Ok(s.clone()),
             _ => Err(format!(
