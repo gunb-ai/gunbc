@@ -16938,21 +16938,24 @@ fn wire_container(ty: &Rc<Node>, ctx: &InterpContext) -> Option<&'static str> {
         "Optional" => ("Optional", "std.optional"),
         _ => return None,
     };
-    let owner =
-        crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 3)
-            .map(|d| d.module_path.to_string())
-            .or_else(|| {
-                crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
-            });
-    match owner {
-        Some(module)
-            if module != home
-                && !wire_type_candidates(ctx, &format!("{module}.{container}")).is_empty() =>
-        {
-            None
-        }
-        _ => Some(container),
-    }
+    wire_type_is_from(ty, container, home, ctx).then_some(container)
+}
+
+/// Whether a type node named `leaf` is `home`'s, not a loaded type of that name from elsewhere.
+fn wire_type_is_from(ty: &Rc<Node>, leaf: &str, home: &str, ctx: &InterpContext) -> bool {
+    crate::v1_compiler_infer_types::declaration_carried_through_resolution(ty.clone(), 3)
+        .map(|d| d.module_path.to_string())
+        .or_else(|| {
+            crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
+        })
+        .is_none_or(|module| {
+            module == home || wire_type_candidates(ctx, &format!("{module}.{leaf}")).is_empty()
+        })
+}
+
+fn wire_is_exact_decimal(ty: &Rc<Node>, ctx: &InterpContext) -> bool {
+    wire_type_leaf(ty, ctx) == "ExactDecimal"
+        && wire_type_is_from(ty, "ExactDecimal", "std.decimal", ctx)
 }
 
 /// The node that writes a type's fields, arms or arguments: a reference is followed to the type it
@@ -16997,10 +17000,11 @@ fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
     let mut followed: Vec<Rc<Node>> = Vec::new();
     while let Some(owner) = place.owner(ctx) {
         let container = wire_container(&owner, ctx);
-        generic = container.is_none()
-            && place
-                .declaration(ctx)
-                .is_some_and(|(_, _, item)| !item.params.is_empty());
+        let applied = place
+            .declaration(ctx)
+            .map(|(_, _, item)| item)
+            .filter(|item| container.is_none() && !item.params.is_empty());
+        generic = applied.is_some();
         if owner.connective != Connective::NoConnective || container.is_some() {
             return WireReading {
                 node: owner,
@@ -17008,7 +17012,11 @@ fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
                 optional: optional || container == Some("Optional"),
             };
         }
-        let Some(rhs) = type_declaration_rhs(&owner).filter(|_| !generic) else {
+        if let Some(item) = applied {
+            optional = optional || wire_generic_name_is_optional(item, &owner.children, ctx);
+            break;
+        }
+        let Some(rhs) = type_declaration_rhs(&owner) else {
             break;
         };
         if followed.iter().any(|seen| Rc::ptr_eq(seen, &owner)) {
@@ -17023,6 +17031,53 @@ fn wire_declared_reading(ty: &Rc<Node>, ctx: &InterpContext) -> WireReading {
         generic,
         optional,
     }
+}
+
+/// Whether `item`, a generic name for another type, names an optional when applied to `arguments`.
+fn wire_generic_name_is_optional(
+    mut item: Rc<Node>,
+    arguments: &im::Vector<Rc<Node>>,
+    ctx: &InterpContext,
+) -> bool {
+    let mut arguments = arguments.clone();
+    let mut followed: Vec<Rc<Node>> = Vec::new();
+    while item.connective == Connective::NoConnective
+        && !followed.iter().any(|seen| Rc::ptr_eq(seen, &item))
+    {
+        let Some(rhs) = type_declaration_rhs(&item) else {
+            return false;
+        };
+        if rhs.return_cardinality == Cardinality::CardOptional
+            || wire_container(&rhs, ctx) == Some("Optional")
+        {
+            return true;
+        }
+        let argument_of = |ty: &Rc<Node>| {
+            let name = authored_name_at(ctx.si(), ty.clone());
+            item.params
+                .iter()
+                .position(|p| authored_name_at(ctx.si(), p.clone()) == name)
+                .filter(|_| ty.children.is_empty())
+                .and_then(|at| arguments.get(at).cloned())
+        };
+        if let Some(argument) = argument_of(&rhs) {
+            return wire_declared_reading(&argument, ctx).optional;
+        }
+        let next = WirePlace::at_type(&rhs, ctx)
+            .declaration(ctx)
+            .map(|(_, _, next)| next)
+            .filter(|next| !next.params.is_empty());
+        let Some(next) = next else {
+            return wire_declared_reading(&rhs, ctx).optional;
+        };
+        arguments = rhs
+            .children
+            .iter()
+            .map(|child| argument_of(child).unwrap_or_else(|| child.clone()))
+            .collect();
+        followed.push(std::mem::replace(&mut item, next));
+    }
+    false
 }
 
 impl WirePlace {
@@ -24331,9 +24386,7 @@ fn rest_declared_type_uninhabited_members(
             return;
         }
         let ty = &reading.node;
-        let name = authored_name_at(ctx.si(), ty.clone());
-        let last = name.rsplit('.').next().unwrap_or(name.as_str());
-        if last == "ExactDecimal" || ty.connective == Connective::Disj {
+        if wire_is_exact_decimal(ty, ctx) || ty.connective == Connective::Disj {
             // a number carried on the wire, or a spelling: neither is a member shape this authority reads
             // (the coproduct leg is the wire contract's own authority, settled separately).
             return;
@@ -24417,12 +24470,9 @@ fn rest_declared_type_uninhabited_members(
             } else {
                 format!("{path}.{member_name}")
             };
-            let nullable = rest_declared_member_is_nullable(member, ctx);
             match mapped_member(value, &member_name, ctx) {
-                None if nullable => {}
-                None => out.push(RestMemberPath::Declared(member_path)),
-                Some(Value::Null) if nullable => {}
-                Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
+                None | Some(Value::Null) if rest_declared_member_is_nullable(member, ctx) => {}
+                None | Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
                 Some(presented) => rest_declared_field_uninhabited_members(
                     member,
                     presented,
@@ -25050,7 +25100,7 @@ fn decode_json_by_declared_type(
             return decode_json_by_declared_type(json, inner, path, ctx);
         }
     }
-    if name.rsplit('.').next() == Some("ExactDecimal") {
+    if wire_is_exact_decimal(ty, ctx) {
         if let serde_json::Value::Number(n) = json {
             let text = n.to_string();
             return match exact_decimal_from_json_number_text(&text) {

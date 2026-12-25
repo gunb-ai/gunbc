@@ -49,6 +49,28 @@ type WireMaybeTextAgain = test.fixture.rest_exchange_replay_probe.WireMaybeText
 
 type WireNamedText = String?
 
+type WireMaybe<T> = std.optional.Optional<T>
+
+type WireMaybeShort<T> = T?
+
+type WireMaybeNested<T> = test.fixture.rest_exchange_replay_probe.WireMaybe<T>
+
+type WireSame<T> = T
+
+type WireGenericNotes {
+  long: test.fixture.rest_exchange_replay_probe.WireMaybe<String>
+  short: test.fixture.rest_exchange_replay_probe.WireMaybeShort<String>
+  nested: test.fixture.rest_exchange_replay_probe.WireMaybeNested<String>
+  same: test.fixture.rest_exchange_replay_probe.WireSame<String?>
+  must: test.fixture.rest_exchange_replay_probe.WireSame<String>
+}
+
+type WireAmount = test.fixture.rest_exchange_replay_probe_homonym.ExactDecimal
+
+type WirePrices {
+  price: test.fixture.rest_exchange_replay_probe.WireAmount
+}
+
 type WireNotes {
   note: test.fixture.rest_exchange_replay_probe.WireMaybeText
   again: test.fixture.rest_exchange_replay_probe.WireMaybeTextAgain
@@ -268,6 +290,27 @@ service test.RestReplay {
 
   operation NotesDirect {
     output { boxed: test.fixture.rest_exchange_replay_probe.WireNotes }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation GenericNotesById {
+    output { boxed: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireGenericNotes> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation GenericNotesDirect {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireGenericNotes }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
+  }
+
+  operation Prices {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WirePrices }
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe.WireNotes }
