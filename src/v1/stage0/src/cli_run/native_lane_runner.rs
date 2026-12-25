@@ -517,7 +517,7 @@ fn native_hit_consumer_refusal(
 //
 // * CLI PRODUCT (publishes the gated parse-compiler identity). It owes the ORIGINAL PARSE-COMPILER IDENTITY,
 //   which `parse_compiler_identity_digest` derives from THIS run's own EMITTED Rust of the parse-compiler
-//   import modules (+ the runtime crate + rustc). A served preparation carries exactly that: the identity is
+//   modules (+ the runtime crate + rustc). A served preparation carries exactly that: the identity is
 //   computed by THIS run from the emitted inputs IT wrote, under the closure identity the manifest records —
 //   never a manifest-carried identity to trust (a carried claim has no recomputable value to bind to, since
 //   `derive_key` never includes the EMITTED Rust the identity hashes). An admitted serve therefore publishes
@@ -1493,7 +1493,7 @@ fn prepare_emitted_compiler_for_entry(
         )?;
         eprintln!(
             "v2-native-route: parse-compiler identity {digest} \
-             (tokenize+parse+schema import_closure_live; emitted rust of those modules; \
+             (every module tokenize, parse and schema reach; emitted rust of those modules; \
              src/v1/stage0_runtime; rustc)"
         );
         digest
@@ -4219,8 +4219,7 @@ fn feed_identity_file(hasher: &mut sha2::Sha256, rel: &str, bytes: &[u8]) {
 
 /// Module `a.b.c` is stored at `<root(a)>/b/c.dag` (`gunbc.source_layout`: `v2` under `src/v2`,
 /// every other top-level namespace under `dag/`), so the name is read from the path, never from
-/// the file's text. Its one consumer is `parse_compiler_import_sources` below, which names the
-/// module a declared `import` line points at from the path alone.
+/// the file's text. Its one consumer is `parse_compiler_identity_digest` below.
 pub(super) fn dag_module_name_from_path(rel: &str) -> Option<String> {
     let (prefix, rest) = match rel.strip_prefix("src/v2/") {
         Some(rest) => (Some("v2"), rest),
@@ -4290,19 +4289,27 @@ fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(),
     Ok(())
 }
 
-/// Retain the source bytes of the declared-import closure in path order.
-fn parse_compiler_import_sources(
+/// Retain, in path order, the source bytes of every module the entries reach, by the closure the
+/// loaders share (`import_closure_dag_files`: imports and references).
+fn parse_compiler_sources(
     workspace: &Path,
     source_roots: &[String],
     entries: &[&str],
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
-    let roots = super::pool_roots_abs(source_roots);
+    let roots: Vec<PathBuf> = super::pool_roots_abs(source_roots)
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    let closure = super::entry_resolve::import_closure_dag_files(workspace, &roots, entries)
+        .map_err(|e| format!("V2-NATIVE REFUSAL cause=IdentityUnknown: parse closure: {e}"))?;
+    if closure.len() <= entries.len() {
+        return Err(format!(
+            "V2-NATIVE REFUSAL cause=IdentityUnknown: {} reach no other module",
+            entries.join(", ")
+        ));
+    }
     let mut sources = std::collections::BTreeMap::new();
-    let mut pending: Vec<_> = entries.iter().copied().map(str::to_owned).collect();
-    while let Some(rel) = pending.pop() {
-        if sources.contains_key(&rel) {
-            continue;
-        }
+    for rel in closure {
         let path = workspace.join(&rel);
         let bytes = std::fs::read(&path).map_err(|e| {
             format!(
@@ -4311,28 +4318,12 @@ fn parse_compiler_import_sources(
             )
         })?;
         super::demand_acquire::read_set_record("file", &rel);
-        // The module graph carries declared imports of files in these roots. A named
-        // entry outside them still contributes its own bytes, as the old closure did.
-        if roots.iter().any(|root| path.starts_with(root)) {
-            let content = std::str::from_utf8(&bytes).map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
-                    path.display()
-                )
-            })?;
-            for module in super::extract_import_paths(content) {
-                if let Some(target) = super::keyed_module_lookup::keyed_module_path(&roots, &module)
-                {
-                    pending.push(target);
-                }
-            }
-        }
         sources.insert(rel, bytes);
     }
     Ok(sources)
 }
 
-/// Hash the tokenize, parse and schema sources and their emitted Rust, followed by
+/// Hash the sources the tokenize, parse and schema entries reach and their emitted Rust, followed by
 /// the runtime crate and rustc identity.
 fn parse_compiler_identity_digest(
     source_roots: &[String],
@@ -4342,7 +4333,7 @@ fn parse_compiler_identity_digest(
 ) -> Result<String, String> {
     use sha2::Digest;
     let sources =
-        parse_compiler_import_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
+        parse_compiler_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
     let mut hasher = sha2::Sha256::new();
     for (rel, bytes) in &sources {
         feed_identity_file(&mut hasher, rel, bytes);
@@ -5491,47 +5482,91 @@ fn run_required_v2_native_inner(
 mod tests {
     use super::*;
     #[test]
-    fn parse_compiler_identity_reads_only_declared_imports_and_hashes_their_current_bytes() {
+    fn parse_compiler_identity_reads_every_reached_module_and_hashes_its_current_bytes() {
         let workspace = super::super::workspace_root();
-        let relative = format!("target/native-parse-imports-{}", std::process::id());
+        let relative = format!("target/native-parse-closure-{}", std::process::id());
         let dir = workspace.join(&relative);
         std::fs::create_dir_all(&dir).unwrap();
         let entry = format!("{relative}/entry.dag");
-        let imported = format!("{relative}/dep.dag");
-        let outside = dir.join("outside.dag");
+        let file = |name: &str| format!("{relative}/{name}.dag");
+        let write = |name: &str, content: &str| {
+            std::fs::write(workspace.join(file(name)), content).unwrap();
+        };
         let roots = [dir.display().to_string()];
-        std::fs::write(workspace.join(&entry), "module fx.native.entry\nimport fx.native.dep { dep }\nfn use_dep() -> Int { fx.native.outside.unused() }\n").unwrap();
-        std::fs::write(
-            workspace.join(&imported),
-            "module fx.native.dep\nfn dep() -> Int { 1 }\n",
-        )
-        .unwrap();
-        std::fs::write(
-            &outside,
-            "module fx.native.outside\nfn unused() -> Int { 2 }\n",
-        )
-        .unwrap();
-        let read = || parse_compiler_import_sources(&workspace, &roots, &[&entry]).unwrap();
-        let baseline = read();
-        let oracle = super::super::entry_resolve::build_module_graph_facts_live(&roots);
-        assert_eq!(
-            baseline.keys().cloned().collect::<Vec<_>>(),
-            super::super::entry_resolve::import_closure_live_paths_with_facts(&entry, &oracle)
+        write(
+            "entry",
+            "module fx.native.entry\nimport fx.native.imported { one }\n\
+             fn use_both() -> Int { one() + fx.native.named.two() }\n",
         );
-        assert_eq!(baseline.len(), 2);
-        std::fs::write(
-            &outside,
-            "module fx.native.outside\nfn unused() -> Int { 3 }\n",
-        )
-        .unwrap();
+        write(
+            "imported",
+            "module fx.native.imported\nfn one() -> Int { 1 }\n",
+        );
+        write(
+            "named",
+            "module fx.native.named\nfn two() -> Int { fx.native.behind.three() }\n",
+        );
+        write(
+            "behind",
+            "module fx.native.behind\nfn three() -> Int { 3 }\n",
+        );
+        write(
+            "outside",
+            "module fx.native.outside\nfn unused() -> Int { 4 }\n",
+        );
+        let read = || parse_compiler_sources(&workspace, &roots, &[&entry]).unwrap();
+        let baseline = read();
+        let mut reached: Vec<_> = ["entry", "imported", "named", "behind"]
+            .iter()
+            .map(|name| file(name))
+            .collect();
+        reached.sort();
+        assert_eq!(baseline.keys().cloned().collect::<Vec<_>>(), reached);
+        write(
+            "outside",
+            "module fx.native.outside\nfn unused() -> Int { 5 }\n",
+        );
         assert_eq!(read(), baseline);
-        std::fs::write(
-            workspace.join(&imported),
-            "module fx.native.dep\nfn dep() -> Int { 4 }\n",
-        )
-        .unwrap();
-        assert_ne!(read()[&imported], baseline[&imported]);
+        for (name, body) in [
+            (
+                "imported",
+                "module fx.native.imported\nfn one() -> Int { 6 }\n",
+            ),
+            (
+                "behind",
+                "module fx.native.behind\nfn three() -> Int { 7 }\n",
+            ),
+        ] {
+            let before = read();
+            write(name, body);
+            let after = read();
+            assert_ne!(after[&file(name)], before[&file(name)]);
+        }
+        write("alone", "module fx.native.alone\nfn eight() -> Int { 8 }\n");
+        let alone = parse_compiler_sources(&workspace, &roots, &[&file("alone")]).unwrap_err();
+        assert!(alone.contains("reach no other module"), "{alone}");
+        write(
+            "behind",
+            "module fx.native.behind\nfn three( -> Int { 7 }\n",
+        );
+        assert!(parse_compiler_sources(&workspace, &roots, &[&entry]).is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parse_compiler_identity_reads_the_grammar_and_the_lexer() {
+        let workspace = super::super::workspace_root();
+        let roots = ["dag".to_string(), "src/v2".to_string()];
+        let sources =
+            parse_compiler_sources(&workspace, &roots, &parse_compiler_identity_entries()).unwrap();
+        for reached in [
+            "src/v2/std/grammar.dag",
+            "src/v2/std/compilers/lexing.dag",
+            "src/v2/std/diagnostic.dag",
+        ] {
+            assert!(sources.contains_key(reached), "{reached} is not covered");
+        }
+        assert!(!sources.contains_key("src/v2/compiler/infer.dag"));
     }
 
     /// THE IDENTITY IS THE WORKSPACE'S FILES, NOT ITS MODULE DIRECTORY. Relocating identical files
