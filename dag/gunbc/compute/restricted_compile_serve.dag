@@ -1478,12 +1478,81 @@ type RestrictedCompileAnswerRead {
   content: String
 }
 
+data restricted_compile_cut_answer_last_received_bytes: Int =
+  gunbc.compute.restricted_compile_units.restricted_compile_answer_claims_run_allowance.bytes
+    + gunbc.compute.restricted_compile_units.restricted_compile_answer_frame_bytes()
+
+data restricted_compile_cut_answer_head_bytes: Int =
+  gunbc.compute.restricted_compile_units.restricted_compile_answer_cargo_output_allowance.bytes
+    + gunbc.compute.restricted_compile_units.restricted_compile_answer_compile_run_allowance.bytes
+    + restricted_compile_cut_answer_last_received_bytes
+
+type RestrictedCompileExcerptDraft {
+  used: Int
+  text: String
+  closed: Bool
+}
+
+fn restricted_compile_answer_head_excerpt(text: String, head_bound: Int) -> String {
+  fold(split(s: text, delimiter: "\n"), init: RestrictedCompileExcerptDraft { used: 0, text: "", closed: false }, f: (acc, line) =>
+    if acc.closed { acc } else {
+      let cost = string_length(s: line) + (if acc.used == 0 { 0 } else { 1 })
+      if acc.used + cost > head_bound { RestrictedCompileExcerptDraft { used: acc.used, text: acc.text, closed: true } }
+      else { RestrictedCompileExcerptDraft { used: acc.used + cost, text: if acc.used == 0 { line } else { concat(acc.text, concat("\n", line)) }, closed: false } }
+    })
+    .text
+}
+
+fn restricted_compile_answer_last_received_excerpt(text: String, last_bound: Int) -> String {
+  fold(std.algebra.list_reverse(xs: split(s: text, delimiter: "\n")), init: RestrictedCompileExcerptDraft { used: 0, text: "", closed: false }, f: (acc, line) =>
+    if acc.closed { acc } else {
+      let cost = string_length(s: line) + (if acc.used == 0 { 0 } else { 1 })
+      if acc.used + cost > last_bound { RestrictedCompileExcerptDraft { used: acc.used, text: acc.text, closed: true } }
+      else { RestrictedCompileExcerptDraft { used: acc.used + cost, text: if acc.used == 0 { line } else { concat(line, concat("\n", acc.text)) }, closed: false } }
+    })
+    .text
+}
+
+fn restricted_compile_answer_excerpt_line(prefix: String, line: String) -> String {
+  join(["cut answer | ", prefix, " | ", line], "")
+}
+
+fn restricted_compile_cut_answer_report(reached: Int, bound: Int, text: String, head_bound: Int, last_bound: Int, read_failure: String?) -> String {
+  let header = join(["cut answer | the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; what followed the cut was never received"], "")
+  match read_failure {
+    std.optional.Present { value: why } => join([header, "cut answer | the received bytes could not be read as text: ", why, "; no excerpt is shown"], "\n")
+    std.optional.Absent =>
+      if string_length(s: text) == 0 {
+        join([header, "cut answer | nothing was received before the cut"], "\n")
+      } else {
+        let head = restricted_compile_answer_head_excerpt(text: text, head_bound: head_bound)
+        let last = restricted_compile_answer_last_received_excerpt(text: text, last_bound: last_bound)
+        let overlap = string_length(s: head) + string_length(s: last) >= string_length(s: text)
+        let gap_line = join(["cut answer | ", if overlap { "0" } else { to_string(value: string_length(s: text) - string_length(s: head) - string_length(s: last)) }, " code points between the excerpts; an unknown number of bytes beyond the cut was never received"], "")
+        if overlap {
+          let whole_lines = map(split(s: text, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "received", line: l))
+          join(concat([header, "cut answer | the head and last-received bounds cover everything received; it is printed once, whole:"], concat(whole_lines, [gap_line])), "\n")
+        } else {
+          let head_lines = if string_length(s: head) == 0 { [restricted_compile_answer_excerpt_line(prefix: "head", line: "the head bound holds no complete received line")] } else { map(split(s: head, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "head", line: l)) }
+          let last_lines = if string_length(s: last) == 0 { [restricted_compile_answer_excerpt_line(prefix: "last received", line: "the last-received bound holds no complete received line")] } else { map(split(s: last, delimiter: "\n"), l => restricted_compile_answer_excerpt_line(prefix: "last received", line: l)) }
+          join(concat([header, "cut answer | first bytes received, whole lines up to the head bound:"], concat(head_lines, concat(["cut answer | last bytes received before the cut, whole lines from the last-received bound:"], concat(last_lines, [gap_line])))), "\n")
+        }
+      }
+  }
+}
+
 fn restricted_compile_answer_read(answer: String, size: Int?, bound: Int) -> RestrictedCompileAnswerRead {
   match size {
     std.optional.Absent => RestrictedCompileAnswerRead { reading: RestrictedCompileNoResult { reason: "the answer file's size could not be read" }, content: "" }
     std.optional.Present { value: n } =>
       if !restricted_compile_answer_within_bound(size_bytes: n, bound: bound) {
-        RestrictedCompileAnswerRead { reading: restricted_compile_answer_reading(text: "", size_bytes: n, bound: bound), content: "" }
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: answer)
+        let content = if read.success {
+          restricted_compile_cut_answer_report(reached: n, bound: bound, text: read.content, head_bound: restricted_compile_cut_answer_head_bytes, last_bound: restricted_compile_cut_answer_last_received_bytes, read_failure: none)
+        } else {
+          restricted_compile_cut_answer_report(reached: n, bound: bound, text: "", head_bound: restricted_compile_cut_answer_head_bytes, last_bound: restricted_compile_cut_answer_last_received_bytes, read_failure: std.optional.optional_present(value: read.error))
+        }
+        RestrictedCompileAnswerRead { reading: restricted_compile_answer_reading(text: "", size_bytes: n, bound: bound), content: content }
       } else {
         let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: answer)
         if read.success {
@@ -1519,7 +1588,7 @@ fn restricted_compile_transfer(instance: gunbc.roadmap.roadmap_dashboard_instanc
           match reading {
             RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: exchange.exit_code, cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason)
             RestrictedCompileAnswerOverBound { bound, reached } =>
-              restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: reached }, detail: join(["the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes"], ""))
+              restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: reached }, detail: join(["the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes; ", answered.content], ""))
             RestrictedCompileStartRefused { step, detail } =>
               RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
             RestrictedCompileAnswered { invocation, body, ending, memory } => {
@@ -2563,7 +2632,7 @@ fn restricted_compile_compiler_answered(run: RestrictedCompileRun, exchange: Res
         std.optional.Absent => RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: exchange.exit_code, cause: "the compiler build's answer size could not be read" }, detail: "the compiler build's answer size could not be read") }
         std.optional.Present { value: size } =>
           if !restricted_compile_answer_within_bound(size_bytes: size, bound: bound) {
-            RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: size }, detail: join(["the compiler build's answer reached its output bound of ", to_string(value: bound), " bytes"], "")) }
+            RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: bound, reached: size }, detail: join(["the compiler build's answer reached its output bound of ", to_string(value: bound), " bytes; ", restricted_compile_answer_read(answer: answer, size: std.optional.Present { value: size }, bound: bound).content], "")) }
           } else {
             match restricted_compile_compiler_answer_split(scratch: scratch, answer: answer, answer_size: size, built: gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc()) {
               RestrictedCompilerAnswerUnsplit { reason } =>
