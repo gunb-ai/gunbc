@@ -20,15 +20,13 @@ fn last_action_name(actions: std.types.List<gunbc.heal_compare.HealRepairAction>
 
 data unowned_mirror_basename: String = "unowned_witness_mirror.rs"
 
-data unowned_mirror_module: String = "unowned.witness.mirror"
+data unowned_mirror_module: String = "unowned_witness_mirror"
 
-data other_partition_module_one: String = "gunbc.witness.other_one"
+data other_partition_module_one: String = "gunbc_witness_other_one"
 
-data other_partition_module_two: String = "gunbc.witness.other_two"
+data other_partition_module_two: String = "gunbc_witness_other_two"
 
-data refusal_opens_with_the_established_fact: String = "The module has no row in v2.workflow.rust_crate_partition."
-
-data seed_module_list: String = "v1.compiler.seed_host_policy seed_rust_module_inputs"
+data the_refusal_says: String = "The module has no row in v2.workflow.rust_crate_partition. If the seed's own crate needs it (a module under src/v1, or one that v1.compiler.seed_host_policy seed_rust_module_inputs lists, or one that such a module reaches directly or through others), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; if it is meant for a partition crate, add its row there."
 
 fn partition_verdict(basename: String, modules: std.types.List<String>) -> String {
   match gunbc.heal_compare.heal_emitted_not_committed(basename: basename, partition: gunbc.heal_compare.HealPartitionModules { modules: modules }) {
@@ -42,27 +40,13 @@ fn refused_advice() -> String {
   partition_verdict(basename: unowned_mirror_basename, modules: [other_partition_module_one, other_partition_module_two])
 }
 
-test fn an_unowned_mirror_refuses_and_the_refusal_names_both_working_steps() -> Bool {
-  let why = refused_advice()
-  why != ""
-    && starts_with(s: why, prefix: refusal_opens_with_the_established_fact)
-    && string_contains(s: why, pattern: seed_module_list)
-    && string_contains(s: why, pattern: "install its first mirror")
-    && string_contains(s: why, pattern: "rebuild the compiler")
-    && string_contains(s: why, pattern: "if it is meant for a partition crate, add its row there")
+test fn the_refusal_is_the_whole_text_that_names_the_route_the_tree_established() -> Bool {
+  refused_advice() == the_refusal_says
 }
 
 test fn the_same_partition_holding_the_row_of_that_module_admits_the_mirror() -> Bool {
   partition_verdict(basename: unowned_mirror_basename, modules: [other_partition_module_one, unowned_mirror_module, other_partition_module_two])
     == concat("admitted:", unowned_mirror_module)
-}
-
-test fn the_advice_offers_no_third_route_and_no_route_forces_the_other() -> Bool {
-  let why = refused_advice()
-  string_contains(s: why, pattern: "If the seed's own crate needs it")
-    && string_contains(s: why, pattern: "if it is meant for a partition crate, add its row there")
-    && !string_contains(s: why, pattern: "otherwise")
-    && !string_contains(s: why, pattern: "add the module's row in v2.workflow.rust_crate_partition if it is meant to be one")
 }
 
 test fn a_repair_plan_opens_with_the_report_and_ends_with_the_fresh_recheck() -> Bool {
