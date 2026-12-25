@@ -242,10 +242,6 @@ fn tr_production_node(lhs: v2.std.node.Symbol, symbol: v2.std.node.Node) -> v2.s
   ])
 }
 
-fn tr_row_node(production: v2.std.node.Node) -> v2.std.node.Node {
-  conj_node([authored_edge(^grammar_relation_field_production, production)])
-}
-
 fn tr_derivation_emitted() -> v2.std.node.Node {
   atom_node(^typed_refusals_places_atom_t)
 }
@@ -257,16 +253,25 @@ fn tr_derivation_production(terminal: v2.std.node.Symbol) -> v2.std.node.Node {
   )
 }
 
-fn tr_derivation_rules(productions: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
-  backward_rules_node(
+fn tr_catalog_node(productions: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  conj_node(
     std.algebra.fold_list(
       xs: productions,
       empty: std.algebra.Empty,
       cons: fn(acc, production) {
-        std.algebra.list_snoc_item(xs: acc, item: tr_row_node(production: production))
+        std.algebra.list_snoc_item(xs: acc, item: positional_edge(target: production))
       }
     )
   )
+}
+
+fn tr_derivation_rules(productions: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  conj_node([
+    authored_edge(
+      ^grammar_relation_rules_formal_productions,
+      tr_catalog_node(productions: productions)
+    )
+  ])
 }
 
 test fn no_authored_row_and_two_matching_productions_answer_the_backward_ambiguous_reason() -> Bool {
