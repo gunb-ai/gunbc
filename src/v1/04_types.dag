@@ -1874,6 +1874,8 @@ type WireNamingDecision =
 type WireEncodingDecision =
   EncodingStringVariant { naming: WireNamingDecision }
 | EncodingInternallyTagged { tag_field: String, naming: WireNamingDecision }
+| EncodingUntagged
+| EncodingTaggedObject
 | EncodingRefused { message: String }
 
 type DeclaredWireContractRow {
@@ -2082,22 +2084,24 @@ fn resolve_declared_wire_encoding(
 ) -> WireEncodingDecision {
   if fuel <= 0 {
     EncodingRefused { message: "the VariantEncoding alias chain exceeded its fuel" }
-  } else if match node.expr_data { v1.std.core.ExprVar { binding_kind: _ } => true  _ => false } {
-    match wire_alias_target(node: node, current_module: current_module, modules: modules, source_indices: source_indices) {
-      Absent => EncodingRefused { message: "the VariantEncoding alias names no data item in the module graph" }
-      Present { value: target } => match target.item.body {
-        Present { value: body } => resolve_declared_wire_encoding(
-          node: body,
-          current_module: target.module,
-          modules: modules,
-          source_indices: source_indices,
-          fuel: fuel - 1)
-        Absent => EncodingRefused { message: "the VariantEncoding alias data item has no initializer" }
-      }
-    }
   } else {
     match wire_declared_arm_name(node: node, anchor: variant_encoding_declaration, current_module: current_module, modules: modules, source_indices: source_indices) {
-      Absent => EncodingRefused { message: "the encoding does not name an arm of the declared std.serialization.VariantEncoding" }
+      Absent => if match node.expr_data { v1.std.core.ExprVar { binding_kind: _ } => true  _ => false } {
+        match wire_alias_target(node: node, current_module: current_module, modules: modules, source_indices: source_indices) {
+          Absent => EncodingRefused { message: "the VariantEncoding alias names no data item in the module graph" }
+          Present { value: target } => match target.item.body {
+            Present { value: body } => resolve_declared_wire_encoding(
+              node: body,
+              current_module: target.module,
+              modules: modules,
+              source_indices: source_indices,
+              fuel: fuel - 1)
+            Absent => EncodingRefused { message: "the VariantEncoding alias data item has no initializer" }
+          }
+        }
+      } else {
+        EncodingRefused { message: "the encoding does not name an arm of the declared std.serialization.VariantEncoding" }
+      }
       Present { value: arm } => match arm {
         "StringVariant" => match wire_field_value(record: node, field_name: "naming", source_indices: source_indices) {
           Absent => EncodingRefused { message: "VariantEncoding.StringVariant names no naming" }
@@ -2115,8 +2119,8 @@ fn resolve_declared_wire_encoding(
             }
           }
         }
-        "UntaggedVariant" => EncodingRefused { message: "VariantEncoding.UntaggedVariant is declared but this compiler gives it no behaviour" }
-        "TaggedVariant" => EncodingRefused { message: "VariantEncoding.TaggedVariant is declared but this compiler gives it no behaviour" }
+        "UntaggedVariant" => EncodingUntagged
+        "TaggedVariant" => EncodingTaggedObject
         _ => EncodingRefused { message: concat("declared VariantEncoding arm has no behaviour in this compiler: ", arm) }
       }
     }

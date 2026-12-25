@@ -1153,6 +1153,7 @@ mod wire_body_encoding_tests {
                 "w_leaf_map",
                 "w_passed_on",
                 "w_texts",
+                "w_oidc_places",
                 "w_passed_on_list",
             ],
             ExecutionMode::Hermetic,
@@ -1352,7 +1353,19 @@ mod wire_body_encoding_tests {
     #[test]
     fn text_that_is_a_json_document_is_sent_as_the_document() {
         let ctx = fixture_ctx();
-        let value = crate::cli_run::run_named_function(&ctx, "w_texts", &[]).expect("runs");
+        let value = v1_interpreter::Value::Record {
+            type_name: ctx.sym(""),
+            fields: Rc::new(vec![
+                (
+                    ctx.sym("document"),
+                    v1_interpreter::str_value("[]".to_string()),
+                ),
+                (
+                    ctx.sym("note"),
+                    v1_interpreter::str_value("{\"a\":1}".to_string()),
+                ),
+            ]),
+        };
         let item = declared(&ctx, "test.fixture.wire_body_encoding_types.WireTexts");
         assert_eq!(
             super::value_to_wire_json_at(
@@ -23645,9 +23658,7 @@ mod declared_wire_form_tests {
         );
     }
 
-    // A loaded type `Optional = Found | Absent` shares std Optional's name and arm.
-    #[test]
-    fn an_absent_that_two_types_named_optional_declare_refuses() {
+    fn homonym_ctx() -> crate::v1_interpreter::InterpContext {
         let root = crate::cli_run::workspace_root();
         let roots = vec![
             root.join("dag").display().to_string(),
@@ -23660,12 +23671,52 @@ mod declared_wire_form_tests {
         let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
-            &["w_absent"],
+            &["w_absent", "w_run_state", "w_reply", "w_notice"],
             ExecutionMode::Hermetic,
             None,
             None,
         )
         .expect("the fixture resolves");
+        ctx
+    }
+
+    // The module-wide encoding names another module's row by its full path, as anthropic and
+    // openai name extdeps.llm.llm's.
+    #[test]
+    fn a_module_encoding_that_names_another_modules_row_is_followed() {
+        let ctx = homonym_ctx();
+        let value = crate::cli_run::run_named_function(&ctx, "w_run_state", &[]).expect("runs");
+        assert_eq!(
+            super::value_to_wire_json(&value, &ctx),
+            Ok(serde_json::json!("still_running"))
+        );
+    }
+
+    // An encoding without fields is an arm of VariantEncoding, not the name of another row, as
+    // openai's and anthropic's untagged message content declare it.
+    #[test]
+    fn a_row_that_names_an_encoding_without_fields_is_that_encoding() {
+        let ctx = homonym_ctx();
+        for (function, wire) in [
+            ("w_reply", serde_json::json!("hi")),
+            (
+                "w_notice",
+                serde_json::json!({ "_variant": "Notice1", "text": "hi" }),
+            ),
+        ] {
+            let value = crate::cli_run::run_named_function(&ctx, function, &[]).expect("runs");
+            assert_eq!(
+                super::value_to_wire_json(&value, &ctx),
+                Ok(wire),
+                "{function}"
+            );
+        }
+    }
+
+    // A loaded type `Optional = Found | Absent` shares std Optional's name and arm.
+    #[test]
+    fn an_absent_that_two_types_named_optional_declare_refuses() {
+        let ctx = homonym_ctx();
         let value = crate::cli_run::run_named_function(&ctx, "w_absent", &[]).expect("runs");
         let holder = crate::v1_interpreter::wire_type_candidates(
             &ctx,
