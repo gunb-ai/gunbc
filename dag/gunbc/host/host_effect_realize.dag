@@ -1339,7 +1339,7 @@ fn srv3_apt_tool_present(tool: extdeps.tools.CliTool, transport: gunbc.host.host
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: extdeps.shell.posix_command_v_check_argv(command: tool.program.invocation)),
       )
     gunbc.host.host_effect.FleetSsh { target: _, context: _, kind: _} =>
-      match extdeps.tools.apt_binary_path_of(tool: tool) {
+      match extdeps.package_managers.apt.apt_binary_path_of(tool: tool) {
         Present { value: declared } =>
           srv3_transport_test_executable(path: declared as String, transport: transport)
         Absent => Srv3PredicateUnobserved { reason: srv3_undeclared_apt_path_reason(tool: tool) }
@@ -1369,7 +1369,7 @@ fn srv3_tool_bin_path(tool: extdeps.tools.CliTool, transport: gunbc.host.host_ef
         outcome: gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: extdeps.shell.posix_command_v_check_argv(command: tool.program.invocation)),
       )
     gunbc.host.host_effect.FleetSsh { target: _, context: _, kind: _} =>
-      match extdeps.tools.apt_binary_path_of(tool: tool) {
+      match extdeps.package_managers.apt.apt_binary_path_of(tool: tool) {
         Absent => Srv3TokenUnobserved { reason: srv3_undeclared_apt_path_reason(tool: tool) }
         Present { value: declared } =>
           match srv3_transport_test_executable(path: declared as String, transport: transport) {
