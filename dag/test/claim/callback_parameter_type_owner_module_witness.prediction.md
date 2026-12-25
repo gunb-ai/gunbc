@@ -3,8 +3,8 @@
 Date: 2026-12-25 (written before any repair was built; the repair is paper only)
 Piece: a-callback-parameter-type-is-read-in-its-own-module
 Witness file: dag/test/claim/callback_parameter_type_owner_module_witness.dag
-17 `test fn` rows. Today's states come from two runs, both listed at the bottom; the two
-`third_*` rows have not been run yet and their "today" is marked predicted.
+17 `test fn` rows. Today's states come from three runs of main's programs with gunbc-33a1fc30a76
+(the remote claim run and two local turns), all named at the bottom.
 
 ## What the repair promises, in both directions
 
@@ -58,11 +58,26 @@ a_type_parameter_of_the_callee_is_not_read_as_a_type_of_its_module, and the thir
 | 10 | a_wrong_record_in_a_function_typed_record_field_is_refused | refused | refused (held) | refused |
 | 11 | the_declaring_modules_type_wins_over_a_callers_type_named_the_same | accepted | refused (fell) | accepted |
 | 12 | a_callers_own_field_is_refused_at_the_declaring_type | refused | accepted (fell) | refused |
-| 13 | a_callback_parameter_type_is_the_callees_when_a_third_imported_module_declares_the_same_name | accepted | predicted refused, not run yet | accepted |
-| 14 | a_field_of_the_third_module_is_refused_at_the_callees_callback_parameter | refused | predicted accepted, not run yet | refused |
+| 13 | a_callback_parameter_type_is_the_callees_when_a_third_imported_module_declares_the_same_name | accepted | refused (fell) - measured | accepted |
+| 14 | a_field_of_the_third_module_is_refused_at_the_callees_callback_parameter | refused | refused (held) without the import line; ACCEPTED with it - measured | refused |
 | 15 | a_type_parameter_in_a_callbacks_position_stays_free | accepted | accepted (held) | accepted |
 | 16 | a_type_parameter_of_the_callee_is_not_read_as_a_type_of_its_module | accepted | accepted (held) | accepted |
 | 17 | a_container_inside_a_callback_parameter_is_read_in_the_declaring_module | accepted | refused (fell) | accepted |
+
+## What the pair measured on main, as information about main and never as the expectation
+
+One turn with gunbc 33a1fc30a76338ef310aa9a364cf1fb1a3f56654 (sha256 a31dbdfd8dd6...),
+log logs/cb-pair-turn.log, HEAD 9dbfe216e81e9de0e17108fa3c89945d78f1a7f7, porcelain 0 throughout:
+
+- third_x, as it stands in the witness (no import line): refused, `no field 'x' on type 'T'` at pcb/b.dag:8:26.
+- third_x, with `import pcb.c` added to module pcb.b: refused the same way, at pcb/b.dag:10:26. The line does not help it.
+- third_z, no import line: refused, `no field 'z' on type 'T'` at pcb/b.dag:8:26 - it holds today, so it is not red on main.
+- third_z, with `import pcb.c`: 0 blocking errors. With the module in scope the name is read in pcb.c after all.
+
+That last line is why row 14 stays in the witness: it is the only row that shows the key joining an
+imported module rather than merely losing the name. Refusing it after the repair is what distinguishes
+"read in the callee's module" from "read in whichever module the caller happens to have in scope".
+Expectations are untouched by these measurements: third_x accepted, third_z refused.
 
 Rows 13 and 14 of the file are the key's own pair: module pcb.c declares `type T { z: Int }` and the
 caller imports it and names `pcb.c.T` by full path in another function, while the callback
