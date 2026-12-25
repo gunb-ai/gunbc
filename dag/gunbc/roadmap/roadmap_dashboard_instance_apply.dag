@@ -687,8 +687,17 @@ type DashboardPairHold
 
 type DashboardBinaryAside
   = BinaryBackupMade { previous: String, backup: DashboardEntryIdentity, backup_digest: String, install_before: DashboardEntryIdentity }
-  | BinaryMovedAside { previous: String, backup: DashboardEntryIdentity, backup_digest: String, install_before: DashboardEntryIdentity, installed: DashboardEntryIdentity }
-  | BinaryRenamedNoBackup { installed: DashboardEntryIdentity, installed_digest: String }
+  | BinaryMovedAside { previous: String, backup: DashboardEntryIdentity, backup_digest: String, install_before: DashboardEntryIdentity, installed: DashboardEntryIdentity, installed_content: DashboardInstalledContent }
+  | BinaryRenamedNoBackup { installed: DashboardEntryIdentity, installed_content: DashboardInstalledContent }
+
+type DashboardInstalledContent
+  = InstalledContentEstablished { digest: String }
+  | InstalledContentDigestFault
+
+type DashboardOurBinaryReading
+  = StillOurs
+  | NotOurEntry
+  | OurEntryContentChanged
   | NoBinaryAtInstall
   | KeepRefused { detail: String }
   | ReusedSeedInPlace { seed: DashboardEntryIdentity, seed_digest: String }
@@ -790,13 +799,36 @@ fn dashboard_locus_write_established(
 fn dashboard_binary_install_renamed(
   binary: DashboardBinaryAside,
   installed: DashboardEntryIdentity,
-  installed_digest: String,
+  installed_content: DashboardInstalledContent,
 ) -> DashboardBinaryAside {
   match binary {
     BinaryBackupMade { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before } =>
-      BinaryMovedAside { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before, installed: installed }
-    NoBinaryAtInstall => BinaryRenamedNoBackup { installed: installed, installed_digest: installed_digest }
+      BinaryMovedAside { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before, installed: installed, installed_content: installed_content }
+    NoBinaryAtInstall => BinaryRenamedNoBackup { installed: installed, installed_content: installed_content }
     other => other
+  }
+}
+
+fn dashboard_installed_binary_reading(
+  carried: DashboardEntryIdentity,
+  content: DashboardInstalledContent,
+  now: DashboardEntryIdentityAdmission,
+  now_digest: String,
+) -> DashboardOurBinaryReading {
+  if !dashboard_identity_matches_carried(carried: carried, admission: now) {
+    NotOurEntry
+  } else if match content {
+    InstalledContentDigestFault => true
+    InstalledContentEstablished { digest: _ } => false
+  } {
+    StillOurs
+  } else if match content {
+    InstalledContentEstablished { digest: digest } => digest != "" && now_digest == digest
+    InstalledContentDigestFault => false
+  } {
+    StillOurs
+  } else {
+    OurEntryContentChanged
   }
 }
 
@@ -872,7 +904,7 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
               installed_sha256: dashboard_target_digest(instance: instance, path: build.install_path),
             ) {
               gunbc.live_deploy.serve_binary_build.ServeBinaryDigestsAgree => {
-                let published = dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: dashboard_binary_install_renamed(binary: binary_aside, installed: staged_identity, installed_digest: built_sum))
+                let published = dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: dashboard_binary_install_renamed(binary: binary_aside, installed: staged_identity, installed_content: InstalledContentEstablished { digest: built_sum }))
                 if !published.success {
                   published
                 } else {
@@ -884,7 +916,7 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
                   instance: instance,
                   build: build,
                   held: held,
-                  binary: dashboard_binary_install_renamed(binary: binary_aside, installed: staged_identity, installed_digest: built_sum),
+                  binary: dashboard_binary_install_renamed(binary: binary_aside, installed: staged_identity, installed_content: InstalledContentDigestFault),
                   published: NothingWrittenAtLocus,
                   refusal: gunbc.live_deploy.serve_binary_build.serve_binary_digest_refusal(fault: fault),
                 )
@@ -1225,6 +1257,40 @@ fn dashboard_restore_previous_after_refused_install(
       admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
     )
   }
+  let install_content_carried: std.optional.Optional<DashboardInstalledContent> = match binary {
+    BinaryMovedAside { installed_content: installed_content } => std.optional.Present { value: installed_content }
+    _ => std.optional.Absent
+  }
+  let install_reading: std.optional.Optional<DashboardOurBinaryReading> = if moved_previous == "" {
+    std.optional.Absent
+  } else {
+    match carried_installed_identity {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: carried } => match install_content_carried {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: content } => std.optional.Present {
+          value: dashboard_installed_binary_reading(
+            carried: carried,
+            content: content,
+            now: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
+            now_digest: dashboard_target_digest(instance: instance, path: build.install_path as String),
+          ),
+        }
+      }
+    }
+  }
+  let install_content_is_ours = if moved_previous != "" {
+    match install_reading {
+      std.optional.Present { value: StillOurs } => true
+      _ => false
+    }
+  } else {
+    true
+  }
+  let install_content_changed = match install_reading {
+    std.optional.Present { value: OurEntryContentChanged } => true
+    _ => false
+  }
   let backup_made_present = match binary {
     BinaryBackupMade { previous: _ } => true
     _ => false
@@ -1240,13 +1306,19 @@ fn dashboard_restore_previous_after_refused_install(
       admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
     )
   }
+  let backup_made_carried_digest = match binary {
+    BinaryBackupMade { backup_digest: backup_digest } => backup_digest
+    _ => ""
+  }
+  let backup_made_content_in_place = backup_made_carried_digest != ""
+    && dashboard_target_digest(instance: instance, path: build.install_path as String) == backup_made_carried_digest
   let no_backup_carried: std.optional.Optional<DashboardEntryIdentity> = match binary {
     BinaryRenamedNoBackup { installed: installed } => std.optional.Present { value: installed }
     _ => std.optional.Absent
   }
-  let no_backup_digest_carried = match binary {
-    BinaryRenamedNoBackup { installed_digest: installed_digest } => installed_digest
-    _ => ""
+  let no_backup_content: std.optional.Optional<DashboardInstalledContent> = match binary {
+    BinaryRenamedNoBackup { installed_content: installed_content } => std.optional.Present { value: installed_content }
+    _ => std.optional.Absent
   }
   let no_backup_is_in_place = match no_backup_carried {
     std.optional.Absent => false
@@ -1254,8 +1326,12 @@ fn dashboard_restore_previous_after_refused_install(
       carried: carried,
       admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
     )
-      && no_backup_digest_carried != ""
-      && dashboard_target_digest(instance: instance, path: build.install_path as String) == no_backup_digest_carried
+      && match no_backup_content {
+        std.optional.Absent => false
+        std.optional.Present { value: InstalledContentEstablished { digest: digest } } =>
+          digest != "" && dashboard_target_digest(instance: instance, path: build.install_path as String) == digest
+        std.optional.Present { value: InstalledContentDigestFault } => true
+      }
   }
   let no_backup_identity_holds = match no_backup_carried {
     std.optional.Absent => false
@@ -1297,6 +1373,8 @@ fn dashboard_restore_previous_after_refused_install(
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the backup at the previous path no longer reads as the binary this run backed up — this run restores nothing it cannot prove its own")
   } else if !install_now_established {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the install path does not hold the entry this run renamed in — this run restores nothing over a foreign entry")
+  } else if install_content_changed {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the file at the install path is still the entry this run renamed in, but its content was changed since — this run moves nothing over content it did not establish")
   } else {
     dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-T", moved_previous, build.install_path])
   }
@@ -1313,9 +1391,9 @@ fn dashboard_restore_previous_after_refused_install(
     && carried_backup_digest != ""
     && dashboard_target_digest(instance: instance, path: build.install_path as String) == carried_backup_digest
   let binary_is_ours = if moved_previous != "" {
-    backup_identity_established && backup_content_established && install_now_established && binary_move_restored
+    backup_identity_established && backup_content_established && install_now_established && install_content_is_ours && binary_move_restored
   } else if backup_made_present {
-    backup_made_install_is_before
+    backup_made_install_is_before && backup_made_content_in_place
   } else if no_backup_present {
     no_backup_is_in_place
   } else if reused_seed_present {

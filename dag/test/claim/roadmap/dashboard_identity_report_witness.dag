@@ -64,3 +64,54 @@ test fn the_restore_report_names_one_sentence_per_outcome() -> Bool {
     && locus_lost != clearing
     && slot_unreadable != slot_other
 }
+
+fn carried_identity(inode: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentity {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity {
+    device_inode: inode as std.types.NonEmptyStr,
+    kind: "regular file" as std.types.NonEmptyStr,
+    regular: true,
+  }
+}
+
+fn admitted_same(inode: String) -> gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentityAdmission {
+  gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: carried_identity(inode: inode) }
+}
+
+fn reading_is(
+  carried_inode: String,
+  content: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardInstalledContent,
+  now: gunbc.roadmap.roadmap_dashboard_instance_apply.DashboardEntryIdentityAdmission,
+  now_digest: String,
+  expected: String,
+) -> Bool {
+  let reading = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_installed_binary_reading(
+    carried: carried_identity(inode: carried_inode),
+    content: content,
+    now: now,
+    now_digest: now_digest,
+  )
+  match reading {
+    StillOurs => expected == "still-ours"
+    NotOurEntry => expected == "not-our-entry"
+    OurEntryContentChanged => expected == "content-changed"
+  }
+}
+
+test fn the_installed_binary_ours_reading_decides_by_identity_and_content() -> Bool {
+  let established = gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: "aaa" }
+  let empty_digest = gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentEstablished { digest: "" }
+  let fault = gunbc.roadmap.roadmap_dashboard_instance_apply.InstalledContentDigestFault
+  reading_is(carried_inode: "7:1001", content: established, now: admitted_same(inode: "7:1001"), now_digest: "aaa", expected: "still-ours")
+    && reading_is(carried_inode: "7:1001", content: established, now: admitted_same(inode: "7:1001"), now_digest: "bbb", expected: "content-changed")
+    && reading_is(carried_inode: "7:1001", content: empty_digest, now: admitted_same(inode: "7:1001"), now_digest: "", expected: "content-changed")
+    && reading_is(carried_inode: "7:1001", content: established, now: admitted_same(inode: "7:2002"), now_digest: "aaa", expected: "not-our-entry")
+    && reading_is(
+      carried_inode: "7:1001",
+      content: established,
+      now: gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: "unreadable" },
+      now_digest: "aaa",
+      expected: "not-our-entry",
+    )
+    && reading_is(carried_inode: "7:1001", content: fault, now: admitted_same(inode: "7:1001"), now_digest: "totally-other", expected: "still-ours")
+    && reading_is(carried_inode: "7:1001", content: fault, now: admitted_same(inode: "7:2002"), now_digest: "aaa", expected: "not-our-entry")
+}
