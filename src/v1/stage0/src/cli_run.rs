@@ -20775,7 +20775,9 @@ fn serialize_untagged_variant(
             value_to_wire_json_at(v, ctx, field_place)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    match values.len() {
+    // serde counts the arm's declared fields, not those that carry a value.
+    match place.arm_arity(variant_name, ctx).unwrap_or(values.len()) {
+        1 if values.is_empty() => Ok(serde_json::Value::Null),
         0 => Ok(serde_json::Value::Null),
         1 => Ok(values.remove(0)),
         _ => {
@@ -23656,7 +23658,7 @@ mod declared_wire_form_tests {
     fn homonym_ctx() -> crate::v1_interpreter::InterpContext {
         ctx_of(
             "declared_wire_encoding_probe_homonym",
-            &["w_absent", "w_run_state", "w_reply", "w_notice"],
+            &["w_absent", "w_run_state", "w_reply", "w_notice", "w_spread"],
         )
     }
 
@@ -23679,6 +23681,8 @@ mod declared_wire_form_tests {
         let ctx = homonym_ctx();
         for (function, wire) in [
             ("w_reply", serde_json::json!("hi")),
+            // Two declared fields: an object, though only one carries a value.
+            ("w_spread", serde_json::json!({ "text": "hi" })),
             (
                 "w_notice",
                 serde_json::json!({ "_variant": "Notice1", "text": "hi" }),
@@ -23732,22 +23736,34 @@ mod declared_wire_form_tests {
         super::value_to_wire_json(&run("w_trap"), &ctx).expect_err("a call names no variant");
     }
 
-    // Another module's type of the same name is no wire contract, also with std's loaded beside it.
+    // Another module's type of the same name is no wire contract, also with std's loaded beside it;
+    // std's stays one through a wildcard import, with the other type loaded beside it.
     #[test]
     fn an_imported_type_that_only_shares_the_name_is_no_row() {
-        let ctx = ctx_of(
-            "declared_wire_encoding_probe_foreign_row_user",
-            &["w_foreign_phase"],
-        );
-        let value = crate::v1_interpreter::Value::Variant {
-            type_name: ctx.sym("Phase"),
-            variant_name: ctx.sym("StillRunning"),
-            fields: std::rc::Rc::new(vec![]),
-        };
-        assert_eq!(
-            super::value_to_wire_json(&value, &ctx),
-            Ok(serde_json::json!({ "_variant": "StillRunning" }))
-        );
+        for (fixture, function, wire) in [
+            (
+                "declared_wire_encoding_probe_foreign_row_user",
+                "w_foreign_phase",
+                serde_json::json!({ "_variant": "StillRunning" }),
+            ),
+            (
+                "declared_wire_encoding_probe_wildcard",
+                "w_phase",
+                serde_json::json!("still_running"),
+            ),
+        ] {
+            let ctx = ctx_of(fixture, &[function]);
+            let value = crate::v1_interpreter::Value::Variant {
+                type_name: ctx.sym("Phase"),
+                variant_name: ctx.sym("StillRunning"),
+                fields: std::rc::Rc::new(vec![]),
+            };
+            assert_eq!(
+                super::value_to_wire_json(&value, &ctx),
+                Ok(wire),
+                "{fixture}"
+            );
+        }
     }
 
     // A loaded type `Optional = Found | Absent` shares std Optional's name and arm.

@@ -1988,8 +1988,14 @@ fn wire_bare_name_is_anchor(
   let named_by = v1.std.core.module_imports(n: current_module)
     |> filter(i => v1.std.core.import_specific_names_at(n: i, source_indices: source_indices) |> any(name => name == leaf))
     |> map(i => v1.std.core.authored_name_at(source_indices: source_indices, node: i))
+  let opened_by = v1.std.core.module_imports(n: current_module)
+    |> filter(i => v1.std.core.import_is_all(n: i))
+    |> map(i => v1.std.core.authored_name_at(source_indices: source_indices, node: i))
+    |> filter(m => owners |> any(o => o == m))
   if (named_by |> count) != 0 {
     named_by |> any(m => m == anchor_module)
+  } else if (opened_by |> count) != 0 {
+    opened_by |> any(m => m == anchor_module)
   } else {
     owners == [anchor_module]
   }

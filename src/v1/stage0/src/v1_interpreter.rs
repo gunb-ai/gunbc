@@ -7874,10 +7874,8 @@ pub struct InterpContext {
     // The loaded record types that rename a field, each with its fields and whether it renames them.
     wire_renaming_types:
         std::cell::RefCell<Option<Rc<Vec<(String, std::collections::BTreeMap<String, bool>)>>>>,
-    // Every declared wire contract row of the closure, read once per ctx.
-    wire_contract_rows: std::cell::RefCell<
-        Option<Rc<im::Vector<Rc<crate::v1_compiler_infer_types::DeclaredWireContractRow>>>>,
-    >,
+    // The closure's typed module nodes and every wire contract row they declare, read once per ctx.
+    wire_contract_rows: std::cell::RefCell<Option<WireContractRows>>,
     // The wire policy of a coproduct declaration, once per type, keyed by
     // "declaring.module::Coproduct". `None`: the declaration names no wire spelling at all.
     wire_policy_index: std::cell::RefCell<
@@ -17124,6 +17122,16 @@ impl WirePlace {
             })
             .unwrap_or_else(|| (WirePlace::Undeclared, field.to_string()))
     }
+
+    /// How many fields the declaration of this place's coproduct gives an arm.
+    pub(crate) fn arm_arity(&self, arm: &str, ctx: &InterpContext) -> Option<usize> {
+        self.owner(ctx)
+            .filter(|owner| owner.connective == Connective::Disj)?
+            .children
+            .iter()
+            .find(|a| authored_name_at(ctx.si(), (*a).clone()) == arm)
+            .map(|a| a.children.len())
+    }
 }
 
 /// The module-qualified authored name of a type declaration, when its module is known.
@@ -24805,6 +24813,11 @@ pub(crate) fn wire_coproduct_policy(
     }
 }
 
+type WireContractRows = (
+    Rc<im::Vector<Rc<Node>>>,
+    Rc<im::Vector<Rc<crate::v1_compiler_infer_types::DeclaredWireContractRow>>>,
+);
+
 /// The policy ONLY when a contract declares one — the row naming this coproduct, or its declaring
 /// module's `wire_contract`. `None` means the coproduct declares no wire spelling at all, which the
 /// reader refuses rather than guessing: no service answers with the default `{"_variant": ...}`
@@ -24825,10 +24838,13 @@ pub(crate) fn wire_declared_coproduct_policy(
     }
     let si = ctx.si();
     let cached = ctx.wire_contract_rows.borrow().clone();
-    let rows = match cached {
-        Some(rows) => rows,
+    let (module_nodes, rows) = match cached {
+        Some(read) => read,
         None => {
-            let read = closure_wire_contract_rows(ctx.modules.clone(), si.clone());
+            let read = (
+                typed_module_nodes(ctx.modules.clone()),
+                closure_wire_contract_rows(ctx.modules.clone(), si.clone()),
+            );
             *ctx.wire_contract_rows.borrow_mut() = Some(read.clone());
             read
         }
@@ -24838,7 +24854,7 @@ pub(crate) fn wire_declared_coproduct_policy(
         ctx.typed_module_for_authored_path(declaring_module),
         ctx.typed_module_for_authored_path(&format!("{declaring_module}_contracts")),
         rows,
-        typed_module_nodes(ctx.modules.clone()),
+        module_nodes,
         si.clone(),
     );
     let policy =

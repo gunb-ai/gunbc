@@ -1999,12 +1999,12 @@ fn data_path_wire_variant_tag(authored: String, policy: RustEnumWireSerde) -> St
   }
 }
 
-fn project_data_variant_spelling(authored_variant: String, policy: RustEnumWireSerde) -> v1.compiler.infer_emit_info.DataVariantWireSpelling {
+fn project_data_variant_spelling(authored_variant: String, declared_fields: Int, policy: RustEnumWireSerde) -> v1.compiler.infer_emit_info.DataVariantWireSpelling {
   match policy.error_message {
     Present { value: message } => v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: message }
     Absent =>
       if policy_is_untagged(policy: policy) {
-        v1.compiler.infer_emit_info.DataVariantUntagged
+        v1.compiler.infer_emit_info.DataVariantUntagged { declared_fields: declared_fields }
       } else {
         match data_path_wire_variant_tag(authored: authored_variant, policy: policy) {
           Absent => v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: concat("no wire tag derivable for variant ", authored_variant, " under the parent coproduct's naming policy") }
@@ -2034,9 +2034,9 @@ fn data_variant_wire_spelling_eq(a: v1.compiler.infer_emit_info.DataVariantWireS
         v1.compiler.infer_emit_info.DataVariantBareString { tag: b_t } => a_t == b_t
         _ => false
       }
-    v1.compiler.infer_emit_info.DataVariantUntagged =>
+    v1.compiler.infer_emit_info.DataVariantUntagged { declared_fields: a_n } =>
       match b {
-        v1.compiler.infer_emit_info.DataVariantUntagged => true
+        v1.compiler.infer_emit_info.DataVariantUntagged { declared_fields: b_n } => a_n == b_n
         _ => false
       }
     v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: a_r } =>
@@ -2086,7 +2086,7 @@ fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.Typed
           insert_data_variant_spelling(
             index: variant_acc,
             key: concat(coproduct_name, ".", variant_name),
-            spelling: project_data_variant_spelling(authored_variant: variant_name, policy: policy),
+            spelling: project_data_variant_spelling(authored_variant: variant_name, declared_fields: variant.children |> count, policy: policy),
             coproduct_name: coproduct_name
           )
         )
@@ -7158,6 +7158,16 @@ fn variant_is_synthetic_positional_payload(fields: List<v1.std.core.Node>, sourc
   }
 }
 
+fn bare_payload_bounds(generic_param_names: List<String>) -> String {
+  if generic_param_names |> count == 0 {
+    ""
+  } else {
+    let serialize = generic_param_names |> map(p => concat(p, ": serde::Serialize")) |> join(separator: ", ")
+    let deserialize = generic_param_names |> map(p => concat(p, ": serde::Deserialize<'de>")) |> join(separator: ", ")
+    concat(", bound(serialize = \"", serialize, "\", deserialize = \"", deserialize, "\")")
+  }
+}
+
 fn emit_variant_from_child(child: v1.std.core.Node, enum_name: String, generic_param_names: List<String>, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: v1.compiler.infer_env.TypeEnv, serde_policy: RustEnumWireSerde, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let child_text = v1.compiler.infer_env.authored_name(env: env, node: child)
   let rename_attr = wire_variant_rename_attr_for_policy(authored: child_text, policy: serde_policy)
@@ -7184,7 +7194,7 @@ fn emit_variant_from_child(child: v1.std.core.Node, enum_name: String, generic_p
     )
     let fields_str = field_lines |> join(separator: "\n")
     let bare_payload_attr = if policy_is_untagged(policy: serde_policy) && child.children |> count == 1 {
-      "    #[serde(serialize_with = \"serde::Serialize::serialize\", deserialize_with = \"serde::Deserialize::deserialize\")]\n"
+      concat("    #[serde(serialize_with = \"serde::Serialize::serialize\", deserialize_with = \"serde::Deserialize::deserialize\"", bare_payload_bounds(generic_param_names: generic_param_names), ")]\n")
     } else { "" }
     concat(bare_payload_attr, rename_attr, "    ", child_text, " {\n", fields_str, "\n    },")
   }
