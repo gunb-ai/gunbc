@@ -60,8 +60,9 @@ test fn negative_elapsed_boot_once_is_unreadable_never_zero() -> Bool {
   }
 }
 
-test fn missing_elapsed_boot_once_stands_time_based_verdicts_out_instead_of_answering_zero() -> Bool {
-  match gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
+
+fn autoinstall_actuation_with(elapsed: std.measure.Millisecond?) -> gunbc.srv3.srv3_os_install_diagnostic.Srv3InstallDiagnostic {
+  gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
     intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
     observation: gunbc.srv3.srv3_os_install_diagnostic.Srv3InstallDebugObservation {
       actuator_serve: gunbc.srv3.srv3_os_install_diagnostic.ServeObserved {
@@ -83,25 +84,20 @@ test fn missing_elapsed_boot_once_stands_time_based_verdicts_out_instead_of_answ
         duration_ms: std.measure.millisecond(count: 0),
         contains_grub: false,
         contains_subiquity: false,
-        contains_autoinstall: true,
+        contains_autoinstall: false,
         contains_firmware_menu: false,
         contains_error: false,
         capture_available: true,
       } },
       router_lease_table: std.optional.Present { value: gunbc.network_identity_subsumption.srv3_pre_install_lease_table },
       kvm: std.optional.Absent,
-      elapsed_since_boot_once_ms: std.optional.Absent,
+      elapsed_since_boot_once_ms: elapsed,
     },
-  ) {
-    gunbc.srv3.srv3_os_install_diagnostic.Inconclusive => true
-    gunbc.srv3.srv3_os_install_diagnostic.InstallerProbablyRunning => false
-    gunbc.srv3.srv3_os_install_diagnostic.InstallerHung => false
-    _ => false
-  }
+  )
 }
 
-test fn elapsed_boot_once_past_the_router_lease_limit_reports_the_installer_hung() -> Bool {
-  match gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
+fn silent_actuation_with(elapsed: std.measure.Millisecond?) -> gunbc.srv3.srv3_os_install_diagnostic.Srv3InstallDiagnostic {
+  gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
     intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
     observation: gunbc.srv3.srv3_os_install_diagnostic.Srv3InstallDebugObservation {
       actuator_serve: gunbc.srv3.srv3_os_install_diagnostic.ServeObserved {
@@ -113,8 +109,8 @@ test fn elapsed_boot_once_past_the_router_lease_limit_reports_the_installer_hung
       bmc_websocket: gunbc.srv3.srv3_os_install_diagnostic.WebsocketUpgradeAccepted,
       redfish_boot: gunbc.srv3.srv3_os_install_diagnostic.RedfishBootObservation {
         power_state: extdeps.bmc.types.On,
-        boot_override_enabled: extdeps.bmc.types.BootOverrideContinuous,
-        boot_override_target: extdeps.bmc.types.BootTargetNone,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideDisabled,
+        boot_override_target: extdeps.bmc.types.BootTargetHdd,
         boot_progress: gunbc.srv3.srv3_os_install_diagnostic.BootProgressNone,
       },
       virtual_media_session: gunbc.srv3.srv3_os_install_diagnostic.VirtualMediaSessionUnknown,
@@ -123,59 +119,49 @@ test fn elapsed_boot_once_past_the_router_lease_limit_reports_the_installer_hung
         duration_ms: std.measure.millisecond(count: 0),
         contains_grub: false,
         contains_subiquity: false,
-        contains_autoinstall: true,
+        contains_autoinstall: false,
         contains_firmware_menu: false,
         contains_error: false,
         capture_available: true,
       } },
       router_lease_table: std.optional.Present { value: gunbc.network_identity_subsumption.srv3_pre_install_lease_table },
       kvm: std.optional.Absent,
-      elapsed_since_boot_once_ms: std.optional.Present { value: std.measure.millisecond(count: 5000000) },
+      elapsed_since_boot_once_ms: elapsed,
     },
-  ) {
-    gunbc.srv3.srv3_os_install_diagnostic.Inconclusive => false
-    gunbc.srv3.srv3_os_install_diagnostic.InstallerProbablyRunning => false
-    gunbc.srv3.srv3_os_install_diagnostic.InstallerHung => true
+  )
+}
+
+test fn missing_elapsed_boot_once_stands_time_based_verdicts_out_instead_of_answering_zero() -> Bool {
+  match autoinstall_actuation_with(std.optional.Absent) {
+    gunbc.srv3.srv3_os_install_diagnostic.Inconclusive => true
     _ => false
   }
 }
 
 test fn elapsed_boot_once_below_the_router_lease_limit_reports_the_installer_probably_running() -> Bool {
-  match gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
-    intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
-    observation: gunbc.srv3.srv3_os_install_diagnostic.Srv3InstallDebugObservation {
-      actuator_serve: gunbc.srv3.srv3_os_install_diagnostic.ServeObserved {
-        process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
-        port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-        session: gunbc.srv3.srv3_os_install_diagnostic.TokenPresent,
-        iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      },
-      bmc_websocket: gunbc.srv3.srv3_os_install_diagnostic.WebsocketUpgradeAccepted,
-      redfish_boot: gunbc.srv3.srv3_os_install_diagnostic.RedfishBootObservation {
-        power_state: extdeps.bmc.types.On,
-        boot_override_enabled: extdeps.bmc.types.BootOverrideContinuous,
-        boot_override_target: extdeps.bmc.types.BootTargetNone,
-        boot_progress: gunbc.srv3.srv3_os_install_diagnostic.BootProgressNone,
-      },
-      virtual_media_session: gunbc.srv3.srv3_os_install_diagnostic.VirtualMediaSessionUnknown,
-      sol: std.optional.Present { value: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
-        bytes_captured: std.measure.byte_size(0),
-        duration_ms: std.measure.millisecond(count: 0),
-        contains_grub: false,
-        contains_subiquity: false,
-        contains_autoinstall: true,
-        contains_firmware_menu: false,
-        contains_error: false,
-        capture_available: true,
-      } },
-      router_lease_table: std.optional.Present { value: gunbc.network_identity_subsumption.srv3_pre_install_lease_table },
-      kvm: std.optional.Absent,
-      elapsed_since_boot_once_ms: std.optional.Present { value: std.measure.millisecond(count: 100000) },
-    },
-  ) {
-    gunbc.srv3.srv3_os_install_diagnostic.Inconclusive => false
+  match autoinstall_actuation_with(std.optional.Present { value: std.measure.millisecond(count: 100000) }) {
     gunbc.srv3.srv3_os_install_diagnostic.InstallerProbablyRunning => true
-    gunbc.srv3.srv3_os_install_diagnostic.InstallerHung => false
+    _ => false
+  }
+}
+
+test fn elapsed_boot_once_past_the_router_lease_limit_reports_the_installer_hung() -> Bool {
+  match autoinstall_actuation_with(std.optional.Present { value: std.measure.millisecond(count: 5000000) }) {
+    gunbc.srv3.srv3_os_install_diagnostic.InstallerHung => true
+    _ => false
+  }
+}
+
+test fn missing_elapsed_with_silent_console_is_inconclusive_not_a_verdict_about_time() -> Bool {
+  match silent_actuation_with(std.optional.Absent) {
+    gunbc.srv3.srv3_os_install_diagnostic.Inconclusive => true
+    _ => false
+  }
+}
+
+test fn silent_console_with_elapsed_between_the_limits_reads_as_override_consumed() -> Bool {
+  match silent_actuation_with(std.optional.Present { value: std.measure.millisecond(count: 100000) }) {
+    gunbc.srv3.srv3_os_install_diagnostic.BootOverrideConsumedNoInstallEvidence => true
     _ => false
   }
 }
