@@ -271,9 +271,19 @@ fn iam_bootstrap_deny_policies() -> std.types.List<IamBootstrapDenyPolicy> {
   ]
 }
 
+fn denied_sets_match(observed: std.types.List<String>?, declared: std.types.List<String>?) -> Bool {
+  match observed {
+    Absent => std.optional.optional_is_absent(opt: declared)
+    Present { value: got } => match declared {
+      Absent => false
+      Present { value: want } => gunbc.auth.gcp_iam_converge.same_key_set(a: got, b: want)
+    }
+  }
+}
+
 fn deny_rule_matches(observed: extdeps.cloud.gcp.iam_deny.GcpDenyRule, declared: extdeps.cloud.gcp.iam_deny.GcpDenyRule) -> Bool {
-  std.optional.optional_eq(a: observed.denied_principals, b: declared.denied_principals, eq: (xs, ys) => gunbc.auth.gcp_iam_converge.same_key_set(a: xs, b: ys))
-    && std.optional.optional_eq(a: observed.denied_permissions, b: declared.denied_permissions, eq: (xs, ys) => gunbc.auth.gcp_iam_converge.same_key_set(a: xs, b: ys))
+  denied_sets_match(observed: observed.denied_principals, declared: declared.denied_principals)
+    && denied_sets_match(observed: observed.denied_permissions, declared: declared.denied_permissions)
     && match observed.exception_principals { Absent => true Present { value: xs } => count(xs) == 0 }
     && match observed.exception_permissions { Absent => true Present { value: xs } => count(xs) == 0 }
     && deny_condition_matches(observed: observed.denial_condition, declared: declared.denial_condition)

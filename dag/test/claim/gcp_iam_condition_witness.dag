@@ -306,3 +306,33 @@ test fn a_partial_reviewer_keeps_only_the_members_present() -> Bool {
   reviewer_fields_present(entry: "{\"reviewer\":{\"id\":7}}", has_type: false, has_account: true)
     && reviewer_fields_present(entry: "{\"type\":\"User\"}", has_type: true, has_account: false)
 }
+
+fn viewer_addition(bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>, condition: extdeps.cloud.gcp.iam.IamCondition?) -> std.types.List<extdeps.cloud.gcp.iam.GcpBinding> {
+  let new_cell = extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/viewer", member: "ours", condition: condition }
+  match extdeps.cloud.gcp.iam.reconcile_gcp_policy(
+    observed: extdeps.cloud.gcp.iam.GcpPolicy { bindings: bindings, etag: "e1", version: 3 },
+    desired_owned: [new_cell], owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [new_cell] }) {
+    extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy, added: _, removed: _, preserved: _ } => policy.bindings
+    _ => []
+  }
+}
+
+test fn a_new_member_joins_the_existing_unconditional_binding() -> Bool {
+  let b = extdeps.cloud.gcp.iam.GcpBinding { role: "roles/viewer", members: ["foreign"], condition: none }
+  binding_order(bs: viewer_addition(bindings: [b], condition: none)) == "foreign,ours"
+}
+
+test fn a_new_member_joins_only_the_first_of_two_identical_bindings() -> Bool {
+  let b = titled_binding(members: ["foreign"], description: "one", location: std.optional.Present { value: "here" })
+  let after = viewer_addition(bindings: [b, b], condition: b.condition)
+  binding_order(bs: after) == "foreign,ours|foreign"
+    && all(after, x => extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: x.condition, b: b.condition))
+}
+
+test fn a_different_description_puts_the_new_binding_at_the_end() -> Bool {
+  let b = titled_binding(members: ["foreign"], description: "one", location: none)
+  let other = titled_binding(members: ["ours"], description: "two", location: none)
+  let after = viewer_addition(bindings: [b], condition: other.condition)
+  binding_order(bs: after) == "foreign|ours"
+    && any(after, x => join(x.members, ",") == "ours" && extdeps.cloud.gcp.iam.gcp_binding_condition_eq(a: x.condition, b: other.condition))
+}

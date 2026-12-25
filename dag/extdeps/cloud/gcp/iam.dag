@@ -163,19 +163,22 @@ fn gcp_policy_cells(p: GcpPolicy) -> std.types.List<GcpIamBindingCell> {
     fold(gcp_binding_cells(b: b), init: acc, f: (inner, c) => inner |> list_push(c)))
 }
 
+type GcpBindingAddition {
+  bindings: std.types.List<GcpBinding>
+  joined: Bool
+}
+
 fn gcp_bindings_add_cell(bs: std.types.List<GcpBinding>, c: GcpIamBindingCell) -> std.types.List<GcpBinding> {
-  let matched = fold(bs, init: false, f: (acc, b) =>
-    acc || (b.role == c.role && gcp_binding_condition_eq(a: b.condition, b: c.condition)))
-  if matched {
-    fold(bs, init: no_gcp_bindings, f: (acc, b) =>
-      if b.role == c.role && gcp_binding_condition_eq(a: b.condition, b: c.condition) {
-        acc |> list_push(GcpBinding { role: b.role, members: b.members |> list_push(c.member), condition: b.condition })
-      } else {
-        acc |> list_push(b)
-      })
-  } else {
-    bs |> list_push(GcpBinding { role: c.role, members: [c.member], condition: c.condition })
-  }
+  let result = fold(bs, init: GcpBindingAddition { bindings: no_gcp_bindings, joined: false }, f: fn(acc, b) {
+    if !acc.joined && b.role == c.role && gcp_binding_condition_eq(a: b.condition, b: c.condition) {
+      let updated = GcpBinding { role: b.role, members: b.members |> list_push(c.member), condition: b.condition }
+      GcpBindingAddition { bindings: acc.bindings |> list_push(updated), joined: true }
+    } else {
+      GcpBindingAddition { bindings: acc.bindings |> list_push(b), joined: acc.joined }
+    }
+  })
+  if result.joined { result.bindings }
+  else { bs |> list_push(GcpBinding { role: c.role, members: [c.member], condition: c.condition }) }
 }
 
 fn gcp_cells_bindings(cs: std.types.List<GcpIamBindingCell>) -> std.types.List<GcpBinding> {
@@ -235,7 +238,7 @@ fn reconcile_faithful_policy(
     GcpPolicyAlreadyConverged { policy: observed }
   } else {
     let kept = gcp_bindings_without_cells(bindings: observed.bindings, removed: removed)
-    let bindings = concat(kept, gcp_cells_bindings(cs: added))
+    let bindings = fold(added, init: kept, f: (bs, c) => gcp_bindings_add_cell(bs: bs, c: c))
     GcpPolicyDeltaRequired {
       policy: GcpPolicy {
         bindings: bindings,
