@@ -5118,6 +5118,174 @@ mod cross_claim_memo_tests {
         })]))
     }
 
+    #[test]
+    fn cast_parameters_are_distinct_from_types_and_kernel_carriers() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+type Boxed { raw: String }
+type Ticket nominal_opaque = String
+type Secret { code: Int }
+type A<Secret> = Secret
+type B<T> = T
+fn same<T>(x: T) -> T { x as T }
+fn number<Int>(x: Float) -> Int { x as Int }
+fn reject<T>(x: String, example: T) -> T { x as T }
+fn text() -> String { same(x: "abc") }
+fn boxed() -> String { same(x: Boxed { raw: "abc" }).raw }
+fn nominal() -> String { same(x: "abc" as Ticket) as String }
+fn integer() -> Int { number(x: 7.25) }
+fn unrelated() -> String { reject(x: "abc", example: "other") }
+fn shadowed() -> A<String> { "abc" as A<String> }
+fn plain() -> B<String> { "abc" as B<String> }
+"#
+            .into(),
+        );
+        assert!(!result
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
+        let mut failures = Vec::new();
+        for f in ["text", "boxed", "nominal"] {
+            let answer = run(f);
+            if !matches!(&answer,Ok(Value::Str(v)) if v.as_str()=="abc") {
+                failures.push(format!("{f}: {answer:?}"));
+            }
+        }
+        assert!(matches!(run("integer"), Ok(Value::Int(7))));
+        for (f, ty) in [("unrelated", "T"), ("shadowed", "A"), ("plain", "B")] {
+            let answer = run(f);
+            if !matches!(&answer,Err(InterpError::TypeError{msg}) if *msg==format!("cannot cast String to {ty}"))
+            {
+                failures.push(format!("{f}: {answer:?}"));
+            }
+        }
+        let a = ctx.lookup_fn_node("pc.m.A").unwrap();
+        let Some(InferredNode::Resolved { node }) = a.inferred.as_deref() else {
+            panic!()
+        };
+        let number = ctx.lookup_fn_node("pc.m.number").unwrap();
+        let mut jobs = vec![number.body.clone().unwrap()];
+        let target = loop {
+            let n = jobs.pop().unwrap();
+            if matches!(&*n.expr_data, ExprData::ExprCast) {
+                break n.type_annotation.clone().unwrap();
+            }
+            jobs.extend(n.children.iter().cloned());
+        };
+        for (n, owner, parameter) in [(node, "A", "Secret"), (&target, "number", "Int")] {
+            if !n.declaration.as_deref().is_some_and(|d|d.module_path=="pc.m" && d.decl_name==owner && matches!(&*d.field,crate::std_decl_ref::DeclField::TypeParameter{name} if name==parameter)) {
+              failures.push(format!("{owner}: {:?}",n.declaration));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_qualified_numeric_alias_converts_by_the_checked_kernel() {
+        use super::*;
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        let files=[
+            ("pc/b.dag","module pc.b\ntype N = Int\ntype S = String\ntype B = N\n"),
+            ("pc/m.dag","module pc.m\nfn number() -> pc.b.N { 7.25 as pc.b.N }\nfn text() -> pc.b.S { \"abc\" as pc.b.S }\nfn twice() -> pc.b.B { 7.25 as pc.b.B }\n"),
+            ("pc/named.dag","module pc.named\nimport pc.b { N }\nfn number() -> N { 7.25 as N }\n"),
+            ("pc/all.dag","module pc.all\nimport pc.b\nfn number() -> N { 7.25 as N }\n"),
+        ].into_iter().map(|(path,content)|Rc::new(SourceFile{path:path.into(),content:content.into()})).collect();
+        let result = compile_to_resolved(Rc::new(files));
+        assert!(!result
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        for (f, expected) in [
+            ("pc.m.number", "Int"),
+            ("pc.named.number", "Int"),
+            ("pc.all.number", "Int"),
+            ("pc.m.text", "String"),
+        ] {
+            let answer = run_in_context_with_args(&ctx, f, &[]);
+            assert!(
+                match &answer {
+                    Ok(Value::Int(7)) => expected == "Int",
+                    Ok(Value::Str(s)) => expected == "String" && s.as_str() == "abc",
+                    _ => false,
+                },
+                "{f}: {answer:?}"
+            );
+            let mut jobs = vec![ctx.lookup_fn_node(f).unwrap().body.clone().unwrap()];
+            let target = loop {
+                let n = jobs.pop().unwrap();
+                if matches!(&*n.expr_data, ExprData::ExprCast) {
+                    break n.type_annotation.clone().unwrap();
+                }
+                jobs.extend(n.children.iter().cloned());
+            };
+            assert_eq!(
+                runtime_type_identity(&target),
+                RuntimeTypeIdentity::Kernel(expected.into())
+            );
+        }
+        let twice = run_in_context_with_args(&ctx, "pc.m.twice", &[]);
+        assert!(
+            matches!(&twice, Err(InterpError::TypeError{msg}) if msg=="cannot cast Float to B"),
+            "{twice:?}"
+        );
+    }
+
+    #[test]
+    fn an_endpoint_cast_with_a_missing_owner_escapes_service_configuration() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+service pc.Probe {
+  config { endpoint: ("abc" as Secret) as String }
+  operation Read {
+    requires Network
+    input { name: String }
+    output { data: String from "data" }
+    readonly
+    transport rest { method: GET, path: "/{name}" }
+  }
+}
+"#
+            .into(),
+        );
+        assert!(!result
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Wet,
+        );
+        let service = result.graph.as_ref().unwrap().modules[0].items[0].clone();
+        let operation = service.children[0].clone();
+        let answer = dispatch_rest(
+            &service,
+            &operation,
+            operation.transport.as_ref().unwrap(),
+            &Env::empty(),
+            &ctx,
+        );
+        assert!(
+            matches!(&answer,Err(InterpError::CastTypeUnresolved{name,..}) if name.contains("Secret")),
+            "{answer:?}"
+        );
+    }
+
     fn credential_rest_fixture(endpoint: &str, path: &str, query: &str) -> String {
         format!(
             "module fixture.rest_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
