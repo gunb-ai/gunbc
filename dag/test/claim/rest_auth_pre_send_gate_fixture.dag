@@ -48,6 +48,27 @@ fn probe_endpoint_resolved_value_shown() -> std.process.ProcessExit {
   }
 }
 
+service GateAuthLiteral {
+  config {
+    endpoint: "https://unreachable.invalid.example"
+    auth: std.types.Bearer
+  }
+  operation GetData {
+    output { data: String from "data" }
+    transport rest { method: GET, path: "/data" }
+    response {
+      200 => Json
+    }
+  }
+}
+
+fn probe_auth_literal_endpoint() -> std.process.ProcessExit {
+  match GateAuthLiteral.GetData() {
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.process.ExitSuccess
+    extdeps.transports.rest.RestRefused { refusal } => gate_refusal_exit(refusal: refusal)
+  }
+}
+
 service GateAuthEmptyInput {
   config {
     endpoint: gate_base
