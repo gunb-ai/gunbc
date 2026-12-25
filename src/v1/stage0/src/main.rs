@@ -1112,9 +1112,11 @@ mod test_route_tests {
             "{text}"
         );
         assert!(
-            text.contains("dag/gunbc/a.dag was not sent and nothing ran on this host"),
+            text.contains("dag/gunbc/a.dag is not re-sent here"),
             "{text}"
         );
+        assert!(!text.contains("was not sent"), "{text}");
+        assert!(!text.contains("nothing ran"), "{text}");
         assert!(
             text.contains("--local checks here, and --output-dir emits here"),
             "{text}"

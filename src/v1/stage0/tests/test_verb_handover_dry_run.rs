@@ -499,9 +499,9 @@ fn a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here() {
     );
     assert!(
         t.contains("gunbc test: REFUSED: remote-client-unavailable (identity-unconfigured)")
-            && t.contains("nothing ran on this host")
+            && t.contains("is not re-sent here")
             && t.contains("receipt .gunbc-remote-receipts/"),
-        "the refusal must name its typed cause, that nothing ran here, and its receipt; output: {t}"
+        "the refusal must name its typed cause, that this side re-sends nothing, and its receipt; output: {t}"
     );
     assert!(
         !t.contains("falling back to local execution"),
