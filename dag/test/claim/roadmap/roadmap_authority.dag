@@ -171,12 +171,7 @@ fn scenario_envelopes(label: gunbc.roadmap.roadmap_model.RoadmapNodeId, events: 
 }
 
 fn scenario_history(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
-  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of(envelopes: envs) {
-    gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryRefused { detail: d } =>
-      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d }
-    gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryLoaded { events: events, replayed: _, rows: _ } =>
-      gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: events)
-  }
+  gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: envs })
 }
 
 fn scenario_retired(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities {
@@ -203,7 +198,7 @@ fn scenario_withheld(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnve
 
 fn scenario_event_history(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
   match scenario_history(envs: envs) {
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: _ } => events
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => replay.events
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => []
   }
 }
@@ -217,13 +212,6 @@ fn scenario_render(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelo
 
 fn scenario_authority(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
   gunbc.roadmap.roadmap_authority.roadmap_authority_projection(render: scenario_render(envs: envs))
-}
-
-fn scenario_pairs(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_authority.ClosingContractTaskPairsProjection {
-  gunbc.roadmap.roadmap_authority.ClosingContractTaskPairsProjected {
-    pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_for_accepted(
-      accepted: scenario_accepted(envs: envs), withheld: scenario_withheld(envs: envs)),
-  }
 }
 
 fn scenario_active_nodes(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
@@ -585,18 +573,15 @@ test fn witness_live_receipt_on_a_log_retired_node_refuses_frontier_sets() -> Bo
     scenario_event(node: retired_row, parent: Absent, kind: scenario_acceptance_kind(id: retired_row)),
   ]) {
     Absent => false
-    Present { value: envs } => match scenario_history(envs: envs) {
-      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => false
-      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: prior, replayed: replayed } =>
-        match gunbc.roadmap.roadmap_authority.frontier_sets_projection(
-          history: (gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: prior, replayed: replayed }),
-          retired: (gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: [tident(s: retired_row as String)] }),
-        ) {
-          gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: detail } =>
-            detail == concat("live-receipt-on-retired-node:", tident(s: retired_row as String) as String)
-          gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => false
-        }
-    }
+    Present { value: envs } =>
+      match gunbc.roadmap.roadmap_authority.frontier_sets_projection(
+        history: scenario_history(envs: envs),
+        retired: (gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: [tident(s: retired_row as String)] }),
+      ) {
+        gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: detail } =>
+          detail == concat("live-receipt-on-retired-node:", tident(s: retired_row as String) as String)
+        gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => false
+      }
   }
 }
 
@@ -987,22 +972,16 @@ test fn witness_bound_pair_covers_both_verify_directions() -> Bool {
 test fn witness_ghost_node_outside_authority_is_counted() -> Bool {
   match scenario_envelopes(label: "ghost-probe", events: []) {
     Absent => false
-    Present { value: envs } => match scenario_authority(envs: envs) {
-      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => false
-      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _, receipt_mismatched: _ } =>
-        gunbc.roadmap.roadmap_spawner.roadmap_ghost_node_red_probe_count_with(pairs: scenario_pairs(envs: envs), base: d) == 1
-    }
+    Present { value: envs } =>
+      gunbc.roadmap.roadmap_spawner.roadmap_ghost_node_red_probe_count_from_render(render: scenario_render(envs: envs)) == 1
   }
 }
 
 test fn witness_altered_copy_of_declared_node_is_counted() -> Bool {
   match scenario_envelopes(label: "altered-copy-probe", events: []) {
     Absent => false
-    Present { value: envs } => match scenario_authority(envs: envs) {
-      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => false
-      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _, receipt_mismatched: _ } =>
-        gunbc.roadmap.roadmap_spawner.roadmap_altered_copy_red_probe_count_with(pairs: scenario_pairs(envs: envs), base: d) == 1
-    }
+    Present { value: envs } =>
+      gunbc.roadmap.roadmap_spawner.roadmap_altered_copy_red_probe_count_from_render(render: scenario_render(envs: envs)) == 1
   }
 }
 

@@ -112,7 +112,7 @@ fn close_layout(instance: HostDashboardInstance) -> gunbc.roadmap.roadmap_event_
 
 fn close_row_count(instance: HostDashboardInstance) -> Int {
   match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: close_layout(instance)) {
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: _ } => count(filter(events, e => match e {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => count(filter(replay.events, e => match e {
       gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => true
       gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => false
     }))
@@ -126,7 +126,7 @@ fn refused_carrier_instance() -> HostDashboardInstance {
 
 fn close_first_line(instance: HostDashboardInstance) -> String? {
   match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: close_layout(instance)) {
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: _ } => match events.first() {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => match replay.events.first() {
       std.optional.Present { value: e } => match e {
         gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: r } => std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: r) }
         gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => none
@@ -139,8 +139,8 @@ fn close_first_line(instance: HostDashboardInstance) -> String? {
 
 fn live_identity_texts(load: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad) -> std.types.List<String> {
   match load {
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: evs, replayed: _ } =>
-      evs |> map(e => match e {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } =>
+      replay.events |> map(e => match e {
         gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: r } => r.identity as String
         gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => ""
       })
@@ -463,7 +463,7 @@ fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: test.c
                   claim("the replay law refuses the second acceptance, located on the node: " + d,
                     std.algebra.string_contains(s: d, pattern: "already holds a live acceptance")
                       && std.algebra.string_contains(s: d, pattern: "node-duplicate"))
-                gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } =>
+                gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: _ } =>
                   claim("two acceptances of one node loaded without refusal — the replay law must reject the whole load", false)
               }
             gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.fabric.fabric_event_log.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
@@ -484,7 +484,7 @@ test fn the_history_read_never_answers_a_silent_empty() -> Bool {
   wet(fn_with: fn(instance) {
     let clean = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: close_layout(instance))
     let e1 = match clean {
-      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: evs, replayed: _ } => claim("an untouched carrier reads no acceptances and refuses nothing", count(evs) == 0)
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => claim("an untouched carrier reads no acceptances and refuses nothing", count(replay.events) == 0)
       gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d } => claim("an untouched carrier refused: " + d, false)
     }
     let e2 = claim("an absent node reads open, not closed",
@@ -492,7 +492,7 @@ test fn the_history_read_never_answers_a_silent_empty() -> Bool {
     let refused = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: close_layout(refused_carrier_instance()))
     let e3 = match refused {
       gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => claim("an unreadable carrier refuses the load — never an empty history", true)
-      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: evs, replayed: _ } => claim("an unreadable carrier answered an empty history", false)
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: _ } => claim("an unreadable carrier answered an empty history", false)
     }
     e1 && e2 && e3
   })

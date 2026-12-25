@@ -150,7 +150,11 @@ fn observation_for_link(
 }
 
 fn roadmap_cycle_time_observation_builds() -> List<CycleTimeObservationBuild> {
-  match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(history: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read())) {
+  roadmap_cycle_time_observation_builds_over(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render())
+}
+
+fn roadmap_cycle_time_observation_builds_over(render: RoadmapAuthorityCarrierRender) -> List<CycleTimeObservationBuild> {
+  match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(history: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: render.read)) {
     gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjectionRefused { detail: detail } =>
       [CycleTimeHistoryRefused {
         refusal: HistoryAcceptanceCarrierLoadRefused { detail: detail },
@@ -861,6 +865,7 @@ fn schedule_forecast(
 
 fn roadmap_schedule_forecast_over(
   plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender,
   assumptions: ScheduleForecastAssumptions,
   anchor: ForecastAnchorObservation,
 ) -> ScheduleForecastResult {
@@ -868,7 +873,7 @@ fn roadmap_schedule_forecast_over(
     gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: detail } =>
       ScheduleForecastRefused { refusals: [ForecastRoadmapAuthorityRefused { detail: detail }] }
     gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
-      let builds = roadmap_cycle_time_observation_builds()
+      let builds = roadmap_cycle_time_observation_builds_over(render: render)
       let active_nodes = gunbc.roadmap.roadmap_authority.active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld)
       let adaptation = derived_node_sizings(nodes: active_nodes)
       if count(adaptation.refusals) > 0 {
@@ -894,8 +899,10 @@ fn live_roadmap_schedule_forecast(
   assumptions: ScheduleForecastAssumptions,
   anchor: ForecastAnchorObservation,
 ) -> ScheduleForecastResult {
+  let read = gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read()
   roadmap_schedule_forecast_over(
-    plan: gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection(),
+    plan: gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_of_read(read: read),
+    render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: read),
     assumptions: assumptions,
     anchor: anchor,
   )

@@ -62,8 +62,8 @@ fn roadmap_cutover_precheck_decide(
         join([
           "the live acceptance-history read REFUSED: ", detail,
           " — an acceptance the migration cannot see is an acceptance it would record twice"], "")] }
-      RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: _ } => {
-        let live_acceptances = map(events, e => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: e))
+      RoadmapAcceptanceEventHistoryLoaded { replay: replay } => {
+        let live_acceptances = map(replay.events, e => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: e))
         let already_retired = filter(
           retire_roster,
           n => any(live_retired, r => (r as String) == n))

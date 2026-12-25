@@ -68,6 +68,7 @@ type RoadmapAcceptanceReceiptsProjection
   | RoadmapAcceptanceReceiptsProjectionRefused { detail: String }
 
 type RoadmapAuthorityCarrierRender {
+  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead,
   history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
   retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities
 }
@@ -78,6 +79,7 @@ fn roadmap_authority_carrier_read_over(layout: gunbc.roadmap.roadmap_event_carri
 
 fn roadmap_authority_carrier_render_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> RoadmapAuthorityCarrierRender {
   RoadmapAuthorityCarrierRender {
+    read: read,
     history: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: read),
     retired: roadmap_retired_identities_of_read(read: read),
   }
@@ -104,8 +106,8 @@ fn roadmap_retired_identities_of_read(read: gunbc.roadmap.roadmap_event_carrier.
 
 fn roadmap_acceptance_receipts(history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad) -> RoadmapAcceptanceReceiptsProjection {
   match history {
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: replayed } =>
-      RoadmapAcceptanceReceiptsProjected { receipts: replayed.live }
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } =>
+      RoadmapAcceptanceReceiptsProjected { receipts: replay.replayed.live }
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
       RoadmapAcceptanceReceiptsProjectionRefused { detail: detail }
   }
@@ -528,11 +530,11 @@ fn frontier_sets_projection(history: gunbc.roadmap.roadmap_acceptance_history_ca
   match history {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
       FrontierSetsProjectionRefused { detail: detail }
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: replayed } => match retired {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => match retired {
       gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: detail } =>
         FrontierSetsProjectionRefused { detail: join(["retired-node-ids-unreadable:", detail as String], "") }
       gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: retired } => {
-      match gunbc.roadmap.roadmap_model.remains_superseded_revocations_join(history: events, nodes: declared_roadmap_nodes(), retired: retired) {
+      match gunbc.roadmap.roadmap_model.remains_superseded_revocations_join(history: replay.events, nodes: declared_roadmap_nodes(), retired: retired) {
         gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnUnretiredNode { identity: identity } =>
           FrontierSetsProjectionRefused {
             detail: join(["remains-superseded-revocation-on-unretired-node:", identity as String], ""),
@@ -546,7 +548,7 @@ fn frontier_sets_projection(history: gunbc.roadmap.roadmap_acceptance_history_ca
             detail: join(["remains-superseded-revocation-on-ambiguous-declared-node:", identity as String], ""),
           }
         gunbc.roadmap.roadmap_model.RemainsSupersededRevocationsJoined =>
-          match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(receipts: replayed.live, nodes: declared_roadmap_nodes(), retired: retired) {
+          match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(receipts: replay.replayed.live, nodes: declared_roadmap_nodes(), retired: retired) {
             gunbc.roadmap.roadmap_model.LiveReceiptJoinsRetiredNode { identity: identity } =>
               FrontierSetsProjectionRefused {
                 detail: join(["live-receipt-on-retired-node:", identity as String], ""),
@@ -561,10 +563,10 @@ fn frontier_sets_projection(history: gunbc.roadmap.roadmap_acceptance_history_ca
               }
             gunbc.roadmap.roadmap_model.LiveReceiptsJoinDeclared { mismatched: mismatched } =>
               FrontierSetsProjected {
-                accepted: accepted_node_ids_from_receipts(receipts: replayed.live),
+                accepted: accepted_node_ids_from_receipts(receipts: replay.replayed.live),
                 withheld: gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(
                   nodes: declared_roadmap_nodes(),
-                  identities: gunbc.roadmap.roadmap_model.identities_held_off_active_frontier(history: events, retired: retired),
+                  identities: gunbc.roadmap.roadmap_model.identities_held_off_active_frontier(history: replay.events, retired: retired),
                 ),
                 receipt_mismatched: gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(nodes: declared_roadmap_nodes(), identities: mismatched),
               }
