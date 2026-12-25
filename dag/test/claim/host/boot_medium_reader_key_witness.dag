@@ -1,98 +1,78 @@
 module test.claim.host.boot_medium_reader_key_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import gunbc.host_command_binding { HostLeg, LegAnswered }
-import extdeps.ssh.keys {
-  SshPublicKey, Ed25519, authorized_key_entry_line, authorized_key_forced_command,
-}
-import extdeps.crypto.hash { sha256sum_file_command }
-import extdeps.exec.command { shell_command_render }
-import gunbc.host.boot_medium { BootMedium, BootMediumRunnerHostUp, bmc_boot_image_export }
-import gunbc.host.boot_medium_reader_key {
-  boot_medium_served_link_path, boot_medium_reader_entry_for, boot_medium_reader_authorized_entry, boot_medium_reader_ssh_key,
-}
-import gunbc.host.boot_medium_served_readback {
-  BootMediumServedReadback, BootMediumServedHeld, BootMediumServedUnreadable, BootMediumServedMeasureMalformed, BootMediumServedDiverged,
-  BootMediumServedRecordUnreadable, BootMediumServedRecordMalformed, BootMediumServedRecordDisagrees, BootMediumServedNotAdmitted,
-  BootMediumServedHeldThroughLink, BootMediumServedNoReaderForRecord,
-  BootMediumServedMeasureOnly, BootMediumServedRecordFirst,
-  boot_medium_served_reader_join, boot_medium_served_reader_after_check, boot_medium_served_readback_over_reader, boot_medium_served_refusal,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data digest_a: NonEmptyStr = "31aef9394d9e58c3e13b07a6176ed3d9e6fe0ee8cb292a33fe92661bfe966e7c"
-data digest_b: NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+data digest_a: std.types.NonEmptyStr = "31aef9394d9e58c3e13b07a6176ed3d9e6fe0ee8cb292a33fe92661bfe966e7c"
+data digest_b: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-fn medium() -> BootMedium {
-  BootMedium {
+fn medium() -> gunbc.host.boot_medium.BootMedium {
+  gunbc.host.boot_medium.BootMedium {
     image_name: "gunbc-mtcollins1-runner-31aef9394d9e58c3.iso",
     digest: digest_a,
-    export: bmc_boot_image_export,
-    terminal: BootMediumRunnerHostUp { label: "GUNBC-RUNNER" },
+    export: gunbc.host.boot_medium.bmc_boot_image_export,
+    terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: "GUNBC-RUNNER" },
   }
 }
 
-data supplied_key: SshPublicKey = SshPublicKey { algorithm: Ed25519, material: "AAAAC3NzaC1lZDI1NTE5AAAAIB5ObOQw+v/Rd5xdurhZpwI9awQNqCWNgFWbZCQsXJfN", comment: "boot-medium-reader" }
+data supplied_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey { algorithm: extdeps.ssh.keys.Ed25519, material: "AAAAC3NzaC1lZDI1NTE5AAAAIB5ObOQw+v/Rd5xdurhZpwI9awQNqCWNgFWbZCQsXJfN", comment: "boot-medium-reader" }
 
-fn answer(stdout: String) -> HostLeg { LegAnswered { exit_code: 0, stdout: stdout, stderr: "" } }
+fn answer(stdout: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: stdout, stderr: "" } }
 
-fn link() -> NonEmptyStr {
-  boot_medium_served_link_path()
+fn link() -> std.types.NonEmptyStr {
+  gunbc.host.boot_medium_reader_key.boot_medium_served_link_path()
 }
 
-fn word(r: BootMediumServedReadback) -> String {
+fn word(r: gunbc.host.boot_medium_served_readback.BootMediumServedReadback) -> String {
   match r {
-    BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => "held"
-    BootMediumServedHeldThroughLink { host: _, link_path: _, target_name_derived: _, measured_digest: _ } => "held-through-link"
-    BootMediumServedUnreadable { host: _, served_path: _, reason: _ } => "unreadable"
-    BootMediumServedMeasureMalformed { served_path: _, content: _ } => "malformed"
-    BootMediumServedDiverged { served_path: _, expected: _, measured: _ } => "diverged"
-    BootMediumServedRecordUnreadable { host: _, record_path: _, reason: _ } => "record-unreadable"
-    BootMediumServedRecordMalformed { record_path: _, content: _ } => "record-malformed"
-    BootMediumServedRecordDisagrees { record_path: _, recorded: _, selected: _ } => "record-disagrees"
-    BootMediumServedNotAdmitted { cause: _ } => "not-admitted"
-    BootMediumServedNoReaderForRecord { record_path: _ } => "no-reader-for-record"
+    gunbc.host.boot_medium_served_readback.BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => "held"
+    gunbc.host.boot_medium_served_readback.BootMediumServedHeldThroughLink { host: _, link_path: _, target_name_derived: _, measured_digest: _ } => "held-through-link"
+    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: _ } => "unreadable"
+    gunbc.host.boot_medium_served_readback.BootMediumServedMeasureMalformed { served_path: _, content: _ } => "malformed"
+    gunbc.host.boot_medium_served_readback.BootMediumServedDiverged { served_path: _, expected: _, measured: _ } => "diverged"
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: _, reason: _ } => "record-unreadable"
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordMalformed { record_path: _, content: _ } => "record-malformed"
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordDisagrees { record_path: _, recorded: _, selected: _ } => "record-disagrees"
+    gunbc.host.boot_medium_served_readback.BootMediumServedNotAdmitted { cause: _ } => "not-admitted"
+    gunbc.host.boot_medium_served_readback.BootMediumServedNoReaderForRecord { record_path: _ } => "no-reader-for-record"
   }
 }
 
-fn join_over(stdout: String) -> BootMediumServedReadback {
-  boot_medium_served_reader_join(medium: medium(), host: "srv2", link_path: link(), measure: answer(stdout: stdout))
+fn join_over(stdout: String) -> gunbc.host.boot_medium_served_readback.BootMediumServedReadback {
+  gunbc.host.boot_medium_served_readback.boot_medium_served_reader_join(medium: medium(), host: "srv2", link_path: link(), measure: answer(stdout: stdout))
 }
 
 test fn the_reader_entry_forces_one_sha256sum_of_the_link_and_disables_the_rest() -> Bool {
-  let forced = shell_command_render(command: sha256sum_file_command(path: link() as String))
-  match boot_medium_reader_entry_for(key: supplied_key) {
-    Absent => false
-    Present { value: e } =>
-      authorized_key_entry_line(e: e) == join(["command=\"", forced, "\",no-agent-forwarding,no-port-forwarding,no-pty,no-user-rc,no-X11-forwarding ssh-ed25519 ", supplied_key.material as String, " boot-medium-reader"], "")
+  let forced = extdeps.exec.command.shell_command_render(command: extdeps.crypto.hash.sha256sum_file_command(path: link() as String))
+  match gunbc.host.boot_medium_reader_key.boot_medium_reader_entry_for(key: supplied_key) {
+    std.optional.Absent => false
+    std.optional.Present { value: e } =>
+      extdeps.ssh.keys.authorized_key_entry_line(e: e) == join(["command=\"", forced, "\",no-agent-forwarding,no-port-forwarding,no-pty,no-user-rc,no-X11-forwarding ssh-ed25519 ", supplied_key.material as String, " boot-medium-reader"], "")
   }
 }
 
 test fn an_unquotable_forced_command_and_an_unminted_key_yield_no_entry() -> Bool {
-  (match authorized_key_forced_command(text: "sha256sum \"/x\"") { Present { value: _ } => false  Absent => true })
-    && (match authorized_key_forced_command(text: "sha256sum /x\nid") { Present { value: _ } => false  Absent => true })
-    && (match authorized_key_forced_command(text: "sha256sum \\x") { Present { value: _ } => false  Absent => true })
-    && (match authorized_key_forced_command(text: "sha256sum /x") { Present { value: _ } => true  Absent => false })
-    && (match boot_medium_reader_ssh_key { Present { value: _ } => false  Absent => true })
-    && (match boot_medium_reader_authorized_entry() { Present { value: _ } => false  Absent => true })
+  (match extdeps.ssh.keys.authorized_key_forced_command(text: "sha256sum \"/x\"") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match extdeps.ssh.keys.authorized_key_forced_command(text: "sha256sum /x\nid") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match extdeps.ssh.keys.authorized_key_forced_command(text: "sha256sum \\x") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match extdeps.ssh.keys.authorized_key_forced_command(text: "sha256sum /x") { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+    && (match gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_key { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match gunbc.host.boot_medium_reader_key.boot_medium_reader_authorized_entry() { std.optional.Present { value: _ } => false  std.optional.Absent => true })
 }
 
 test fn the_forced_reading_at_the_mediums_digest_holds_with_a_derived_target_name() -> Bool {
   match join_over(stdout: join([digest_a as String, "  ", link() as String, "\n"], "")) {
-    BootMediumServedHeldThroughLink { host: h, link_path: p, target_name_derived: n, measured_digest: d } =>
+    gunbc.host.boot_medium_served_readback.BootMediumServedHeldThroughLink { host: h, link_path: p, target_name_derived: n, measured_digest: d } =>
       (h as String) == "srv2" && p == link() && n == medium().image_name && d == digest_a
-    BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => false
-    BootMediumServedUnreadable { host: _, served_path: _, reason: _ } => false
-    BootMediumServedMeasureMalformed { served_path: _, content: _ } => false
-    BootMediumServedDiverged { served_path: _, expected: _, measured: _ } => false
-    BootMediumServedRecordUnreadable { host: _, record_path: _, reason: _ } => false
-    BootMediumServedRecordMalformed { record_path: _, content: _ } => false
-    BootMediumServedRecordDisagrees { record_path: _, recorded: _, selected: _ } => false
-    BootMediumServedNotAdmitted { cause: _ } => false
-    BootMediumServedNoReaderForRecord { record_path: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedMeasureMalformed { served_path: _, content: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedDiverged { served_path: _, expected: _, measured: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: _, reason: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordMalformed { record_path: _, content: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordDisagrees { record_path: _, recorded: _, selected: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedNotAdmitted { cause: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedNoReaderForRecord { record_path: _ } => false
   }
 }
 
@@ -105,26 +85,26 @@ test fn any_output_other_than_the_one_sha256sum_line_for_the_link_refuses() -> B
     && word(r: join_over(stdout: join([digest_a as String, "  /srv/bmc/other.iso"], ""))) == "malformed"
     && word(r: join_over(stdout: "uid=0(root) gid=0(root) groups=0(root)")) == "malformed"
     && word(r: join_over(stdout: join([digest_a as String, " ", link() as String], ""))) == "malformed"
-    && word(r: boot_medium_served_reader_join(medium: medium(), host: "srv2", link_path: link(), measure: LegAnswered { exit_code: 1, stdout: "", stderr: "sha256sum: No such file" })) == "unreadable"
+    && word(r: gunbc.host.boot_medium_served_readback.boot_medium_served_reader_join(medium: medium(), host: "srv2", link_path: link(), measure: gunbc.host_command_binding.LegAnswered { exit_code: 1, stdout: "", stderr: "sha256sum: No such file" })) == "unreadable"
 }
 
 test fn a_record_first_medium_has_no_reader_and_refuses_by_name() -> Bool {
-  let r = boot_medium_served_reader_after_check(medium: medium(), check: BootMediumServedRecordFirst { record_path: "/srv/bmc/x.record" }, host: "srv2", measure: fn() { answer(stdout: "never read") })
+  let r = gunbc.host.boot_medium_served_readback.boot_medium_served_reader_after_check(medium: medium(), check: gunbc.host.boot_medium_served_readback.BootMediumServedRecordFirst { record_path: "/srv/bmc/x.record" }, host: "srv2", measure: fn() { answer(stdout: "never read") })
   word(r: r) == "no-reader-for-record"
-    && match boot_medium_served_refusal(subject: "mtcollins1", readback: r) { Present { value: t } => t.contains("no reader exists for that record")  Absent => false }
+    && match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal(subject: "mtcollins1", readback: r) { std.optional.Present { value: t } => t.contains("no reader exists for that record")  std.optional.Absent => false }
 }
 
 test fn the_reader_producer_refuses_while_the_key_is_unminted() -> Bool {
-  match boot_medium_served_readback_over_reader(medium: medium(), check: BootMediumServedMeasureOnly, attempt: "boot-medium-reader-readback") {
-    BootMediumServedUnreadable { host: _, served_path: p, reason: r } => p == link() && r.contains("not minted") && !r.contains("exit=")
-    BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => false
-    BootMediumServedHeldThroughLink { host: _, link_path: _, target_name_derived: _, measured_digest: _ } => false
-    BootMediumServedMeasureMalformed { served_path: _, content: _ } => false
-    BootMediumServedDiverged { served_path: _, expected: _, measured: _ } => false
-    BootMediumServedRecordUnreadable { host: _, record_path: _, reason: _ } => false
-    BootMediumServedRecordMalformed { record_path: _, content: _ } => false
-    BootMediumServedRecordDisagrees { record_path: _, recorded: _, selected: _ } => false
-    BootMediumServedNotAdmitted { cause: _ } => false
-    BootMediumServedNoReaderForRecord { record_path: _ } => false
+  match gunbc.host.boot_medium_served_readback.boot_medium_served_readback_over_reader(medium: medium(), check: gunbc.host.boot_medium_served_readback.BootMediumServedMeasureOnly, attempt: "boot-medium-reader-readback") {
+    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: p, reason: r } => p == link() && r.contains("not minted") && !r.contains("exit=")
+    gunbc.host.boot_medium_served_readback.BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedHeldThroughLink { host: _, link_path: _, target_name_derived: _, measured_digest: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedMeasureMalformed { served_path: _, content: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedDiverged { served_path: _, expected: _, measured: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: _, reason: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordMalformed { record_path: _, content: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordDisagrees { record_path: _, recorded: _, selected: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedNotAdmitted { cause: _ } => false
+    gunbc.host.boot_medium_served_readback.BootMediumServedNoReaderForRecord { record_path: _ } => false
   }
 }

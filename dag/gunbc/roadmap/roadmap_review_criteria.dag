@@ -1,14 +1,5 @@
 module gunbc.roadmap.roadmap_review_criteria
 
-import std.types { String, Bool, List }
-import std.algebra { trim, string_contains }
-import std.syllogism { Proposition }
-import std.optional { Absent, Optional, Present }
-import std.import_statement { ImportStatementsParsed, ImportStatementParseRefused, import_statement_parse_cause_label }
-import v2.workflow.parsed_import_statement_production { parsed_import_statements_live }
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import gunbc.design_argument { design_propositions, design_rows, DesignRow, PropositionReview, DefectReview, ConformanceReview, PropositionReviewDisposition, ReviewableOnChange, NotReviewableOnChange, ReviewAnswerAlgebra, YesIsADefect, ConformanceThreeValued, ConformanceDomain, conformance_domain_homes }
-import gunbc.source_layout { layout_module_name_for_storage_path }
 
 type ReviewCriterionGround
   = GroundedOnTheNodeContract
@@ -18,42 +9,42 @@ type ReviewCriterion sole_constructor {
   key: String
   ground: ReviewCriterionGround
   question: String
-  tells: List<String>
-  answer: ReviewAnswerAlgebra
-  homes: List<DeclarationRef>
+  tells: std.types.List<String>
+  answer: gunbc.design_argument.ReviewAnswerAlgebra
+  homes: std.types.List<std.decl_ref.DeclarationRef>
 }
 
-fn defect_criterion(part: String, question: String, tells: List<String>, proposition_id: String) -> ReviewCriterion {
+fn defect_criterion(part: String, question: String, tells: std.types.List<String>, proposition_id: String) -> ReviewCriterion {
   ReviewCriterion {
     key: part,
     ground: GroundedOnDesignProposition { proposition_id: proposition_id },
     question: question,
     tells: tells,
-    answer: YesIsADefect,
+    answer: gunbc.design_argument.YesIsADefect,
     homes: [],
   }
 }
 
-fn conformance_criterion_from_domain(domain: ConformanceDomain, proposition_id: String) -> ReviewCriterion {
+fn conformance_criterion_from_domain(domain: gunbc.design_argument.ConformanceDomain, proposition_id: String) -> ReviewCriterion {
   ReviewCriterion {
     key: domain.key,
     ground: GroundedOnDesignProposition { proposition_id: proposition_id },
     question: domain.question,
     tells: domain.tells,
-    answer: ConformanceThreeValued,
-    homes: conformance_domain_homes(d: domain),
+    answer: gunbc.design_argument.ConformanceThreeValued,
+    homes: gunbc.design_argument.conformance_domain_homes(d: domain),
   }
 }
 
-data review_criteria: List<ReviewCriterion> = flat_map(design_rows, r => match r.review {
-  ReviewableOnChange { parts } => map(parts, part => match part {
-    DefectReview { part: p, question, tells } => defect_criterion(part: p, question: question, tells: tells, proposition_id: r.proposition.id)
-    ConformanceReview { domain } => conformance_criterion_from_domain(domain: domain, proposition_id: r.proposition.id)
+data review_criteria: std.types.List<ReviewCriterion> = flat_map(gunbc.design_argument.design_rows, r => match r.review {
+  gunbc.design_argument.ReviewableOnChange { parts } => map(parts, part => match part {
+    gunbc.design_argument.DefectReview { part: p, question, tells } => defect_criterion(part: p, question: question, tells: tells, proposition_id: r.proposition.id)
+    gunbc.design_argument.ConformanceReview { domain } => conformance_criterion_from_domain(domain: domain, proposition_id: r.proposition.id)
   })
-  NotReviewableOnChange { reason: _ } => []
+  gunbc.design_argument.NotReviewableOnChange { reason: _ } => []
 })
 
-fn review_criterion_proposition_ids() -> List<String> {
+fn review_criterion_proposition_ids() -> std.types.List<String> {
   fold(review_criteria, init: [], f: (acc, c) => match c.ground {
     GroundedOnTheNodeContract => acc
     GroundedOnDesignProposition { proposition_id } => concat(acc, [proposition_id])
@@ -61,7 +52,7 @@ fn review_criterion_proposition_ids() -> List<String> {
 }
 
 fn review_criteria_grounded_in_the_argument() -> Bool {
-  all(review_criterion_proposition_ids(), id => any(design_propositions, p => p.id == id))
+  all(review_criterion_proposition_ids(), id => any(gunbc.design_argument.design_propositions, p => p.id == id))
 }
 
 fn review_criterion_identities_are_unique() -> Bool {
@@ -69,11 +60,11 @@ fn review_criterion_identities_are_unique() -> Bool {
   count(keys) == count(distinct_strings(xs: keys))
 }
 
-fn distinct_strings(xs: List<String>) -> List<String> {
+fn distinct_strings(xs: std.types.List<String>) -> std.types.List<String> {
   fold(xs, init: [], f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
 }
 
-fn review_criterion_keys() -> List<String> {
+fn review_criterion_keys() -> std.types.List<String> {
   map(review_criteria, c => c.key)
 }
 
@@ -88,8 +79,8 @@ fn review_criterion_ground_text(g: ReviewCriterionGround) -> String {
   }
 }
 
-fn review_home_text(h: DeclarationRef) -> String {
-  declaration_ref_display_key(ref: h)
+fn review_home_text(h: std.decl_ref.DeclarationRef) -> String {
+  std.decl_ref.declaration_ref_display_key(ref: h)
 }
 
 fn review_criterion_homes_text(c: ReviewCriterion) -> String {
@@ -98,10 +89,10 @@ fn review_criterion_homes_text(c: ReviewCriterion) -> String {
   }
 }
 
-fn review_answer_key(a: ReviewAnswerAlgebra) -> String {
+fn review_answer_key(a: gunbc.design_argument.ReviewAnswerAlgebra) -> String {
   match a {
-    YesIsADefect => "yes-is-a-defect"
-    ConformanceThreeValued => "conformance-three-valued"
+    gunbc.design_argument.YesIsADefect => "yes-is-a-defect"
+    gunbc.design_argument.ConformanceThreeValued => "conformance-three-valued"
   }
 }
 
@@ -109,10 +100,10 @@ fn review_criterion_identity_text(c: ReviewCriterion) -> String {
   join([c.key, "|", c.question, "|", join(c.tells, "|"), "|", review_answer_key(a: c.answer), "|", join(map(c.homes, h => review_home_text(h: h)), "|")], "")
 }
 
-fn review_criterion_tells_heading(a: ReviewAnswerAlgebra) -> String {
+fn review_criterion_tells_heading(a: gunbc.design_argument.ReviewAnswerAlgebra) -> String {
   match a {
-    YesIsADefect => "Tells that the answer is yes:\n"
-    ConformanceThreeValued => "Tells that the change diverges:\n"
+    gunbc.design_argument.YesIsADefect => "Tells that the answer is yes:\n"
+    gunbc.design_argument.ConformanceThreeValued => "Tells that the change diverges:\n"
   }
 }
 
@@ -128,13 +119,13 @@ fn review_criterion_brief_text(c: ReviewCriterion) -> String {
 
 fn review_criteria_homes_match_their_algebra() -> Bool {
   all(review_criteria, c => match c.answer {
-    YesIsADefect => count(c.homes) == 0
-    ConformanceThreeValued => count(c.homes) > 0
+    gunbc.design_argument.YesIsADefect => count(c.homes) == 0
+    gunbc.design_argument.ConformanceThreeValued => count(c.homes) > 0
   })
 }
 
 type ChangeDependencyClosure
-  = ReachedModules { modules: List<String> }
+  = ReachedModules { modules: std.types.List<String> }
   | Undecided { cause: String }
 
 fn undecided_dependency_closure(cause: String) -> ChangeDependencyClosure {
@@ -160,7 +151,7 @@ fn change_dependency_closure_text(closure: ChangeDependencyClosure) -> String {
 }
 
 type CriterionSelection
-  = ReachedHome { key: String, reached_homes: List<String> }
+  = ReachedHome { key: String, reached_homes: std.types.List<String> }
   | KeptUndecidable { key: String, cause: String }
   | SkippedUnreached { key: String }
 
@@ -196,17 +187,17 @@ fn derive_criterion(criterion: ReviewCriterion, closure: ChangeDependencyClosure
   }
 }
 
-fn derive_reviewers(closure: ChangeDependencyClosure) -> List<CriterionSelection> {
+fn derive_reviewers(closure: ChangeDependencyClosure) -> std.types.List<CriterionSelection> {
   map(review_criteria, c => derive_criterion(criterion: c, closure: closure))
 }
 
-fn review_criteria_for_closure(closure: ChangeDependencyClosure) -> List<ReviewCriterion> {
+fn review_criteria_for_closure(closure: ChangeDependencyClosure) -> std.types.List<ReviewCriterion> {
   let selections = derive_reviewers(closure: closure)
   let kept_keys = map(filter(selections, s => selection_keeps_reviewer(selection: s)), s => selection_key(selection: s))
   filter(review_criteria, c => any(kept_keys, k => k == c.key))
 }
 
-fn review_criterion_keys_for_closure(closure: ChangeDependencyClosure) -> List<String> {
+fn review_criterion_keys_for_closure(closure: ChangeDependencyClosure) -> std.types.List<String> {
   map(review_criteria_for_closure(closure: closure), c => c.key)
 }
 
@@ -217,9 +208,9 @@ fn derived_roster_is_between_the_defect_floor_and_the_full_ceiling(closure: Chan
 }
 
 type FullRosterComparison {
-  kept: List<String>
-  dropped: List<String>
-  full_roster: List<String>
+  kept: std.types.List<String>
+  dropped: std.types.List<String>
+  full_roster: std.types.List<String>
 }
 
 fn compare_review_against_full_roster(closure: ChangeDependencyClosure) -> FullRosterComparison {
@@ -248,12 +239,12 @@ type ParseSource {
 
 type ParseRow {
   file: String
-  modules: List<String>
+  modules: std.types.List<String>
 }
 
 type ParseOutcome
   = ParsedAll {
-      rows: List<ParseRow>
+      rows: std.types.List<ParseRow>
     }
   | ParseRefusedOf {
       cause: String
@@ -285,7 +276,7 @@ type ClosureRead
       source: String
     }
 
-fn changed_reads(reads: List<ClosureRead>) -> List<ChangedRead> {
+fn changed_reads(reads: std.types.List<ClosureRead>) -> std.types.List<ChangedRead> {
   map(filter(reads, r => is_changed_file_read(read: r)), r => match r {
     ChangedFileRead { path: p, read: ok, source: s } => ChangedRead { path: p, read: ok, source: s }
     ReachedModuleRead { module_name: _, path: _, read: _, source: _ } => ChangedRead { path: "", read: false, source: "" }
@@ -313,7 +304,7 @@ fn closure_read_succeeded(read: ClosureRead) -> Bool {
   }
 }
 
-fn followed_reads(reads: List<ClosureRead>) -> List<FollowedRead> {
+fn followed_reads(reads: std.types.List<ClosureRead>) -> std.types.List<FollowedRead> {
   map(filter(reads, r => is_reached_module_read(read: r)), r => match r {
     ChangedFileRead { path: _, read: _, source: _ } => FollowedRead { module_name: "", path: "", read: false, source: "" }
     ReachedModuleRead { module_name: m, path: p, read: ok, source: s } => FollowedRead { module_name: m, path: p, read: ok, source: s }
@@ -321,13 +312,13 @@ fn followed_reads(reads: List<ClosureRead>) -> List<FollowedRead> {
 }
 
 fn imported_module_names_from_source(file: String, source: String) -> ImportReadOutcome {
-  match parsed_import_statements_live(file: file, source: source) {
-    ImportStatementsParsed { statements } => ImportsOf { modules: map(statements, s => s.imported_module) }
-    ImportStatementParseRefused { cause } => ImportsUnread { cause: import_statement_parse_cause_label(cause: cause) as String }
+  match v2.workflow.parsed_import_statement_production.parsed_import_statements_live(file: file, source: source) {
+    std.import_statement.ImportStatementsParsed { statements } => ImportsOf { modules: map(statements, s => s.imported_module) }
+    std.import_statement.ImportStatementParseRefused { cause } => ImportsUnread { cause: std.import_statement.import_statement_parse_cause_label(cause: cause) as String }
   }
 }
 
-fn imports_named_by(source: String) -> List<String> {
+fn imports_named_by(source: String) -> std.types.List<String> {
   match imported_module_names_from_source(file: "<closure>", source: source) {
     ImportsOf { modules } => modules
     ImportsUnread { cause: _ } => []
@@ -336,13 +327,13 @@ fn imports_named_by(source: String) -> List<String> {
 
 type ImportReadOutcome
   = ImportsOf {
-      modules: List<String>
+      modules: std.types.List<String>
     }
   | ImportsUnread {
       cause: String
     }
 
-fn parse_imports_of_all(sources: List<ParseSource>) -> ParseOutcome {
+fn parse_imports_of_all(sources: std.types.List<ParseSource>) -> ParseOutcome {
   fold(sources, init: ParsedAll { rows: [] }, f: fn(acc, src) {
     match acc {
       ParseRefusedOf { cause } => acc
@@ -354,84 +345,84 @@ fn parse_imports_of_all(sources: List<ParseSource>) -> ParseOutcome {
   })
 }
 
-fn carriage_return_sources(reads: List<ClosureRead>) -> List<String> {
+fn carriage_return_sources(reads: std.types.List<ClosureRead>) -> std.types.List<String> {
   flat_map(reads, r => match r {
-    ChangedFileRead { path: p, read: ok, source: s } => if ok && string_contains(s: s, pattern: "\r") { [p] } else { [] }
-    ReachedModuleRead { module_name: _, path: p, read: ok, source: s } => if ok && string_contains(s: s, pattern: "\r") { [p] } else { [] }
+    ChangedFileRead { path: p, read: ok, source: s } => if ok && std.algebra.string_contains(s: s, pattern: "\r") { [p] } else { [] }
+    ReachedModuleRead { module_name: _, path: p, read: ok, source: s } => if ok && std.algebra.string_contains(s: s, pattern: "\r") { [p] } else { [] }
   })
 }
 
-fn parse_sources_of(reads: List<ClosureRead>) -> List<ParseSource> {
+fn parse_sources_of(reads: std.types.List<ClosureRead>) -> std.types.List<ParseSource> {
   concat(
     map(changed_reads(reads: reads), c => ParseSource { file: c.path, source: c.source }),
     map(followed_reads(reads: reads), f => ParseSource { file: f.path, source: f.source })
   )
 }
 
-fn modules_named_by(rows: List<ParseRow>) -> List<String> {
+fn modules_named_by(rows: std.types.List<ParseRow>) -> std.types.List<String> {
   flat_map(rows, r => r.modules)
 }
 
-fn own_module_names(changed: List<ChangedRead>) -> List<String> {
-  flat_map(changed, c => match layout_module_name_for_storage_path(path: c.path) {
-    Present { value: m } => [m]
-    Absent => []
+fn own_module_names(changed: std.types.List<ChangedRead>) -> std.types.List<String> {
+  flat_map(changed, c => match gunbc.source_layout.layout_module_name_for_storage_path(path: c.path) {
+    std.optional.Present { value: m } => [m]
+    std.optional.Absent => []
   })
 }
 
-fn modules_owed_a_read(reads: List<ClosureRead>) -> List<String> {
+fn modules_owed_a_read(reads: std.types.List<ClosureRead>) -> std.types.List<String> {
   modules_owed_for_rows(changed: changed_reads(reads: reads), followed: followed_reads(reads: reads), rows: parse_rows_of(reads: reads))
 }
 
-fn modules_owed_for_rows(changed: List<ChangedRead>, followed: List<FollowedRead>, rows: List<ParseRow>) -> List<String> {
+fn modules_owed_for_rows(changed: std.types.List<ChangedRead>, followed: std.types.List<FollowedRead>, rows: std.types.List<ParseRow>) -> std.types.List<String> {
   let wanted = distinct_strings(xs: concat(own_module_names(changed), modules_named_by(rows: rows)))
   filter(wanted, m => !module_has_been_read(changed: changed, followed: followed, module_name: m))
 }
 
-fn module_has_been_read(changed: List<ChangedRead>, followed: List<FollowedRead>, module_name: String) -> Bool {
+fn module_has_been_read(changed: std.types.List<ChangedRead>, followed: std.types.List<FollowedRead>, module_name: String) -> Bool {
   any(followed, f => f.module_name == module_name && f.read) || any(own_module_names(changed), n => n == module_name)
 }
 
-fn parse_rows_of(reads: List<ClosureRead>) -> List<ParseRow> {
+fn parse_rows_of(reads: std.types.List<ClosureRead>) -> std.types.List<ParseRow> {
   match parse_imports_of_all(sources: parse_sources_of(reads: reads)) {
     ParsedAll { rows } => rows
     ParseRefusedOf { cause: _ } => []
   }
 }
 
-fn dependency_closure_from_reads(reads: List<ClosureRead>) -> ChangeDependencyClosure {
+fn dependency_closure_from_reads(reads: std.types.List<ClosureRead>) -> ChangeDependencyClosure {
   let changed = changed_reads(reads: reads)
   let followed = followed_reads(reads: reads)
   let unread_changed = filter(changed, c => !c.read)
-  let unmapped_changed = filter(changed, c => match layout_module_name_for_storage_path(path: c.path) {
-    Present { value: _ } => false
-    Absent => true
+  let unmapped_changed = filter(changed, c => match gunbc.source_layout.layout_module_name_for_storage_path(path: c.path) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
   let unread_followed = filter(followed, f => !f.read)
   if count(changed) == 0 {
     Undecided { cause: "the change window listed no changed file, so nothing was established about what the change reaches" }
   } else if count(unread_changed) > 0 {
     let cause = match unread_changed.first() {
-      Present { value: c } => join(["the changed file ", c.path, " could not be read, so what it imports is not established"], "")
-      Absent => "a changed file could not be read"
+      std.optional.Present { value: c } => join(["the changed file ", c.path, " could not be read, so what it imports is not established"], "")
+      std.optional.Absent => "a changed file could not be read"
     }
     Undecided { cause: cause }
   } else if count(unmapped_changed) > 0 {
     let cause = match unmapped_changed.first() {
-      Present { value: c } => join(["the changed file ", c.path, " is no module the storage policy names, so what it reaches is not established"], "")
-      Absent => "a changed file is no module the storage policy names"
+      std.optional.Present { value: c } => join(["the changed file ", c.path, " is no module the storage policy names, so what it reaches is not established"], "")
+      std.optional.Absent => "a changed file is no module the storage policy names"
     }
     Undecided { cause: cause }
   } else if count(unread_followed) > 0 {
     let cause = match unread_followed.first() {
-      Present { value: f } => join(["the reached module ", f.module_name, " (", f.path, ") could not be read, so what it imports is not established"], "")
-      Absent => "a reached module could not be read"
+      std.optional.Present { value: f } => join(["the reached module ", f.module_name, " (", f.path, ") could not be read, so what it imports is not established"], "")
+      std.optional.Absent => "a reached module could not be read"
     }
     Undecided { cause: cause }
   } else if count(carriage_return_sources(reads: reads)) > 0 {
     let cause = match carriage_return_sources(reads: reads).first() {
-      Present { value: s } => join(["the file ", s, " is not line-feed-terminated text the import parser reads, so its imports are not established"], "")
-      Absent => "a file the closure needed is not line-feed-terminated text"
+      std.optional.Present { value: s } => join(["the file ", s, " is not line-feed-terminated text the import parser reads, so its imports are not established"], "")
+      std.optional.Absent => "a file the closure needed is not line-feed-terminated text"
     }
     Undecided { cause: cause }
   } else {
@@ -442,8 +433,8 @@ fn dependency_closure_from_reads(reads: List<ClosureRead>) -> ChangeDependencyCl
         let owed = modules_owed_for_rows(changed: changed, followed: followed, rows: rows)
         if count(owed) > 0 {
           let cause = match owed.first() {
-            Present { value: m } => join(["the reached module ", m, " was never read, so what it in turn reaches is not established and no reviewer may be dropped"], "")
-            Absent => "a reached module was never read"
+            std.optional.Present { value: m } => join(["the reached module ", m, " was never read, so what it in turn reaches is not established and no reviewer may be dropped"], "")
+            std.optional.Absent => "a reached module was never read"
           }
           Undecided { cause: cause }
         } else {

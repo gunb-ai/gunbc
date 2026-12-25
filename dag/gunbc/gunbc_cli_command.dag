@@ -1,68 +1,59 @@
 module gunbc.gunbc_cli_command
 
-import std.env_binding { EnvUnset }
-import extdeps.tools.env { env_absolute_program, env_chdir_flag, env_prefixed_args }
-import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, List, NonEmptyStr }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
-import std.optional { Present, Absent, Optional }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import gunbc.cli_invoke {
-  InvocationWord, LiteralWord,
-  invocation_words_bare,
-  source_root_invocation_words,
-  gunbc_run_invocation_words_with_functions,
-  NamedArgument, NamedArgumentRequest,
-  NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator, admit_named_argument,
-  gunbc_bin_name,
-  release_bin_rel_path
+
+fn gunbc_test_invocation_words(label: String) -> std.types.List<gunbc.cli_invoke.InvocationWord> {
+  [gunbc.cli_invoke.LiteralWord { spelling: "test" }, gunbc.cli_invoke.LiteralWord { spelling: label }]
 }
 
-fn gunbc_test_invocation_words(label: String) -> List<InvocationWord> {
-  [LiteralWord { spelling: "test" }, LiteralWord { spelling: label }]
+fn gunbc_program() -> extdeps.exec.program.ProgramIdentity {
+  extdeps.exec.program.uncataloged_program(invocation: gunbc.cli_invoke.release_bin_rel_path(bin_name: gunbc.cli_invoke.gunbc_bin_name) as std.types.NonEmptyStr)
 }
 
-fn gunbc_program() -> ProgramIdentity {
-  uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr)
+data gunbc_build_slice_identity_verb: String = "build-slice-identity"
+
+fn gunbc_build_slice_identity_command(program: extdeps.exec.program.ProgramIdentity, checkout_root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: program,
+    arguments: [gunbc_build_slice_identity_verb, "--checkout", checkout_root],
+  )
 }
 
 data gunbc_cli_version_flag: String = "--version"
 
-fn gunbc_version_command() -> ArgvCommand {
-  argv_command(program: gunbc_program(), arguments: [gunbc_cli_version_flag])
+fn gunbc_version_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gunbc_program(), arguments: [gunbc_cli_version_flag])
 }
 
-fn gunbc_installed_workspace_command(binary: NonEmptyStr, source: String, arguments: List<String>) -> ArgvCommand {
-  argv_command(
-    program: env_absolute_program(),
-    arguments: concat([env_chdir_flag as String, source], env_prefixed_args(
-      bindings: [EnvUnset { name: gunbc_workspace_root_env_name }],
+fn gunbc_installed_workspace_command(binary: std.types.NonEmptyStr, source: String, arguments: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.tools.env.env_absolute_program(),
+    arguments: concat([extdeps.tools.env.env_chdir_flag as String, source], extdeps.tools.env.env_prefixed_args(
+      bindings: [std.env_binding.EnvUnset { name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name }],
       command_argv: concat([binary as String], arguments),
     )),
   )
 }
 
-fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvCommand {
-  argv_command(program: gunbc_program(), arguments: append(["stage0", operation], items: operands))
+fn gunbc_stage0_command(operation: String, operands: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gunbc_program(), arguments: append(["stage0", operation], items: operands))
 }
 
-fn gunbc_stage0_wet_command(operation: String) -> ArgvCommand {
-  argv_command(program: gunbc_program(), arguments: ["stage0", "--wet", operation])
+fn gunbc_stage0_wet_command(operation: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gunbc_program(), arguments: ["stage0", "--wet", operation])
 }
 
-fn gunbc_test_command(label: String) -> ArgvCommand {
-  argv_command(
+fn gunbc_test_command(label: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: gunbc_program(),
-    arguments: invocation_words_bare(words: gunbc_test_invocation_words(label: label)),
+    arguments: gunbc.cli_invoke.invocation_words_bare(words: gunbc_test_invocation_words(label: label)),
   )
 }
 
-fn gunbc_run_command_with_arguments(entry: String, functions: List<String>, arguments: List<NamedArgument>) -> ArgvCommand {
-  argv_command(
+fn gunbc_run_command_with_arguments(entry: String, functions: std.types.List<String>, arguments: std.types.List<gunbc.cli_invoke.NamedArgument>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: gunbc_program(),
-    arguments: invocation_words_bare(words: gunbc_run_invocation_words_with_functions(
+    arguments: gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_run_invocation_words_with_functions(
       source_roots: ["dag", "src/v2"],
       entry: entry,
       functions: functions,
@@ -71,44 +62,45 @@ fn gunbc_run_command_with_arguments(entry: String, functions: List<String>, argu
   )
 }
 
-fn gunbc_run_command(entry: String, functions: List<String>) -> ArgvCommand {
+fn gunbc_run_command(entry: String, functions: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
   gunbc_run_command_with_arguments(entry: entry, functions: functions, arguments: [])
 }
 
-fn admit_named_argument_requests(requests: List<NamedArgumentRequest>) -> Optional<List<NamedArgument>> {
-  fold(requests, init: Present { value: [] as List<NamedArgument> }, f: (acc, r) => match acc {
-    Absent => Absent
-    Present { value: admitted } => match admit_named_argument(name: r.name, value: r.value) {
-      NamedArgumentAdmitted { argument: a } => Present { value: concat(admitted, [a]) }
-      NamedArgumentNameEmpty => Absent
-      NamedArgumentNameHoldsSeparator { name: _ } => Absent
+fn admit_named_argument_requests(requests: std.types.List<gunbc.cli_invoke.NamedArgumentRequest>) -> std.optional.Optional<std.types.List<gunbc.cli_invoke.NamedArgument>> {
+  let no_arguments: std.types.List<gunbc.cli_invoke.NamedArgument> = []
+  fold(requests, init: std.optional.Present { value: no_arguments }, f: (acc, r) => match acc {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: admitted } => match gunbc.cli_invoke.admit_named_argument(name: r.name, value: r.value) {
+      gunbc.cli_invoke.NamedArgumentAdmitted { argument: a } => std.optional.Present { value: concat(admitted, [a]) }
+      gunbc.cli_invoke.NamedArgumentNameEmpty => std.optional.Absent
+      gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name: _ } => std.optional.Absent
     }
   })
 }
 
 fn gunbc_installed_run_with_named_arguments_command(
-  binary: NonEmptyStr,
-  source_roots: List<String>,
+  binary: std.types.NonEmptyStr,
+  source_roots: std.types.List<String>,
   entry: String,
   function: String,
-  arguments: List<NamedArgumentRequest>,
-) -> Optional<ArgvCommand> {
+  arguments: std.types.List<gunbc.cli_invoke.NamedArgumentRequest>,
+) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
   match admit_named_argument_requests(requests: arguments) {
-    Present { value: admitted } =>
-      Present { value: argv_command(
-        program: uncataloged_program(invocation: binary),
-        arguments: invocation_words_bare(words: gunbc_run_invocation_words_with_functions(
+    std.optional.Present { value: admitted } =>
+      std.optional.Present { value: extdeps.exec.command.argv_command(
+        program: extdeps.exec.program.uncataloged_program(invocation: binary),
+        arguments: gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_run_invocation_words_with_functions(
           source_roots: source_roots,
           entry: entry,
           functions: [function],
           arguments: admitted,
         )),
       ) }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn gunbc_command_argv(cmd: ArgvCommand) -> List<String> {
+fn gunbc_command_argv(cmd: extdeps.exec.command.ArgvCommand) -> std.types.List<String> {
   concat([cmd.program.invocation as String], cmd.arguments)
 }
 
@@ -117,58 +109,58 @@ type TestBatchMode
   | WetBatch
   | RecordBatch { fixture_store: String }
 
-fn test_batch_execution_mode(mode: TestBatchMode) -> ExecutionMode {
+fn test_batch_execution_mode(mode: TestBatchMode) -> std.execution_mode.ExecutionMode {
   match mode {
-    HermeticBatch => Hermetic
-    WetBatch => Wet
-    RecordBatch { fixture_store: _ } => Record
+    HermeticBatch => std.execution_mode.Hermetic
+    WetBatch => std.execution_mode.Wet
+    RecordBatch { fixture_store: _ } => std.execution_mode.Record
   }
 }
 
-fn gunbc_test_batch_hermetic_spelling(mode: TestBatchMode) -> List<InvocationWord> {
+fn gunbc_test_batch_hermetic_spelling(mode: TestBatchMode) -> std.types.List<gunbc.cli_invoke.InvocationWord> {
   match mode {
-    HermeticBatch => [LiteralWord { spelling: "--hermetic" }]
+    HermeticBatch => [gunbc.cli_invoke.LiteralWord { spelling: "--hermetic" }]
     WetBatch => []
     RecordBatch { fixture_store: _ } => []
   }
 }
 
-fn gunbc_test_eval_step_standing_words() -> List<InvocationWord> {
-  [LiteralWord { spelling: "--eval-step-standing" }]
+fn gunbc_test_eval_step_standing_words() -> std.types.List<gunbc.cli_invoke.InvocationWord> {
+  [gunbc.cli_invoke.LiteralWord { spelling: "--eval-step-standing" }]
 }
 
-fn gunbc_test_batch_mode_words(mode: TestBatchMode) -> List<InvocationWord> {
+fn gunbc_test_batch_mode_words(mode: TestBatchMode) -> std.types.List<gunbc.cli_invoke.InvocationWord> {
   match mode {
     HermeticBatch => []
-    WetBatch => [LiteralWord { spelling: "--wet" }]
+    WetBatch => [gunbc.cli_invoke.LiteralWord { spelling: "--wet" }]
     RecordBatch { fixture_store: store } => [
-      LiteralWord { spelling: "--record" },
-      LiteralWord { spelling: "--fixture-store" },
-      LiteralWord { spelling: store },
+      gunbc.cli_invoke.LiteralWord { spelling: "--record" },
+      gunbc.cli_invoke.LiteralWord { spelling: "--fixture-store" },
+      gunbc.cli_invoke.LiteralWord { spelling: store },
     ]
   }
 }
 
 fn gunbc_test_batch_invocation_words(
-  operands: List<String>,
+  operands: std.types.List<String>,
   mode: TestBatchMode,
-  source_roots: List<String>
-) -> List<InvocationWord> {
-  let operand_words = map(operands, o => LiteralWord { spelling: o })
+  source_roots: std.types.List<String>
+) -> std.types.List<gunbc.cli_invoke.InvocationWord> {
+  let operand_words = map(operands, o => gunbc.cli_invoke.LiteralWord { spelling: o })
   concat(
-    concat([LiteralWord { spelling: "test" }], source_root_invocation_words(roots: source_roots)),
+    concat([gunbc.cli_invoke.LiteralWord { spelling: "test" }], gunbc.cli_invoke.source_root_invocation_words(roots: source_roots)),
     concat(operand_words, gunbc_test_batch_mode_words(mode: mode))
   )
 }
 
 fn gunbc_test_batch_command(
-  operands: List<String>,
+  operands: std.types.List<String>,
   mode: TestBatchMode,
-  source_roots: List<String>
-) -> ArgvCommand {
-  argv_command(
+  source_roots: std.types.List<String>
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: gunbc_program(),
-    arguments: invocation_words_bare(
+    arguments: gunbc.cli_invoke.invocation_words_bare(
       words: gunbc_test_batch_invocation_words(operands: operands, mode: mode, source_roots: source_roots)
     ),
   )

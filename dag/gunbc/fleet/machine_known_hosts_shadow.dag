@@ -1,55 +1,43 @@
 module gunbc.fleet.machine_known_hosts_shadow
 
-import std.types { List, String, Bool }
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.hostname_allocation { HostnameAllocation }
-import gunbc.fleet.machine_lifecycle { Rename, admit_machine_transition, TransitionAdmitted, NameAdvanced }
-import gunbc.fleet.fleet_host_key_enrollment {
-  KnownHostKeyRow, EnrolledNameRoute, EnrolledLanName, EnrolledTailnetName,
-  named_host_key_row, known_host_row_field, fleet_host_key_public_halves_are_unique,
-}
-import gunbc.fleet.fleet_known_hosts_anchor {
-  known_hosts_file_rows, known_hosts_endpoint_conflict, canonical_known_hosts_fragment,
-}
 
 type KnownHostsShadowPlan
-  = KnownHostsShadowReady { additions: List<KnownHostKeyRow>, fragment: String }
+  = KnownHostsShadowReady { additions: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>, fragment: String }
   | KnownHostsShadowRefused { reason: String }
 
-fn readdress_pin(machine: HostnameAllocation, route: EnrolledNameRoute, pin: KnownHostKeyRow) -> KnownHostKeyRow {
-  named_host_key_row(
+fn readdress_pin(machine: gunbc.hostname_allocation.HostnameAllocation, route: gunbc.fleet.fleet_host_keys.EnrolledNameRoute, pin: gunbc.fleet.fleet_host_keys.KnownHostKeyRow) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_keys.named_host_key_row(
     machine: machine, route: route, key_type: pin.key_type, public_key_base64: pin.public_key_base64,
     sha256_fingerprint: pin.sha256_fingerprint, provenance: pin.provenance,
   )
 }
 
 fn pending_pins(
-  old: HostnameAllocation, next: HostnameAllocation, rows: List<KnownHostKeyRow>,
-) -> List<KnownHostKeyRow> {
-  flat_map(filter(rows, row => host_identity_eq(a: row.host, b: old.fleet_slot)), row =>
-    flat_map([EnrolledLanName, EnrolledTailnetName], route =>
-      if known_host_row_field(k: row) == known_host_row_field(k: readdress_pin(machine: old, route: route, pin: row)) {
+  old: gunbc.hostname_allocation.HostnameAllocation, next: gunbc.hostname_allocation.HostnameAllocation, rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>,
+) -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  flat_map(filter(rows, row => product.host_identity.host_identity_eq(a: row.host, b: old.fleet_slot)), row =>
+    flat_map([gunbc.fleet.fleet_host_keys.EnrolledLanName, gunbc.fleet.fleet_host_keys.EnrolledTailnetName], route =>
+      if gunbc.fleet.fleet_host_keys.known_host_row_field(k: row) == gunbc.fleet.fleet_host_keys.known_host_row_field(k: readdress_pin(machine: old, route: route, pin: row)) {
         [readdress_pin(machine: next, route: route, pin: row)]
       } else {
         []
       }))
 }
 
-fn plan_known_hosts_shadow_in(machine: HostIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsShadowPlan {
-  match admit_machine_transition(t: Rename { machine: machine }) {
-    TransitionAdmitted { transition: _, effect: NameAdvanced { before: old, after: next }, route: _ } =>
+fn plan_known_hosts_shadow_in(machine: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> KnownHostsShadowPlan {
+  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Rename { machine: machine })) {
+    gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: gunbc.fleet.machine_lifecycle.NameAdvanced { before: old, after: next }, route: _ } =>
       let desired = pending_pins(old: old.allocation, next: next.allocation, rows: rows)
       let additions = filter(desired, pin => !any(rows, existing => existing == pin))
       let combined = concat(rows, additions)
       if count(desired) == 0 {
         KnownHostsShadowRefused { reason: "the machine has no enrolled key on its current LAN or tailnet name" }
       } else {
-        match known_hosts_endpoint_conflict(rows: combined) {
-          Present { value: why } => KnownHostsShadowRefused { reason: why }
-          Absent =>
-            if fleet_host_key_public_halves_are_unique(rows: combined) {
-              KnownHostsShadowReady { additions: additions, fragment: canonical_known_hosts_fragment(rows: combined) }
+        match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: combined) {
+          std.optional.Present { value: why } => KnownHostsShadowRefused { reason: why }
+          std.optional.Absent =>
+            if gunbc.fleet.fleet_host_keys.fleet_host_key_public_halves_are_unique(rows: combined) {
+              KnownHostsShadowReady { additions: additions, fragment: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_fragment(rows: combined) }
             } else {
               KnownHostsShadowRefused { reason: "a key conflicts with another machine or provisioning attempt" }
             }
@@ -59,6 +47,6 @@ fn plan_known_hosts_shadow_in(machine: HostIdentity, rows: List<KnownHostKeyRow>
   }
 }
 
-fn plan_known_hosts_shadow(machine: HostIdentity) -> KnownHostsShadowPlan {
-  plan_known_hosts_shadow_in(machine: machine, rows: known_hosts_file_rows())
+fn plan_known_hosts_shadow(machine: product.host_identity.HostIdentity) -> KnownHostsShadowPlan {
+  plan_known_hosts_shadow_in(machine: machine, rows: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows())
 }

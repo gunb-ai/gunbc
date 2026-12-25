@@ -1,100 +1,68 @@
 module gunbc.cursor_sdk_provider_standing
 
-import std.types { NonEmptyStr, String, List, Bool }
-import gunbc.provider_standing {
-  ProviderStandingBundle,
-  ProviderInstallationStanding,
-  ProviderAuthenticationStanding,
-  ProviderEntitlementObservation,
-  ProviderLimitObservation,
-  ProviderTurnOutcome,
-  ProviderToolEnvironmentStanding,
-  InstallationStandingUnobserved,
-  AuthenticationStandingUnobserved,
-  AuthenticationCredentialsAbsent,
-  AuthenticationAuthenticated,
-  EntitlementObservationUnobserved,
-  LimitCapabilityGapUnobservable,
-  TurnNotStarted,
-  ToolEnvironmentStandingUnobserved,
-}
-import extdeps.llm.cursor_sdk_facts {
-  cursor_sdk_local_limit_standing_reason,
-}
-import gunbc.cursor_sdk_auth_probe {
-  CursorSdkAuthProbeResult,
-  CursorSdkAuthProbeAuthenticated,
-  CursorSdkAuthProbeCredentialsRejected,
-  CursorSdkAuthProbeTerminalNonAuthenticationError,
-  CursorSdkAuthProbeUnclassified,
-}
-import extdeps.llm.cursor_sdk_errors {
-  CursorSdkErrorCodeOther,
-  cursor_sdk_error_code_is_enumerated_non_authentication_failure,
-}
 
-data cursor_sdk_entitlement_unobserved_reason: NonEmptyStr = "entitlement surface not observed for Cursor SDK local in this slice" as NonEmptyStr
+data cursor_sdk_entitlement_unobserved_reason: std.types.NonEmptyStr = "entitlement surface not observed for Cursor SDK local in this slice" as std.types.NonEmptyStr
 
-data cursor_sdk_tool_environment_unobserved_reason: NonEmptyStr = "tool environment not observed for Cursor SDK local in this slice" as NonEmptyStr
+data cursor_sdk_tool_environment_unobserved_reason: std.types.NonEmptyStr = "tool environment not observed for Cursor SDK local in this slice" as std.types.NonEmptyStr
 
-data cursor_sdk_installation_unobserved_reason: NonEmptyStr = "cursor-sdk-local-package-provisioned capability gap — @cursor/sdk not admitted on deployed host" as NonEmptyStr
+data cursor_sdk_installation_unobserved_reason: std.types.NonEmptyStr = "cursor-sdk-local-package-provisioned capability gap — @cursor/sdk not admitted on deployed host" as std.types.NonEmptyStr
 
 fn cursor_sdk_authentication_standing_from_probe(
-  probe: CursorSdkAuthProbeResult,
-) -> ProviderAuthenticationStanding {
+  probe: gunbc.cursor_sdk_auth_probe.CursorSdkAuthProbeResult,
+) -> gunbc.provider_standing.ProviderAuthenticationStanding {
   match probe {
-    CursorSdkAuthProbeAuthenticated => AuthenticationAuthenticated
-    CursorSdkAuthProbeCredentialsRejected { code: _ } => AuthenticationCredentialsAbsent
-    CursorSdkAuthProbeTerminalNonAuthenticationError { code: code } =>
-      if cursor_sdk_error_code_is_enumerated_non_authentication_failure(code: code) {
-        AuthenticationAuthenticated
+    gunbc.cursor_sdk_auth_probe.CursorSdkAuthProbeAuthenticated => gunbc.provider_standing.AuthenticationAuthenticated
+    gunbc.cursor_sdk_auth_probe.CursorSdkAuthProbeCredentialsRejected { code: _ } => gunbc.provider_standing.AuthenticationCredentialsAbsent
+    gunbc.cursor_sdk_auth_probe.CursorSdkAuthProbeTerminalNonAuthenticationError { code: code } =>
+      if extdeps.llm.cursor_sdk_errors.cursor_sdk_error_code_is_enumerated_non_authentication_failure(code: code) {
+        gunbc.provider_standing.AuthenticationAuthenticated
       } else {
         match code {
-          CursorSdkErrorCodeOther { raw: raw } =>
-            AuthenticationStandingUnobserved {
+          extdeps.llm.cursor_sdk_errors.CursorSdkErrorCodeOther { raw: raw } =>
+            gunbc.provider_standing.AuthenticationStandingUnobserved {
               reason: concat(
                 "unrecognised terminal error code: ",
                 raw,
-              ) as NonEmptyStr,
+              ) as std.types.NonEmptyStr,
             }
-          CursorSdkAuthenticationError => AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as NonEmptyStr }
-          CursorSdkRateLimitError => AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as NonEmptyStr }
-          CursorSdkAgentNotFoundError => AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as NonEmptyStr }
-          CursorSdkAgentBusyError => AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as NonEmptyStr }
+          CursorSdkAuthenticationError => gunbc.provider_standing.AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as std.types.NonEmptyStr }
+          CursorSdkRateLimitError => gunbc.provider_standing.AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as std.types.NonEmptyStr }
+          CursorSdkAgentNotFoundError => gunbc.provider_standing.AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as std.types.NonEmptyStr }
+          CursorSdkAgentBusyError => gunbc.provider_standing.AuthenticationStandingUnobserved { reason: "unrecognised terminal error code" as std.types.NonEmptyStr }
         }
       }
-    CursorSdkAuthProbeUnclassified { reason } =>
-      AuthenticationStandingUnobserved { reason: reason }
+    gunbc.cursor_sdk_auth_probe.CursorSdkAuthProbeUnclassified { reason } =>
+      gunbc.provider_standing.AuthenticationStandingUnobserved { reason: reason }
   }
 }
 
-fn cursor_sdk_local_limit_observation() -> ProviderLimitObservation {
-  LimitCapabilityGapUnobservable {
-    reason: cursor_sdk_local_limit_standing_reason,
+fn cursor_sdk_local_limit_observation() -> gunbc.provider_standing.ProviderLimitObservation {
+  gunbc.provider_standing.LimitCapabilityGapUnobservable {
+    reason: extdeps.llm.cursor_sdk_facts.cursor_sdk_local_limit_standing_reason,
   }
 }
 
 fn cursor_sdk_local_provider_standing_from_auth_probe(
-  probe: CursorSdkAuthProbeResult,
-) -> ProviderStandingBundle {
-  ProviderStandingBundle {
-    installation: InstallationStandingUnobserved {
+  probe: gunbc.cursor_sdk_auth_probe.CursorSdkAuthProbeResult,
+) -> gunbc.provider_standing.ProviderStandingBundle {
+  gunbc.provider_standing.ProviderStandingBundle {
+    installation: gunbc.provider_standing.InstallationStandingUnobserved {
       reason: cursor_sdk_installation_unobserved_reason,
     },
     authentication: cursor_sdk_authentication_standing_from_probe(probe: probe),
-    entitlement: EntitlementObservationUnobserved {
+    entitlement: gunbc.provider_standing.EntitlementObservationUnobserved {
       reason: cursor_sdk_entitlement_unobserved_reason,
     },
     limits: [cursor_sdk_local_limit_observation()],
-    turn: TurnNotStarted,
-    tool_environment: ToolEnvironmentStandingUnobserved {
+    turn: gunbc.provider_standing.TurnNotStarted,
+    tool_environment: gunbc.provider_standing.ToolEnvironmentStandingUnobserved {
       reason: cursor_sdk_tool_environment_unobserved_reason,
     },
   }
 }
 
 fn cursor_sdk_local_provider_standing_has_usage_capability_gap(
-  standing: ProviderStandingBundle,
+  standing: gunbc.provider_standing.ProviderStandingBundle,
 ) -> Bool {
   fold(
     standing.limits,
@@ -104,8 +72,8 @@ fn cursor_sdk_local_provider_standing_has_usage_capability_gap(
         true
       } else {
         match row {
-          LimitCapabilityGapUnobservable { reason: reason } =>
-            reason == cursor_sdk_local_limit_standing_reason
+          gunbc.provider_standing.LimitCapabilityGapUnobservable { reason: reason } =>
+            reason == extdeps.llm.cursor_sdk_facts.cursor_sdk_local_limit_standing_reason
           LimitObservationUnobserved { reason: _ } => false
           LimitSubjectUnobserved { subject: _, native_token: _, reason: _ } => false
           LimitObservedAvailable { subject: _ } => false

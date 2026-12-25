@@ -1,13 +1,5 @@
 module gunbc.accelerator_demo.accelerator_demo_plan
-import std.realization_schedule { cost_account_predicted_zero }
-import std.numerical_contract { float_contract, integer_exact_contract }
-import extdeps.languages.simd.kernel { witness_relu_mul_add_kernel_surface_shape }
-import std.realization_schedule { RunnableKernelWorkload }
-import extdeps.communication.medium { DecodeFidelity }
-import std.measure { Nano }
 
-import std.numerical_contract { FmaContractionRefused }
-import std.realization { LocalAccelerator }
 
 
 type ElementwiseFoldClass
@@ -23,11 +15,11 @@ type AcceleratorRefusalReason
 
 type AcceleratorRecognitionOutcome
   = Recognized {
-      plan: RealizationPlan<Nano>
-      kernel_step: RealizedStep<Nano>
+      plan: RealizationPlan<std.measure.Nano>
+      kernel_step: RealizedStep<std.measure.Nano>
       contract: NumericalContract
-      fidelity: DecodeFidelity
-      target_medium: NonEmptyStr
+      fidelity: extdeps.communication.medium.DecodeFidelity
+      target_medium: std.types.NonEmptyStr
     }
   | Refused { reason: AcceleratorRefusalReason }
 
@@ -41,14 +33,14 @@ data demo_accelerator_device: extdeps.gpu.types.AcceleratorFacts = extdeps.gpu.t
 }
 
 fn demo_accelerator_placement() -> std.realization.Placement {
-  LocalAccelerator
+  std.realization.LocalAccelerator
 }
 
-fn demo_plan_total() -> CostAccount<Nano> {
-  cost_account_predicted_zero()
+fn demo_plan_total() -> CostAccount<std.measure.Nano> {
+  std.realization_schedule.cost_account_predicted_zero()
 }
 
-fn demo_kernel_step(placement: std.realization.Placement) -> RealizedStep<Nano> {
+fn demo_kernel_step(placement: std.realization.Placement) -> RealizedStep<std.measure.Nano> {
   RealizedStep {
     shape: ReadEffect
     placement: placement
@@ -58,10 +50,10 @@ fn demo_kernel_step(placement: std.realization.Placement) -> RealizedStep<Nano> 
 }
 
 fn relu_mul_add_schedule() -> std.realization_schedule.Schedule {
-  [[RunnableKernelWorkload { fused_op_count: relu_mul_add_fused_op_count }]]
+  [[std.realization_schedule.RunnableKernelWorkload { fused_op_count: relu_mul_add_fused_op_count }]]
 }
 
-fn build_realization_plan(schedule: std.realization_schedule.Schedule) -> RealizationPlan<Nano> {
+fn build_realization_plan(schedule: std.realization_schedule.Schedule) -> RealizationPlan<std.measure.Nano> {
   RealizationPlan {
     target: std.content_hash.content_hash_of_value(value: demo_target_label)
     schedule: schedule
@@ -78,7 +70,7 @@ fn accelerator_refusal_from_lowering(reason: extdeps.communication.numerical_fid
 
 fn recognized_outcome(
   contract: NumericalContract,
-  fidelity: DecodeFidelity
+  fidelity: extdeps.communication.medium.DecodeFidelity
 ) -> AcceleratorRecognitionOutcome {
   Recognized {
     plan: build_realization_plan(schedule: relu_mul_add_schedule())
@@ -98,7 +90,7 @@ fn recognize_with_contract(
       Refused { reason: accelerator_refusal_from_lowering(reason: reason) }
     LoweringAccepted { fidelity: fidelity } =>
       match contract {
-        FloatApproximate { fma_contraction: FmaContractionRefused, rounding: _ } =>
+        FloatApproximate { fma_contraction: std.numerical_contract.FmaContractionRefused, rounding: _ } =>
           if insist_on_fma_fused_kernel {
             Refused { reason: FmaContractionViolatesContract }
           } else {
@@ -116,7 +108,7 @@ fn recognize_elementwise_fold(class: ElementwiseFoldClass) -> AcceleratorRecogni
   match class {
     PureElementwiseChain { op_count: _ } =>
       recognize_with_contract(
-        contract: integer_exact_contract(),
+        contract: std.numerical_contract.integer_exact_contract(),
         insist_on_fma_fused_kernel: false
       )
     EffectfulSubgraph => Refused { reason: CarriesEffects }
@@ -126,26 +118,26 @@ fn recognize_elementwise_fold(class: ElementwiseFoldClass) -> AcceleratorRecogni
 
 fn recognize_float_relu_mul_add_no_contraction() -> AcceleratorRecognitionOutcome {
   recognize_with_contract(
-    contract: float_contract(rounding: std.approximate_field.ToNearestEven, fma: FmaContractionRefused),
+    contract: std.numerical_contract.float_contract(rounding: std.approximate_field.ToNearestEven, fma: std.numerical_contract.FmaContractionRefused),
     insist_on_fma_fused_kernel: false
   )
 }
 
 fn recognize_float_fma_fused_kernel_when_contraction_refused() -> AcceleratorRecognitionOutcome {
   recognize_with_contract(
-    contract: float_contract(rounding: std.approximate_field.ToNearestEven, fma: FmaContractionRefused),
+    contract: std.numerical_contract.float_contract(rounding: std.approximate_field.ToNearestEven, fma: std.numerical_contract.FmaContractionRefused),
     insist_on_fma_fused_kernel: true
   )
 }
 
-fn demo_plan_fused_op_count(plan: RealizationPlan<Nano>) -> Int {
+fn demo_plan_fused_op_count(plan: RealizationPlan<std.measure.Nano>) -> Int {
   match plan.schedule.first() {
     Absent => 0
     Present { value: batch } =>
   match batch.first() {
     Absent => 0
     Present { value: runnable } => match runnable {
-      RunnableKernelWorkload { fused_op_count: count } => count
+      std.realization_schedule.RunnableKernelWorkload { fused_op_count: count } => count
       RunnableSingleClaim { entry: _, function: _, profile: _ } => 0
       RunnableDiscoveryBatch { source_roots: _, scan_dirs: _, explicit_entries: _, exclude_substrings: _, discovery_scope_dirs: _, profile: _ } => 0
     }
@@ -153,7 +145,7 @@ fn demo_plan_fused_op_count(plan: RealizationPlan<Nano>) -> Int {
   }
 }
 
-fn demo_plan_has_three_fused_ops(plan: RealizationPlan<Nano>) -> Bool {
+fn demo_plan_has_three_fused_ops(plan: RealizationPlan<std.measure.Nano>) -> Bool {
   demo_plan_fused_op_count(plan: plan) == 3
 }
 
@@ -169,7 +161,7 @@ fn witness_integer_demo_plan_has_local_accelerator_placement() -> Bool {
   match recognize_elementwise_fold(class: PureElementwiseChain { op_count: 3 }) {
     Recognized { plan: _, kernel_step: step, contract: _, fidelity: f, target_medium: _ } =>
       match step.placement {
-        LocalAccelerator =>
+        std.realization.LocalAccelerator =>
           match f {
             Lossless => true
             Lossy => false
@@ -234,12 +226,12 @@ fn witness_float_fma_fused_kernel_refused_when_contraction_refused() -> Bool {
   }
 }
 
-fn relu_mul_add_demo_plan() -> RealizationPlan<Nano> {
+fn relu_mul_add_demo_plan() -> RealizationPlan<std.measure.Nano> {
   build_realization_plan(schedule: relu_mul_add_schedule())
 }
 
 fn witness_simd_target_medium_is_inspectable() -> Bool {
-  witness_relu_mul_add_kernel_surface_shape()
+  extdeps.languages.simd.kernel.witness_relu_mul_add_kernel_surface_shape()
 }
 
 fn witness_lowering_fma_refusal_maps_to_accelerator_refusal() -> Bool {

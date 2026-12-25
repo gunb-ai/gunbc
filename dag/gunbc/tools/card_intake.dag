@@ -1,23 +1,11 @@
 module gunbc.tools.card_intake
-import extdeps.llm.anthropic_rest { anthropic_rest_with_environment_key }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.llm.anthropic_messages_api { AnthropicImageBlock, Base64Image, ImageJpeg, UserMessage, UserTextBlock }
-import extdeps.llm.anthropic_rest
-import extdeps.tcgplayer.catalog
-import extdeps.tcgplayer.pricing
-import extdeps.tcgplayer.store
-import extdeps.tcgplayer.tcgplayer
-import std.credentials { CredentialSource }
-import std.integer { int_to_decimal_string }
 
-data tcgplayer_client_id_source: CredentialSource = std.credentials.EnvVar { name: "TCGPLAYER_CLIENT_ID" }
+data tcgplayer_client_id_source: std.credentials.CredentialSource = std.credentials.EnvVar { name: "TCGPLAYER_CLIENT_ID" }
 
-data tcgplayer_client_secret_source: CredentialSource = std.credentials.EnvVar { name: "TCGPLAYER_CLIENT_SECRET" }
+data tcgplayer_client_secret_source: std.credentials.CredentialSource = std.credentials.EnvVar { name: "TCGPLAYER_CLIENT_SECRET" }
 
-data tcgplayer_store_key_source: CredentialSource = std.credentials.EnvVar { name: "TCGPLAYER_STORE_KEY" }
+data tcgplayer_store_key_source: std.credentials.CredentialSource = std.credentials.EnvVar { name: "TCGPLAYER_STORE_KEY" }
 
 data default_recognition_model: String = "claude-sonnet-4-6-20250929"
 
@@ -25,10 +13,10 @@ data default_high_value_threshold_usd: Float = 50.0
 
 data tcgplayer_money_measure_grounding_disposition: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.tools.card_intake",
     decl_name: "default_high_value_threshold_usd",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -106,19 +94,19 @@ type CardIntakeStep
 
 type BinderPhotoRecognition
   = BinderPhotoRecognized { card_name: String }
-  | BinderPhotoRecognitionRefused { step: CardIntakeStep, refusal: RestRefusal }
+  | BinderPhotoRecognitionRefused { step: CardIntakeStep, refusal: extdeps.transports.rest.RestRefusal }
 
 type BinderPhotoIntake
   = BinderPhotoAssessed { card_name: String, disposition: IntakeDisposition, product_id: Int, market_price: Float? }
-  | BinderPhotoIntakeRefused { step: CardIntakeStep, refusal: RestRefusal }
+  | BinderPhotoIntakeRefused { step: CardIntakeStep, refusal: extdeps.transports.rest.RestRefusal }
 
 type BinderIntake
   = BinderIntakeCompleted { total: Int, flagged: Int }
-  | BinderIntakeRefused { step: CardIntakeStep, refusal: RestRefusal }
+  | BinderIntakeRefused { step: CardIntakeStep, refusal: extdeps.transports.rest.RestRefusal }
 
 type CardSkuListing
   = CardSkuListed { price_updated: Bool, quantity_updated: Bool }
-  | CardSkuListingRefused { step: CardIntakeStep, refusal: RestRefusal }
+  | CardSkuListingRefused { step: CardIntakeStep, refusal: extdeps.transports.rest.RestRefusal }
 
 fn flagged_increment(disposition: IntakeDisposition) -> Int {
   match disposition {
@@ -132,26 +120,26 @@ fn recognize_binder_photo(
   model: String = default_recognition_model
 ) -> BinderPhotoRecognition {
 
-  photo = Filesystem.Read(path: photo_path)
+  photo = extdeps.filesystem.filesystem_io.Filesystem.Read(path: photo_path)
 
-  match anthropic_rest_with_environment_key(call: key => llm.Anthropic.Messages(
+  match extdeps.llm.anthropic_rest.anthropic_rest_with_environment_key(call: key => extdeps.llm.anthropic_rest.llm.Anthropic.Messages(
     api_key: key,
     model: model,
     messages: [
-      UserMessage {
+      (extdeps.llm.anthropic_messages_api.UserMessage {
         content: [
-          AnthropicImageBlock { source: Base64Image { media_type: ImageJpeg, data: photo.content } },
-          UserTextBlock { text: recognition_instruction }
+          (extdeps.llm.anthropic_messages_api.AnthropicImageBlock { source: (extdeps.llm.anthropic_messages_api.Base64Image { media_type: extdeps.llm.anthropic_messages_api.ImageJpeg, data: photo.content }) }),
+          (extdeps.llm.anthropic_messages_api.UserTextBlock { text: recognition_instruction })
         ]
-      }
+      })
     ],
     max_tokens: 256,
     temperature: none,
     system: none
   )) {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       return BinderPhotoRecognitionRefused { step: CardIntakeRecognizeCard, refusal: refusal }
-    RestAnswered { answer: response } =>
+    extdeps.transports.rest.RestAnswered { answer: response } =>
       return BinderPhotoRecognized { card_name: response.content }
   }
 }
@@ -167,21 +155,21 @@ fn intake_binder_photo(
     BinderPhotoRecognitionRefused { step: step, refusal: refusal } =>
       return BinderPhotoIntakeRefused { step: step, refusal: refusal }
     BinderPhotoRecognized { card_name: card_name } =>
-      match tcgplayer.Catalog.SearchProducts(
+      match extdeps.tcgplayer.catalog.tcgplayer.Catalog.SearchProducts(
         bearer_token: bearer_token,
         product_name: card_name,
         category_id: category_id
       ) {
-        RestRefused { refusal } =>
+        extdeps.transports.rest.RestRefused { refusal } =>
           return BinderPhotoIntakeRefused { step: CardIntakeSearchCatalog, refusal: refusal }
-        RestAnswered { answer: search } =>
-          match tcgplayer.Pricing.GetProductPrices(
+        extdeps.transports.rest.RestAnswered { answer: search } =>
+          match extdeps.tcgplayer.pricing.tcgplayer.Pricing.GetProductPrices(
             bearer_token: bearer_token,
-            product_ids: int_to_decimal_string(value: search.first_product_id)
+            product_ids: std.integer.int_to_decimal_string(value: search.first_product_id)
           ) {
-            RestRefused { refusal } =>
+            extdeps.transports.rest.RestRefused { refusal } =>
               return BinderPhotoIntakeRefused { step: CardIntakeReadProductPrices, refusal: refusal }
-            RestAnswered { answer: prices } => {
+            extdeps.transports.rest.RestAnswered { answer: prices } => {
               card_match = classify_catalog_match(
                 total_items: search.total_items,
                 first_product_id: search.first_product_id
@@ -245,13 +233,13 @@ fn intake_binder(
   high_value_threshold: Float = default_high_value_threshold_usd
 ) -> BinderIntake {
 
-  match tcgplayer.Auth.MintBearerToken(
+  match extdeps.tcgplayer.tcgplayer.tcgplayer.Auth.MintBearerToken(
     client_id: client_id,
     client_secret: client_secret
   ) {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       return BinderIntakeRefused { step: CardIntakeMintBearerToken, refusal: refusal }
-    RestAnswered { answer: token } =>
+    extdeps.transports.rest.RestAnswered { answer: token } =>
       return intake_binder_photos(
         photo_paths: photo_paths,
         bearer_token: token.access_token as Secret,
@@ -266,37 +254,37 @@ fn intake_binder(
 fn list_card_sku(
   client_id: String,
   client_secret: Secret,
-  store_key: NonEmptyStr,
+  store_key: std.types.NonEmptyStr,
   sku_id: Int,
   price: Float,
   quantity: Int
 ) -> CardSkuListing {
 
-  match tcgplayer.Auth.MintBearerToken(
+  match extdeps.tcgplayer.tcgplayer.tcgplayer.Auth.MintBearerToken(
     client_id: client_id,
     client_secret: client_secret
   ) {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       return CardSkuListingRefused { step: CardIntakeMintBearerToken, refusal: refusal }
-    RestAnswered { answer: token } =>
-      match tcgplayer.Store.UpdateSkuPrice(
+    extdeps.transports.rest.RestAnswered { answer: token } =>
+      match extdeps.tcgplayer.store.tcgplayer.Store.UpdateSkuPrice(
         bearer_token: token.access_token as Secret,
         store_key: store_key,
         sku_id: sku_id,
         price: price
       ) {
-        RestRefused { refusal } =>
+        extdeps.transports.rest.RestRefused { refusal } =>
           return CardSkuListingRefused { step: CardIntakeUpdateSkuPrice, refusal: refusal }
-        RestAnswered { answer: priced } =>
-          match tcgplayer.Store.IncrementSkuQuantity(
+        extdeps.transports.rest.RestAnswered { answer: priced } =>
+          match extdeps.tcgplayer.store.tcgplayer.Store.IncrementSkuQuantity(
             bearer_token: token.access_token as Secret,
             store_key: store_key,
             sku_id: sku_id,
             quantity: quantity
           ) {
-            RestRefused { refusal } =>
+            extdeps.transports.rest.RestRefused { refusal } =>
               return CardSkuListingRefused { step: CardIntakeIncrementSkuQuantity { price_updated: priced.success }, refusal: refusal }
-            RestAnswered { answer: stocked } =>
+            extdeps.transports.rest.RestAnswered { answer: stocked } =>
               return CardSkuListed { price_updated: priced.success, quantity_updated: stocked.success }
           }
       }

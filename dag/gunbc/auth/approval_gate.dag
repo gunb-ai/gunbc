@@ -1,105 +1,70 @@
 module gunbc.auth.approval_gate
 
-import std.decl_ref { decl_ref }
-import std.types { String, Bool, Int, NonEmptyStr, List, Timestamp }
-import std.measure { Second, Minute, second_count, second, minute, minute_count }
-import std.integer { nat_to_int }
-import std.checked_arithmetic { nat_magnitude }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.scoped_authorization {
-  AuthorizationRequest, ScopedAuthorization, authorize, AuthorizationPermitted, AuthorizationRefused, authorization_refusal_reason,
-}
-import extdeps.clock { Clock }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadOutcome,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome,
-}
-import extdeps.http.client
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.github.actions_environment { github_runner_temp_variable_name }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import gunbc.auth.approval_capability { utc_instant_is_canonical }
-import gunbc.auth.approval_decision_store { grant_from_approved_decision, GrantDerived, GrantForAnotherIntent, GrantStillPending, GrantEscalationNotFiled, GrantStoreUnreadable, request_revision_of, StoredApprovalRequest }
-import gunbc.auth.approval_keyring_pins { approval_submission_mac_key_path_env }
-import gunbc.auth.approval_request_client {
-  sign_stored_request, approval_submit_url, approval_status_url, approval_poll_standing,
-  approval_origin_admission_here, approval_origin_standing_detail, DialableApprovalOrigin,
-  ApprovalOriginDialable, ApprovalOriginNotAdmitted,
-  SubmissionMacReady, SubmissionMacKeyNotHex,
-  ApprovalPollStanding, PollApproved, PollDenied, PollExpired, PollStillPending, PollNotFiled, PollUnreadable,
-}
-import gunbc.auth.approval_request_submission { submission_envelope_json }
-import gunbc.auth.approval_status_wire { parse_filed_approval_status, FiledApprovalStatus, StatusUnreadable, submission_body_admits_poll }
 
 type ApprovalGateRefusal
-  = ApprovalPending { escalation_id: NonEmptyStr }
-  | ApprovalNotFiled { escalation_id: NonEmptyStr }
-  | ApprovalDenied { reason: NonEmptyStr }
+  = ApprovalPending { escalation_id: std.types.NonEmptyStr }
+  | ApprovalNotFiled { escalation_id: std.types.NonEmptyStr }
+  | ApprovalDenied { reason: std.types.NonEmptyStr }
   | ApprovalExpired
-  | ApprovalIntentMismatch { requested_revision: NonEmptyStr, decided_revision: NonEmptyStr }
-  | ApprovalStoreUnreadable { detail: NonEmptyStr }
-  | ApprovalAuthorizeRefused { detail: NonEmptyStr }
+  | ApprovalIntentMismatch { requested_revision: std.types.NonEmptyStr, decided_revision: std.types.NonEmptyStr }
+  | ApprovalStoreUnreadable { detail: std.types.NonEmptyStr }
+  | ApprovalAuthorizeRefused { detail: std.types.NonEmptyStr }
 
 type ApprovalGate<Subject>
-  = GateAdmitted { authorization: ScopedAuthorization<Subject> }
+  = GateAdmitted { authorization: std.scoped_authorization.ScopedAuthorization<Subject> }
   | GateRefused { cause: ApprovalGateRefusal }
 
 type ApprovalReading
   = ApprovalUndecided { cause: ApprovalGateRefusal }
-  | ApprovalDecidedApproved { revision: NonEmptyStr, decided_by: NonEmptyStr, decided_at: Timestamp, execute_by: Timestamp }
+  | ApprovalDecidedApproved { revision: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr, decided_at: std.types.Timestamp, execute_by: std.types.Timestamp }
 
-fn approval_reading<Subject>(poll: ApprovalPollStanding, request: AuthorizationRequest<Subject>) -> ApprovalReading {
+fn approval_reading<Subject>(poll: gunbc.auth.approval_request_client.ApprovalPollStanding, request: std.scoped_authorization.AuthorizationRequest<Subject>) -> ApprovalReading {
   match poll {
-    PollStillPending => ApprovalUndecided { cause: ApprovalPending { escalation_id: request.escalation_id } }
-    PollNotFiled => ApprovalUndecided { cause: ApprovalNotFiled { escalation_id: request.escalation_id } }
-    PollExpired => ApprovalUndecided { cause: ApprovalExpired }
-    PollUnreadable { detail: d } => ApprovalUndecided { cause: ApprovalStoreUnreadable { detail: d } }
-    PollDenied { revision: r, decided_by: _, decided_at: _, reason: why } =>
-      if r != request_revision_of(request: request) { ApprovalUndecided { cause: ApprovalIntentMismatch { requested_revision: request_revision_of(request: request), decided_revision: r } } }
+    gunbc.auth.approval_request_client.PollStillPending => ApprovalUndecided { cause: ApprovalPending { escalation_id: request.escalation_id } }
+    gunbc.auth.approval_request_client.PollNotFiled => ApprovalUndecided { cause: ApprovalNotFiled { escalation_id: request.escalation_id } }
+    gunbc.auth.approval_request_client.PollExpired => ApprovalUndecided { cause: ApprovalExpired }
+    gunbc.auth.approval_request_client.PollUnreadable { detail: d } => ApprovalUndecided { cause: ApprovalStoreUnreadable { detail: d } }
+    gunbc.auth.approval_request_client.PollDenied { revision: r, decided_by: _, decided_at: _, reason: why } =>
+      if r != gunbc.auth.approval_decision_store.request_revision_of(request: request) { ApprovalUndecided { cause: ApprovalIntentMismatch { requested_revision: gunbc.auth.approval_decision_store.request_revision_of(request: request), decided_revision: r } } }
       else { ApprovalUndecided { cause: ApprovalDenied { reason: why } } }
-    PollApproved { revision: r, decided_by: by, decided_at: at, execute_by: until } => ApprovalDecidedApproved { revision: r, decided_by: by, decided_at: at, execute_by: until }
+    gunbc.auth.approval_request_client.PollApproved { revision: r, decided_by: by, decided_at: at, execute_by: until } => ApprovalDecidedApproved { revision: r, decided_by: by, decided_at: at, execute_by: until }
   }
 }
 
 type ApprovalDerivation<Subject>
-  = ApprovalDerived { authorization: ScopedAuthorization<Subject> }
+  = ApprovalDerived { authorization: std.scoped_authorization.ScopedAuthorization<Subject> }
   | ApprovalNotDerived { cause: ApprovalGateRefusal }
 
-fn approval_derive<Subject>(reading: ApprovalReading, request: AuthorizationRequest<Subject>) -> ApprovalDerivation<Subject> {
+fn approval_derive<Subject>(reading: ApprovalReading, request: std.scoped_authorization.AuthorizationRequest<Subject>) -> ApprovalDerivation<Subject> {
   match reading {
     ApprovalUndecided { cause: c } => ApprovalNotDerived { cause: c }
     ApprovalDecidedApproved { revision: r, decided_by: by, decided_at: at, execute_by: until } =>
-      match grant_from_approved_decision(request: request, revision: r, decided_by: by, decided_at: at, execute_by: until) {
-        GrantForAnotherIntent { requested_revision: a, decided_revision: b } => ApprovalNotDerived { cause: ApprovalIntentMismatch { requested_revision: a, decided_revision: b } }
-        GrantDerived { authorization: auth } => ApprovalDerived { authorization: auth }
-        GrantStillPending { escalation_id: _ } => ApprovalNotDerived { cause: ApprovalStoreUnreadable { detail: "the approved decision did not yield a grant" as NonEmptyStr } }
-        GrantEscalationNotFiled { escalation_id: _ } => ApprovalNotDerived { cause: ApprovalStoreUnreadable { detail: "the approved decision did not yield a grant" as NonEmptyStr } }
-        GrantStoreUnreadable { detail: _ } => ApprovalNotDerived { cause: ApprovalStoreUnreadable { detail: "the approved decision did not yield a grant" as NonEmptyStr } }
+      match gunbc.auth.approval_decision_store.grant_from_approved_decision(request: request, revision: r, decided_by: by, decided_at: at, execute_by: until) {
+        gunbc.auth.approval_decision_store.GrantForAnotherIntent { requested_revision: a, decided_revision: b } => ApprovalNotDerived { cause: ApprovalIntentMismatch { requested_revision: a, decided_revision: b } }
+        gunbc.auth.approval_decision_store.GrantDerived { authorization: auth } => ApprovalDerived { authorization: auth }
+        gunbc.auth.approval_decision_store.GrantStillPending { escalation_id: _ } => ApprovalNotDerived { cause: ApprovalStoreUnreadable { detail: "the approved decision did not yield a grant" as std.types.NonEmptyStr } }
+        gunbc.auth.approval_decision_store.GrantEscalationNotFiled { escalation_id: _ } => ApprovalNotDerived { cause: ApprovalStoreUnreadable { detail: "the approved decision did not yield a grant" as std.types.NonEmptyStr } }
+        gunbc.auth.approval_decision_store.GrantStoreUnreadable { detail: _ } => ApprovalNotDerived { cause: ApprovalStoreUnreadable { detail: "the approved decision did not yield a grant" as std.types.NonEmptyStr } }
       }
   }
 }
 
-fn approval_gate_from_poll<Subject>(poll: ApprovalPollStanding, request: AuthorizationRequest<Subject>, observed_at: Timestamp) -> ApprovalGate<Subject> {
+fn approval_gate_from_poll<Subject>(poll: gunbc.auth.approval_request_client.ApprovalPollStanding, request: std.scoped_authorization.AuthorizationRequest<Subject>, observed_at: std.types.Timestamp) -> ApprovalGate<Subject> {
   match approval_derive(reading: approval_reading(poll: poll, request: request), request: request) {
     ApprovalNotDerived { cause: c } => GateRefused { cause: c }
     ApprovalDerived { authorization: auth } =>
-      match authorize(authorization: auth, request: request, observed_at: observed_at) {
-        AuthorizationPermitted { grant: _ } => GateAdmitted { authorization: auth }
-        AuthorizationRefused { cause: c } => GateRefused { cause: ApprovalAuthorizeRefused { detail: join(["scoped authorization refused the approved grant for this request: ", authorization_refusal_reason(cause: c)], "") as NonEmptyStr } }
+      match std.scoped_authorization.authorize(authorization: auth, request: request, observed_at: observed_at) {
+        std.scoped_authorization.AuthorizationPermitted { grant: _ } => GateAdmitted { authorization: auth }
+        std.scoped_authorization.AuthorizationRefused { cause: c } => GateRefused { cause: ApprovalAuthorizeRefused { detail: join(["scoped authorization refused the approved grant for this request: ", std.scoped_authorization.authorization_refusal_reason(cause: c)], "") as std.types.NonEmptyStr } }
       }
   }
 }
 
 type RecordedApproval<Subject>
-  = ApprovalRecorded { authorization: ScopedAuthorization<Subject> }
+  = ApprovalRecorded { authorization: std.scoped_authorization.ScopedAuthorization<Subject> }
   | ApprovalNotRecorded { cause: ApprovalGateRefusal }
 
-fn approval_recorded_from_poll<Subject>(poll: ApprovalPollStanding, request: AuthorizationRequest<Subject>) -> RecordedApproval<Subject> {
+fn approval_recorded_from_poll<Subject>(poll: gunbc.auth.approval_request_client.ApprovalPollStanding, request: std.scoped_authorization.AuthorizationRequest<Subject>) -> RecordedApproval<Subject> {
   match approval_derive(reading: approval_reading(poll: poll, request: request), request: request) {
     ApprovalNotDerived { cause: c } => ApprovalNotRecorded { cause: c }
     ApprovalDerived { authorization: auth } => ApprovalRecorded { authorization: auth }
@@ -118,90 +83,86 @@ fn approval_refusal_text(cause: ApprovalGateRefusal) -> String {
   }
 }
 
-fn approval_instant_from_probe(reading: NonEmptyStr?) -> Timestamp? {
+fn approval_instant_from_probe(reading: std.types.NonEmptyStr?) -> std.types.Timestamp? {
   match reading {
-    Absent => none
-    Present { value: ts } => if utc_instant_is_canonical(t: ts as Timestamp) { Present { value: ts as Timestamp } } else { none }
+    std.optional.Absent => none
+    std.optional.Present { value: ts } => if gunbc.auth.approval_capability.utc_instant_is_canonical(t: ts as std.types.Timestamp) { std.optional.Present { value: ts as std.types.Timestamp } } else { none }
   }
 }
 
-fn approval_instant_now() -> Timestamp? {
-  approval_instant_from_probe(reading: clock_now_probed_at())
+fn approval_instant_now() -> std.types.Timestamp? {
+  approval_instant_from_probe(reading: gunbc.clock_read.clock_now_probed_at())
 }
 
-data approval_request_window: Second = second(count: 14400)
+data approval_request_window: std.measure.Second = std.measure.second(count: 14400)
 
-data approval_submit_timeout: Second = second(count: 30)
+data approval_submit_timeout: std.measure.Second = std.measure.second(count: 30)
 
-data approval_poll_overrun_ticks: Int = 4
+data approval_poll_overrun_ticks: std.nat.Nat = 4
 
-data approval_poll_no_post_decision_work: Second = second(count: 0)
+data approval_poll_no_post_decision_work: std.measure.Second = std.measure.second(count: 0)
 
-fn approval_poll_tick_budget(window: Second, cadence: Second, overrun_ticks: Int) -> Int {
-  let cadence_seconds = nat_to_int(n: second_count(s: cadence))
-  let window_seconds = nat_to_int(n: second_count(s: window))
-  (window_seconds + cadence_seconds - 1) / cadence_seconds + overrun_ticks
+fn approval_poll_tick_budget(window: std.measure.Second, cadence: std.measure.Second, overrun_ticks: std.nat.Nat) -> Int {
+  let cadence_seconds = std.integer.nat_to_int(n: std.measure.second_count(s: cadence))
+  let window_seconds = std.integer.nat_to_int(n: std.measure.second_count(s: window))
+  (window_seconds + cadence_seconds - 1) / cadence_seconds + std.integer.nat_to_int(n: overrun_ticks)
 }
 
 fn approval_poll_step_timeout_minutes(
-  window: Second,
-  cadence: Second,
-  overrun_ticks: Int,
-  pre_decision_allowance: Second,
-  post_decision_allowance: Second,
-  step_margin: Second
-) -> Minute {
-  let secs = nat_to_int(n: second_count(s: pre_decision_allowance))
-    + nat_to_int(n: second_count(s: window))
-    + nat_to_int(n: second_count(s: cadence)) * overrun_ticks
-    + nat_to_int(n: second_count(s: post_decision_allowance))
-    + nat_to_int(n: second_count(s: step_margin))
-  minute(count: (secs + 59) / 60)
+  window: std.measure.Second,
+  cadence: std.measure.Second,
+  overrun_ticks: std.nat.Nat,
+  pre_decision_allowance: std.measure.Second,
+  post_decision_allowance: std.measure.Second,
+  step_margin: std.measure.Second
+) -> std.measure.Minute {
+  let secs_nat = std.nat.nat_add(a: std.nat.nat_add(a: std.nat.nat_add(a: std.nat.nat_add(a: std.measure.second_count(s: pre_decision_allowance), b: std.measure.second_count(s: window)), b: std.nat.nat_mul(a: std.measure.second_count(s: cadence), b: overrun_ticks)), b: std.measure.second_count(s: post_decision_allowance)), b: std.measure.second_count(s: step_margin))
+  std.measure.minute(count: secs_nat / 60 + if secs_nat % 60 == 0 { 0 } else { 1 })
 }
 
 fn approval_credential_bounded_window(
-  lifetime: Second,
-  pre_decision_allowance: Second,
-  post_decision_allowance: Second,
-  cadence: Second,
-  overrun_ticks: Int
-) -> Second {
-  let room = nat_to_int(n: second_count(s: lifetime)) -
-    nat_to_int(n: second_count(s: pre_decision_allowance)) -
-    nat_to_int(n: second_count(s: post_decision_allowance)) -
-    nat_to_int(n: second_count(s: cadence)) * overrun_ticks
-  if room > 0 { second(count: nat_magnitude(a: room)) } else { second(count: 0) }
+  lifetime: std.measure.Second,
+  pre_decision_allowance: std.measure.Second,
+  post_decision_allowance: std.measure.Second,
+  cadence: std.measure.Second,
+  overrun_ticks: std.nat.Nat
+) -> std.measure.Second {
+  let room = std.integer.nat_to_int(n: std.measure.second_count(s: lifetime)) -
+    std.integer.nat_to_int(n: std.measure.second_count(s: pre_decision_allowance)) -
+    std.integer.nat_to_int(n: std.measure.second_count(s: post_decision_allowance)) -
+    std.integer.nat_to_int(n: std.measure.second_count(s: cadence)) * std.integer.nat_to_int(n: overrun_ticks)
+  if room > 0 { std.measure.second(count: std.checked_arithmetic.nat_magnitude(a: room)) } else { std.measure.second(count: 0) }
 }
 
-fn approval_expires_at(issued: Timestamp, window: Second) -> Timestamp {
-  Clock.TimestampAdd(timestamp: issued, offset: second_count(s: window)).result
+fn approval_expires_at(issued: std.types.Timestamp, window: std.measure.Second) -> std.types.Timestamp {
+  extdeps.clock.Clock.TimestampAdd(timestamp: issued, offset: std.measure.second_count(s: window)).result
 }
 
-fn approval_status_from_get(success: Bool, body: String) -> FiledApprovalStatus {
-  if success { parse_filed_approval_status(body: body) }
-  else { StatusUnreadable { detail: "status GET did not succeed; the decision's standing is unknown, not pending" as NonEmptyStr } }
+fn approval_status_from_get(success: Bool, body: String) -> gunbc.auth.approval_status_wire.FiledApprovalStatus {
+  if success { gunbc.auth.approval_status_wire.parse_filed_approval_status(body: body) }
+  else { gunbc.auth.approval_status_wire.StatusUnreadable { detail: "status GET did not succeed; the decision's standing is unknown, not pending" as std.types.NonEmptyStr } }
 }
 
 type ApprovalStandingRead
-  = StandingReadAt { standing: ApprovalPollStanding, observed_at: Timestamp }
+  = StandingReadAt { standing: gunbc.auth.approval_request_client.ApprovalPollStanding, observed_at: std.types.Timestamp }
   | StandingClockUnreadable
 
 type ApprovalPollOutcome
-  = PollObservedAt { standing: ApprovalPollStanding, observed_at: Timestamp }
-  | PollBudgetExhausted { escalation_id: NonEmptyStr, observed_at: Timestamp }
+  = PollObservedAt { standing: gunbc.auth.approval_request_client.ApprovalPollStanding, observed_at: std.types.Timestamp }
+  | PollBudgetExhausted { escalation_id: std.types.NonEmptyStr, observed_at: std.types.Timestamp }
   | PollClockUnreadable
 
-fn approval_standing_read(escalation_id: NonEmptyStr, expires_at: Timestamp) -> ApprovalStandingRead
+fn approval_standing_read(escalation_id: std.types.NonEmptyStr, expires_at: std.types.Timestamp) -> ApprovalStandingRead
 {
   match approval_instant_now() {
-    Absent => StandingClockUnreadable
-    Present { value: observed } => {
-      match approval_origin_admission_here() {
-        ApprovalOriginNotAdmitted { standing } =>
-          StandingReadAt { standing: approval_poll_standing(status: StatusUnreadable { detail: approval_origin_standing_detail(standing: standing) }, observed_at: observed, expires_at: expires_at), observed_at: observed }
-        ApprovalOriginDialable { dial } => {
-          let got = http.Client.GetLocalhostBounded(url: approval_status_url(dial: dial, escalation_id: escalation_id))
-          StandingReadAt { standing: approval_poll_standing(status: approval_status_from_get(success: got.success, body: got.body), observed_at: observed, expires_at: expires_at), observed_at: observed }
+    std.optional.Absent => StandingClockUnreadable
+    std.optional.Present { value: observed } => {
+      match gunbc.auth.approval_request_client.approval_origin_admission_here() {
+        gunbc.auth.approval_request_client.ApprovalOriginNotAdmitted { standing } =>
+          StandingReadAt { standing: gunbc.auth.approval_request_client.approval_poll_standing(status: gunbc.auth.approval_status_wire.StatusUnreadable { detail: gunbc.auth.approval_request_client.approval_origin_standing_detail(standing: standing) }, observed_at: observed, expires_at: expires_at), observed_at: observed }
+        gunbc.auth.approval_request_client.ApprovalOriginDialable { dial } => {
+          let got = extdeps.http.client.http.Client.GetLocalhostBounded(url: gunbc.auth.approval_request_client.approval_status_url(dial: dial, escalation_id: escalation_id))
+          StandingReadAt { standing: gunbc.auth.approval_request_client.approval_poll_standing(status: approval_status_from_get(success: got.success, body: got.body), observed_at: observed, expires_at: expires_at), observed_at: observed }
         }
       }
     }
@@ -212,20 +173,20 @@ type ApprovalPollStep
   = PollReturn { outcome: ApprovalPollOutcome }
   | PollSleepAndContinue { next_remaining: Int }
 
-fn approval_poll_step(escalation_id: NonEmptyStr, standing: ApprovalPollStanding, observed_at: Timestamp, remaining: Int) -> ApprovalPollStep {
+fn approval_poll_step(escalation_id: std.types.NonEmptyStr, standing: gunbc.auth.approval_request_client.ApprovalPollStanding, observed_at: std.types.Timestamp, remaining: Int) -> ApprovalPollStep {
   match standing {
-    PollStillPending =>
+    gunbc.auth.approval_request_client.PollStillPending =>
       if remaining <= 0 { PollReturn { outcome: PollBudgetExhausted { escalation_id: escalation_id, observed_at: observed_at } } }
       else { PollSleepAndContinue { next_remaining: remaining - 1 } }
-    PollApproved { revision: _, decided_by: _, decided_at: _, execute_by: _ } => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
-    PollDenied { revision: _, decided_by: _, decided_at: _, reason: _ } => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
-    PollExpired => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
-    PollNotFiled => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
-    PollUnreadable { detail: _ } => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
+    gunbc.auth.approval_request_client.PollApproved { revision: _, decided_by: _, decided_at: _, execute_by: _ } => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
+    gunbc.auth.approval_request_client.PollDenied { revision: _, decided_by: _, decided_at: _, reason: _ } => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
+    gunbc.auth.approval_request_client.PollExpired => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
+    gunbc.auth.approval_request_client.PollNotFiled => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
+    gunbc.auth.approval_request_client.PollUnreadable { detail: _ } => PollReturn { outcome: PollObservedAt { standing: standing, observed_at: observed_at } }
   }
 }
 
-fn approval_poll_ticks(remaining: Int, cadence: Second, escalation_id: NonEmptyStr, expires_at: Timestamp) -> ApprovalPollOutcome
+fn approval_poll_ticks(remaining: Int, cadence: std.measure.Second, escalation_id: std.types.NonEmptyStr, expires_at: std.types.Timestamp) -> ApprovalPollOutcome
 {
   match approval_standing_read(escalation_id: escalation_id, expires_at: expires_at) {
     StandingClockUnreadable => PollClockUnreadable
@@ -233,16 +194,16 @@ fn approval_poll_ticks(remaining: Int, cadence: Second, escalation_id: NonEmptyS
       match approval_poll_step(escalation_id: escalation_id, standing: standing, observed_at: observed, remaining: remaining) {
         PollReturn { outcome: o } => o
         PollSleepAndContinue { next_remaining: n } => {
-          let _paced = sleep_delay_seconds_second_carrier_projection(duration: cadence)
+          let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: cadence)
           approval_poll_ticks(remaining: n, cadence: cadence, escalation_id: escalation_id, expires_at: expires_at)
         }
       }
   }
 }
 
-fn approval_gate_from_outcome<Subject>(outcome: ApprovalPollOutcome, request: AuthorizationRequest<Subject>) -> ApprovalGate<Subject> {
+fn approval_gate_from_outcome<Subject>(outcome: ApprovalPollOutcome, request: std.scoped_authorization.AuthorizationRequest<Subject>) -> ApprovalGate<Subject> {
   match outcome {
-    PollClockUnreadable => GateRefused { cause: ApprovalStoreUnreadable { detail: "clock unreadable; refusing to judge expiry against a fabricated instant" as NonEmptyStr } }
+    PollClockUnreadable => GateRefused { cause: ApprovalStoreUnreadable { detail: "clock unreadable; refusing to judge expiry against a fabricated instant" as std.types.NonEmptyStr } }
     PollBudgetExhausted { escalation_id: e, observed_at: _ } => GateRefused { cause: ApprovalPending { escalation_id: e } }
     PollObservedAt { standing: standing, observed_at: observed } => approval_gate_from_poll(poll: standing, request: request, observed_at: observed)
   }
@@ -259,47 +220,47 @@ fn approval_filing_from_post(success: Bool, body: String) -> ApprovalFiling {
     } else {
       ApprovalFilingRefused { reason: join(["POST /approvals did not answer 2xx, so nothing is polled: ", body], "") }
     }
-  } else if submission_body_admits_poll(body: body) {
+  } else if gunbc.auth.approval_status_wire.submission_body_admits_poll(body: body) {
     ApprovalFiled
   } else {
     ApprovalFilingRefused { reason: join(["POST /approvals refused: ", body], "") }
   }
 }
 
-fn approval_file_stored_request(stored: StoredApprovalRequest, body_file_name: String, submit_timeout: Second) -> ApprovalFiling
+fn approval_file_stored_request(stored: gunbc.auth.approval_decision_store.StoredApprovalRequest, body_file_name: String, submit_timeout: std.measure.Second) -> ApprovalFiling
 {
-  match approval_origin_admission_here() {
-    ApprovalOriginDialable { dial } => approval_file_stored_request_at(dial: dial, stored: stored, body_file_name: body_file_name, submit_timeout: submit_timeout)
-    ApprovalOriginNotAdmitted { standing } => ApprovalFilingRefused { reason: approval_origin_standing_detail(standing: standing) as String }
+  match gunbc.auth.approval_request_client.approval_origin_admission_here() {
+    gunbc.auth.approval_request_client.ApprovalOriginDialable { dial } => approval_file_stored_request_at(dial: dial, stored: stored, body_file_name: body_file_name, submit_timeout: submit_timeout)
+    gunbc.auth.approval_request_client.ApprovalOriginNotAdmitted { standing } => ApprovalFilingRefused { reason: gunbc.auth.approval_request_client.approval_origin_standing_detail(standing: standing) as String }
   }
 }
 
-fn approval_file_stored_request_at(dial: DialableApprovalOrigin, stored: StoredApprovalRequest, body_file_name: String, submit_timeout: Second) -> ApprovalFiling admit_callers: [
-  decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
+fn approval_file_stored_request_at(dial: gunbc.auth.approval_request_client.DialableApprovalOrigin, stored: gunbc.auth.approval_decision_store.StoredApprovalRequest, body_file_name: String, submit_timeout: std.measure.Second) -> ApprovalFiling admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
 ] {
-  let sub_path = actions_variable_trimmed(name: approval_submission_mac_key_path_env)
+  let sub_path = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env)
   if sub_path == "" {
-    ApprovalFilingRefused { reason: join([approval_submission_mac_key_path_env as String, " is unset; the request cannot be filed"], "") }
+    ApprovalFilingRefused { reason: join([gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset; the request cannot be filed"], "") }
   } else {
-    let key_read = Filesystem.Read(path: sub_path)
-    match filesystem_read_outcome(content: key_read.content, success: key_read.success, error: key_read.error) {
-      FilesystemReadRefused { error } =>
+    let key_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sub_path)
+    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: key_read.content, success: key_read.success, error: key_read.error) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
         ApprovalFilingRefused { reason: join(["submission MAC key unreadable: ", error], "") }
-      FilesystemReadSucceeded { content } =>
-      match sign_stored_request(key_material: trim(s: content), request: stored) {
-        SubmissionMacKeyNotHex { key_id: k } => ApprovalFilingRefused { reason: join(["submission MAC key is not hex: ", k as String], "") }
-        SubmissionMacReady { tag_hex: tag } => {
-          let tmp = actions_variable_trimmed(name: github_runner_temp_variable_name as NonEmptyStr)
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+      match gunbc.auth.approval_request_client.sign_stored_request(key_material: std.algebra.trim(s: content), request: stored) {
+        gunbc.auth.approval_request_client.SubmissionMacKeyNotHex { key_id: k } => ApprovalFilingRefused { reason: join(["submission MAC key is not hex: ", k as String], "") }
+        gunbc.auth.approval_request_client.SubmissionMacReady { tag_hex: tag } => {
+          let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
           if tmp == "" {
             ApprovalFilingRefused { reason: "RUNNER_TEMP is unset; cannot write the submit body" }
           } else {
             let body_path = join([tmp, "/", body_file_name], "")
-            let written = Filesystem.WriteOwnerOnly(path: body_path, content: submission_envelope_json(request: stored, tag_hex: tag))
+            let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: body_path, content: gunbc.auth.approval_request_submission.submission_envelope_json(request: stored, tag_hex: tag))
             if !written.success {
               ApprovalFilingRefused { reason: join(["could not write the submit body: ", written.error], "") }
             } else {
-              let posted = http.Client.PostJsonFromFile(url: approval_submit_url(dial: dial), request_body_file: body_path as NonEmptyStr, max_seconds: to_string(second_count(s: submit_timeout)) as NonEmptyStr)
-              let _wiped = Filesystem.Delete(path: body_path)
+              let posted = extdeps.http.client.http.Client.PostJsonFromFile(url: gunbc.auth.approval_request_client.approval_submit_url(dial: dial), request_body_file: body_path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: submit_timeout)) as std.types.NonEmptyStr)
+              let _wiped = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: body_path)
               approval_filing_from_post(success: posted.success, body: posted.body)
             }
           }

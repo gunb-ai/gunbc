@@ -1,160 +1,127 @@
 module test.claim.roadmap.roadmap_pre_merge_acceptance_witness
 
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { roadmap_acceptance_line_acceptance_receipt }
-import gunbc.principal_projection { principal_ref_parse_label, PrincipalRef }
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read,
-  EventsRead, EventsReadRefused, carrier_snapshot_close_failures,
-  EventPublishState, Unpublished, Published, PublishedCoordinateUnread,
-}
-import gunbc.roadmap.roadmap_event_log {
-  NodeAccepted, roadmap_node_standing, roadmap_node_has_merge_event, roadmap_merge_event_for,
-  roadmap_acceptance_pr_evidence_from_args, roadmap_node_standing_key,
-}
-import gunbc.roadmap.roadmap_event_cli {
-  AcceptanceCommandChoice, BuildAcceptCommand,
-  AcceptanceAppended, AcceptanceAlreadyPresent, AcceptanceCommandRefused,
-  roadmap_acceptance_command_over, roadmap_acceptance_line_of, roadmap_event_publication_report_over,
-}
-import gunbc.roadmap.roadmap_operator_acceptance {
-  AcceptanceLineParsed, AcceptanceLineRefused,
-}
-import test.claim.roadmap.roadmap_event_carrier_fixture {
-  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
-  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
-  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
-}
-import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
-import test.claim.roadmap.roadmap_red_control_tree_witness {
-  line_spelling, pair_members, pair_url, pair_head, tree_identity,
-}
-import std.algebra { string_contains }
-import std.optional { Optional, Present, Absent }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn ledger_node() -> String { "tree-node" }
 
-fn ledger_identity() -> MintedIdentity { tree_identity() }
+fn ledger_identity() -> gunbc.planning.piece.MintedIdentity { test.claim.roadmap.roadmap_red_control_tree_witness.tree_identity() }
 
-fn accepted_line() -> String { line_spelling(observation: pair_members()) }
+fn accepted_line() -> String { test.claim.roadmap.roadmap_red_control_tree_witness.line_spelling(observation: test.claim.roadmap.roadmap_red_control_tree_witness.pair_members()) }
 
 type LedgerRun {
   result: Bool
   swept: Bool
 }
 
-fn ledger_owned(fn_with: fn(RoadmapEventCarrierLayout, RoadmapEventCarrierScratch) -> Bool) -> LedgerRun {
-  match roadmap_event_carrier_run_scoped(
-    template: "/tmp/gunbc_pre_merge_acceptance_witness.XXXXXX" as NonEmptyStr,
+fn ledger_owned(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool) -> LedgerRun {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_pre_merge_acceptance_witness.XXXXXX" as std.types.NonEmptyStr,
     body: fn(scratch) { ledger_judgement(fn_with: fn_with, scratch: scratch) }) {
-    RoadmapCarrierScopedMintRefused { detail: d } => {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = claim("the scratch ledger could not be minted: " + d, false)
       LedgerRun { result: false, swept: true }
     }
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
       LedgerRun { result: judged, swept: torn_down }
   }
 }
 
-fn ledger_judgement(fn_with: fn(RoadmapEventCarrierLayout, RoadmapEventCarrierScratch) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
-  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
-  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
-    RoadmapEventCarrierRefused { step, detail } => claim(
+fn ledger_judgement(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step, detail } => claim(
       "the scratch event carrier could not be stood up at " + step + ": " + detail, false)
-    RoadmapEventCarrierReady { instance: provisioned, layout: layout } =>
-      fn_with(roadmap_event_carrier_layout_for_instance(instance: provisioned), scratch)
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: layout } =>
+      fn_with(gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: provisioned), scratch)
   }
 }
 
-fn recorder_author() -> PrincipalRef {
-  PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "116084671989231734979" as NonEmptyStr }
+fn recorder_author() -> gunbc.principal_projection.PrincipalRef {
+  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "116084671989231734979" as std.types.NonEmptyStr }
 }
 
-fn acceptance_choice() -> Optional<AcceptanceCommandChoice> {
-  match roadmap_acceptance_line_of(text: accepted_line()) {
-    AcceptanceLineRefused { reason } => {
+fn acceptance_choice() -> std.optional.Optional<gunbc.roadmap.roadmap_event_cli.AcceptanceCommandChoice> {
+  match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_line_of(text: accepted_line()) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason } => {
       let _lost = claim("the ruling's own line was refused by the readers: " + reason, false)
       none
     }
-    AcceptanceLineParsed { line: l } => match roadmap_acceptance_line_acceptance_receipt(line: l) {
-      Absent => none
-      Present { value: receipt } => match roadmap_acceptance_pr_evidence_from_args(url: pair_url(), sha: pair_head()) {
-        Absent => none
-        Present { value: evidence } => Present { value: BuildAcceptCommand { receipt: receipt, evidence: evidence } }
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line: l } => match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: l) {
+      std.optional.Absent => none
+      std.optional.Present { value: receipt } => match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: test.claim.roadmap.roadmap_red_control_tree_witness.pair_url(), sha: test.claim.roadmap.roadmap_red_control_tree_witness.pair_head()) {
+        std.optional.Absent => none
+        std.optional.Present { value: evidence } => std.optional.Present { value: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: evidence } }
       }
     }
   }
 }
 
-fn pre_merge_acceptance_wet() -> ProcessExit {
+fn pre_merge_acceptance_wet() -> std.process.ProcessExit {
   let run = ledger_owned(fn_with: fn(layout, scratch) { pre_merge_witness(layout: layout) })
   if run.result && run.swept {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the acceptance earned on a pull-request head did not reach the scratch ledger as the law requires")
+    std.process.exit_failure(reason: "the acceptance earned on a pull-request head did not reach the scratch ledger as the law requires")
   }
 }
 
-fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
+fn pre_merge_witness(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool {
   let author = recorder_author()
   match acceptance_choice() {
-    Absent => claim("the fixture line or its pull-request pair was refused", false)
-    Present { value: choice } => {
-      let appended = roadmap_acceptance_command_over(
+    std.optional.Absent => claim("the fixture line or its pull-request pair was refused", false)
+    std.optional.Present { value: choice } => {
+      let appended = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(
         layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
       match appended {
-        AcceptanceCommandRefused { step, reason, closes: _ } =>
+        gunbc.roadmap.roadmap_event_cli.AcceptanceCommandRefused { step, reason, closes: _ } =>
           claim("the acceptance was refused at " + step + ": " + reason, false)
-        AcceptanceAlreadyPresent { id: _, closes: _ } =>
+        gunbc.roadmap.roadmap_event_cli.AcceptanceAlreadyPresent { id: _, closes: _ } =>
           claim("a fresh ledger answered the acceptance as already present — nothing was recorded", false)
-        AcceptanceAppended { id, published_as, closes } => {
+        gunbc.roadmap.roadmap_event_cli.AcceptanceAppended { id, published_as, closes } => {
           let event_id = id as String
           let names_publication = match published_as {
-            Unpublished => claim("the append published nothing: the record is provisional at best, and the route said nothing about it", false)
-            PublishedCoordinateUnread { exit_code: _, stderr: err } =>
+            gunbc.roadmap.roadmap_event_carrier.Unpublished => claim("the append published nothing: the record is provisional at best, and the route said nothing about it", false)
+            gunbc.roadmap.roadmap_event_carrier.PublishedCoordinateUnread { exit_code: _, stderr: err } =>
               claim("the push landed but the appended commit could not be read back (non-zero exit; stderr: " + err + ") — typed, not folded into an absence", false)
-            Published { publication: p } =>
+            gunbc.roadmap.roadmap_event_carrier.Published { publication: p } =>
               claim("the append names the remote it pushed to", (p.remote as String) != "" && (p.remote as String) == (layout.remote as String))
-                && claim("the append names the durable ref", string_contains(s: p.ref_name as String, pattern: "roadmap-events"))
+                && claim("the append names the durable ref", std.algebra.string_contains(s: p.ref_name as String, pattern: "roadmap-events"))
                 && claim("the append names the COMMIT it pushed, and not a placeholder for one",
                      (p.commit as String) != "" && !((p.commit as String) == "0000000000000000000000000000000000000000")
-                       && !string_contains(s: p.commit as String, pattern: " "))
+                       && !std.algebra.string_contains(s: p.commit as String, pattern: " "))
           }
-          let history = roadmap_events_read(layout: layout, identity: ledger_identity())
+          let history = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: ledger_identity())
           match history.result {
-            EventsReadRefused { identity: _, step, reason } =>
+            gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } =>
               claim("the ledger could not be read back after the append, at " + step + ": " + reason, false)
-            EventsRead { identity: _, envelopes } => {
-              let standing = roadmap_node_standing(envs: envelopes)
+            gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => {
+              let standing = gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: envelopes)
               let accepted = match standing {
-                NodeAccepted { by: _, receipt: _ } => claim(
+                gunbc.roadmap.roadmap_event_log.NodeAccepted { by: _, receipt: _ } => claim(
                   "the standing replayed from the durable bytes says ACCEPTED, from the acceptance alone", true)
-                other => claim("the node that was just accepted reads " + roadmap_node_standing_key(s: other) + " — the acceptance did not carry the standing by itself", false)
+                other => claim("the node that was just accepted reads " + gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: other) + " — the acceptance did not carry the standing by itself", false)
               }
               let no_merge = claim("no merge event exists in the ledger the acceptance was written to",
-                           !roadmap_node_has_merge_event(envs: envelopes))
+                           !gunbc.roadmap.roadmap_event_log.roadmap_node_has_merge_event(envs: envelopes))
                 && claim("no merge event exists for the accepted identity — absence is typed, not an empty string",
-                     match roadmap_merge_event_for(envs: envelopes, pr_url: pair_url(), head_sha: pair_head()) {
-                       Absent => true
-                       Present { value: _ } => false
+                     match gunbc.roadmap.roadmap_event_log.roadmap_merge_event_for(envs: envelopes, pr_url: test.claim.roadmap.roadmap_red_control_tree_witness.pair_url(), head_sha: test.claim.roadmap.roadmap_red_control_tree_witness.pair_head()) {
+                       std.optional.Absent => true
+                       std.optional.Present { value: _ } => false
                      })
-              let report = roadmap_event_publication_report_over(layout: layout, node: ledger_node(), identity: ledger_identity(), event_id: event_id)
+              let report = gunbc.roadmap.roadmap_event_cli.roadmap_event_publication_report_over(layout: layout, node: ledger_node(), identity: ledger_identity(), event_id: event_id)
               let reads_landed = claim("the read-back says the event IS on the durable branch, and names it",
-                string_contains(s: report, pattern: "IS on the checkout of")
-                  && string_contains(s: report, pattern: "refs/heads/roadmap-events"))
+                std.algebra.string_contains(s: report, pattern: "IS on the checkout of")
+                  && std.algebra.string_contains(s: report, pattern: "refs/heads/roadmap-events"))
                 && claim("the read-back names the tip the remote states, so the claim can be checked",
-                     string_contains(s: report, pattern: "the tip the REMOTE states"))
-              let missing = roadmap_event_publication_report_over(layout: layout, node: ledger_node(), identity: ledger_identity(), event_id: "0000000000000000")
+                     std.algebra.string_contains(s: report, pattern: "the tip the REMOTE states"))
+              let missing = gunbc.roadmap.roadmap_event_cli.roadmap_event_publication_report_over(layout: layout, node: ledger_node(), identity: ledger_identity(), event_id: "0000000000000000")
               let reads_absent = claim("an event the ledger does not hold is refused in words, and the words tell the reader to check the branch and not the checkout",
-                !string_contains(s: missing, pattern: "IS on the checkout of")
-                  && string_contains(s: missing, pattern: "is not on the checkout of")
-                  && string_contains(s: missing, pattern: "git fetch"))
+                !std.algebra.string_contains(s: missing, pattern: "IS on the checkout of")
+                  && std.algebra.string_contains(s: missing, pattern: "is not on the checkout of")
+                  && std.algebra.string_contains(s: missing, pattern: "git fetch"))
               let closed = claim("the append left no snapshot unclosed",
-                count(carrier_snapshot_close_failures(closes: closes)) == 0)
+                count(gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: closes)) == 0)
               accepted && no_merge && reads_landed && reads_absent && closed && names_publication
             }
           }
@@ -164,38 +131,38 @@ fn pre_merge_witness(layout: RoadmapEventCarrierLayout) -> Bool {
     }
 }
 
-fn pre_merge_replay_wet() -> ProcessExit {
+fn pre_merge_replay_wet() -> std.process.ProcessExit {
   let run = ledger_owned(fn_with: fn(layout, scratch) { replay_witness(layout: layout) })
   if run.result && run.swept {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the same acceptance offered twice did not answer the first recording, or wrote a second event")
+    std.process.exit_failure(reason: "the same acceptance offered twice did not answer the first recording, or wrote a second event")
   }
 }
 
-fn replay_witness(layout: RoadmapEventCarrierLayout) -> Bool {
+fn replay_witness(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool {
   let author = recorder_author()
   match acceptance_choice() {
-      Absent => claim("the fixture line or its pull-request pair was refused", false)
-      Present { value: choice } => {
-        let first = roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
-        let second = roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
+      std.optional.Absent => claim("the fixture line or its pull-request pair was refused", false)
+      std.optional.Present { value: choice } => {
+        let first = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
+        let second = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
         match first {
-          AcceptanceCommandRefused { step, reason, closes: _ } =>
+          gunbc.roadmap.roadmap_event_cli.AcceptanceCommandRefused { step, reason, closes: _ } =>
             claim("the first acceptance was refused at " + step + ": " + reason, false)
-          AcceptanceAlreadyPresent { id: _, closes: _ } =>
+          gunbc.roadmap.roadmap_event_cli.AcceptanceAlreadyPresent { id: _, closes: _ } =>
             claim("a fresh ledger answered the first acceptance as already present — nothing was recorded", false)
-          AcceptanceAppended { id: a, published_as: _, closes: _ } => match second {
-            AcceptanceCommandRefused { step, reason, closes: _ } =>
+          gunbc.roadmap.roadmap_event_cli.AcceptanceAppended { id: a, published_as: _, closes: _ } => match second {
+            gunbc.roadmap.roadmap_event_cli.AcceptanceCommandRefused { step, reason, closes: _ } =>
               claim("the retry was refused at " + step + ": " + reason, false)
-            AcceptanceAppended { id: _, published_as: _, closes: _ } =>
+            gunbc.roadmap.roadmap_event_cli.AcceptanceAppended { id: _, published_as: _, closes: _ } =>
               claim("the retry APPENDED a second event — the ledger is not append-only against a replay", false)
-            AcceptanceAlreadyPresent { id: b, closes: _ } => {
-              let history = roadmap_events_read(layout: layout, identity: ledger_identity())
+            gunbc.roadmap.roadmap_event_cli.AcceptanceAlreadyPresent { id: b, closes: _ } => {
+              let history = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: ledger_identity())
               let one_event = match history.result {
-                EventsRead { identity: _, envelopes } => claim(
+                gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => claim(
                   "the retry wrote no second event: the ledger still holds exactly one", count(envelopes) == 1)
-                EventsReadRefused { identity: _, step: _, reason: _ } => claim("the ledger could not be read back", false)
+                gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step: _, reason: _ } => claim("the ledger could not be read back", false)
               }
               claim("the retry answers the FIRST recording, by its id", (a as String) == (b as String)) && one_event
             }

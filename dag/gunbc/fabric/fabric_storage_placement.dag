@@ -1,123 +1,93 @@
 module gunbc.fabric.fabric_storage_placement
 
-import gunbc.fabric.fabric_storage_address { fabric_storage_route_prefix }
 
-import std.types { String, NonEmptyStr, FilePath, Int, Bool, Port, List }
-import std.algebra { trim }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_intent_network { fleet_intent_network }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_child, dashboard_ownership_marker_in,
-  ProdRoleRealization, ProdRoleRealizedBy, ProdRoleRealizationRefused, ProdRoleRealizationRefusal,
-}
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryManaged, DirectoryAclGrant, directory_acl_grant_for }
-import std.effect_grant { Read, Write, Execute }
-import extdeps.tailscale.serve { tailscale_serve_unix_proxy_peer }
-import gunbc.ownership { Ensured }
-import gunbc.managed_directory {
-  ManagedDirectory, DirectoryDependent, srv1_dashboard_service_principal,
-  EntriesUnmanaged, EntriesReadableByDependents, managed_directory_entry_mode, ManagedEntryModeDerived, ManagedEntryModeRefused,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_user, fleet_posix_publication_user_on, fleet_posix_publication_principal_label }
-import product.capacity.quota { quota_partition }
-import extdeps.github.rate_limits { github_core_rate_limit }
-import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations, FabricStoreStanding, FabricStoreReady, FabricStoreUnready,
-  fabric_store_open, fabric_store_declared_root, fabric_store_area_paths,
-  fabric_storage_slots, fabric_storage_state_slots,
-  fabric_storage_file_head, fabric_storage_file_append, fabric_storage_file_closure,
-}
-import std.fabric_storage { FabricObject, FabricObjectRef, FabricHeadExpectation, FabricHeadRead, FabricHeadAdvance, FabricClosureRead }
-import std.nat { Nat }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
-import extdeps.access.posix { FileMode, PermissionBits, PosixUser, file_mode_bits, file_mode_octal, file_mode_of_octal_text }
 
 type FabricStoragePlacement
   = FabricStorageUnplaced
-  | FabricStoragePlacementRefused { cause: ProdRoleRealizationRefusal }
-  | FabricStoragePlaced { host: HostIdentity, instance: HostDashboardInstance, endpoint: NonEmptyStr, door_socket: NonEmptyStr }
+  | FabricStoragePlacementRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal }
+  | FabricStoragePlaced { host: product.host_identity.HostIdentity, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, endpoint: std.types.NonEmptyStr, door_socket: std.types.NonEmptyStr }
 
-data fabric_storage_https_port: Port = 10000
+data fabric_storage_https_port: std.types.Port = 10000
 
-fn fabric_storage_door_directory_path(instance: HostDashboardInstance) -> NonEmptyStr {
-  dashboard_instance_child(root: instance.instance_root, child: "fabric-storage-door") as String as NonEmptyStr
+fn fabric_storage_door_directory_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "fabric-storage-door") as String as std.types.NonEmptyStr
 }
 
-fn fabric_storage_door_socket(instance: HostDashboardInstance) -> NonEmptyStr {
-  join([fabric_storage_door_directory_path(instance: instance) as String, "/door.sock"], "") as NonEmptyStr
+fn fabric_storage_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  join([fabric_storage_door_directory_path(instance: instance) as String, "/door.sock"], "") as std.types.NonEmptyStr
 }
 
-data fabric_storage_door_proxy_peer: NonEmptyStr = tailscale_serve_unix_proxy_peer
+data fabric_storage_door_proxy_peer: std.types.NonEmptyStr = extdeps.tailscale.serve.tailscale_serve_unix_proxy_peer
 
 
 
-fn fabric_storage_store_root(instance: HostDashboardInstance) -> NonEmptyStr {
-  fabric_store_declared_root(members: fabric_storage_slots, root: instance.instance_root) as String as NonEmptyStr
+fn fabric_storage_store_root(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_storage_file_store.fabric_store_declared_root(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, root: instance.instance_root) as String as std.types.NonEmptyStr
 }
 
-fn fabric_state_storage_root(instance: HostDashboardInstance) -> NonEmptyStr {
-  fabric_store_declared_root(members: fabric_storage_state_slots, root: instance.instance_root) as String as NonEmptyStr
+fn fabric_state_storage_root(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_storage_file_store.fabric_store_declared_root(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_state_slots, root: instance.instance_root) as String as std.types.NonEmptyStr
 }
 
-fn fabric_storage_control_directory_path(instance: HostDashboardInstance) -> NonEmptyStr {
-  dashboard_instance_child(root: instance.instance_root, child: "fabric-storage-control") as String as NonEmptyStr
+fn fabric_storage_control_directory_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "fabric-storage-control") as String as std.types.NonEmptyStr
 }
 
-fn fabric_storage_ownership_marker_path(instance: HostDashboardInstance) -> NonEmptyStr {
-  dashboard_ownership_marker_in(root: fabric_storage_control_directory_path(instance: instance) as String as FilePath, instance_id: instance.instance_id) as String as NonEmptyStr
+fn fabric_storage_ownership_marker_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_ownership_marker_in(root: fabric_storage_control_directory_path(instance: instance) as String as std.types.FilePath, instance_id: instance.instance_id) as String as std.types.NonEmptyStr
 }
 
-data fabric_storage_marker_observer: PosixUser = fleet_posix_ci_runner_user
+data fabric_storage_marker_observer: extdeps.access.posix.PosixUser = gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_user
 
-fn fabric_storage_control_directory(instance: HostDashboardInstance) -> ManagedDirectory {
-  let service = srv1_dashboard_service_principal()
-  ManagedDirectory {
+fn fabric_storage_control_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.managed_directory.ManagedDirectory {
+  let service = gunbc.managed_directory.srv1_dashboard_service_principal()
+  gunbc.managed_directory.ManagedDirectory {
     member: "fabric-storage-control",
-    path: fabric_storage_control_directory_path(instance: instance) as String as FilePath,
+    path: fabric_storage_control_directory_path(instance: instance) as String as std.types.FilePath,
     owner: service,
     group_principal: fabric_storage_marker_observer,
     dependents: [
-      DirectoryDependent { who: service, needs: [Read, Write, Execute] },
-      DirectoryDependent { who: fabric_storage_marker_observer, needs: [Read, Execute] },
+      gunbc.managed_directory.DirectoryDependent { who: service, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] },
+      gunbc.managed_directory.DirectoryDependent { who: fabric_storage_marker_observer, needs: [std.effect_grant.Read, std.effect_grant.Execute] },
     ],
-    ownership: Ensured,
-    entries: EntriesUnmanaged,
+    ownership: gunbc.ownership.Ensured,
+    entries: gunbc.managed_directory.EntriesUnmanaged,
   }
 }
 
-fn fabric_storage_ownership_marker_content(instance: HostDashboardInstance) -> NonEmptyStr {
-  join(["deployment=", instance.deployment.name as String, "\nhost=", instance.host_identity as String, "\n"], "") as NonEmptyStr
+fn fabric_storage_ownership_marker_content(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  join(["deployment=", instance.deployment.name as String, "\nhost=", instance.host_identity as String, "\n"], "") as std.types.NonEmptyStr
 }
 
 type FabricStorageOwnershipMarkerSpec {
-  path: NonEmptyStr
-  content: NonEmptyStr
-  mode: FileMode
-  owner: NonEmptyStr
-  group: NonEmptyStr
+  path: std.types.NonEmptyStr
+  content: std.types.NonEmptyStr
+  mode: extdeps.access.posix.FileMode
+  owner: std.types.NonEmptyStr
+  group: std.types.NonEmptyStr
 }
 
-data fabric_storage_ownership_marker_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: false },
-  group: PermissionBits { read: true, write: false, execute: false },
-  other: PermissionBits { read: true, write: false, execute: false },
+data fabric_storage_ownership_marker_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: true, write: false, execute: false },
   setuid: false,
   setgid: false,
   sticky: false,
 }
 
-fn fabric_storage_ownership_marker_spec(instance: HostDashboardInstance) -> FabricStorageOwnershipMarkerSpec {
+fn fabric_storage_ownership_marker_spec(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> FabricStorageOwnershipMarkerSpec {
   FabricStorageOwnershipMarkerSpec {
     path: fabric_storage_ownership_marker_path(instance: instance),
     content: fabric_storage_ownership_marker_content(instance: instance),
     mode: fabric_storage_ownership_marker_mode,
-    owner: srv1_dashboard_service_principal().name,
-    group: srv1_dashboard_service_principal().name,
+    owner: gunbc.managed_directory.srv1_dashboard_service_principal().name,
+    group: gunbc.managed_directory.srv1_dashboard_service_principal().name,
   }
 }
 
 type FabricStorageMarkerReading {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   content: String
   mode: String
   owner: String
@@ -126,11 +96,11 @@ type FabricStorageMarkerReading {
 
 type FabricStorageMarkerVerdict
   = FabricStorageMarkerExact
-  | FabricStorageMarkerMismatched { field: NonEmptyStr, expected: String, observed: String }
+  | FabricStorageMarkerMismatched { field: std.types.NonEmptyStr, expected: String, observed: String }
 
-fn fabric_storage_marker_mode_matches(spec: FileMode, observed: String) -> Bool {
-  match file_mode_of_octal_text(text: observed) {
-    Present { value: m } => file_mode_octal(mode: m) == file_mode_octal(mode: spec)
+fn fabric_storage_marker_mode_matches(spec: extdeps.access.posix.FileMode, observed: String) -> Bool {
+  match extdeps.access.posix.file_mode_of_octal_text(text: observed) {
+    Present { value: m } => extdeps.access.posix.file_mode_octal(mode: m) == extdeps.access.posix.file_mode_octal(mode: spec)
     Absent => false
   }
 }
@@ -138,32 +108,32 @@ fn fabric_storage_marker_mode_matches(spec: FileMode, observed: String) -> Bool 
 fn fabric_storage_marker_verdict(spec: FabricStorageOwnershipMarkerSpec, reading: FabricStorageMarkerReading) -> FabricStorageMarkerVerdict {
   if !((reading.path as String) == (spec.path as String)) { FabricStorageMarkerMismatched { field: "path", expected: spec.path as String, observed: reading.path as String } }
   else if !(reading.content == (spec.content as String)) { FabricStorageMarkerMismatched { field: "content", expected: spec.content as String, observed: reading.content } }
-  else if !fabric_storage_marker_mode_matches(spec: spec.mode, observed: reading.mode) { FabricStorageMarkerMismatched { field: "mode", expected: file_mode_octal(mode: spec.mode), observed: reading.mode } }
-  else if !(trim(s: reading.owner) == (spec.owner as String)) { FabricStorageMarkerMismatched { field: "owner", expected: spec.owner as String, observed: reading.owner } }
-  else if !(trim(s: reading.group) == (spec.group as String)) { FabricStorageMarkerMismatched { field: "group", expected: spec.group as String, observed: reading.group } }
+  else if !fabric_storage_marker_mode_matches(spec: spec.mode, observed: reading.mode) { FabricStorageMarkerMismatched { field: "mode", expected: extdeps.access.posix.file_mode_octal(mode: spec.mode), observed: reading.mode } }
+  else if !(std.algebra.trim(s: reading.owner) == (spec.owner as String)) { FabricStorageMarkerMismatched { field: "owner", expected: spec.owner as String, observed: reading.owner } }
+  else if !(std.algebra.trim(s: reading.group) == (spec.group as String)) { FabricStorageMarkerMismatched { field: "group", expected: spec.group as String, observed: reading.group } }
   else { FabricStorageMarkerExact }
 }
 
-fn fabric_storage_placed_on(realization: ProdRoleRealization, instance: HostDashboardInstance) -> Bool {
+fn fabric_storage_placed_on(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   match realization {
-    ProdRoleRealizedBy { holder } => holder.instance.deployment == instance.deployment
-    ProdRoleRealizationRefused { cause: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => holder.instance.deployment == instance.deployment
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => false
   }
 }
 
-fn fabric_storage_endpoint_for(host: HostIdentity) -> NonEmptyStr? {
-  match fleet_intent_network.tailnet_domain {
+fn fabric_storage_endpoint_for(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_intent_network.fleet_intent_network.tailnet_domain {
     Absent => none
-    Present { value: domain } => Present { value: join(["https://", host as String, ".", domain as String, ":", to_string(fabric_storage_https_port), fabric_storage_route_prefix], "") as NonEmptyStr }
+    Present { value: domain } => Present { value: join(["https://", host as String, ".", domain as String, ":", to_string(fabric_storage_https_port), gunbc.fabric.fabric_storage_address.fabric_storage_route_prefix], "") as std.types.NonEmptyStr }
   }
 }
 
-fn fabric_storage_placement_under(realization: ProdRoleRealization) -> FabricStoragePlacement {
+fn fabric_storage_placement_under(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization) -> FabricStoragePlacement {
   match realization {
-    ProdRoleRealizationRefused { cause } => FabricStoragePlacementRefused { cause: cause }
-    ProdRoleRealizedBy { holder } => {
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause } => FabricStoragePlacementRefused { cause: cause }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => {
       let instance = holder.instance
-      let host = instance.host_identity as String as HostIdentity
+      let host = instance.host_identity as String as product.host_identity.HostIdentity
       match fabric_storage_endpoint_for(host: host) {
         Absent => FabricStorageUnplaced
         Present { value: e } => FabricStoragePlaced {
@@ -177,100 +147,100 @@ fn fabric_storage_placement_under(realization: ProdRoleRealization) -> FabricSto
   }
 }
 
-fn fabric_storage_directory(member: NonEmptyStr, path: NonEmptyStr, writes: Bool) -> ManagedDirectory {
-  let service = srv1_dashboard_service_principal()
-  ManagedDirectory {
+fn fabric_storage_directory(member: std.types.NonEmptyStr, path: std.types.NonEmptyStr, writes: Bool) -> gunbc.managed_directory.ManagedDirectory {
+  let service = gunbc.managed_directory.srv1_dashboard_service_principal()
+  gunbc.managed_directory.ManagedDirectory {
     member: member,
-    path: path as String as FilePath,
+    path: path as String as std.types.FilePath,
     owner: service,
     group_principal: service,
     dependents: [
-      DirectoryDependent { who: service, needs: if writes { [Read, Write, Execute] } else { [Execute] } },
+      gunbc.managed_directory.DirectoryDependent { who: service, needs: if writes { [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] } else { [std.effect_grant.Execute] } },
     ],
-    ownership: Ensured,
-    entries: EntriesUnmanaged,
+    ownership: gunbc.ownership.Ensured,
+    entries: gunbc.managed_directory.EntriesUnmanaged,
   }
 }
 
-fn fabric_storage_door_dependents() -> List<DirectoryDependent> {
-  let service = srv1_dashboard_service_principal()
+fn fabric_storage_door_dependents() -> std.types.List<gunbc.managed_directory.DirectoryDependent> {
+  let service = gunbc.managed_directory.srv1_dashboard_service_principal()
   [
-    DirectoryDependent { who: service, needs: [Read, Write, Execute] },
-    DirectoryDependent { who: fleet_posix_ci_runner_user, needs: [Execute] },
+    gunbc.managed_directory.DirectoryDependent { who: service, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] },
+    gunbc.managed_directory.DirectoryDependent { who: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_user, needs: [std.effect_grant.Execute] },
   ]
 }
 
-fn fabric_storage_door_directory(instance: HostDashboardInstance) -> ManagedDirectory {
-  ManagedDirectory {
+fn fabric_storage_door_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.managed_directory.ManagedDirectory {
+  gunbc.managed_directory.ManagedDirectory {
     member: "fabric-storage-door",
-    path: fabric_storage_door_directory_path(instance: instance) as String as FilePath,
-    owner: srv1_dashboard_service_principal(),
-    group_principal: fleet_posix_ci_runner_user,
+    path: fabric_storage_door_directory_path(instance: instance) as String as std.types.FilePath,
+    owner: gunbc.managed_directory.srv1_dashboard_service_principal(),
+    group_principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_user,
     dependents: fabric_storage_door_dependents(),
-    ownership: Ensured,
-    entries: EntriesUnmanaged,
+    ownership: gunbc.ownership.Ensured,
+    entries: gunbc.managed_directory.EntriesUnmanaged,
   }
 }
 
 type FabricDoorWriteGrant
   = DoorWritesEveryHead
-  | DoorWritesOnlyHead { head: NonEmptyStr }
+  | DoorWritesOnlyHead { head: std.types.NonEmptyStr }
 
 type FabricDoorLocalWriter {
-  account: NonEmptyStr
+  account: std.types.NonEmptyStr
   grant: FabricDoorWriteGrant
 }
 
-data fabric_storage_door_quota_writer_perms: PermissionBits = PermissionBits { read: false, write: false, execute: true }
+data fabric_storage_door_quota_writer_perms: extdeps.access.posix.PermissionBits = extdeps.access.posix.PermissionBits { read: false, write: false, execute: true }
 
-fn fabric_storage_door_local_writers() -> List<FabricDoorLocalWriter> {
+fn fabric_storage_door_local_writers() -> std.types.List<FabricDoorLocalWriter> {
   concat(
     map(fabric_storage_door_dependents(), d => FabricDoorLocalWriter { account: d.who.name, grant: DoorWritesEveryHead }),
     [FabricDoorLocalWriter {
-      account: fleet_posix_publication_principal_label,
-      grant: DoorWritesOnlyHead { head: quota_partition(limit: github_core_rate_limit) as String as NonEmptyStr },
+      account: gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_principal_label,
+      grant: DoorWritesOnlyHead { head: product.capacity.quota.quota_partition(limit: extdeps.github.rate_limits.github_core_rate_limit) as String as std.types.NonEmptyStr },
     }],
   )
 }
 
-fn fabric_storage_door_connect_grants(instance: HostDashboardInstance) -> List<DirectoryAclGrant> {
+fn fabric_storage_door_connect_grants(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.owned_directory.DirectoryAclGrant> {
   [
-    directory_acl_grant_for(
+    gunbc.owned_directory.directory_acl_grant_for(
       path: fabric_storage_door_directory_path(instance: instance),
-      user: fleet_posix_publication_user_on(host: instance.host_identity),
+      user: gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_user_on(host: instance.host_identity),
       perms: fabric_storage_door_quota_writer_perms,
-      principal: fleet_posix_publication_principal_label,
+      principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_principal_label,
       host: instance.host_identity,
     ),
   ]
 }
 
-fn fabric_storage_door_connectors() -> List<NonEmptyStr> {
+fn fabric_storage_door_connectors() -> std.types.List<std.types.NonEmptyStr> {
   concat(
     map(fabric_storage_door_dependents(), d => d.who.name),
-    [fleet_posix_publication_principal_label],
+    [gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_principal_label],
   )
 }
 
 type FabricStorageEntryMode
-  = FabricStorageEntryModeDerived { mode: FileMode }
-  | FabricStorageEntryModeRefused { detail: NonEmptyStr }
+  = FabricStorageEntryModeDerived { mode: extdeps.access.posix.FileMode }
+  | FabricStorageEntryModeRefused { detail: std.types.NonEmptyStr }
 
-fn fabric_storage_entry_mode_of(objects: ManagedDirectory, heads: ManagedDirectory) -> FabricStorageEntryMode {
-  match managed_directory_entry_mode(d: objects) {
-    ManagedEntryModeRefused { member, path: _, reason } => FabricStorageEntryModeRefused { detail: join([member as String, ": ", reason as String], "") as NonEmptyStr }
-    ManagedEntryModeDerived { mode: o } =>
-      match managed_directory_entry_mode(d: heads) {
-        ManagedEntryModeRefused { member, path: _, reason } => FabricStorageEntryModeRefused { detail: join([member as String, ": ", reason as String], "") as NonEmptyStr }
-        ManagedEntryModeDerived { mode: h } =>
-          if file_mode_bits(mode: o) == file_mode_bits(mode: h) { FabricStorageEntryModeDerived { mode: o } }
-          else { FabricStorageEntryModeRefused { detail: "the objects and heads areas derive different entry modes" as NonEmptyStr } }
+fn fabric_storage_entry_mode_of(objects: gunbc.managed_directory.ManagedDirectory, heads: gunbc.managed_directory.ManagedDirectory) -> FabricStorageEntryMode {
+  match gunbc.managed_directory.managed_directory_entry_mode(d: objects) {
+    gunbc.managed_directory.ManagedEntryModeRefused { member, path: _, reason } => FabricStorageEntryModeRefused { detail: join([member as String, ": ", reason as String], "") as std.types.NonEmptyStr }
+    gunbc.managed_directory.ManagedEntryModeDerived { mode: o } =>
+      match gunbc.managed_directory.managed_directory_entry_mode(d: heads) {
+        gunbc.managed_directory.ManagedEntryModeRefused { member, path: _, reason } => FabricStorageEntryModeRefused { detail: join([member as String, ": ", reason as String], "") as std.types.NonEmptyStr }
+        gunbc.managed_directory.ManagedEntryModeDerived { mode: h } =>
+          if extdeps.access.posix.file_mode_bits(mode: o) == extdeps.access.posix.file_mode_bits(mode: h) { FabricStorageEntryModeDerived { mode: o } }
+          else { FabricStorageEntryModeRefused { detail: "the objects and heads areas derive different entry modes" as std.types.NonEmptyStr } }
       }
   }
 }
 
-fn fabric_storage_entry_mode(instance: HostDashboardInstance) -> FabricStorageEntryMode {
-  let areas = fabric_store_area_paths(members: fabric_storage_slots, instance: instance)
+fn fabric_storage_entry_mode(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> FabricStorageEntryMode {
+  let areas = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance)
   fabric_storage_entry_mode_of(
     objects: fabric_storage_directory(member: "fabric-storage-objects", path: areas.objects, writes: true),
     heads: fabric_storage_directory(member: "fabric-storage-heads", path: areas.heads, writes: true),
@@ -278,40 +248,40 @@ fn fabric_storage_entry_mode(instance: HostDashboardInstance) -> FabricStorageEn
 }
 
 type FabricStorage sole_constructor {
-  instance: NonEmptyStr
-  ops: FabricStorageOperations
+  instance: std.types.NonEmptyStr
+  ops: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations
 }
 
 type FabricStoragePlacedRoot
   = FabricStoragePlacedRootReady { store: FabricStorage }
-  | FabricStoragePlacedRootRefused { detail: NonEmptyStr }
+  | FabricStoragePlacedRootRefused { detail: std.types.NonEmptyStr }
 
-fn fabric_storage_placed_store(instance: HostDashboardInstance) -> FabricStoragePlacedRoot {
+fn fabric_storage_placed_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> FabricStoragePlacedRoot {
   match fabric_storage_entry_mode(instance: instance) {
     FabricStorageEntryModeRefused { detail } => FabricStoragePlacedRootRefused { detail: detail }
     FabricStorageEntryModeDerived { mode } =>
-      match fabric_store_open(members: fabric_storage_slots, instance: instance, entry_mode: Present { value: mode }) {
-        FabricStoreUnready { area: a, detail: d } =>
-          FabricStoragePlacedRootRefused { detail: join(["the fabric DB (", a, ") is not standing: ", d], "") as NonEmptyStr }
-        FabricStoreReady { store: ops } => FabricStoragePlacedRootReady { store: FabricStorage { instance: instance.instance_id, ops: ops } }
+      match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, entry_mode: Present { value: mode }) {
+        gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } =>
+          FabricStoragePlacedRootRefused { detail: join(["the fabric DB (", a, ") is not standing: ", d], "") as std.types.NonEmptyStr }
+        gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: ops } => FabricStoragePlacedRootReady { store: FabricStorage { instance: instance.instance_id, ops: ops } }
       }
   }
 }
 
 type FabricStateStorage sole_constructor {
-  instance: NonEmptyStr
-  ops: FabricStorageOperations
+  instance: std.types.NonEmptyStr
+  ops: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations
 }
 
 type FabricStateStorageReading
   = FabricStateStorageReady { store: FabricStateStorage }
-  | FabricStateStorageUnready { detail: NonEmptyStr }
+  | FabricStateStorageUnready { detail: std.types.NonEmptyStr }
 
-fn fabric_state_storage_store(instance: HostDashboardInstance) -> FabricStateStorageReading {
-  match fabric_store_open(members: fabric_storage_state_slots, instance: instance, entry_mode: none) {
-    FabricStoreUnready { area: a, detail: d } =>
-      FabricStateStorageUnready { detail: join(["the fabric state store (", a, ") is not standing: ", d], "") as NonEmptyStr }
-    FabricStoreReady { store: ops } => FabricStateStorageReady { store: FabricStateStorage { instance: instance.instance_id, ops: ops } }
+fn fabric_state_storage_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> FabricStateStorageReading {
+  match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_state_slots, instance: instance, entry_mode: none) {
+    gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } =>
+      FabricStateStorageUnready { detail: join(["the fabric state store (", a, ") is not standing: ", d], "") as std.types.NonEmptyStr }
+    gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: ops } => FabricStateStorageReady { store: FabricStateStorage { instance: instance.instance_id, ops: ops } }
   }
 }
 
@@ -319,30 +289,30 @@ type FabricStorageNamespace
   = FabricPublicNamespace { store: FabricStorage }
   | FabricStateNamespace { store: FabricStateStorage }
 
-fn fabric_namespace_ops(namespace: FabricStorageNamespace) -> FabricStorageOperations {
+fn fabric_namespace_ops(namespace: FabricStorageNamespace) -> gunbc.fabric.fabric_storage_file_store.FabricStorageOperations {
   match namespace {
     FabricPublicNamespace { store } => store.ops
     FabricStateNamespace { store } => store.ops
   }
 }
 
-fn fabric_namespace_head(namespace: FabricStorageNamespace, name: NonEmptyStr) -> FabricHeadRead {
-  fabric_storage_file_head(root: fabric_namespace_ops(namespace: namespace), name: name)
+fn fabric_namespace_head(namespace: FabricStorageNamespace, name: std.types.NonEmptyStr) -> std.fabric_storage.FabricHeadRead {
+  gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: fabric_namespace_ops(namespace: namespace), name: name)
 }
 
-fn fabric_namespace_append(namespace: FabricStorageNamespace, name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> FabricHeadAdvance {
-  fabric_storage_file_append(root: fabric_namespace_ops(namespace: namespace), name: name, expected: expected, object: object)
+fn fabric_namespace_append(namespace: FabricStorageNamespace, name: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation, object: std.fabric_storage.FabricObject) -> std.fabric_storage.FabricHeadAdvance {
+  gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: fabric_namespace_ops(namespace: namespace), name: name, expected: expected, object: object)
 }
 
-fn fabric_namespace_closure(namespace: FabricStorageNamespace, name: NonEmptyStr, bound: Nat) -> FabricClosureRead {
-  fabric_storage_file_closure(root: fabric_namespace_ops(namespace: namespace), name: name, bound: bound)
+fn fabric_namespace_closure(namespace: FabricStorageNamespace, name: std.types.NonEmptyStr, bound: std.nat.Nat) -> std.fabric_storage.FabricClosureRead {
+  gunbc.fabric.fabric_storage_file_store.fabric_storage_file_closure(root: fabric_namespace_ops(namespace: namespace), name: name, bound: bound)
 }
 
-fn fabric_storage_store_directories(instance: HostDashboardInstance) -> List<ManagedDirectory> {
+fn fabric_storage_store_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.managed_directory.ManagedDirectory> {
   let root = fabric_storage_store_root(instance: instance)
-  let areas = fabric_store_area_paths(members: fabric_storage_slots, instance: instance)
+  let areas = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance)
   let state_root = fabric_state_storage_root(instance: instance)
-  let state_areas = fabric_store_area_paths(members: fabric_storage_state_slots, instance: instance)
+  let state_areas = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_state_slots, instance: instance)
   [
     fabric_storage_directory(member: "fabric-storage-root", path: root, writes: false),
     fabric_storage_directory(member: "fabric-storage-objects", path: areas.objects, writes: true),
@@ -355,19 +325,19 @@ fn fabric_storage_store_directories(instance: HostDashboardInstance) -> List<Man
   ]
 }
 
-fn fabric_storage_directory_demands(realization: ProdRoleRealization, instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn fabric_storage_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   if fabric_storage_placed_on(realization: realization, instance: instance) {
-    map(fabric_storage_store_directories(instance: instance), d => OwnedDirectoryManaged { directory: d })
+    map(fabric_storage_store_directories(instance: instance), d => gunbc.owned_directory.OwnedDirectoryManaged { directory: d })
   } else {
     []
   }
 }
 
-fn fabric_storage_state_directory(member: NonEmptyStr, path: NonEmptyStr) -> ManagedDirectory {
-  let service = srv1_dashboard_service_principal()
-  ManagedDirectory {
-    member: member, path: path as String as FilePath, owner: service, group_principal: service,
-    dependents: [DirectoryDependent { who: service, needs: [Read, Write, Execute] }],
-    ownership: Ensured, entries: EntriesUnmanaged,
+fn fabric_storage_state_directory(member: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> gunbc.managed_directory.ManagedDirectory {
+  let service = gunbc.managed_directory.srv1_dashboard_service_principal()
+  gunbc.managed_directory.ManagedDirectory {
+    member: member, path: path as String as std.types.FilePath, owner: service, group_principal: service,
+    dependents: [gunbc.managed_directory.DirectoryDependent { who: service, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] }],
+    ownership: gunbc.ownership.Ensured, entries: gunbc.managed_directory.EntriesUnmanaged,
   }
 }

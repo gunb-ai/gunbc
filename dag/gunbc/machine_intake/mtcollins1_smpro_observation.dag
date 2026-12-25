@@ -1,19 +1,16 @@
 module gunbc.machine_intake.mtcollins1_smpro_observation
 
-import extdeps.bmc.ipmi_master_write_read { MasterWriteReadBus, PrivateBus }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_endpoint }
-import gunbc.machine_intake.ampere_smpro_observation { SmproSiteStanding, SmproTarget, SiteFromOperatorBrief, smpro_site_admit }
 
-fn mtcollins1_smpro_site() -> SmproSiteStanding {
-  smpro_site_admit(
-    endpoint: mtcollins1_endpoint,
-    bus: MasterWriteReadBus { channel: 0, bus_id: 2, bus_type: PrivateBus },
+fn mtcollins1_smpro_site() -> gunbc.machine_intake.ampere_smpro_observation.SmproSiteStanding {
+  gunbc.machine_intake.ampere_smpro_observation.smpro_site_admit(
+    endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint,
+    bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus { channel: 0, bus_id: 2, bus_type: extdeps.bmc.ipmi_master_write_read.PrivateBus },
     targets: [
-      SmproTarget { socket: 0, seven_bit_address: 79 },
-      SmproTarget { socket: 1, seven_bit_address: 78 },
+      gunbc.machine_intake.ampere_smpro_observation.SmproTarget { socket: 0, seven_bit_address: 79 },
+      gunbc.machine_intake.ampere_smpro_observation.SmproTarget { socket: 1, seven_bit_address: 78 },
     ],
     control_socket: 0,
-    evidence: SiteFromOperatorBrief {
+    evidence: gunbc.machine_intake.ampere_smpro_observation.SiteFromOperatorBrief {
       relay: "eager-owl-205 msg_adb16d8a-90bd-443f-9440-cad493921cfd: 'IPMI Master Write-Read (netfn 0x06 cmd 0x52, bus 2), socket 0 at 0x4F first as the transport control, then socket 1 at 0x4E'",
       private_bus_is_a_bet: true,
     },

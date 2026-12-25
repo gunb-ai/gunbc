@@ -1,43 +1,30 @@
 module test.claim.srv3.srv3_os_install_diagnostic_witness
 
-import extdeps.bmc.redfish_boot_override { BootTargetNone }
-import extdeps.bmc.types { BootOverrideDisabled, BootOverrideOnce, BootTargetCd }
-import extdeps.bmc.types { RedfishBootSourceOverrideEnabled }
-import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuilt, ubuntu_seeded_install_media_built }
-import extdeps.router.verizon_cr1000a { Cr1000aDhcpLeaseTable }
-import extdeps.bmc.types { On }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.network_identity_subsumption { srv3_post_install_lease_table_fixture, srv3_pre_install_lease_table }
-import gunbc.srv3.srv3_os_install_diagnostic { IsoServeReadinessObservation, NbdServePortObservation, NbdServeProcessObservation, AutoinstallRunning, BmcVirtualMediaObservation, BootAttemptInProgress, BootOverrideConsumedNoInstall, BootProgressNone, BootProgressOsRunning, InstallerHungVerdict, IsoPresent, KvmFirmwareMenu, KvmObservation, KvmUnknown, NbdkitAbsent, OsInstallActuationObservations, OsInstallAttemptIntent, OsInstalledVerdict, ReadyToBootVerdict, RedfishSystemBootObservation, ServePortAbsent, ServePortListening, ServeProcessesPresent, SolConsoleContentObservation, TokenPresent, VirtualMediaServeDown, bmc_install_debug_checklist_surface_count_is_seven, classify_nbd_serve_readiness, classify_router_lease_table, diagnose_os_install_actuation, diagnose_srv3_install, install_diagnostic_verdict_is_boot_override_consumed_failure, install_diagnostic_verdict_is_os_installed, install_diagnostic_verdict_is_ready_to_boot, srv3_install_hang_no_installer_progress_ms, srv3_install_hang_no_router_lease_ms, srv3_os_install_attempt_intent_for, srv3_os_install_diagnostic_runbook_is_declared, srv3_remote_bmc_probe_observation }
-import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media_input_for }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { byte_size }
-import std.types { Milliseconds, NonEmptyStr }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn base_observations(
-  serve_process: NbdServeProcessObservation,
-  serve_port: NbdServePortObservation,
-  iso: IsoServeReadinessObservation,
-  redfish_boot_enabled: RedfishBootSourceOverrideEnabled,
-  elapsed_ms: Milliseconds,
-  sol: SolConsoleContentObservation,
-  router_table: Cr1000aDhcpLeaseTable,
-) -> OsInstallActuationObservations {
-  OsInstallActuationObservations {
+  serve_process: gunbc.srv3.srv3_os_install_diagnostic.NbdServeProcessObservation,
+  serve_port: gunbc.srv3.srv3_os_install_diagnostic.NbdServePortObservation,
+  iso: gunbc.srv3.srv3_os_install_diagnostic.IsoServeReadinessObservation,
+  redfish_boot_enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled,
+  elapsed_ms: std.types.Milliseconds,
+  sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation,
+  router_table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable,
+) -> gunbc.srv3.srv3_os_install_diagnostic.OsInstallActuationObservations {
+  gunbc.srv3.srv3_os_install_diagnostic.OsInstallActuationObservations {
     serve_process: serve_process,
     serve_port: serve_port,
-    bmc_session: TokenPresent,
+    bmc_session: gunbc.srv3.srv3_os_install_diagnostic.TokenPresent,
     iso_readiness: iso,
-    redfish_system: RedfishSystemBootObservation {
-      power_state: On,
+    redfish_system: gunbc.srv3.srv3_os_install_diagnostic.RedfishSystemBootObservation {
+      power_state: extdeps.bmc.types.On,
       boot_override_enabled: redfish_boot_enabled,
-      boot_override_target: BootTargetCd,
-      boot_progress: BootProgressNone,
+      boot_override_target: extdeps.bmc.types.BootTargetCd,
+      boot_progress: gunbc.srv3.srv3_os_install_diagnostic.BootProgressNone,
     },
-    virtual_media: BmcVirtualMediaObservation {
+    virtual_media: gunbc.srv3.srv3_os_install_diagnostic.BmcVirtualMediaObservation {
       inserted_or_connected: true,
       image_or_endpoint: Present { value: srv3_diagnostic_intent_fixture.iso_path },
       connected_to_expected_port: true,
@@ -45,23 +32,23 @@ fn base_observations(
     },
     sol_console: sol,
     router_lease_table: router_table,
-    kvm: KvmObservation {
-      video_state: KvmUnknown,
+    kvm: gunbc.srv3.srv3_os_install_diagnostic.KvmObservation {
+      video_state: gunbc.srv3.srv3_os_install_diagnostic.KvmUnknown,
       keyboard_accepted: true,
     },
     elapsed_since_boot_once_ms: elapsed_ms,
   }
 }
 
-fn serve_ready_sol_silent_pre_boot_observations() -> OsInstallActuationObservations {
+fn serve_ready_sol_silent_pre_boot_observations() -> gunbc.srv3.srv3_os_install_diagnostic.OsInstallActuationObservations {
   base_observations(
-    serve_process: ServeProcessesPresent,
-    serve_port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-    iso: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-    redfish_boot_enabled: BootOverrideDisabled,
+    serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+    serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+    iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+    redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
     elapsed_ms: 0,
-    sol: SolConsoleContentObservation {
-      bytes_captured: byte_size(0),
+    sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+      bytes_captured: std.measure.byte_size(0),
       duration_ms: 0,
       contains_grub: false,
       contains_subiquity: false,
@@ -70,33 +57,33 @@ fn serve_ready_sol_silent_pre_boot_observations() -> OsInstallActuationObservati
       contains_error: false,
       capture_available: true,
     },
-    router_table: srv3_pre_install_lease_table,
+    router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
   )
 }
 
-data srv3_seeded_user_data_fixture: NonEmptyStr = "#cloud-config\nautoinstall:\n  identity:\n    hostname: srv3\n" as NonEmptyStr
+data srv3_seeded_user_data_fixture: std.types.NonEmptyStr = "#cloud-config\nautoinstall:\n  identity:\n    hostname: srv3\n" as std.types.NonEmptyStr
 
-data srv3_diagnostic_image_fixture: UbuntuSeededInstallMediaBuilt = ubuntu_seeded_install_media_built(
-  input: srv3_seeded_install_media_input_for(user_data_body: srv3_seeded_user_data_fixture),
+data srv3_diagnostic_image_fixture: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(
+  input: gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media_input_for(user_data_body: srv3_seeded_user_data_fixture),
   output_digest: "abababababababababababababababababababababababababababababababab",
 )
 
-data srv3_diagnostic_intent_fixture: OsInstallAttemptIntent = srv3_os_install_attempt_intent_for(
+data srv3_diagnostic_intent_fixture: gunbc.srv3.srv3_os_install_diagnostic.OsInstallAttemptIntent = gunbc.srv3.srv3_os_install_diagnostic.srv3_os_install_attempt_intent_for(
   image: srv3_diagnostic_image_fixture,
   iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso",
 )
 
 test fn serve_absent_is_not_ready_to_boot() -> Bool {
-  let verdict = diagnose_os_install_actuation(
+  let verdict = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
     observations: base_observations(
-      serve_process: NbdkitAbsent,
-      serve_port: ServePortAbsent,
-      iso: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      redfish_boot_enabled: BootOverrideDisabled,
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.NbdkitAbsent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortAbsent,
+      iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
       elapsed_ms: 0,
-      sol: SolConsoleContentObservation {
-        bytes_captured: byte_size(0),
+      sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
         duration_ms: 0,
         contains_grub: false,
         contains_subiquity: false,
@@ -105,19 +92,19 @@ test fn serve_absent_is_not_ready_to_boot() -> Bool {
         contains_error: false,
         capture_available: true,
       },
-      router_table: srv3_pre_install_lease_table,
+      router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
     ),
   )
-  verdict == VirtualMediaServeDown
-    && !install_diagnostic_verdict_is_ready_to_boot(verdict: verdict)
+  verdict == gunbc.srv3.srv3_os_install_diagnostic.VirtualMediaServeDown
+    && !gunbc.srv3.srv3_os_install_diagnostic.install_diagnostic_verdict_is_ready_to_boot(verdict: verdict)
 }
 
 test fn wrong_iso_hash_refuses_serve_ready() -> Bool {
-  match classify_nbd_serve_readiness(
-    process: ServeProcessesPresent,
-    port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-    session: TokenPresent,
-    iso: IsoPresent { observed_sha256: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" },
+  match gunbc.srv3.srv3_os_install_diagnostic.classify_nbd_serve_readiness(
+    process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+    port: (gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true }),
+    session: gunbc.srv3.srv3_os_install_diagnostic.TokenPresent,
+    iso: (gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" }),
     intent: srv3_diagnostic_intent_fixture,
   ) {
     IsoHashMismatch => true
@@ -126,16 +113,16 @@ test fn wrong_iso_hash_refuses_serve_ready() -> Bool {
 }
 
 test fn boot_override_consumed_without_install_evidence() -> Bool {
-  let verdict = diagnose_os_install_actuation(
+  let verdict = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
     observations: base_observations(
-      serve_process: ServeProcessesPresent,
-      serve_port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-      iso: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      redfish_boot_enabled: BootOverrideDisabled,
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
       elapsed_ms: 120000,
-      sol: SolConsoleContentObservation {
-        bytes_captured: byte_size(0),
+      sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
         duration_ms: 120000,
         contains_grub: false,
         contains_subiquity: false,
@@ -144,21 +131,21 @@ test fn boot_override_consumed_without_install_evidence() -> Bool {
         contains_error: false,
         capture_available: true,
       },
-      router_table: srv3_pre_install_lease_table,
+      router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
     ),
   )
-  install_diagnostic_verdict_is_boot_override_consumed_failure(verdict: verdict)
-    && verdict == BootOverrideConsumedNoInstall
+  gunbc.srv3.srv3_os_install_diagnostic.install_diagnostic_verdict_is_boot_override_consumed_failure(verdict: verdict)
+    && verdict == gunbc.srv3.srv3_os_install_diagnostic.BootOverrideConsumedNoInstall
 }
 
 test fn only_bmc_static_lease_is_not_os_installed() -> Bool {
-  match classify_router_lease_table(
-    table: srv3_pre_install_lease_table,
-    fleet_slot: operator_host_srv3,
+  match gunbc.srv3.srv3_os_install_diagnostic.classify_router_lease_table(
+    table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
   ) {
     OnlyBmcLeasePresent =>
-      !install_diagnostic_verdict_is_os_installed(
-        verdict: diagnose_os_install_actuation(
+      !gunbc.srv3.srv3_os_install_diagnostic.install_diagnostic_verdict_is_os_installed(
+        verdict: gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
           intent: srv3_diagnostic_intent_fixture,
           observations: serve_ready_sol_silent_pre_boot_observations(),
         ),
@@ -168,27 +155,27 @@ test fn only_bmc_static_lease_is_not_os_installed() -> Bool {
 }
 
 test fn router_srv3_dynamic_lease_is_os_installed() -> Bool {
-  let verdict = diagnose_os_install_actuation(
+  let verdict = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
-    observations: OsInstallActuationObservations {
-      serve_process: ServeProcessesPresent,
-      serve_port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-      bmc_session: TokenPresent,
-      iso_readiness: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      redfish_system: RedfishSystemBootObservation {
-        power_state: On,
-        boot_override_enabled: BootOverrideDisabled,
-        boot_override_target: BootTargetNone,
-        boot_progress: BootProgressOsRunning,
+    observations: gunbc.srv3.srv3_os_install_diagnostic.OsInstallActuationObservations {
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      bmc_session: gunbc.srv3.srv3_os_install_diagnostic.TokenPresent,
+      iso_readiness: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_system: gunbc.srv3.srv3_os_install_diagnostic.RedfishSystemBootObservation {
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideDisabled,
+        boot_override_target: extdeps.bmc.types.BootTargetNone,
+        boot_progress: gunbc.srv3.srv3_os_install_diagnostic.BootProgressOsRunning,
       },
-      virtual_media: BmcVirtualMediaObservation {
+      virtual_media: gunbc.srv3.srv3_os_install_diagnostic.BmcVirtualMediaObservation {
         inserted_or_connected: false,
         image_or_endpoint: Absent,
         connected_to_expected_port: false,
         bmc_session_valid: true,
       },
-      sol_console: SolConsoleContentObservation {
-        bytes_captured: byte_size(4096),
+      sol_console: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(4096),
         duration_ms: 600000,
         contains_grub: false,
         contains_subiquity: false,
@@ -197,40 +184,40 @@ test fn router_srv3_dynamic_lease_is_os_installed() -> Bool {
         contains_error: false,
         capture_available: true,
       },
-      router_lease_table: srv3_post_install_lease_table_fixture,
-      kvm: KvmObservation {
-        video_state: KvmFirmwareMenu,
+      router_lease_table: gunbc.network_identity_subsumption.srv3_post_install_lease_table_fixture,
+      kvm: gunbc.srv3.srv3_os_install_diagnostic.KvmObservation {
+        video_state: gunbc.srv3.srv3_os_install_diagnostic.KvmFirmwareMenu,
         keyboard_accepted: false,
       },
-      elapsed_since_boot_once_ms: srv3_install_hang_no_router_lease_ms,
+      elapsed_since_boot_once_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms,
     },
   )
-  install_diagnostic_verdict_is_os_installed(verdict: verdict)
-    && verdict == OsInstalledVerdict
+  gunbc.srv3.srv3_os_install_diagnostic.install_diagnostic_verdict_is_os_installed(verdict: verdict)
+    && verdict == gunbc.srv3.srv3_os_install_diagnostic.OsInstalledVerdict
 }
 
 test fn kvm_frozen_alone_does_not_dominate_router_success() -> Bool {
-  let verdict = diagnose_os_install_actuation(
+  let verdict = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
-    observations: OsInstallActuationObservations {
-      serve_process: ServeProcessesPresent,
-      serve_port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-      bmc_session: TokenPresent,
-      iso_readiness: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      redfish_system: RedfishSystemBootObservation {
-        power_state: On,
-        boot_override_enabled: BootOverrideDisabled,
-        boot_override_target: BootTargetNone,
-        boot_progress: BootProgressOsRunning,
+    observations: gunbc.srv3.srv3_os_install_diagnostic.OsInstallActuationObservations {
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      bmc_session: gunbc.srv3.srv3_os_install_diagnostic.TokenPresent,
+      iso_readiness: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_system: gunbc.srv3.srv3_os_install_diagnostic.RedfishSystemBootObservation {
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideDisabled,
+        boot_override_target: extdeps.bmc.types.BootTargetNone,
+        boot_progress: gunbc.srv3.srv3_os_install_diagnostic.BootProgressOsRunning,
       },
-      virtual_media: BmcVirtualMediaObservation {
+      virtual_media: gunbc.srv3.srv3_os_install_diagnostic.BmcVirtualMediaObservation {
         inserted_or_connected: false,
         image_or_endpoint: Absent,
         connected_to_expected_port: false,
         bmc_session_valid: true,
       },
-      sol_console: SolConsoleContentObservation {
-        bytes_captured: byte_size(0),
+      sol_console: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
         duration_ms: 0,
         contains_grub: false,
         contains_subiquity: false,
@@ -239,29 +226,29 @@ test fn kvm_frozen_alone_does_not_dominate_router_success() -> Bool {
         contains_error: false,
         capture_available: false,
       },
-      router_lease_table: srv3_post_install_lease_table_fixture,
-      kvm: KvmObservation {
-        video_state: KvmFirmwareMenu,
+      router_lease_table: gunbc.network_identity_subsumption.srv3_post_install_lease_table_fixture,
+      kvm: gunbc.srv3.srv3_os_install_diagnostic.KvmObservation {
+        video_state: gunbc.srv3.srv3_os_install_diagnostic.KvmFirmwareMenu,
         keyboard_accepted: false,
       },
       elapsed_since_boot_once_ms: 0,
     },
   )
-  verdict == OsInstalledVerdict
+  verdict == gunbc.srv3.srv3_os_install_diagnostic.OsInstalledVerdict
 }
 
 test fn sol_silent_past_timeout_is_hung_or_inconclusive_not_success() -> Bool {
-  let hung = diagnose_os_install_actuation(
+  let hung = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
     observations: base_observations(
-      serve_process: ServeProcessesPresent,
-      serve_port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-      iso: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      redfish_boot_enabled: BootOverrideDisabled,
-      elapsed_ms: srv3_install_hang_no_router_lease_ms,
-      sol: SolConsoleContentObservation {
-        bytes_captured: byte_size(0),
-        duration_ms: srv3_install_hang_no_installer_progress_ms,
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
+      elapsed_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms,
+      sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
+        duration_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms,
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -269,44 +256,44 @@ test fn sol_silent_past_timeout_is_hung_or_inconclusive_not_success() -> Bool {
         contains_error: false,
         capture_available: true,
       },
-      router_table: srv3_pre_install_lease_table,
+      router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
     ),
   )
-  hung == InstallerHungVerdict
-    && !install_diagnostic_verdict_is_os_installed(verdict: hung)
+  hung == gunbc.srv3.srv3_os_install_diagnostic.InstallerHungVerdict
+    && !gunbc.srv3.srv3_os_install_diagnostic.install_diagnostic_verdict_is_os_installed(verdict: hung)
 }
 
 test fn serve_ready_pre_boot_is_ready_to_boot() -> Bool {
-  let verdict = diagnose_os_install_actuation(
+  let verdict = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
     observations: serve_ready_sol_silent_pre_boot_observations(),
   )
-  install_diagnostic_verdict_is_ready_to_boot(verdict: verdict)
-    && verdict == ReadyToBootVerdict
+  gunbc.srv3.srv3_os_install_diagnostic.install_diagnostic_verdict_is_ready_to_boot(verdict: verdict)
+    && verdict == gunbc.srv3.srv3_os_install_diagnostic.ReadyToBootVerdict
 }
 
 test fn boot_once_armed_is_boot_attempt_in_progress() -> Bool {
-  let verdict = diagnose_os_install_actuation(
+  let verdict = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
-    observations: OsInstallActuationObservations {
-      serve_process: ServeProcessesPresent,
-      serve_port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-      bmc_session: TokenPresent,
-      iso_readiness: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      redfish_system: RedfishSystemBootObservation {
-        power_state: On,
-        boot_override_enabled: BootOverrideOnce,
-        boot_override_target: BootTargetCd,
-        boot_progress: BootProgressNone,
+    observations: gunbc.srv3.srv3_os_install_diagnostic.OsInstallActuationObservations {
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      bmc_session: gunbc.srv3.srv3_os_install_diagnostic.TokenPresent,
+      iso_readiness: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_system: gunbc.srv3.srv3_os_install_diagnostic.RedfishSystemBootObservation {
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideOnce,
+        boot_override_target: extdeps.bmc.types.BootTargetCd,
+        boot_progress: gunbc.srv3.srv3_os_install_diagnostic.BootProgressNone,
       },
-      virtual_media: BmcVirtualMediaObservation {
+      virtual_media: gunbc.srv3.srv3_os_install_diagnostic.BmcVirtualMediaObservation {
         inserted_or_connected: true,
         image_or_endpoint: Present { value: srv3_diagnostic_intent_fixture.iso_path },
         connected_to_expected_port: true,
         bmc_session_valid: true,
       },
-      sol_console: SolConsoleContentObservation {
-        bytes_captured: byte_size(0),
+      sol_console: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
         duration_ms: 0,
         contains_grub: false,
         contains_subiquity: false,
@@ -315,28 +302,28 @@ test fn boot_once_armed_is_boot_attempt_in_progress() -> Bool {
         contains_error: false,
         capture_available: true,
       },
-      router_lease_table: srv3_pre_install_lease_table,
-      kvm: KvmObservation {
-        video_state: KvmUnknown,
+      router_lease_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
+      kvm: gunbc.srv3.srv3_os_install_diagnostic.KvmObservation {
+        video_state: gunbc.srv3.srv3_os_install_diagnostic.KvmUnknown,
         keyboard_accepted: true,
       },
       elapsed_since_boot_once_ms: 60000,
     },
   )
-  verdict == BootAttemptInProgress
+  verdict == gunbc.srv3.srv3_os_install_diagnostic.BootAttemptInProgress
 }
 
 test fn autoinstall_running_fixture() -> Bool {
-  let verdict = diagnose_os_install_actuation(
+  let verdict = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
     intent: srv3_diagnostic_intent_fixture,
     observations: base_observations(
-      serve_process: ServeProcessesPresent,
-      serve_port: ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
-      iso: IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
-      redfish_boot_enabled: BootOverrideDisabled,
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
       elapsed_ms: 1800000,
-      sol: SolConsoleContentObservation {
-        bytes_captured: byte_size(8192),
+      sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(8192),
         duration_ms: 1800000,
         contains_grub: false,
         contains_subiquity: false,
@@ -345,21 +332,21 @@ test fn autoinstall_running_fixture() -> Bool {
         contains_error: false,
         capture_available: true,
       },
-      router_table: srv3_pre_install_lease_table,
+      router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
     ),
   )
-  verdict == AutoinstallRunning
+  verdict == gunbc.srv3.srv3_os_install_diagnostic.AutoinstallRunning
 }
 
 test fn checklist_surfaces_and_runbook_are_declared() -> Bool {
-  bmc_install_debug_checklist_surface_count_is_seven()
-    && srv3_os_install_diagnostic_runbook_is_declared()
+  gunbc.srv3.srv3_os_install_diagnostic.bmc_install_debug_checklist_surface_count_is_seven()
+    && gunbc.srv3.srv3_os_install_diagnostic.srv3_os_install_diagnostic_runbook_is_declared()
 }
 
 test fn a_remote_bmc_probe_alone_needs_the_serve_observation() -> Bool {
-  match diagnose_srv3_install(
+  match gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
     intent: srv3_diagnostic_intent_fixture,
-    observation: srv3_remote_bmc_probe_observation,
+    observation: gunbc.srv3.srv3_os_install_diagnostic.srv3_remote_bmc_probe_observation,
   ) {
     InconclusiveNeedsServeObservation => true
     _ => false

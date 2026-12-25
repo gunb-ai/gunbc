@@ -1,17 +1,12 @@
 module gunbc.cli_services
 
-import std.types { FilePath, Unit }
-import gunbc.cli_invoke {
-  gunbc_verify_artifacts_transport_argv,
-  gunbc_run_transport_argv
-}
 
 service gunbc.Cli {
   operation Run {
     requires opaque
     input {
-      workdir: FilePath
-      bin_path: FilePath
+      workdir: std.types.FilePath
+      bin_path: std.types.FilePath
       source_roots: List<String>
       entry: String
       function: String
@@ -28,7 +23,7 @@ service gunbc.Cli {
         "-C",
         "{workdir}",
         "{bin_path}",
-        gunbc_run_transport_argv(
+        gunbc.cli_invoke.gunbc_run_transport_argv(
           source_roots: source_roots,
           entry: entry,
           function: function
@@ -43,7 +38,7 @@ service gunbc.Cli {
 
   operation VerifyBuildArtifacts {
     requires opaque
-    input { workdir: FilePath, bin_path: FilePath, artifact_paths: List<String> }
+    input { workdir: std.types.FilePath, bin_path: std.types.FilePath, artifact_paths: List<String> }
     output {
       success: Bool from "exit_success"
       exit_code: Int from "exit_code"
@@ -56,7 +51,7 @@ service gunbc.Cli {
         "-C",
         "{workdir}",
         "{bin_path}",
-        gunbc_verify_artifacts_transport_argv(artifact_paths: artifact_paths)
+        gunbc.cli_invoke.gunbc_verify_artifacts_transport_argv(artifact_paths: artifact_paths)
       ]
     }
     exit {

@@ -1,70 +1,11 @@
 module gunbc.superseded_run_starvation_census
 
-import std.types { Bool, Int, String, Timestamp, NonEmptyStr, Secret }
-import std.measure { Second, second, seconds_per_day }
-import std.algebra { Cons, Empty, list_reverse, trim }
-import extdeps.github.github { default_per_page, max_per_page }
-import extdeps.github.workflow_runs
-import extdeps.github.workflow_runs {
-  GitHubWorkflowRunId,
-  github_workflow_run_id_wire_text,
-  github_workflow_run_id_of_wire,
-  WorkflowRun,
-  WorkflowRunList,
-  WorkflowRunPullRequest,
-  WorkflowJobRunList,
-  WorkflowJobRun,
-  WorkflowRunStatus,
-  WorkflowRunConclusion,
-  Queued,
-  InProgress,
-  Completed,
-  Waiting,
-  Requested,
-  Pending,
-  Success,
-  Failure,
-  Cancelled,
-  Neutral,
-  Skipped,
-  TimedOut,
-  ActionRequired,
-  StartupFailure,
-}
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import extdeps.clock { Clock, clock_timestamp_to_unix_secs, ClockTimestampRead, ClockTimestampObserved, ClockTimestampRefused }
-import extdeps.github.pagination {
-  github_first_page_cursor,
-  github_listing_subject,
-}
-import std.page_fold {
-  page_fold_begin,
-  page_fold_observe,
-  page_fold_demand,
-  page_fold_finish,
-  PageFoldState,
-  DemandPage,
-  DemandNone,
-  page_fold_refusal_key,
-  PageBound,
-  PageCursor,
-  OffsetPage, OpaqueToken, LinkNext,
-  PageFoldSubject,
-  PageContinuation,
-  ContinuationClosed,
-  ContinuationNext,
-  PageObservation,
-  PageFoldOutcome,
-  PagesClosed,
-  PagesRefused,
-  PageBudgetExhausted,
-}
 
 type SupersededRunPair {
   pull_request: Int
-  superseded_run: GitHubWorkflowRunId
+  superseded_run: extdeps.github.workflow_runs.GitHubWorkflowRunId
   superseded_head: String
-  live_head_run: GitHubWorkflowRunId
+  live_head_run: extdeps.github.workflow_runs.GitHubWorkflowRunId
   live_head: String
 }
 
@@ -78,11 +19,11 @@ type CensusReadEnvelope {
 }
 
 type CensusBoundaryObligation
-  = LeftBoundaryLookbackExhausted { pull_request: Int, earliest_observed_run: GitHubWorkflowRunId }
+  = LeftBoundaryLookbackExhausted { pull_request: Int, earliest_observed_run: extdeps.github.workflow_runs.GitHubWorkflowRunId }
 
 fn dead_head_start_standing(
-  dead_first_job_started_at: Timestamp?,
-  live_first_job_created_at: Timestamp?
+  dead_first_job_started_at: std.types.Timestamp?,
+  live_first_job_created_at: std.types.Timestamp?
 ) -> DeadHeadStartStanding {
   match dead_first_job_started_at {
     Present { value: dead } =>
@@ -103,30 +44,30 @@ fn dead_head_start_standing(
 type RefreshedPair {
   pair: SupersededRunPair
   dead_run_attempt: Int
-  dead_status: WorkflowRunStatus
-  dead_conclusion: WorkflowRunConclusion?
-  dead_updated_at: Timestamp
+  dead_status: extdeps.github.workflow_runs.WorkflowRunStatus
+  dead_conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion?
+  dead_updated_at: std.types.Timestamp
   dead_job_count: Int
   live_job_count: Int
-  dead_first_job_started_at: Timestamp?
-  live_first_job_created_at: Timestamp?
+  dead_first_job_started_at: std.types.Timestamp?
+  live_first_job_created_at: std.types.Timestamp?
   cancelled_jobs: Int
   failed_jobs: Int
   queued_jobs: Int
-  terminal_laggard_started_at: Timestamp?
-  terminal_laggard_completed_at: Timestamp?
-  prior_jobs_completed_at: Timestamp?
+  terminal_laggard_started_at: std.types.Timestamp?
+  terminal_laggard_completed_at: std.types.Timestamp?
+  prior_jobs_completed_at: std.types.Timestamp?
 }
 
 type RefreshResult
   = RefreshComplete { pair: RefreshedPair }
-  | JobListTruncated { run_id: GitHubWorkflowRunId, total_jobs: Int, returned_jobs: Int }
-  | RefreshReadRefused { cause: NonEmptyStr }
+  | JobListTruncated { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, total_jobs: Int, returned_jobs: Int }
+  | RefreshReadRefused { cause: std.types.NonEmptyStr }
 
 type RefreshPairsResult
-  = AllPairsRefreshed { pairs: List<RefreshedPair> }
-  | SomePairsTruncated { pairs: List<RefreshedPair>, truncated: List<JobListTruncated> }
-  | PairRefreshRefused { cause: NonEmptyStr }
+  = AllPairsRefreshed { pairs: std.types.List<RefreshedPair> }
+  | SomePairsTruncated { pairs: std.types.List<RefreshedPair>, truncated: std.types.List<JobListTruncated> }
+  | PairRefreshRefused { cause: std.types.NonEmptyStr }
 
 type StartStandingRow {
   standing: DeadHeadStartStanding
@@ -135,7 +76,7 @@ type StartStandingRow {
 
 type CancellationRow {
   pr: Int
-  dead_run: GitHubWorkflowRunId
+  dead_run: extdeps.github.workflow_runs.GitHubWorkflowRunId
   cancelled_jobs: Int
   failed_jobs: Int
   queued_jobs: Int
@@ -144,30 +85,30 @@ type CancellationRow {
 }
 
 type CensusWindow {
-  from: Timestamp
-  through: Timestamp
-  observed_at: Timestamp
+  from: std.types.Timestamp
+  through: std.types.Timestamp
+  observed_at: std.types.Timestamp
 }
 
 type RunCollectionOutcome
-  = CollectionComplete { runs: List<WorkflowRun> }
-  | PageLimitExceeded { collected: List<WorkflowRun>, reached_page: Int, max_pages: Int }
-  | FoldProtocolRefused { cause: NonEmptyStr }
-  | RunListingRefused { cause: NonEmptyStr }
+  = CollectionComplete { runs: std.types.List<extdeps.github.workflow_runs.WorkflowRun> }
+  | PageLimitExceeded { collected: std.types.List<extdeps.github.workflow_runs.WorkflowRun>, reached_page: Int, max_pages: Int }
+  | FoldProtocolRefused { cause: std.types.NonEmptyStr }
+  | RunListingRefused { cause: std.types.NonEmptyStr }
 
 type CensusResult
   = CensusComplete {
       window: CensusWindow
-      left_boundary_obligations: List<CensusBoundaryObligation>
+      left_boundary_obligations: std.types.List<CensusBoundaryObligation>
       pair_count: Int
-      start_standings: List<StartStandingRow>
-      cancellation_rows: List<CancellationRow>
-      rows: List<RefreshedPair>
+      start_standings: std.types.List<StartStandingRow>
+      cancellation_rows: std.types.List<CancellationRow>
+      rows: std.types.List<RefreshedPair>
     }
   | CensusJobListTruncated {
       window: CensusWindow
-      refreshed_rows: List<RefreshedPair>
-      truncated: List<JobListTruncated>
+      refreshed_rows: std.types.List<RefreshedPair>
+      truncated: std.types.List<JobListTruncated>
       pair_count: Int
     }
   | CensusPageLimitExceeded {
@@ -178,27 +119,27 @@ type CensusResult
     }
   | CensusFoldRefused {
       window: CensusWindow
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
   | CensusReadRefused {
       window: CensusWindow
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
-data census_subject: NonEmptyStr = "gunbc.superseded_run_starvation_census"
+data census_subject: std.types.NonEmptyStr = "gunbc.superseded_run_starvation_census"
 
-fn census_read_refusal_cause(operation: String, refusal: RestRefusal) -> NonEmptyStr {
+fn census_read_refusal_cause(operation: String, refusal: extdeps.transports.rest.RestRefusal) -> std.types.NonEmptyStr {
   match refusal {
-    RestStatusRefused { status, body } =>
-      join([operation, " answered HTTP ", to_string(status), ": ", body], "") as NonEmptyStr
-    RestTransportRefused { cause } =>
-      join([operation, " never reached GitHub: ", cause as String], "") as NonEmptyStr
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-      join([operation, " never reached GitHub: ", cause as String], "") as NonEmptyStr
+    extdeps.transports.rest.RestStatusRefused { status, body } =>
+      join([operation, " answered HTTP ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
+    extdeps.transports.rest.RestTransportRefused { cause } =>
+      join([operation, " never reached GitHub: ", cause as String], "") as std.types.NonEmptyStr
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+      join([operation, " never reached GitHub: ", cause as String], "") as std.types.NonEmptyStr
     }
-    RestBodyUndecodable { status, cause } =>
-      join([operation, " answered HTTP ", to_string(status), " with a body this model could not decode: ", cause as String], "") as NonEmptyStr
+    extdeps.transports.rest.RestBodyUndecodable { status, cause } =>
+      join([operation, " answered HTTP ", to_string(status), " with a body this model could not decode: ", cause as String], "") as std.types.NonEmptyStr
   }
 }
 
@@ -211,19 +152,19 @@ fn collect_runs_in_window(
   created_range: String,
   max_run_pages: Int,
 ) -> RunCollectionOutcome {
-  match github.WorkflowRuns.ListWorkflowRuns(
+  match extdeps.github.workflow_runs.github.WorkflowRuns.ListWorkflowRuns(
     auth_token: auth_token,
     owner: owner,
     repo: repo,
     workflow_name: workflow_name,
     event: event,
     created_range: created_range,
-    per_page: max_per_page,
+    per_page: extdeps.github.github.max_per_page,
     page: 1,
   ) {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       RunListingRefused { cause: census_read_refusal_cause(operation: "github.WorkflowRuns.ListWorkflowRuns page 1", refusal: refusal) }
-    RestAnswered { answer } =>
+    extdeps.transports.rest.RestAnswered { answer } =>
       collect_runs_after_first_page(
         first: answer.result,
         auth_token: auth_token,
@@ -238,7 +179,7 @@ fn collect_runs_in_window(
 }
 
 fn collect_runs_after_first_page(
-  first: WorkflowRunList,
+  first: extdeps.github.workflow_runs.WorkflowRunList,
   auth_token: Secret,
   owner: String,
   repo: String,
@@ -248,7 +189,7 @@ fn collect_runs_after_first_page(
   max_run_pages: Int,
 ) -> RunCollectionOutcome {
   let total = first.total_count
-  let data_pages = (total + max_per_page - 1) / max_per_page
+  let data_pages = (total + extdeps.github.github.max_per_page - 1) / extdeps.github.github.max_per_page
   if data_pages == 0 {
     CollectionComplete { runs: first.workflow_runs }
   } else if data_pages > max_run_pages {
@@ -258,23 +199,23 @@ fn collect_runs_after_first_page(
       max_pages: max_run_pages,
     }
   } else {
-    let subject = github_listing_subject(
+    let subject = extdeps.github.pagination.github_listing_subject(
       operation: census_subject
     )
-    let first_obs = PageObservation {
+    let first_obs = std.page_fold.PageObservation {
       items: first.workflow_runs,
       continuation: match first.workflow_runs {
-        Empty {} => ContinuationClosed
-        Cons { head: _, tail: _ } =>
-          ContinuationNext { cursor: OffsetPage { page: 2 } }
+        std.algebra.Empty {} => std.page_fold.ContinuationClosed
+        std.algebra.Cons { head: _, tail: _ } =>
+          std.page_fold.ContinuationNext { cursor: std.page_fold.OffsetPage { page: 2 } }
       }
     }
-    let state = page_fold_begin(
+    let state = std.page_fold.page_fold_begin(
       subject: subject,
-      bound: PageBound { max_pages: max_run_pages + 1 },
-      first: github_first_page_cursor,
+      bound: std.page_fold.PageBound { max_pages: max_run_pages + 1 },
+      first: extdeps.github.pagination.github_first_page_cursor,
     )
-    let observed = page_fold_observe(state: state, page: first_obs)
+    let observed = std.page_fold.page_fold_observe(state: state, page: first_obs)
     pump_run_pages(
       state: observed,
       first_page_runs: first.workflow_runs,
@@ -290,8 +231,8 @@ fn collect_runs_after_first_page(
 }
 
 fn pump_run_pages(
-  state: PageFoldState<WorkflowRun>,
-  first_page_runs: List<WorkflowRun>,
+  state: std.page_fold.PageFoldState<extdeps.github.workflow_runs.WorkflowRun>,
+  first_page_runs: std.types.List<extdeps.github.workflow_runs.WorkflowRun>,
   auth_token: Secret,
   owner: String,
   repo: String,
@@ -300,53 +241,53 @@ fn pump_run_pages(
   created_range: String,
   max_run_pages: Int,
 ) -> RunCollectionOutcome {
-  match page_fold_demand(state: state) {
-    DemandNone =>
-      match page_fold_finish(state: state) {
-        PagesClosed { items: runs } =>
+  match std.page_fold.page_fold_demand(state: state) {
+    std.page_fold.DemandNone =>
+      match std.page_fold.page_fold_finish(state: state) {
+        std.page_fold.PagesClosed { items: runs } =>
           CollectionComplete { runs: runs }
-        PagesRefused { refusal: PageBudgetExhausted { subject: _, max_pages: _, pages_read: _, stopped_at: _ } } =>
+        std.page_fold.PagesRefused { refusal: std.page_fold.PageBudgetExhausted { subject: _, max_pages: _, pages_read: _, stopped_at: _ } } =>
           PageLimitExceeded {
             collected: first_page_runs,
             reached_page: max_run_pages + 2,
             max_pages: max_run_pages,
           }
-        PagesRefused { refusal: other } =>
-          FoldProtocolRefused { cause: page_fold_refusal_key(other) }
+        std.page_fold.PagesRefused { refusal: other } =>
+          FoldProtocolRefused { cause: std.page_fold.page_fold_refusal_key(other) }
       }
-    DemandPage { cursor: c } => {
+    std.page_fold.DemandPage { cursor: c } => {
       let page_num = match c {
-        OffsetPage { page: n } => n
-        OpaqueToken { token: _ } => 1
-        LinkNext { target: _ } => 1
+        std.page_fold.OffsetPage { page: n } => n
+        std.page_fold.OpaqueToken { token: _ } => 1
+        std.page_fold.LinkNext { target: _ } => 1
       }
-      match github.WorkflowRuns.ListWorkflowRuns(
+      match extdeps.github.workflow_runs.github.WorkflowRuns.ListWorkflowRuns(
         auth_token: auth_token,
         owner: owner,
         repo: repo,
         workflow_name: workflow_name,
         event: event,
         created_range: created_range,
-        per_page: max_per_page,
+        per_page: extdeps.github.github.max_per_page,
         page: page_num,
       ) {
-        RestRefused { refusal } =>
+        extdeps.transports.rest.RestRefused { refusal } =>
           RunListingRefused {
             cause: census_read_refusal_cause(
               operation: join(["github.WorkflowRuns.ListWorkflowRuns page ", to_string(page_num)], ""),
               refusal: refusal,
             )
           }
-        RestAnswered { answer } =>
+        extdeps.transports.rest.RestAnswered { answer } =>
           pump_run_pages(
-            state: page_fold_observe(
+            state: std.page_fold.page_fold_observe(
               state: state,
-              page: PageObservation {
+              page: std.page_fold.PageObservation {
                 items: answer.result.workflow_runs,
                 continuation: match answer.result.workflow_runs {
-                  Empty {} => ContinuationClosed
-                  Cons { head: _, tail: _ } =>
-                    ContinuationNext { cursor: OffsetPage { page: page_num + 1 } }
+                  std.algebra.Empty {} => std.page_fold.ContinuationClosed
+                  std.algebra.Cons { head: _, tail: _ } =>
+                    std.page_fold.ContinuationNext { cursor: std.page_fold.OffsetPage { page: page_num + 1 } }
                 },
               },
             ),
@@ -364,29 +305,29 @@ fn pump_run_pages(
   }
 }
 
-fn pr_number_for_run(run: WorkflowRun) -> Int? {
+fn pr_number_for_run(run: extdeps.github.workflow_runs.WorkflowRun) -> Int? {
   match run.pull_requests {
-    Cons { head: pr, tail: _ } => Present { value: pr.number }
-    Empty {} => none
+    std.algebra.Cons { head: pr, tail: _ } => Present { value: pr.number }
+    std.algebra.Empty {} => none
   }
 }
 
 type PrRun {
   pr: Int
-  run: WorkflowRun
+  run: extdeps.github.workflow_runs.WorkflowRun
 }
 
-fn classify_pr_run(run: WorkflowRun) -> PrRun? {
+fn classify_pr_run(run: extdeps.github.workflow_runs.WorkflowRun) -> PrRun? {
   match pr_number_for_run(run: run) {
     Present { value: pr } => Present { value: PrRun { pr: pr, run: run } }
     Absent => none
   }
 }
 
-fn filter_pr_runs(runs: List<WorkflowRun>) -> List<PrRun> {
+fn filter_pr_runs(runs: std.types.List<extdeps.github.workflow_runs.WorkflowRun>) -> std.types.List<PrRun> {
   match runs {
-    Empty {} => []
-    Cons { head: r, tail: rest } =>
+    std.algebra.Empty {} => []
+    std.algebra.Cons { head: r, tail: rest } =>
       match classify_pr_run(run: r) {
         Present { value: pr } => [pr] |> concat(filter_pr_runs(runs: rest))
         Absent => filter_pr_runs(runs: rest)
@@ -394,16 +335,16 @@ fn filter_pr_runs(runs: List<WorkflowRun>) -> List<PrRun> {
   }
 }
 
-fn pair_for_dead_run(pr: Int, dead: WorkflowRun, remaining: List<WorkflowRun>, from: Timestamp, through: Timestamp) -> List<SupersededRunPair> {
+fn pair_for_dead_run(pr: Int, dead: extdeps.github.workflow_runs.WorkflowRun, remaining: std.types.List<extdeps.github.workflow_runs.WorkflowRun>, from: std.types.Timestamp, through: std.types.Timestamp) -> std.types.List<SupersededRunPair> {
   let live_candidate = first_run_with_different_head(head_sha: dead.head_sha, runs: remaining)
   match live_candidate {
     Present { value: live } =>
       if live.created_at >= from && live.created_at <= through && live.created_at < dead.updated_at {
         [SupersededRunPair {
           pull_request: pr,
-          superseded_run: github_workflow_run_id_of_wire(n: dead.id),
+          superseded_run: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: dead.id),
           superseded_head: dead.head_sha,
-          live_head_run: github_workflow_run_id_of_wire(n: live.id),
+          live_head_run: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: live.id),
           live_head: live.head_sha,
         }]
       } else { [] }
@@ -411,19 +352,19 @@ fn pair_for_dead_run(pr: Int, dead: WorkflowRun, remaining: List<WorkflowRun>, f
   }
 }
 
-fn pairs_from_sorted_group(pr: Int, sorted: List<WorkflowRun>, from: Timestamp, through: Timestamp) -> List<SupersededRunPair> {
+fn pairs_from_sorted_group(pr: Int, sorted: std.types.List<extdeps.github.workflow_runs.WorkflowRun>, from: std.types.Timestamp, through: std.types.Timestamp) -> std.types.List<SupersededRunPair> {
   match sorted {
-    Empty {} => []
-    Cons { head: dead, tail: remaining } =>
+    std.algebra.Empty {} => []
+    std.algebra.Cons { head: dead, tail: remaining } =>
       pair_for_dead_run(pr: pr, dead: dead, remaining: remaining, from: from, through: through)
       |> concat(pairs_from_sorted_group(pr: pr, sorted: remaining, from: from, through: through))
   }
 }
 
-fn first_run_with_different_head(head_sha: String, runs: List<WorkflowRun>) -> WorkflowRun? {
+fn first_run_with_different_head(head_sha: String, runs: std.types.List<extdeps.github.workflow_runs.WorkflowRun>) -> extdeps.github.workflow_runs.WorkflowRun? {
   match runs {
-    Empty {} => none
-    Cons { head: r, tail: rest } =>
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: r, tail: rest } =>
       if r.head_sha != head_sha { Present { value: r } }
       else { first_run_with_different_head(head_sha: head_sha, runs: rest) }
   }
@@ -431,13 +372,13 @@ fn first_run_with_different_head(head_sha: String, runs: List<WorkflowRun>) -> W
 
 type PrGroup {
   pr: Int
-  runs: List<WorkflowRun>
+  runs: std.types.List<extdeps.github.workflow_runs.WorkflowRun>
 }
 
-fn update_group(groups: List<PrGroup>, pr: Int, run: WorkflowRun) -> List<PrGroup> {
+fn update_group(groups: std.types.List<PrGroup>, pr: Int, run: extdeps.github.workflow_runs.WorkflowRun) -> std.types.List<PrGroup> {
   match groups {
-    Empty {} => [PrGroup { pr: pr, runs: [run] }]
-    Cons { head: g, tail: rest } =>
+    std.algebra.Empty {} => [PrGroup { pr: pr, runs: [run] }]
+    std.algebra.Cons { head: g, tail: rest } =>
       if g.pr == pr {
         [PrGroup { pr: pr, runs: concat(g.runs, [run]) }] |> concat(rest)
       } else {
@@ -446,29 +387,29 @@ fn update_group(groups: List<PrGroup>, pr: Int, run: WorkflowRun) -> List<PrGrou
   }
 }
 
-fn group_pr_runs(pr_runs: List<PrRun>) -> List<PrGroup> {
+fn group_pr_runs(pr_runs: std.types.List<PrRun>) -> std.types.List<PrGroup> {
   match pr_runs {
-    Empty {} => []
-    Cons { head: pr, tail: rest } =>
+    std.algebra.Empty {} => []
+    std.algebra.Cons { head: pr, tail: rest } =>
       update_group(groups: group_pr_runs(pr_runs: rest), pr: pr.pr, run: pr.run)
   }
 }
 
-fn extract_boundary_obligations(groups: List<PrGroup>, from: Timestamp) -> List<CensusBoundaryObligation> {
+fn extract_boundary_obligations(groups: std.types.List<PrGroup>, from: std.types.Timestamp) -> std.types.List<CensusBoundaryObligation> {
   match groups {
-    Empty {} => []
-    Cons { head: g, tail: rest } => {
+    std.algebra.Empty {} => []
+    std.algebra.Cons { head: g, tail: rest } => {
       let sorted = sort_by(g.runs, fn(r) { r.created_at })
       let earliest = match sorted {
-        Empty {} => none
-        Cons { head: first, tail: _ } => Present { value: first }
+        std.algebra.Empty {} => none
+        std.algebra.Cons { head: first, tail: _ } => Present { value: first }
       }
       let obligation = match earliest {
         Present { value: r } =>
           if r.created_at < from && r.updated_at > from {
             [LeftBoundaryLookbackExhausted {
               pull_request: g.pr,
-              earliest_observed_run: github_workflow_run_id_of_wire(n: r.id),
+              earliest_observed_run: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id),
             }]
           } else { [] }
         Absent => []
@@ -479,30 +420,30 @@ fn extract_boundary_obligations(groups: List<PrGroup>, from: Timestamp) -> List<
 }
 
 type DurationResult
-  = DurationComputed { duration_seconds: Second }
+  = DurationComputed { duration_seconds: std.measure.Second }
   | DurationInsufficientData
   | DurationInconsistentTimestamps
   | DurationClockRefused { detail: String }
 
-fn timestamp_diff_seconds(end: Timestamp, start: Timestamp) -> DurationResult {
-  let end_read = clock_timestamp_to_unix_secs(timestamp: end)
-  let start_read = clock_timestamp_to_unix_secs(timestamp: start)
+fn timestamp_diff_seconds(end: std.types.Timestamp, start: std.types.Timestamp) -> DurationResult {
+  let end_read = extdeps.clock.clock_timestamp_to_unix_secs(timestamp: end)
+  let start_read = extdeps.clock.clock_timestamp_to_unix_secs(timestamp: start)
   match end_read {
-    ClockTimestampRefused { detail: d } => DurationClockRefused { detail: d }
-    ClockTimestampObserved { epoch_secs: end_secs } =>
+    extdeps.clock.ClockTimestampRefused { detail: d } => DurationClockRefused { detail: d }
+    extdeps.clock.ClockTimestampObserved { epoch_secs: end_secs } =>
       match start_read {
-        ClockTimestampRefused { detail: d } => DurationClockRefused { detail: d }
-        ClockTimestampObserved { epoch_secs: start_secs } =>
+        extdeps.clock.ClockTimestampRefused { detail: d } => DurationClockRefused { detail: d }
+        extdeps.clock.ClockTimestampObserved { epoch_secs: start_secs } =>
           if end_secs < start_secs {
             DurationInconsistentTimestamps
           } else {
-            DurationComputed { duration_seconds: second(end_secs - start_secs) }
+            DurationComputed { duration_seconds: std.measure.second(end_secs - start_secs) }
           }
       }
   }
 }
 
-fn dead_time_under_hold_seconds(prior_jobs_completed_at: Timestamp?, terminal_laggard_started_at: Timestamp?) -> DurationResult {
+fn dead_time_under_hold_seconds(prior_jobs_completed_at: std.types.Timestamp?, terminal_laggard_started_at: std.types.Timestamp?) -> DurationResult {
   match prior_jobs_completed_at {
     Present { value: prior } =>
       match terminal_laggard_started_at {
@@ -514,24 +455,24 @@ fn dead_time_under_hold_seconds(prior_jobs_completed_at: Timestamp?, terminal_la
   }
 }
 
-fn group_hold_after_jobs_seconds(last_job_completed_at: Timestamp?, dead_updated_at: Timestamp, dead_status: WorkflowRunStatus) -> DurationResult {
+fn group_hold_after_jobs_seconds(last_job_completed_at: std.types.Timestamp?, dead_updated_at: std.types.Timestamp, dead_status: extdeps.github.workflow_runs.WorkflowRunStatus) -> DurationResult {
   match dead_status {
-    Completed =>
+    extdeps.github.workflow_runs.Completed =>
       match last_job_completed_at {
         Present { value: completed_at } =>
           timestamp_diff_seconds(end: dead_updated_at, start: completed_at)
         Absent => DurationInsufficientData
       }
-    Queued => DurationInsufficientData
-    InProgress => DurationInsufficientData
-    Waiting => DurationInsufficientData
-    Requested => DurationInsufficientData
-    Pending => DurationInsufficientData
+    extdeps.github.workflow_runs.Queued => DurationInsufficientData
+    extdeps.github.workflow_runs.InProgress => DurationInsufficientData
+    extdeps.github.workflow_runs.Waiting => DurationInsufficientData
+    extdeps.github.workflow_runs.Requested => DurationInsufficientData
+    extdeps.github.workflow_runs.Pending => DurationInsufficientData
   }
 }
 
 fn live_head_list_jobs_run_id(pair: SupersededRunPair) -> String {
-  github_workflow_run_id_wire_text(id: pair.live_head_run)
+  extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: pair.live_head_run)
 }
 
 fn refresh_pair(
@@ -540,48 +481,48 @@ fn refresh_pair(
   repo: String,
   pair: SupersededRunPair,
 ) -> RefreshResult {
-  match github.WorkflowRuns.GetRun(
+  match extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(
     auth_token: auth_token,
     owner: owner,
     repo: repo,
-    run_id: github_workflow_run_id_wire_text(id: pair.superseded_run),
+    run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: pair.superseded_run),
   ) {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       RefreshReadRefused {
         cause: census_read_refusal_cause(
-          operation: join(["github.WorkflowRuns.GetRun for run ", github_workflow_run_id_wire_text(id: pair.superseded_run)], ""),
+          operation: join(["github.WorkflowRuns.GetRun for run ", extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: pair.superseded_run)], ""),
           refusal: refusal,
         )
       }
-    RestAnswered { answer: dead_run_detail } =>
-      match github.WorkflowRuns.ListJobs(
+    extdeps.transports.rest.RestAnswered { answer: dead_run_detail } =>
+      match extdeps.github.workflow_runs.github.WorkflowRuns.ListJobs(
         auth_token: auth_token,
         owner: owner,
         repo: repo,
-        run_id: github_workflow_run_id_wire_text(id: pair.superseded_run),
+        run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: pair.superseded_run),
       ) {
-        RestRefused { refusal } =>
+        extdeps.transports.rest.RestRefused { refusal } =>
           RefreshReadRefused {
             cause: census_read_refusal_cause(
-              operation: join(["github.WorkflowRuns.ListJobs for run ", github_workflow_run_id_wire_text(id: pair.superseded_run)], ""),
+              operation: join(["github.WorkflowRuns.ListJobs for run ", extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: pair.superseded_run)], ""),
               refusal: refusal,
             )
           }
-        RestAnswered { answer: dead_jobs_read } =>
-          match github.WorkflowRuns.ListJobs(
+        extdeps.transports.rest.RestAnswered { answer: dead_jobs_read } =>
+          match extdeps.github.workflow_runs.github.WorkflowRuns.ListJobs(
             auth_token: auth_token,
             owner: owner,
             repo: repo,
             run_id: live_head_list_jobs_run_id(pair: pair),
           ) {
-            RestRefused { refusal } =>
+            extdeps.transports.rest.RestRefused { refusal } =>
               RefreshReadRefused {
                 cause: census_read_refusal_cause(
-                  operation: join(["github.WorkflowRuns.ListJobs for run ", github_workflow_run_id_wire_text(id: pair.live_head_run)], ""),
+                  operation: join(["github.WorkflowRuns.ListJobs for run ", extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: pair.live_head_run)], ""),
                   refusal: refusal,
                 )
               }
-            RestAnswered { answer: live_jobs_read } =>
+            extdeps.transports.rest.RestAnswered { answer: live_jobs_read } =>
               refreshed_pair_from_reads(
                 pair: pair,
                 dead_run: dead_run_detail.run,
@@ -595,9 +536,9 @@ fn refresh_pair(
 
 fn refreshed_pair_from_reads(
   pair: SupersededRunPair,
-  dead_run: WorkflowRun,
-  dead_jobs: WorkflowJobRunList,
-  live_jobs: WorkflowJobRunList,
+  dead_run: extdeps.github.workflow_runs.WorkflowRun,
+  dead_jobs: extdeps.github.workflow_runs.WorkflowJobRunList,
+  live_jobs: extdeps.github.workflow_runs.WorkflowJobRunList,
 ) -> RefreshResult {
   let dead_jobs_returned = count_jobs(jobs: dead_jobs.jobs)
   if dead_jobs_returned < dead_jobs.total_count {
@@ -622,9 +563,9 @@ fn refreshed_pair_from_reads(
           live_job_count: live_jobs_returned,
           dead_first_job_started_at: dead_started,
           live_first_job_created_at: live_created,
-          cancelled_jobs: count_jobs_with_conclusion(jobs: dead_jobs.jobs, conclusion: Cancelled),
-          failed_jobs: count_jobs_with_conclusion(jobs: dead_jobs.jobs, conclusion: Failure),
-          queued_jobs: count_jobs_with_status(jobs: dead_jobs.jobs, status: Queued),
+          cancelled_jobs: count_jobs_with_conclusion(jobs: dead_jobs.jobs, conclusion: extdeps.github.workflow_runs.Cancelled),
+          failed_jobs: count_jobs_with_conclusion(jobs: dead_jobs.jobs, conclusion: extdeps.github.workflow_runs.Failure),
+          queued_jobs: count_jobs_with_status(jobs: dead_jobs.jobs, status: extdeps.github.workflow_runs.Queued),
           terminal_laggard_started_at: match last_job {
             Present { value: j } => j.started_at
             Absent => none
@@ -640,10 +581,10 @@ fn refreshed_pair_from_reads(
   }
 }
 
-fn earliest_started_at(jobs: List<WorkflowJobRun>) -> Timestamp? {
+fn earliest_started_at(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> std.types.Timestamp? {
   match jobs {
-    Empty {} => none
-    Cons { head: j, tail: rest } =>
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: j, tail: rest } =>
       match j.started_at {
         Present { value: t } =>
           match earliest_started_at(jobs: rest) {
@@ -656,10 +597,10 @@ fn earliest_started_at(jobs: List<WorkflowJobRun>) -> Timestamp? {
   }
 }
 
-fn earliest_created_at(jobs: List<WorkflowJobRun>) -> Timestamp? {
+fn earliest_created_at(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> std.types.Timestamp? {
   match jobs {
-    Empty {} => none
-    Cons { head: j, tail: rest } =>
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: j, tail: rest } =>
       match j.created_at {
         Present { value: t } =>
           match earliest_created_at(jobs: rest) {
@@ -672,21 +613,21 @@ fn earliest_created_at(jobs: List<WorkflowJobRun>) -> Timestamp? {
   }
 }
 
-fn last_completed_job(jobs: List<WorkflowJobRun>) -> WorkflowJobRun? {
+fn last_completed_job(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> extdeps.github.workflow_runs.WorkflowJobRun? {
   let completed = filter_completed_jobs(jobs: jobs)
   match completed {
-    Empty {} => none
-    Cons { head: _, tail: _ } => {
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: _, tail: _ } => {
       let sorted = sort_by(completed, fn(j) { j.completed_at })
       last_item_in_sorted_list(sorted: sorted)
     }
   }
 }
 
-fn filter_completed_jobs(jobs: List<WorkflowJobRun>) -> List<WorkflowJobRun> {
+fn filter_completed_jobs(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> std.types.List<extdeps.github.workflow_runs.WorkflowJobRun> {
   match jobs {
-    Empty {} => []
-    Cons { head: j, tail: rest } =>
+    std.algebra.Empty {} => []
+    std.algebra.Cons { head: j, tail: rest } =>
       match j.completed_at {
         Present { value: _ } =>
           [j] |> concat(filter_completed_jobs(jobs: rest))
@@ -695,18 +636,18 @@ fn filter_completed_jobs(jobs: List<WorkflowJobRun>) -> List<WorkflowJobRun> {
   }
 }
 
-fn last_item_in_sorted_list(sorted: List<WorkflowJobRun>) -> WorkflowJobRun? {
+fn last_item_in_sorted_list(sorted: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> extdeps.github.workflow_runs.WorkflowJobRun? {
   match sorted {
-    Empty {} => none
-    Cons { head: h, tail: rest } =>
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: h, tail: rest } =>
       match rest {
-        Empty {} => Present { value: h }
-        Cons { head: _, tail: _ } => last_item_in_sorted_list(sorted: rest)
+        std.algebra.Empty {} => Present { value: h }
+        std.algebra.Cons { head: _, tail: _ } => last_item_in_sorted_list(sorted: rest)
       }
   }
 }
 
-fn prior_jobs_completed_at(last_job: WorkflowJobRun?, all_jobs: List<WorkflowJobRun>) -> Timestamp? {
+fn prior_jobs_completed_at(last_job: extdeps.github.workflow_runs.WorkflowJobRun?, all_jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> std.types.Timestamp? {
   match last_job {
     Present { value: last } =>
       match last.started_at {
@@ -718,7 +659,7 @@ fn prior_jobs_completed_at(last_job: WorkflowJobRun?, all_jobs: List<WorkflowJob
   }
 }
 
-fn latest_completed_before(all_jobs: List<WorkflowJobRun>, last_id: Int, before: Timestamp) -> Timestamp? {
+fn latest_completed_before(all_jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>, last_id: Int, before: std.types.Timestamp) -> std.types.Timestamp? {
   let eligible = jobs_completed_before_excluding(jobs: all_jobs, exclude_id: last_id, before: before)
   match last_item_in_sorted_list(sorted: sort_by(eligible, fn(j) { j.completed_at })) {
     Present { value: j } => j.completed_at
@@ -726,10 +667,10 @@ fn latest_completed_before(all_jobs: List<WorkflowJobRun>, last_id: Int, before:
   }
 }
 
-fn jobs_completed_before_excluding(jobs: List<WorkflowJobRun>, exclude_id: Int, before: Timestamp) -> List<WorkflowJobRun> {
+fn jobs_completed_before_excluding(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>, exclude_id: Int, before: std.types.Timestamp) -> std.types.List<extdeps.github.workflow_runs.WorkflowJobRun> {
   match jobs {
-    Empty {} => []
-    Cons { head: j, tail: rest } =>
+    std.algebra.Empty {} => []
+    std.algebra.Cons { head: j, tail: rest } =>
       if j.id == exclude_id {
         jobs_completed_before_excluding(jobs: rest, exclude_id: exclude_id, before: before)
       } else {
@@ -747,10 +688,10 @@ fn jobs_completed_before_excluding(jobs: List<WorkflowJobRun>, exclude_id: Int, 
   }
 }
 
-fn count_jobs_with_conclusion(jobs: List<WorkflowJobRun>, conclusion: WorkflowRunConclusion) -> Int {
+fn count_jobs_with_conclusion(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion) -> Int {
   match jobs {
-    Empty {} => 0
-    Cons { head: j, tail: rest } =>
+    std.algebra.Empty {} => 0
+    std.algebra.Cons { head: j, tail: rest } =>
       (match j.conclusion {
         Present { value: c } => if c == conclusion { 1 } else { 0 }
         Absent => 0
@@ -758,19 +699,19 @@ fn count_jobs_with_conclusion(jobs: List<WorkflowJobRun>, conclusion: WorkflowRu
   }
 }
 
-fn count_jobs_with_status(jobs: List<WorkflowJobRun>, status: WorkflowRunStatus) -> Int {
+fn count_jobs_with_status(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>, status: extdeps.github.workflow_runs.WorkflowRunStatus) -> Int {
   match jobs {
-    Empty {} => 0
-    Cons { head: j, tail: rest } =>
+    std.algebra.Empty {} => 0
+    std.algebra.Cons { head: j, tail: rest } =>
       (if j.status == status { 1 } else { 0 })
       + count_jobs_with_status(jobs: rest, status: status)
   }
 }
 
-fn count_jobs(jobs: List<WorkflowJobRun>) -> Int {
+fn count_jobs(jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> Int {
   match jobs {
-    Empty {} => 0
-    Cons { head: _, tail: rest } => 1 + count_jobs(jobs: rest)
+    std.algebra.Empty {} => 0
+    std.algebra.Cons { head: _, tail: rest } => 1 + count_jobs(jobs: rest)
   }
 }
 
@@ -793,10 +734,10 @@ fn pair_to_cancellation_row(pair: SupersededRunPair, rp: RefreshedPair) -> Cance
   }
 }
 
-fn count_start_standing_arm(rows: List<RefreshedPair>, target: DeadHeadStartStanding) -> Int {
+fn count_start_standing_arm(rows: std.types.List<RefreshedPair>, target: DeadHeadStartStanding) -> Int {
   match rows {
-    Empty {} => 0
-    Cons { head: rp, tail: rest } =>
+    std.algebra.Empty {} => 0
+    std.algebra.Cons { head: rp, tail: rest } =>
       (if dead_head_start_standing(
         dead_first_job_started_at: rp.dead_first_job_started_at,
         live_first_job_created_at: rp.live_first_job_created_at,
@@ -805,11 +746,11 @@ fn count_start_standing_arm(rows: List<RefreshedPair>, target: DeadHeadStartStan
   }
 }
 
-fn collect_start_standings(rows: List<RefreshedPair>) -> List<StartStandingRow> {
+fn collect_start_standings(rows: std.types.List<RefreshedPair>) -> std.types.List<StartStandingRow> {
   let dead_count = count_start_standing_arm(rows: rows, target: DeadHeadReachedInProgressFirst)
   let live_count = count_start_standing_arm(rows: rows, target: LiveHeadRegisteredJobFirst)
   let neither_count = count_start_standing_arm(rows: rows, target: NeitherRunRegisteredAJob)
-  let result: List<StartStandingRow> = []
+  let result: std.types.List<StartStandingRow> = []
   let result = if dead_count > 0 {
     result |> concat([StartStandingRow { standing: DeadHeadReachedInProgressFirst, count: dead_count }])
   } else { result }
@@ -822,10 +763,10 @@ fn collect_start_standings(rows: List<RefreshedPair>) -> List<StartStandingRow> 
   result
 }
 
-fn find_refreshed(refreshed: List<RefreshedPair>, pair: SupersededRunPair) -> RefreshedPair? {
+fn find_refreshed(refreshed: std.types.List<RefreshedPair>, pair: SupersededRunPair) -> RefreshedPair? {
   match refreshed {
-    Empty {} => none
-    Cons { head: rp, tail: rest } =>
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: rp, tail: rest } =>
       if rp.pair.superseded_run == pair.superseded_run && rp.pair.live_head_run == pair.live_head_run {
         Present { value: rp }
       } else {
@@ -834,14 +775,14 @@ fn find_refreshed(refreshed: List<RefreshedPair>, pair: SupersededRunPair) -> Re
   }
 }
 
-fn collect_cancellation_rows(pairs: List<SupersededRunPair>, refreshed: List<RefreshedPair>) -> List<CancellationRow> {
+fn collect_cancellation_rows(pairs: std.types.List<SupersededRunPair>, refreshed: std.types.List<RefreshedPair>) -> std.types.List<CancellationRow> {
   collect_cancellation_rows_into(pairs: pairs, refreshed: refreshed, reversed: [])
 }
 
-fn collect_cancellation_rows_into(pairs: List<SupersededRunPair>, refreshed: List<RefreshedPair>, reversed: List<CancellationRow>) -> List<CancellationRow> {
+fn collect_cancellation_rows_into(pairs: std.types.List<SupersededRunPair>, refreshed: std.types.List<RefreshedPair>, reversed: std.types.List<CancellationRow>) -> std.types.List<CancellationRow> {
   match pairs {
-    Empty {} => list_reverse(xs: reversed)
-    Cons { head: pair, tail: rest_pairs } => {
+    std.algebra.Empty {} => std.algebra.list_reverse(xs: reversed)
+    std.algebra.Cons { head: pair, tail: rest_pairs } => {
       let matched = find_refreshed(refreshed: refreshed, pair: pair)
       let next = match matched {
         Present { value: rp } =>
@@ -860,13 +801,13 @@ fn superseded_run_starvation_census(
   owner: String,
   repo: String,
   workflow_name: String,
-  from: Timestamp,
-  through: Timestamp,
-  observed_at: Timestamp,
+  from: std.types.Timestamp,
+  through: std.types.Timestamp,
+  observed_at: std.types.Timestamp,
   max_run_pages: Int,
 ) -> CensusResult {
-  let discovery_lookback = Clock.TimestampOffset(timestamp: from, offset: seconds_per_day())
-  let discovery_range = concat(trim(discovery_lookback.result), "..", through)
+  let discovery_lookback = extdeps.clock.Clock.TimestampOffset(timestamp: from, offset: std.measure.seconds_per_day())
+  let discovery_range = concat(std.algebra.trim(discovery_lookback.result), "..", through)
   let outcome = collect_runs_in_window(
     auth_token: auth_token,
     owner: owner,
@@ -931,10 +872,10 @@ fn superseded_run_starvation_census(
   }
 }
 
-fn extract_pairs_from_groups(groups: List<PrGroup>, from: Timestamp, through: Timestamp) -> List<SupersededRunPair> {
+fn extract_pairs_from_groups(groups: std.types.List<PrGroup>, from: std.types.Timestamp, through: std.types.Timestamp) -> std.types.List<SupersededRunPair> {
   match groups {
-    Empty {} => []
-    Cons { head: g, tail: rest } =>
+    std.algebra.Empty {} => []
+    std.algebra.Cons { head: g, tail: rest } =>
       pairs_from_sorted_group(pr: g.pr, sorted: sort_by(g.runs, fn(r) { r.created_at }), from: from, through: through)
       |> concat(extract_pairs_from_groups(groups: rest, from: from, through: through))
   }
@@ -944,7 +885,7 @@ fn refresh_pairs(
   auth_token: Secret,
   owner: String,
   repo: String,
-  pairs: List<SupersededRunPair>,
+  pairs: std.types.List<SupersededRunPair>,
 ) -> RefreshPairsResult {
   refresh_pairs_into(auth_token: auth_token, owner: owner, repo: repo, pairs: pairs, reversed_done: [], reversed_truncated: [])
 }
@@ -953,18 +894,18 @@ fn refresh_pairs_into(
   auth_token: Secret,
   owner: String,
   repo: String,
-  pairs: List<SupersededRunPair>,
-  reversed_done: List<RefreshedPair>,
-  reversed_truncated: List<JobListTruncated>,
+  pairs: std.types.List<SupersededRunPair>,
+  reversed_done: std.types.List<RefreshedPair>,
+  reversed_truncated: std.types.List<JobListTruncated>,
 ) -> RefreshPairsResult {
   match pairs {
-    Empty {} =>
+    std.algebra.Empty {} =>
       match reversed_truncated {
-        Empty {} => AllPairsRefreshed { pairs: list_reverse(xs: reversed_done) }
-        Cons { head: _, tail: _ } =>
-          SomePairsTruncated { pairs: list_reverse(xs: reversed_done), truncated: list_reverse(xs: reversed_truncated) }
+        std.algebra.Empty {} => AllPairsRefreshed { pairs: std.algebra.list_reverse(xs: reversed_done) }
+        std.algebra.Cons { head: _, tail: _ } =>
+          SomePairsTruncated { pairs: std.algebra.list_reverse(xs: reversed_done), truncated: std.algebra.list_reverse(xs: reversed_truncated) }
       }
-    Cons { head: pair, tail: rest } =>
+    std.algebra.Cons { head: pair, tail: rest } =>
       match refresh_pair(auth_token: auth_token, owner: owner, repo: repo, pair: pair) {
         RefreshComplete { pair: rp } =>
           refresh_pairs_into(
@@ -982,9 +923,9 @@ fn refresh_pairs_into(
   }
 }
 
-fn count_pairs(pairs: List<SupersededRunPair>) -> Int {
+fn count_pairs(pairs: std.types.List<SupersededRunPair>) -> Int {
   match pairs {
-    Empty {} => 0
-    Cons { head: _, tail: rest } => 1 + count_pairs(pairs: rest)
+    std.algebra.Empty {} => 0
+    std.algebra.Cons { head: _, tail: rest } => 1 + count_pairs(pairs: rest)
   }
 }

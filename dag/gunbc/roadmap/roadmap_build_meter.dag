@@ -1,153 +1,113 @@
 module gunbc.roadmap.roadmap_build_meter
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.content_hash { content_hash_atom, content_hash_tagged, serialize_content_hash }
-import extdeps.units.iso8601_calendar { iso8601_utc_text }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, json_bool, json_array, json_null, serialize_json }
-import gunbc.harness.harness_throughput {
-  HarnessRoundLedger, RoundsObserved, RoundsUnobserved, RoundObservation, round_changed_path_count_rise,
-}
-import gunbc.harness.harness_tool_kind { HarnessTool, RunCommandTool, ReadFileTool, WriteFileTool, EditFileTool, ValidateWorktreeTool, WaitJobsTool, ReadJobOutputTool, KillJobTool }
-import gunbc.roadmap.roadmap_provider_events {
-  ProviderExecutionState, ProviderNotStarted, ProviderStarting, ProviderAwaitingSeat, ProviderRunning,
-  ProviderCompleted, ProviderFailed, ProviderBudgetSpent, ProviderEventsRefused,
-}
-import gunbc.roadmap.roadmap_workflow_stage {
-  WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState,
-  WorkflowSegmentPending, WorkflowSegmentActive, WorkflowSegmentComplete, WorkflowSegmentFailed,
-  WorkflowSegmentRefused, WorkflowSegmentStopped,
-  EnvironmentWorkflowSegment, WorkspaceWorkflowSegment, AgentWorkflowSegment, SubmissionWorkflowSegment,
-  VerificationWorkflowSegment, PublicationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment,
-  workflow_segment_kind_key, workflow_segment_state_key, workflow_segment_detail_bounded,
-}
-import gunbc.workflow_reconcile { WorkflowFactKey }
-import gunbc.roadmap.roadmap_submission {
-  CandidateHandoffState, HandoffAwaitingWorker, HandoffAwaitingCapture, HandoffYielded, HandoffEvidenceRefused, HandoffDeclaredBlocked,
-  HandoffSubmitted, HandoffVerificationFailed, HandoffAwaitingIntegration, HandoffBlockedOnIntegration,
-  HandoffPublicationOwed, HandoffBlockedOnPublication, HandoffPublished, candidate_handoff_state_key,
-}
-import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress, workflow_attempt_id }
-import gunbc.roadmap.roadmap_workflow_command { attempt_key_short_form }
-import gunbc.roadmap.roadmap_event_log { EventPrincipal, event_principal_is_fabric }
-import gunbc.roadmap.roadmap_issue_location { issue_work_path, issue_work_event_path }
-import gunbc.site.element.build_meter {
-  BuildMeterView, BuildMeterRound, BuildMeterMark, BuildMeterRun, BuildMeterWrite, BuildMeterRead, BuildMeterEdit, BuildMeterKind,
-  BuildMeterEvidence, BuildMeterTypedOperation, BuildMeterToolCallCount, BuildMeterChangedPathCountRise,
-  BuildMeterCoverage, BuildMeterNoRoundYet, BuildMeterRoundsRecorded, BuildMeterRoundsNotRecorded,
-  BuildMeterPose, BuildMeterWorking, BuildMeterWaitingForSeat, BuildMeterStopped, BuildMeterDone, BuildMeterIdle,
-  FailureKind, FailureRefused, FailureVerificationFailed, FailureActivityFailed, FailureBudgetSpent, FailureHandoffBlocked,
-  FailureDigest, FailureTarget, FailureStageGroup, failure_target_anchor, failure_target_round, failure_target_key, CompactWorkSummary,
-  build_meter_kind_key, build_meter_evidence_key, build_meter_pose_key, failure_kind_key,
-}
 
 
 type FailureEvent {
-  key: WorkflowFactKey
-  kind: FailureKind
-  stage: WorkflowSegmentKind
+  key: gunbc.workflow_reconcile.WorkflowFactKey
+  kind: gunbc.site.element.build_meter.FailureKind
+  stage: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind
   detail: String
 }
 
-fn failure_kind_of_segment(segment: WorkflowSegment) -> FailureKind? {
+fn failure_kind_of_segment(segment: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment) -> gunbc.site.element.build_meter.FailureKind? {
   match segment.state {
-    WorkflowSegmentRefused => Present { value: FailureRefused }
-    WorkflowSegmentStopped => Present { value: FailureBudgetSpent }
-    WorkflowSegmentFailed => Present { value: match segment.kind {
-      VerificationWorkflowSegment => FailureVerificationFailed
-      SubmissionWorkflowSegment => FailureHandoffBlocked
-      PublicationWorkflowSegment => FailureHandoffBlocked
-      EnvironmentWorkflowSegment => FailureActivityFailed
-      WorkspaceWorkflowSegment => FailureActivityFailed
-      AgentWorkflowSegment => FailureActivityFailed
-      ReviewWorkflowSegment => FailureActivityFailed
-      GoalAuditWorkflowSegment => FailureActivityFailed
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => Present { value: gunbc.site.element.build_meter.FailureRefused }
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => Present { value: gunbc.site.element.build_meter.FailureBudgetSpent }
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => Present { value: match segment.kind {
+      gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment => gunbc.site.element.build_meter.FailureVerificationFailed
+      gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment => gunbc.site.element.build_meter.FailureHandoffBlocked
+      gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment => gunbc.site.element.build_meter.FailureHandoffBlocked
+      gunbc.roadmap.roadmap_workflow_stage.EnvironmentWorkflowSegment => gunbc.site.element.build_meter.FailureActivityFailed
+      gunbc.roadmap.roadmap_workflow_stage.WorkspaceWorkflowSegment => gunbc.site.element.build_meter.FailureActivityFailed
+      gunbc.roadmap.roadmap_workflow_stage.AgentWorkflowSegment => gunbc.site.element.build_meter.FailureActivityFailed
+      gunbc.roadmap.roadmap_workflow_stage.ReviewWorkflowSegment => gunbc.site.element.build_meter.FailureActivityFailed
+      gunbc.roadmap.roadmap_workflow_stage.GoalAuditWorkflowSegment => gunbc.site.element.build_meter.FailureActivityFailed
     } }
-    WorkflowSegmentPending => none
-    WorkflowSegmentActive => none
-    WorkflowSegmentComplete => none
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => none
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => none
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => none
   }
 }
 
-fn failure_event_key(node_id: MintedIdentity, attempt_key: String, stage: WorkflowSegmentKind) -> WorkflowFactKey {
-  WorkflowFactKey {
-    workflow_id: workflow_attempt_id(node_id: node_id, attempt_key: attempt_key),
-    obligation_id: workflow_segment_kind_key(kind: stage),
+fn failure_event_key(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, stage: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind) -> gunbc.workflow_reconcile.WorkflowFactKey {
+  gunbc.workflow_reconcile.WorkflowFactKey {
+    workflow_id: gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_id(node_id: node_id, attempt_key: attempt_key),
+    obligation_id: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: stage),
   }
 }
 
-fn failure_kind_of_provider(provider: ProviderExecutionState) -> FailureKind? {
+fn failure_kind_of_provider(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState) -> gunbc.site.element.build_meter.FailureKind? {
   match provider {
-    ProviderFailed { activity: _, detail: _ } => Present { value: FailureActivityFailed }
-    ProviderBudgetSpent { activity: _, detail: _ } => Present { value: FailureBudgetSpent }
-    ProviderEventsRefused { activity: _, detail: _ } => Present { value: FailureRefused }
-    ProviderNotStarted => none
-    ProviderStarting { activity: _ } => none
-    ProviderAwaitingSeat { detail: _ } => none
-    ProviderRunning { activity: _ } => none
-    ProviderCompleted { activity: _ } => none
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail: _ } => Present { value: gunbc.site.element.build_meter.FailureActivityFailed }
+    gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: _, detail: _ } => Present { value: gunbc.site.element.build_meter.FailureBudgetSpent }
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail: _ } => Present { value: gunbc.site.element.build_meter.FailureRefused }
+    gunbc.roadmap.roadmap_provider_events.ProviderNotStarted => none
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: _ } => none
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: _ } => none
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: _ } => none
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => none
   }
 }
 
-fn provider_failure_detail(provider: ProviderExecutionState) -> String {
+fn provider_failure_detail(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState) -> String {
   match provider {
-    ProviderFailed { activity: _, detail } => detail
-    ProviderBudgetSpent { activity: _, detail } => detail
-    ProviderEventsRefused { activity: _, detail } => detail
-    ProviderNotStarted => ""
-    ProviderStarting { activity: _ } => ""
-    ProviderAwaitingSeat { detail: _ } => ""
-    ProviderRunning { activity: _ } => ""
-    ProviderCompleted { activity: _ } => ""
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail } => detail
+    gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: _, detail } => detail
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail } => detail
+    gunbc.roadmap.roadmap_provider_events.ProviderNotStarted => ""
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: _ } => ""
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: _ } => ""
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: _ } => ""
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => ""
   }
 }
 
-fn handoff_block_detail(handoff: CandidateHandoffState) -> String? {
+fn handoff_block_detail(handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState) -> String? {
   match handoff {
-    HandoffYielded { reason } => Present { value: reason }
-    HandoffDeclaredBlocked { head_sha: _, readiness: _, explanation } => Present { value: explanation }
-    HandoffBlockedOnIntegration { head_sha: _, cause } => Present { value: cause }
-    HandoffBlockedOnPublication { head_sha: _, cause } => Present { value: cause }
-    HandoffAwaitingWorker => none
-    HandoffAwaitingCapture { reason: _ } => none
-    HandoffEvidenceRefused { reason: _ } => none
-    HandoffSubmitted { head_sha: _ } => none
-    HandoffVerificationFailed { head_sha: _, verdict_key: _ } => none
-    HandoffAwaitingIntegration { head_sha: _ } => none
-    HandoffPublicationOwed { head_sha: _ } => none
-    HandoffPublished { head_sha: _, pr_number: _, url: _ } => none
+    gunbc.roadmap.roadmap_submission.HandoffYielded { reason } => Present { value: reason }
+    gunbc.roadmap.roadmap_submission.HandoffDeclaredBlocked { head_sha: _, readiness: _, explanation } => Present { value: explanation }
+    gunbc.roadmap.roadmap_submission.HandoffBlockedOnIntegration { head_sha: _, cause } => Present { value: cause }
+    gunbc.roadmap.roadmap_submission.HandoffBlockedOnPublication { head_sha: _, cause } => Present { value: cause }
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker => none
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingCapture { reason: _ } => none
+    gunbc.roadmap.roadmap_submission.HandoffEvidenceRefused { reason: _ } => none
+    gunbc.roadmap.roadmap_submission.HandoffSubmitted { head_sha: _ } => none
+    gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: _, verdict_key: _ } => none
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingIntegration { head_sha: _ } => none
+    gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha: _ } => none
+    gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: _, pr_number: _, url: _ } => none
   }
 }
 
 fn attempt_failure_events_of(
-  node_id: MintedIdentity,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
-  segments: List<WorkflowSegment>,
-  provider: ProviderExecutionState,
-  handoff: CandidateHandoffState,
-) -> List<FailureEvent> {
+  segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
+  provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
+  handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState,
+) -> std.types.List<FailureEvent> {
   let staged = flat_map(segments, s => match failure_kind_of_segment(segment: s) {
     Present { value: kind } => [FailureEvent {
       key: failure_event_key(node_id: node_id, attempt_key: attempt_key, stage: s.kind),
       kind: kind,
       stage: s.kind,
-      detail: workflow_segment_detail_bounded(detail: s.detail),
+      detail: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_detail_bounded(detail: s.detail),
     }]
     Absent => []
   })
   if count(staged) > 0 { staged } else {
     match failure_kind_of_provider(provider: provider) {
       Present { value: kind } => [FailureEvent {
-        key: failure_event_key(node_id: node_id, attempt_key: attempt_key, stage: AgentWorkflowSegment),
+        key: failure_event_key(node_id: node_id, attempt_key: attempt_key, stage: gunbc.roadmap.roadmap_workflow_stage.AgentWorkflowSegment),
         kind: kind,
-        stage: AgentWorkflowSegment,
+        stage: gunbc.roadmap.roadmap_workflow_stage.AgentWorkflowSegment,
         detail: provider_failure_detail(provider: provider),
       }]
       Absent => match handoff_block_detail(handoff: handoff) {
         Present { value: detail } => [FailureEvent {
-          key: failure_event_key(node_id: node_id, attempt_key: attempt_key, stage: SubmissionWorkflowSegment),
-          kind: FailureHandoffBlocked,
-          stage: SubmissionWorkflowSegment,
+          key: failure_event_key(node_id: node_id, attempt_key: attempt_key, stage: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment),
+          kind: gunbc.site.element.build_meter.FailureHandoffBlocked,
+          stage: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment,
           detail: detail,
         }]
         Absent => []
@@ -156,154 +116,154 @@ fn attempt_failure_events_of(
   }
 }
 
-fn attempt_failure_events(progress: WorkflowAttemptProgress) -> List<FailureEvent> {
+fn attempt_failure_events(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> std.types.List<FailureEvent> {
   attempt_failure_events_of(node_id: progress.node_id, attempt_key: progress.attempt_key, segments: progress.segments, provider: progress.provider, handoff: progress.handoff)
 }
 
-fn failure_digest_of(item: String, events: List<FailureEvent>) -> FailureDigest? {
+fn failure_digest_of(item: String, events: std.types.List<FailureEvent>) -> gunbc.site.element.build_meter.FailureDigest? {
   match events.first() {
     Absent => none
-    Present { value: primary } => Present { value: FailureDigest {
+    Present { value: primary } => Present { value: gunbc.site.element.build_meter.FailureDigest {
       kind: primary.kind,
       primary_event: primary.key,
       event_count: count(events),
       stage: primary.stage,
-      target: FailureStageGroup { stage: primary.stage, anchor: issue_work_event_path(node_id: item, workflow_id: primary.key.workflow_id, obligation_id: primary.key.obligation_id) },
+      target: gunbc.site.element.build_meter.FailureStageGroup { stage: primary.stage, anchor: gunbc.roadmap.roadmap_issue_location.issue_work_event_path(node_id: item, workflow_id: primary.key.workflow_id, obligation_id: primary.key.obligation_id) },
     } }
   }
 }
 
 type BuildMeterRoundFold {
   last_measured: Int?
-  rounds: List<BuildMeterRound>
+  rounds: std.types.List<gunbc.site.element.build_meter.BuildMeterRound>
 }
 
 type BuildMeterToolCount {
-  tool: HarnessTool
+  tool: gunbc.harness.harness_tool_kind.HarnessTool
   count: Int
 }
 
 type BuildMeterRoundOperations {
   step: Int
-  operations: List<BuildMeterToolCount>
+  operations: std.types.List<BuildMeterToolCount>
 }
 
-fn build_meter_tool_kind(tool: HarnessTool) -> BuildMeterKind {
+fn build_meter_tool_kind(tool: gunbc.harness.harness_tool_kind.HarnessTool) -> gunbc.site.element.build_meter.BuildMeterKind {
   match tool {
-    RunCommandTool => BuildMeterRun
-    ReadFileTool => BuildMeterRead
-    WriteFileTool => BuildMeterWrite
-    EditFileTool => BuildMeterEdit
-    ValidateWorktreeTool => BuildMeterRun
-    WaitJobsTool => BuildMeterRun
-    ReadJobOutputTool => BuildMeterRead
-    KillJobTool => BuildMeterRun
+    gunbc.harness.harness_tool_kind.RunCommandTool => gunbc.site.element.build_meter.BuildMeterRun
+    gunbc.harness.harness_tool_kind.ReadFileTool => gunbc.site.element.build_meter.BuildMeterRead
+    gunbc.harness.harness_tool_kind.WriteFileTool => gunbc.site.element.build_meter.BuildMeterWrite
+    gunbc.harness.harness_tool_kind.EditFileTool => gunbc.site.element.build_meter.BuildMeterEdit
+    gunbc.harness.harness_tool_kind.ValidateWorktreeTool => gunbc.site.element.build_meter.BuildMeterRun
+    gunbc.harness.harness_tool_kind.WaitJobsTool => gunbc.site.element.build_meter.BuildMeterRun
+    gunbc.harness.harness_tool_kind.ReadJobOutputTool => gunbc.site.element.build_meter.BuildMeterRead
+    gunbc.harness.harness_tool_kind.KillJobTool => gunbc.site.element.build_meter.BuildMeterRun
   }
 }
 
-fn build_meter_typed_marks(operations: List<BuildMeterToolCount>) -> List<BuildMeterMark> {
-  map(filter(operations, o => o.count > 0), o => BuildMeterMark { kind: build_meter_tool_kind(tool: o.tool), count: o.count, evidence: BuildMeterTypedOperation })
+fn build_meter_typed_marks(operations: std.types.List<BuildMeterToolCount>) -> std.types.List<gunbc.site.element.build_meter.BuildMeterMark> {
+  map(filter(operations, o => o.count > 0), o => gunbc.site.element.build_meter.BuildMeterMark { kind: build_meter_tool_kind(tool: o.tool), count: o.count, evidence: gunbc.site.element.build_meter.BuildMeterTypedOperation })
 }
 
-fn build_meter_proxy_marks(tool_calls: Int?, changed_path_rise: Int?) -> List<BuildMeterMark> {
+fn build_meter_proxy_marks(tool_calls: Int?, changed_path_rise: Int?) -> std.types.List<gunbc.site.element.build_meter.BuildMeterMark> {
   concat(
     match tool_calls {
-      Present { value: n } => if n > 0 { [BuildMeterMark { kind: BuildMeterRun, count: n, evidence: BuildMeterToolCallCount }] } else { [] }
+      Present { value: n } => if n > 0 { [gunbc.site.element.build_meter.BuildMeterMark { kind: gunbc.site.element.build_meter.BuildMeterRun, count: n, evidence: gunbc.site.element.build_meter.BuildMeterToolCallCount }] } else { [] }
       Absent => []
     },
     match changed_path_rise {
-      Present { value: rise } => if rise > 0 { [BuildMeterMark { kind: BuildMeterWrite, count: rise, evidence: BuildMeterChangedPathCountRise }] } else { [] }
+      Present { value: rise } => if rise > 0 { [gunbc.site.element.build_meter.BuildMeterMark { kind: gunbc.site.element.build_meter.BuildMeterWrite, count: rise, evidence: gunbc.site.element.build_meter.BuildMeterChangedPathCountRise }] } else { [] }
       Absent => []
     })
 }
 
-fn build_meter_round_marks(typed: List<BuildMeterToolCount>?, tool_calls: Int?, changed_path_rise: Int?) -> List<BuildMeterMark> {
+fn build_meter_round_marks(typed: std.types.List<BuildMeterToolCount>?, tool_calls: Int?, changed_path_rise: Int?) -> std.types.List<gunbc.site.element.build_meter.BuildMeterMark> {
   match typed {
     Present { value: operations } => build_meter_typed_marks(operations: operations)
     Absent => build_meter_proxy_marks(tool_calls: tool_calls, changed_path_rise: changed_path_rise)
   }
 }
 
-fn build_meter_typed_for(step: Int, typed: List<BuildMeterRoundOperations>) -> List<BuildMeterToolCount>? {
+fn build_meter_typed_for(step: Int, typed: std.types.List<BuildMeterRoundOperations>) -> std.types.List<BuildMeterToolCount>? {
   match filter(typed, t => t.step == step).first() {
     Present { value: t } => Present { value: t.operations }
     Absent => none
   }
 }
 
-fn build_meter_round_step(acc: BuildMeterRoundFold, r: RoundObservation, typed: List<BuildMeterRoundOperations>) -> BuildMeterRoundFold {
+fn build_meter_round_step(acc: BuildMeterRoundFold, r: gunbc.harness.harness_throughput.RoundObservation, typed: std.types.List<BuildMeterRoundOperations>) -> BuildMeterRoundFold {
   BuildMeterRoundFold {
     last_measured: match r.files_changed { Present { value: n } => Present { value: n }  Absent => acc.last_measured },
-    rounds: acc.rounds.list_push(BuildMeterRound {
+    rounds: acc.rounds.list_push(gunbc.site.element.build_meter.BuildMeterRound {
       step: r.step,
-      marks: build_meter_round_marks(typed: build_meter_typed_for(step: r.step, typed: typed), tool_calls: r.tool_calls, changed_path_rise: round_changed_path_count_rise(now: r.files_changed, last_measured: acc.last_measured)),
+      marks: build_meter_round_marks(typed: build_meter_typed_for(step: r.step, typed: typed), tool_calls: r.tool_calls, changed_path_rise: gunbc.harness.harness_throughput.round_changed_path_count_rise(now: r.files_changed, last_measured: acc.last_measured)),
       input_tokens: r.input_tokens,
       output_tokens: r.output_tokens,
     }),
   }
 }
 
-fn build_meter_coverage(ledger: HarnessRoundLedger, typed: List<BuildMeterRoundOperations> = []) -> BuildMeterCoverage {
+fn build_meter_coverage(ledger: gunbc.harness.harness_throughput.HarnessRoundLedger, typed: std.types.List<BuildMeterRoundOperations> = []) -> gunbc.site.element.build_meter.BuildMeterCoverage {
   match ledger {
-    RoundsUnobserved { reason } => BuildMeterRoundsNotRecorded { reason: reason as String }
-    RoundsObserved { rounds } => match rounds.last() {
-      Absent => BuildMeterNoRoundYet
-      Present { value: last } => BuildMeterRoundsRecorded {
+    gunbc.harness.harness_throughput.RoundsUnobserved { reason } => gunbc.site.element.build_meter.BuildMeterRoundsNotRecorded { reason: reason as String }
+    gunbc.harness.harness_throughput.RoundsObserved { rounds } => match rounds.last() {
+      Absent => gunbc.site.element.build_meter.BuildMeterNoRoundYet
+      Present { value: last } => gunbc.site.element.build_meter.BuildMeterRoundsRecorded {
         rounds: fold(rounds, init: BuildMeterRoundFold { last_measured: none, rounds: [] }, f: (acc, r) => build_meter_round_step(acc: acc, r: r, typed: typed)).rounds,
-        last_recorded_at: iso8601_utc_text(unix: last.epoch_ms / 1000),
+        last_recorded_at: extdeps.units.iso8601_calendar.iso8601_utc_text(unix: last.epoch_ms / 1000),
       }
     }
   }
 }
 
-fn build_meter_is_published(handoff: CandidateHandoffState) -> Bool {
+fn build_meter_is_published(handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState) -> Bool {
   match handoff {
-    HandoffPublished { head_sha: _, pr_number: _, url: _ } => true
-    HandoffAwaitingWorker => false
-    HandoffAwaitingCapture { reason: _ } => false
-    HandoffYielded { reason: _ } => false
-    HandoffEvidenceRefused { reason: _ } => false
-    HandoffDeclaredBlocked { head_sha: _, readiness: _, explanation: _ } => false
-    HandoffSubmitted { head_sha: _ } => false
-    HandoffVerificationFailed { head_sha: _, verdict_key: _ } => false
-    HandoffAwaitingIntegration { head_sha: _ } => false
-    HandoffBlockedOnIntegration { head_sha: _, cause: _ } => false
-    HandoffPublicationOwed { head_sha: _ } => false
-    HandoffBlockedOnPublication { head_sha: _, cause: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: _, pr_number: _, url: _ } => true
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker => false
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingCapture { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffYielded { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffEvidenceRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffDeclaredBlocked { head_sha: _, readiness: _, explanation: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffSubmitted { head_sha: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: _, verdict_key: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingIntegration { head_sha: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffBlockedOnIntegration { head_sha: _, cause: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffBlockedOnPublication { head_sha: _, cause: _ } => false
   }
 }
 
-fn build_meter_pose(failed: Bool, provider: ProviderExecutionState, handoff: CandidateHandoffState) -> BuildMeterPose {
+fn build_meter_pose(failed: Bool, provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState) -> gunbc.site.element.build_meter.BuildMeterPose {
   if failed {
-    BuildMeterStopped
+    gunbc.site.element.build_meter.BuildMeterStopped
   } else if build_meter_is_published(handoff: handoff) {
-    BuildMeterDone
+    gunbc.site.element.build_meter.BuildMeterDone
   } else {
     match provider {
-      ProviderRunning { activity: _ } => BuildMeterWorking
-      ProviderStarting { activity: _ } => BuildMeterWorking
-      ProviderAwaitingSeat { detail: _ } => BuildMeterWaitingForSeat
-      ProviderNotStarted => BuildMeterIdle
-      ProviderCompleted { activity: _ } => BuildMeterIdle
-      ProviderFailed { activity: _, detail: _ } => BuildMeterStopped
-      ProviderBudgetSpent { activity: _, detail: _ } => BuildMeterStopped
-      ProviderEventsRefused { activity: _, detail: _ } => BuildMeterStopped
+      gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: _ } => gunbc.site.element.build_meter.BuildMeterWorking
+      gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: _ } => gunbc.site.element.build_meter.BuildMeterWorking
+      gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: _ } => gunbc.site.element.build_meter.BuildMeterWaitingForSeat
+      gunbc.roadmap.roadmap_provider_events.ProviderNotStarted => gunbc.site.element.build_meter.BuildMeterIdle
+      gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => gunbc.site.element.build_meter.BuildMeterIdle
+      gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail: _ } => gunbc.site.element.build_meter.BuildMeterStopped
+      gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: _, detail: _ } => gunbc.site.element.build_meter.BuildMeterStopped
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail: _ } => gunbc.site.element.build_meter.BuildMeterStopped
     }
   }
 }
 
-fn build_meter_segment_is_complete(state: WorkflowSegmentState) -> Bool {
+fn build_meter_segment_is_complete(state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState) -> Bool {
   match state {
-    WorkflowSegmentComplete => true
-    WorkflowSegmentPending => false
-    WorkflowSegmentActive => false
-    WorkflowSegmentFailed => false
-    WorkflowSegmentRefused => false
-    WorkflowSegmentStopped => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => true
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => false
   }
 }
 
-fn build_meter_current_segment(segments: List<WorkflowSegment>) -> WorkflowSegment? {
+fn build_meter_current_segment(segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment? {
   match fold(segments, init: none, f: (acc, s) => match acc {
     Present { value: found } => Present { value: found }
     Absent => if build_meter_segment_is_complete(state: s.state) { none } else { Present { value: s } }
@@ -315,20 +275,20 @@ fn build_meter_current_segment(segments: List<WorkflowSegment>) -> WorkflowSegme
 
 fn build_meter_view_of(
   item: String,
-  node_id: MintedIdentity,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
-  segments: List<WorkflowSegment>,
-  rounds: HarnessRoundLedger,
-  provider: ProviderExecutionState,
-  handoff: CandidateHandoffState,
+  segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
+  rounds: gunbc.harness.harness_throughput.HarnessRoundLedger,
+  provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
+  handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState,
   stale: Bool,
-  typed: List<BuildMeterRoundOperations> = [],
-) -> BuildMeterView {
+  typed: std.types.List<BuildMeterRoundOperations> = [],
+) -> gunbc.site.element.build_meter.BuildMeterView {
   let failure = failure_digest_of(item: item, events: attempt_failure_events_of(node_id: node_id, attempt_key: attempt_key, segments: segments, provider: provider, handoff: handoff))
   let stage = build_meter_current_segment(segments: segments)
-  BuildMeterView {
+  gunbc.site.element.build_meter.BuildMeterView {
     attempt_key: attempt_key,
-    attempt_label: attempt_key_short_form(key: attempt_key),
+    attempt_label: gunbc.roadmap.roadmap_workflow_command.attempt_key_short_form(key: attempt_key),
     stage: match stage { Present { value: s } => Present { value: s.kind }  Absent => none },
     stage_state: match stage { Present { value: s } => Present { value: s.state }  Absent => none },
     coverage: build_meter_coverage(ledger: rounds, typed: typed),
@@ -336,11 +296,11 @@ fn build_meter_view_of(
     stale: stale,
     failure: failure,
     handoff: handoff,
-    destination: match failure { Present { value: d } => failure_target_anchor(target: d.target)  Absent => issue_work_path(node_id: item) },
+    destination: match failure { Present { value: d } => gunbc.site.element.build_meter.failure_target_anchor(target: d.target)  Absent => gunbc.roadmap.roadmap_issue_location.issue_work_path(node_id: item) },
   }
 }
 
-fn build_meter_view(item: String, progress: WorkflowAttemptProgress, stale: Bool) -> BuildMeterView {
+fn build_meter_view(item: String, progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress, stale: Bool) -> gunbc.site.element.build_meter.BuildMeterView {
   build_meter_view_of(
     item: item,
     node_id: progress.node_id,
@@ -353,112 +313,112 @@ fn build_meter_view(item: String, progress: WorkflowAttemptProgress, stale: Bool
   )
 }
 
-fn build_meter_mark_json(m: BuildMeterMark) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "kind", value: json_string(s: build_meter_kind_key(kind: m.kind))),
-    json_kv(key: "count", value: json_int(n: m.count)),
-    json_kv(key: "evidence", value: json_string(s: build_meter_evidence_key(evidence: m.evidence))),
+fn build_meter_mark_json(m: gunbc.site.element.build_meter.BuildMeterMark) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: gunbc.site.element.build_meter.build_meter_kind_key(kind: m.kind))),
+    extdeps.languages.json.emit.json_kv(key: "count", value: extdeps.languages.json.emit.json_int(n: m.count)),
+    extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_string(s: gunbc.site.element.build_meter.build_meter_evidence_key(evidence: m.evidence))),
   ])
 }
 
-fn build_meter_round_json(r: BuildMeterRound) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "step", value: json_int(n: r.step)),
-    json_kv(key: "marks", value: json_array(elements: map(r.marks, m => build_meter_mark_json(m: m)))),
-    json_kv(key: "input_tokens", value: json_int(n: r.input_tokens)),
-    json_kv(key: "output_tokens", value: json_int(n: r.output_tokens)),
+fn build_meter_round_json(r: gunbc.site.element.build_meter.BuildMeterRound) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_int(n: r.step)),
+    extdeps.languages.json.emit.json_kv(key: "marks", value: extdeps.languages.json.emit.json_array(elements: map(r.marks, m => build_meter_mark_json(m: m)))),
+    extdeps.languages.json.emit.json_kv(key: "input_tokens", value: extdeps.languages.json.emit.json_int(n: r.input_tokens)),
+    extdeps.languages.json.emit.json_kv(key: "output_tokens", value: extdeps.languages.json.emit.json_int(n: r.output_tokens)),
   ])
 }
 
-fn build_meter_coverage_json(c: BuildMeterCoverage) -> JsonValue {
+fn build_meter_coverage_json(c: gunbc.site.element.build_meter.BuildMeterCoverage) -> extdeps.languages.json.emit.JsonValue {
   match c {
-    BuildMeterNoRoundYet => json_object(members: [json_kv(key: "coverage", value: json_string(s: "none-yet"))])
-    BuildMeterRoundsNotRecorded { reason } => json_object(members: [
-      json_kv(key: "coverage", value: json_string(s: "not-recorded")),
-      json_kv(key: "reason", value: json_string(s: reason)),
+    gunbc.site.element.build_meter.BuildMeterNoRoundYet => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "coverage", value: extdeps.languages.json.emit.json_string(s: "none-yet"))])
+    gunbc.site.element.build_meter.BuildMeterRoundsNotRecorded { reason } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "coverage", value: extdeps.languages.json.emit.json_string(s: "not-recorded")),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
     ])
-    BuildMeterRoundsRecorded { rounds, last_recorded_at } => json_object(members: [
-      json_kv(key: "coverage", value: json_string(s: "recorded")),
-      json_kv(key: "rounds", value: json_array(elements: map(rounds, r => build_meter_round_json(r: r)))),
-      json_kv(key: "last_recorded_at", value: json_string(s: last_recorded_at)),
+    gunbc.site.element.build_meter.BuildMeterRoundsRecorded { rounds, last_recorded_at } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "coverage", value: extdeps.languages.json.emit.json_string(s: "recorded")),
+      extdeps.languages.json.emit.json_kv(key: "rounds", value: extdeps.languages.json.emit.json_array(elements: map(rounds, r => build_meter_round_json(r: r)))),
+      extdeps.languages.json.emit.json_kv(key: "last_recorded_at", value: extdeps.languages.json.emit.json_string(s: last_recorded_at)),
     ])
   }
 }
 
-fn build_meter_failure_json(f: FailureDigest?) -> JsonValue {
+fn build_meter_failure_json(f: gunbc.site.element.build_meter.FailureDigest?) -> extdeps.languages.json.emit.JsonValue {
   match f {
-    Absent => json_null()
-    Present { value: d } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: failure_kind_key(kind: d.kind))),
-      json_kv(key: "workflow_id", value: json_string(s: d.primary_event.workflow_id)),
-      json_kv(key: "obligation_id", value: json_string(s: d.primary_event.obligation_id)),
-      json_kv(key: "event_count", value: json_int(n: d.event_count)),
-      json_kv(key: "stage", value: json_string(s: workflow_segment_kind_key(kind: d.stage))),
-      json_kv(key: "target", value: json_string(s: failure_target_key(target: d.target))),
-      json_kv(key: "round", value: match failure_target_round(target: d.target) { Present { value: n } => json_int(n: n)  Absent => json_null() }),
-      json_kv(key: "destination", value: json_string(s: failure_target_anchor(target: d.target))),
+    Absent => extdeps.languages.json.emit.json_null()
+    Present { value: d } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: gunbc.site.element.build_meter.failure_kind_key(kind: d.kind))),
+      extdeps.languages.json.emit.json_kv(key: "workflow_id", value: extdeps.languages.json.emit.json_string(s: d.primary_event.workflow_id)),
+      extdeps.languages.json.emit.json_kv(key: "obligation_id", value: extdeps.languages.json.emit.json_string(s: d.primary_event.obligation_id)),
+      extdeps.languages.json.emit.json_kv(key: "event_count", value: extdeps.languages.json.emit.json_int(n: d.event_count)),
+      extdeps.languages.json.emit.json_kv(key: "stage", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: d.stage))),
+      extdeps.languages.json.emit.json_kv(key: "target", value: extdeps.languages.json.emit.json_string(s: gunbc.site.element.build_meter.failure_target_key(target: d.target))),
+      extdeps.languages.json.emit.json_kv(key: "round", value: match gunbc.site.element.build_meter.failure_target_round(target: d.target) { Present { value: n } => extdeps.languages.json.emit.json_int(n: n)  Absent => extdeps.languages.json.emit.json_null() }),
+      extdeps.languages.json.emit.json_kv(key: "destination", value: extdeps.languages.json.emit.json_string(s: gunbc.site.element.build_meter.failure_target_anchor(target: d.target))),
     ])
   }
 }
 
-fn build_meter_handoff_json(h: CandidateHandoffState) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "state", value: json_string(s: candidate_handoff_state_key(state: h))),
-    json_kv(key: "detail", value: match h {
-      HandoffPublished { head_sha: _, pr_number, url: _ } => json_int(n: pr_number)
-      HandoffVerificationFailed { head_sha: _, verdict_key } => json_string(s: verdict_key)
-      HandoffAwaitingWorker => json_null()
-      HandoffAwaitingCapture { reason: _ } => json_null()
-      HandoffYielded { reason: _ } => json_null()
-      HandoffEvidenceRefused { reason: _ } => json_null()
-      HandoffDeclaredBlocked { head_sha: _, readiness: _, explanation: _ } => json_null()
-      HandoffSubmitted { head_sha: _ } => json_null()
-      HandoffAwaitingIntegration { head_sha: _ } => json_null()
-      HandoffBlockedOnIntegration { head_sha: _, cause: _ } => json_null()
-      HandoffPublicationOwed { head_sha: _ } => json_null()
-      HandoffBlockedOnPublication { head_sha: _, cause: _ } => json_null()
+fn build_meter_handoff_json(h: gunbc.roadmap.roadmap_submission.CandidateHandoffState) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_submission.candidate_handoff_state_key(state: h))),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: match h {
+      gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: _, pr_number, url: _ } => extdeps.languages.json.emit.json_int(n: pr_number)
+      gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: _, verdict_key } => extdeps.languages.json.emit.json_string(s: verdict_key)
+      gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffAwaitingCapture { reason: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffYielded { reason: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffEvidenceRefused { reason: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffDeclaredBlocked { head_sha: _, readiness: _, explanation: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffSubmitted { head_sha: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffAwaitingIntegration { head_sha: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffBlockedOnIntegration { head_sha: _, cause: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha: _ } => extdeps.languages.json.emit.json_null()
+      gunbc.roadmap.roadmap_submission.HandoffBlockedOnPublication { head_sha: _, cause: _ } => extdeps.languages.json.emit.json_null()
     }),
   ])
 }
 
-fn compact_work_preimage_json(subject: String, view: BuildMeterView) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "subject", value: json_string(s: subject)),
-    json_kv(key: "attempt_key", value: json_string(s: view.attempt_key)),
-    json_kv(key: "attempt_label", value: json_string(s: view.attempt_label)),
-    json_kv(key: "stage", value: match view.stage { Present { value: k } => json_string(s: workflow_segment_kind_key(kind: k))  Absent => json_null() }),
-    json_kv(key: "stage_state", value: match view.stage_state { Present { value: st } => json_string(s: workflow_segment_state_key(state: st))  Absent => json_null() }),
-    json_kv(key: "coverage", value: build_meter_coverage_json(c: view.coverage)),
-    json_kv(key: "pose", value: json_string(s: build_meter_pose_key(pose: view.pose))),
-    json_kv(key: "stale", value: json_bool(b: view.stale)),
-    json_kv(key: "failure", value: build_meter_failure_json(f: view.failure)),
-    json_kv(key: "handoff", value: build_meter_handoff_json(h: view.handoff)),
-    json_kv(key: "destination", value: json_string(s: view.destination)),
+fn compact_work_preimage_json(subject: String, view: gunbc.site.element.build_meter.BuildMeterView) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "subject", value: extdeps.languages.json.emit.json_string(s: subject)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: view.attempt_key)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_label", value: extdeps.languages.json.emit.json_string(s: view.attempt_label)),
+    extdeps.languages.json.emit.json_kv(key: "stage", value: match view.stage { Present { value: k } => extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: k))  Absent => extdeps.languages.json.emit.json_null() }),
+    extdeps.languages.json.emit.json_kv(key: "stage_state", value: match view.stage_state { Present { value: st } => extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: st))  Absent => extdeps.languages.json.emit.json_null() }),
+    extdeps.languages.json.emit.json_kv(key: "coverage", value: build_meter_coverage_json(c: view.coverage)),
+    extdeps.languages.json.emit.json_kv(key: "pose", value: extdeps.languages.json.emit.json_string(s: gunbc.site.element.build_meter.build_meter_pose_key(pose: view.pose))),
+    extdeps.languages.json.emit.json_kv(key: "stale", value: extdeps.languages.json.emit.json_bool(b: view.stale)),
+    extdeps.languages.json.emit.json_kv(key: "failure", value: build_meter_failure_json(f: view.failure)),
+    extdeps.languages.json.emit.json_kv(key: "handoff", value: build_meter_handoff_json(h: view.handoff)),
+    extdeps.languages.json.emit.json_kv(key: "destination", value: extdeps.languages.json.emit.json_string(s: view.destination)),
   ])
 }
 
-data compact_work_revision_tag: NonEmptyStr = "gunbc.compact-work-summary/v1" as NonEmptyStr
+data compact_work_revision_tag: std.types.NonEmptyStr = "gunbc.compact-work-summary/v1" as std.types.NonEmptyStr
 
-fn compact_work_revision(subject: String, view: BuildMeterView) -> String {
-  serialize_content_hash(hash: content_hash_tagged(
+fn compact_work_revision(subject: String, view: gunbc.site.element.build_meter.BuildMeterView) -> String {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_tagged(
     tag: compact_work_revision_tag,
-    payload: content_hash_atom(value: serialize_json(v: compact_work_preimage_json(subject: subject, view: view)) as NonEmptyStr),
+    payload: std.content_hash.content_hash_atom(value: extdeps.languages.json.emit.serialize_json(v: compact_work_preimage_json(subject: subject, view: view)) as std.types.NonEmptyStr),
   )) as String
 }
 
-fn compact_work_summary_of_view(subject: String, view: BuildMeterView) -> CompactWorkSummary {
-  CompactWorkSummary { subject: subject, view: view, revision: compact_work_revision(subject: subject, view: view) }
+fn compact_work_summary_of_view(subject: String, view: gunbc.site.element.build_meter.BuildMeterView) -> gunbc.site.element.build_meter.CompactWorkSummary {
+  gunbc.site.element.build_meter.CompactWorkSummary { subject: subject, view: view, revision: compact_work_revision(subject: subject, view: view) }
 }
 
-fn compact_work_summary_of(item: String, progress: WorkflowAttemptProgress, stale: Bool) -> CompactWorkSummary {
+fn compact_work_summary_of(item: String, progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress, stale: Bool) -> gunbc.site.element.build_meter.CompactWorkSummary {
   compact_work_summary_of_view(subject: progress.node_id as String, view: build_meter_view(item: item, progress: progress, stale: stale))
 }
 
-fn compact_work_summary(item: String, holder: EventPrincipal?, attempts: List<WorkflowAttemptProgress>, stale: Bool) -> CompactWorkSummary? {
+fn compact_work_summary(item: String, holder: gunbc.roadmap.roadmap_event_log.EventPrincipal?, attempts: std.types.List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, stale: Bool) -> gunbc.site.element.build_meter.CompactWorkSummary? {
   match holder {
     Absent => none
     Present { value: p } =>
-      if !event_principal_is_fabric(p: p) { none } else {
+      if !gunbc.roadmap.roadmap_event_log.event_principal_is_fabric(p: p) { none } else {
         match attempts.first() {
           Absent => none
           Present { value: latest } => Present { value: compact_work_summary_of(item: item, progress: latest, stale: stale) }
@@ -467,6 +427,6 @@ fn compact_work_summary(item: String, holder: EventPrincipal?, attempts: List<Wo
   }
 }
 
-fn attempt_view_revision(item: String, progress: WorkflowAttemptProgress, stale: Bool) -> String {
+fn attempt_view_revision(item: String, progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress, stale: Bool) -> String {
   compact_work_summary_of(item: item, progress: progress, stale: stale).revision
 }

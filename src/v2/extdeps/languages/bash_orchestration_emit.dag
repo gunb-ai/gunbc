@@ -1,297 +1,282 @@
 module v2.extdeps.languages.bash_orchestration_emit
-import std.optional { Absent, Optional, Present }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.languages.bash { bash_named_edge, bash_word_pass_emitted, bash_env_prefix, bash_stmt_env_prefixed_emitted, bash_stmt_env_prefixed_target_model, bash_stmt_env_unset_emitted, bash_stmt_env_unset_target_model, bash_stmt_if_emitted, bash_stmt_if_block_emitted, bash_stmt_assign_emitted, orch_seq2_emitted_command, orch_seq2_target_model, orch_retry_emitted_command, orch_retry_target_model, orch_retry_1level_emitted_command, orch_retry_1level_target_model, orch_retry_escalation_final_emitted_command, orch_retry_escalation_final_target_model, orch_retry_escalation_step_emitted_command, orch_retry_escalation_step_target_model, bash_redir_stdout_and_stderr_null_emitted, bash_redir_stdout_and_stderr_null_target_model, bash_redir_stderr_null_emitted, bash_redir_stderr_null_target_model, bash_redir_stdout_null_emitted, bash_redir_stdout_null_target_model, bash_redir_stdout_to_stderr_emitted, bash_redir_stdout_to_stderr_target_model, bash_redir_to_file_emitted, bash_redir_to_file_target_model, bash_redir_append_both_emitted, bash_redir_append_both_target_model, bash_stmt_with_redir_emitted, bash_stmt_with_redir_target_model, bash_stmt_negation_emitted, bash_stmt_negation_target_model, bash_stmt_andor_emitted, bash_stmt_andor_target_model, bash_stmt_exit_emitted, bash_stmt_exit_target_model }
-import v2.extdeps.languages.bash_orch_if { bash_stmt_if_else_emitted, orch_if_target_model, orch_if_else_target_model, bash_stmt_if_else_block_emitted, orch_if_block_target_model, orch_if_else_block_target_model, bash_stmt_while_emitted, orch_while_target_model, bash_stmt_or_ignore_fail_emitted, bash_test_str_eq_emitted, bash_test_str_empty_emitted, bash_test_str_nonempty_emitted, bash_test_int_ne_emitted, bash_log_matches_grep_emitted }
-import v2.extdeps.languages.bash_orch_tier2 { orch_cmdsubst_assign_target_model, orch_let_assign_target_model }
-import v2.extdeps.languages.bash_command_fold { bash_fold_raw_line_target_model }
-import std.algebra { FreeMonoid, list_head, skip, empty_map, list_tail }
-import v2.std.compilers.lexing { VoidLexRules }
-import v2.std.compilers.target_model { TargetModel, target_model_emit_transforms_empty, target_model_make_with_emit_transforms }
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.std.node { Node, TypeNode, Conj }
-import v2.std.orchestration { OrchStmtShape, RedirectSpec, Run }
-import std.env_binding { EnvBinding, EnvSet, EnvUnset }
-import v2.std.orchestration_emit { OrchestrationEmitMedium, OrchRunEmitPlan, orch_construct_run_rawline, orch_construct_run_env_prefixed, orch_construct_run_env_unset, orch_construct_seq2, orch_construct_retry, orch_construct_retry_1level, orch_construct_retry_escalation_final, orch_construct_retry_escalation_step, orch_construct_if, orch_construct_if_else, orch_construct_if_block, orch_construct_if_else_block, orch_construct_while, orch_construct_cmdsubst_assign, orch_construct_let_assign, orch_construct_redir_stdout_and_stderr_null, orch_construct_redir_stderr_null, orch_construct_redir_stdout_null, orch_construct_redir_stdout_to_stderr, orch_construct_redir_to_file, orch_construct_redir_append_both, orch_construct_stmt_with_redir, orch_construct_stmt_negation, orch_construct_stmt_andor, orch_construct_stmt_exit, orch_construct_stmt_or_ignore_fail, orch_construct_test_str_eq, orch_construct_test_str_empty, orch_construct_test_str_nonempty, orch_construct_test_int_ne, orch_construct_log_matches_grep }
-import v2.std.text { String }
 
 
 
-fn bash_orchestration_emit_registry_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn bash_orchestration_emit_registry_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      bash_named_edge(
-        name: orch_construct_run_rawline,
-        target: bash_word_pass_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_run_rawline,
+        target: v2.extdeps.languages.bash.bash_word_pass_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_run_env_prefixed,
-        target: bash_stmt_env_prefixed_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_run_env_prefixed,
+        target: v2.extdeps.languages.bash.bash_stmt_env_prefixed_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_run_env_unset,
-        target: bash_stmt_env_unset_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_run_env_unset,
+        target: v2.extdeps.languages.bash.bash_stmt_env_unset_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_seq2,
-        target: orch_seq2_emitted_command
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_seq2,
+        target: v2.extdeps.languages.bash.orch_seq2_emitted_command
       ),
-      bash_named_edge(
-        name: orch_construct_retry,
-        target: orch_retry_emitted_command
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_retry,
+        target: v2.extdeps.languages.bash.orch_retry_emitted_command
       ),
-      bash_named_edge(
-        name: orch_construct_retry_1level,
-        target: orch_retry_1level_emitted_command
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_retry_1level,
+        target: v2.extdeps.languages.bash.orch_retry_1level_emitted_command
       ),
-      bash_named_edge(
-        name: orch_construct_retry_escalation_final,
-        target: orch_retry_escalation_final_emitted_command
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_retry_escalation_final,
+        target: v2.extdeps.languages.bash.orch_retry_escalation_final_emitted_command
       ),
-      bash_named_edge(
-        name: orch_construct_retry_escalation_step,
-        target: orch_retry_escalation_step_emitted_command
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_retry_escalation_step,
+        target: v2.extdeps.languages.bash.orch_retry_escalation_step_emitted_command
       ),
-      bash_named_edge(
-        name: orch_construct_if,
-        target: bash_stmt_if_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_if,
+        target: v2.extdeps.languages.bash.bash_stmt_if_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_if_else,
-        target: bash_stmt_if_else_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_if_else,
+        target: v2.extdeps.languages.bash_orch_if.bash_stmt_if_else_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_if_block,
-        target: bash_stmt_if_block_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_if_block,
+        target: v2.extdeps.languages.bash.bash_stmt_if_block_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_if_else_block,
-        target: bash_stmt_if_else_block_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_if_else_block,
+        target: v2.extdeps.languages.bash_orch_if.bash_stmt_if_else_block_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_while,
-        target: bash_stmt_while_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_while,
+        target: v2.extdeps.languages.bash_orch_if.bash_stmt_while_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_cmdsubst_assign,
-        target: bash_stmt_assign_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_cmdsubst_assign,
+        target: v2.extdeps.languages.bash.bash_stmt_assign_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_let_assign,
-        target: bash_stmt_assign_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_let_assign,
+        target: v2.extdeps.languages.bash.bash_stmt_assign_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_redir_stdout_and_stderr_null,
-        target: bash_redir_stdout_and_stderr_null_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_redir_stdout_and_stderr_null,
+        target: v2.extdeps.languages.bash.bash_redir_stdout_and_stderr_null_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_redir_stderr_null,
-        target: bash_redir_stderr_null_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_redir_stderr_null,
+        target: v2.extdeps.languages.bash.bash_redir_stderr_null_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_redir_stdout_null,
-        target: bash_redir_stdout_null_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_redir_stdout_null,
+        target: v2.extdeps.languages.bash.bash_redir_stdout_null_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_redir_stdout_to_stderr,
-        target: bash_redir_stdout_to_stderr_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_redir_stdout_to_stderr,
+        target: v2.extdeps.languages.bash.bash_redir_stdout_to_stderr_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_redir_to_file,
-        target: bash_redir_to_file_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_redir_to_file,
+        target: v2.extdeps.languages.bash.bash_redir_to_file_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_redir_append_both,
-        target: bash_redir_append_both_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_redir_append_both,
+        target: v2.extdeps.languages.bash.bash_redir_append_both_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_stmt_with_redir,
-        target: bash_stmt_with_redir_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_stmt_with_redir,
+        target: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_stmt_negation,
-        target: bash_stmt_negation_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_stmt_negation,
+        target: v2.extdeps.languages.bash.bash_stmt_negation_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_stmt_andor,
-        target: bash_stmt_andor_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_stmt_andor,
+        target: v2.extdeps.languages.bash.bash_stmt_andor_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_stmt_exit,
-        target: bash_stmt_exit_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_stmt_exit,
+        target: v2.extdeps.languages.bash.bash_stmt_exit_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_stmt_or_ignore_fail,
-        target: bash_stmt_or_ignore_fail_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_stmt_or_ignore_fail,
+        target: v2.extdeps.languages.bash_orch_if.bash_stmt_or_ignore_fail_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_test_str_eq,
-        target: bash_test_str_eq_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_test_str_eq,
+        target: v2.extdeps.languages.bash_orch_if.bash_test_str_eq_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_test_str_empty,
-        target: bash_test_str_empty_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_test_str_empty,
+        target: v2.extdeps.languages.bash_orch_if.bash_test_str_empty_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_test_str_nonempty,
-        target: bash_test_str_nonempty_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_test_str_nonempty,
+        target: v2.extdeps.languages.bash_orch_if.bash_test_str_nonempty_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_test_int_ne,
-        target: bash_test_int_ne_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_test_int_ne,
+        target: v2.extdeps.languages.bash_orch_if.bash_test_int_ne_emitted
       ),
-      bash_named_edge(
-        name: orch_construct_log_matches_grep,
-        target: bash_log_matches_grep_emitted
+      v2.extdeps.languages.bash.bash_named_edge(
+        name: v2.std.orchestration_emit.orch_construct_log_matches_grep,
+        target: v2.extdeps.languages.bash_orch_if.bash_log_matches_grep_emitted
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn bash_orchestration_medium_authority(registry: Node) -> TargetModel {
-  target_model_make_with_emit_transforms(
-    bundle: Node {
-      kind: TypeNode { connective: Conj },
+fn bash_orchestration_medium_authority(registry: v2.std.node.Node) -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.target_model_make_with_emit_transforms(
+    bundle: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
-        bash_named_edge(
+        v2.extdeps.languages.bash.bash_named_edge(
           name: ^target_model_edge_orchestration_emit,
           target: registry
         )
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
-    lex: VoidLexRules,
-    binding_spellings: empty_map(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+    lex: v2.std.compilers.lexing.VoidLexRules,
+    binding_spellings: std.algebra.empty_map(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
     authority_source_text: "",
-    runtime_row: target_emit_host_runtime_row_unconfigured
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
   )
 }
 
-fn bash_orch_run_env_tail(env: FreeMonoid<EnvBinding>) -> FreeMonoid<EnvBinding> {
-  skip(xs: env, n: 1)
+fn bash_orch_run_env_tail(env: std.algebra.FreeMonoid<std.env_binding.EnvBinding>) -> std.algebra.FreeMonoid<std.env_binding.EnvBinding> {
+  std.algebra.skip(xs: env, n: 1)
 }
 
-fn bash_orch_run_env_tail_command(env: FreeMonoid<EnvBinding>, command: String) -> String {
-  concat(bash_env_prefix(env: bash_orch_run_env_tail(env: env)), command)
+fn bash_orch_run_env_tail_command(env: std.algebra.FreeMonoid<std.env_binding.EnvBinding>, command: String) -> String {
+  concat(v2.extdeps.languages.bash.bash_env_prefix(env: bash_orch_run_env_tail(env: env)), command)
 }
 
-fn bash_orch_run_env_plan(r: Run) -> OrchRunEmitPlan {
-  match list_head(xs: r.env) {
-    Present { value: b } =>
+fn bash_orch_run_env_plan(r: v2.std.orchestration.Run) -> v2.std.orchestration_emit.OrchRunEmitPlan {
+  match std.algebra.list_head(xs: r.env) {
+    std.optional.Present { value: b } =>
       match b {
-        EnvSet { name: n, value: v } =>
-          OrchRunEmitPlan {
-            construct_tag: orch_construct_run_env_prefixed,
-            target: bash_stmt_env_prefixed_target_model(
+        std.env_binding.EnvSet { name: n, value: v } =>
+          v2.std.orchestration_emit.OrchRunEmitPlan {
+            construct_tag: v2.std.orchestration_emit.orch_construct_run_env_prefixed,
+            target: v2.extdeps.languages.bash.bash_stmt_env_prefixed_target_model(
               name: n,
               value: v,
               command: bash_orch_run_env_tail_command(env: r.env, command: r.command)
             )
           }
-        EnvUnset { name: n } =>
-          OrchRunEmitPlan {
-            construct_tag: orch_construct_run_env_unset,
-            target: bash_stmt_env_unset_target_model(
+        std.env_binding.EnvUnset { name: n } =>
+          v2.std.orchestration_emit.OrchRunEmitPlan {
+            construct_tag: v2.std.orchestration_emit.orch_construct_run_env_unset,
+            target: v2.extdeps.languages.bash.bash_stmt_env_unset_target_model(
               name: n,
               command: bash_orch_run_env_tail_command(env: r.env, command: r.command)
             )
           }
       }
-    Absent =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_run_rawline,
-        target: bash_fold_raw_line_target_model(text: r.command)
+    std.optional.Absent =>
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_run_rawline,
+        target: v2.extdeps.languages.bash_command_fold.bash_fold_raw_line_target_model(text: r.command)
       }
   }
 }
 
-fn bash_orchestration_emit_medium() -> OrchestrationEmitMedium {
+fn bash_orchestration_emit_medium() -> v2.std.orchestration_emit.OrchestrationEmitMedium {
   bash_orchestration_emit_medium_with_authority(
     authority: bash_orchestration_medium_authority(registry: bash_orchestration_emit_registry_node())
   )
 }
 
-fn bash_orchestration_emit_medium_with_authority(authority: TargetModel) -> OrchestrationEmitMedium {
-  OrchestrationEmitMedium {
+fn bash_orchestration_emit_medium_with_authority(authority: v2.std.compilers.target_model.TargetModel) -> v2.std.orchestration_emit.OrchestrationEmitMedium {
+  v2.std.orchestration_emit.OrchestrationEmitMedium {
     authority: authority,
-    realize_run_rawline: bash_fold_raw_line_target_model,
+    realize_run_rawline: v2.extdeps.languages.bash_command_fold.bash_fold_raw_line_target_model,
     run_env_plan: bash_orch_run_env_plan,
-    realize_seq2: orch_seq2_target_model,
-    realize_retry: orch_retry_target_model,
-    realize_retry_1level: orch_retry_1level_target_model,
-    realize_retry_escalation_final: orch_retry_escalation_final_target_model,
-    realize_retry_escalation_step: orch_retry_escalation_step_target_model,
-    realize_if: orch_if_target_model,
-    realize_if_else: orch_if_else_target_model,
-    realize_if_block: orch_if_block_target_model,
-    realize_if_else_block: orch_if_else_block_target_model,
-    realize_while: orch_while_target_model,
-    realize_cmdsubst_assign: orch_cmdsubst_assign_target_model,
-    realize_let_assign: orch_let_assign_target_model,
+    realize_seq2: v2.extdeps.languages.bash.orch_seq2_target_model,
+    realize_retry: v2.extdeps.languages.bash.orch_retry_target_model,
+    realize_retry_1level: v2.extdeps.languages.bash.orch_retry_1level_target_model,
+    realize_retry_escalation_final: v2.extdeps.languages.bash.orch_retry_escalation_final_target_model,
+    realize_retry_escalation_step: v2.extdeps.languages.bash.orch_retry_escalation_step_target_model,
+    realize_if: v2.extdeps.languages.bash_orch_if.orch_if_target_model,
+    realize_if_else: v2.extdeps.languages.bash_orch_if.orch_if_else_target_model,
+    realize_if_block: v2.extdeps.languages.bash_orch_if.orch_if_block_target_model,
+    realize_if_else_block: v2.extdeps.languages.bash_orch_if.orch_if_else_block_target_model,
+    realize_while: v2.extdeps.languages.bash_orch_if.orch_while_target_model,
+    realize_cmdsubst_assign: v2.extdeps.languages.bash_orch_tier2.orch_cmdsubst_assign_target_model,
+    realize_let_assign: v2.extdeps.languages.bash_orch_tier2.orch_let_assign_target_model,
     redir_plan: bash_orch_redir_plan,
     stmt_plan: bash_orch_stmt_plan
   }
 }
 
-fn bash_orch_redir_plan(r: RedirectSpec) -> OrchRunEmitPlan {
+fn bash_orch_redir_plan(r: v2.std.orchestration.RedirectSpec) -> v2.std.orchestration_emit.OrchRunEmitPlan {
   match r {
     DiscardAll =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_redir_stdout_and_stderr_null,
-        target: bash_redir_stdout_and_stderr_null_target_model()
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_redir_stdout_and_stderr_null,
+        target: v2.extdeps.languages.bash.bash_redir_stdout_and_stderr_null_target_model()
       }
     DiscardErr =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_redir_stderr_null,
-        target: bash_redir_stderr_null_target_model()
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_redir_stderr_null,
+        target: v2.extdeps.languages.bash.bash_redir_stderr_null_target_model()
       }
     DiscardOut =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_redir_stdout_null,
-        target: bash_redir_stdout_null_target_model()
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_redir_stdout_null,
+        target: v2.extdeps.languages.bash.bash_redir_stdout_null_target_model()
       }
     StdoutAndStderr =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_redir_stdout_to_stderr,
-        target: bash_redir_stdout_to_stderr_target_model()
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_redir_stdout_to_stderr,
+        target: v2.extdeps.languages.bash.bash_redir_stdout_to_stderr_target_model()
       }
     ToFile { path: p } =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_redir_to_file,
-        target: bash_redir_to_file_target_model(path: p)
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_redir_to_file,
+        target: v2.extdeps.languages.bash.bash_redir_to_file_target_model(path: p)
       }
     AppendBoth { path: p } =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_redir_append_both,
-        target: bash_redir_append_both_target_model(path: p)
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_redir_append_both,
+        target: v2.extdeps.languages.bash.bash_redir_append_both_target_model(path: p)
       }
   }
 }
 
-fn bash_orch_stmt_plan(shape: OrchStmtShape) -> OrchRunEmitPlan {
+fn bash_orch_stmt_plan(shape: v2.std.orchestration.OrchStmtShape) -> v2.std.orchestration_emit.OrchRunEmitPlan {
   match shape {
     WithRedir { stmt: stmt, redir: redir } =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_stmt_with_redir,
-        target: bash_stmt_with_redir_target_model(stmt: stmt, redir: redir)
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_stmt_with_redir,
+        target: v2.extdeps.languages.bash.bash_stmt_with_redir_target_model(stmt: stmt, redir: redir)
       }
     Negation { inner: inner } =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_stmt_negation,
-        target: bash_stmt_negation_target_model(inner: inner)
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_stmt_negation,
+        target: v2.extdeps.languages.bash.bash_stmt_negation_target_model(inner: inner)
       }
     AndOr { left: left, op: op, right: right } =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_stmt_andor,
-        target: bash_stmt_andor_target_model(left: left, op: op, right: right)
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_stmt_andor,
+        target: v2.extdeps.languages.bash.bash_stmt_andor_target_model(left: left, op: op, right: right)
       }
     StatusCode { code: code } =>
-      OrchRunEmitPlan {
-        construct_tag: orch_construct_stmt_exit,
-        target: bash_stmt_exit_target_model(code: code)
+      v2.std.orchestration_emit.OrchRunEmitPlan {
+        construct_tag: v2.std.orchestration_emit.orch_construct_stmt_exit,
+        target: v2.extdeps.languages.bash.bash_stmt_exit_target_model(code: code)
       }
   }
 }

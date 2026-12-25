@@ -1,0 +1,57 @@
+module gunbc.compute.work_ending
+
+type WorkEnding
+  = WorkEndedSucceeded
+  | WorkEndedFailed
+  | WorkEndedRefusedByInfrastructure
+  | WorkEndedCancelled
+  | WorkEndedOutputMismatch
+  | WorkEndedLeaseExpired
+
+fn work_ending_wire(e: WorkEnding) -> String {
+  match e {
+    WorkEndedSucceeded => "succeeded"
+    WorkEndedFailed => "failed"
+    WorkEndedRefusedByInfrastructure => "refused_by_infrastructure"
+    WorkEndedCancelled => "cancelled"
+    WorkEndedOutputMismatch => "output_mismatch"
+    WorkEndedLeaseExpired => "lease_expired"
+  }
+}
+
+data work_refusal_memory_grant_exceeded_word: std.types.NonEmptyStr = "memory-grant-exceeded"
+
+data work_refusal_claim_module_not_run_word: std.types.NonEmptyStr = "claim-module-not-run"
+
+data work_refusal_build_environment_moved_word: std.types.NonEmptyStr = "build-environment-moved"
+
+data work_refusal_time_grant_exceeded_word: std.types.NonEmptyStr = "time-grant-exceeded"
+
+data work_refusal_command_ended_without_verdict_word: std.types.NonEmptyStr = "command-ended-without-verdict"
+
+data work_refusal_command_killed_by_signal_word: std.types.NonEmptyStr = "command-killed-by-signal"
+
+data work_refusal_command_runner_ended_word: std.types.NonEmptyStr = "command-runner-ended"
+
+data work_refusal_claim_module_made_no_observation_word: std.types.NonEmptyStr = "claim-module-made-no-observation"
+
+type WorkRefusalWordRead
+  = WorkRefusalMemoryGrantExceededRead
+  | WorkRefusalTimeGrantExceededRead
+  | WorkRefusalClaimModuleNotRunRead
+  | WorkRefusalBuildEnvironmentMovedRead
+  | WorkRefusalWordUnmapped { word: String }
+
+fn work_refusal_word_read(word: String) -> WorkRefusalWordRead {
+  if (work_refusal_memory_grant_exceeded_word as String) == word {
+    WorkRefusalMemoryGrantExceededRead
+  } else if (work_refusal_time_grant_exceeded_word as String) == word {
+    WorkRefusalTimeGrantExceededRead
+  } else if (work_refusal_claim_module_not_run_word as String) == word {
+    WorkRefusalClaimModuleNotRunRead
+  } else if (work_refusal_build_environment_moved_word as String) == word {
+    WorkRefusalBuildEnvironmentMovedRead
+  } else {
+    WorkRefusalWordUnmapped { word: word }
+  }
+}

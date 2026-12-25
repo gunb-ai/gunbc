@@ -1,14 +1,5 @@
 module test.claim.goal_assessment_witness
 
-import std.types { String, Bool }
-import std.goal_assessment {
-  ObservationAttempt, ObservationEstablished, ObservationRefused,
-  GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate,
-  GoalInspected, GoalObservationRefused,
-  inspect_goal,
-  assess_by_deviations,
-  assess_by_deviations_and_unknowns,
-}
 
 type FixtureSubject { key: String }
 type FixtureObserved { value: String }
@@ -20,101 +11,101 @@ type FixtureObserveRefusal = FixtureUnreadable { detail: String }
 type FixtureGoal sole_constructor { want: String }
 type FixtureAssessRefusal = FixtureAssessorShouldNotRun { detail: String }
 
-fn fixture_observe(_: FixtureSubject, readable: Bool) -> ObservationAttempt<FixtureObserved, FixtureObserveRefusal> {
+fn fixture_observe(_: FixtureSubject, readable: Bool) -> std.goal_assessment.ObservationAttempt<FixtureObserved, FixtureObserveRefusal> {
   if readable {
-    ObservationEstablished { observed: FixtureObserved { value: "observed" } }
+    std.goal_assessment.ObservationEstablished { observed: FixtureObserved { value: "observed" } }
   } else {
-    ObservationRefused { cause: FixtureUnreadable { detail: "fixture read refusal" } }
+    std.goal_assessment.ObservationRefused { cause: FixtureUnreadable { detail: "fixture read refusal" } }
   }
 }
 
-fn fixture_assess(goal: FixtureGoal, _: FixtureObserved) -> GoalAssessment<FixtureEvidence, FixtureDeviation, FixtureUnknownFact, FixtureAssessRefusal> {
-  assess_by_deviations(evidence: FixtureEvidence { field: "unchanged" }, deviations: [])
+fn fixture_assess(goal: FixtureGoal, _: FixtureObserved) -> std.goal_assessment.GoalAssessment<FixtureEvidence, FixtureDeviation, FixtureUnknownFact, FixtureAssessRefusal> {
+  std.goal_assessment.assess_by_deviations(evidence: FixtureEvidence { field: "unchanged" }, deviations: [])
 }
 
 test fn unreadable_subject_refuses_before_the_assessor_runs() -> Bool {
-  match inspect_goal(
+  match std.goal_assessment.inspect_goal(
     subject: FixtureSubject { key: "fixture" },
     goal: FixtureGoal { want: "unchanged" },
     request: false,
     observe: fixture_observe,
     assess: fixture_assess,
   ) {
-    GoalObservationRefused { subject: s, goal: _, request: _, cause: FixtureUnreadable { detail: _ } } => s.key == "fixture"
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: _, request: _, cause: FixtureUnreadable { detail: _ } } => s.key == "fixture"
     _ => false
   }
 }
 
 test fn readable_subject_in_agreement_is_satisfied() -> Bool {
-  match inspect_goal(
+  match std.goal_assessment.inspect_goal(
     subject: FixtureSubject { key: "fixture" },
     goal: FixtureGoal { want: "unchanged" },
     request: true,
     observe: fixture_observe,
     assess: fixture_assess,
   ) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: e } } => e.field == "unchanged"
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: e } } => e.field == "unchanged"
     _ => false
   }
 }
 
 test fn an_empty_deviation_list_is_agreement_not_an_empty_divergence() -> Bool {
-  match assess_by_deviations(
+  match std.goal_assessment.assess_by_deviations(
     evidence: FixtureEvidence { field: "agreed" },
     deviations: [],
   ) {
-    GoalSatisfied { evidence: e } => e.field == "agreed"
+    std.goal_assessment.GoalSatisfied { evidence: e } => e.field == "agreed"
     _ => false
   }
 }
 
 test fn deviations_reach_the_divergent_arm_head_first() -> Bool {
-  match assess_by_deviations(
+  match std.goal_assessment.assess_by_deviations(
     evidence: FixtureEvidence { field: "unused" },
     deviations: [FixtureDeviation { field: "enforcement" }, FixtureDeviation { field: "target" }],
   ) {
-    GoalDiverged { deviations: ds } => ds.head.field == "enforcement" && length(ds.tail) == 1
+    std.goal_assessment.GoalDiverged { deviations: ds } => ds.head.field == "enforcement" && length(ds.tail) == 1
     _ => false
   }
 }
 
 test fn an_unknown_outranks_deviations_and_still_carries_them() -> Bool {
-  match assess_by_deviations_and_unknowns(
+  match std.goal_assessment.assess_by_deviations_and_unknowns(
     evidence: FixtureEvidence { field: "unused" },
     deviations: [FixtureDeviation { field: "enforcement" }, FixtureDeviation { field: "target" }],
     unknowns: [FixtureUnknownFact { field: "bypass_roster" }],
   ) {
-    GoalIndeterminate { known_deviations: ds, unknowns: us } =>
+    std.goal_assessment.GoalIndeterminate { known_deviations: ds, unknowns: us } =>
       length(ds) == 2 && us.head.field == "bypass_roster"
     _ => false
   }
 }
 
-fn goal_shaped_observe(want: String, subject: FixtureSubject, readable: Bool) -> ObservationAttempt<FixtureObserved, FixtureObserveRefusal> {
+fn goal_shaped_observe(want: String, subject: FixtureSubject, readable: Bool) -> std.goal_assessment.ObservationAttempt<FixtureObserved, FixtureObserveRefusal> {
   if readable {
-    ObservationEstablished { observed: FixtureObserved { value: want } }
+    std.goal_assessment.ObservationEstablished { observed: FixtureObserved { value: want } }
   } else {
-    ObservationRefused { cause: FixtureUnreadable { detail: "fixture read refusal" } }
+    std.goal_assessment.ObservationRefused { cause: FixtureUnreadable { detail: "fixture read refusal" } }
   }
 }
 
 test fn a_captured_goal_still_shapes_the_observation_which_the_type_does_not_close() -> Bool {
-  match inspect_goal(
+  match std.goal_assessment.inspect_goal(
     subject: FixtureSubject { key: "fixture" },
     goal: FixtureGoal { want: "alpha" },
     request: true,
     observe: (s, r) => goal_shaped_observe(want: "alpha", subject: s, readable: r),
     assess: fixture_assess,
   ) {
-    GoalInspected { subject: _, goal: _, request: _, observed: o1, assessment: _ } =>
-      match inspect_goal(
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: o1, assessment: _ } =>
+      match std.goal_assessment.inspect_goal(
         subject: FixtureSubject { key: "fixture" },
         goal: FixtureGoal { want: "beta" },
         request: true,
         observe: (s, r) => goal_shaped_observe(want: "beta", subject: s, readable: r),
         assess: fixture_assess,
       ) {
-        GoalInspected { subject: _, goal: _, request: _, observed: o2, assessment: _ } =>
+        std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: o2, assessment: _ } =>
           o1.value == "alpha" && o2.value == "beta" && o1.value != o2.value
         _ => false
       }

@@ -1,30 +1,26 @@
 module product.installed_bom_reconcile
 
-import std.types { Bool, List, Int, NonEmptyStr, brand }
-import product.host_identity { HostIdentity }
-import extdeps.memory.types { DramModuleCatalogRow, MemoryPopulationRow }
-import extdeps.cpu.types { CpuModelCatalogRow }
 
-type DimmSlotLocator = NonEmptyStr where brand("DimmSlotLocator")
+type DimmSlotLocator = std.types.NonEmptyStr where brand("DimmSlotLocator")
 
 type ObservedDimmIdentity
-  = ObservedDimmCataloged { catalog: DramModuleCatalogRow }
-  | ObservedDimmUncataloged { part_number: NonEmptyStr }
+  = ObservedDimmCataloged { catalog: extdeps.memory.types.DramModuleCatalogRow }
+  | ObservedDimmUncataloged { part_number: std.types.NonEmptyStr }
 
 type ObservedDimmSlot {
   locator: DimmSlotLocator
   identity: ObservedDimmIdentity
-  serial: NonEmptyStr?
+  serial: std.types.NonEmptyStr?
 }
 
 type HostDimmObservation
-  = DimmSlotsObserved { host: HostIdentity, slots: List<ObservedDimmSlot> }
-  | DimmPopulationObserved { host: HostIdentity, rows: List<MemoryPopulationRow> }
-  | DimmObservationAbsent { host: HostIdentity, cause: NonEmptyStr }
+  = DimmSlotsObserved { host: product.host_identity.HostIdentity, slots: std.types.List<ObservedDimmSlot> }
+  | DimmPopulationObserved { host: product.host_identity.HostIdentity, rows: std.types.List<extdeps.memory.types.MemoryPopulationRow> }
+  | DimmObservationAbsent { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 type HostDimmExpectation {
-  host: HostIdentity
-  catalog: DramModuleCatalogRow
+  host: product.host_identity.HostIdentity
+  catalog: extdeps.memory.types.DramModuleCatalogRow
   stick_count: Int
 }
 
@@ -33,9 +29,9 @@ type DimmDiscrepancyLocation
   | AtPopulationGrain
 
 type DimmSlotDiscrepancy {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   location: DimmDiscrepancyLocation
-  expected_part: NonEmptyStr
+  expected_part: std.types.NonEmptyStr
   observed: ObservedDimmIdentity
 }
 
@@ -44,20 +40,20 @@ type DimmCountReconcile
   | DimmCountDiffers { expected: Int, observed: Int }
 
 type DimmReconcileVerdict
-  = DimmPopulationConfirmed { host: HostIdentity, stick_count: Int }
+  = DimmPopulationConfirmed { host: product.host_identity.HostIdentity, stick_count: Int }
   | DimmPopulationRefused {
-      host: HostIdentity
-      discrepancies: List<DimmSlotDiscrepancy>
+      host: product.host_identity.HostIdentity
+      discrepancies: std.types.List<DimmSlotDiscrepancy>
       count: DimmCountReconcile
     }
-  | DimmObservationHostMismatch { expectation_host: HostIdentity, observation_host: HostIdentity }
-  | DimmPopulationUnconfirmed { host: HostIdentity, cause: NonEmptyStr }
+  | DimmObservationHostMismatch { expectation_host: product.host_identity.HostIdentity, observation_host: product.host_identity.HostIdentity }
+  | DimmPopulationUnconfirmed { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 fn slot_discrepancies(
-  host: HostIdentity,
-  slots: List<ObservedDimmSlot>,
-  expected_part: NonEmptyStr,
-) -> List<DimmSlotDiscrepancy> {
+  host: product.host_identity.HostIdentity,
+  slots: std.types.List<ObservedDimmSlot>,
+  expected_part: std.types.NonEmptyStr,
+) -> std.types.List<DimmSlotDiscrepancy> {
   if slots.length() == 0 {
     []
   } else {
@@ -105,10 +101,10 @@ fn slot_discrepancies(
 }
 
 fn population_discrepancies(
-  host: HostIdentity,
-  rows: List<MemoryPopulationRow>,
-  expected_part: NonEmptyStr,
-) -> List<DimmSlotDiscrepancy> {
+  host: product.host_identity.HostIdentity,
+  rows: std.types.List<extdeps.memory.types.MemoryPopulationRow>,
+  expected_part: std.types.NonEmptyStr,
+) -> std.types.List<DimmSlotDiscrepancy> {
   if rows.length() == 0 {
     []
   } else {
@@ -140,18 +136,18 @@ fn population_discrepancies(
   }
 }
 
-fn population_stick_total(rows: List<MemoryPopulationRow>) -> Int {
+fn population_stick_total(rows: std.types.List<extdeps.memory.types.MemoryPopulationRow>) -> Int {
   if rows.length() == 0 {
     0
   } else {
     match rows.first() {
       Absent => 0
-      Present { value: row } => row.stick_count + population_stick_total(rows: rows.skip(n: 1))
+      Present { value: row } => (row.stick_count as Int) + population_stick_total(rows: rows.skip(n: 1))
     }
   }
 }
 
-fn dimm_observation_host(observation: HostDimmObservation) -> HostIdentity {
+fn dimm_observation_host(observation: HostDimmObservation) -> product.host_identity.HostIdentity {
   match observation {
     DimmSlotsObserved { host, slots: _ } => host
     DimmPopulationObserved { host, rows: _ } => host
@@ -176,7 +172,7 @@ fn dimm_count_matches(count: DimmCountReconcile) -> Bool {
 
 fn dimm_verdict_from_findings(
   expectation: HostDimmExpectation,
-  discrepancies: List<DimmSlotDiscrepancy>,
+  discrepancies: std.types.List<DimmSlotDiscrepancy>,
   observed_count: Int,
 ) -> DimmReconcileVerdict {
   let count = dimm_count_reconcile(expected: expectation.stick_count, observed: observed_count)
@@ -246,7 +242,7 @@ fn dimm_refusal_is_grounded(verdict: DimmReconcileVerdict) -> Bool {
   }
 }
 
-fn dimm_verdict_discrepancies(verdict: DimmReconcileVerdict) -> List<DimmSlotDiscrepancy> {
+fn dimm_verdict_discrepancies(verdict: DimmReconcileVerdict) -> std.types.List<DimmSlotDiscrepancy> {
   match verdict {
     DimmPopulationRefused { host: _, discrepancies, count: _ } => discrepancies
     DimmPopulationConfirmed { host: _, stick_count: _ } => []
@@ -255,7 +251,7 @@ fn dimm_verdict_discrepancies(verdict: DimmReconcileVerdict) -> List<DimmSlotDis
   }
 }
 
-fn dimm_discrepancy_report(verdicts: List<DimmReconcileVerdict>) -> List<DimmSlotDiscrepancy> {
+fn dimm_discrepancy_report(verdicts: std.types.List<DimmReconcileVerdict>) -> std.types.List<DimmSlotDiscrepancy> {
   if verdicts.length() == 0 {
     []
   } else {
@@ -271,21 +267,21 @@ fn dimm_discrepancy_report(verdicts: List<DimmReconcileVerdict>) -> List<DimmSlo
 }
 
 type HostProcessorObservation
-  = ProcessorModelObserved { host: HostIdentity, model_number: NonEmptyStr }
-  | ProcessorObservationAbsent { host: HostIdentity, cause: NonEmptyStr }
+  = ProcessorModelObserved { host: product.host_identity.HostIdentity, model_number: std.types.NonEmptyStr }
+  | ProcessorObservationAbsent { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 type HostProcessorExpectation {
-  host: HostIdentity
-  catalog: CpuModelCatalogRow
+  host: product.host_identity.HostIdentity
+  catalog: extdeps.cpu.types.CpuModelCatalogRow
 }
 
 type ProcessorReconcileVerdict
-  = ProcessorModelConfirmed { host: HostIdentity, model_number: NonEmptyStr }
-  | ProcessorModelRefused { host: HostIdentity, expected: NonEmptyStr, observed: NonEmptyStr }
-  | ProcessorObservationHostMismatch { expectation_host: HostIdentity, observation_host: HostIdentity }
-  | ProcessorModelUnconfirmed { host: HostIdentity, cause: NonEmptyStr }
+  = ProcessorModelConfirmed { host: product.host_identity.HostIdentity, model_number: std.types.NonEmptyStr }
+  | ProcessorModelRefused { host: product.host_identity.HostIdentity, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | ProcessorObservationHostMismatch { expectation_host: product.host_identity.HostIdentity, observation_host: product.host_identity.HostIdentity }
+  | ProcessorModelUnconfirmed { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
-fn processor_observation_host(observation: HostProcessorObservation) -> HostIdentity {
+fn processor_observation_host(observation: HostProcessorObservation) -> product.host_identity.HostIdentity {
   match observation {
     ProcessorModelObserved { host, model_number: _ } => host
     ProcessorObservationAbsent { host, cause: _ } => host

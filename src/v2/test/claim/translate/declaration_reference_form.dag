@@ -1,48 +1,30 @@
 module v2.test.claim.translate.declaration_reference_form
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.translate { translate_type_expression_project }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.extdeps.languages.rust { rust_type_expression_projection }
-import v2.extdeps.languages.rust_fixtures { rust_sg2_type_expression_projection_target_model }
-import v2.std.compilers.target_model {
-  DeclarationReferenceForm,
-  ModuleScopedPath,
-  NoDeclarationReferenceForm,
-  TargetModel,
-  TargetTypeExpressionProjection,
-  type_expression_projection_from_target
-}
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data drf_target: TargetModel = rust_sg2_type_expression_projection_target_model()
+data drf_target: v2.std.compilers.target_model.TargetModel = v2.extdeps.languages.rust_fixtures.rust_sg2_type_expression_projection_target_model()
 
 data drf_expected_spelling: String = "crate::v2_test_drf_provider::DrfDeclared"
 
-fn drf_reference_spine() -> Node {
-  declaration_reference_node(
-    qn: qualified_name_from_dotted_string(dotted: "v2.test.drf_provider.DrfDeclared"),
-    occurrence_id: OccurrenceSynthetic
+fn drf_reference_spine() -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(
+    qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.drf_provider.DrfDeclared"),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
-fn drf_bare_atom() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^DrfBareAtom } },
+fn drf_bare_atom() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^DrfBareAtom } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn drf_projection_without_reference_form() -> TargetTypeExpressionProjection {
-  let row = rust_type_expression_projection()
-  TargetTypeExpressionProjection {
+fn drf_projection_without_reference_form() -> v2.std.compilers.target_model.TargetTypeExpressionProjection {
+  let row = v2.extdeps.languages.rust.rust_type_expression_projection()
+  v2.std.compilers.target_model.TargetTypeExpressionProjection {
     atom_form: row.atom_form,
     conj_form: row.conj_form,
     disj_form: row.disj_form,
@@ -50,74 +32,74 @@ fn drf_projection_without_reference_form() -> TargetTypeExpressionProjection {
     optional_instantiation_form: row.optional_instantiation_form,
     optional_head: row.optional_head,
     instantiation_form: row.instantiation_form,
-    declaration_reference_form: NoDeclarationReferenceForm
+    declaration_reference_form: v2.std.compilers.target_model.NoDeclarationReferenceForm
   }
 }
 
-fn drf_last_reason(d: NonEmptyDiagnostics) -> Symbol {
+fn drf_last_reason(d: v2.std.diagnostic.NonEmptyDiagnostics) -> v2.std.node.Symbol {
   fold(d.tail, init: d.head.reason, f: fn(acc, x) { x.reason })
 }
 
-fn drf_serialized(emitted: Outcome<Node>) -> Outcome<String> {
+fn drf_serialized(emitted: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<String> {
   match emitted {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: node, diagnostics: _ } =>
-      match target_serialize_source_from_model(target: drf_target, emitted: node) {
-        Accepted { value: source, diagnostics: d } => Accepted { value: source.carried, diagnostics: d }
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: node, diagnostics: _ } =>
+      match v2.compiler.target_serialize.target_serialize_source_from_model(target: drf_target, emitted: node) {
+        v2.std.diagnostic.Accepted { value: source, diagnostics: d } => v2.std.diagnostic.Accepted { value: source.carried, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
       }
   }
 }
 
 test fn a_declaration_reference_emits_the_module_scoped_spelling_holds() -> Bool {
   match drf_serialized(
-    emitted: translate_type_expression_project(
+    emitted: v2.compiler.translate.translate_type_expression_project(
       node: drf_reference_spine(),
       target: drf_target,
-      projection: rust_type_expression_projection()
+      projection: v2.extdeps.languages.rust.rust_type_expression_projection()
     )
   ) {
-    Accepted { value: text, diagnostics: _ } => text == drf_expected_spelling
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == drf_expected_spelling
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn a_declaration_reference_with_no_path_form_refuses_located() -> Bool {
-  match translate_type_expression_project(
+  match v2.compiler.translate.translate_type_expression_project(
     node: drf_reference_spine(),
     target: drf_target,
     projection: drf_projection_without_reference_form()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => drf_last_reason(d: d) == ^target_declaration_reference_form_absent
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => drf_last_reason(d: d) == ^target_declaration_reference_form_absent
   }
 }
 
 test fn a_bare_atom_still_emits_through_the_atom_row_holds() -> Bool {
   match drf_serialized(
-    emitted: translate_type_expression_project(
+    emitted: v2.compiler.translate.translate_type_expression_project(
       node: drf_bare_atom(),
       target: drf_target,
       projection: drf_projection_without_reference_form()
     )
   ) {
-    Accepted { value: text, diagnostics: _ } => text == "DrfBareAtom"
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == "DrfBareAtom"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn drf_form_is_module_scoped(form: DeclarationReferenceForm) -> Bool {
+fn drf_form_is_module_scoped(form: v2.std.compilers.target_model.DeclarationReferenceForm) -> Bool {
   match form {
-    ModuleScopedPath { root_text: _, scope_separator_text: _, module_segment_joiner: _ } => true
-    NoDeclarationReferenceForm => false
+    v2.std.compilers.target_model.ModuleScopedPath { root_text: _, scope_separator_text: _, module_segment_joiner: _ } => true
+    v2.std.compilers.target_model.NoDeclarationReferenceForm => false
   }
 }
 
 test fn the_rust_target_declares_a_module_scoped_path_form_and_its_bundle_carries_it_holds() -> Bool {
-  drf_form_is_module_scoped(form: rust_type_expression_projection().declaration_reference_form)
-    && (match type_expression_projection_from_target(target: drf_target) {
-      Accepted { value: decoded, diagnostics: _ } =>
+  drf_form_is_module_scoped(form: v2.extdeps.languages.rust.rust_type_expression_projection().declaration_reference_form)
+    && (match v2.std.compilers.target_model.type_expression_projection_from_target(target: drf_target) {
+      v2.std.diagnostic.Accepted { value: decoded, diagnostics: _ } =>
         drf_form_is_module_scoped(form: decoded.declaration_reference_form)
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     })
 }

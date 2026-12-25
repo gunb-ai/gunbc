@@ -1,38 +1,5 @@
 module gunbc.runner.runner_slot_cap_converge
 
-import std.types { String, List, Bool, Int, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.algebra { trim, FreeSemigroup, non_empty_to_list }
-import std.measure { ByteSize, byte_size_count }
-import extdeps.systemd { MemoryMax, MemorySwapMax, MemoryHigh, TasksMax, ControlGroup, systemd_unit_property_wire, SystemdUnitProperty }
-import extdeps.systemd.systemctl { systemctl_show_properties_argv, SystemctlStep, ManagerReloadedImplicitly, ManagerReloadedExplicitly, ManagerNotReloaded, systemctl_mask_step, systemctl_unmask_step, systemctl_enable_step, systemctl_start_step, systemctl_stop_step, systemctl_daemon_reload_step }
-import extdeps.tools.grep { grep_nonempty_lines_in_tree_argv }
-import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
-import extdeps.linux.cgroup_v2_memory {
-  parse_cgroup_memory_limit,
-  CgroupMemoryLimited,
-  CgroupMemoryUnlimited,
-  CgroupMemoryLimitUnparseable,
-}
-import gunbc.runner.runner_slot_desired { RunnerSlotDesired }
-import gunbc.runner.runner_slot_allocation { host_transitional_ci_slot_identities, gunbc_runner_slot_desired_for }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import gunbc.fleet.fleet_host_identity { HostIdentity }
-import gunbc.runner.runner_slot_retirement { retirement_cgroup_unescaped_root }
-import gunbc.runner.runner_slot_actuation {
-  SlotActuationOutcome,
-  SlotRead,
-  SlotReadRefused,
-  read_slot_over,
-  read_slot_worker_over,
-  activate_runner_slot_over,
-  slot_actuation_settled,
-  slot_actuation_outcome_wire,
-  slot_state_active,
-}
-import gunbc.runner.runner_disk_reclaim { SlotActivityObservation, SlotHasLiveWorker, SlotIdle, SlotActivityUnobserved }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,ActuationLeg,FleetSshExecutionContext, SshTarget }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 
 type SlotCapLive {
   unit_memory_max: String
@@ -52,59 +19,59 @@ type SlotCapStanding
   | SlotCapsUnread { cause: String }
   | SlotCapsStopped
 
-fn slot_cap_unit_value_is(reading: String, bytes: ByteSize) -> Bool {
-  trim(s: reading) == to_string(byte_size_count(b: bytes))
+fn slot_cap_unit_value_is(reading: String, bytes: std.measure.ByteSize) -> Bool {
+  std.algebra.trim(s: reading) == to_string(std.measure.byte_size_count(b: bytes))
 }
 
-fn slot_cap_cgroup_value_is(reading: String?, bytes: ByteSize) -> Bool {
+fn slot_cap_cgroup_value_is(reading: String?, bytes: std.measure.ByteSize) -> Bool {
   match reading {
-    Absent => false
-    Present { value: body } =>
-      match parse_cgroup_memory_limit(body: body) {
-        CgroupMemoryLimited { bytes: b } => byte_size_count(b: b) == byte_size_count(b: bytes)
-        CgroupMemoryUnlimited => false
-        CgroupMemoryLimitUnparseable { body: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      match extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_limit(body: body) {
+        extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: b } => std.measure.byte_size_count(b: b) == std.measure.byte_size_count(b: bytes)
+        extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited => false
+        extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitUnparseable { body: _ } => false
       }
   }
 }
 
-fn slot_cap_unit_view_at_desired(live: SlotCapLive, desired: RunnerSlotDesired) -> Bool {
+fn slot_cap_unit_view_at_desired(live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> Bool {
   slot_cap_unit_value_is(reading: live.unit_memory_max, bytes: desired.memory_max)
     && slot_cap_unit_value_is(reading: live.unit_swap_max, bytes: desired.memory_swap_max)
     && slot_cap_unit_value_is(reading: live.unit_memory_high, bytes: desired.memory_high)
-    && trim(s: live.unit_tasks_max) == to_string(desired.tasks_max)
+    && std.algebra.trim(s: live.unit_tasks_max) == to_string(desired.tasks_max)
 }
 
-fn slot_cap_cgroup_view_at_desired(live: SlotCapLive, desired: RunnerSlotDesired) -> Bool {
+fn slot_cap_cgroup_view_at_desired(live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> Bool {
   slot_cap_cgroup_value_is(reading: live.cgroup_memory_max, bytes: desired.memory_max)
     && slot_cap_cgroup_value_is(reading: live.cgroup_swap_max, bytes: desired.memory_swap_max)
 }
 
 fn slot_cap_cgroup_value_readable(reading: String?) -> Bool {
   match reading {
-    Absent => false
-    Present { value: body } =>
-      match parse_cgroup_memory_limit(body: body) {
-        CgroupMemoryLimited { bytes: _ } => true
-        CgroupMemoryUnlimited => true
-        CgroupMemoryLimitUnparseable { body: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      match extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_limit(body: body) {
+        extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: _ } => true
+        extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited => true
+        extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitUnparseable { body: _ } => false
       }
   }
 }
 
-fn slot_cap_standing(live: SlotCapLive, desired: RunnerSlotDesired) -> SlotCapStanding {
-  if trim(s: live.control_group) == "" {
+fn slot_cap_standing(live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> SlotCapStanding {
+  if std.algebra.trim(s: live.control_group) == "" {
     if slot_cap_unit_view_at_desired(live: live, desired: desired) { SlotCapsStopped } else {
       SlotCapsNeedRestart { detail: join(["stopped, and the unit's loaded caps are not the desired ones: MemoryMax=", live.unit_memory_max, " MemorySwapMax=", live.unit_swap_max, " MemoryHigh=", live.unit_memory_high, " TasksMax=", live.unit_tasks_max], "") }
     }
   } else if !slot_cap_cgroup_value_readable(reading: live.cgroup_memory_max) || !slot_cap_cgroup_value_readable(reading: live.cgroup_swap_max) {
-    SlotCapsUnread { cause: join(["the unit has cgroup ", live.control_group, " but memory.max/memory.swap.max are missing or malformed: memory.max=", match live.cgroup_memory_max { Absent => "<missing>" Present { value: v } => trim(s: v) }, " memory.swap.max=", match live.cgroup_swap_max { Absent => "<missing>" Present { value: v } => trim(s: v) }], "") }
+    SlotCapsUnread { cause: join(["the unit has cgroup ", live.control_group, " but memory.max/memory.swap.max are missing or malformed: memory.max=", match live.cgroup_memory_max { std.optional.Absent => "<missing>" std.optional.Present { value: v } => std.algebra.trim(s: v) }, " memory.swap.max=", match live.cgroup_swap_max { std.optional.Absent => "<missing>" std.optional.Present { value: v } => std.algebra.trim(s: v) }], "") }
   } else {
     slot_cap_standing_readable(live: live, desired: desired)
   }
 }
 
-fn slot_cap_standing_readable(live: SlotCapLive, desired: RunnerSlotDesired) -> SlotCapStanding {
+fn slot_cap_standing_readable(live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> SlotCapStanding {
   let unit_ok = slot_cap_unit_view_at_desired(live: live, desired: desired)
   let cgroup_ok = slot_cap_cgroup_view_at_desired(live: live, desired: desired)
   if cgroup_ok && unit_ok {
@@ -115,7 +82,7 @@ fn slot_cap_standing_readable(live: SlotCapLive, desired: RunnerSlotDesired) -> 
     }
   } else {
     SlotCapsNeedRestart {
-      detail: join(["cgroup memory.max=", match live.cgroup_memory_max { Absent => "<unread>" Present { value: v } => trim(s: v) }, " memory.swap.max=", match live.cgroup_swap_max { Absent => "<unread>" Present { value: v } => trim(s: v) }, "; unit view MemoryMax=", live.unit_memory_max, " MemorySwapMax=", live.unit_swap_max], ""),
+      detail: join(["cgroup memory.max=", match live.cgroup_memory_max { std.optional.Absent => "<unread>" std.optional.Present { value: v } => std.algebra.trim(s: v) }, " memory.swap.max=", match live.cgroup_swap_max { std.optional.Absent => "<unread>" std.optional.Present { value: v } => std.algebra.trim(s: v) }, "; unit view MemoryMax=", live.unit_memory_max, " MemorySwapMax=", live.unit_swap_max], ""),
     }
   }
 }
@@ -123,19 +90,19 @@ fn slot_cap_standing_readable(live: SlotCapLive, desired: RunnerSlotDesired) -> 
 type PendingReloadKind = PendingReloadOwed | PendingReloadUnobserved | PendingReloadOwedInertUntilActivated
 
 type UnitPendingReload {
-  unit: NonEmptyStr
+  unit: std.types.NonEmptyStr
   kind: PendingReloadKind
 }
 
 type HostPendingReloads
   = HostNoReloadPending
-  | HostReloadsPending { units: FreeSemigroup<UnitPendingReload> }
+  | HostReloadsPending { units: std.algebra.FreeSemigroup<UnitPendingReload> }
   | HostPopulationUnobserved { reason: String }
 
 fn host_pending_reloads_reach_running(p: HostPendingReloads) -> Bool {
   match p {
     HostNoReloadPending => false
-    HostReloadsPending { units: us } => any(non_empty_to_list(xs: us), u => pending_reload_kind_reaches_running(kind: u.kind))
+    HostReloadsPending { units: us } => any(std.algebra.non_empty_to_list(xs: us), u => pending_reload_kind_reaches_running(kind: u.kind))
     HostPopulationUnobserved { reason: _ } => true
   }
 }
@@ -159,23 +126,23 @@ fn host_pending_reloads_any(p: HostPendingReloads) -> Bool {
 fn host_pending_reloads_wire(p: HostPendingReloads) -> String {
   match p {
     HostNoReloadPending => "none"
-    HostReloadsPending { units: us } => join(map(non_empty_to_list(xs: us), u => join([u.unit as String, match u.kind { PendingReloadOwed => " reload=owed (NeedDaemonReload is not no)" PendingReloadUnobserved => " reload=unobserved (systemctl show returned no complete block for it)" PendingReloadOwedInertUntilActivated => " reload=owed-inert (masked, inactive, no cgroup; the bracket's activation would load it)" }], "")), "; ")
+    HostReloadsPending { units: us } => join(map(std.algebra.non_empty_to_list(xs: us), u => join([u.unit as String, match u.kind { PendingReloadOwed => " reload=owed (NeedDaemonReload is not no)" PendingReloadUnobserved => " reload=unobserved (systemctl show returned no complete block for it)" PendingReloadOwedInertUntilActivated => " reload=owed-inert (masked, inactive, no cgroup; the bracket's activation would load it)" }], "")), "; ")
     HostPopulationUnobserved { reason: r } => concat("the slot population was not observed: ", r)
   }
 }
 
 type HostCapPlan
   = HostCapsLeaveInPlace
-  | HostCapsWriteInPlace { paths: FreeSemigroup<NonEmptyStr> }
+  | HostCapsWriteInPlace { paths: std.algebra.FreeSemigroup<std.types.NonEmptyStr> }
   | HostCapsDrainWriteRestart
   | HostCapsWithheld { cause: String }
 
-fn host_cap_standing_problem(unit: NonEmptyStr, s: SlotCapStanding) -> String? {
+fn host_cap_standing_problem(unit: std.types.NonEmptyStr, s: SlotCapStanding) -> String? {
   match s {
     SlotCapsAtDesired => none
     SlotCapsNeedRestart { detail: _ } => none
-    SlotCapsReadingsDisagree { detail: d } => Present { value: join([unit as String, ": the unit and the cgroup disagree: ", d], "") }
-    SlotCapsUnread { cause: c } => Present { value: join([unit as String, ": the live caps were not read: ", c], "") }
+    SlotCapsReadingsDisagree { detail: d } => std.optional.Present { value: join([unit as String, ": the unit and the cgroup disagree: ", d], "") }
+    SlotCapsUnread { cause: c } => std.optional.Present { value: join([unit as String, ": the live caps were not read: ", c], "") }
     SlotCapsStopped => none
   }
 }
@@ -191,60 +158,60 @@ fn host_cap_standing_differs(s: SlotCapStanding) -> Bool {
 }
 
 type SlotCapUnitStanding {
-  unit: NonEmptyStr
+  unit: std.types.NonEmptyStr
   standing: SlotCapStanding
 }
 
 type CapFilesState
   = CapFilesSettled
-  | CapFilesDiffer { paths: FreeSemigroup<NonEmptyStr> }
+  | CapFilesDiffer { paths: std.algebra.FreeSemigroup<std.types.NonEmptyStr> }
   | CapFilesUnreadable { cause: String }
 
-fn host_cap_differences_wire(standings: List<SlotCapUnitStanding>, differing_files: FreeSemigroup<NonEmptyStr>?) -> String {
-  let files = match differing_files { Absent => [] Present { value: ps } => map(non_empty_to_list(xs: ps), p => concat("file ", p as String)) }
+fn host_cap_differences_wire(standings: std.types.List<SlotCapUnitStanding>, differing_files: std.algebra.FreeSemigroup<std.types.NonEmptyStr>?) -> String {
+  let files = match differing_files { std.optional.Absent => [] std.optional.Present { value: ps } => map(std.algebra.non_empty_to_list(xs: ps), p => concat("file ", p as String)) }
   let units = map(filter(standings, x => host_cap_standing_differs(s: x.standing)), x => join([x.unit as String, ": ", match x.standing { SlotCapsNeedRestart { detail: d } => d SlotCapsAtDesired => "" SlotCapsReadingsDisagree { detail: _ } => "" SlotCapsUnread { cause: _ } => "" SlotCapsStopped => "" }], ""))
   join(concat(files, units), "; ")
 }
 
-fn host_cap_bracket_steps(unit: NonEmptyStr) -> List<SystemctlStep> {
-  [systemctl_mask_step(unit: unit), systemctl_stop_step(unit: unit), systemctl_unmask_step(unit: unit), systemctl_enable_step(unit: unit), systemctl_start_step(unit: unit), systemctl_daemon_reload_step()]
+fn host_cap_bracket_steps(unit: std.types.NonEmptyStr) -> std.types.List<extdeps.systemd.systemctl.SystemctlStep> {
+  [extdeps.systemd.systemctl.systemctl_mask_step(unit: unit), extdeps.systemd.systemctl.systemctl_stop_step(unit: unit), extdeps.systemd.systemctl.systemctl_unmask_step(unit: unit), extdeps.systemd.systemctl.systemctl_enable_step(unit: unit), extdeps.systemd.systemctl.systemctl_start_step(unit: unit), extdeps.systemd.systemctl.systemctl_daemon_reload_step()]
 }
 
-fn host_cap_step_reloads(step: SystemctlStep) -> Bool {
+fn host_cap_step_reloads(step: extdeps.systemd.systemctl.SystemctlStep) -> Bool {
   match step.effect {
-    ManagerReloadedImplicitly => true
-    ManagerReloadedExplicitly => true
-    ManagerNotReloaded => false
+    extdeps.systemd.systemctl.ManagerReloadedImplicitly => true
+    extdeps.systemd.systemctl.ManagerReloadedExplicitly => true
+    extdeps.systemd.systemctl.ManagerNotReloaded => false
   }
 }
 
-fn host_cap_bracket_reloads(unit: NonEmptyStr) -> Bool {
+fn host_cap_bracket_reloads(unit: std.types.NonEmptyStr) -> Bool {
   any(host_cap_bracket_steps(unit: unit), step => host_cap_step_reloads(step: step))
 }
 
-fn host_cap_plan(standings: List<SlotCapUnitStanding>, files: CapFilesState, extras: List<NonEmptyStr>, pending_reloads: HostPendingReloads, retirement_cause: String?) -> HostCapPlan {
-  let problems = filter(map(standings, x => match host_cap_standing_problem(unit: x.unit, s: x.standing) { Present { value: v } => v Absent => "" }), v => v != "")
+fn host_cap_plan(standings: std.types.List<SlotCapUnitStanding>, files: CapFilesState, extras: std.types.List<std.types.NonEmptyStr>, pending_reloads: HostPendingReloads, retirement_cause: String?) -> HostCapPlan {
+  let problems = filter(map(standings, x => match host_cap_standing_problem(unit: x.unit, s: x.standing) { std.optional.Present { value: v } => v std.optional.Absent => "" }), v => v != "")
   if length(problems) > 0 {
     HostCapsWithheld { cause: join(problems, "; ") }
   } else {
     match files {
       CapFilesUnreadable { cause: c } => HostCapsWithheld { cause: concat("the cap files could not be observed: ", c) }
       CapFilesSettled => host_cap_plan_settled_files(standings: standings, differing_files: none, extras: extras, pending_reloads: pending_reloads, retirement_cause: retirement_cause)
-      CapFilesDiffer { paths: ps } => host_cap_plan_settled_files(standings: standings, differing_files: Present { value: ps }, extras: extras, pending_reloads: pending_reloads, retirement_cause: retirement_cause)
+      CapFilesDiffer { paths: ps } => host_cap_plan_settled_files(standings: standings, differing_files: std.optional.Present { value: ps }, extras: extras, pending_reloads: pending_reloads, retirement_cause: retirement_cause)
     }
   }
 }
 
-fn host_cap_plan_settled_files(standings: List<SlotCapUnitStanding>, differing_files: FreeSemigroup<NonEmptyStr>?, extras: List<NonEmptyStr>, pending_reloads: HostPendingReloads, retirement_cause: String?) -> HostCapPlan {
+fn host_cap_plan_settled_files(standings: std.types.List<SlotCapUnitStanding>, differing_files: std.algebra.FreeSemigroup<std.types.NonEmptyStr>?, extras: std.types.List<std.types.NonEmptyStr>, pending_reloads: HostPendingReloads, retirement_cause: String?) -> HostCapPlan {
   if host_pending_reloads_reach_running(p: pending_reloads) && any(map(standings, x => x.unit), u => host_cap_bracket_reloads(unit: u)) {
     HostCapsWithheld { cause: join(["a unit-file change is pending reload (or an instance could not be read), and a reload applies every pending source to every running slot, undrained: the managed cap files settling does not cover it. pending: ", host_pending_reloads_wire(p: pending_reloads)], "") }
   } else if !any(standings, x => host_cap_standing_differs(s: x.standing)) {
     match differing_files {
-      Absent => HostCapsLeaveInPlace
-      Present { value: ps } =>
+      std.optional.Absent => HostCapsLeaveInPlace
+      std.optional.Present { value: ps } =>
         match retirement_cause {
-          Present { value: why } => HostCapsWithheld { cause: join(["a surplus slot has not retired, so its live caps were not read and an in-place write could reach it: ", why, ". differing: ", host_cap_differences_wire(standings: standings, differing_files: differing_files)], "") }
-          Absent => {
+          std.optional.Present { value: why } => HostCapsWithheld { cause: join(["a surplus slot has not retired, so its live caps were not read and an in-place write could reach it: ", why, ". differing: ", host_cap_differences_wire(standings: standings, differing_files: differing_files)], "") }
+          std.optional.Absent => {
             let unread_extras = filter(extras, e => !any(standings, x => (x.unit as String) == (e as String)))
             if length(unread_extras) > 0 {
               HostCapsWithheld { cause: join(["loaded runner instances outside the declared sets would receive the in-place write's reload and their live caps were not read: ", join(map(unread_extras, x => x as String), " "), ". differing: ", host_cap_differences_wire(standings: standings, differing_files: differing_files)], "") }
@@ -258,8 +225,8 @@ fn host_cap_plan_settled_files(standings: List<SlotCapUnitStanding>, differing_f
     HostCapsWithheld { cause: join(["a live cap value differs (", host_cap_differences_wire(standings: standings, differing_files: differing_files), ") and the bracket would unmask and start a unit whose unit-file change is pending reload, loading that pending source onto a live cgroup. pending: ", host_pending_reloads_wire(p: pending_reloads)], "") }
   } else {
     match retirement_cause {
-      Present { value: why } => HostCapsWithheld { cause: concat("a surplus slot has not retired, so the host is not quiescent: ", why) }
-      Absent =>
+      std.optional.Present { value: why } => HostCapsWithheld { cause: concat("a surplus slot has not retired, so the host is not quiescent: ", why) }
+      std.optional.Absent =>
         if length(extras) > 0 {
           HostCapsWithheld { cause: concat("loaded runner instances outside the declared sets would receive the template reload and are not drained or activated by this route: ", join(map(extras, x => x as String), " ")) }
         } else {
@@ -270,12 +237,12 @@ fn host_cap_plan_settled_files(standings: List<SlotCapUnitStanding>, differing_f
 }
 
 type SlotCapOutcome
-  = SlotCapsLeftInPlace { unit: NonEmptyStr }
-  | SlotCapsRestartedAndRead { unit: NonEmptyStr }
-  | SlotCapsSelfAtDesired { unit: NonEmptyStr }
-  | SlotCapsSelfDeferred { unit: NonEmptyStr, detail: String }
-  | SlotCapsHolderLedgerRefused { unit: NonEmptyStr, cause: String }
-  | SlotCapsRefused { unit: NonEmptyStr, step: String, reason: String }
+  = SlotCapsLeftInPlace { unit: std.types.NonEmptyStr }
+  | SlotCapsRestartedAndRead { unit: std.types.NonEmptyStr }
+  | SlotCapsSelfAtDesired { unit: std.types.NonEmptyStr }
+  | SlotCapsSelfDeferred { unit: std.types.NonEmptyStr, detail: String }
+  | SlotCapsHolderLedgerRefused { unit: std.types.NonEmptyStr, cause: String }
+  | SlotCapsRefused { unit: std.types.NonEmptyStr, step: String, reason: String }
 
 fn slot_cap_outcome_settled(o: SlotCapOutcome) -> Bool {
   match o {
@@ -306,7 +273,7 @@ fn slot_cap_outcome_wire(o: SlotCapOutcome) -> String {
   }
 }
 
-fn slot_cap_standing_wire(unit: NonEmptyStr, s: SlotCapStanding) -> String {
+fn slot_cap_standing_wire(unit: std.types.NonEmptyStr, s: SlotCapStanding) -> String {
   match s {
     SlotCapsAtDesired => join(["caps ", unit as String, " observed-at-desired"], "")
     SlotCapsNeedRestart { detail: d } => join(["caps ", unit as String, " OBSERVED-OWED ", d], "")
@@ -316,48 +283,48 @@ fn slot_cap_standing_wire(unit: NonEmptyStr, s: SlotCapStanding) -> String {
   }
 }
 
-data slot_cap_show_properties: List<SystemdUnitProperty> = [MemoryMax, MemorySwapMax, MemoryHigh, TasksMax, ControlGroup]
+data slot_cap_show_properties: std.types.List<extdeps.systemd.SystemdUnitProperty> = [extdeps.systemd.MemoryMax, extdeps.systemd.MemorySwapMax, extdeps.systemd.MemoryHigh, extdeps.systemd.TasksMax, extdeps.systemd.ControlGroup]
 
-data slot_cap_cgroup_files: List<NonEmptyStr> = ["memory.max" as NonEmptyStr, "memory.swap.max" as NonEmptyStr]
+data slot_cap_cgroup_files: std.types.List<std.types.NonEmptyStr> = ["memory.max" as std.types.NonEmptyStr, "memory.swap.max" as std.types.NonEmptyStr]
 
-fn slot_cap_show_value(lines: List<String>, property: SystemdUnitProperty) -> String? {
-  let key = concat(systemd_unit_property_wire(property: property) as String, "=")
+fn slot_cap_show_value(lines: std.types.List<String>, property: extdeps.systemd.SystemdUnitProperty) -> String? {
+  let key = concat(extdeps.systemd.systemd_unit_property_wire(property: property) as String, "=")
   fold(lines, init: none, f: (acc, l) =>
     if starts_with(s: l, prefix: key) {
-      Present { value: substring(s: l, start: string_length(s: key), end: string_length(s: l)) }
+      std.optional.Present { value: substring(s: l, start: string_length(s: key), end: string_length(s: l)) }
     } else {
       acc
     })
 }
 
 fn slot_cap_cgroup_file_value(stdout: String, control_group: String, file_name: String) -> String? {
-  let prefix = join([cgroup_v2_mount_point as String, control_group, "/", file_name, ":"], "")
+  let prefix = join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, control_group, "/", file_name, ":"], "")
   fold(split(s: stdout, delimiter: "\n"), init: none, f: (acc, l) =>
     if starts_with(s: l, prefix: prefix) {
-      Present { value: substring(s: l, start: string_length(s: prefix), end: string_length(s: l)) }
+      std.optional.Present { value: substring(s: l, start: string_length(s: prefix), end: string_length(s: l)) }
     } else {
       acc
     })
 }
 
 fn slot_cap_live_of_show(show_stdout: String, cgroup_stdout: String) -> SlotCapLive? {
-  let lines = map(split(s: show_stdout, delimiter: "\n"), l => trim(s: l))
-  match slot_cap_show_value(lines: lines, property: MemoryMax) {
-    Absent => none
-    Present { value: mm } =>
-      match slot_cap_show_value(lines: lines, property: MemorySwapMax) {
-        Absent => none
-        Present { value: sw } =>
-          match slot_cap_show_value(lines: lines, property: MemoryHigh) {
-            Absent => none
-            Present { value: hi } =>
-              match slot_cap_show_value(lines: lines, property: TasksMax) {
-                Absent => none
-                Present { value: tk } =>
-                  match slot_cap_show_value(lines: lines, property: ControlGroup) {
-                    Absent => none
-                    Present { value: cg } =>
-                      Present {
+  let lines = map(split(s: show_stdout, delimiter: "\n"), l => std.algebra.trim(s: l))
+  match slot_cap_show_value(lines: lines, property: extdeps.systemd.MemoryMax) {
+    std.optional.Absent => none
+    std.optional.Present { value: mm } =>
+      match slot_cap_show_value(lines: lines, property: extdeps.systemd.MemorySwapMax) {
+        std.optional.Absent => none
+        std.optional.Present { value: sw } =>
+          match slot_cap_show_value(lines: lines, property: extdeps.systemd.MemoryHigh) {
+            std.optional.Absent => none
+            std.optional.Present { value: hi } =>
+              match slot_cap_show_value(lines: lines, property: extdeps.systemd.TasksMax) {
+                std.optional.Absent => none
+                std.optional.Present { value: tk } =>
+                  match slot_cap_show_value(lines: lines, property: extdeps.systemd.ControlGroup) {
+                    std.optional.Absent => none
+                    std.optional.Present { value: cg } =>
+                      std.optional.Present {
                         value: SlotCapLive {
                           unit_memory_max: mm,
                           unit_swap_max: sw,
@@ -384,11 +351,11 @@ type SlotCapExecAnswer
   = SlotCapExecRefused { reason: String }
   | SlotCapExecRan { success: Bool, exit_code: Int, stdout: String, stderr: String }
 
-fn slot_cap_exec_answer_of(outcome: TypedArgvExecOutcome) -> SlotCapExecAnswer {
+fn slot_cap_exec_answer_of(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> SlotCapExecAnswer {
   match outcome {
-  TypedArgvExecOverran { deadline: d } => SlotCapExecRefused { reason: typed_argv_exec_overran_reason(leg_hint: "runner slot cap", deadline: d) }
-    TypedArgvExecRefused { reason: r } => SlotCapExecRefused { reason: r }
-    TypedArgvExecConverged { result: r } => SlotCapExecRan { success: r.success, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => SlotCapExecRefused { reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "runner slot cap", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: r } => SlotCapExecRefused { reason: r }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => SlotCapExecRan { success: r.success, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
   }
 }
 
@@ -397,28 +364,28 @@ fn slot_cap_read_of_answers(show: SlotCapExecAnswer, cgroup: SlotCapExecAnswer?)
     SlotCapExecRefused { reason: why } => SlotCapReadRefused { reason: why }
     SlotCapExecRan { success: ok, exit_code: ec, stdout: sout, stderr: serr } =>
       if !ok {
-        SlotCapReadRefused { reason: join(["systemctl show exit=", to_string(ec), " ", trim(s: serr)], "") }
+        SlotCapReadRefused { reason: join(["systemctl show exit=", to_string(ec), " ", std.algebra.trim(s: serr)], "") }
       } else {
-        let cg = match slot_cap_show_value(lines: map(split(s: sout, delimiter: "\n"), l => trim(s: l)), property: ControlGroup) {
-          Absent => ""
-          Present { value: v } => v
+        let cg = match slot_cap_show_value(lines: map(split(s: sout, delimiter: "\n"), l => std.algebra.trim(s: l)), property: extdeps.systemd.ControlGroup) {
+          std.optional.Absent => ""
+          std.optional.Present { value: v } => v
         }
-        if trim(s: cg) == "" {
+        if std.algebra.trim(s: cg) == "" {
           match slot_cap_live_of_show(show_stdout: sout, cgroup_stdout: "") {
-            Absent => SlotCapReadRefused { reason: "systemctl show returned no complete cap block for the unit" }
-            Present { value: live } => SlotCapReadOk { live: live }
+            std.optional.Absent => SlotCapReadRefused { reason: "systemctl show returned no complete cap block for the unit" }
+            std.optional.Present { value: live } => SlotCapReadOk { live: live }
           }
         } else {
           match cgroup {
-            Absent => SlotCapReadRefused { reason: join(["the unit has cgroup ", cg, " but no cgroup leg was attempted"], "") }
-            Present { value: SlotCapExecRefused { reason: why } } => SlotCapReadRefused { reason: why }
-            Present { value: SlotCapExecRan { success: gok, exit_code: gec, stdout: gout, stderr: gerr } } =>
+            std.optional.Absent => SlotCapReadRefused { reason: join(["the unit has cgroup ", cg, " but no cgroup leg was attempted"], "") }
+            std.optional.Present { value: SlotCapExecRefused { reason: why } } => SlotCapReadRefused { reason: why }
+            std.optional.Present { value: SlotCapExecRan { success: gok, exit_code: gec, stdout: gout, stderr: gerr } } =>
               if !gok {
-                SlotCapReadRefused { reason: join(["cgroup grep exit=", to_string(gec), " ", trim(s: gerr)], "") }
+                SlotCapReadRefused { reason: join(["cgroup grep exit=", to_string(gec), " ", std.algebra.trim(s: gerr)], "") }
               } else {
                 match slot_cap_live_of_show(show_stdout: sout, cgroup_stdout: gout) {
-                  Absent => SlotCapReadRefused { reason: "systemctl show returned no complete cap block for the unit" }
-                  Present { value: live } => SlotCapReadOk { live: live }
+                  std.optional.Absent => SlotCapReadRefused { reason: "systemctl show returned no complete cap block for the unit" }
+                  std.optional.Present { value: live } => SlotCapReadOk { live: live }
                 }
               }
           }
@@ -427,26 +394,26 @@ fn slot_cap_read_of_answers(show: SlotCapExecAnswer, cgroup: SlotCapExecAnswer?)
   }
 }
 
-fn read_slot_cap_live_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotCapRead
+fn read_slot_cap_live_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr) -> SlotCapRead
 {
   read_slot_cap_live_files_over(target: target, context: context, unit: unit, file_names: slot_cap_cgroup_files)
 }
 
-fn read_slot_cap_live_files_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr, file_names: List<NonEmptyStr>) -> SlotCapRead
+fn read_slot_cap_live_files_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr, file_names: std.types.List<std.types.NonEmptyStr>) -> SlotCapRead
 {
-  let show = slot_cap_exec_answer_of(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: systemctl_show_properties_argv(units: [unit], properties: slot_cap_show_properties)))
+  let show = slot_cap_exec_answer_of(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [unit], properties: slot_cap_show_properties)))
   let cgroup = match show {
     SlotCapExecRan { success: true, exit_code: _, stdout: sout, stderr: _ } =>
-      match slot_cap_show_value(lines: map(split(s: sout, delimiter: "\n"), l => trim(s: l)), property: ControlGroup) {
-        Absent => none
-        Present { value: cg } =>
-          if trim(s: cg) == "" {
+      match slot_cap_show_value(lines: map(split(s: sout, delimiter: "\n"), l => std.algebra.trim(s: l)), property: extdeps.systemd.ControlGroup) {
+        std.optional.Absent => none
+        std.optional.Present { value: cg } =>
+          if std.algebra.trim(s: cg) == "" {
             none
           } else {
-            Present { value: slot_cap_exec_answer_of(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,
+            std.optional.Present { value: slot_cap_exec_answer_of(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
               target: target,
               context: context,
-              argv: grep_nonempty_lines_in_tree_argv(file_names: file_names, root: retirement_cgroup_unescaped_root(control_group: cg) as NonEmptyStr),
+              argv: extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(file_names: file_names, root: gunbc.runner.runner_slot_retirement.retirement_cgroup_unescaped_root(control_group: cg) as std.types.NonEmptyStr),
             )) }
           }
       }
@@ -455,32 +422,32 @@ fn read_slot_cap_live_files_over(target: SshTarget, context: FleetSshExecutionCo
   slot_cap_read_of_answers(show: show, cgroup: cgroup)
 }
 
-fn slot_cap_standing_over_from_read(read: SlotCapRead, desired: RunnerSlotDesired) -> SlotCapStanding {
+fn slot_cap_standing_over_from_read(read: SlotCapRead, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> SlotCapStanding {
   match read {
     SlotCapReadRefused { reason: why } => SlotCapsUnread { cause: why }
     SlotCapReadOk { live: live } => slot_cap_standing(live: live, desired: desired)
   }
 }
 
-fn slot_cap_standing_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr, desired: RunnerSlotDesired) -> SlotCapStanding
+fn slot_cap_standing_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> SlotCapStanding
 {
   slot_cap_standing_over_from_read(read: read_slot_cap_live_over(target: target, context: context, unit: unit), desired: desired)
 }
 
-fn slot_cap_live_cgroup_at_desired(live: SlotCapLive, desired: RunnerSlotDesired) -> Bool {
+fn slot_cap_live_cgroup_at_desired(live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> Bool {
   slot_cap_cgroup_value_is(reading: live.cgroup_memory_max, bytes: desired.memory_max)
     && slot_cap_cgroup_value_is(reading: live.cgroup_swap_max, bytes: desired.memory_swap_max)
     && slot_cap_cgroup_value_is(reading: live.cgroup_memory_high, bytes: desired.memory_high)
     && slot_cap_unit_view_at_desired(live: live, desired: desired)
 }
 
-fn slot_cap_holder_standing_detail(live: SlotCapLive, desired: RunnerSlotDesired) -> String {
-  let max_want = to_string(byte_size_count(b: desired.memory_max))
-  let swap_want = to_string(byte_size_count(b: desired.memory_swap_max))
-  let high_want = to_string(byte_size_count(b: desired.memory_high))
-  let max_got = match live.cgroup_memory_max { Absent => "unread" Present { value: v } => v }
-  let swap_got = match live.cgroup_swap_max { Absent => "unread" Present { value: v } => v }
-  let high_got = match live.cgroup_memory_high { Absent => "unread" Present { value: v } => v }
+fn slot_cap_holder_standing_detail(live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> String {
+  let max_want = to_string(std.measure.byte_size_count(b: desired.memory_max))
+  let swap_want = to_string(std.measure.byte_size_count(b: desired.memory_swap_max))
+  let high_want = to_string(std.measure.byte_size_count(b: desired.memory_high))
+  let max_got = match live.cgroup_memory_max { std.optional.Absent => "unread" std.optional.Present { value: v } => v }
+  let swap_got = match live.cgroup_swap_max { std.optional.Absent => "unread" std.optional.Present { value: v } => v }
+  let high_got = match live.cgroup_memory_high { std.optional.Absent => "unread" std.optional.Present { value: v } => v }
   join([
     "live cgroup reads memory.max=", max_got, " want ", max_want,
     ", memory.swap.max=", swap_got, " want ", swap_want,
@@ -489,7 +456,7 @@ fn slot_cap_holder_standing_detail(live: SlotCapLive, desired: RunnerSlotDesired
   ], "")
 }
 
-data slot_cap_holder_cgroup_files: List<NonEmptyStr> = ["memory.max" as NonEmptyStr, "memory.swap.max" as NonEmptyStr, "memory.high" as NonEmptyStr]
+data slot_cap_holder_cgroup_files: std.types.List<std.types.NonEmptyStr> = ["memory.max" as std.types.NonEmptyStr, "memory.swap.max" as std.types.NonEmptyStr, "memory.high" as std.types.NonEmptyStr]
 
 type HolderDeferralLedger
   = LedgerFresh
@@ -498,7 +465,7 @@ type HolderDeferralLedger
 
 data slot_cap_holder_deferral_bound: Int = 3
 
-fn slot_cap_holder_deferral_outcome(ledger: HolderDeferralLedger, unit: NonEmptyStr, live: SlotCapLive, desired: RunnerSlotDesired) -> SlotCapOutcome
+fn slot_cap_holder_deferral_outcome(ledger: HolderDeferralLedger, unit: std.types.NonEmptyStr, live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> SlotCapOutcome
 {
   let detail = slot_cap_holder_standing_detail(live: live, desired: desired)
   let next_rung = if slot_cap_unit_view_at_desired(live: live, desired: desired) { "; the drop-in has loaded into the unit but the live cgroup predates it: next rung -- bracket this slot from a converge pass dispatched on a DIFFERENT slot" } else { "; the unit view itself disagrees with the drop-in: the manager never reloaded it; next rung -- bracket this slot from a pass dispatched on a different slot" }
@@ -514,7 +481,7 @@ fn slot_cap_holder_deferral_outcome(ledger: HolderDeferralLedger, unit: NonEmpty
   }
 }
 
-fn slot_cap_holder_verdict(unit: NonEmptyStr, live: SlotCapLive, desired: RunnerSlotDesired, ledger: HolderDeferralLedger) -> SlotCapOutcome {
+fn slot_cap_holder_verdict(unit: std.types.NonEmptyStr, live: SlotCapLive, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired, ledger: HolderDeferralLedger) -> SlotCapOutcome {
   if slot_cap_live_cgroup_at_desired(live: live, desired: desired) {
     SlotCapsSelfAtDesired { unit: unit }
   } else {
@@ -522,7 +489,7 @@ fn slot_cap_holder_verdict(unit: NonEmptyStr, live: SlotCapLive, desired: Runner
   }
 }
 
-fn slot_cap_holder_standing_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr, desired: RunnerSlotDesired, ledger: HolderDeferralLedger) -> SlotCapOutcome
+fn slot_cap_holder_standing_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired, ledger: HolderDeferralLedger) -> SlotCapOutcome
 {
   match read_slot_cap_live_files_over(target: target, context: context, unit: unit, file_names: slot_cap_holder_cgroup_files) {
     SlotCapReadRefused { reason: why } => SlotCapsRefused { unit: unit, step: "holder-live-read", reason: join(["the holder's live cgroup could not be read: ", why], "") }
@@ -530,11 +497,11 @@ fn slot_cap_holder_standing_over(target: SshTarget, context: FleetSshExecutionCo
   }
 }
 
-fn activate_and_read_back_slot_caps_over(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr, desired: RunnerSlotDesired) -> SlotCapOutcome
+fn activate_and_read_back_slot_caps_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, unit: std.types.NonEmptyStr, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> SlotCapOutcome
 {
-  let activated = activate_runner_slot_over(target: target, context: context, kind: ActuationLeg, unit: unit)
-  if !slot_actuation_settled(o: activated) {
-    SlotCapsRefused { unit: unit, step: "activate", reason: slot_actuation_outcome_wire(o: activated) }
+  let activated = gunbc.runner.runner_slot_actuation.activate_runner_slot_over(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, unit: unit)
+  if !gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: activated) {
+    SlotCapsRefused { unit: unit, step: "activate", reason: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: activated) }
   } else {
     match slot_cap_standing_over(target: target, context: context, unit: unit, desired: desired) {
       SlotCapsAtDesired => SlotCapsRestartedAndRead { unit: unit }
@@ -546,14 +513,14 @@ fn activate_and_read_back_slot_caps_over(target: SshTarget, context: FleetSshExe
   }
 }
 
-fn slot_cap_desired_at_unit(host: HostIdentity, unit: NonEmptyStr, template: RunnerSlotDesired) -> RunnerSlotDesired {
-  match first(filter(host_transitional_ci_slot_identities(host: host), s => (runner_slot_unit_name(slot: s) as String) == (unit as String))) {
-    Present { value: s } => gunbc_runner_slot_desired_for(slot: s)
-    Absent => template
+fn slot_cap_desired_at_unit(host: product.host_identity.HostIdentity, unit: std.types.NonEmptyStr, template: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> gunbc.runner.runner_slot_desired.RunnerSlotDesired {
+  match first(filter(gunbc.runner.runner_slot_allocation.host_transitional_ci_slot_identities(host: host), s => (gunbc.runner.runner_unit.runner_slot_unit_name(slot: s) as String) == (unit as String))) {
+    std.optional.Present { value: s } => gunbc.runner.runner_slot_allocation.gunbc_runner_slot_desired_for(slot: s)
+    std.optional.Absent => template
   }
 }
 
-fn read_host_cap_standings_over(target: SshTarget, context: FleetSshExecutionContext, host: HostIdentity, units: List<NonEmptyStr>, desired: RunnerSlotDesired) -> List<SlotCapUnitStanding>
+fn read_host_cap_standings_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: product.host_identity.HostIdentity, units: std.types.List<std.types.NonEmptyStr>, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> std.types.List<SlotCapUnitStanding>
 {
   map(units, u => SlotCapUnitStanding { unit: u, standing: slot_cap_standing_over(target: target, context: context, unit: u, desired: slot_cap_desired_at_unit(host: host, unit: u, template: desired)) })
 }

@@ -1,49 +1,42 @@
 module gunbc.instruments.native_serve_startup_overrun_probe
 
-import std.types { Int, List, String }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.native_serve { native_serve_startup_refused_exit_code, native_serve_startup_refusal_line }
-import gunbc.native_serve_probe_plan {
-  NativeServePhase, NativeServeRefusedLaunch, native_serve_phase_refusals, no_observation, native_serve_probe_not_held_code,
-  native_serve_probe_launch, native_serve_first_status, native_serve_first_text,
+
+fn native_serve_probe_phases() -> std.types.List<gunbc.native_serve_probe_plan.NativeServePhase> {
+  [gunbc.native_serve_probe_plan.NativeServeRefusedLaunch]
 }
 
-fn native_serve_probe_phases() -> List<NativeServePhase> {
-  [NativeServeRefusedLaunch]
-}
-
-fn native_serve_probe_phases_refused(declared: List<String>) -> List<String> {
-  native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
+fn native_serve_probe_phases_refused(declared: std.types.List<String>) -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
 }
 
 fn native_serve_probe_release_revision() -> String {
   "0123456789abcdef0123456789abcdef01234567"
 }
 
-fn native_serve_probe_launch_argv() -> List<String> {
-  native_serve_probe_launch(handler: "native_serve_startup_overrun_fixture_handle", release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 30000, wall_limit_ms: 30000)
+fn native_serve_probe_launch_argv() -> std.types.List<String> {
+  gunbc.http_ingress.native_serve_probe_launch(handler: "native_serve_startup_overrun_fixture_handle", release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 30000, wall_limit_ms: 30000)
 }
 
-fn native_serve_probe_refused_launches() -> List<List<String>> {
+fn native_serve_probe_refused_launches() -> std.types.List<std.types.List<String>> {
   [native_serve_probe_launch_argv()]
 }
 
-fn native_serve_probe_requests(peer_port: Int) -> List<String> {
+fn native_serve_probe_requests(peer_port: Int) -> std.types.List<String> {
   []
 }
 
-fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: List<String>, refused_statuses: List<Int>, refused_stderrs: List<String>, deadline_announcements: List<String>, deadline_responses: List<String>, deadline_exit_statuses: List<Int>, unix_peer_account: String, unix_contended_statuses: List<Int>, unix_contended_stderrs: List<String>, unix_contended_kept: List<Bool>) -> ProcessExit {
-  let refused_status = native_serve_first_status(statuses: refused_statuses)
-  let refused_stderr = native_serve_first_text(items: refused_stderrs)
+fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: std.types.List<String>, refused_statuses: std.types.List<Int>, refused_stderrs: std.types.List<String>, deadline_announcements: std.types.List<String>, deadline_responses: std.types.List<String>, deadline_exit_statuses: std.types.List<Int>, unix_peer_account: String, unix_contended_statuses: std.types.List<Int>, unix_contended_stderrs: std.types.List<String>, unix_contended_kept: std.types.List<Bool>) -> std.process.ProcessExit {
+  let refused_status = gunbc.native_serve_probe_plan.native_serve_first_status(statuses: refused_statuses)
+  let refused_stderr = gunbc.native_serve_probe_plan.native_serve_first_text(items: refused_stderrs)
   if refused_status == -1 {
-    no_observation(reason: "the launch did not exit by itself (killed at the deadline), so the startup bound neither refused nor passed")
-  } else if refused_status != native_serve_startup_refused_exit_code() {
-    ExitFailure { code: native_serve_probe_not_held_code, reason: concat("not held: the launch exited ", concat(to_string(value: refused_status), concat(" instead of the startup exit code ", to_string(value: native_serve_startup_refused_exit_code())))) }
-  } else if !starts_with(s: refused_stderr, prefix: native_serve_startup_refusal_line(reason: "")) || (split(s: refused_stderr, delimiter: "did not complete within its bound") |> count) < 2 {
-    ExitFailure { code: native_serve_probe_not_held_code, reason: concat("not held: stderr is not the startup bound's typed refusal [", concat(refused_stderr, "]")) }
+    gunbc.native_serve_probe_plan.no_observation(reason: "the launch did not exit by itself (killed at the deadline), so the startup bound neither refused nor passed")
+  } else if refused_status != gunbc.native_serve.native_serve_startup_refused_exit_code {
+    std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: concat("not held: the launch exited ", concat(to_string(value: refused_status), concat(" instead of the startup exit code ", to_string(value: gunbc.native_serve.native_serve_startup_refused_exit_code)))) }
+  } else if !starts_with(s: refused_stderr, prefix: gunbc.native_serve.native_serve_startup_refusal_line(reason: "")) || (split(s: refused_stderr, delimiter: "did not complete within its bound") |> count) < 2 {
+    std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: concat("not held: stderr is not the startup bound's typed refusal [", concat(refused_stderr, "]")) }
   } else if (responses |> count) > 0 || starts_with(s: announcement, prefix: "native-serve listening on ") {
-    ExitFailure { code: native_serve_probe_not_held_code, reason: "not held: the service bound and announced past its startup bound" }
+    std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: "not held: the service bound and announced past its startup bound" }
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }

@@ -1,8 +1,5 @@
 module std.keyed_row
-import std.optional { Present }
 
-import std.types { List }
-import std.algebra { fold_list }
 
 type KeyedRow<K, V> {
   row_key: K
@@ -10,13 +7,13 @@ type KeyedRow<K, V> {
 }
 
 fn keyed_row_find<K, V>(
-  rows: List<KeyedRow<K, V>>,
+  rows: std.types.List<KeyedRow<K, V>>,
   wanted_key: K,
   key_eq: fn(K, K) -> Bool,
 ) -> KeyedRow<K, V>? {
-  fold_list(xs: rows, empty: none, cons: fn(acc, row) {
+  std.algebra.fold_list(xs: rows, empty: none, cons: fn(acc, row) {
     if key_eq(row.row_key, wanted_key) {
-      Present { value: row }
+      std.optional.Present { value: row }
     } else {
       acc
     }

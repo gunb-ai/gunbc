@@ -6,12 +6,8 @@ use self::PathTemplateMatch::*;
 use self::PathTemplateParseResult::*;
 use self::UrlPathToken::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head, skip};
-pub use crate::std_host_text::string_split_on;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::List;
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -22,8 +18,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.rfc-editor.org/rfc/rfc3986#section-3.3".to_string(),
     }),
@@ -377,12 +373,16 @@ pub fn match_path_template(template: Rc<PathTemplate>, path: String) -> Rc<PathT
 
 pub fn parse_path_template(raw: String) -> Rc<PathTemplateParseResult> {
     {
-        let path_only = match crate::std_algebra::list_head(crate::std_host_text::string_split_on(
-            raw.clone(),
-            "?".to_string(),
-        )) {
-            Some(p) => p.clone(),
-            std::option::Option::None => raw.clone(),
+        let path_only = if !v1_rt::string_contains(&raw, "?".to_string()) {
+            raw.clone()
+        } else {
+            match crate::std_algebra::list_head(crate::std_host_text::string_split_on(
+                raw.clone(),
+                "?".to_string(),
+            )) {
+                Some(p) => p.clone(),
+                std::option::Option::None => raw.clone(),
+            }
         };
         let segments = Rc::new({
             let mut __result = Vec::new();

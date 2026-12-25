@@ -1,17 +1,5 @@
 module std.affine_space
 
-import std.integer { Int }
-import std.checked_arithmetic {
-  CheckedInt,
-  CheckedIntReady,
-  CheckedIntOverflow,
-  IntegerOverflow,
-  checked_int_add,
-  checked_int_subtract,
-  checked_int_negate,
-  checked_int_multiply,
-}
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity_eq }
 
 type SignedFrameComponent {
   count: Int
@@ -26,32 +14,32 @@ fn signed_frame_component_count(c: SignedFrameComponent) -> Int {
 }
 
 type Vector3 {
-  frame: CoordinateFrameIdentity
+  frame: std.coordinate_frame.CoordinateFrameIdentity
   x: SignedFrameComponent
   y: SignedFrameComponent
   z: SignedFrameComponent
 }
 
 type Point3 {
-  frame: CoordinateFrameIdentity
+  frame: std.coordinate_frame.CoordinateFrameIdentity
   x: SignedFrameComponent
   y: SignedFrameComponent
   z: SignedFrameComponent
 }
 
 type Vector2 {
-  frame: CoordinateFrameIdentity
+  frame: std.coordinate_frame.CoordinateFrameIdentity
   x: SignedFrameComponent
   y: SignedFrameComponent
 }
 
 type Point2 {
-  frame: CoordinateFrameIdentity
+  frame: std.coordinate_frame.CoordinateFrameIdentity
   x: SignedFrameComponent
   y: SignedFrameComponent
 }
 
-fn vector3(frame: CoordinateFrameIdentity, x: Int, y: Int, z: Int) -> Vector3 {
+fn vector3(frame: std.coordinate_frame.CoordinateFrameIdentity, x: Int, y: Int, z: Int) -> Vector3 {
   Vector3 {
     frame: frame,
     x: signed_frame_component(count: x),
@@ -60,7 +48,7 @@ fn vector3(frame: CoordinateFrameIdentity, x: Int, y: Int, z: Int) -> Vector3 {
   }
 }
 
-fn point3(frame: CoordinateFrameIdentity, x: Int, y: Int, z: Int) -> Point3 {
+fn point3(frame: std.coordinate_frame.CoordinateFrameIdentity, x: Int, y: Int, z: Int) -> Point3 {
   Point3 {
     frame: frame,
     x: signed_frame_component(count: x),
@@ -69,15 +57,15 @@ fn point3(frame: CoordinateFrameIdentity, x: Int, y: Int, z: Int) -> Point3 {
   }
 }
 
-fn vector2(frame: CoordinateFrameIdentity, x: Int, y: Int) -> Vector2 {
+fn vector2(frame: std.coordinate_frame.CoordinateFrameIdentity, x: Int, y: Int) -> Vector2 {
   Vector2 { frame: frame, x: signed_frame_component(count: x), y: signed_frame_component(count: y) }
 }
 
-fn point2(frame: CoordinateFrameIdentity, x: Int, y: Int) -> Point2 {
+fn point2(frame: std.coordinate_frame.CoordinateFrameIdentity, x: Int, y: Int) -> Point2 {
   Point2 { frame: frame, x: signed_frame_component(count: x), y: signed_frame_component(count: y) }
 }
 
-fn zero_vector3(frame: CoordinateFrameIdentity) -> Vector3 {
+fn zero_vector3(frame: std.coordinate_frame.CoordinateFrameIdentity) -> Vector3 {
   vector3(frame: frame, x: 0, y: 0, z: 0)
 }
 
@@ -105,118 +93,118 @@ type SpatialFrameRelation
 
 type SpatialFrameRefusal {
   operation: SpatialOperationIdentity
-  left_frame: CoordinateFrameIdentity
-  right_frame: CoordinateFrameIdentity
+  left_frame: std.coordinate_frame.CoordinateFrameIdentity
+  right_frame: std.coordinate_frame.CoordinateFrameIdentity
   relation: SpatialFrameRelation
 }
 
 type SpatialResult<T>
   = SpatialReady { value: T }
-  | SpatialArithmeticRefused { cause: IntegerOverflow }
+  | SpatialArithmeticRefused { cause: std.checked_arithmetic.IntegerOverflow }
   | SpatialFrameRefused { refusal: SpatialFrameRefusal }
 
-fn vector3_from_checked(frame: CoordinateFrameIdentity, x: CheckedInt, y: CheckedInt, z: CheckedInt) -> SpatialResult<Vector3> {
+fn vector3_from_checked(frame: std.coordinate_frame.CoordinateFrameIdentity, x: std.checked_arithmetic.CheckedInt, y: std.checked_arithmetic.CheckedInt, z: std.checked_arithmetic.CheckedInt) -> SpatialResult<Vector3> {
   match x {
-    CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-    CheckedIntReady { value: xv } =>
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: xv } =>
       match y {
-        CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-        CheckedIntReady { value: yv } =>
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+        std.checked_arithmetic.CheckedIntReady { value: yv } =>
           match z {
-            CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-            CheckedIntReady { value: zv } =>
+            std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+            std.checked_arithmetic.CheckedIntReady { value: zv } =>
               SpatialReady { value: vector3(frame: frame, x: xv, y: yv, z: zv) }
           }
       }
   }
 }
 
-fn point3_from_checked(frame: CoordinateFrameIdentity, x: CheckedInt, y: CheckedInt, z: CheckedInt) -> SpatialResult<Point3> {
+fn point3_from_checked(frame: std.coordinate_frame.CoordinateFrameIdentity, x: std.checked_arithmetic.CheckedInt, y: std.checked_arithmetic.CheckedInt, z: std.checked_arithmetic.CheckedInt) -> SpatialResult<Point3> {
   match x {
-    CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-    CheckedIntReady { value: xv } =>
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: xv } =>
       match y {
-        CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-        CheckedIntReady { value: yv } =>
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+        std.checked_arithmetic.CheckedIntReady { value: yv } =>
           match z {
-            CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-            CheckedIntReady { value: zv } =>
+            std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+            std.checked_arithmetic.CheckedIntReady { value: zv } =>
               SpatialReady { value: point3(frame: frame, x: xv, y: yv, z: zv) }
           }
       }
   }
 }
 
-fn vector2_from_checked(frame: CoordinateFrameIdentity, x: CheckedInt, y: CheckedInt) -> SpatialResult<Vector2> {
+fn vector2_from_checked(frame: std.coordinate_frame.CoordinateFrameIdentity, x: std.checked_arithmetic.CheckedInt, y: std.checked_arithmetic.CheckedInt) -> SpatialResult<Vector2> {
   match x {
-    CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-    CheckedIntReady { value: xv } =>
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: xv } =>
       match y {
-        CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-        CheckedIntReady { value: yv } => SpatialReady { value: vector2(frame: frame, x: xv, y: yv) }
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+        std.checked_arithmetic.CheckedIntReady { value: yv } => SpatialReady { value: vector2(frame: frame, x: xv, y: yv) }
       }
   }
 }
 
-fn point2_from_checked(frame: CoordinateFrameIdentity, x: CheckedInt, y: CheckedInt) -> SpatialResult<Point2> {
+fn point2_from_checked(frame: std.coordinate_frame.CoordinateFrameIdentity, x: std.checked_arithmetic.CheckedInt, y: std.checked_arithmetic.CheckedInt) -> SpatialResult<Point2> {
   match x {
-    CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-    CheckedIntReady { value: xv } =>
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: xv } =>
       match y {
-        CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
-        CheckedIntReady { value: yv } => SpatialReady { value: point2(frame: frame, x: xv, y: yv) }
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => SpatialArithmeticRefused { cause: c }
+        std.checked_arithmetic.CheckedIntReady { value: yv } => SpatialReady { value: point2(frame: frame, x: xv, y: yv) }
       }
   }
 }
 
 fn translate_point3(point: Point3, by: Vector3) -> SpatialResult<Point3> {
-  if !coordinate_frame_identity_eq(a: point.frame, b: by.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: point.frame, b: by.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpTranslatePoint3, left_frame: point.frame, right_frame: by.frame, relation: SameFrameOperandsRequired } }
   } else {
     point3_from_checked(
       frame: point.frame,
-      x: checked_int_add(a: signed_frame_component_count(c: point.x), b: signed_frame_component_count(c: by.x)),
-      y: checked_int_add(a: signed_frame_component_count(c: point.y), b: signed_frame_component_count(c: by.y)),
-      z: checked_int_add(a: signed_frame_component_count(c: point.z), b: signed_frame_component_count(c: by.z)),
+      x: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: point.x), b: signed_frame_component_count(c: by.x)),
+      y: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: point.y), b: signed_frame_component_count(c: by.y)),
+      z: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: point.z), b: signed_frame_component_count(c: by.z)),
     )
   }
 }
 
 fn displacement_between3(from: Point3, to: Point3) -> SpatialResult<Vector3> {
-  if !coordinate_frame_identity_eq(a: from.frame, b: to.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: from.frame, b: to.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpDisplacementBetween3, left_frame: from.frame, right_frame: to.frame, relation: SameFrameOperandsRequired } }
   } else {
     vector3_from_checked(
       frame: from.frame,
-      x: checked_int_subtract(a: signed_frame_component_count(c: to.x), b: signed_frame_component_count(c: from.x)),
-      y: checked_int_subtract(a: signed_frame_component_count(c: to.y), b: signed_frame_component_count(c: from.y)),
-      z: checked_int_subtract(a: signed_frame_component_count(c: to.z), b: signed_frame_component_count(c: from.z)),
+      x: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: to.x), b: signed_frame_component_count(c: from.x)),
+      y: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: to.y), b: signed_frame_component_count(c: from.y)),
+      z: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: to.z), b: signed_frame_component_count(c: from.z)),
     )
   }
 }
 
 fn add_vector3(a: Vector3, b: Vector3) -> SpatialResult<Vector3> {
-  if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpAddVector3, left_frame: a.frame, right_frame: b.frame, relation: SameFrameOperandsRequired } }
   } else {
     vector3_from_checked(
       frame: a.frame,
-      x: checked_int_add(a: signed_frame_component_count(c: a.x), b: signed_frame_component_count(c: b.x)),
-      y: checked_int_add(a: signed_frame_component_count(c: a.y), b: signed_frame_component_count(c: b.y)),
-      z: checked_int_add(a: signed_frame_component_count(c: a.z), b: signed_frame_component_count(c: b.z)),
+      x: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: a.x), b: signed_frame_component_count(c: b.x)),
+      y: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: a.y), b: signed_frame_component_count(c: b.y)),
+      z: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: a.z), b: signed_frame_component_count(c: b.z)),
     )
   }
 }
 
 fn subtract_vector3(a: Vector3, b: Vector3) -> SpatialResult<Vector3> {
-  if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpSubtractVector3, left_frame: a.frame, right_frame: b.frame, relation: SameFrameOperandsRequired } }
   } else {
     vector3_from_checked(
       frame: a.frame,
-      x: checked_int_subtract(a: signed_frame_component_count(c: a.x), b: signed_frame_component_count(c: b.x)),
-      y: checked_int_subtract(a: signed_frame_component_count(c: a.y), b: signed_frame_component_count(c: b.y)),
-      z: checked_int_subtract(a: signed_frame_component_count(c: a.z), b: signed_frame_component_count(c: b.z)),
+      x: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: a.x), b: signed_frame_component_count(c: b.x)),
+      y: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: a.y), b: signed_frame_component_count(c: b.y)),
+      z: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: a.z), b: signed_frame_component_count(c: b.z)),
     )
   }
 }
@@ -224,53 +212,53 @@ fn subtract_vector3(a: Vector3, b: Vector3) -> SpatialResult<Vector3> {
 fn negate_vector3(v: Vector3) -> SpatialResult<Vector3> {
   vector3_from_checked(
     frame: v.frame,
-    x: checked_int_negate(a: signed_frame_component_count(c: v.x)),
-    y: checked_int_negate(a: signed_frame_component_count(c: v.y)),
-    z: checked_int_negate(a: signed_frame_component_count(c: v.z)),
+    x: std.checked_arithmetic.checked_int_negate(a: signed_frame_component_count(c: v.x)),
+    y: std.checked_arithmetic.checked_int_negate(a: signed_frame_component_count(c: v.y)),
+    z: std.checked_arithmetic.checked_int_negate(a: signed_frame_component_count(c: v.z)),
   )
 }
 
 fn scale_vector3(v: Vector3, factor: Int) -> SpatialResult<Vector3> {
   vector3_from_checked(
     frame: v.frame,
-    x: checked_int_multiply(a: signed_frame_component_count(c: v.x), b: factor),
-    y: checked_int_multiply(a: signed_frame_component_count(c: v.y), b: factor),
-    z: checked_int_multiply(a: signed_frame_component_count(c: v.z), b: factor),
+    x: std.checked_arithmetic.checked_int_multiply(a: signed_frame_component_count(c: v.x), b: factor),
+    y: std.checked_arithmetic.checked_int_multiply(a: signed_frame_component_count(c: v.y), b: factor),
+    z: std.checked_arithmetic.checked_int_multiply(a: signed_frame_component_count(c: v.z), b: factor),
   )
 }
 
 fn translate_point2(point: Point2, by: Vector2) -> SpatialResult<Point2> {
-  if !coordinate_frame_identity_eq(a: point.frame, b: by.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: point.frame, b: by.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpTranslatePoint2, left_frame: point.frame, right_frame: by.frame, relation: SameFrameOperandsRequired } }
   } else {
     point2_from_checked(
       frame: point.frame,
-      x: checked_int_add(a: signed_frame_component_count(c: point.x), b: signed_frame_component_count(c: by.x)),
-      y: checked_int_add(a: signed_frame_component_count(c: point.y), b: signed_frame_component_count(c: by.y)),
+      x: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: point.x), b: signed_frame_component_count(c: by.x)),
+      y: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: point.y), b: signed_frame_component_count(c: by.y)),
     )
   }
 }
 
 fn displacement_between2(from: Point2, to: Point2) -> SpatialResult<Vector2> {
-  if !coordinate_frame_identity_eq(a: from.frame, b: to.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: from.frame, b: to.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpDisplacementBetween2, left_frame: from.frame, right_frame: to.frame, relation: SameFrameOperandsRequired } }
   } else {
     vector2_from_checked(
       frame: from.frame,
-      x: checked_int_subtract(a: signed_frame_component_count(c: to.x), b: signed_frame_component_count(c: from.x)),
-      y: checked_int_subtract(a: signed_frame_component_count(c: to.y), b: signed_frame_component_count(c: from.y)),
+      x: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: to.x), b: signed_frame_component_count(c: from.x)),
+      y: std.checked_arithmetic.checked_int_subtract(a: signed_frame_component_count(c: to.y), b: signed_frame_component_count(c: from.y)),
     )
   }
 }
 
 fn add_vector2(a: Vector2, b: Vector2) -> SpatialResult<Vector2> {
-  if !coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: a.frame, b: b.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpAddVector2, left_frame: a.frame, right_frame: b.frame, relation: SameFrameOperandsRequired } }
   } else {
     vector2_from_checked(
       frame: a.frame,
-      x: checked_int_add(a: signed_frame_component_count(c: a.x), b: signed_frame_component_count(c: b.x)),
-      y: checked_int_add(a: signed_frame_component_count(c: a.y), b: signed_frame_component_count(c: b.y)),
+      x: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: a.x), b: signed_frame_component_count(c: b.x)),
+      y: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: a.y), b: signed_frame_component_count(c: b.y)),
     )
   }
 }
@@ -286,16 +274,16 @@ fn rotate_quarter_turns_about_z(v: Vector3, turns: QuarterTurns) -> SpatialResul
   let y = signed_frame_component_count(c: v.y)
   let z = signed_frame_component_count(c: v.z)
   match turns {
-    NoTurn => vector3_from_checked(frame: v.frame, x: CheckedIntReady { value: x }, y: CheckedIntReady { value: y }, z: CheckedIntReady { value: z })
-    OneQuarter => vector3_from_checked(frame: v.frame, x: checked_int_negate(a: y), y: CheckedIntReady { value: x }, z: CheckedIntReady { value: z })
-    TwoQuarters => vector3_from_checked(frame: v.frame, x: checked_int_negate(a: x), y: checked_int_negate(a: y), z: CheckedIntReady { value: z })
-    ThreeQuarters => vector3_from_checked(frame: v.frame, x: CheckedIntReady { value: y }, y: checked_int_negate(a: x), z: CheckedIntReady { value: z })
+    NoTurn => vector3_from_checked(frame: v.frame, x: std.checked_arithmetic.CheckedIntReady { value: x }, y: std.checked_arithmetic.CheckedIntReady { value: y }, z: std.checked_arithmetic.CheckedIntReady { value: z })
+    OneQuarter => vector3_from_checked(frame: v.frame, x: std.checked_arithmetic.checked_int_negate(a: y), y: std.checked_arithmetic.CheckedIntReady { value: x }, z: std.checked_arithmetic.CheckedIntReady { value: z })
+    TwoQuarters => vector3_from_checked(frame: v.frame, x: std.checked_arithmetic.checked_int_negate(a: x), y: std.checked_arithmetic.checked_int_negate(a: y), z: std.checked_arithmetic.CheckedIntReady { value: z })
+    ThreeQuarters => vector3_from_checked(frame: v.frame, x: std.checked_arithmetic.CheckedIntReady { value: y }, y: std.checked_arithmetic.checked_int_negate(a: x), z: std.checked_arithmetic.CheckedIntReady { value: z })
   }
 }
 
 type ZQuarterTurnTransform3 {
-  from_frame: CoordinateFrameIdentity
-  to_frame: CoordinateFrameIdentity
+  from_frame: std.coordinate_frame.CoordinateFrameIdentity
+  to_frame: std.coordinate_frame.CoordinateFrameIdentity
   rotation_about_z: QuarterTurns
   translation: Vector3
 }
@@ -304,9 +292,9 @@ fn apply_z_quarter_turn_transform3(
   transform: ZQuarterTurnTransform3,
   point: Point3,
 ) -> SpatialResult<Point3> {
-  if !coordinate_frame_identity_eq(a: transform.from_frame, b: point.frame) {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: transform.from_frame, b: point.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpApplyZQuarterTurnTransform3, left_frame: transform.from_frame, right_frame: point.frame, relation: TransformSourceFrameRequired } }
-  } else if !coordinate_frame_identity_eq(a: transform.to_frame, b: transform.translation.frame) {
+  } else if !std.coordinate_frame.coordinate_frame_identity_eq(a: transform.to_frame, b: transform.translation.frame) {
     SpatialFrameRefused { refusal: SpatialFrameRefusal { operation: OpApplyZQuarterTurnTransform3, left_frame: transform.to_frame, right_frame: transform.translation.frame, relation: TransformTranslationInDestinationRequired } }
   } else {
     let as_displacement = vector3(
@@ -321,9 +309,9 @@ fn apply_z_quarter_turn_transform3(
       SpatialReady { value: rotated } =>
         point3_from_checked(
           frame: transform.to_frame,
-          x: checked_int_add(a: signed_frame_component_count(c: rotated.x), b: signed_frame_component_count(c: transform.translation.x)),
-          y: checked_int_add(a: signed_frame_component_count(c: rotated.y), b: signed_frame_component_count(c: transform.translation.y)),
-          z: checked_int_add(a: signed_frame_component_count(c: rotated.z), b: signed_frame_component_count(c: transform.translation.z)),
+          x: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: rotated.x), b: signed_frame_component_count(c: transform.translation.x)),
+          y: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: rotated.y), b: signed_frame_component_count(c: transform.translation.y)),
+          z: std.checked_arithmetic.checked_int_add(a: signed_frame_component_count(c: rotated.z), b: signed_frame_component_count(c: transform.translation.z)),
         )
     }
   }

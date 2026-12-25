@@ -1,37 +1,6 @@
 module gunbc.repo.repo_local_git_config
 
-import std.algebra { trim }
 
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.types { FilePath }
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  MemberAction,
-  MemberAdded,
-  MemberChanged,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-  membership_write_count,
-  membership_removal_count,
-  membership_refusal_count,
-}
-import gunbc.ownership { Ownership, Ensured }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.exec.command { ArgvCommand }
-import extdeps.git { git_config_local_set_command }
-import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_config_value }
-import extdeps.git {
-  shape_git_config_local_argv,
-  shape_git_config_local_get_argv,
-}
-import std.realization_reconcile {
-  Reconciliation,
-  Converged,
-  NotConverged,
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 
 type RepoLocalGitConfigMemberAt = String
@@ -52,7 +21,7 @@ type RepoLocalGitConfigConvergedEvidence {
 }
 
 data generated_artifact_merge_driver_key: String = "merge.generated-artifact.driver"
-data generated_artifact_merge_driver_value: String = generated_artifact_merge_driver_config_value()
+data generated_artifact_merge_driver_value: String = gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_config_value()
 data core_hooks_path_key: String = "core.hooksPath"
 data core_hooks_path_value: String = ".githooks"
 
@@ -77,16 +46,16 @@ fn binding_key_eq(a: String, b: String) -> Bool { a == b }
 fn binding_value_eq(a: RepoLocalGitConfigBinding, b: RepoLocalGitConfigBinding) -> Bool {
   a.value == b.value
 }
-fn binding_ownership(_: RepoLocalGitConfigBinding) -> Ownership? {
-  Present { value: Ensured }
+fn binding_ownership(_: RepoLocalGitConfigBinding) -> gunbc.ownership.Ownership? {
+  Present { value: gunbc.ownership.Ensured }
 }
 
 fn repo_local_git_config_reconcile(
   desired: List<RepoLocalGitConfigBinding>,
   observed: List<RepoLocalGitConfigBinding>,
-) -> MembershipPlan<RepoLocalGitConfigBinding, RepoLocalGitConfigMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+) -> gunbc.membership_reconcile.MembershipPlan<RepoLocalGitConfigBinding, RepoLocalGitConfigMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: desired,
       observed: observed,
       key_of: binding_key,
@@ -98,19 +67,19 @@ fn repo_local_git_config_reconcile(
 }
 
 fn reconcile_install_argv(binding: RepoLocalGitConfigBinding) -> List<String> {
-  shape_git_config_local_argv(key: binding.key, value: binding.value)
+  extdeps.git.shape_git_config_local_argv(key: binding.key, value: binding.value)
 }
 
-fn reconcile_install_command(binding: RepoLocalGitConfigBinding) -> ArgvCommand {
-  git_config_local_set_command(key: binding.key, value: binding.value)
+fn reconcile_install_command(binding: RepoLocalGitConfigBinding) -> extdeps.exec.command.ArgvCommand {
+  extdeps.git.git_config_local_set_command(key: binding.key, value: binding.value)
 }
 
 fn reconcile_read_back_argv(binding: RepoLocalGitConfigBinding) -> List<String> {
-  shape_git_config_local_get_argv(key: binding.key)
+  extdeps.git.shape_git_config_local_get_argv(key: binding.key)
 }
 
 fn binding_read_back_matches(binding: RepoLocalGitConfigBinding, observed_value: String) -> Bool {
-  trim(s: observed_value) == binding.value
+  std.algebra.trim(s: observed_value) == binding.value
 }
 
 fn all_desired_bindings_read_back(observed: List<RepoLocalGitConfigBinding>) -> Bool {
@@ -124,15 +93,15 @@ fn observed_binding(key: String, value: String) -> RepoLocalGitConfigBinding {
 }
 
 fn repo_local_git_config_converged(observed: List<RepoLocalGitConfigBinding>) -> Bool {
-  membership_write_count(plan: repo_local_git_config_reconcile(
+  gunbc.membership_reconcile.membership_write_count(plan: repo_local_git_config_reconcile(
     desired: desired_repo_local_git_config_bindings(),
     observed: observed,
   )) == 0
-    && membership_removal_count(plan: repo_local_git_config_reconcile(
+    && gunbc.membership_reconcile.membership_removal_count(plan: repo_local_git_config_reconcile(
       desired: desired_repo_local_git_config_bindings(),
       observed: observed,
     )) == 0
-    && membership_refusal_count(plan: repo_local_git_config_reconcile(
+    && gunbc.membership_reconcile.membership_refusal_count(plan: repo_local_git_config_reconcile(
       desired: desired_repo_local_git_config_bindings(),
       observed: observed,
     )) == 0
@@ -140,18 +109,18 @@ fn repo_local_git_config_converged(observed: List<RepoLocalGitConfigBinding>) ->
 }
 
 fn observe_binding_at_repo(
-  repo: FilePath,
+  repo: std.types.FilePath,
   desired: RepoLocalGitConfigBinding,
 ) -> RepoLocalGitConfigBinding? {
-  let result = git.Core.ConfigLocalGetInRepo(repo: repo, key: desired.key)
+  let result = extdeps.git.git.Core.ConfigLocalGetInRepo(repo: repo, key: desired.key)
   if result.success && binding_read_back_matches(binding: desired, observed_value: result.value) {
-    Present { value: observed_binding(key: desired.key, value: trim(s: result.value)) }
+    Present { value: observed_binding(key: desired.key, value: std.algebra.trim(s: result.value)) }
   } else {
     none
   }
 }
 
-fn observe_repo_local_git_config_bindings_at_repo(repo: FilePath) -> List<RepoLocalGitConfigBinding> {
+fn observe_repo_local_git_config_bindings_at_repo(repo: std.types.FilePath) -> List<RepoLocalGitConfigBinding> {
   fold(
     desired_repo_local_git_config_bindings(),
     init: [],
@@ -165,27 +134,27 @@ fn observe_repo_local_git_config_bindings_at_repo(repo: FilePath) -> List<RepoLo
 }
 
 fn apply_repo_local_git_config_action_at_repo(
-  repo: FilePath,
+  repo: std.types.FilePath,
   acc: RepoLocalGitConfigApplyReceipt,
-  action: MemberAction<RepoLocalGitConfigBinding, RepoLocalGitConfigMemberAt>,
+  action: gunbc.membership_reconcile.MemberAction<RepoLocalGitConfigBinding, RepoLocalGitConfigMemberAt>,
 ) -> RepoLocalGitConfigApplyReceipt {
   if !acc.all_success {
     acc
   } else {
     match action {
-      MemberAdded { at: _, to: binding } => apply_repo_local_git_config_binding(repo: repo, binding: binding, acc: acc)
-      MemberChanged { at: _, from: _, to: binding } => apply_repo_local_git_config_binding(repo: repo, binding: binding, acc: acc)
+      gunbc.membership_reconcile.MemberAdded { at: _, to: binding } => apply_repo_local_git_config_binding(repo: repo, binding: binding, acc: acc)
+      gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: binding } => apply_repo_local_git_config_binding(repo: repo, binding: binding, acc: acc)
       _ => acc
     }
   }
 }
 
 fn apply_repo_local_git_config_binding(
-  repo: FilePath,
+  repo: std.types.FilePath,
   binding: RepoLocalGitConfigBinding,
   acc: RepoLocalGitConfigApplyReceipt,
 ) -> RepoLocalGitConfigApplyReceipt {
-  let result = git.Core.ConfigLocalSetInRepo(repo: repo, key: binding.key, value: binding.value)
+  let result = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: repo, key: binding.key, value: binding.value)
   if result.success {
     acc
   } else {
@@ -200,8 +169,8 @@ fn apply_repo_local_git_config_binding(
 }
 
 fn apply_repo_local_git_config_plan_at_repo(
-  repo: FilePath,
-  plan: MembershipPlan<RepoLocalGitConfigBinding, RepoLocalGitConfigMemberAt>,
+  repo: std.types.FilePath,
+  plan: gunbc.membership_reconcile.MembershipPlan<RepoLocalGitConfigBinding, RepoLocalGitConfigMemberAt>,
 ) -> RepoLocalGitConfigApplyReceipt {
   fold(
     plan.actions,
@@ -213,30 +182,30 @@ fn apply_repo_local_git_config_plan_at_repo(
 }
 
 fn repo_local_git_config_converge_actuate_at(
-  repo: FilePath,
-) -> Reconciliation<List<RepoLocalGitConfigBinding>, RepoLocalGitConfigConvergedEvidence> {
+  repo: std.types.FilePath,
+) -> std.realization_reconcile.Reconciliation<List<RepoLocalGitConfigBinding>, RepoLocalGitConfigConvergedEvidence> {
   let desired = desired_repo_local_git_config_bindings()
   let observed_before = observe_repo_local_git_config_bindings_at_repo(repo: repo)
   let plan = repo_local_git_config_reconcile(desired: desired, observed: observed_before)
-  let refusals = membership_refusal_count(plan: plan)
+  let refusals = gunbc.membership_reconcile.membership_refusal_count(plan: plan)
   if refusals > 0 {
-    NotConverged {
+    std.realization_reconcile.NotConverged {
       reason: "repo local git config reconcile emitted refusals",
       applied: desired,
     }
   } else {
-    let writes = membership_write_count(plan: plan)
+    let writes = gunbc.membership_reconcile.membership_write_count(plan: plan)
     let applied = if writes > 0 {
       apply_repo_local_git_config_plan_at_repo(repo: repo, plan: plan)
     } else {
       RepoLocalGitConfigApplyReceipt { all_success: true, first_failure: "" }
     }
     if !applied.all_success {
-      NotConverged { reason: applied.first_failure, applied: desired }
+      std.realization_reconcile.NotConverged { reason: applied.first_failure, applied: desired }
     } else {
       let observed_after = observe_repo_local_git_config_bindings_at_repo(repo: repo)
       if repo_local_git_config_converged(observed: observed_after) {
-        Converged {
+        std.realization_reconcile.Converged {
           evidence: RepoLocalGitConfigConvergedEvidence {
             upserts_applied: writes,
             observed_bindings: observed_after,
@@ -244,7 +213,7 @@ fn repo_local_git_config_converge_actuate_at(
           applied: observed_after,
         }
       } else {
-        NotConverged {
+        std.realization_reconcile.NotConverged {
           reason: "repo local git config read-back failed after apply — local bindings absent or mismatched",
           applied: observed_after,
         }
@@ -253,25 +222,25 @@ fn repo_local_git_config_converge_actuate_at(
   }
 }
 
-fn repo_local_git_config_converge_actuate() -> Reconciliation<List<RepoLocalGitConfigBinding>, RepoLocalGitConfigConvergedEvidence> {
-  let root = git.Inspect.Toplevel()
+fn repo_local_git_config_converge_actuate() -> std.realization_reconcile.Reconciliation<List<RepoLocalGitConfigBinding>, RepoLocalGitConfigConvergedEvidence> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
   repo_local_git_config_converge_actuate_at(repo: root.path)
 }
 
-fn converge() -> ProcessExit {
+fn converge() -> std.process.ProcessExit {
   match repo_local_git_config_converge_actuate() {
-    Converged { evidence: _, applied: _ } => ExitSuccess
-    NotConverged { reason: r, applied: _ } =>
-      exit_failure(reason: concat("repo local git config converge refused: ", r))
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => std.process.ExitSuccess
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.process.exit_failure(reason: concat("repo local git config converge refused: ", r))
   }
 }
 
 data nfr_reason_legacy_slice1_bridge: String = "projection over the legacy HostConvergeSlice1HostResult bridge (host_converge_slice1_unit_outcome_to_legacy_result) — off-variant arms reduce to the identity, so enumerating would clone the arm per variant; landed with #7009, surfaced by the scheduled cold falsifier (alert #7032)"
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow {
-      subject: PathSubject { path: "apply_repo_local_git_config_action_at_repo" },
+data non_fold_residue_frontier: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "apply_repo_local_git_config_action_at_repo" },
       reason: nfr_reason_legacy_slice1_bridge,
-      dissolution: unbound_dissolution(description: "DISSOLVE-ON: membership apply dispatch derives off-variant noop from MemberAction inhabitance (MemberRemoved/MemberRemovalRefused are construction-unreachable for Ensured bindings) and the wildcard arm deletes with the row"),
+      dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVE-ON: membership apply dispatch derives off-variant noop from MemberAction inhabitance (MemberRemoved/MemberRemovalRefused are construction-unreachable for Ensured bindings) and the wildcard arm deletes with the row"),
     },
 ]

@@ -7,23 +7,11 @@ use self::DerivedCalleeSig::*;
 use self::FuncSigLookup::*;
 use self::NoDerivableSigReason::*;
 use self::ResolvedFormals::*;
-pub use crate::std_induction::SubValueRelation;
-use crate::std_induction::SubValueRelation::*;
 pub use crate::v1_compiler_infer_env::TypeBinding;
-use crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::*;
-pub use crate::v1_compiler_infer_occurrence_binding::{
-    module_path_owner_binding_decide, ModulePathBindingProjection,
-};
-pub use crate::v1_compiler_infer_types::emit_map_has;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CompilerDiagnostic::MissingAnnotation;
-use crate::v1_std_core::ExprData::ExprCall;
-pub use crate::v1_std_core::{
-    authored_name_at, expr_call_func_at, make_error_node, no_span, CompilerDiagnostic,
-    DeclaredCallableIdentity, DeclaredFuncSig, ErrorNode, ExprData, NewlineIndex, Node,
-    ResolvedFormal,
-};
+use crate::v1_std_core::CompilerDiagnostic::*;
+pub use crate::v1_std_core::{CompilerDiagnostic, DeclaredFuncSig, ErrorNode, NewlineIndex, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -32,27 +20,31 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResolvedFuncSig {
     pub name: String,
-    pub params: Rc<Vec<Rc<Node>>>,
+    pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub resolved_formals: Rc<ResolvedFormals>,
-    pub inferred: Rc<Node>,
-    pub output_provenance: Rc<Vec<Rc<HashMap<String, Rc<SubValueRelation>>>>>,
-    pub variant_provenance:
-        Rc<HashMap<String, Rc<HashMap<String, Rc<HashMap<String, Rc<SubValueRelation>>>>>>>,
+    pub inferred: Rc<crate::v1_std_core::Node>,
+    pub output_provenance: Rc<Vec<Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>>>,
+    pub variant_provenance: Rc<
+        HashMap<
+            String,
+            Rc<HashMap<String, Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>>>,
+        >,
+    >,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ResolvedFormals {
     DeclarationBoundFormals {
-        formals: Rc<Vec<Rc<ResolvedFormal>>>,
+        formals: Rc<Vec<Rc<crate::v1_std_core::ResolvedFormal>>>,
     },
     KernelGroundedFormals {
-        formals: Rc<Vec<Rc<ResolvedFormal>>>,
+        formals: Rc<Vec<Rc<crate::v1_std_core::ResolvedFormal>>>,
     },
     LocalFormalsAwaitingModuleContext,
 }
 impl ResolvedFormals {
-    pub fn formals(&self) -> Rc<Vec<Rc<ResolvedFormal>>> {
+    pub fn formals(&self) -> Rc<Vec<Rc<crate::v1_std_core::ResolvedFormal>>> {
         match self {
             ResolvedFormals::DeclarationBoundFormals { formals: __val, .. } => __val.clone(),
             ResolvedFormals::KernelGroundedFormals { formals: __val, .. } => __val.clone(),
@@ -73,7 +65,7 @@ pub struct ResolvedFuncEnv {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResolveFuncSigsResult {
     pub func_env: Rc<ResolvedFuncEnv>,
-    pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
 pub fn flatten_parent_envs(
@@ -177,7 +169,7 @@ pub struct ParentSigScan {
 #[serde(tag = "_variant")]
 pub enum CallableIdentity {
     DeclaredCallable {
-        identity: Rc<DeclaredCallableIdentity>,
+        identity: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
     },
     BuiltinCallable {
         primitive_name: String,
@@ -224,7 +216,7 @@ pub fn callable_candidate_labels(candidates: Rc<Vec<Rc<CallableCandidate>>>) -> 
 pub enum FuncSigLookup {
     FuncSigResolved {
         sig: Rc<ResolvedFuncSig>,
-        declared: Rc<DeclaredCallableIdentity>,
+        declared: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
     },
     FuncSigUnresolved,
     FuncSigAmbiguous {
@@ -237,19 +229,19 @@ pub enum FuncSigLookup {
 pub enum CallTargetOutcome {
     DeclaredCallableResolved {
         sig: Rc<ResolvedFuncSig>,
-        declared: Rc<DeclaredCallableIdentity>,
+        declared: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
     },
     DeclaredCallableIdentityResolved {
-        declared: Rc<DeclaredCallableIdentity>,
-        borrowed_declaration: Rc<Node>,
+        declared: Rc<crate::v1_std_core::DeclaredCallableIdentity>,
+        borrowed_declaration: Rc<crate::v1_std_core::Node>,
     },
     BuiltinCallableResolved {
         primitive_name: String,
-        declared: Option<Rc<DeclaredCallableIdentity>>,
+        declared: Option<Rc<crate::v1_std_core::DeclaredCallableIdentity>>,
     },
     LocallyBoundCallee {
         name: String,
-        binding: Rc<TypeBinding>,
+        binding: Rc<crate::v1_compiler_infer_env::TypeBinding>,
     },
     CallableUnresolved {
         name: String,
@@ -411,7 +403,7 @@ pub fn parent_closure_callable_candidates(
                 acc.clone(),
                 Rc::new(vec![Rc::new(CallableCandidate {
                     identity: Rc::new(CallableIdentity::DeclaredCallable {
-                        identity: Rc::new(DeclaredCallableIdentity {
+                        identity: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                             owner_module_path: p.name.clone(),
                             decl_name: name.clone(),
                         }),
@@ -508,7 +500,7 @@ pub fn lookup_resolved_sig(env: Rc<ResolvedFuncEnv>, name: String) -> Rc<FuncSig
     match v1_rt::map_get(&env.local.clone(), name.clone()) {
         Some(sig) => Rc::new(FuncSigLookup::FuncSigResolved {
             sig: sig.clone(),
-            declared: Rc::new(DeclaredCallableIdentity {
+            declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                 owner_module_path: env.name.clone(),
                 decl_name: name.clone(),
             }),
@@ -542,7 +534,7 @@ pub fn lookup_resolved_sig(env: Rc<ResolvedFuncEnv>, name: String) -> Rc<FuncSig
                     match first_hit.clone() {
                         Some(found) => Rc::new(FuncSigLookup::FuncSigResolved {
                             sig: found.sig.clone(),
-                            declared: Rc::new(DeclaredCallableIdentity {
+                            declared: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                                 owner_module_path: found.owner_module_path.clone(),
                                 decl_name: name.clone(),
                             }),

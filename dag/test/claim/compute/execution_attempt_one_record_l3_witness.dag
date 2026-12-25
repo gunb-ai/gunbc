@@ -1,80 +1,59 @@
 module test.claim.compute.execution_attempt_one_record_l3_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.measure { kibibyte, byte_size, hardware_thread_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.fabric.identity { FabricIdentity, DemandKey, fabric_identity_key, fabric_identity_principal }
-import product.fabric.work { Work, WorkContract, ExecutionRequirements, MaterializedProgram, WorkStep, ReceiptSatisfiable, ControlPlaneCapacity, Shape, HardRequirements, WarmResidencyRequired, declared_terminal_obligations, work_for }
-import product.fabric.envelope { memory_envelope }
-import product.fabric.isolation { current_runner_slot_profile }
-import product.fabric.work_restore { work_persist, WorkPersisted, WorkPersistRefused }
-import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted, host_request_directories }
-import gunbc.compute.attempt_lifecycle {
-  DirectInvocation, AttemptReserved,
-  AttemptPayloadHeld, attempt_record_initial, attempt_record_reference, attempt_record_identity,
-  AttemptCarryIdentity, CurrentCarryIdentity, LegacyCarryIdentity,
-  attempt_record_carry_identity, attempt_carry_identities_match,
-}
-import gunbc.compute.durable_attempt_controller {
-  controller_store, controller_delegate, ControllerDelegated, controller_attempt_open, controller_attempt_read,
-}
-import gunbc.compute.work_provider_local { compute_attempt_record, compute_initial_lineage }
-import extdeps.shell
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn with_eaor_l3_root(body: fn(String) -> Bool) -> Bool {
-  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_eaor_l3_w1_XXXXXX")
+  let temporary = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_eaor_l3_w1_XXXXXX")
   if !temporary.success || (temporary.path as String) == "" { return false }
   let root = temporary.path as String
   let verdict = body(root)
-  let _removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   verdict
 }
 
 fn eaor_l3_w1_body(root: String) -> Bool {
-  let store = controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr)
-  let directories = host_request_directories(root: join([root, "/accepted"], "") as NonEmptyStr) + [store.requests.root as String, store.attempts.root as String]
-  if !directories.map(path => shell.Mkdir.Parents(path: path as FilePath).success).all(ok => ok) {
+  let store = gunbc.compute.durable_attempt_controller.controller_store(root: join([root, "/controller"], "") as std.types.NonEmptyStr, principal: "gunbc" as std.types.NonEmptyStr)
+  let directories = gunbc.durable_handoff_host.host_request_directories(root: join([root, "/accepted"], "") as std.types.NonEmptyStr) + [store.requests.root as String, store.attempts.root as String]
+  if !directories.map(path => extdeps.shell.shell.Mkdir.Parents(path: path as std.types.FilePath).success).all(ok => ok) {
     false
   } else {
-  let contract = WorkContract {
-    execution: MaterializedProgram { program: "p", source: "src", runtime_closure: "rc" },
-    steps: [WorkStep { step_id: "s1", resumability: ReceiptSatisfiable }],
+  let contract = product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "p", source: "src", runtime_closure: "rc" },
+    steps: [product.fabric.work.WorkStep { step_id: "s1", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "in",
     effect_contract: "ef",
     output_contract: "oc",
-    output_obligations: declared_terminal_obligations(ids: ["oc"]),
+    output_obligations: product.fabric.work.declared_terminal_obligations(ids: ["oc"]),
   }
-  let requirements = ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: Shape { hard: HardRequirements { threads: hardware_thread_count(1) }, envelope: memory_envelope(min_bytes: byte_size(count: 1)) },
+  let requirements = product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(1) }, envelope: product.fabric.envelope.memory_envelope(min_bytes: std.measure.byte_size(count: 1)) },
     capabilities: "ca",
     trust_domain: "td",
-    isolation: current_runner_slot_profile(),
-    revocation: WarmResidencyRequired,
+    isolation: product.fabric.isolation.current_runner_slot_profile(),
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
-  let work = work_for(principal: "gunbc" as NonEmptyStr, contract: contract, requirements: requirements)
-  match work_persist(work: work) {
-    WorkPersisted { wire } => match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
-      identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: wire) {
-      HostRequestAccepted { request } => {
-        let proposed = compute_attempt_record(
-          principal: "gunbc" as NonEmptyStr, work_key: work.id.key as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr,
-          lineage: compute_initial_lineage(principal: "gunbc" as NonEmptyStr, work_key: work.id.key),
-          granted: kibibyte(count: 1024), now: 1800, owner: DirectInvocation { why: "eaor-l3" })
-        match controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, proposed: proposed) {
-          ControllerDelegated { delegation } => match controller_attempt_open(delegation: delegation) {
-            ControllerAttemptOpened { generation: _ } => match controller_attempt_read(delegation: delegation) {
-              AttemptPayloadHeld { record, generation: _ } => {
+  let work = product.fabric.work.work_for(principal: "gunbc" as std.types.NonEmptyStr, contract: contract, requirements: requirements)
+  match product.fabric.work_restore.work_persist(work: work) {
+    product.fabric.work_restore.WorkPersisted { wire } => match gunbc.durable_handoff_host.host_request_submit(root: join([root, "/accepted"], "") as std.types.NonEmptyStr,
+      identity: (product.fabric.identity.FabricIdentity { principal: "gunbc" as std.types.NonEmptyStr, key: "request-one" as product.fabric.identity.DemandKey }), payload: wire) {
+      gunbc.durable_handoff_host.HostRequestAccepted { request } => {
+        let proposed = gunbc.compute.work_provider_local.compute_attempt_record(
+          principal: "gunbc" as std.types.NonEmptyStr, work_key: work.id.key as std.types.NonEmptyStr, attempt_key: "reservation-one" as std.types.NonEmptyStr,
+          lineage: gunbc.compute.work_provider_local.compute_initial_lineage(principal: "gunbc" as std.types.NonEmptyStr, work_key: work.id.key),
+          granted: std.measure.kibibyte(count: 1024), now: 1800, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "eaor-l3" })
+        match gunbc.compute.durable_attempt_controller.controller_delegate(store: gunbc.compute.durable_attempt_controller.controller_store(root: join([root, "/controller"], "") as std.types.NonEmptyStr, principal: "gunbc" as std.types.NonEmptyStr), request: request, proposed: proposed) {
+          gunbc.compute.durable_attempt_controller.ControllerDelegated { delegation } => match gunbc.compute.durable_attempt_controller.controller_attempt_open(delegation: delegation) {
+            ControllerAttemptOpened { generation: _ } => match gunbc.compute.durable_attempt_controller.controller_attempt_read(delegation: delegation) {
+              gunbc.compute.attempt_lifecycle.AttemptPayloadHeld { record, generation: _ } => {
                 let rec = record.record
-                (attempt_record_reference(r: rec) == "reservation-one")
-                  && (attempt_record_identity(r: rec) == (fabric_identity_key(id: work.id) as String))
-                  && ((fabric_identity_key(id: rec.attempt.id) as String) == "reservation-one")
-                  && ((fabric_identity_principal(id: rec.attempt.id) as String) == "gunbc")
-                  && ((fabric_identity_principal(id: rec.attempt.work) as String) == "gunbc")
-                  && ((fabric_identity_key(id: rec.attempt.work) as String) == (fabric_identity_key(id: work.id) as String))
+                (gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec) == "reservation-one")
+                  && (gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec) == (product.fabric.identity.fabric_identity_key(id: work.id) as String))
+                  && ((product.fabric.identity.fabric_identity_key(id: rec.attempt.id) as String) == "reservation-one")
+                  && ((product.fabric.identity.fabric_identity_principal(id: rec.attempt.id) as String) == "gunbc")
+                  && ((product.fabric.identity.fabric_identity_principal(id: rec.attempt.work) as String) == "gunbc")
+                  && ((product.fabric.identity.fabric_identity_key(id: rec.attempt.work) as String) == (product.fabric.identity.fabric_identity_key(id: work.id) as String))
               }
               _ => false
             }
@@ -85,7 +64,7 @@ fn eaor_l3_w1_body(root: String) -> Bool {
       }
       _ => false
     }
-    WorkPersistRefused { axes: _ } => false
+    product.fabric.work_restore.WorkPersistRefused { axes: _ } => false
   }
   }
 }
@@ -98,25 +77,25 @@ test fn a_committed_attempt_record_on_the_real_route_carries_fabric_identity_end
 
 
 test fn carry_identity_matching_never_admits_a_legacy_key_against_a_foreign_one() -> Bool {
-  let mine = CurrentCarryIdentity { principal: "gunbc", key: "l3-work-key" }
-  let twin = CurrentCarryIdentity { principal: "gunbc", key: "l3-work-key" }
-  let other_principal = CurrentCarryIdentity { principal: "someone-else", key: "l3-work-key" }
-  let other_key = CurrentCarryIdentity { principal: "gunbc", key: "l3-other-work" }
-  let legacy_mine = LegacyCarryIdentity { key: "l3-work-key" }
-  let legacy_twin = LegacyCarryIdentity { key: "l3-work-key" }
-  let legacy_foreign = LegacyCarryIdentity { key: "l3-foreign-work" }
-  attempt_carry_identities_match(left: mine, right: twin)
-    && attempt_carry_identities_match(left: legacy_mine, right: legacy_twin)
-    && (!attempt_carry_identities_match(left: mine, right: other_principal))
-    && (!attempt_carry_identities_match(left: mine, right: other_key))
-    && (!attempt_carry_identities_match(left: mine, right: legacy_mine))
-    && (!attempt_carry_identities_match(left: legacy_mine, right: mine))
-    && (!attempt_carry_identities_match(left: legacy_mine, right: legacy_foreign))
-    && (match attempt_record_carry_identity(r: attempt_record_initial(
-          principal: "gunbc" as NonEmptyStr, work_key: "l3-work-key" as NonEmptyStr, attempt_key: "l3-attempt" as NonEmptyStr,
-          unit: "unit", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-          state: AttemptReserved, owner: DirectInvocation { why: "l3-carry" })) {
-        CurrentCarryIdentity { principal: p, key: k } => p == "gunbc" && k == "l3-work-key"
-        LegacyCarryIdentity { key: _ } => false
+  let mine = gunbc.compute.attempt_lifecycle.CurrentCarryIdentity { principal: "gunbc", key: "l3-work-key" }
+  let twin = gunbc.compute.attempt_lifecycle.CurrentCarryIdentity { principal: "gunbc", key: "l3-work-key" }
+  let other_principal = gunbc.compute.attempt_lifecycle.CurrentCarryIdentity { principal: "someone-else", key: "l3-work-key" }
+  let other_key = gunbc.compute.attempt_lifecycle.CurrentCarryIdentity { principal: "gunbc", key: "l3-other-work" }
+  let legacy_mine = gunbc.compute.attempt_lifecycle.LegacyCarryIdentity { key: "l3-work-key" }
+  let legacy_twin = gunbc.compute.attempt_lifecycle.LegacyCarryIdentity { key: "l3-work-key" }
+  let legacy_foreign = gunbc.compute.attempt_lifecycle.LegacyCarryIdentity { key: "l3-foreign-work" }
+  gunbc.compute.attempt_lifecycle.attempt_carry_identities_match(left: mine, right: twin)
+    && gunbc.compute.attempt_lifecycle.attempt_carry_identities_match(left: legacy_mine, right: legacy_twin)
+    && (!gunbc.compute.attempt_lifecycle.attempt_carry_identities_match(left: mine, right: other_principal))
+    && (!gunbc.compute.attempt_lifecycle.attempt_carry_identities_match(left: mine, right: other_key))
+    && (!gunbc.compute.attempt_lifecycle.attempt_carry_identities_match(left: mine, right: legacy_mine))
+    && (!gunbc.compute.attempt_lifecycle.attempt_carry_identities_match(left: legacy_mine, right: mine))
+    && (!gunbc.compute.attempt_lifecycle.attempt_carry_identities_match(left: legacy_mine, right: legacy_foreign))
+    && (match gunbc.compute.attempt_lifecycle.attempt_record_carry_identity(r: gunbc.compute.attempt_lifecycle.attempt_record_initial(
+          principal: "gunbc" as std.types.NonEmptyStr, work_key: "l3-work-key" as std.types.NonEmptyStr, attempt_key: "l3-attempt" as std.types.NonEmptyStr,
+          unit: "unit", granted: std.measure.kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
+          state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: (gunbc.compute.attempt_lifecycle.DirectInvocation { why: "l3-carry" }))) {
+        gunbc.compute.attempt_lifecycle.CurrentCarryIdentity { principal: p, key: k } => p == "gunbc" && k == "l3-work-key"
+        gunbc.compute.attempt_lifecycle.LegacyCarryIdentity { key: _ } => false
       })
 }

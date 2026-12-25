@@ -1,62 +1,55 @@
 module gunbc.auth.fleet_convergence_federation
 
-import std.types { String, NonEmptyStr, List, Map, Bool }
-import std.optional { Present }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail, WifProvider, wif_provider_resource, wif_pool_resource }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number, github_wif_issuer_uri, federated_service_account_member }
-import gunbc.auth.oidc_claim_pins { OidcClaimPin, claim_pins_attribute_condition, claim_pins_admit, fleet_converge_workflow_claim_pins }
-import gunbc.auth.dedicated_federation_provision { DedicatedFederation, StandingPoolImpersonation }
-import gunbc.gcp.gcp_estate_observation { fleet_cloud_convergence_sa_email }
 
-data fleet_convergence_wif_pool_id: NonEmptyStr = "github-fleet-convergence"
+data fleet_convergence_wif_pool_id: std.types.NonEmptyStr = "github-fleet-convergence"
 
-data fleet_convergence_wif_provider_id: NonEmptyStr = "github-fleet-convergence-oidc"
+data fleet_convergence_wif_provider_id: std.types.NonEmptyStr = "github-fleet-convergence-oidc"
 
-data fleet_convergence_attribute_mapping: Map<String, String> = {
+data fleet_convergence_attribute_mapping: std.types.Map<String, String> = {
   "google.subject": "assertion.sub",
   "attribute.repository_id": "assertion.repository_id",
   "attribute.workflow_ref": "assertion.workflow_ref"
 }
 
-fn fleet_convergence_claim_pins() -> List<OidcClaimPin> {
-  fleet_converge_workflow_claim_pins()
+fn fleet_convergence_claim_pins() -> std.types.List<gunbc.auth.oidc_claim_pins.OidcClaimPin> {
+  gunbc.auth.oidc_claim_pins.fleet_converge_workflow_claim_pins()
 }
 
 fn fleet_convergence_attribute_condition() -> String {
-  claim_pins_attribute_condition(pins: fleet_convergence_claim_pins())
+  gunbc.auth.oidc_claim_pins.claim_pins_attribute_condition(pins: fleet_convergence_claim_pins())
 }
 
 fn fleet_convergence_principal_set() -> String {
-  join(["principalSet://iam.googleapis.com/", wif_pool_resource(project_number: fleet_secrets_project_number, pool_id: fleet_convergence_wif_pool_id as String), "/*"], "")
+  join(["principalSet://iam.googleapis.com/", extdeps.cloud.gcp.gcp.wif_pool_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, pool_id: fleet_convergence_wif_pool_id as String), "/*"], "")
 }
 
-fn fleet_convergence_provider() -> WifProvider {
-  WifProvider {
+fn fleet_convergence_provider() -> extdeps.cloud.gcp.gcp.WifProvider {
+  extdeps.cloud.gcp.gcp.WifProvider {
     name: fleet_convergence_wif_provider_id,
     pool: fleet_convergence_wif_pool_id,
-    issuer_uri: github_wif_issuer_uri,
-    attribute_mapping: Present { value: fleet_convergence_attribute_mapping },
-    attribute_condition: Present { value: fleet_convergence_attribute_condition() },
+    issuer_uri: gunbc.auth.github_gcp_federation.github_wif_issuer_uri,
+    attribute_mapping: std.optional.Present { value: fleet_convergence_attribute_mapping },
+    attribute_condition: std.optional.Present { value: fleet_convergence_attribute_condition() },
   }
 }
 
 fn fleet_convergence_provider_resource() -> String {
-  wif_provider_resource(project_number: fleet_secrets_project_number, provider: fleet_convergence_provider())
+  extdeps.cloud.gcp.gcp.wif_provider_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, provider: fleet_convergence_provider())
 }
 
-fn fleet_convergence_federation() -> DedicatedFederation {
-  DedicatedFederation {
+fn fleet_convergence_federation() -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  gunbc.auth.dedicated_federation_provision.DedicatedFederation {
     label: "fleet cloud convergence (fleet-converge dispatch at main only)",
     pool_id: fleet_convergence_wif_pool_id,
     pool_display_name: "Fleet convergence (main)",
     provider_id: fleet_convergence_wif_provider_id,
     attribute_mapping: fleet_convergence_attribute_mapping,
     attribute_condition: fleet_convergence_attribute_condition(),
-    impersonation: StandingPoolImpersonation { principal_set: fleet_convergence_principal_set() },
-    service_account: fleet_cloud_convergence_sa_email,
+    impersonation: gunbc.auth.dedicated_federation_provision.StandingPoolImpersonation { principal_set: fleet_convergence_principal_set() },
+    service_account: gunbc.gcp.gcp_estate_observation.fleet_cloud_convergence_sa_email,
     service_account_id: "fleet-cloud-convergence",
     service_account_display_name: "Fleet cloud convergence (WIF-only, no keys)",
-    service_account_member: federated_service_account_member(email: fleet_cloud_convergence_sa_email),
+    service_account_member: gunbc.auth.github_gcp_federation.federated_service_account_member(email: gunbc.gcp.gcp_estate_observation.fleet_cloud_convergence_sa_email),
     secret_grants: [],
   }
 }

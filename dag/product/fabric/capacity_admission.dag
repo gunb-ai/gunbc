@@ -1,72 +1,42 @@
 module product.fabric.capacity_admission
 
-import std.types { List, EpochSecs }
-import std.decl_ref { DeclarationRef }
-import std.optional { Present, Absent }
-import product.fabric.identity { FabricIdentity, OfferKey, WorkKey, DemandKey, fabric_identity_eq }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.provider_route { ProviderRoute, ProviderRouteFacts, CompliancePostureRevision }
-import product.fabric.provider_admission {
-  RouteScopeSanction, ProviderUseScope, ProviderUsePermit, ProviderUseRefusal, admit_provider_use,
-  ProviderUseAdmission, ProviderUseAdmitted, ProviderUseDenied, permit_standing,
-  PermitAuthorizesUse, PermitNamesAnotherOfferThan, PermitNamesAnotherRouteThan,
-  PermitNamesAnotherWorkThan, PermitNamesAnotherDemandThan,
-}
-import product.fabric.offer_route {
-  OfferRouteRow, correspond_offer_route,
-  OfferRouteModeled, OfferRouteNotModeled, OfferRouteAmbiguous, OfferRouteFactsNameAnotherRoute,
-}
-import product.fabric.supply {
-  SupplierOffer, ObservedSupply, QuotedSupply, UnobservedSupply,
-  OfferFungibility, offer_fungibility_for,
-  Fungible, TrustDomainMismatch, CapabilitiesNotOffered, IsolationNotProvided, ShapeAxesNotCovered,
-}
-import product.fabric.node_qualification {
-  OfferDeliveryClaim, OfferDoesNotClaimNodeDelivery, OfferClaimsNodeDelivery, OfferClaimsRunnerDelivery,
-  QualificationRefusal, claimed_delivery_check, ClaimedDeliveryHolds,
-  ClaimedDeliveryUnqualified, ClaimedDeliveryOfferMismatch,
-}
-import product.fabric.route_readiness {
-  RouteExercise, RouteReadinessRequirement, route_readiness,
-  RouteReady, RouteAdmittedForItsOwnExercise, RouteNeverExercised, RouteExerciseExpired,
-}
 
 type AdmittedCapacity<P> sole_constructor {
-  offer: SupplierOffer<P>
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
-  requirements: ExecutionRequirements
-  permit: ProviderUsePermit<P>
-  exercise: RouteExercise
+  offer: product.fabric.supply.SupplierOffer<P>
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  requirements: product.fabric.work.ExecutionRequirements
+  permit: product.fabric.provider_admission.ProviderUsePermit<P>
+  exercise: product.fabric.route_readiness.RouteExercise
 }
 
 type CapacityRefusal<P>
-  = CapacityRouteNotModeled { offer: FabricIdentity<P, OfferKey> }
-  | CapacityRouteAmbiguous { offer: FabricIdentity<P, OfferKey>, claimed: List<ProviderRoute> }
-  | CapacityRouteFactsNameAnotherRoute { facts_route: ProviderRoute, offer_route: ProviderRoute }
-  | CapacitySupplyUnobserved { offer: FabricIdentity<P, OfferKey>, obligation: DeclarationRef }
-  | CapacityRouteNeverExercised { offer: FabricIdentity<P, OfferKey>, route: ProviderRoute }
-  | CapacityRouteExerciseExpired { offer: FabricIdentity<P, OfferKey>, route: ProviderRoute, latest_valid_through: EpochSecs, at: EpochSecs }
-  | CapacityNodeNotQualified { offer: FabricIdentity<P, OfferKey>, refusals: List<QualificationRefusal> }
-  | CapacityDeliveryClaimNamesAnotherOffer { offer: FabricIdentity<P, OfferKey>, claim_names: FabricIdentity<P, OfferKey> }
+  = CapacityRouteNotModeled { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | CapacityRouteAmbiguous { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, claimed: std.types.List<product.fabric.provider_route.ProviderRoute> }
+  | CapacityRouteFactsNameAnotherRoute { facts_route: product.fabric.provider_route.ProviderRoute, offer_route: product.fabric.provider_route.ProviderRoute }
+  | CapacitySupplyUnobserved { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, obligation: std.decl_ref.DeclarationRef }
+  | CapacityRouteNeverExercised { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, route: product.fabric.provider_route.ProviderRoute }
+  | CapacityRouteExerciseExpired { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, route: product.fabric.provider_route.ProviderRoute, latest_valid_through: std.types.EpochSecs, at: std.types.EpochSecs }
+  | CapacityNodeNotQualified { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, refusals: std.types.List<product.fabric.node_qualification.QualificationRefusal> }
+  | CapacityDeliveryClaimNamesAnotherOffer { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, claim_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
   | CapacityDeliveryClaimReceiptMismatch {
-      offer: FabricIdentity<P, OfferKey>,
-      claim_names: FabricIdentity<P, OfferKey>,
-      receipt_names: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      claim_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      receipt_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
     }
-  | CapacityNotFungibleForWork { offer: FabricIdentity<P, OfferKey>, fungibility: OfferFungibility }
-  | CapacityUseRefused { offer: FabricIdentity<P, OfferKey>, cause: ProviderUseRefusal }
-  | CapacityPermitNamesAnotherOffer { offer: FabricIdentity<P, OfferKey>, permit_names: FabricIdentity<P, OfferKey> }
-  | CapacityPermitNamesAnotherRoute { offer: FabricIdentity<P, OfferKey> }
-  | CapacityPermitNamesAnotherWork { permit_work: FabricIdentity<P, WorkKey>, subject_work: FabricIdentity<P, WorkKey> }
-  | CapacityPermitNamesAnotherDemand { permit_demand: FabricIdentity<P, DemandKey>, subject_demand: FabricIdentity<P, DemandKey> }
+  | CapacityNotFungibleForWork { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, fungibility: product.fabric.supply.OfferFungibility }
+  | CapacityUseRefused { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, cause: product.fabric.provider_admission.ProviderUseRefusal }
+  | CapacityPermitNamesAnotherOffer { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, permit_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | CapacityPermitNamesAnotherRoute { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | CapacityPermitNamesAnotherWork { permit_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>, subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey> }
+  | CapacityPermitNamesAnotherDemand { permit_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>, subject_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey> }
 
 type RouteExercisePlacement<P> sole_constructor {
-  offer: SupplierOffer<P>
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
-  requirements: ExecutionRequirements
-  permit: ProviderUsePermit<P>
+  offer: product.fabric.supply.SupplierOffer<P>
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  requirements: product.fabric.work.ExecutionRequirements
+  permit: product.fabric.provider_admission.ProviderUsePermit<P>
 }
 
 type CapacityAdmission<P>
@@ -75,34 +45,34 @@ type CapacityAdmission<P>
   | CapacityRefused { refusal: CapacityRefusal<P> }
 
 fn admit_capacity<P>(
-  routes: List<OfferRouteRow<P>>,
-  sanctions: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-  scope: ProviderUseScope<P>,
-  decision_receipt: DeclarationRef,
-  exercises: List<RouteExercise>,
-  readiness_requirement: RouteReadinessRequirement<P>,
-  at: EpochSecs,
-  requirements: ExecutionRequirements,
-  offer: SupplierOffer<P>,
-  delivery: OfferDeliveryClaim<P>,
+  routes: std.types.List<product.fabric.offer_route.OfferRouteRow<P>>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<P>,
+  decision_receipt: std.decl_ref.DeclarationRef,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>,
+  readiness_requirement: product.fabric.route_readiness.RouteReadinessRequirement<P>,
+  at: std.types.EpochSecs,
+  requirements: product.fabric.work.ExecutionRequirements,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  delivery: product.fabric.node_qualification.OfferDeliveryClaim<P>,
 ) -> CapacityAdmission<P> {
-  match correspond_offer_route(roster: routes, offer: offer.id, route: offer.route) {
-    OfferRouteNotModeled { offer: o } => CapacityRefused { refusal: CapacityRouteNotModeled { offer: o } }
-    OfferRouteAmbiguous { offer: o, claimed: c } =>
+  match product.fabric.offer_route.correspond_offer_route(roster: routes, offer: offer.id, route: offer.route) {
+    product.fabric.offer_route.OfferRouteNotModeled { offer: o } => CapacityRefused { refusal: CapacityRouteNotModeled { offer: o } }
+    product.fabric.offer_route.OfferRouteAmbiguous { offer: o, claimed: c } =>
       CapacityRefused { refusal: CapacityRouteAmbiguous { offer: o, claimed: c } }
-    OfferRouteFactsNameAnotherRoute { facts_route: fr, offer_route: orr } =>
+    product.fabric.offer_route.OfferRouteFactsNameAnotherRoute { facts_route: fr, offer_route: orr } =>
       CapacityRefused { refusal: CapacityRouteFactsNameAnotherRoute { facts_route: fr, offer_route: orr } }
-    OfferRouteModeled { facts: facts } =>
+    product.fabric.offer_route.OfferRouteModeled { facts: facts } =>
       match offer.evidence {
-        UnobservedSupply { obligation: o } =>
+        product.fabric.supply.UnobservedSupply { obligation: o } =>
           CapacityRefused { refusal: CapacitySupplyUnobserved { offer: offer.id, obligation: o } }
-        ObservedSupply { observed_at: _, receipt: _ } =>
+        product.fabric.supply.ObservedSupply { observed_at: _, receipt: _ } =>
           admit_ready_offer(
             sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
             facts: facts, exercises: exercises, readiness_requirement: readiness_requirement, at: at,
             requirements: requirements, offer: offer, delivery: delivery)
-        QuotedSupply { quoted_at: _, valid_until: _, receipt: _ } =>
+        product.fabric.supply.QuotedSupply { quoted_at: _, valid_until: _, receipt: _ } =>
           admit_ready_offer(
             sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
             facts: facts, exercises: exercises, readiness_requirement: readiness_requirement, at: at,
@@ -112,62 +82,62 @@ fn admit_capacity<P>(
 }
 
 fn admit_ready_offer<P>(
-  sanctions: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-  scope: ProviderUseScope<P>,
-  decision_receipt: DeclarationRef,
-  facts: ProviderRouteFacts,
-  exercises: List<RouteExercise>,
-  readiness_requirement: RouteReadinessRequirement<P>,
-  at: EpochSecs,
-  requirements: ExecutionRequirements,
-  offer: SupplierOffer<P>,
-  delivery: OfferDeliveryClaim<P>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<P>,
+  decision_receipt: std.decl_ref.DeclarationRef,
+  facts: product.fabric.provider_route.ProviderRouteFacts,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>,
+  readiness_requirement: product.fabric.route_readiness.RouteReadinessRequirement<P>,
+  at: std.types.EpochSecs,
+  requirements: product.fabric.work.ExecutionRequirements,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  delivery: product.fabric.node_qualification.OfferDeliveryClaim<P>,
 ) -> CapacityAdmission<P> {
-  match route_readiness(
+  match product.fabric.route_readiness.route_readiness(
     exercises: exercises, requirement: readiness_requirement,
     route: facts.route, work: scope.work, at: at) {
-    RouteNeverExercised { route: r } =>
+    product.fabric.route_readiness.RouteNeverExercised { route: r } =>
       CapacityRefused { refusal: CapacityRouteNeverExercised { offer: offer.id, route: r } }
-    RouteExerciseExpired { route: r, latest_valid_through: v, at: t } =>
+    product.fabric.route_readiness.RouteExerciseExpired { route: r, latest_valid_through: v, at: t } =>
       CapacityRefused {
         refusal: CapacityRouteExerciseExpired { offer: offer.id, route: r, latest_valid_through: v, at: t },
       }
-    RouteReady { exercise: e } =>
+    product.fabric.route_readiness.RouteReady { exercise: e } =>
       admit_delivered_offer(
         sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
-        facts: facts, requirements: requirements, offer: offer, exercise: Present { value: e },
+        facts: facts, requirements: requirements, offer: offer, exercise: std.optional.Present { value: e },
         delivery: delivery)
-    RouteAdmittedForItsOwnExercise { route: r } =>
+    product.fabric.route_readiness.RouteAdmittedForItsOwnExercise { route: r } =>
       admit_delivered_offer(
         sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
-        facts: facts, requirements: requirements, offer: offer, exercise: Absent,
+        facts: facts, requirements: requirements, offer: offer, exercise: std.optional.Absent,
         delivery: delivery)
   }
 }
 
 fn admit_delivered_offer<P>(
-  sanctions: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-  scope: ProviderUseScope<P>,
-  decision_receipt: DeclarationRef,
-  facts: ProviderRouteFacts,
-  requirements: ExecutionRequirements,
-  offer: SupplierOffer<P>,
-  exercise: RouteExercise?,
-  delivery: OfferDeliveryClaim<P>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<P>,
+  decision_receipt: std.decl_ref.DeclarationRef,
+  facts: product.fabric.provider_route.ProviderRouteFacts,
+  requirements: product.fabric.work.ExecutionRequirements,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  exercise: product.fabric.route_readiness.RouteExercise?,
+  delivery: product.fabric.node_qualification.OfferDeliveryClaim<P>,
 ) -> CapacityAdmission<P> {
   match delivery {
-    OfferDoesNotClaimNodeDelivery =>
+    product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery =>
       admit_use_for(
         sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
         facts: facts, requirements: requirements, offer: offer, exercise: exercise)
-    OfferClaimsNodeDelivery { offer: named, admission: _ } =>
+    product.fabric.node_qualification.OfferClaimsNodeDelivery { offer: named, admission: _ } =>
       admit_named_delivery(
         sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
         facts: facts, requirements: requirements, offer: offer, exercise: exercise,
         delivery: delivery, named: named)
-    OfferClaimsRunnerDelivery { offer: named, assessment: _ } =>
+    product.fabric.node_qualification.OfferClaimsRunnerDelivery { offer: named, assessment: _ } =>
       admit_named_delivery(
         sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
         facts: facts, requirements: requirements, offer: offer, exercise: exercise,
@@ -176,28 +146,28 @@ fn admit_delivered_offer<P>(
 }
 
 fn admit_named_delivery<P>(
-  sanctions: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-  scope: ProviderUseScope<P>,
-  decision_receipt: DeclarationRef,
-  facts: ProviderRouteFacts,
-  requirements: ExecutionRequirements,
-  offer: SupplierOffer<P>,
-  exercise: RouteExercise?,
-  delivery: OfferDeliveryClaim<P>,
-  named: FabricIdentity<P, OfferKey>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<P>,
+  decision_receipt: std.decl_ref.DeclarationRef,
+  facts: product.fabric.provider_route.ProviderRouteFacts,
+  requirements: product.fabric.work.ExecutionRequirements,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  exercise: product.fabric.route_readiness.RouteExercise?,
+  delivery: product.fabric.node_qualification.OfferDeliveryClaim<P>,
+  named: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
 ) -> CapacityAdmission<P> {
-  if !fabric_identity_eq(left: offer.id, right: named) {
+  if !product.fabric.identity.fabric_identity_eq(left: offer.id, right: named) {
     CapacityRefused { refusal: CapacityDeliveryClaimNamesAnotherOffer { offer: offer.id, claim_names: named } }
   } else {
-    match claimed_delivery_check(claim: delivery) {
-      ClaimedDeliveryHolds =>
+    match product.fabric.node_qualification.claimed_delivery_check(claim: delivery) {
+      product.fabric.node_qualification.ClaimedDeliveryHolds =>
         admit_use_for(
           sanctions: sanctions, active: active, scope: scope, decision_receipt: decision_receipt,
           facts: facts, requirements: requirements, offer: offer, exercise: exercise)
-      ClaimedDeliveryUnqualified { refusals: r } =>
+      product.fabric.node_qualification.ClaimedDeliveryUnqualified { refusals: r } =>
         CapacityRefused { refusal: CapacityNodeNotQualified { offer: offer.id, refusals: r } }
-      ClaimedDeliveryOfferMismatch { claim_names: c, receipt_names: rec } =>
+      product.fabric.node_qualification.ClaimedDeliveryOfferMismatch { claim_names: c, receipt_names: rec } =>
         CapacityRefused {
           refusal: CapacityDeliveryClaimReceiptMismatch { offer: offer.id, claim_names: c, receipt_names: rec },
         }
@@ -206,26 +176,26 @@ fn admit_named_delivery<P>(
 }
 
 fn admit_use_for<P>(
-  sanctions: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-  scope: ProviderUseScope<P>,
-  decision_receipt: DeclarationRef,
-  facts: ProviderRouteFacts,
-  requirements: ExecutionRequirements,
-  offer: SupplierOffer<P>,
-  exercise: RouteExercise?,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<P>,
+  decision_receipt: std.decl_ref.DeclarationRef,
+  facts: product.fabric.provider_route.ProviderRouteFacts,
+  requirements: product.fabric.work.ExecutionRequirements,
+  offer: product.fabric.supply.SupplierOffer<P>,
+  exercise: product.fabric.route_readiness.RouteExercise?,
 ) -> CapacityAdmission<P> {
-  match offer_fungibility_for(requirements: requirements, offer: offer) {
-    TrustDomainMismatch { required: rq, offered: of } =>
-      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: TrustDomainMismatch { required: rq, offered: of } } }
-    CapabilitiesNotOffered { required: rq, offered: of } =>
-      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: CapabilitiesNotOffered { required: rq, offered: of } } }
-    IsolationNotProvided { missing: m } =>
-      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: IsolationNotProvided { missing: m } } }
-    ShapeAxesNotCovered { unmet: u } =>
-      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: ShapeAxesNotCovered { unmet: u } } }
-    Fungible =>
-    match admit_provider_use(
+  match product.fabric.supply.offer_fungibility_for(requirements: requirements, offer: offer) {
+    product.fabric.supply.TrustDomainMismatch { required: rq, offered: of } =>
+      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: product.fabric.supply.TrustDomainMismatch { required: rq, offered: of } } }
+    product.fabric.supply.CapabilitiesNotOffered { required: rq, offered: of } =>
+      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: product.fabric.supply.CapabilitiesNotOffered { required: rq, offered: of } } }
+    product.fabric.supply.IsolationNotProvided { missing: m } =>
+      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: product.fabric.supply.IsolationNotProvided { missing: m } } }
+    product.fabric.supply.ShapeAxesNotCovered { unmet: u } =>
+      CapacityRefused { refusal: CapacityNotFungibleForWork { offer: offer.id, fungibility: product.fabric.supply.ShapeAxesNotCovered { unmet: u } } }
+    product.fabric.supply.Fungible =>
+    match product.fabric.provider_admission.admit_provider_use(
       roster: sanctions,
       facts: facts,
       active: active,
@@ -233,22 +203,22 @@ fn admit_use_for<P>(
       offer: offer.id,
       decision_receipt: decision_receipt,
     ) {
-      ProviderUseDenied { decision: _, cause: c } =>
+      product.fabric.provider_admission.ProviderUseDenied { decision: _, cause: c } =>
         CapacityRefused { refusal: CapacityUseRefused { offer: offer.id, cause: c } }
-      ProviderUseAdmitted { permit: permit } =>
-        match permit_standing(
+      product.fabric.provider_admission.ProviderUseAdmitted { permit: permit } =>
+        match product.fabric.provider_admission.permit_standing(
           permit: permit, offer: offer.id, route: offer.route, demand: scope.demand, work: scope.work) {
-          PermitNamesAnotherOfferThan { permit_names: n } =>
+          product.fabric.provider_admission.PermitNamesAnotherOfferThan { permit_names: n } =>
             CapacityRefused { refusal: CapacityPermitNamesAnotherOffer { offer: offer.id, permit_names: n } }
-          PermitNamesAnotherRouteThan =>
+          product.fabric.provider_admission.PermitNamesAnotherRouteThan =>
             CapacityRefused { refusal: CapacityPermitNamesAnotherRoute { offer: offer.id } }
-          PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
+          product.fabric.provider_admission.PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
             CapacityRefused { refusal: CapacityPermitNamesAnotherWork { permit_work: pw, subject_work: sw } }
-          PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
+          product.fabric.provider_admission.PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
             CapacityRefused { refusal: CapacityPermitNamesAnotherDemand { permit_demand: pd, subject_demand: sd } }
-          PermitAuthorizesUse =>
+          product.fabric.provider_admission.PermitAuthorizesUse =>
             match exercise {
-              Present { value: e } =>
+              std.optional.Present { value: e } =>
                 CapacityAdmittedForOrdinaryWork {
                   capacity: AdmittedCapacity {
                     offer: offer,
@@ -259,7 +229,7 @@ fn admit_use_for<P>(
                     exercise: e,
                   },
                 }
-              Absent =>
+              std.optional.Absent =>
                 RouteExercisePlacementAdmitted {
                   placement: RouteExercisePlacement {
                     offer: offer,

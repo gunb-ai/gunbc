@@ -1,15 +1,4 @@
 module gunbc.fleet.fleet_converge_executor_subject_split
-import gunbc.runner.runner_machine_name { runner_host_label }
-import std.types { String, List, Bool }
-import std.algebra { string_contains }
-import v2.std.node { Node }
-import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build { bash_build_word_lit, bash_build_word_var, bash_build_command_with_words, bash_build_test_bracket, bash_build_or_else, bash_build_and_then, bash_build_with_redir, bash_build_exit, bash_build_if_from_stmts, BracketQuoted }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_subject_host_env_name, fleet_converge_expected_host_env_name, fleet_converge_subject_rule_env_name }
-import gunbc.hostname_allocation {
-  resolve_host_selector, HostSelectorResolved, fleet_machine_registry, allocation_selector_forms,
-}
 
 data fleet_converge_executor_runner_name_env_name: String = "RUNNER_NAME"
 
@@ -28,22 +17,22 @@ type InstallRefusalReason = InstallModeDeclaresNoSubject | InstallDrainRuleDecid
 fn executor_may_name_subject(runner: String, spelling: String) -> Bool {
   runner == spelling
     || starts_with(s: runner, prefix: concat(spelling, "-"))
-    || string_contains(s: runner, pattern: concat("@", spelling, "-"))
-    || string_contains(s: runner, pattern: concat("@", spelling, "."))
+    || std.algebra.string_contains(s: runner, pattern: concat("@", spelling, "-"))
+    || std.algebra.string_contains(s: runner, pattern: concat("@", spelling, "."))
     || runner.ends_with(suffix: concat("@", spelling))
 }
 
 fn executor_may_be_subject(runner: String, subject: String) -> Bool {
-  match resolve_host_selector(selector: subject) {
-    HostSelectorResolved { host: host } =>
-      match filter(fleet_machine_registry, m => m.fleet_slot == host).first() {
+  match gunbc.hostname_allocation.resolve_host_selector(selector: subject) {
+    gunbc.hostname_allocation.HostSelectorResolved { host: host } =>
+      match filter(gunbc.hostname_allocation.fleet_machine_registry, m => m.fleet_slot == host).first() {
         Absent => true
         Present { value: machine } =>
-          match runner_host_label(host: host) {
+          match gunbc.runner.runner_machine_name.runner_host_label(host: host) {
             Absent => true
             Present { value: label } =>
               executor_may_name_subject(runner: runner, spelling: label)
-                || any(allocation_selector_forms(allocation: machine), form =>
+                || any(gunbc.hostname_allocation.allocation_selector_forms(allocation: machine), form =>
                   executor_may_name_subject(runner: runner, spelling: form))
           }
       }
@@ -72,13 +61,13 @@ fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: St
 }
 
 fn fleet_converge_split_read() -> SplitPrecheck {
-  let subject = match actions_variable_read(name: fleet_converge_subject_host_env_name) {
-    ActionsVariablePresent { value: v } => Present { value: v }
-    ActionsVariableAbsent => none
+  let subject = match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => Present { value: v }
+    gunbc.actions_run_binding.ActionsVariableAbsent => none
   }
-  let executor = match actions_variable_read(name: fleet_converge_executor_runner_name_env_name) {
-    ActionsVariablePresent { value: v } => Present { value: v }
-    ActionsVariableAbsent => none
+  let executor = match gunbc.actions_run_binding.actions_variable_read(name: fleet_converge_executor_runner_name_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => Present { value: v }
+    gunbc.actions_run_binding.ActionsVariableAbsent => none
   }
   fleet_converge_split_precheck(executor_runner_name: executor, subject_host: subject)
 }
@@ -148,128 +137,128 @@ fn fleet_converge_install_subject_decision(rule: SplitSubjectRule, executor_runn
 fn fleet_converge_install_refusal_line(reason: InstallRefusalReason) -> String {
   match reason {
     InstallSubjectAbsent =>
-      join([fleet_converge_split_missing_subject_marker, ": neither ", fleet_converge_subject_host_env_name, " nor ", fleet_converge_expected_host_env_name, " names a machine; a serving mode converges the host the dispatch names, and never one it has to guess."], "")
+      join([fleet_converge_split_missing_subject_marker, ": neither ", gunbc.actions_run_binding.fleet_converge_subject_host_env_name, " nor ", gunbc.actions_run_binding.fleet_converge_expected_host_env_name, " names a machine; a serving mode converges the host the dispatch names, and never one it has to guess."], "")
     InstallExecutorIdentityAbsent =>
       join([fleet_converge_split_missing_executor_marker, ": RUNNER_NAME is unset; a host mutation performed by a process no registered lane owns has no executor to attribute it to."], "")
     InstallDrainRuleDecidedInPrecheck =>
       join([fleet_converge_split_refusal_marker, ": this mode's rule is the drain rule, which only fleet_converge_split_precheck decides -- its executor is a slot name and fleet_converge_split_precheck proves what host that slot lives on. The install rule must not answer that question a second time."], "")
     InstallModeDeclaresNoSubject =>
-      join([fleet_converge_split_missing_subject_marker, ": ", fleet_converge_subject_rule_env_name, " does not name a rule the facts table declares for this mode; a subject-taking entry was reached by a dispatch whose mode declares no subject at all."], "")
+      join([fleet_converge_split_missing_subject_marker, ": ", gunbc.actions_run_binding.fleet_converge_subject_rule_env_name, " does not name a rule the facts table declares for this mode; a subject-taking entry was reached by a dispatch whose mode declares no subject at all."], "")
   }
 }
 
-fn fleet_converge_gate_rule_is_drain_test(rule_env_name: String) -> Node {
-  bash_build_test_bracket(words: [
-    bash_build_word_var(name: rule_env_name),
-    bash_build_word_lit(text: "="),
-    bash_build_word_lit(text: split_rule_wire_required_and_distinct)
-  ], spelling: BracketQuoted)
+fn fleet_converge_gate_rule_is_drain_test(rule_env_name: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [
+    v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "="),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_required_and_distinct)
+  ], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
 }
 
-fn fleet_converge_gate_rule_unknown_test(rule_env_name: String) -> Node {
-  bash_build_or_else(
-    left: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: rule_env_name)], spelling: BracketQuoted),
-    right: bash_build_and_then(
-      left: bash_build_test_bracket(words: [bash_build_word_var(name: rule_env_name), bash_build_word_lit(text: "!="), bash_build_word_lit(text: split_rule_wire_not_applicable)], spelling: BracketQuoted),
-      right: bash_build_and_then(
-        left: bash_build_test_bracket(words: [bash_build_word_var(name: rule_env_name), bash_build_word_lit(text: "!="), bash_build_word_lit(text: split_rule_wire_required_and_distinct)], spelling: BracketQuoted),
-        right: bash_build_test_bracket(words: [bash_build_word_var(name: rule_env_name), bash_build_word_lit(text: "!="), bash_build_word_lit(text: split_rule_wire_may_be_executors_own)], spelling: BracketQuoted)
+fn fleet_converge_gate_rule_unknown_test(rule_env_name: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
+    right: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_not_applicable)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
+      right: v2.extdeps.languages.bash_build.bash_build_and_then(
+        left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_required_and_distinct)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
+        right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_may_be_executors_own)], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
       )
     )
   )
 }
 
-fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_name: String, rule_env_name: String) -> List<Node> {
+fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_name: String, rule_env_name: String) -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_if_from_stmts(
-      cond: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: fleet_converge_gate_rule_is_drain_test(rule_env_name: rule_env_name),
-        right: bash_build_or_else(
-          left: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: subject_env_name)], spelling: BracketQuoted),
-          right: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: executor_env_name)], spelling: BracketQuoted)
+        right: v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: subject_env_name)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
+          right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: executor_env_name)], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
         )
       ),
       then_stmts: [
-        bash_build_with_redir(
-          inner: bash_build_command_with_words(words: [
-            bash_build_word_lit(text: "echo"),
-            bash_build_word_lit(text: join([fleet_converge_split_missing_subject_marker, ": a mode that drains its subject must name both"], "")),
+        v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: join([fleet_converge_split_missing_subject_marker, ": a mode that drains its subject must name both"], "")),
           ]),
           redir: ^bash_production_fold_redir_stdout_to_stderr,
         ),
-        bash_build_exit(code: "1"),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
       ]
     ),
-    bash_build_if_from_stmts(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
       cond: fleet_converge_gate_rule_unknown_test(rule_env_name: rule_env_name),
       then_stmts: [
-        bash_build_with_redir(
-          inner: bash_build_command_with_words(words: [
-            bash_build_word_lit(text: "echo"),
-            bash_build_word_lit(text: join([fleet_converge_split_missing_subject_marker, ": ", rule_env_name, " carries no rule the facts table declares"], "")),
+        v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: join([fleet_converge_split_missing_subject_marker, ": ", rule_env_name, " carries no rule the facts table declares"], "")),
           ]),
           redir: ^bash_production_fold_redir_stdout_to_stderr,
         ),
-        bash_build_exit(code: "1"),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
       ]
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: executor_env_name)], spelling: BracketQuoted),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: executor_env_name)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
       then_stmts: [
-        bash_build_with_redir(
-          inner: bash_build_command_with_words(words: [
-            bash_build_word_lit(text: "echo"),
-            bash_build_word_lit(text: join([fleet_converge_split_missing_executor_marker, ": the dispatch named no executor lane"], "")),
+        v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: join([fleet_converge_split_missing_executor_marker, ": the dispatch named no executor lane"], "")),
           ]),
           redir: ^bash_production_fold_redir_stdout_to_stderr,
         ),
-        bash_build_exit(code: "1"),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
       ]
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: fleet_converge_gate_rule_is_drain_test(rule_env_name: rule_env_name),
-        right: bash_build_test_bracket(words: [
-          bash_build_word_var(name: executor_env_name),
-          bash_build_word_lit(text: "="),
-          bash_build_word_var(name: subject_env_name),
-        ], spelling: BracketQuoted)
+        right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: executor_env_name),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "="),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: subject_env_name),
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
       ),
       then_stmts: [
-        bash_build_with_redir(
-          inner: bash_build_command_with_words(words: [
-            bash_build_word_lit(text: "echo"),
-            bash_build_word_lit(text: fleet_converge_split_refusal_marker),
+        v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: fleet_converge_split_refusal_marker),
           ]),
           redir: ^bash_production_fold_redir_stdout_to_stderr,
         ),
-        bash_build_exit(code: "1"),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
       ]
     ),
-    bash_build_command_with_words(words: [
-      bash_build_word_lit(text: "echo"),
-      bash_build_word_lit(text: "split precondition holds for the dispatched mode's rule"),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "split precondition holds for the dispatched mode's rule"),
     ]),
   ]
 }
 
-fn fleet_converge_split_gate_script(executor_env_name: String, subject_env_name: String, rule_env_name: String) -> Outcome<String> {
-  bash_emit_stmts(statements: fleet_converge_split_gate_statements(executor_env_name: executor_env_name, subject_env_name: subject_env_name, rule_env_name: rule_env_name), set_e: true)
+fn fleet_converge_split_gate_script(executor_env_name: String, subject_env_name: String, rule_env_name: String) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: fleet_converge_split_gate_statements(executor_env_name: executor_env_name, subject_env_name: subject_env_name, rule_env_name: rule_env_name), set_e: true)
 }
 
 fn fleet_converge_split_gate_step_run(executor_env_name: String, subject_env_name: String, rule_env_name: String) -> String {
   match fleet_converge_split_gate_script(executor_env_name: executor_env_name, subject_env_name: subject_env_name, rule_env_name: rule_env_name) {
-    Accepted { value: script, diagnostics: _ } => script
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } => script
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
 }
 
 fn fleet_converge_split_gate_script_admitted() -> Bool {
   match fleet_converge_split_gate_script(executor_env_name: "FLEET_CONVERGE_EXPECTED_HOST", subject_env_name: "FLEET_CONVERGE_SUBJECT_HOST", rule_env_name: "FLEET_CONVERGE_SUBJECT_RULE") {
-    Accepted { value: script, diagnostics: _ } =>
-      string_contains(s: script, pattern: fleet_converge_split_refusal_marker)
-        && string_contains(s: script, pattern: fleet_converge_split_missing_subject_marker)
-        && string_contains(s: script, pattern: "exit 1")
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } =>
+      std.algebra.string_contains(s: script, pattern: fleet_converge_split_refusal_marker)
+        && std.algebra.string_contains(s: script, pattern: fleet_converge_split_missing_subject_marker)
+        && std.algebra.string_contains(s: script, pattern: "exit 1")
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

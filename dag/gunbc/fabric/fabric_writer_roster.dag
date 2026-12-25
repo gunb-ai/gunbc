@@ -1,71 +1,56 @@
 module gunbc.fabric.fabric_writer_roster
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 
-import gunbc.fabric.fabric_storage_binding { fabric_storage_binding_for }
-import std.types { String, NonEmptyStr, List, Bool }
-import extdeps.tailscale.identity { TailnetIdentity, TailnetUser, TailnetIdentityAbsent, tailnet_identity_of }
-import product.host_identity { HostIdentity }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { FabricStorageOperations, FabricStoreReady, FabricStoreUnready, fabric_store_open, fabric_storage_slots }
-import gunbc.fabric.fabric_storage_binding { fabric_storage_placement }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_store_root, fabric_storage_door_local_writers, fabric_storage_door_proxy_peer, FabricDoorLocalWriter }
-import std.fabric_storage { FabricStoreUnreachable }
-import gunbc.fabric.fabric_storage_wire { FabricIdentityPresented, FabricIdentityUnproxied, FabricIdentityReadRefused, FabricDoorPrincipal, DoorProxied, DoorLocalPeer, DoorUnattested }
-import gunbc.fabric.fabric_writer_identity_observe {
-  FabricWriterIdentityReceipt, fabric_writer_identity_ground, WriterUserPrincipalObserved, WriterPrincipalUnavailable, WriterLocalPeerObserved, NotAReadingOfTheDoor,
-}
 
 type FabricWriterIdentityObservation {
-  run: NonEmptyStr
-  receipt: FabricWriterIdentityReceipt
+  run: std.types.NonEmptyStr
+  receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt
 }
 
-fn recorded_binding(host: HostIdentity) -> FabricStorageBinding {
-  fabric_storage_binding_for(placement: fabric_storage_placement(), executor: host)
+fn recorded_binding(host: product.host_identity.HostIdentity) -> gunbc.fabric.fabric_storage_client.FabricStorageBinding {
+  gunbc.fabric.fabric_storage_binding.fabric_storage_binding_for(placement: gunbc.fabric.fabric_storage_binding.fabric_storage_placement(), executor: host)
 }
 
-fn door_unresolved() -> NonEmptyStr {
-  "could not resolve the placed host's tailnet name (curl exit 6)" as NonEmptyStr
+fn door_unresolved() -> std.types.NonEmptyStr {
+  "could not resolve the placed host's tailnet name (curl exit 6)" as std.types.NonEmptyStr
 }
 
 type FabricWriterRosterReading
-  = WriterRosterRead { rows: List<FabricWriterIdentityObservation> }
+  = WriterRosterRead { rows: std.types.List<FabricWriterIdentityObservation> }
   | WriterRosterUnread { area: String, detail: String }
 
 fn fabric_writer_identity_observations() -> FabricWriterRosterReading {
-  match fabric_store_open(members: fabric_storage_slots, instance: srv1_live_dashboard_instance(), entry_mode: none) {
-    FabricStoreUnready { area: a, detail: d } => WriterRosterUnread { area: a, detail: d }
-    FabricStoreReady { store: ops } => WriterRosterRead { rows: [
-    FabricWriterIdentityObservation { run: "36347411725" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: operator_host_srv1, binding: FabricStorageLocalFiles { operations: ops },
-      read: FabricIdentityUnproxied, observed_at: "2026-09-27T20:29Z" as NonEmptyStr } },
-    FabricWriterIdentityObservation { run: "36347414620" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: operator_host_srv3, binding: recorded_binding(host: operator_host_srv3),
-      read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:29Z" as NonEmptyStr } },
-    FabricWriterIdentityObservation { run: "36347416176" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: operator_host_srv4, binding: recorded_binding(host: operator_host_srv4),
-      read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:30Z" as NonEmptyStr } },
+  match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), entry_mode: none) {
+    gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } => WriterRosterUnread { area: a, detail: d }
+    gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: ops } => WriterRosterRead { rows: [
+    FabricWriterIdentityObservation { run: "36347411725" as std.types.NonEmptyStr, receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt {
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, binding: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops },
+      read: gunbc.fabric.fabric_storage_wire.FabricIdentityUnproxied, observed_at: "2026-09-27T20:29Z" as std.types.NonEmptyStr } },
+    FabricWriterIdentityObservation { run: "36347414620" as std.types.NonEmptyStr, receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt {
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, binding: recorded_binding(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+      read: gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:29Z" as std.types.NonEmptyStr } },
+    FabricWriterIdentityObservation { run: "36347416176" as std.types.NonEmptyStr, receipt: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt {
+      host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, binding: recorded_binding(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+      read: gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:30Z" as std.types.NonEmptyStr } },
     ] }
   }
 }
 
-fn observed_login(o: FabricWriterIdentityObservation) -> List<NonEmptyStr> {
-  match fabric_writer_identity_ground(read: o.receipt.read) {
-    WriterUserPrincipalObserved { login: l } => [l]
-    WriterPrincipalUnavailable { reason: _ } => []
-    WriterLocalPeerObserved { user: _ } => []
-    NotAReadingOfTheDoor { reason: _ } => []
+fn observed_login(o: FabricWriterIdentityObservation) -> std.types.List<std.types.NonEmptyStr> {
+  match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_ground(read: o.receipt.read) {
+    gunbc.fabric.fabric_writer_identity_observe.WriterUserPrincipalObserved { login: l } => [l]
+    gunbc.fabric.fabric_writer_identity_observe.WriterPrincipalUnavailable { reason: _ } => []
+    gunbc.fabric.fabric_writer_identity_observe.WriterLocalPeerObserved { user: _ } => []
+    gunbc.fabric.fabric_writer_identity_observe.NotAReadingOfTheDoor { reason: _ } => []
   }
 }
 
-fn fabric_served_writer_roster_of(observations: List<FabricWriterIdentityObservation>) -> List<NonEmptyStr> {
+fn fabric_served_writer_roster_of(observations: std.types.List<FabricWriterIdentityObservation>) -> std.types.List<std.types.NonEmptyStr> {
   fold(flat_map(observations, o => observed_login(o: o)), init: [], f: (acc, l) =>
     if any(acc, a => (a as String) == (l as String)) { acc } else { concat(acc, [l]) })
 }
 
 type FabricServedWriterRoster
-  = ServedWriterRosterListed { logins: List<NonEmptyStr> }
+  = ServedWriterRosterListed { logins: std.types.List<std.types.NonEmptyStr> }
   | ServedWriterRosterUnread { detail: String }
 
 fn fabric_served_writer_roster() -> FabricServedWriterRoster {
@@ -76,13 +61,13 @@ fn fabric_served_writer_roster() -> FabricServedWriterRoster {
 }
 
 
-fn fabric_door_principal_of(tailscale_identity: String, peer_user: String) -> FabricDoorPrincipal {
-  if peer_user == "" { DoorUnattested }
-  else if peer_user == (fabric_storage_door_proxy_peer as String) { DoorProxied { identity: tailnet_identity_of(header_value: tailscale_identity) } }
-  else { DoorLocalPeer { user: peer_user as NonEmptyStr } }
+fn fabric_door_principal_of(tailscale_identity: String, peer_user: String) -> gunbc.fabric.fabric_storage_wire.FabricDoorPrincipal {
+  if peer_user == "" { gunbc.fabric.fabric_storage_wire.DoorUnattested }
+  else if peer_user == (gunbc.fabric.fabric_storage_placement.fabric_storage_door_proxy_peer as String) { gunbc.fabric.fabric_storage_wire.DoorProxied { identity: extdeps.tailscale.identity.tailnet_identity_of(header_value: tailscale_identity) } }
+  else { gunbc.fabric.fabric_storage_wire.DoorLocalPeer { user: peer_user as std.types.NonEmptyStr } }
 }
 
 
-fn fabric_door_local_roster() -> List<FabricDoorLocalWriter> {
-  fabric_storage_door_local_writers()
+fn fabric_door_local_roster() -> std.types.List<gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter> {
+  gunbc.fabric.fabric_storage_placement.fabric_storage_door_local_writers()
 }

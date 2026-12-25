@@ -1,10 +1,5 @@
 module gunbc.code_change_workflow
 
-import std.types { Bool, Int, String, NonEmptyStr, CommitSha, Timestamp }
-import gunbc.process_algebra { ProcessNodeId }
-import gunbc.review_verdict { MergeReadinessTally }
-import gunbc.pr_digests { MergeReadinessVerdict, Ready, NotReady }
-import extdeps.github.pulls { PullRequest, PullRequestState, Open, Closed }
 
 type CodeChangeActiveStage
   = ChangeOpen
@@ -20,18 +15,18 @@ type CodeChangeStage
   | CodeChangeTerminal { stage: CodeChangeTerminalStage }
 
 type CodeChangeBinding {
-  node_id: ProcessNodeId
-  change_ref: NonEmptyStr
+  node_id: gunbc.process_algebra.ProcessNodeId
+  change_ref: std.types.NonEmptyStr
 }
 
 type CodeChangeFacts {
   binding: CodeChangeBinding
   stage: CodeChangeStage
-  head_sha: CommitSha?
-  marked_ready_at: Timestamp?
-  merge_ready_at: Timestamp?
-  merged_at: Timestamp?
-  closed_at: Timestamp?
+  head_sha: std.types.CommitSha?
+  marked_ready_at: std.types.Timestamp?
+  merge_ready_at: std.types.Timestamp?
+  merged_at: std.types.Timestamp?
+  closed_at: std.types.Timestamp?
 }
 
 type CodeChangeRefusal
@@ -39,7 +34,7 @@ type CodeChangeRefusal
   | ChangeDraftBlocksReview
   | ChangeNotOpen
   | CodeChangeMissingHeadSha
-  | CodeChangeHeadShaMismatch { expected: CommitSha, actual: CommitSha }
+  | CodeChangeHeadShaMismatch { expected: std.types.CommitSha, actual: std.types.CommitSha }
   | CodeChangeMissingReviewTally
   | CodeChangeMissingDigestVerdict
   | CodeChangeDigestNotReady { first_reason: String }
@@ -67,8 +62,8 @@ type CodeChangeTransitionRequest {
   facts: CodeChangeFacts
   event: CodeChangeEventTag
   github_pr: CodeChangeGithubPrContext?
-  digest: MergeReadinessVerdict?
-  tally: MergeReadinessTally?
+  digest: gunbc.pr_digests.MergeReadinessVerdict?
+  tally: gunbc.review_verdict.MergeReadinessTally?
   policy_permitted: Bool?
 }
 
@@ -113,9 +108,9 @@ fn github_pr_terminal_anchor(pr: extdeps.github.pulls.PullRequest) -> CodeChange
       Present { value: CodeChangeTerminal { stage: ChangeMerged } }
     Absent =>
       match pr.state {
-        Closed =>
+        extdeps.github.pulls.Closed =>
           Present { value: CodeChangeTerminal { stage: ChangeClosed } }
-        Open => Absent
+        extdeps.github.pulls.Open => Absent
       }
   }
 }
@@ -149,8 +144,8 @@ fn evaluate_mark_ready_for_review(
         return TransitionRefused { refusal: ChangeDraftBlocksReview }
       }
       match ctx.pr.state {
-        Open => {}
-        Closed =>
+        extdeps.github.pulls.Open => {}
+        extdeps.github.pulls.Closed =>
           return TransitionRefused { refusal: ChangeNotOpen }
       }
       match facts.head_sha {
@@ -178,8 +173,8 @@ fn evaluate_mark_ready_for_review(
 fn evaluate_record_merge_ready(
   facts: CodeChangeFacts,
   github_pr: CodeChangeGithubPrContext?,
-  digest: MergeReadinessVerdict?,
-  tally: MergeReadinessTally?,
+  digest: gunbc.pr_digests.MergeReadinessVerdict?,
+  tally: gunbc.review_verdict.MergeReadinessTally?,
   policy_permitted: Bool?,
 ) -> CodeChangeDecision {
   match facts.stage {
@@ -207,8 +202,8 @@ fn evaluate_record_merge_ready(
         return TransitionRefused { refusal: ChangeDraftBlocksReview }
       }
       match ctx.pr.state {
-        Open => {}
-        Closed =>
+        extdeps.github.pulls.Open => {}
+        extdeps.github.pulls.Closed =>
           return TransitionRefused { refusal: ChangeNotOpen }
       }
       match facts.head_sha {
@@ -235,8 +230,8 @@ fn evaluate_record_merge_ready(
       return TransitionRefused { refusal: CodeChangeMissingDigestVerdict }
     Present { value: verdict } =>
       match verdict {
-        Ready => {}
-        NotReady { first_reason, more_reasons: _ } =>
+        gunbc.pr_digests.Ready => {}
+        gunbc.pr_digests.NotReady { first_reason, more_reasons: _ } =>
           return TransitionRefused {
             refusal: CodeChangeDigestNotReady { first_reason: first_reason }
           }

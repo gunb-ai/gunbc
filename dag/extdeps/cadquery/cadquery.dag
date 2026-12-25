@@ -1,41 +1,33 @@
 module extdeps.cadquery.cadquery
 
-import extdeps.exec.program { ProgramIdentity }
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.measure { Micrometer, micrometer_count }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.opencascade.ocp { OcpDistribution, OcpWithVtk }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cadquery.readthedocs.io/en/latest/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cadquery.cadquery",
       decl_name: "cadquery_version",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data cadquery_distribution_name: NonEmptyStr = "cadquery"
-data cadquery_version: NonEmptyStr = "2.8.0"
+data cadquery_distribution_name: std.types.NonEmptyStr = "cadquery"
+data cadquery_version: std.types.NonEmptyStr = "2.8.0"
 
-data cadquery_ocp_distribution: OcpDistribution = OcpWithVtk
+data cadquery_ocp_distribution: extdeps.opencascade.ocp.OcpDistribution = extdeps.opencascade.ocp.OcpWithVtk
 
-fn cadquery_run_program_command(interpreter: ProgramIdentity, script_path: String) -> ArgvCommand {
-  argv_command(program: interpreter, arguments: [script_path])
+fn cadquery_run_program_command(interpreter: extdeps.exec.program.ProgramIdentity, script_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: interpreter, arguments: [script_path])
 }
 
 type DeflectionInterpretation = AbsoluteDeflection | RelativeDeflection
@@ -52,14 +44,14 @@ fn render_python_bool(b: Bool) -> String {
 }
 
 type StlExportKnobs sole_constructor {
-  linear_tolerance: Micrometer
-  angular_tolerance_text: NonEmptyStr
+  linear_tolerance: std.measure.Micrometer
+  angular_tolerance_text: std.types.NonEmptyStr
   deflection: DeflectionInterpretation
 }
 
 fn stl_export_knobs(
-  linear_tolerance: Micrometer,
-  angular_tolerance_text: NonEmptyStr,
+  linear_tolerance: std.measure.Micrometer,
+  angular_tolerance_text: std.types.NonEmptyStr,
   deflection: DeflectionInterpretation,
 ) -> StlExportKnobs {
   StlExportKnobs {
@@ -70,13 +62,13 @@ fn stl_export_knobs(
 }
 
 fn stl_export_knobs_eq(a: StlExportKnobs, b: StlExportKnobs) -> Bool {
-  micrometer_count(m: a.linear_tolerance) == micrometer_count(m: b.linear_tolerance)
+  std.measure.micrometer_count(m: a.linear_tolerance) == std.measure.micrometer_count(m: b.linear_tolerance)
   && (a.angular_tolerance_text as String) == (b.angular_tolerance_text as String)
   && deflection_is_relative(d: a.deflection) == deflection_is_relative(d: b.deflection)
 }
 
-fn render_millimetre_tolerance(t: Micrometer) -> String {
-  concat(to_string(micrometer_count(m: t)), "e-3")
+fn render_millimetre_tolerance(t: std.measure.Micrometer) -> String {
+  concat(to_string(std.measure.micrometer_count(m: t)), "e-3")
 }
 
 fn stl_export_call(destination: String, knobs: StlExportKnobs) -> String {
@@ -91,8 +83,8 @@ fn stl_export_call(destination: String, knobs: StlExportKnobs) -> String {
   ], "")
 }
 
-fn cadquery_import_probe_command(interpreter: ProgramIdentity, distributions: List<String>) -> ArgvCommand {
- argv_command(program:interpreter,arguments:concat([
+fn cadquery_import_probe_command(interpreter: extdeps.exec.program.ProgramIdentity, distributions: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+ extdeps.exec.command.argv_command(program:interpreter,arguments:concat([
   "-c", "import cadquery, OCP, importlib.metadata as m, json, sys; print(json.dumps(dict(executable=sys.executable, python_tag='cp%d%d' % sys.version_info[:2], distributions=dict((n,m.version(n)) for n in sys.argv[1:]))))"
  ],distributions))
 }

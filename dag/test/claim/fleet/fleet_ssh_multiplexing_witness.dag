@@ -1,70 +1,43 @@
 module test.claim.fleet.fleet_ssh_multiplexing_witness
 
-import std.types { Bool, String, NonEmptyStr, List, Int }
-import std.measure { byte_size_count }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  ProbeLeg,
-  FleetSshExecutionContext,
-  SshTarget,
-  SshTargetResolved,
-  SshTargetRefused,
-  fleet_ssh_target_at_standard_port,
-  portable_remote_words,
-  FleetBareWordLeg, shape_fleet_ssh_exec,
-  fleet_ssh_password_client_options,
-  fleet_ssh_multiplex_control_path,
-  fleet_ssh_multiplex_directory_admitted,
-  fleet_ssh_multiplex_directory_path_for,
-  fleet_ssh_multiplexing,
-  FleetSshMultiplexPreparation,
-  FleetSshMultiplexReady,
-  FleetSshMultiplexRefused,
-  fleet_ssh_multiplex_path_bytes,
-}
-import extdeps.ssh.client_options { serialize_ssh_client_options, openssh_control_path_temporary_suffix_length }
-import extdeps.linux.unix_socket { linux_unix_socket_pathname_max_length }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture {
-  fleet_ssh_execution_context_at_witness_fixture,
-  fixture_multiplex_directory_path,
+
+data base_key: std.types.NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL0"
+data other_key: std.types.NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL1"
+
+fn context_at(attempt_raw: String, rental: Bool, content_salt: String, key_material: std.types.NonEmptyStr) -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext? {
+  test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_at_witness_fixture(attempt_raw: attempt_raw, rental: rental, content_salt: content_salt, key_material: key_material)
 }
 
-data base_key: NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL0"
-data other_key: NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL1"
-
-fn context_at(attempt_raw: String, rental: Bool, content_salt: String, key_material: NonEmptyStr) -> FleetSshExecutionContext? {
-  fleet_ssh_execution_context_at_witness_fixture(attempt_raw: attempt_raw, rental: rental, content_salt: content_salt, key_material: key_material)
-}
-
-fn target(endpoint: String, principal: String) -> SshTarget? {
-  match fleet_ssh_target_at_standard_port(endpoint: endpoint, principal: principal as NonEmptyStr) {
-    SshTargetResolved { target: t } => Present { value: t }
-    SshTargetRefused { endpoint: _, refusal: _ } => none
+fn target(endpoint: String, principal: String) -> gunbc.fleet.fleet_known_hosts_anchor.SshTarget? {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: endpoint, principal: principal as std.types.NonEmptyStr) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => Present { value: t }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => none
   }
 }
 
-fn path_of(context: FleetSshExecutionContext?, t: SshTarget?) -> String {
+fn path_of(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext?, t: gunbc.fleet.fleet_known_hosts_anchor.SshTarget?) -> String {
   match context {
     Present { value: c } => match t {
-      Present { value: tt } => fleet_ssh_multiplex_control_path(context: c, target: tt) as String
+      Present { value: tt } => gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_control_path(context: c, target: tt) as String
       Absent => ""
     }
     Absent => ""
   }
 }
 
-fn base_path(t: SshTarget?) -> String {
+fn base_path(t: gunbc.fleet.fleet_known_hosts_anchor.SshTarget?) -> String {
   path_of(context: context_at(attempt_raw: "mux-witness-a", rental: false, content_salt: "", key_material: base_key), t: t)
 }
 
-fn shaped_line(t0: SshTarget?) -> String {
+fn shaped_line(t0: gunbc.fleet.fleet_known_hosts_anchor.SshTarget?) -> String {
   match context_at(attempt_raw: "mux-witness-a", rental: false, content_salt: "", key_material: base_key) {
     Absent => ""
     Present { value: c } => match t0 {
      Absent => ""
      Present { value: t } =>
-      match portable_remote_words(raws: ["id", "-un"]) {
+      match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["id", "-un"]) {
         Absent => ""
-        Present { value: w } => join(shape_fleet_ssh_exec(context: c, leg: FleetBareWordLeg { target: t, words: w, kind: ProbeLeg }), " ")
+        Present { value: w } => join(gunbc.fleet.fleet_known_hosts_anchor.shape_fleet_ssh_exec(context: c, leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: t, words: w, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }), " ")
       }
     }
   }
@@ -89,10 +62,10 @@ test fn w_legs_to_one_target_reuse_one_socket_and_other_targets_do_not() -> Bool
 }
 
 test fn w_the_socket_lives_in_the_job_owned_directory() -> Bool {
-  starts_with(s: base_path(t: target(endpoint: "srv1", principal: "ubuntu")), prefix: concat(fixture_multiplex_directory_path as String, "/"))
+  starts_with(s: base_path(t: target(endpoint: "srv1", principal: "ubuntu")), prefix: concat(test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_multiplex_directory_path as String, "/"))
 }
 
-fn differs_from_base(other: FleetSshExecutionContext?) -> Bool {
+fn differs_from_base(other: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext?) -> Bool {
   let t = target(endpoint: "srv1", principal: "ubuntu")
   let a = base_path(t: t)
   let b = path_of(context: other, t: t)
@@ -120,32 +93,32 @@ test fn w_the_socket_name_length_is_independent_of_the_attempt() -> Bool {
   let short = path_of(context: context_at(attempt_raw: "a", rental: false, content_salt: "", key_material: base_key), t: t)
   let long = path_of(context: context_at(attempt_raw: "runner-host-file-converge-ci-with-a-much-longer-attempt-identity-than-any-today", rental: false, content_salt: "", key_material: base_key), t: t)
   short != "" && string_length(s: short) == string_length(s: long)
-    && byte_size_count(b: fleet_ssh_multiplex_path_bytes(path: long)) + byte_size_count(b: openssh_control_path_temporary_suffix_length)
-      <= byte_size_count(b: linux_unix_socket_pathname_max_length())
+    && std.measure.byte_size_count(b: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_path_bytes(path: long)) + std.measure.byte_size_count(b: extdeps.ssh.client_options.openssh_control_path_temporary_suffix_length)
+      <= std.measure.byte_size_count(b: extdeps.linux.unix_socket.linux_unix_socket_pathname_max_length())
 }
 
-fn is_ready(p: FleetSshMultiplexPreparation) -> Bool {
+fn is_ready(p: gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexPreparation) -> Bool {
   match p {
-    FleetSshMultiplexReady { directory: _, receipt: _ } => true
-    FleetSshMultiplexRefused { cause: _ } => false
+    gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexReady { directory: _, receipt: _ } => true
+    gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexRefused { cause: _ } => false
   }
 }
 
 test fn w_an_owner_only_job_directory_is_admitted() -> Bool {
-  is_ready(p: fleet_ssh_multiplex_directory_admitted(path: fleet_ssh_multiplex_directory_path_for(runner_temp: "/home/runner/work/_temp"), created: true, mode_text: "700", owner: "runner", runner_temp_owner: "runner"))
+  is_ready(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_path_for(runner_temp: "/home/runner/work/_temp"), created: true, mode_text: "700", owner: "runner", runner_temp_owner: "runner"))
 }
 
 test fn red_a_wider_mode_refuses() -> Bool {
-  !is_ready(p: fleet_ssh_multiplex_directory_admitted(path: "/home/runner/work/_temp/fleet-ssh-mux", created: false, mode_text: "755", owner: "runner", runner_temp_owner: "runner"))
+  !is_ready(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: "/home/runner/work/_temp/fleet-ssh-mux", created: false, mode_text: "755", owner: "runner", runner_temp_owner: "runner"))
 }
 
 test fn red_a_foreign_owner_refuses() -> Bool {
-  !is_ready(p: fleet_ssh_multiplex_directory_admitted(path: "/home/runner/work/_temp/fleet-ssh-mux", created: false, mode_text: "700", owner: "mallory", runner_temp_owner: "runner"))
+  !is_ready(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: "/home/runner/work/_temp/fleet-ssh-mux", created: false, mode_text: "700", owner: "mallory", runner_temp_owner: "runner"))
 }
 
 test fn red_a_directory_too_deep_for_sun_path_refuses() -> Bool {
-  !is_ready(p: fleet_ssh_multiplex_directory_admitted(
-    path: fleet_ssh_multiplex_directory_path_for(runner_temp: "/srv/actions-runner/a-runner-root-whose-path-is-long-enough/_work/_temp/and-deeper"),
+  !is_ready(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(
+    path: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_path_for(runner_temp: "/srv/actions-runner/a-runner-root-whose-path-is-long-enough/_work/_temp/and-deeper"),
     created: true, mode_text: "700", owner: "runner", runner_temp_owner: "runner",
   ))
 }
@@ -154,11 +127,11 @@ data non_ascii_runner_temp: String = "/éééééééééééééééééééé�
 
 test fn red_a_non_ascii_directory_that_fits_by_characters_but_not_bytes_refuses() -> Bool {
   let path = non_ascii_runner_temp
-  string_length(s: path) + 1 + fleet_ssh_multiplexing.socket_name_hex_length + byte_size_count(b: openssh_control_path_temporary_suffix_length)
-    <= byte_size_count(b: linux_unix_socket_pathname_max_length())
-    && !is_ready(p: fleet_ssh_multiplex_directory_admitted(path: path, created: true, mode_text: "700", owner: "runner", runner_temp_owner: "runner"))
+  string_length(s: path) + 1 + gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplexing.socket_name_hex_length + std.measure.byte_size_count(b: extdeps.ssh.client_options.openssh_control_path_temporary_suffix_length)
+    <= std.measure.byte_size_count(b: extdeps.linux.unix_socket.linux_unix_socket_pathname_max_length())
+    && !is_ready(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: path, created: true, mode_text: "700", owner: "runner", runner_temp_owner: "runner"))
 }
 
 test fn w_the_password_session_disables_sharing() -> Bool {
-  contains(join(serialize_ssh_client_options(options: fleet_ssh_password_client_options(trust: [], principal: "ubuntu" as NonEmptyStr)), " "), "-o ControlPath=none")
+  contains(join(extdeps.ssh.client_options.serialize_ssh_client_options(options: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_password_client_options(trust: [], principal: "ubuntu" as std.types.NonEmptyStr)), " "), "-o ControlPath=none")
 }

@@ -1,51 +1,40 @@
 module test.claim.printer_state_parent_reown_grant_witness
 
-import std.types { Bool, String }
-import std.algebra { string_contains }
-import extdeps.tools.gnu_coreutils { coreutils_install_directory_owned_arguments }
-import gunbc.ensure { EnsurePlanAvailable, EnsurePlanUnavailable }
-import gunbc.generated_artifact { RunnerHostSudoersArtifact }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
-import gunbc.runner.runner_host_grants { runner_host_sudoers_artifact_production }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.printer_state_parent_reown { printer_state_parent_reown_target, printer_state_parent_reown_prior }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.owned_directory { owned_directory_install_plan_of, owned_directory_parent, owned_directory_path, owned_directory_stat_format }
 
 data real_execution_home_doc: String = "Inhabitance for the sudoers-grant witness of the printer-starts parent re-own leg: the granted words are read out of the srv1 sudoers text that the model's own artifact emitter renders, from the production target's declared plan."
 
 test fn witness_the_host_grants_exactly_the_words_the_leg_runs() -> Bool {
-  let tree = host_state_tree()
-  let target = printer_state_parent_reown_target(tree: tree)
-  let sudoers = match runner_host_sudoers_artifact_production(host: operator_host_srv1).generate() {
-    ArtifactGenerated { content } => content
-    ArtifactGenerationRefused { reason: _ } => ""
+  let tree = gunbc.host_state_root.host_state_tree()
+  let target = gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_target(tree: tree)
+  let sudoers = match gunbc.runner.runner_host_grants.runner_host_sudoers_artifact_production(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).generate() {
+    gunbc.generated_artifact_production.ArtifactGenerated { content } => content
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => ""
   }
-  match owned_directory_install_plan_of(t: target) {
-    EnsurePlanUnavailable { reason: _ } => false
-    EnsurePlanAvailable { plan: plan } =>
-      string_contains(s: sudoers, pattern: join(coreutils_install_directory_owned_arguments(mode: plan.mode, owner: plan.owner.user, group: plan.owner.group, path: plan.path as String), " "))
-        && string_contains(s: sudoers, pattern: join(["-c", owned_directory_stat_format, "--", owned_directory_path(t: target) as String], " "))
-        && string_contains(s: sudoers, pattern: join(["-1A", "--", owned_directory_parent(path: owned_directory_path(t: target)) as String], " "))
+  match gunbc.owned_directory.owned_directory_install_plan_of(t: target) {
+    gunbc.ensure.EnsurePlanUnavailable { reason: _ } => false
+    gunbc.ensure.EnsurePlanAvailable { plan: plan } =>
+      std.algebra.string_contains(s: sudoers, pattern: join(extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_arguments(mode: plan.mode, owner: plan.owner.user, group: plan.owner.group, path: plan.path as String), " "))
+        && std.algebra.string_contains(s: sudoers, pattern: join(["-c", gunbc.owned_directory.owned_directory_stat_format, "--", gunbc.owned_directory.owned_directory_path(t: target) as String], " "))
+        && std.algebra.string_contains(s: sudoers, pattern: join(["-1A", "--", gunbc.owned_directory.owned_directory_parent(path: gunbc.owned_directory.owned_directory_path(t: target)) as String], " "))
   }
 }
 test fn witness_no_grant_can_reopen_the_parent_or_reown_it_by_hand() -> Bool {
-  let tree = host_state_tree()
-  let target = printer_state_parent_reown_target(tree: tree)
-  let prior = printer_state_parent_reown_prior()
-  let parent = owned_directory_path(t: target) as String
-  let sudoers = match runner_host_sudoers_artifact_production(host: operator_host_srv1).generate() {
-    ArtifactGenerated { content } => content
-    ArtifactGenerationRefused { reason: _ } => ""
+  let tree = gunbc.host_state_root.host_state_tree()
+  let target = gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_target(tree: tree)
+  let prior = gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_prior()
+  let parent = gunbc.owned_directory.owned_directory_path(t: target) as String
+  let sudoers = match gunbc.runner.runner_host_grants.runner_host_sudoers_artifact_production(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).generate() {
+    gunbc.generated_artifact_production.ArtifactGenerated { content } => content
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => ""
   }
-  match owned_directory_install_plan_of(t: target) {
-    EnsurePlanUnavailable { reason: _ } => false
-    EnsurePlanAvailable { plan: plan } =>
-      string_contains(s: sudoers, pattern: concat(join(coreutils_install_directory_owned_arguments(mode: plan.mode, owner: plan.owner.user, group: plan.owner.group, path: plan.path as String), " "), "\n"))
-        && !string_contains(s: sudoers, pattern: concat(join(coreutils_install_directory_owned_arguments(mode: prior.mode, owner: prior.owner.user, group: prior.owner.group, path: parent), " "), "\n"))
-        && !string_contains(s: sudoers, pattern: "/chown ")
-        && !string_contains(s: sudoers, pattern: "/chmod ")
-        && !string_contains(s: sudoers, pattern: "/chgrp ")
-        && !string_contains(s: sudoers, pattern: "/setfacl ")
+  match gunbc.owned_directory.owned_directory_install_plan_of(t: target) {
+    gunbc.ensure.EnsurePlanUnavailable { reason: _ } => false
+    gunbc.ensure.EnsurePlanAvailable { plan: plan } =>
+      std.algebra.string_contains(s: sudoers, pattern: concat(join(extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_arguments(mode: plan.mode, owner: plan.owner.user, group: plan.owner.group, path: plan.path as String), " "), "\n"))
+        && !std.algebra.string_contains(s: sudoers, pattern: concat(join(extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_arguments(mode: prior.mode, owner: prior.owner.user, group: prior.owner.group, path: parent), " "), "\n"))
+        && !std.algebra.string_contains(s: sudoers, pattern: "/chown ")
+        && !std.algebra.string_contains(s: sudoers, pattern: "/chmod ")
+        && !std.algebra.string_contains(s: sudoers, pattern: "/chgrp ")
+        && !std.algebra.string_contains(s: sudoers, pattern: "/setfacl ")
   }
 }

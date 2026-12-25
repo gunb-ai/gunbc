@@ -1,38 +1,26 @@
 module extdeps.github.issues
-import std.types { Bearer }
 
-import extdeps.ietf.http_semantics { GET, PATCH, POST }
-import extdeps.github.github { GitHubUser, default_api_base, default_per_page }
-import extdeps.github.errors { GitHubErrorShape }
-import std.types { NonEmptyStr, Timestamp, Secret }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.github.issues_contracts { issue_state_wire_contract }
-import std.resources { Network }
-import extdeps.ietf.http_semantics { GET, PATCH, POST }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/issues/issues"
   }
 }
 
-data issue_comments_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data issue_comments_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/issues/comments"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.issues",
       decl_name: "IssueState",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.issues.extdeps_external_authority_anchor,
@@ -65,27 +53,27 @@ type Issue {
   title: String
   body: String
   state: IssueState
-  html_url: NonEmptyStr
-  created_at: Timestamp
-  updated_at: Timestamp
+  html_url: std.types.NonEmptyStr
+  created_at: std.types.Timestamp
+  updated_at: std.types.Timestamp
 }
 
 type IssueComment {
   id: Int
-  html_url: NonEmptyStr
+  html_url: std.types.NonEmptyStr
   body: String
-  created_at: Timestamp
+  created_at: std.types.Timestamp
 }
 
 service github.Issues {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation ListForRepoRaw {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -99,21 +87,21 @@ service github.Issues {
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/repos/\{owner\}/\{repo\}/issues",
       query: { state: state, labels: labels, per_page: per_page }
     }
     response {
       200 => String
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -124,25 +112,25 @@ service github.Issues {
     }
     output {
       number: Int from "number"
-      html_url: NonEmptyStr from "html_url"
+      html_url: std.types.NonEmptyStr from "html_url"
     }
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/repos/\{owner\}/\{repo\}/issues",
       body: { title: title, body: body, labels: labels }
     }
     response {
       201 => Issue
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation Update {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -154,25 +142,25 @@ service github.Issues {
     }
     output {
       number: Int from "number"
-      html_url: NonEmptyStr from "html_url"
+      html_url: std.types.NonEmptyStr from "html_url"
     }
     transport rest {
-      method: PATCH,
+      method: extdeps.ietf.http_semantics.PATCH,
       path: "/repos/\{owner\}/\{repo\}/issues/\{issue_number\}",
       body: { title: title, body: body, state: state }
     }
     response {
       200 => Issue
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateComment {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -182,19 +170,19 @@ service github.Issues {
     }
     output {
       id: Int from "id"
-      html_url: NonEmptyStr from "html_url"
+      html_url: std.types.NonEmptyStr from "html_url"
     }
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/repos/\{owner\}/\{repo\}/issues/\{issue_number\}/comments",
       body: { body: body }
     }
     response {
       201 => IssueComment
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

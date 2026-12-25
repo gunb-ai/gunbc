@@ -1,129 +1,94 @@
 module test.claim.host.verified_binary_install_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, Int, List, String }
-import std.optional { Absent, Present }
-import extdeps.exec.command { ArgvCommand, argv_words, shell_command_render }
-import extdeps.crypto.hash { Digest }
-import extdeps.tools.gnu_coreutils { mv_exact_destination_command }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
-import extdeps.sudo.elevation { sudo_elevate_command }
-import extdeps.cache.sccache { sccache_installed_binary_path, sccache_release_0_15_0 }
-import gunbc.host.verified_binary_install {
-  AlreadyInstalled,
-  InstallNeeded,
-  VerifiedBinaryInstallPresence,
-  VerifiedBinaryInstallParams,
-  VerifiedBinaryInstallPlan,
-  VerifiedBinaryInstallVerdict,
-  VerifiedBinaryInstallRefusal,
-  Unverifiable,
-  DigestMismatch,
-  MemberPathUnsound,
-  verified_binary_install_admission,
-  verified_binary_install_admitted_plan,
-  verified_binary_install_destination_present,
-  verified_binary_install_install_steps,
-  verified_binary_install_member_gate,
-  verified_binary_install_plan_refusal,
-  verified_binary_install_plan_refusal_message,
-  verified_binary_install_shell,
-  verified_binary_install_staged_path,
-  verified_binary_install_staged_root,
-  verified_binary_install_verify_line,
-}
-import gunbc.host.sccache_verified_install { sccache_verified_install_params, sccache_verified_install_script }
-import gunbc.host.host_effect_realize { build_cache_ensure_ops_rendered }
-import gunbc.build_cache.build_cache_instance { ci_cache_instance }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn observed_line_for(hex: String, path: String) -> String {
   join([hex, "  ", path], "")
 }
 
-fn sccache_params(digest: Digest) -> VerifiedBinaryInstallParams {
-  sccache_verified_install_params(
-    rel: sccache_release_0_15_0,
-    arch: "aarch64" as NonEmptyStr,
+fn sccache_params(digest: extdeps.crypto.hash.Digest) -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+  gunbc.host.sccache_verified_install.sccache_verified_install_params(
+    rel: extdeps.cache.sccache.sccache_release_0_15_0,
+    arch: "aarch64" as std.types.NonEmptyStr,
     digest: digest,
   )
 }
 
-fn other_product_params() -> VerifiedBinaryInstallParams {
-  VerifiedBinaryInstallParams {
-    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as NonEmptyStr,
-    digest: sccache_release_0_15_0.digest_x86_64,
+fn other_product_params() -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+  gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as std.types.NonEmptyStr,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     archive_member: "thing-9.9.9/bin/thing",
-    download_path: "/tmp/thing.tar.gz" as NonEmptyStr,
+    download_path: "/tmp/thing.tar.gz" as std.types.NonEmptyStr,
     extract_root: "/tmp",
-    dest_path: "/opt/tools/bin/thing" as NonEmptyStr,
-    exec_mode: "0755" as NonEmptyStr,
+    dest_path: "/opt/tools/bin/thing" as std.types.NonEmptyStr,
+    exec_mode: "0755" as std.types.NonEmptyStr,
     elevated: false,
   }
 }
 
-fn rendered_step_at_exists_and_contains(steps: List<ArgvCommand>, index: Int, pattern: String) -> Bool {
+fn rendered_step_at_exists_and_contains(steps: std.types.List<extdeps.exec.command.ArgvCommand>, index: Int, pattern: String) -> Bool {
   match get(xs: steps, index: index) {
-    Absent => false
-    Present { value: step } => string_contains(s: shell_command_render(command: step), pattern: pattern)
+    std.optional.Absent => false
+    std.optional.Present { value: step } => string_contains(s: extdeps.exec.command.shell_command_render(command: step), pattern: pattern)
   }
 }
 
-fn rendered_step_at_exists_and_lacks(steps: List<ArgvCommand>, index: Int, pattern: String) -> Bool {
+fn rendered_step_at_exists_and_lacks(steps: std.types.List<extdeps.exec.command.ArgvCommand>, index: Int, pattern: String) -> Bool {
   match get(xs: steps, index: index) {
-    Absent => false
-    Present { value: step } => !string_contains(s: shell_command_render(command: step), pattern: pattern)
+    std.optional.Absent => false
+    std.optional.Present { value: step } => !string_contains(s: extdeps.exec.command.shell_command_render(command: step), pattern: pattern)
   }
 }
 
-fn rendered_step_at_exists_and_equals(steps: List<ArgvCommand>, index: Int, expect: String) -> Bool {
+fn rendered_step_at_exists_and_equals(steps: std.types.List<extdeps.exec.command.ArgvCommand>, index: Int, expect: String) -> Bool {
   match get(xs: steps, index: index) {
-    Absent => false
-    Present { value: step } => shell_command_render(command: step) == expect
+    std.optional.Absent => false
+    std.optional.Present { value: step } => extdeps.exec.command.shell_command_render(command: step) == expect
   }
 }
 
-fn rendered_step_at_exists_and_starts_with(steps: List<ArgvCommand>, index: Int, prefix: String) -> Bool {
+fn rendered_step_at_exists_and_starts_with(steps: std.types.List<extdeps.exec.command.ArgvCommand>, index: Int, prefix: String) -> Bool {
   match get(xs: steps, index: index) {
-    Absent => false
-    Present { value: step } => starts_with(s: shell_command_render(command: step), prefix: prefix)
+    std.optional.Absent => false
+    std.optional.Present { value: step } => starts_with(s: extdeps.exec.command.shell_command_render(command: step), prefix: prefix)
   }
 }
 
-fn line_at_exists_and_equals(lines: List<String>, index: Int, expect: String) -> Bool {
+fn line_at_exists_and_equals(lines: std.types.List<String>, index: Int, expect: String) -> Bool {
   match get(xs: lines, index: index) {
-    Absent => false
-    Present { value: one } => one == expect
+    std.optional.Absent => false
+    std.optional.Present { value: one } => one == expect
   }
 }
 
-fn line_at_exists_and_starts_with(lines: List<String>, index: Int, prefix: String) -> Bool {
+fn line_at_exists_and_starts_with(lines: std.types.List<String>, index: Int, prefix: String) -> Bool {
   match get(xs: lines, index: index) {
-    Absent => false
-    Present { value: one } => starts_with(s: one, prefix: prefix)
+    std.optional.Absent => false
+    std.optional.Present { value: one } => starts_with(s: one, prefix: prefix)
   }
 }
 
-fn line_at_exists_and_contains(lines: List<String>, index: Int, pattern: String) -> Bool {
+fn line_at_exists_and_contains(lines: std.types.List<String>, index: Int, pattern: String) -> Bool {
   match get(xs: lines, index: index) {
-    Absent => false
-    Present { value: one } => string_contains(s: one, pattern: pattern)
+    std.optional.Absent => false
+    std.optional.Present { value: one } => string_contains(s: one, pattern: pattern)
   }
 }
 
 test fn the_extract_preserves_the_extract_roots_own_metadata() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_aarch64)
-  let lines = map(verified_binary_install_install_steps(p: p), c => join(argv_words(command: c), " "))
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64)
+  let lines = map(gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: p), c => join(extdeps.exec.command.argv_words(command: c), " "))
   length(filter(lines, l => string_contains(s: l, pattern: "xf ") && string_contains(s: l, pattern: concat("-C ", p.extract_root)) && ends_with(s: l, suffix: "--no-overwrite-dir"))) == 1
 }
 
 test fn positive_control_a_matching_digest_admits_the_install() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_aarch64)
-  let line = observed_line_for(hex: sccache_release_0_15_0.digest_aarch64.hex as String, path: p.download_path)
-  let plan = verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: line)
-  let steps = verified_binary_install_install_steps(p: p)
-  match verified_binary_install_admission(expected: p.digest, observed_sha256sum_line: line) {
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64)
+  let line = observed_line_for(hex: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64.hex as String, path: p.download_path)
+  let plan = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: line)
+  let steps = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: p)
+  match gunbc.host.verified_binary_install.verified_binary_install_admission(expected: p.digest, observed_sha256sum_line: line) {
     Refused { refusal: _ } => false
     Verified { observed: d } => d == p.digest
   }
@@ -131,51 +96,51 @@ test fn positive_control_a_matching_digest_admits_the_install() -> Bool {
          RefusedToInstall { refusal: _, dest_path: _, source_url: _ } => false
          Planned { steps: s } => count(s) == 5
        }
-    && match verified_binary_install_plan_refusal_message(plan: plan) {
-         Present { value: _ } => false
-         Absent => true
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: plan) {
+         std.optional.Present { value: _ } => false
+         std.optional.Absent => true
        }
     && rendered_step_at_exists_and_starts_with(steps: steps, index: 1, prefix: "'/usr/bin/sudo' '-n' 'mv' ")
 }
 
 test fn red_a_digest_mismatch_refuses_and_nothing_is_installed() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_x86_64)
-  let line = observed_line_for(hex: sccache_release_0_15_0.digest_aarch64.hex as String, path: p.download_path)
-  let plan = verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: line)
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64)
+  let line = observed_line_for(hex: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64.hex as String, path: p.download_path)
+  let plan = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: line)
   match plan {
     Planned { steps: _ } => false
     RefusedToInstall { refusal: _, dest_path: _, source_url: _ } => true
   }
-    && match verified_binary_install_plan_refusal_message(plan: plan) {
-         Absent => false
-         Present { value: why } =>
-           string_contains(s: why, pattern: sccache_release_0_15_0.digest_x86_64.hex as String)
-           && string_contains(s: why, pattern: sccache_release_0_15_0.digest_aarch64.hex as String)
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: plan) {
+         std.optional.Absent => false
+         std.optional.Present { value: why } =>
+           string_contains(s: why, pattern: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String)
+           && string_contains(s: why, pattern: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64.hex as String)
        }
     && match plan {
          Planned { steps: _ } => false
          RefusedToInstall { refusal: _, dest_path: _, source_url: _ } =>
-           count(verified_binary_install_install_steps(p: p)) == 5
+           count(gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: p)) == 5
        }
-    && match verified_binary_install_plan_refusal_message(plan: plan) {
-         Absent => false
-         Present { value: _ } => true
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: plan) {
+         std.optional.Absent => false
+         std.optional.Present { value: _ } => true
        }
     && match plan {
          Planned { steps: _ } => false
-         RefusedToInstall { refusal: Unverifiable { observed_line: _ }, dest_path: _, source_url: _ } => false
-         RefusedToInstall { refusal: DigestMismatch { observed: o, expected: e }, dest_path: d, source_url: u } =>
-           e == p.digest && o == sccache_release_0_15_0.digest_aarch64
+         RefusedToInstall { refusal: gunbc.host.verified_binary_install.Unverifiable { observed_line: _ }, dest_path: _, source_url: _ } => false
+         RefusedToInstall { refusal: gunbc.host.verified_binary_install.DigestMismatch { observed: o, expected: e }, dest_path: d, source_url: u } =>
+           e == p.digest && o == extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64
            && d == p.dest_path && u == p.url
-         RefusedToInstall { refusal: MemberPathUnsound { member: _, extract_root: _ }, dest_path: _, source_url: _ } =>
+         RefusedToInstall { refusal: gunbc.host.verified_binary_install.MemberPathUnsound { member: _, extract_root: _ }, dest_path: _, source_url: _ } =>
            false
        }
 }
 
 test fn the_refusal_is_caused_by_the_digest_alone() -> Bool {
-  let line = observed_line_for(hex: sccache_release_0_15_0.digest_aarch64.hex as String, path: "/tmp/sccache.tar.gz")
-  let good = verified_binary_install_admitted_plan(p: sccache_params(digest: sccache_release_0_15_0.digest_aarch64), observed_sha256sum_line: line)
-  let bad = verified_binary_install_admitted_plan(p: sccache_params(digest: sccache_release_0_15_0.digest_x86_64), observed_sha256sum_line: line)
+  let line = observed_line_for(hex: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64.hex as String, path: "/tmp/sccache.tar.gz")
+  let good = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64), observed_sha256sum_line: line)
+  let bad = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64), observed_sha256sum_line: line)
   match good {
     RefusedToInstall { refusal: _, dest_path: _, source_url: _ } => false
     Planned { steps: s } => count(s) == 5
@@ -187,86 +152,86 @@ test fn the_refusal_is_caused_by_the_digest_alone() -> Bool {
 }
 
 test fn an_unreadable_line_refuses_and_says_the_line_was_unreadable() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_aarch64)
-  let plan = verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: "<html>404 Not Found</html>")
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64)
+  let plan = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: "<html>404 Not Found</html>")
   match plan {
     Planned { steps: _ } => false
     RefusedToInstall { refusal: _, dest_path: _, source_url: _ } => true
   }
-    && match verified_binary_install_plan_refusal(plan: plan) {
-         Absent => false
-         Present { value: Unverifiable { observed_line: seen } } => seen == "<html>404 Not Found</html>"
-         Present { value: DigestMismatch { observed: _, expected: _ } } => false
-         Present { value: MemberPathUnsound { member: _, extract_root: _ } } => false
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal(plan: plan) {
+         std.optional.Absent => false
+         std.optional.Present { value: gunbc.host.verified_binary_install.Unverifiable { observed_line: seen } } => seen == "<html>404 Not Found</html>"
+         std.optional.Present { value: gunbc.host.verified_binary_install.DigestMismatch { observed: _, expected: _ } } => false
+         std.optional.Present { value: gunbc.host.verified_binary_install.MemberPathUnsound { member: _, extract_root: _ } } => false
        }
-    && match verified_binary_install_plan_refusal_message(plan: plan) {
-         Absent => false
-         Present { value: why } => string_contains(s: why, pattern: "<html>404 Not Found</html>")
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: plan) {
+         std.optional.Absent => false
+         std.optional.Present { value: why } => string_contains(s: why, pattern: "<html>404 Not Found</html>")
        }
-    && match verified_binary_install_plan_refusal_message(plan: plan) {
-         Absent => false
-         Present { value: _ } => true
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: plan) {
+         std.optional.Absent => false
+         std.optional.Present { value: _ } => true
        }
 }
 
 test fn the_two_refusal_causes_are_distinguishable_as_types() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_aarch64)
-  let swap = verified_binary_install_admitted_plan(
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64)
+  let swap = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(
     p: p,
-    observed_sha256sum_line: observed_line_for(hex: sccache_release_0_15_0.digest_x86_64.hex as String, path: p.download_path),
+    observed_sha256sum_line: observed_line_for(hex: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String, path: p.download_path),
   )
-  let outage = verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: "<html>404 Not Found</html>")
-  match verified_binary_install_plan_refusal(plan: swap) {
-    Present { value: DigestMismatch { observed: o, expected: e } } =>
-      o == sccache_release_0_15_0.digest_x86_64 && e == sccache_release_0_15_0.digest_aarch64
-    Present { value: Unverifiable { observed_line: _ } } => false
-    Present { value: MemberPathUnsound { member: _, extract_root: _ } } => false
-    Absent => false
+  let outage = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: "<html>404 Not Found</html>")
+  match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal(plan: swap) {
+    std.optional.Present { value: gunbc.host.verified_binary_install.DigestMismatch { observed: o, expected: e } } =>
+      o == extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64 && e == extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64
+    std.optional.Present { value: gunbc.host.verified_binary_install.Unverifiable { observed_line: _ } } => false
+    std.optional.Present { value: gunbc.host.verified_binary_install.MemberPathUnsound { member: _, extract_root: _ } } => false
+    std.optional.Absent => false
   }
-    && match verified_binary_install_plan_refusal(plan: outage) {
-         Present { value: Unverifiable { observed_line: seen } } =>
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal(plan: outage) {
+         std.optional.Present { value: gunbc.host.verified_binary_install.Unverifiable { observed_line: seen } } =>
            seen == "<html>404 Not Found</html>"
-         Present { value: DigestMismatch { observed: _, expected: _ } } => false
-         Present { value: MemberPathUnsound { member: _, extract_root: _ } } => false
-         Absent => false
+         std.optional.Present { value: gunbc.host.verified_binary_install.DigestMismatch { observed: _, expected: _ } } => false
+         std.optional.Present { value: gunbc.host.verified_binary_install.MemberPathUnsound { member: _, extract_root: _ } } => false
+         std.optional.Absent => false
        }
-    && match verified_binary_install_plan_refusal_message(plan: swap) {
-         Present { value: swap_msg } =>
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: swap) {
+         std.optional.Present { value: swap_msg } =>
            string_contains(s: swap_msg, pattern: "possible swapped artefact")
            && !string_contains(s: swap_msg, pattern: "produced no digest")
-         Absent => false
+         std.optional.Absent => false
        }
-    && match verified_binary_install_plan_refusal_message(plan: outage) {
-         Present { value: outage_msg } =>
+    && match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: outage) {
+         std.optional.Present { value: outage_msg } =>
            string_contains(s: outage_msg, pattern: "produced no digest")
            && !string_contains(s: outage_msg, pattern: "possible swapped artefact")
-         Absent => false
+         std.optional.Absent => false
        }
 }
 
 test fn the_sccache_adapter_supplies_the_release_row_values() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_aarch64)
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64)
   string_contains(s: p.url as String,
     pattern: "github.com/mozilla/sccache/releases/download/v0.15.0/sccache-v0.15.0-aarch64-unknown-linux-musl.tar.gz")
-    && p.digest == sccache_release_0_15_0.digest_aarch64
-    && (p.dest_path as String) == sccache_installed_binary_path
+    && p.digest == extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64
+    && (p.dest_path as String) == extdeps.cache.sccache.sccache_installed_binary_path
     && p.archive_member == "sccache-v0.15.0-aarch64-unknown-linux-musl/sccache"
-    && verified_binary_install_staged_path(p: p)
+    && gunbc.host.verified_binary_install.verified_binary_install_staged_path(p: p)
         == "/tmp/sccache-v0.15.0-aarch64-unknown-linux-musl/sccache"
-    && verified_binary_install_staged_root(p: p)
+    && gunbc.host.verified_binary_install.verified_binary_install_staged_root(p: p)
         == "/tmp/sccache-v0.15.0-aarch64-unknown-linux-musl"
-    && p.exec_mode == "+x" as NonEmptyStr
+    && p.exec_mode == "+x" as std.types.NonEmptyStr
 }
 
-fn params_with_member(member: String, root: String) -> VerifiedBinaryInstallParams {
-  VerifiedBinaryInstallParams {
-    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as NonEmptyStr,
-    digest: sccache_release_0_15_0.digest_x86_64,
+fn params_with_member(member: String, root: String) -> gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+  gunbc.host.verified_binary_install.VerifiedBinaryInstallParams {
+    url: "https://example.invalid/tools/thing-9.9.9.tar.gz" as std.types.NonEmptyStr,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64,
     archive_member: member,
-    download_path: "/tmp/thing.tar.gz" as NonEmptyStr,
+    download_path: "/tmp/thing.tar.gz" as std.types.NonEmptyStr,
     extract_root: root,
-    dest_path: "/opt/tools/bin/thing" as NonEmptyStr,
-    exec_mode: "0755" as NonEmptyStr,
+    dest_path: "/opt/tools/bin/thing" as std.types.NonEmptyStr,
+    exec_mode: "0755" as std.types.NonEmptyStr,
     elevated: false,
   }
 }
@@ -275,22 +240,22 @@ fn quoted_token(s: String) -> String {
   join(["'", s, "'"], "")
 }
 
-fn steps_agree_at(a: List<ArgvCommand>, b: List<ArgvCommand>, index: Int) -> Bool {
+fn steps_agree_at(a: std.types.List<extdeps.exec.command.ArgvCommand>, b: std.types.List<extdeps.exec.command.ArgvCommand>, index: Int) -> Bool {
   match get(xs: a, index: index) {
-    Absent => false
-    Present { value: x } => match get(xs: b, index: index) {
-      Absent => false
-      Present { value: y } => shell_command_render(command: x) == shell_command_render(command: y)
+    std.optional.Absent => false
+    std.optional.Present { value: x } => match get(xs: b, index: index) {
+      std.optional.Absent => false
+      std.optional.Present { value: y } => extdeps.exec.command.shell_command_render(command: x) == extdeps.exec.command.shell_command_render(command: y)
     }
   }
 }
 
-fn steps_differ_at(a: List<ArgvCommand>, b: List<ArgvCommand>, index: Int) -> Bool {
+fn steps_differ_at(a: std.types.List<extdeps.exec.command.ArgvCommand>, b: std.types.List<extdeps.exec.command.ArgvCommand>, index: Int) -> Bool {
   match get(xs: a, index: index) {
-    Absent => false
-    Present { value: x } => match get(xs: b, index: index) {
-      Absent => false
-      Present { value: y } => shell_command_render(command: x) != shell_command_render(command: y)
+    std.optional.Absent => false
+    std.optional.Present { value: x } => match get(xs: b, index: index) {
+      std.optional.Absent => false
+      std.optional.Present { value: y } => extdeps.exec.command.shell_command_render(command: x) != extdeps.exec.command.shell_command_render(command: y)
     }
   }
 }
@@ -298,8 +263,8 @@ fn steps_differ_at(a: List<ArgvCommand>, b: List<ArgvCommand>, index: Int) -> Bo
 test fn control_changing_the_member_moves_exactly_the_member_and_cleans_only_the_extracted_tree() -> Bool {
   let a = params_with_member(member: "thing-9.9.9/bin/thing", root: "/tmp")
   let b = params_with_member(member: "other-1.0/bin/thing", root: "/tmp")
-  let sa = verified_binary_install_install_steps(p: a)
-  let sb = verified_binary_install_install_steps(p: b)
+  let sa = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: a)
+  let sb = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: b)
   rendered_step_at_exists_and_contains(steps: sa, index: 1, pattern: quoted_token("/tmp/thing-9.9.9/bin/thing"))
     && rendered_step_at_exists_and_contains(steps: sb, index: 1, pattern: quoted_token("/tmp/other-1.0/bin/thing"))
     && rendered_step_at_exists_and_contains(steps: sa, index: 4, pattern: quoted_token("/tmp/thing-9.9.9"))
@@ -313,11 +278,11 @@ test fn control_changing_the_member_moves_exactly_the_member_and_cleans_only_the
 
 test fn a_top_level_member_degenerates_to_the_root_itself() -> Bool {
   let p = params_with_member(member: "sccache", root: "/opt/stage")
-  let s = verified_binary_install_install_steps(p: p)
+  let s = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: p)
   rendered_step_at_exists_and_contains(steps: s, index: 1, pattern: quoted_token("/opt/stage/sccache"))
     && rendered_step_at_exists_and_contains(steps: s, index: 4, pattern: quoted_token("/opt/stage"))
-    && verified_binary_install_staged_root(p: p) == "/opt/stage"
-    && !string_contains(s: verified_binary_install_staged_path(p: p), pattern: "//")
+    && gunbc.host.verified_binary_install.verified_binary_install_staged_root(p: p) == "/opt/stage"
+    && !string_contains(s: gunbc.host.verified_binary_install.verified_binary_install_staged_path(p: p), pattern: "//")
 }
 
 test fn an_unsound_member_is_refused_with_member_and_root_carried() -> Bool {
@@ -327,7 +292,7 @@ test fn an_unsound_member_is_refused_with_member_and_root_carried() -> Bool {
   let no_root = params_with_member(member: "bin/thing", root: "")
   let doubled = params_with_member(member: "bin/thing", root: "/tmp/")
   let good_line =
-    observed_line_for(hex: sccache_release_0_15_0.digest_x86_64.hex as String, path: "/tmp/thing.tar.gz")
+    observed_line_for(hex: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String, path: "/tmp/thing.tar.gz")
   refuses_for_unsound_member(p: escaping, good_line: good_line, member: "../etc/passwd", root: "/tmp")
     && refuses_for_unsound_member(p: absolute, good_line: good_line, member: "/absolute/bin", root: "/tmp")
     && refuses_for_unsound_member(p: empty, good_line: good_line, member: "", root: "/tmp")
@@ -335,26 +300,26 @@ test fn an_unsound_member_is_refused_with_member_and_root_carried() -> Bool {
     && refuses_for_unsound_member(p: doubled, good_line: good_line, member: "bin/thing", root: "/tmp/")
 }
 
-fn refuses_for_unsound_member(p: VerifiedBinaryInstallParams, good_line: String, member: String, root: String) -> Bool {
-  let plan = verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: good_line)
+fn refuses_for_unsound_member(p: gunbc.host.verified_binary_install.VerifiedBinaryInstallParams, good_line: String, member: String, root: String) -> Bool {
+  let plan = gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: good_line)
   let gate_refuses =
-    match verified_binary_install_member_gate(p: p) {
-      Absent => false
-      Present { value: MemberPathUnsound { member: m, extract_root: r } } => m == member && r == root
-      Present { value: _ } => false
+    match gunbc.host.verified_binary_install.verified_binary_install_member_gate(p: p) {
+      std.optional.Absent => false
+      std.optional.Present { value: gunbc.host.verified_binary_install.MemberPathUnsound { member: m, extract_root: r } } => m == member && r == root
+      std.optional.Present { value: _ } => false
     }
   let plan_carries_it =
     match plan {
       Planned { steps: _ } => false
-      RefusedToInstall { refusal: MemberPathUnsound { member: m2, extract_root: r2 }, dest_path: _, source_url: _ } =>
+      RefusedToInstall { refusal: gunbc.host.verified_binary_install.MemberPathUnsound { member: m2, extract_root: r2 }, dest_path: _, source_url: _ } =>
         m2 == member && r2 == root
-      RefusedToInstall { refusal: Unverifiable { observed_line: _ }, dest_path: _, source_url: _ } => false
-      RefusedToInstall { refusal: DigestMismatch { observed: _, expected: _ }, dest_path: _, source_url: _ } => false
+      RefusedToInstall { refusal: gunbc.host.verified_binary_install.Unverifiable { observed_line: _ }, dest_path: _, source_url: _ } => false
+      RefusedToInstall { refusal: gunbc.host.verified_binary_install.DigestMismatch { observed: _, expected: _ }, dest_path: _, source_url: _ } => false
     }
   let message_names_both =
-    match verified_binary_install_plan_refusal_message(plan: plan) {
-      Absent => false
-      Present { value: why } =>
+    match gunbc.host.verified_binary_install.verified_binary_install_plan_refusal_message(plan: plan) {
+      std.optional.Absent => false
+      std.optional.Present { value: why } =>
         string_contains(s: why, pattern: "nothing was installed")
         && string_contains(s: why, pattern: member)
         && string_contains(s: why, pattern: root)
@@ -365,30 +330,30 @@ fn refuses_for_unsound_member(p: VerifiedBinaryInstallParams, good_line: String,
 test fn the_digest_world_still_decides_when_the_member_is_sound() -> Bool {
   let p = params_with_member(member: "thing-9.9.9/bin/thing", root: "/tmp")
   let good_line =
-    observed_line_for(hex: sccache_release_0_15_0.digest_x86_64.hex as String, path: "/tmp/thing.tar.gz")
+    observed_line_for(hex: extdeps.cache.sccache.sccache_release_0_15_0.digest_x86_64.hex as String, path: "/tmp/thing.tar.gz")
   let swap_line =
-    observed_line_for(hex: sccache_release_0_15_0.digest_aarch64.hex as String, path: "/tmp/thing.tar.gz")
-  match verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: good_line) {
+    observed_line_for(hex: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64.hex as String, path: "/tmp/thing.tar.gz")
+  match gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: good_line) {
     Planned { steps: steps } => count(steps) == 5
     RefusedToInstall { refusal: _, dest_path: _, source_url: _ } => false
   }
-    && match verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: swap_line) {
+    && match gunbc.host.verified_binary_install.verified_binary_install_admitted_plan(p: p, observed_sha256sum_line: swap_line) {
          Planned { steps: _ } => false
          RefusedToInstall {
-           refusal: DigestMismatch { observed: _, expected: _ },
+           refusal: gunbc.host.verified_binary_install.DigestMismatch { observed: _, expected: _ },
            dest_path: _,
            source_url: _,
          } => true
-         RefusedToInstall { refusal: MemberPathUnsound { member: _, extract_root: _ }, dest_path: _, source_url: _ } => false
-         RefusedToInstall { refusal: Unverifiable { observed_line: _ }, dest_path: _, source_url: _ } => false
+         RefusedToInstall { refusal: gunbc.host.verified_binary_install.MemberPathUnsound { member: _, extract_root: _ }, dest_path: _, source_url: _ } => false
+         RefusedToInstall { refusal: gunbc.host.verified_binary_install.Unverifiable { observed_line: _ }, dest_path: _, source_url: _ } => false
        }
 }
 
 test fn the_rendered_body_checks_before_it_moves_and_set_e_gates_everything() -> Bool {
-  let script = sccache_verified_install_script(
-    rel: sccache_release_0_15_0,
-    arch: "aarch64" as NonEmptyStr,
-    digest: sccache_release_0_15_0.digest_aarch64,
+  let script = gunbc.host.sccache_verified_install.sccache_verified_install_script(
+    rel: extdeps.cache.sccache.sccache_release_0_15_0,
+    arch: "aarch64" as std.types.NonEmptyStr,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
   )
   let lines = split(s: script, delimiter: "\n")
   count(lines) == 8
@@ -400,29 +365,29 @@ test fn the_rendered_body_checks_before_it_moves_and_set_e_gates_everything() ->
 }
 
 test fn the_binary_presence_precondition_gates_the_install() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_aarch64)
-  match verified_binary_install_destination_present(p: p, test_executable_exit: 0) {
-    InstallNeeded { dest_path: _ } => false
-    AlreadyInstalled { dest_path: d } => d == (p.dest_path as String)
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64)
+  match gunbc.host.verified_binary_install.verified_binary_install_destination_present(p: p, test_executable_exit: 0) {
+    gunbc.host.verified_binary_install.InstallNeeded { dest_path: _ } => false
+    gunbc.host.verified_binary_install.AlreadyInstalled { dest_path: d } => d == (p.dest_path as String)
   }
-    && match verified_binary_install_destination_present(p: p, test_executable_exit: 1) {
-         AlreadyInstalled { dest_path: _ } => false
-         InstallNeeded { dest_path: d } => d == (p.dest_path as String)
+    && match gunbc.host.verified_binary_install.verified_binary_install_destination_present(p: p, test_executable_exit: 1) {
+         gunbc.host.verified_binary_install.AlreadyInstalled { dest_path: _ } => false
+         gunbc.host.verified_binary_install.InstallNeeded { dest_path: d } => d == (p.dest_path as String)
        }
     && !string_contains(
-      s: build_cache_ensure_ops_rendered(
-        instance: ci_cache_instance(host: "srv1"),
-        arch_token: "aarch64" as NonEmptyStr,
-        digest: sccache_release_0_15_0.digest_aarch64,
+      s: gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
+        instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
+        arch_token: "aarch64" as std.types.NonEmptyStr,
+        digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
         install_needed: false,
       ),
       pattern: "releases/download",
     )
     && string_contains(
-      s: build_cache_ensure_ops_rendered(
-        instance: ci_cache_instance(host: "srv1"),
-        arch_token: "aarch64" as NonEmptyStr,
-        digest: sccache_release_0_15_0.digest_aarch64,
+      s: gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
+        instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
+        arch_token: "aarch64" as std.types.NonEmptyStr,
+        digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
         install_needed: true,
       ),
       pattern: "releases/download",
@@ -430,14 +395,14 @@ test fn the_binary_presence_precondition_gates_the_install() -> Bool {
 }
 
 test fn the_build_cache_ensure_step_installs_through_the_generic_effect() -> Bool {
-  let ops = build_cache_ensure_ops_rendered(
-    instance: ci_cache_instance(host: "srv1"),
-    arch_token: "aarch64" as NonEmptyStr,
-    digest: sccache_release_0_15_0.digest_aarch64,
+  let ops = gunbc.host.host_effect_realize.build_cache_ensure_ops_rendered(
+    instance: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1"),
+    arch_token: "aarch64" as std.types.NonEmptyStr,
+    digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64,
     install_needed: true,
   )
   string_contains(s: ops, pattern: "github.com/mozilla/sccache/releases/download/v0.15.0/sccache-v0.15.0-aarch64-unknown-linux-musl.tar.gz")
-    && !string_contains(s: ops, pattern: sccache_release_0_15_0.digest_aarch64.hex as String)
+    && !string_contains(s: ops, pattern: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64.hex as String)
     && string_contains(s: ops, pattern: "sha256sum")
     && string_contains(s: ops, pattern: "systemctl")
     && string_contains(s: ops, pattern: "/usr/local/bin/sccache")
@@ -447,18 +412,18 @@ test fn the_build_cache_ensure_step_installs_through_the_generic_effect() -> Boo
 
 test fn a_second_products_own_values_produce_a_privilege_free_install() -> Bool {
   let p = other_product_params()
-  let steps = verified_binary_install_install_steps(p: p)
+  let steps = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: p)
   count(steps) == 5
     && rendered_step_at_exists_and_lacks(steps: steps, index: 1, pattern: "/usr/bin/sudo")
     && rendered_step_at_exists_and_equals(steps: steps, index: 1, expect: "'mv' '-T' '/tmp/thing-9.9.9/bin/thing' '/opt/tools/bin/thing'")
     && rendered_step_at_exists_and_equals(steps: steps, index: 2, expect: "'/bin/chmod' '0755' '/opt/tools/bin/thing'")
-    && !string_contains(s: verified_binary_install_shell(p: p), pattern: "sccache")
-    && starts_with(s: verified_binary_install_shell(p: p), prefix: "set -e")
-    && string_contains(s: verified_binary_install_verify_line(p: p), pattern: "| sha256sum -c -")
+    && !string_contains(s: gunbc.host.verified_binary_install.verified_binary_install_shell(p: p), pattern: "sccache")
+    && starts_with(s: gunbc.host.verified_binary_install.verified_binary_install_shell(p: p), prefix: "set -e")
+    && string_contains(s: gunbc.host.verified_binary_install.verified_binary_install_verify_line(p: p), pattern: "| sha256sum -c -")
 }
 
 test fn the_privilege_lever_puts_sudo_in_front_of_the_move_and_mode() -> Bool {
-  let steps = verified_binary_install_install_steps(p: sccache_params(digest: sccache_release_0_15_0.digest_aarch64))
+  let steps = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64))
   rendered_step_at_exists_and_equals(
     steps: steps,
     index: 1,
@@ -468,45 +433,45 @@ test fn the_privilege_lever_puts_sudo_in_front_of_the_move_and_mode() -> Bool {
 }
 
 test fn control_the_privileged_arms_are_the_authority_argv_prefixed_with_sudo() -> Bool {
-  let p = sccache_params(digest: sccache_release_0_15_0.digest_aarch64)
-  let priv_steps = verified_binary_install_install_steps(p: p)
+  let p = sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64)
+  let priv_steps = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: p)
   let priv_move = get(xs: priv_steps, index: 1)
   let priv_mode = get(xs: priv_steps, index: 2)
-  let plain_move = shell_command_render(
-    command: mv_exact_destination_command(source: verified_binary_install_staged_path(p: p), destination: p.dest_path as String),
+  let plain_move = extdeps.exec.command.shell_command_render(
+    command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: gunbc.host.verified_binary_install.verified_binary_install_staged_path(p: p), destination: p.dest_path as String),
   )
-  let plain_mode = shell_command_render(
-    command: chmod_set_mode_command(chmod_program: chmod_binary_path, mode: p.exec_mode,
+  let plain_mode = extdeps.exec.command.shell_command_render(
+    command: extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: p.exec_mode,
                                         path: p.dest_path as String),
   )
   let sudo_prefix = "'/usr/bin/sudo' '-n' "
   match priv_move {
-    Absent => false
-    Present { value: mv_step } => match priv_mode {
-      Absent => false
-      Present { value: mode_step } =>
-        shell_command_render(command: mv_step) == join([sudo_prefix, plain_move], "")
-          && shell_command_render(command: mode_step) == join([sudo_prefix, plain_mode], "")
-          && starts_with(s: shell_command_render(command: mv_step), prefix: sudo_prefix)
+    std.optional.Absent => false
+    std.optional.Present { value: mv_step } => match priv_mode {
+      std.optional.Absent => false
+      std.optional.Present { value: mode_step } =>
+        extdeps.exec.command.shell_command_render(command: mv_step) == join([sudo_prefix, plain_move], "")
+          && extdeps.exec.command.shell_command_render(command: mode_step) == join([sudo_prefix, plain_mode], "")
+          && starts_with(s: extdeps.exec.command.shell_command_render(command: mv_step), prefix: sudo_prefix)
           && string_contains(s: plain_move, pattern: "'mv' '-T' ")
           && string_contains(s: plain_mode, pattern: "/bin/chmod")
-          && string_contains(s: shell_command_render(command: mv_step), pattern: plain_move)
-          && string_contains(s: shell_command_render(command: mode_step), pattern: plain_mode)
-          && shell_command_render(
-               command: sudo_elevate_command(command: argv_words(command: mv_exact_destination_command(
-                 source: verified_binary_install_staged_path(p: p),
+          && string_contains(s: extdeps.exec.command.shell_command_render(command: mv_step), pattern: plain_move)
+          && string_contains(s: extdeps.exec.command.shell_command_render(command: mode_step), pattern: plain_mode)
+          && extdeps.exec.command.shell_command_render(
+               command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(
+                 source: gunbc.host.verified_binary_install.verified_binary_install_staged_path(p: p),
                  destination: p.dest_path as String,
                ))),
              )
-             == shell_command_render(command: mv_step)
+             == extdeps.exec.command.shell_command_render(command: mv_step)
     }
   }
 }
 
 test fn the_plan_removes_the_download_and_the_extracted_tree() -> Bool {
-  let steps = verified_binary_install_install_steps(p: sccache_params(digest: sccache_release_0_15_0.digest_aarch64))
+  let steps = gunbc.host.verified_binary_install.verified_binary_install_install_steps(p: sccache_params(digest: extdeps.cache.sccache.sccache_release_0_15_0.digest_aarch64))
   rendered_step_at_exists_and_contains(steps: steps, index: 3, pattern: "'/tmp/sccache.tar.gz'")
     && rendered_step_at_exists_and_contains(steps: steps, index: 4, pattern: "'/tmp/sccache-v0.15.0-aarch64-unknown-linux-musl'")
-    && rendered_step_at_exists_and_lacks(steps: steps, index: 3, pattern: sccache_installed_binary_path)
-    && rendered_step_at_exists_and_lacks(steps: steps, index: 4, pattern: sccache_installed_binary_path)
+    && rendered_step_at_exists_and_lacks(steps: steps, index: 3, pattern: extdeps.cache.sccache.sccache_installed_binary_path)
+    && rendered_step_at_exists_and_lacks(steps: steps, index: 4, pattern: extdeps.cache.sccache.sccache_installed_binary_path)
 }

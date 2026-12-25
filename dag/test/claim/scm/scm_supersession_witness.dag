@@ -1,56 +1,36 @@
 module test.claim.scm.scm_supersession_witness
 
-import std.types { Bool, String }
-import std.decl_ref { DeclarationRef }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol, Edge, Authored, Conj, Atom, TypeNode, node_synthetic }
-import gunbc.scm.object_store {
-  ObjectId, ObjectStore, Stored, LocatorCollision,
-  empty_store, store_node, object_id_eq,
-}
-import gunbc.scm.load_standing {
-  LoadStanding, LoadComplete, LoadPartial, LoadUnsupportedProtocol,
-  LoadDocumentMalformed, LoadIdentityCollision, LoadRequirementAtWrongKind,
-}
-import gunbc.scm.supersession {
-  HeadSlot, SupersessionEvidence, SupersessionOutcome,
-  SupersessionApplied, SupersessionRefused,
-  SupersessionRefusalCause, StandingDoesNotPermit, EvidenceNamesAnotherSlot,
-  EvidenceExaminedAnotherDocument, GenerationMovedUnderEvidence,
-  ProposedGenerationIsTheObserved,
-  observe_generation, supersede_head_slot, supersession_applied,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn sup_node(tag: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: tag } }, children: [])
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn sup_node(tag: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: tag } }, children: [])
-}
-
-fn sup_identity(tag: Symbol) -> ObjectId {
-  match store_node(store: empty_store(), n: sup_node(tag: tag)) {
-    Stored { store: _, node: n } => n.locator
-    LocatorCollision { identity: i, existing: _, incoming: _ } => i
+fn sup_identity(tag: v2.std.node.Symbol) -> gunbc.scm.object_store.ObjectId {
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: sup_node(tag: tag)) {
+    gunbc.scm.object_store.Stored { store: _, node: n } => n.locator
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } => i
   }
 }
 
-fn gen_current() -> ObjectId { sup_identity(tag: ^supersession_generation_current) }
-fn gen_other() -> ObjectId { sup_identity(tag: ^supersession_generation_other) }
-fn gen_proposed() -> ObjectId { sup_identity(tag: ^supersession_generation_proposed) }
+fn gen_current() -> gunbc.scm.object_store.ObjectId { sup_identity(tag: ^supersession_generation_current) }
+fn gen_other() -> gunbc.scm.object_store.ObjectId { sup_identity(tag: ^supersession_generation_other) }
+fn gen_proposed() -> gunbc.scm.object_store.ObjectId { sup_identity(tag: ^supersession_generation_proposed) }
 
-fn sup_slot() -> HeadSlot {
-  HeadSlot { slot: "head", generation: gen_current() }
+fn sup_slot() -> gunbc.scm.supersession.HeadSlot {
+  gunbc.scm.supersession.HeadSlot { slot: "head", generation: gen_current() }
 }
 
-fn sup_authority() -> DeclarationRef {
+fn sup_authority() -> std.decl_ref.DeclarationRef {
   decl_ref(
     module_path: "test.claim.scm.scm_supersession_witness",
     decl_name: "sup_evidence",
   )
 }
 
-fn sup_evidence(slot: HeadSlot, examined_root: ObjectId, standing: LoadStanding) -> SupersessionEvidence {
-  observe_generation(
+fn sup_evidence(slot: gunbc.scm.supersession.HeadSlot, examined_root: gunbc.scm.object_store.ObjectId, standing: gunbc.scm.load_standing.LoadStanding) -> gunbc.scm.supersession.SupersessionEvidence {
+  gunbc.scm.supersession.observe_generation(
     slot: slot,
     examined_root: examined_root,
     schema_identity: "gunbc-scm-commit-closure-v3",
@@ -59,39 +39,39 @@ fn sup_evidence(slot: HeadSlot, examined_root: ObjectId, standing: LoadStanding)
   )
 }
 
-fn sup_admitting_outcome() -> SupersessionOutcome {
+fn sup_admitting_outcome() -> gunbc.scm.supersession.SupersessionOutcome {
   let slot = sup_slot()
-  supersede_head_slot(
+  gunbc.scm.supersession.supersede_head_slot(
     slot: slot,
-    evidence: sup_evidence(slot: slot, examined_root: slot.generation, standing: LoadDocumentMalformed),
+    evidence: sup_evidence(slot: slot, examined_root: slot.generation, standing: gunbc.scm.load_standing.LoadDocumentMalformed),
     proposed_generation: gen_proposed(),
   )
 }
 
-fn refusal_tag(cause: SupersessionRefusalCause) -> String {
+fn refusal_tag(cause: gunbc.scm.supersession.SupersessionRefusalCause) -> String {
   match cause {
-    StandingDoesNotPermit { standing: _ } => "standing"
-    EvidenceNamesAnotherSlot { evidence_slot: _, actuation_slot: _ } => "slot"
-    EvidenceExaminedAnotherDocument { observed: _, examined: _ } => "examined"
-    GenerationMovedUnderEvidence { observed: _, current: _ } => "moved"
-    ProposedGenerationIsTheObserved { generation: _ } => "degenerate"
+    gunbc.scm.supersession.StandingDoesNotPermit { standing: _ } => "standing"
+    gunbc.scm.supersession.EvidenceNamesAnotherSlot { evidence_slot: _, actuation_slot: _ } => "slot"
+    gunbc.scm.supersession.EvidenceExaminedAnotherDocument { observed: _, examined: _ } => "examined"
+    gunbc.scm.supersession.GenerationMovedUnderEvidence { observed: _, current: _ } => "moved"
+    gunbc.scm.supersession.ProposedGenerationIsTheObserved { generation: _ } => "degenerate"
   }
 }
 
-fn outcome_refusal_tag(outcome: SupersessionOutcome) -> String {
+fn outcome_refusal_tag(outcome: gunbc.scm.supersession.SupersessionOutcome) -> String {
   match outcome {
-    SupersessionApplied { slot: _, warrant: _ } => "applied"
-    SupersessionRefused { cause: c } => refusal_tag(cause: c)
+    gunbc.scm.supersession.SupersessionApplied { slot: _, warrant: _ } => "applied"
+    gunbc.scm.supersession.SupersessionRefused { cause: c } => refusal_tag(cause: c)
   }
 }
 
 test fn a_malformed_generation_is_superseded_and_the_slot_actually_moves() -> Bool {
   match sup_admitting_outcome() {
-    SupersessionRefused { cause: _ } => false
-    SupersessionApplied { slot: s, warrant: w } =>
-      object_id_eq(left: s.generation, right: gen_proposed())
-        && object_id_eq(left: w.superseded_generation, right: gen_current())
-        && object_id_eq(left: w.installed_generation, right: gen_proposed())
+    gunbc.scm.supersession.SupersessionRefused { cause: _ } => false
+    gunbc.scm.supersession.SupersessionApplied { slot: s, warrant: w } =>
+      gunbc.scm.object_store.object_id_eq(left: s.generation, right: gen_proposed())
+        && gunbc.scm.object_store.object_id_eq(left: w.superseded_generation, right: gen_current())
+        && gunbc.scm.object_store.object_id_eq(left: w.installed_generation, right: gen_proposed())
         && (w.slot == "head")
   }
 }
@@ -101,101 +81,101 @@ test fn a_slot_that_moved_under_the_evidence_refuses_and_names_both_generations(
   let evidence = sup_evidence(
     slot: read_slot,
     examined_root: read_slot.generation,
-    standing: LoadDocumentMalformed,
+    standing: gunbc.scm.load_standing.LoadDocumentMalformed,
   )
-  let moved = HeadSlot { slot: "head", generation: gen_other() }
-  let outcome = supersede_head_slot(
+  let moved = gunbc.scm.supersession.HeadSlot { slot: "head", generation: gen_other() }
+  let outcome = gunbc.scm.supersession.supersede_head_slot(
     slot: moved,
     evidence: evidence,
     proposed_generation: gen_proposed(),
   )
   let named_both = match outcome {
-    SupersessionApplied { slot: _, warrant: _ } => false
-    SupersessionRefused { cause: c } =>
+    gunbc.scm.supersession.SupersessionApplied { slot: _, warrant: _ } => false
+    gunbc.scm.supersession.SupersessionRefused { cause: c } =>
       match c {
-        GenerationMovedUnderEvidence { observed: o, current: cur } =>
-          object_id_eq(left: o, right: gen_current())
-            && object_id_eq(left: cur, right: gen_other())
-        StandingDoesNotPermit { standing: _ } => false
-        EvidenceNamesAnotherSlot { evidence_slot: _, actuation_slot: _ } => false
-        EvidenceExaminedAnotherDocument { observed: _, examined: _ } => false
-        ProposedGenerationIsTheObserved { generation: _ } => false
+        gunbc.scm.supersession.GenerationMovedUnderEvidence { observed: o, current: cur } =>
+          gunbc.scm.object_store.object_id_eq(left: o, right: gen_current())
+            && gunbc.scm.object_store.object_id_eq(left: cur, right: gen_other())
+        gunbc.scm.supersession.StandingDoesNotPermit { standing: _ } => false
+        gunbc.scm.supersession.EvidenceNamesAnotherSlot { evidence_slot: _, actuation_slot: _ } => false
+        gunbc.scm.supersession.EvidenceExaminedAnotherDocument { observed: _, examined: _ } => false
+        gunbc.scm.supersession.ProposedGenerationIsTheObserved { generation: _ } => false
       }
   }
   (outcome_refusal_tag(outcome: outcome) == "moved")
     && named_both
-    && supersession_applied(outcome: sup_admitting_outcome())
+    && gunbc.scm.supersession.supersession_applied(outcome: sup_admitting_outcome())
 }
 
 test fn evidence_gathered_from_another_slot_refuses() -> Bool {
-  let other = HeadSlot { slot: "staging", generation: gen_current() }
-  let outcome = supersede_head_slot(
+  let other = gunbc.scm.supersession.HeadSlot { slot: "staging", generation: gen_current() }
+  let outcome = gunbc.scm.supersession.supersede_head_slot(
     slot: sup_slot(),
-    evidence: sup_evidence(slot: other, examined_root: other.generation, standing: LoadDocumentMalformed),
+    evidence: sup_evidence(slot: other, examined_root: other.generation, standing: gunbc.scm.load_standing.LoadDocumentMalformed),
     proposed_generation: gen_proposed(),
   )
   (outcome_refusal_tag(outcome: outcome) == "slot")
-    && supersession_applied(outcome: sup_admitting_outcome())
+    && gunbc.scm.supersession.supersession_applied(outcome: sup_admitting_outcome())
 }
 
 test fn evidence_examined_from_another_document_refuses() -> Bool {
   let slot = sup_slot()
-  let outcome = supersede_head_slot(
+  let outcome = gunbc.scm.supersession.supersede_head_slot(
     slot: slot,
-    evidence: sup_evidence(slot: slot, examined_root: gen_other(), standing: LoadDocumentMalformed),
+    evidence: sup_evidence(slot: slot, examined_root: gen_other(), standing: gunbc.scm.load_standing.LoadDocumentMalformed),
     proposed_generation: gen_proposed(),
   )
   (outcome_refusal_tag(outcome: outcome) == "examined")
-    && supersession_applied(outcome: sup_admitting_outcome())
+    && gunbc.scm.supersession.supersession_applied(outcome: sup_admitting_outcome())
 }
 
 test fn proposing_the_generation_already_installed_refuses() -> Bool {
   let slot = sup_slot()
-  let outcome = supersede_head_slot(
+  let outcome = gunbc.scm.supersession.supersede_head_slot(
     slot: slot,
-    evidence: sup_evidence(slot: slot, examined_root: slot.generation, standing: LoadDocumentMalformed),
+    evidence: sup_evidence(slot: slot, examined_root: slot.generation, standing: gunbc.scm.load_standing.LoadDocumentMalformed),
     proposed_generation: slot.generation,
   )
   (outcome_refusal_tag(outcome: outcome) == "degenerate")
-    && supersession_applied(outcome: sup_admitting_outcome())
+    && gunbc.scm.supersession.supersession_applied(outcome: sup_admitting_outcome())
 }
 
 test fn every_non_permitting_standing_refuses_and_says_which() -> Bool {
-  standing_refusal_is_itself(standing: LoadComplete)
-    && standing_refusal_is_itself(standing: LoadPartial)
-    && standing_refusal_is_itself(standing: LoadUnsupportedProtocol)
-    && standing_refusal_is_itself(standing: LoadIdentityCollision)
-    && standing_refusal_is_itself(standing: LoadRequirementAtWrongKind)
-    && supersession_applied(outcome: sup_admitting_outcome())
+  standing_refusal_is_itself(standing: gunbc.scm.load_standing.LoadComplete)
+    && standing_refusal_is_itself(standing: gunbc.scm.load_standing.LoadPartial)
+    && standing_refusal_is_itself(standing: gunbc.scm.load_standing.LoadUnsupportedProtocol)
+    && standing_refusal_is_itself(standing: gunbc.scm.load_standing.LoadIdentityCollision)
+    && standing_refusal_is_itself(standing: gunbc.scm.load_standing.LoadRequirementAtWrongKind)
+    && gunbc.scm.supersession.supersession_applied(outcome: sup_admitting_outcome())
 }
 
-fn standing_name(s: LoadStanding) -> String {
+fn standing_name(s: gunbc.scm.load_standing.LoadStanding) -> String {
   match s {
-    LoadComplete => "complete"
-    LoadPartial => "partial"
-    LoadUnsupportedProtocol => "protocol"
-    LoadDocumentMalformed => "malformed"
-    LoadIdentityCollision => "collision"
-    LoadRequirementAtWrongKind => "source_occupied"
+    gunbc.scm.load_standing.LoadComplete => "complete"
+    gunbc.scm.load_standing.LoadPartial => "partial"
+    gunbc.scm.load_standing.LoadUnsupportedProtocol => "protocol"
+    gunbc.scm.load_standing.LoadDocumentMalformed => "malformed"
+    gunbc.scm.load_standing.LoadIdentityCollision => "collision"
+    gunbc.scm.load_standing.LoadRequirementAtWrongKind => "source_occupied"
   }
 }
 
-fn standing_refusal_is_itself(standing: LoadStanding) -> Bool {
+fn standing_refusal_is_itself(standing: gunbc.scm.load_standing.LoadStanding) -> Bool {
   let slot = sup_slot()
-  match supersede_head_slot(
+  match gunbc.scm.supersession.supersede_head_slot(
     slot: slot,
     evidence: sup_evidence(slot: slot, examined_root: slot.generation, standing: standing),
     proposed_generation: gen_proposed(),
   ) {
-    SupersessionApplied { slot: _, warrant: _ } => false
-    SupersessionRefused { cause: c } =>
+    gunbc.scm.supersession.SupersessionApplied { slot: _, warrant: _ } => false
+    gunbc.scm.supersession.SupersessionRefused { cause: c } =>
       match c {
-        StandingDoesNotPermit { standing: reported } =>
+        gunbc.scm.supersession.StandingDoesNotPermit { standing: reported } =>
           standing_name(s: reported) == standing_name(s: standing)
-        EvidenceNamesAnotherSlot { evidence_slot: _, actuation_slot: _ } => false
-        EvidenceExaminedAnotherDocument { observed: _, examined: _ } => false
-        GenerationMovedUnderEvidence { observed: _, current: _ } => false
-        ProposedGenerationIsTheObserved { generation: _ } => false
+        gunbc.scm.supersession.EvidenceNamesAnotherSlot { evidence_slot: _, actuation_slot: _ } => false
+        gunbc.scm.supersession.EvidenceExaminedAnotherDocument { observed: _, examined: _ } => false
+        gunbc.scm.supersession.GenerationMovedUnderEvidence { observed: _, current: _ } => false
+        gunbc.scm.supersession.ProposedGenerationIsTheObserved { generation: _ } => false
       }
   }
 }

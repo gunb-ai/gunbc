@@ -1,30 +1,26 @@
 module v2.test.claim.namespace_xl0.value_read_direct
 
-import v2.compiler.body_lowering_fold { body_lower_value_read }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected, diagnostics_fatal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, content_hash, node_synthetic, NotADeclaration }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn vrd_atom(id: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
+fn vrd_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [])
 }
 
-fn vrd_production(emitted: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^grammar_production_identity_node_projection }, target: vrd_atom(id: emitted), declaration: NotADeclaration }]
+fn vrd_production(emitted: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_production_identity_node_projection }, target: vrd_atom(id: emitted), declaration: v2.std.node.NotADeclaration }]
   )
 }
 
-fn vrd_refused_unlowered_at(n: Node) -> Bool {
-  match body_lower_value_read(value: n) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      let f = diagnostics_fatal(d: d)
+fn vrd_refused_unlowered_at(n: v2.std.node.Node) -> Bool {
+  match v2.compiler.body_lowering_fold.body_lower_value_read(value: n) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      let f = v2.std.diagnostic.diagnostics_fatal(d: d)
       (f.reason == ^body_lowering_reason_value_unlowered) && (match f.at {
-        NodeLocus { anchor: a } => content_hash(n: a.at.node) == content_hash(n: n)
+        v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.node.content_hash(n: a.at.node) == v2.std.node.content_hash(n: n)
         _ => false
       })
   }
@@ -35,8 +31,8 @@ test fn an_unrecognised_production_refuses_value_unlowered_at_itself() -> Bool {
 }
 
 test fn a_lowerable_operand_is_not_refused_value_unlowered() -> Bool {
-  match body_lower_value_read(value: vrd_atom(id: ^vrd_lowerable_operand)) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.body_lowering_fold.body_lower_value_read(value: vrd_atom(id: ^vrd_lowerable_operand)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

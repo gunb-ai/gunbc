@@ -1,75 +1,62 @@
 module test.claim.devboot_text_blob_real_execution
 
-import std.types { String, FilePath }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.algebra { trim }
-import extdeps.shell
-import extdeps.tools.gnu_coreutils { ln_symbolic_force_command }
-import gunbc.command_runner { run_shell_commands, LocalExec }
-import std.process { ExitSuccess, ExitFailure }
-import extdeps.git
-import extdeps.git.plumbing
-import extdeps.git.plumbing { GitWorktreeAt, GitRepositoryAddress, GitDirectoryAt }
-import gunbc.devboot.transport { devboot_store_address }
-import gunbc.devboot.build { stage_text_blob, GitOidPresent, GitOidCommandFailed }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data empty_blob_oid: String = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 
-fn with_temp_dir(scenario: fn(FilePath) -> Bool) -> Bool {
-  let dir = shell.Mktemp.Dir()
+fn with_temp_dir(scenario: fn(std.types.FilePath) -> Bool) -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let observed = scenario(dir.path)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && observed && cleaned.success
 }
 
-fn holds_exactly(address: GitRepositoryAddress, oid: String, text: String) -> Bool {
-  let read = git.Plumbing.CatFileBlob(address: address, object: oid)
-  let size = git.Plumbing.CatFileSize(address: address, object: oid)
+fn holds_exactly(address: extdeps.git.plumbing.GitRepositoryAddress, oid: String, text: String) -> Bool {
+  let read = extdeps.git.plumbing.git.Plumbing.CatFileBlob(address: address, object: oid)
+  let size = extdeps.git.plumbing.git.Plumbing.CatFileSize(address: address, object: oid)
   read.exit_code == 0 && size.exit_code == 0
-    && read.content == trim(s: text)
-    && trim(s: size.size) == to_string(text.length())
+    && read.content == std.algebra.trim(s: text)
+    && std.algebra.trim(s: size.size) == to_string(text.length())
     && oid != empty_blob_oid
 }
 
 test fn a_lease_claim_is_stored_as_exactly_its_bytes_in_the_bare_store_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
     let store = join([dir as String, "/store.git"], "")
-    let ready = git.Plumbing.InitBareAt(address: GitWorktreeAt { path: dir }, path: store as FilePath).exit_code == 0
-    let address = devboot_store_address(store_root: store, repo_root: dir as String)
-    let hashed = git.Plumbing.HashObjectWriteStdin(address: address, content: "producer=witness")
-    ready && hashed.exit_code == 0 && holds_exactly(address: address, oid: trim(s: hashed.oid), text: "producer=witness")
+    let ready = extdeps.git.plumbing.git.Plumbing.InitBareAt(address: extdeps.git.plumbing.GitWorktreeAt { path: dir }, path: store as std.types.FilePath).exit_code == 0
+    let address = gunbc.devboot.transport.devboot_store_address(store_root: store, repo_root: dir as String)
+    let hashed = extdeps.git.plumbing.git.Plumbing.HashObjectWriteStdin(address: address, content: "producer=witness")
+    ready && hashed.exit_code == 0 && holds_exactly(address: address, oid: std.algebra.trim(s: hashed.oid), text: "producer=witness")
   })
 }
 
 test fn a_staged_entry_is_stored_as_exactly_its_bytes_in_the_worktree_repository_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
-    let ready = git.Core.InitInRepo(repo: dir).success
-    ready && (match stage_text_blob(repo_root: dir as String, text: "subject\nwith two lines\n") {
-      GitOidCommandFailed { exit_code: _, stderr: _ } => false
-      GitOidPresent { oid: oid } => holds_exactly(address: GitWorktreeAt { path: dir }, oid: oid, text: "subject\nwith two lines\n")
+    let ready = extdeps.git.git.Core.InitInRepo(repo: dir).success
+    ready && (match gunbc.devboot.build.stage_text_blob(repo_root: dir as String, text: "subject\nwith two lines\n") {
+      gunbc.devboot.build.GitOidCommandFailed { exit_code: _, stderr: _ } => false
+      gunbc.devboot.build.GitOidPresent { oid: oid } => holds_exactly(address: extdeps.git.plumbing.GitWorktreeAt { path: dir }, oid: oid, text: "subject\nwith two lines\n")
     })
   })
 }
 
 test fn a_path_routed_hash_under_a_clobbered_path_publishes_the_empty_blob_red_control_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
-    let store = join([dir as String, "/store.git"], "") as FilePath
-    let scratch = join([dir as String, "/scratch-object"], "") as FilePath
-    let ready = git.Plumbing.InitBareAt(address: GitWorktreeAt { path: dir }, path: store).exit_code == 0
-    let planted = match run_shell_commands(
-      commands: [ln_symbolic_force_command(target: "/dev/null", link_name: scratch as String)],
-      transport: LocalExec,
+    let store = join([dir as String, "/store.git"], "") as std.types.FilePath
+    let scratch = join([dir as String, "/scratch-object"], "") as std.types.FilePath
+    let ready = extdeps.git.plumbing.git.Plumbing.InitBareAt(address: extdeps.git.plumbing.GitWorktreeAt { path: dir }, path: store).exit_code == 0
+    let planted = match gunbc.command_runner.run_shell_commands(
+      commands: [extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: "/dev/null", link_name: scratch as String)],
+      transport: extdeps.exec.command.LocalExec,
     ) {
-      ExitSuccess => true
-      ExitFailure { code: _, reason: _ } => false
+      std.process.ExitSuccess => true
+      std.process.ExitFailure { code: _, reason: _ } => false
     }
     if !(ready && planted) { false } else {
-      let written = Filesystem.Write(path: scratch as String, content: "producer=witness")
-      let hashed = git.Plumbing.HashObjectWrite(address: GitDirectoryAt { path: store, run_in: dir }, path: scratch)
-      written.success && hashed.exit_code == 0 && trim(s: hashed.oid) == empty_blob_oid
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: scratch as String, content: "producer=witness")
+      let hashed = extdeps.git.plumbing.git.Plumbing.HashObjectWrite(address: extdeps.git.plumbing.GitDirectoryAt { path: store, run_in: dir }, path: scratch)
+      written.success && hashed.exit_code == 0 && std.algebra.trim(s: hashed.oid) == empty_blob_oid
     }
   })
 }

@@ -1,167 +1,141 @@
 module test.claim.spark.gpu_direct_capability_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import extdeps.nvidia.cuda_driver {
-  CudaDeviceAttribute, GpuDirectRdmaSupportedAttribute, DmaBufSupportedAttribute,
-  CudaQueryOutcome, CudaQuerySucceeded, CudaQueryFailed, CudaQueryUnparsed,
-  CudaAcquisitionStage, CudaInitStage, CudaDeviceSelectionStage, CudaAttributeQueryStage,
-  cuda_attribute_outcome, cuda_device_attribute_ordinal, cuda_device_attribute_program,
-}
-import extdeps.nvidia.gpu_direct_rdma {
-  GpuDirectRdmaCapability, GpuDirectRdmaDevicePrerequisiteMet, GpuDirectRdmaDeviceUnsupported, GpuDirectRdmaCapabilityUnread,
-  gpu_direct_rdma_capability, BoolReading, BoolRead, BoolUnread,
-}
-import extdeps.nvidia.nccl {
-  NcclLogLine, NcclGpuMemoryPath, NcclGpuDirectEnabled, NcclGpuDirectDisabled, NcclGpuMemoryPathReading,
-  nccl_parse_log_line, nccl_gpu_memory_path_of_line, nccl_gpu_memory_path_of_text,
-  NcclGpuDirectLineReading, NcclGpuDirectLineEnabled, NcclGpuDirectLineDisabled, NcclNotAGpuDirectLine, NcclGpuDirectLineUnreadable,
-  NcclMemoryPathAgreed, NcclMemoryPathDisagrees, NcclMemoryPathUnreadable, NcclMemoryPathAbsent,
-}
-import gunbc.spark.collective_memory_path_standing {
-  CollectiveMemoryPathStanding, MemoryPathDirectAsCapable, MemoryPathStagedAsPlatformRequires,
-  MemoryPathRuntimeDisabledWhereDevicePermits, MemoryPathObservationDisagrees, MemoryPathStandingUnread,
-  DesiredCollectiveMemoryPath, DirectRegistrationWhereDevicePermits, HostStagingAccepted,
-  collective_memory_path_standing,
-  MemoryPathProducersContradict,
-  MemoryPathDefectStanding, DefectEstablished, NoDefectEstablished, DefectStandingUnread, EvidenceContradicts,
-  memory_path_defect_standing,
-}
 
 test fn w_a_well_formed_reply_parses_to_its_value() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 1") {
-    CudaQuerySucceeded { value: v } => v == 1
-    CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
-    CudaQueryUnparsed { cause: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 1") {
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: v } => v == 1
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => false
   }
 }
 
 test fn w_a_zero_from_a_succeeding_query_is_a_reading() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 0") {
-    CudaQuerySucceeded { value: v } => v == 0
-    CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
-    CudaQueryUnparsed { cause: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 0") {
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: v } => v == 0
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => false
   }
 }
 
 test fn w_a_failed_query_is_not_an_unsupported_answer() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 3 0") {
-    CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 3 && match st { CudaAttributeQueryStage => true, _ => false }
-    CudaQuerySucceeded { value: _ } => false
-    CudaQueryUnparsed { cause: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 3 0") {
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 3 && match st { extdeps.nvidia.cuda_driver.CudaAttributeQueryStage => true, _ => false }
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => false
   }
 }
 
 test fn w_a_reply_for_another_attribute_is_refused() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "124 0 0 0 1") {
-    CudaQueryUnparsed { cause: _ } => true
-    CudaQuerySucceeded { value: _ } => false
-    CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "124 0 0 0 1") {
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => true
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
   }
 }
 
 test fn w_a_truncated_reply_refuses_rather_than_reading_a_zero() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0") {
-    CudaQueryUnparsed { cause: _ } => true
-    CudaQuerySucceeded { value: _ } => false
-    CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0") {
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => true
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
   }
 }
 
 test fn w_a_non_numeric_field_refuses() -> Bool {
-  match cuda_attribute_outcome(a: DmaBufSupportedAttribute, stdout: "124 0 0 0 yes") {
-    CudaQueryUnparsed { cause: _ } => true
-    CudaQuerySucceeded { value: _ } => false
-    CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.DmaBufSupportedAttribute, stdout: "124 0 0 0 yes") {
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => true
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: _, result_code: _, raw_reply: _ } => false
   }
 }
 
 test fn w_the_query_program_names_the_attribute_ordinal() -> Bool {
-  string_contains(s: cuda_device_attribute_program(a: DmaBufSupportedAttribute) as String,
-                  pattern: to_string(cuda_device_attribute_ordinal(a: DmaBufSupportedAttribute)))
+  string_contains(s: extdeps.nvidia.cuda_driver.cuda_device_attribute_program(a: extdeps.nvidia.cuda_driver.DmaBufSupportedAttribute) as String,
+                  pattern: to_string(extdeps.nvidia.cuda_driver.cuda_device_attribute_ordinal(a: extdeps.nvidia.cuda_driver.DmaBufSupportedAttribute)))
 }
 
-data gb10: NonEmptyStr = "a unified-memory platform" as NonEmptyStr
+data gb10: std.types.NonEmptyStr = "a unified-memory platform" as std.types.NonEmptyStr
 
 test fn w_both_attributes_zero_is_unsupported() -> Bool {
-  match gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQuerySucceeded { value: 0 }) {
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => true
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
-    GpuDirectRdmaCapabilityUnread { cause: _ } => false
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }), dma_buf: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 })) {
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => true
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: _ } => false
   }
 }
 
 test fn w_peer_memory_support_names_its_mechanism() -> Bool {
-  match gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 1 }, dma_buf: CudaQuerySucceeded { value: 0 }) {
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => true
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => false
-    GpuDirectRdmaCapabilityUnread { cause: _ } => false
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 1 }), dma_buf: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 })) {
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => true
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: _ } => false
   }
 }
 
 test fn w_dma_buf_alone_does_not_overturn_an_unsupported_device() -> Bool {
-  match gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQuerySucceeded { value: 1 }) {
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => true
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
-    GpuDirectRdmaCapabilityUnread { cause: _ } => false
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }), dma_buf: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 1 })) {
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => true
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: _ } => false
   }
 }
 
 test fn w_a_failed_decider_query_leaves_the_capability_unread() -> Bool {
-  match gpu_direct_rdma_capability(platform: gb10, device_api: CudaQueryFailed { stage: CudaAttributeQueryStage, result_code: 3, raw_reply: "116 0 0 3 -1" as NonEmptyStr }, dma_buf: CudaQuerySucceeded { value: 0 }) {
-    GpuDirectRdmaCapabilityUnread { cause: _ } => true
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => false
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: (extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: extdeps.nvidia.cuda_driver.CudaAttributeQueryStage, result_code: 3, raw_reply: "116 0 0 3 -1" as std.types.NonEmptyStr }), dma_buf: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 })) {
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: _ } => true
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
   }
 }
 
 test fn w_a_failed_secondary_query_does_not_unread_a_decided_negative() -> Bool {
-  match gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQueryFailed { stage: CudaAttributeQueryStage, result_code: 3, raw_reply: "116 0 0 3 -1" as NonEmptyStr }) {
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => true
-    GpuDirectRdmaCapabilityUnread { cause: _ } => false
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }), dma_buf: (extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: extdeps.nvidia.cuda_driver.CudaAttributeQueryStage, result_code: 3, raw_reply: "116 0 0 3 -1" as std.types.NonEmptyStr })) {
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => true
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
   }
 }
 
-fn memory_path_of(raw: String) -> NcclGpuDirectLineReading {
-  match nccl_parse_log_line(raw: raw) {
-    Absent => NcclNotAGpuDirectLine
-    Present { value: l } => nccl_gpu_memory_path_of_line(line: l)
+fn memory_path_of(raw: String) -> extdeps.nvidia.nccl.NcclGpuDirectLineReading {
+  match extdeps.nvidia.nccl.nccl_parse_log_line(raw: raw) {
+    Absent => extdeps.nvidia.nccl.NcclNotAGpuDirectLine
+    Present { value: l } => extdeps.nvidia.nccl.nccl_gpu_memory_path_of_line(line: l)
   }
 }
 
 test fn w_a_disabled_line_reads_as_host_staged() -> Bool {
   match memory_path_of(raw: "spark-0c75:385:385 [0] NCCL INFO NET/IB : GPU Direct RDMA Disabled for HCA 0 'rocep1s0f1'") {
-    NcclGpuDirectLineDisabled { read_from: _ } => true
-    NcclGpuDirectLineEnabled { read_from: _ } => false
-    NcclNotAGpuDirectLine => false
-    NcclGpuDirectLineUnreadable { cause: _ } => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineDisabled { read_from: _ } => true
+    extdeps.nvidia.nccl.NcclGpuDirectLineEnabled { read_from: _ } => false
+    extdeps.nvidia.nccl.NcclNotAGpuDirectLine => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineUnreadable { cause: _ } => false
   }
 }
 
 test fn w_an_enabled_line_reads_as_registered() -> Bool {
   match memory_path_of(raw: "spark-0c75:385:385 [0] NCCL INFO NET/IB : GPU Direct RDMA Enabled for HCA 0 'rocep1s0f1'") {
-    NcclGpuDirectLineEnabled { read_from: _ } => true
-    NcclGpuDirectLineDisabled { read_from: _ } => false
-    NcclNotAGpuDirectLine => false
-    NcclGpuDirectLineUnreadable { cause: _ } => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineEnabled { read_from: _ } => true
+    extdeps.nvidia.nccl.NcclGpuDirectLineDisabled { read_from: _ } => false
+    extdeps.nvidia.nccl.NcclNotAGpuDirectLine => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineUnreadable { cause: _ } => false
   }
 }
 
 test fn w_the_network_announcement_does_not_answer_the_memory_path() -> Bool {
   match memory_path_of(raw: "spark-0c75:385:385 [0] NCCL INFO Using network IB") {
-    NcclNotAGpuDirectLine => true
-    NcclGpuDirectLineUnreadable { cause: _ } => false
-    NcclGpuDirectLineDisabled { read_from: _ } => false
-    NcclGpuDirectLineEnabled { read_from: _ } => false
+    extdeps.nvidia.nccl.NcclNotAGpuDirectLine => true
+    extdeps.nvidia.nccl.NcclGpuDirectLineUnreadable { cause: _ } => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineDisabled { read_from: _ } => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineEnabled { read_from: _ } => false
   }
 }
 
 test fn w_a_gdr_line_with_an_unknown_state_is_unreadable_not_absent() -> Bool {
   match memory_path_of(raw: "spark-0c75:385:385 [0] NCCL INFO NET/IB : GPU Direct RDMA Partial for HCA 0 'rocep1s0f1'") {
-    NcclGpuDirectLineUnreadable { cause: _ } => true
-    NcclNotAGpuDirectLine => false
-    NcclGpuDirectLineDisabled { read_from: _ } => false
-    NcclGpuDirectLineEnabled { read_from: _ } => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineUnreadable { cause: _ } => true
+    extdeps.nvidia.nccl.NcclNotAGpuDirectLine => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineDisabled { read_from: _ } => false
+    extdeps.nvidia.nccl.NcclGpuDirectLineEnabled { read_from: _ } => false
   }
 }
 
@@ -171,204 +145,204 @@ data gdr_enabled_ib: String = "spark-0c75:385:385 [0] NCCL INFO NET/IB : GPU Dir
 data gdr_unknown_ib: String = "spark-0c75:385:385 [0] NCCL INFO NET/IB : GPU Direct RDMA Partial for HCA 0 'rocep1s0f1'"
 data nccl_unrelated: String = "spark-0c75:385:385 [0] NCCL INFO Using network IB"
 
-fn capture(lines: List<String>) -> String { join(lines, "\n") }
+fn capture(lines: std.types.List<String>) -> String { join(lines, "\n") }
 
 test fn w_agreeing_disabled_lines_fold_to_disabled_with_their_count() -> Bool {
-  match nccl_gpu_memory_path_of_text(captured_text: capture(lines: [nccl_unrelated, gdr_disabled_ib, gdr_disabled_gin])) {
-    NcclMemoryPathAgreed { path: NcclGpuDirectDisabled { read_from: _ }, readings: n } => n == 2
+  match extdeps.nvidia.nccl.nccl_gpu_memory_path_of_text(captured_text: capture(lines: [nccl_unrelated, gdr_disabled_ib, gdr_disabled_gin])) {
+    extdeps.nvidia.nccl.NcclMemoryPathAgreed { path: extdeps.nvidia.nccl.NcclGpuDirectDisabled { read_from: _ }, readings: n } => n == 2
     _ => false
   }
 }
 
 test fn w_lines_that_disagree_refuse_to_answer() -> Bool {
-  match nccl_gpu_memory_path_of_text(captured_text: capture(lines: [gdr_disabled_ib, gdr_enabled_ib])) {
-    NcclMemoryPathDisagrees { causes: _ } => true
+  match extdeps.nvidia.nccl.nccl_gpu_memory_path_of_text(captured_text: capture(lines: [gdr_disabled_ib, gdr_enabled_ib])) {
+    extdeps.nvidia.nccl.NcclMemoryPathDisagrees { causes: _ } => true
     _ => false
   }
 }
 
 test fn w_an_unreadable_gdr_line_refuses_the_capture_and_is_not_absence() -> Bool {
-  match nccl_gpu_memory_path_of_text(captured_text: capture(lines: [gdr_disabled_ib, gdr_unknown_ib, gdr_disabled_gin])) {
-    NcclMemoryPathUnreadable { causes: cs } => count(cs) == 1
+  match extdeps.nvidia.nccl.nccl_gpu_memory_path_of_text(captured_text: capture(lines: [gdr_disabled_ib, gdr_unknown_ib, gdr_disabled_gin])) {
+    extdeps.nvidia.nccl.NcclMemoryPathUnreadable { causes: cs } => count(cs) == 1
     _ => false
   }
 }
 
 test fn w_a_capture_with_no_gdr_line_is_absent() -> Bool {
-  match nccl_gpu_memory_path_of_text(captured_text: capture(lines: [nccl_unrelated])) {
-    NcclMemoryPathAbsent => true
+  match extdeps.nvidia.nccl.nccl_gpu_memory_path_of_text(captured_text: capture(lines: [nccl_unrelated])) {
+    extdeps.nvidia.nccl.NcclMemoryPathAbsent => true
     _ => false
   }
 }
 
-fn defect_established(s: CollectiveMemoryPathStanding) -> Bool {
-  match memory_path_defect_standing(policy: DirectRegistrationWhereDevicePermits, s: s) {
-    EvidenceContradicts { cause: _ } => false
-    DefectEstablished { cause: _ } => true
-    NoDefectEstablished { because: _ } => false
-    DefectStandingUnread { cause: _ } => false
+fn defect_established(s: gunbc.spark.collective_memory_path_standing.CollectiveMemoryPathStanding) -> Bool {
+  match gunbc.spark.collective_memory_path_standing.memory_path_defect_standing(policy: gunbc.spark.collective_memory_path_standing.DirectRegistrationWhereDevicePermits, s: s) {
+    gunbc.spark.collective_memory_path_standing.EvidenceContradicts { cause: _ } => false
+    gunbc.spark.collective_memory_path_standing.DefectEstablished { cause: _ } => true
+    gunbc.spark.collective_memory_path_standing.NoDefectEstablished { because: _ } => false
+    gunbc.spark.collective_memory_path_standing.DefectStandingUnread { cause: _ } => false
   }
 }
 
-fn no_defect_established(s: CollectiveMemoryPathStanding) -> Bool {
-  match memory_path_defect_standing(policy: DirectRegistrationWhereDevicePermits, s: s) {
-    EvidenceContradicts { cause: _ } => false
-    NoDefectEstablished { because: _ } => true
-    DefectEstablished { cause: _ } => false
-    DefectStandingUnread { cause: _ } => false
+fn no_defect_established(s: gunbc.spark.collective_memory_path_standing.CollectiveMemoryPathStanding) -> Bool {
+  match gunbc.spark.collective_memory_path_standing.memory_path_defect_standing(policy: gunbc.spark.collective_memory_path_standing.DirectRegistrationWhereDevicePermits, s: s) {
+    gunbc.spark.collective_memory_path_standing.EvidenceContradicts { cause: _ } => false
+    gunbc.spark.collective_memory_path_standing.NoDefectEstablished { because: _ } => true
+    gunbc.spark.collective_memory_path_standing.DefectEstablished { cause: _ } => false
+    gunbc.spark.collective_memory_path_standing.DefectStandingUnread { cause: _ } => false
   }
 }
 
-fn defect_standing_unread(s: CollectiveMemoryPathStanding) -> Bool {
-  match memory_path_defect_standing(policy: DirectRegistrationWhereDevicePermits, s: s) {
-    EvidenceContradicts { cause: _ } => false
-    DefectStandingUnread { cause: _ } => true
-    DefectEstablished { cause: _ } => false
-    NoDefectEstablished { because: _ } => false
+fn defect_standing_unread(s: gunbc.spark.collective_memory_path_standing.CollectiveMemoryPathStanding) -> Bool {
+  match gunbc.spark.collective_memory_path_standing.memory_path_defect_standing(policy: gunbc.spark.collective_memory_path_standing.DirectRegistrationWhereDevicePermits, s: s) {
+    gunbc.spark.collective_memory_path_standing.EvidenceContradicts { cause: _ } => false
+    gunbc.spark.collective_memory_path_standing.DefectStandingUnread { cause: _ } => true
+    gunbc.spark.collective_memory_path_standing.DefectEstablished { cause: _ } => false
+    gunbc.spark.collective_memory_path_standing.NoDefectEstablished { because: _ } => false
   }
 }
 
-data staged: NcclGpuMemoryPathReading = NcclMemoryPathAgreed { path: NcclGpuDirectDisabled { read_from: "NET/IB : GPU Direct RDMA Disabled for HCA 0" as NonEmptyStr }, readings: 1 }
+data staged: extdeps.nvidia.nccl.NcclGpuMemoryPathReading = extdeps.nvidia.nccl.NcclMemoryPathAgreed { path: extdeps.nvidia.nccl.NcclGpuDirectDisabled { read_from: "NET/IB : GPU Direct RDMA Disabled for HCA 0" as std.types.NonEmptyStr }, readings: 1 }
 
 test fn w_staged_on_an_incapable_platform_is_not_a_defect() -> Bool {
-  let s = collective_memory_path_standing(
-    capability: gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQuerySucceeded { value: 0 }),
+  let s = gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(
+    capability: extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }, dma_buf: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }),
     observed: staged)
   no_defect_established(s: s)
-    && match s { MemoryPathStagedAsPlatformRequires { platform: _, capability_receipt: _, observed_from: _ } => true, _ => false }
+    && match s { gunbc.spark.collective_memory_path_standing.MemoryPathStagedAsPlatformRequires { platform: _, capability_receipt: _, observed_from: _ } => true, _ => false }
 }
 
 test fn w_staged_on_a_capable_platform_is_a_defect_under_the_direct_policy() -> Bool {
-  let s = collective_memory_path_standing(
-    capability: gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 1 }, dma_buf: CudaQuerySucceeded { value: 0 }),
+  let s = gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(
+    capability: extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 1 }, dma_buf: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }),
     observed: staged)
   defect_established(s: s)
-    && match s { MemoryPathRuntimeDisabledWhereDevicePermits { capability_receipt: _, observed_from: _ } => true, _ => false }
+    && match s { gunbc.spark.collective_memory_path_standing.MemoryPathRuntimeDisabledWhereDevicePermits { capability_receipt: _, observed_from: _ } => true, _ => false }
 }
 
 test fn w_an_unread_capability_refuses_to_decide() -> Bool {
-  let s = collective_memory_path_standing(
-    capability: gpu_direct_rdma_capability(platform: gb10, device_api: CudaQueryFailed { stage: CudaAttributeQueryStage, result_code: 3, raw_reply: "116 0 0 3 -1" as NonEmptyStr }, dma_buf: CudaQuerySucceeded { value: 0 }),
+  let s = gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(
+    capability: extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: extdeps.nvidia.cuda_driver.CudaAttributeQueryStage, result_code: 3, raw_reply: "116 0 0 3 -1" as std.types.NonEmptyStr }, dma_buf: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }),
     observed: staged)
   defect_standing_unread(s: s)
-    && match s { MemoryPathStandingUnread { cause: _ } => true, _ => false }
+    && match s { gunbc.spark.collective_memory_path_standing.MemoryPathStandingUnread { cause: _ } => true, _ => false }
 }
 
 test fn w_a_device_unsupported_reply_folds_to_unsupported_with_no_defect() -> Bool {
-  let capability = gpu_direct_rdma_capability(
+  let capability = extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(
     platform: gb10,
-    device_api: cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 0"),
-    dma_buf: cuda_attribute_outcome(a: DmaBufSupportedAttribute, stdout: "124 0 0 0 0"),
+    device_api: extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 0"),
+    dma_buf: extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.DmaBufSupportedAttribute, stdout: "124 0 0 0 0"),
   )
   match capability {
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } =>
-      no_defect_established(s: collective_memory_path_standing(capability: capability, observed: staged))
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
-    GpuDirectRdmaCapabilityUnread { cause: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } =>
+      no_defect_established(s: gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(capability: capability, observed: staged))
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: _ } => false
   }
 }
 
 test fn w_a_probe_that_could_not_run_is_unread_and_not_unsupported() -> Bool {
-  match gpu_direct_rdma_capability(
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(
     platform: gb10,
-    device_api: cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: ""),
-    dma_buf: cuda_attribute_outcome(a: DmaBufSupportedAttribute, stdout: ""),
+    device_api: extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: ""),
+    dma_buf: extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.DmaBufSupportedAttribute, stdout: ""),
   ) {
-    GpuDirectRdmaCapabilityUnread { cause: _ } => true
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => false
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: _ } => true
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } => false
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } => false
   }
 }
 
 
-data enabled_announcement: NcclGpuMemoryPathReading = NcclMemoryPathAgreed { path: NcclGpuDirectEnabled { read_from: "NET/IB : GPU Direct RDMA Enabled for HCA 0" as NonEmptyStr }, readings: 1 }
+data enabled_announcement: extdeps.nvidia.nccl.NcclGpuMemoryPathReading = extdeps.nvidia.nccl.NcclMemoryPathAgreed { path: extdeps.nvidia.nccl.NcclGpuDirectEnabled { read_from: "NET/IB : GPU Direct RDMA Enabled for HCA 0" as std.types.NonEmptyStr }, readings: 1 }
 
 test fn w_an_incapable_device_announcing_a_registered_path_is_a_contradiction() -> Bool {
-  let s = collective_memory_path_standing(
-    capability: gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQuerySucceeded { value: 0 }),
+  let s = gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(
+    capability: extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }, dma_buf: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }),
     observed: enabled_announcement)
   match s {
-    MemoryPathProducersContradict { capability_receipt: _, observed_from: _ } =>
-      match memory_path_defect_standing(policy: DirectRegistrationWhereDevicePermits, s: s) {
-        EvidenceContradicts { cause: _ } => true
-        DefectEstablished { cause: _ } => false
-        NoDefectEstablished { because: _ } => false
-        DefectStandingUnread { cause: _ } => false
+    gunbc.spark.collective_memory_path_standing.MemoryPathProducersContradict { capability_receipt: _, observed_from: _ } =>
+      match gunbc.spark.collective_memory_path_standing.memory_path_defect_standing(policy: gunbc.spark.collective_memory_path_standing.DirectRegistrationWhereDevicePermits, s: s) {
+        gunbc.spark.collective_memory_path_standing.EvidenceContradicts { cause: _ } => true
+        gunbc.spark.collective_memory_path_standing.DefectEstablished { cause: _ } => false
+        gunbc.spark.collective_memory_path_standing.NoDefectEstablished { because: _ } => false
+        gunbc.spark.collective_memory_path_standing.DefectStandingUnread { cause: _ } => false
       }
     _ => false
   }
 }
 
 test fn w_a_contradiction_does_not_read_as_no_defect() -> Bool {
-  let s = collective_memory_path_standing(
-    capability: gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQuerySucceeded { value: 0 }),
+  let s = gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(
+    capability: extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }, dma_buf: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }),
     observed: enabled_announcement)
   !no_defect_established(s: s) && !defect_standing_unread(s: s)
 }
 
 test fn w_a_failed_cuinit_refuses_even_with_a_plausible_value() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 3 0 0 1") {
-    CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 3 && match st { CudaInitStage => true, _ => false }
-    CudaQuerySucceeded { value: _ } => false
-    CudaQueryUnparsed { cause: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 3 0 0 1") {
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 3 && match st { extdeps.nvidia.cuda_driver.CudaInitStage => true, _ => false }
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => false
   }
 }
 
 test fn w_a_failed_device_selection_refuses_even_with_a_plausible_value() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 101 0 1") {
-    CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 101 && match st { CudaDeviceSelectionStage => true, _ => false }
-    CudaQuerySucceeded { value: _ } => false
-    CudaQueryUnparsed { cause: _ } => false
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 101 0 1") {
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 101 && match st { extdeps.nvidia.cuda_driver.CudaDeviceSelectionStage => true, _ => false }
+    extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: _ } => false
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => false
   }
 }
 
 test fn w_staged_on_a_capable_platform_is_not_a_defect_when_staging_is_accepted() -> Bool {
-  let s = collective_memory_path_standing(
-    capability: gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 1 }, dma_buf: CudaQuerySucceeded { value: 0 }),
+  let s = gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(
+    capability: extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 1 }, dma_buf: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }),
     observed: staged)
-  match memory_path_defect_standing(policy: HostStagingAccepted, s: s) {
-    NoDefectEstablished { because: _ } => true
+  match gunbc.spark.collective_memory_path_standing.memory_path_defect_standing(policy: gunbc.spark.collective_memory_path_standing.HostStagingAccepted, s: s) {
+    gunbc.spark.collective_memory_path_standing.NoDefectEstablished { because: _ } => true
     _ => false
   }
 }
 
 test fn w_a_failed_cuinit_with_the_real_sentinel_reads_as_an_init_failure() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 100 0 0 -1") {
-    CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 100 && match st { CudaInitStage => true, _ => false }
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 100 0 0 -1") {
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 100 && match st { extdeps.nvidia.cuda_driver.CudaInitStage => true, _ => false }
     _ => false
   }
 }
 
 test fn w_a_failed_device_selection_with_the_real_sentinel_reads_as_a_selection_failure() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 101 0 -1") {
-    CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 101 && match st { CudaDeviceSelectionStage => true, _ => false }
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 101 0 -1") {
+    extdeps.nvidia.cuda_driver.CudaQueryFailed { stage: st, result_code: rc, raw_reply: _ } => rc == 101 && match st { extdeps.nvidia.cuda_driver.CudaDeviceSelectionStage => true, _ => false }
     _ => false
   }
 }
 
 test fn w_a_negative_value_after_a_clean_chain_is_unparsed() -> Bool {
-  match cuda_attribute_outcome(a: GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 -1") {
-    CudaQueryUnparsed { cause: _ } => true
+  match extdeps.nvidia.cuda_driver.cuda_attribute_outcome(a: extdeps.nvidia.cuda_driver.GpuDirectRdmaSupportedAttribute, stdout: "116 0 0 0 -1") {
+    extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: _ } => true
     _ => false
   }
 }
 
 test fn w_the_device_api_fact_survives_an_unread_dma_buf_attribute() -> Bool {
-  match gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 1 }, dma_buf: CudaQueryUnparsed { cause: "fixture" as NonEmptyStr }) {
-    GpuDirectRdmaDevicePrerequisiteMet { dma_buf: d, capability_receipt: _ } =>
-      match d { BoolUnread { cause: _ } => true, BoolRead { value: _ } => false }
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 1 }), dma_buf: (extdeps.nvidia.cuda_driver.CudaQueryUnparsed { cause: "fixture" as std.types.NonEmptyStr })) {
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: d, capability_receipt: _ } =>
+      match d { extdeps.nvidia.gpu_direct_rdma.BoolUnread { cause: _ } => true, extdeps.nvidia.gpu_direct_rdma.BoolRead { value: _ } => false }
     _ => false
   }
 }
 
 test fn w_disagreeing_nccl_lines_contradict_rather_than_go_unread() -> Bool {
-  let s = collective_memory_path_standing(
-    capability: gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQuerySucceeded { value: 0 }),
-    observed: NcclMemoryPathDisagrees { causes: ["one HCA enabled, one disabled" as NonEmptyStr] })
+  let s = gunbc.spark.collective_memory_path_standing.collective_memory_path_standing(
+    capability: extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }, dma_buf: extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }),
+    observed: extdeps.nvidia.nccl.NcclMemoryPathDisagrees { causes: ["one HCA enabled, one disabled" as std.types.NonEmptyStr] })
   match s {
-    MemoryPathObservationDisagrees { causes: _ } =>
-      match memory_path_defect_standing(policy: DirectRegistrationWhereDevicePermits, s: s) {
-        EvidenceContradicts { cause: _ } => true
+    gunbc.spark.collective_memory_path_standing.MemoryPathObservationDisagrees { causes: _ } =>
+      match gunbc.spark.collective_memory_path_standing.memory_path_defect_standing(policy: gunbc.spark.collective_memory_path_standing.DirectRegistrationWhereDevicePermits, s: s) {
+        gunbc.spark.collective_memory_path_standing.EvidenceContradicts { cause: _ } => true
         _ => false
       }
     _ => false
@@ -377,22 +351,22 @@ test fn w_disagreeing_nccl_lines_contradict_rather_than_go_unread() -> Bool {
 
 test fn w_a_disabled_prefixed_unknown_state_is_unreadable() -> Bool {
   match memory_path_of(raw: "spark-0c75:385:385 [0] NCCL INFO NET/IB : GPU Direct RDMA DisabledButUnknown for HCA 0 'rocep1s0f1'") {
-    NcclGpuDirectLineUnreadable { cause: _ } => true
+    extdeps.nvidia.nccl.NcclGpuDirectLineUnreadable { cause: _ } => true
     _ => false
   }
 }
 
 test fn w_an_enabled_prefixed_unknown_state_is_unreadable() -> Bool {
   match memory_path_of(raw: "spark-0c75:385:385 [0] NCCL INFO NET/IB : GPU Direct RDMA EnabledPartial for HCA 0 'rocep1s0f1'") {
-    NcclGpuDirectLineUnreadable { cause: _ } => true
+    extdeps.nvidia.nccl.NcclGpuDirectLineUnreadable { cause: _ } => true
     _ => false
   }
 }
 
 test fn w_an_unsupported_device_keeps_its_dma_buf_reading() -> Bool {
-  match gpu_direct_rdma_capability(platform: gb10, device_api: CudaQuerySucceeded { value: 0 }, dma_buf: CudaQuerySucceeded { value: 1 }) {
-    GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: d, capability_receipt: _ } =>
-      match d { BoolRead { value: v } => v, BoolUnread { cause: _ } => false }
+  match extdeps.nvidia.gpu_direct_rdma.gpu_direct_rdma_capability(platform: gb10, device_api: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 0 }), dma_buf: (extdeps.nvidia.cuda_driver.CudaQuerySucceeded { value: 1 })) {
+    extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: d, capability_receipt: _ } =>
+      match d { extdeps.nvidia.gpu_direct_rdma.BoolRead { value: v } => v, extdeps.nvidia.gpu_direct_rdma.BoolUnread { cause: _ } => false }
     _ => false
   }
 }

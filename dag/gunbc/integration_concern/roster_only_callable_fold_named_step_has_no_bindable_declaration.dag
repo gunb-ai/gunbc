@@ -1,77 +1,73 @@
 module gunbc.integration_concern.roster_only_callable_fold_named_step_has_no_bindable_declaration
 
-import std.algebra { FreeSemigroup }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
 
-data roster_only_callable_fold_named_step_has_no_bindable_declaration: IntegrationConcern = IntegrationConcern {
+data roster_only_callable_fold_named_step_has_no_bindable_declaration: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "roster_only_callable_fold_named_step_has_no_bindable_declaration",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_call_lowering"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_call_lowering"),
     requirement: "A call to one of the seven roster-only callable builtins (fold, all, any, filter, flat_map, map, sort_by) whose callable port carries a NAMED top-level function reference should resolve, lower and emit exactly as the same call with an inline closure literal does, because the two spellings are semantically identical. Today only the literal form lowers: the named form survives as a call to the builtin head, which has no .dag declaration (roster row only), so resolve refuses resolve_reason_unbound_symbol at the head token. EIGHT in-closure sites were found by the seed 'unlisted ... use' oracle plus jolly-eagle-502's static rule over the 167-module N7 read set, all of them `fold`: v2.compiler.body_lowering_fold body_lower_last_child_optional at 4229 (MEASURED stop, bytes 203052..203056) and body_lower_body_after_eq_token at 4305; v2.compiler.service_realization at 321/332 (positional_walk_step) and 323/340/349 (edge_name_step); std.algebra map_from_entries at 278 (pipe form, map_entry_insert). FOUR out-of-closure named-step siblings of the same rule, NOT wrapped here (outside N7 closure), are extdeps/git.dag:486 and :511, extdeps/git/object_store.dag:1712, gunbc/systemd_run.dag:320. TRIGGER: any call that binds a roster-only builtin as a callee. TWO candidate repairs, both stated because it is not established which is the earliest boundary: (A) fold_call_lowering eta-expands a named step reference into the fn-literal form it already lowers, i.e. it rewrites `f: named_step` to `f: fn(acc, e) { named_step(acc: acc, e: e) }` in place; this is exact and total for a declared callable, needs NO new declaration and NO roster change, and is precisely the transform the interim applied by hand at all eight sites. (B) give the seven roster-only builtins a single bindable .dag authority (the kernel-names one-dag-authority work, char_at-style identity + projection row + rt bridge). (A) does NOT require (B): the port that fold_call_lowering inspects for an fn-literal body is the STEP slot, which eta-expansion fills regardless of the builtin head's authority, so the roster head being a non-declaration is orthogonal to (A). Whether fold_lowering.dag:107 rules out (A) is stated in the question below; it does not obviously do so. FIRST (bare `first`, distinct from the seven callable-port builtins): `first` is likewise roster-only (no `fn first` anywhere; only seed row std_algebra.rs:658 collection_first_shape) and std.algebra does NOT export `first`, so it cannot be imported; it has a DECLARED equivalent std.algebra :: list_head<T>(xs) -> Optional<T> (algebra.dag:1342) with identical signature and meaning, so the interim rewrote the five in-closure bare `first(list)` call sites (v2.compiler.body_lowering_fold at 564/4658/12331/12705 and v2.compiler.resolve at 896) to list_head(xs: ...); all five have Absent/Present arms so the swap is meaning-preserving, and only body_lowering_fold:4658 (bytes 225401..225406) is route-MEASURED — the other four are same-rule sites rewritten together pending driver-row confirmation they are reached. The general repair for `first` shares the seven's kernel-names one-.dag-authority boundary.",
-    standing: RequirementUnestablished { decided_by: "a semantic-owner ruling on v2.compiler.fold_lowering (is fold's refusal of a non-fn-literal body a permanent shape contract, or a fail-closed guard that (A) satisfies by supplying the literal?) and on kernel-names / the roster authority (does the general repair belong to (B) as a single .dag authority, or is (A) sufficient with no new declaration?); the manager's position is that the general repair is not to be judged blind and is routed to the operator, and that it is not the names-homed lane's to land" },
+    standing: gunbc.integration_concern.RequirementUnestablished { decided_by: "a semantic-owner ruling on v2.compiler.fold_lowering (is fold's refusal of a non-fn-literal body a permanent shape contract, or a fail-closed guard that (A) satisfies by supplying the literal?) and on kernel-names / the roster authority (does the general repair belong to (B) as a single .dag authority, or is (A) sufficient with no new declaration?); the manager's position is that the general repair is not to be judged blind and is routed to the operator, and that it is not the names-homed lane's to land" },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_call_lowering"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_call_lowering"),
     tail: [
-      decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_recurrence_encoding"),
-      decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_last_child_optional"),
-      decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_body_after_eq_token"),
-      decl_ref(module_path: "v2.compiler.service_realization", decl_name: "positional_walk_step"),
-      decl_ref(module_path: "v2.compiler.service_realization", decl_name: "edge_name_step"),
-      decl_ref(module_path: "std.algebra", decl_name: "map_from_entries"),
-      decl_ref(module_path: "std.algebra", decl_name: "map_entry_insert"),
-      decl_ref(module_path: "std.algebra", decl_name: "list_head"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_recurrence_encoding"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_last_child_optional"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_body_after_eq_token"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.service_realization", decl_name: "positional_walk_step"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.service_realization", decl_name: "edge_name_step"),
+      std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_from_entries"),
+      std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_entry_insert"),
+      std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "list_head"),
     ],
   },
   question: "Should a named-step reference at the callable port of a roster-only callable builtin resolve and lower, and if so by which rule? fold_lowering.dag:107 states that a fold call carrying no fn-literal iteration body refuses with fold_lowering_shape_invalid and the lowering NEVER fabricates a loop. Reading that as written: fold_recurrence_encoding builds the loop encoding Bind { acc := init, Loop { step, domain, carrier, bound, realized } } and needs a visible step body to do so, which is why the guard refuses when the step slot is not an fn-literal. Candidate (A) eta-expansion satisfies that guard by synthesizing an fn-literal whose body is a direct call to the named step, so the step slot IS an fn-literal when fold_recurrence_encoding reads it; on this reading (A) is not ruled out by :107 and needs neither a new declaration nor a roster change. I do NOT have a ruling that :107 forbids (A), so I do not assert it ruled out; the residual unknown is whether fold_recurrence_encoding accepts a call-as-step (a call node whose callee binds), or requires the step body inlined, in which case (A) must first resolve the named step's declaration and collapses onto the same 'roster row is not a declaration' boundary as (B). Earliest-boundary between (A) and (B) is therefore unresolved and owed to the semantic owner.",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "9e075395160d4c271da224d862907647229ad1ac",
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_last_child_optional") },
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_last_child_optional") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_body_after_eq_token") },
-          CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_call_lowering") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_body_after_eq_token") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_call_lowering") },
         ],
       },
       account: "MEASURED (jolly-eagle-502 native route at 9e075395160, after ProductionEdge cleared): all eight N7 members carried exactly three diagnostics, identical across members, the fatal being resolve_reason_unbound_symbol on bare `fold` at body_lowering_fold bytes 203052..203056 (token 'fold', line 4229) with resolve_reason_declarer_refused on normalize as the fatal element. 86 fold sites in that module pass an inline closure literal and resolve; the two that pass a named step (4229, 4305) are the ones that refuse — the discriminating measurement that ties the class to the named-step form, not to fold itself. universe=population=8, file_refusals=0.",
     },
     tail: [
-      ConcernSighting {
+      gunbc.integration_concern.ConcernSighting {
         revision: "1e587e9a8323acfdeebc0dfb6bcdcc818b52225c",
-        evidence: FreeSemigroup {
-          head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.service_realization", decl_name: "positional_walk_step") },
+        evidence: std.algebra.FreeSemigroup {
+          head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.service_realization", decl_name: "positional_walk_step") },
           tail: [
-            CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.service_realization", decl_name: "edge_name_step") },
-            CitesDeclaration { declaration: decl_ref(module_path: "std.algebra", decl_name: "map_from_entries") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.service_realization", decl_name: "edge_name_step") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "map_from_entries") },
           ],
         },
         account: "INTERIM (this PR, #17401 head 1e587e9a832): all eight in-closure named-step fold ports rewritten to the corpus's own binding-preserving idiom (f: named_step -> f: fn(acc, e) { named_step(acc: acc, e: e) }, the shape mount_establishment.dag:358 / roadmap_launch_admission.dag:708 already use); same callee, same args, same result; no new declaration, no roster row touched. Seed gate over the 167: exit 0, 170 emitted, 0 blocking. FIVE non-blocking 'declared-type inhabitance is UNMODELED at the direct call argument for parameter' advisories were newly surfaced by the wraps (std.algebra map_from_entries at 278: parameter 'acc' and parameter 'entry'; v2.compiler.service_realization edge_name_step at 323/340/349: parameter 'acc'), because a value-passed step became a direct call whose arguments now flow through the inhabitance relation before that class is dispositioned. They are counted, not read as acceptance, and are the only diagnostic movement the interim caused.",
       },
-      ConcernSighting {
+      gunbc.integration_concern.ConcernSighting {
         revision: "58e9199827eb84b891d61143f45c237cd210e765",
-        evidence: FreeSemigroup {
-          head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_fn_signature_bindings_refusal") },
+        evidence: std.algebra.FreeSemigroup {
+          head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_fn_signature_bindings_refusal") },
           tail: [
-            CitesDeclaration { declaration: decl_ref(module_path: "std.algebra", decl_name: "list_head") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "list_head") },
           ],
         },
         account: "INTERIM (this follow-up, names-homed import family): the MEASURED roster-only stop was bare `first` at v2:compiler/body_lowering_fold bytes 225401..225406 (line 4660, `match first(repeated_name_edges(...))`), fatal declarer_refused @ normalize; `first` has no .dag declaration and is not exported by std.algebra (p4 probe: importing `first` from std.algebra is a HARD emit error, 146 diagnostics). Routing (quiet-bear-113): rewrite the refusing `first(x)` to `list_head(xs: x)` importing list_head from std.algebra (declared at algebra.dag:1342, Empty=>Absent / Cons => Present head, the roster row's own signature). Rewrote all five in-closure first( call sites (blf 564/4658/12331/12705, resolve 896) — binders named `first` (head: first / fn(first) / match first) left untouched; every rewritten site's arms are Absent/Present, so meaning-preserving. This is the SAME interim-for-kernel-names pattern as the fold wraps; no new declaration, no roster row touched.",
       },
-      ConcernSighting {
+      gunbc.integration_concern.ConcernSighting {
         revision: "861afd6059bddb9d11e9fd3b7b84f3daa6a10f11",
-        evidence: FreeSemigroup {
-          head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.service_realization", decl_name: "status_class_label_of_digit") },
+        evidence: std.algebra.FreeSemigroup {
+          head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.service_realization", decl_name: "status_class_label_of_digit") },
           tail: [
-            CitesDeclaration { declaration: decl_ref(module_path: "std.integer", decl_name: "int_to_decimal_string") },
-            CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_status_class_atom_optional") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.integer", decl_name: "int_to_decimal_string") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_lower_status_class_atom_optional") },
           ],
         },
         account: "DISPOSITION (snappy-seal-194, adhoc native-seven seed-only-callable-builtin lane; reading-measured; family ledger under this row). to_string: MEASURED stop at r17 (main 89bbc141463, record gunbc#17460) resolve_reason_unbound_symbol at v2:compiler/body_lowering_fold bytes 601989..601998 (token to_string, inside symbol_intern_lexeme(lexeme: concat(to_string(n), 'xx')) with n an Int), fatal declarer_refused @ normalize; cleared by #17459 (PR A, MERGED at this revision 861afd6059b) — the site now reads status_class_label_of_digit(digit: n), a new fn in v2.compiler.service_realization whose body is symbol_intern_lexeme(lexeme: concat(int_to_decimal_string(value: digit), 'xx')), so the Nxx class label has ONE source shared with http_status_class_label (root generalization of the fork). r18 @ 861afd6059b (record gunbc#17462, verify_row 46/0) contains ZERO to_string occurrences in driver-rows.jsonl, so both to_string sites (blf 12085, service_realization 151) are gone from the run; in-run heal 'FixedPoint mirrors=179 artifacts=11', tree-delta none. The declared conversion std.integer::int_to_decimal_string (integer.dag:321, no implicit stringify) is the executor; NO fn to_string is minted (no roster-spelling fork), and the host route still binds the roster to_string. #17461 (PR B, merged at 4c6d93ffecc, head 04470092eb1) additionally migrated three acyclic Int/Nat sites (std.operator_realization 371; std.literal_elaboration 376; extdeps.ietf.http_semantics 138 and 158 via the declared std.integer::nat_to_int) to int_to_decimal_string — DESIGN (the declared conversion vs the undeclared stringify closed_grounded_substrate rules out), NOT a measured refusal; measured only by r19. THREE cycle-blocked to_string sites stay OPEN (std.checked_arithmetic 97/98; std.decimal 37/39; std.content_hash 410): each sits below std.integer and cannot import it (cycles via std.measure / std.induction / std.decl_ref); per manager HOLD — if a run stops on one, the question is which layer Int-to-decimal rendering belongs at (its users sit below std.integer), decided before any code, not by cutting an edge into std.integer. concat and count: NOT refusals of this class — r17 measured the bare 3-arg concat at v2:std/qualified_name.dag:348 as BINDING natively (no refusal) and gunbc.plans.names_without_imports s6 agrees concat/count bind via the collection roster; the static rule (no fn home plus no mint row implies refusal) is UNSOUND (jolly-eagle-502 concat refutation), so grep sweeps must not be priced as native walls; no concat/count change made. map_get, map_keys, flat_map, sort_by: cleared by #17411 — call sites migrated to the declared std.map / std.algebra equivalents, no roster-spelling declaration minted. The seven named-step builtins (fold, all, any, filter, flat_map, map, sort_by) and first are UNCHANGED by this lane: their general repair is the kernel-names one-.dag-authority boundary (candidate A fold_call_lowering eta-expansion of a named step, or candidate B a single bindable .dag authority); the interim binding-preserving fn-literal wraps remain on main; filter/any/map/fold with an inline closure literal lower via v2.compiler.fold_lowering and only the NAMED-step form refuses — so this row stays disposition Open. Reported not stubbed (no faithful .dag body expressible in their home): FinitePowerSet set_contains/set_insert/empty_set (own row gunbc.integration_concern.finite_power_set_has_no_bindable_dag_construction_authority), parse_int, split (arity fork), sorted_map_keys. SEPARATE not this class: the r18 next wall resolve_reason_unbound_symbol at v2:std/list_introduction.dag bytes 4333..4341 (token TypeNode, line 81) is an import-family defect (a declared sum alternative missing from one import list), owned by the import lane, not a seed-only callable builtin.",
       },
     ],
   },
-  disposition: Open,
+  disposition: gunbc.integration_concern.Open,
 }

@@ -1,31 +1,26 @@
 module v2.test.claim.self_host_contract.parse_emitted_contract
 
-import std.algebra { Cons, Empty, list_snoc_item }
-import v2.compiler.parse { prepare_grammar }
-import v2.extdeps.languages.dag { dag_grammar }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.grammar { ParseGrammar, ModeledGrammar, VoidGrammar, GrammarRoot, GrammarProduction, Nonterminal }
 
-fn psc_prepares(grammar: ParseGrammar) -> Bool {
-  match prepare_grammar(grammar: grammar) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+fn psc_prepares(grammar: v2.std.grammar.ParseGrammar) -> Bool {
+  match v2.compiler.parse.prepare_grammar(grammar: grammar) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn psc_grammar_with_undefined_nonterminal() -> ParseGrammar {
-  match dag_grammar() {
-    VoidGrammar => VoidGrammar
-    ModeledGrammar { root: root } => match root.productions {
-      Empty => VoidGrammar
-      Cons { head: donor, tail: _ } => ModeledGrammar {
-        root: GrammarRoot {
+fn psc_grammar_with_undefined_nonterminal() -> v2.std.grammar.ParseGrammar {
+  match v2.extdeps.languages.dag.dag_grammar() {
+    v2.std.grammar.VoidGrammar => v2.std.grammar.VoidGrammar
+    v2.std.grammar.ModeledGrammar { root: root } => match root.productions {
+      std.algebra.Empty => v2.std.grammar.VoidGrammar
+      std.algebra.Cons { head: donor, tail: _ } => v2.std.grammar.ModeledGrammar {
+        root: v2.std.grammar.GrammarRoot {
           start: root.start,
-          productions: list_snoc_item(
+          productions: std.algebra.list_snoc_item(
             xs: root.productions,
-            item: GrammarProduction {
+            item: v2.std.grammar.GrammarProduction {
               name: ^self_host_witness_dangling,
-              expression: Nonterminal { production: ^self_host_witness_undefined },
+              expression: v2.std.grammar.Nonterminal { production: ^self_host_witness_undefined },
               emitted: donor.emitted
             }
           ),
@@ -38,8 +33,8 @@ fn psc_grammar_with_undefined_nonterminal() -> ParseGrammar {
 
 fn psc_mutant_is_modeled() -> Bool {
   match psc_grammar_with_undefined_nonterminal() {
-    VoidGrammar => false
-    ModeledGrammar { root: _ } => true
+    v2.std.grammar.VoidGrammar => false
+    v2.std.grammar.ModeledGrammar { root: _ } => true
   }
 }
 
@@ -48,7 +43,7 @@ fn parse_emitted_contract_holds(inject_fault: Bool) -> Bool {
   if inject_fault {
     invalid_accepted
   } else {
-    psc_mutant_is_modeled() && psc_prepares(grammar: dag_grammar()) && !invalid_accepted
+    psc_mutant_is_modeled() && psc_prepares(grammar: v2.extdeps.languages.dag.dag_grammar()) && !invalid_accepted
   }
 }
 

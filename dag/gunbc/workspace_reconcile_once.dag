@@ -1,69 +1,43 @@
 module gunbc.workspace_reconcile_once
 
-import std.types { String, NonEmptyStr, List, Timestamp }
-import std.algebra { trim }
-import extdeps.exec.command { LocalExec }
-import extdeps.languages.bash.invocation { bash_program_command }
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import gunbc.command_runner { run_shell_command_capture }
-import product.placement_supply { HostIdentity }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.fabric.fabric_allocation_store { fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
-import gunbc.executor_privileged_operation { executor_privileged_operation_shell_command }
-import gunbc.workspace_commissioning_dispatch_operations { workspace_dispatch_operation }
-import gunbc.workspace_allocation { workspace_request_json }
-import gunbc.workspace_allocation_store { WorkspaceAllocation }
-import gunbc.workspace_allocation_reservation { workspace_demand }
-import product.fabric.demand { debt_payoff_objective }
-import gunbc.workspace_allocation_convergence { WorkspaceConvergenceObservation, WorkspaceConvergenceUnobserved }
-import gunbc.workspace_offer_producer {
-  WorkspaceHostOfferAdmission, WorkspaceHostOfferAdmitted, WorkspaceHostOfferUnmet,
-  workspace_host_offer_decode, WorkspaceHostOfferDecoded, WorkspaceHostOfferUndecodable,
-}
-import gunbc.workspace_prepare_convergence { workspace_prepare_convergence_from_observations }
-import gunbc.workspace_demo_preparation_policy { workspace_demo_evidence, workspace_demo_policy, workspace_demo_buy, workspace_demo_attempt }
 
 type WorkspaceHostOfferReading
-  = WorkspaceHostOffersRead { host: HostIdentity, admissions: List<WorkspaceHostOfferAdmission>, unmet: List<NonEmptyStr> }
-  | WorkspaceHostOffersRefused { host: HostIdentity, reason: NonEmptyStr }
+  = WorkspaceHostOffersRead { host: product.host_identity.HostIdentity, admissions: std.types.List<gunbc.workspace_offer_producer.WorkspaceHostOfferAdmission>, unmet: std.types.List<std.types.NonEmptyStr> }
+  | WorkspaceHostOffersRefused { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr }
 
-fn workspace_candidate_hosts() -> List<HostIdentity> {
-  fold(workspace_execution_slot_identities(), init: [], f: (acc, slot) =>
+fn workspace_candidate_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  fold(gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities(), init: [], f: (acc, slot) =>
     if any(acc, seen => (seen as String) == (slot.host as String)) { acc } else { acc + [slot.host] })
 }
 
-fn workspace_host_offer_reading(host: HostIdentity, output: String) -> WorkspaceHostOfferReading {
-  let lines = filter(split(trim(s: output), separator: "\n"), line => trim(s: line) != "")
+fn workspace_host_offer_reading(host: product.host_identity.HostIdentity, output: String) -> WorkspaceHostOfferReading {
+  let lines = filter(split(std.algebra.trim(s: output), separator: "\n"), line => std.algebra.trim(s: line) != "")
   if lines.count() == 0 { WorkspaceHostOffersRefused { host: host, reason: "host observer returned no offer lines" } }
   else {
-    let decoded = map(lines, line => workspace_host_offer_decode(text: line, expected_host: host))
-    let undecodable = flat_map(decoded, d => match d { WorkspaceHostOfferUndecodable { host: _, reason: r } => [r] WorkspaceHostOfferDecoded { read: _ } => [] })
-    if undecodable.count() > 0 { WorkspaceHostOffersRefused { host: host, reason: concat("host offer refused: ", join(map(undecodable, r => r as String), "; ")) as NonEmptyStr } }
+    let decoded = map(lines, line => gunbc.workspace_offer_producer.workspace_host_offer_decode(text: line, expected_host: host))
+    let undecodable = flat_map(decoded, d => match d { gunbc.workspace_offer_producer.WorkspaceHostOfferUndecodable { host: _, reason: r } => [r] gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: _ } => [] })
+    if undecodable.count() > 0 { WorkspaceHostOffersRefused { host: host, reason: concat("host offer refused: ", join(map(undecodable, r => r as String), "; ")) as std.types.NonEmptyStr } }
     else { WorkspaceHostOffersRead { host: host,
-      admissions: flat_map(decoded, d => match d { WorkspaceHostOfferDecoded { read: WorkspaceHostOfferAdmitted { admission: a } } => [a] WorkspaceHostOfferDecoded { read: WorkspaceHostOfferUnmet { host: _, reason: _ } } => [] WorkspaceHostOfferUndecodable { host: _, reason: _ } => [] }),
-      unmet: flat_map(decoded, d => match d { WorkspaceHostOfferDecoded { read: WorkspaceHostOfferUnmet { host: _, reason: r } } => [r] WorkspaceHostOfferDecoded { read: WorkspaceHostOfferAdmitted { admission: _ } } => [] WorkspaceHostOfferUndecodable { host: _, reason: _ } => [] }) } }
+      admissions: flat_map(decoded, d => match d { gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferAdmitted { admission: a } } => [a] gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: _, reason: _ } } => [] gunbc.workspace_offer_producer.WorkspaceHostOfferUndecodable { host: _, reason: _ } => [] }),
+      unmet: flat_map(decoded, d => match d { gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: _, reason: r } } => [r] gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferAdmitted { admission: _ } } => [] gunbc.workspace_offer_producer.WorkspaceHostOfferUndecodable { host: _, reason: _ } => [] }) } }
   }
 }
 
-fn workspace_observe_candidate(host: HostIdentity, local_host: HostIdentity, release_dir: NonEmptyStr, request_text: String) -> WorkspaceHostOfferReading {
+fn workspace_observe_candidate(host: product.host_identity.HostIdentity, local_host: product.host_identity.HostIdentity, release_dir: std.types.NonEmptyStr, request_text: String) -> WorkspaceHostOfferReading {
   if (host as String) != (local_host as String) {
     WorkspaceHostOffersRefused { host: host, reason: "cross-host offer transport is not realized; only the coordinator's own host is observed" }
   } else {
-    let command = join(["printf '%s' ", posix_single_quote(spelling: request_text), " | ",
-      executor_privileged_operation_shell_command(op: workspace_dispatch_operation(release_dir: release_dir, function: "workspace_dispatch_offer_cli"))], "")
-    match run_shell_command_capture(command: bash_program_command(script: command), transport: LocalExec) {
-      ProcessOutputPresent { text } => workspace_host_offer_reading(host: host, output: text)
-      ProcessOutputAbsent => WorkspaceHostOffersRefused { host: host, reason: "installed host offer observer returned nothing" }
-      ProcessRefused { exit_code: _, stderr: _ } => WorkspaceHostOffersRefused { host: host, reason: "installed host offer observer refused" }
+    let command = join(["printf '%s' ", extdeps.posix.shell_command_language.posix_single_quote(spelling: request_text), " | ",
+      gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.workspace_commissioning_dispatch_operations.workspace_dispatch_operation(release_dir: release_dir, function: "workspace_dispatch_offer_cli"))], "")
+    match gunbc.command_runner.run_shell_command_capture(command: extdeps.languages.bash.invocation.bash_program_command(script: command), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessOutputPresent { text } => workspace_host_offer_reading(host: host, output: text)
+      extdeps.shell.exec.ProcessOutputAbsent => WorkspaceHostOffersRefused { host: host, reason: "installed host offer observer returned nothing" }
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => WorkspaceHostOffersRefused { host: host, reason: "installed host offer observer refused" }
     }
   }
 }
 
-fn workspace_reading_refusals(readings: List<WorkspaceHostOfferReading>) -> List<String> {
+fn workspace_reading_refusals(readings: std.types.List<WorkspaceHostOfferReading>) -> std.types.List<String> {
   flat_map(readings, r => match r {
     WorkspaceHostOffersRefused { host: h, reason: why } => [concat(h as String, concat(": ", why as String))]
     WorkspaceHostOffersRead { host: h, admissions: _, unmet: u } => map(u, why => concat(h as String, concat(": ", why as String)))
@@ -71,10 +45,10 @@ fn workspace_reading_refusals(readings: List<WorkspaceHostOfferReading>) -> List
 }
 
 type WorkspaceHostJoin
-  = WorkspaceHostJoined { admissions: List<WorkspaceHostOfferAdmission> }
+  = WorkspaceHostJoined { admissions: std.types.List<gunbc.workspace_offer_producer.WorkspaceHostOfferAdmission> }
   | WorkspaceHostJoinRefused { reason: String }
 
-fn workspace_join_host_readings(readings: List<WorkspaceHostOfferReading>) -> WorkspaceHostJoin {
+fn workspace_join_host_readings(readings: std.types.List<WorkspaceHostOfferReading>) -> WorkspaceHostJoin {
   let refused = flat_map(readings, r => match r {
     WorkspaceHostOffersRefused { host: h, reason: why } => [concat(h as String, concat(": ", why as String))]
     WorkspaceHostOffersRead { host: _, admissions: _, unmet: _ } => []
@@ -88,20 +62,20 @@ fn workspace_join_host_readings(readings: List<WorkspaceHostOfferReading>) -> Wo
   else { WorkspaceHostJoined { admissions: admissions } }
 }
 
-fn workspace_reconcile_prepare(store: FabricStorageBinding, allocation: WorkspaceAllocation,
-  local_host: HostIdentity, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
+fn workspace_reconcile_prepare(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, allocation: gunbc.workspace_allocation_store.WorkspaceAllocation,
+  local_host: product.host_identity.HostIdentity, release_dir: std.types.NonEmptyStr) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
   let request = allocation.request
-  let request_text = serialize_json(v: workspace_request_json(request: request))
+  let request_text = extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation.workspace_request_json(request: request))
   let readings = map(workspace_candidate_hosts(), host => workspace_observe_candidate(host: host, local_host: local_host, release_dir: release_dir, request_text: request_text))
   match workspace_join_host_readings(readings: readings) {
-    WorkspaceHostJoinRefused { reason: why } => WorkspaceConvergenceUnobserved { reason: why }
+    WorkspaceHostJoinRefused { reason: why } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: why }
     WorkspaceHostJoined { admissions: admissions } => {
-    let evidence = workspace_demo_evidence(admissions: admissions, request: request)
-    match fabric_allocation_store(tree: host_state_tree()) {
-      FabricAllocationStoreUnready { detail } => WorkspaceConvergenceUnobserved { reason: detail as String }
-      FabricAllocationStoreReady { store: cells } => workspace_prepare_convergence_from_observations(store: store, cells: cells, request: request,
-        attempt: workspace_demo_attempt(demand: workspace_demand(request: request, submitted_at: allocation.recorded_at, buy: workspace_demo_buy(), objective: debt_payoff_objective)),
-        evidence: evidence, policy: workspace_demo_policy(request: request, submitted_at: allocation.recorded_at, evidence: evidence),
+    let evidence = gunbc.workspace_demo_preparation_policy.workspace_demo_evidence(admissions: admissions, request: request)
+    match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail as String }
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: cells } => gunbc.workspace_prepare_convergence.workspace_prepare_convergence_from_observations(store: store, cells: cells, request: request,
+        attempt: gunbc.workspace_demo_preparation_policy.workspace_demo_attempt(demand: gunbc.workspace_allocation_reservation.workspace_demand(request: request, submitted_at: allocation.recorded_at, buy: gunbc.workspace_demo_preparation_policy.workspace_demo_buy(), objective: product.fabric.demand.debt_payoff_objective)),
+        evidence: evidence, policy: gunbc.workspace_demo_preparation_policy.workspace_demo_policy(request: request, submitted_at: allocation.recorded_at, evidence: evidence),
         submitted_at: allocation.recorded_at)
     }
     }
