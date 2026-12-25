@@ -1502,6 +1502,23 @@ struct ModuleRequest {
 
 type ModuleRequests = std::collections::BTreeMap<String, ModuleRequest>;
 
+fn request_builtin_result(names: &mut ModuleRequests, result: &crate::v1_std_core::Node) {
+    if result.inferred.is_some()
+        || result.connective != crate::v1_std_core::Connective::NoConnective
+    {
+        return;
+    }
+    let Some((owner, member)) = result.name.rsplit_once('.') else {
+        return;
+    };
+    let target = names.entry(owner.to_owned()).or_default();
+    target.implicit = true;
+    target.members.insert(member.to_owned());
+    for argument in result.children.iter() {
+        request_builtin_result(names, argument);
+    }
+}
+
 fn demanded_module_names(
     parsed: &ParsedSource,
     original: &ParsedSource,
@@ -1568,16 +1585,15 @@ fn demanded_module_names(
     }
 
     let mut wildcards = Vec::new();
+    let mut imported = HashSet::new();
     for import in crate::v1_std_core::module_imports(tree.clone()).iter() {
         let target = names.entry(import.name.clone()).or_default();
         if crate::v1_std_core::import_is_all(import.clone()) {
             wildcards.push(import.name.clone());
         } else {
-            target.members.extend(
-                crate::v1_std_core::import_specific_names_at(import.clone(), si.clone())
-                    .iter()
-                    .cloned(),
-            );
+            let members = crate::v1_std_core::import_specific_names_at(import.clone(), si.clone());
+            imported.extend(members.iter().cloned());
+            target.members.extend(members.iter().cloned());
         }
     }
     let mut references: BTreeSet<String> = refs
@@ -1665,8 +1681,36 @@ fn demanded_module_names(
             }
         }
     }
+    let kernels = crate::std_kernel_spelling::kernel_spelling_rows();
+    let builtins = crate::v1_compiler_infer_method::builtin_function_registry();
+    for callee in &refs.positions.callees {
+        if !selection.declared.contains(callee) && !imported.contains(callee) {
+            if let Some(signature) = builtins.get(callee) {
+                request_builtin_result(&mut names, &signature.returns);
+            }
+        }
+    }
     for spelling in references {
-        if spelling.is_empty() || super::is_substrate_vocabulary(&spelling) {
+        if spelling.is_empty() {
+            continue;
+        }
+        if let Some(row) = kernels.iter().find(|row| row.spelling == spelling) {
+            if selection.declared.contains(&spelling) {
+                names
+                    .entry(self_module.to_owned())
+                    .or_default()
+                    .members
+                    .insert(spelling);
+            } else if !imported.contains(&spelling) {
+                for declaration in row.declarations.iter() {
+                    let target = names.entry(declaration.module_path.clone()).or_default();
+                    target.implicit = true;
+                    target.members.insert(declaration.decl_name.clone());
+                }
+            }
+            continue;
+        }
+        if super::is_substrate_vocabulary(&spelling) {
             continue;
         }
         let root = spelling.split('.').next().unwrap();
