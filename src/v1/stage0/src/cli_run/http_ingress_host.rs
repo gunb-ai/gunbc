@@ -985,7 +985,9 @@ pub(crate) fn serve_wire_response_refusal(
         v1_interpreter::WireTypeDeclaration::Found { module, item } => {
             let authored = crate::v1_std_core::authored_name_at(ctx.source_indices(), item);
             let leaf = authored.rsplit('.').next().unwrap_or(&authored);
-            if module == "extdeps.http.server" && leaf == "ServeWireResponse" {
+            // RED CONTROL B: the module identity check, taken out -- any resolved declaration
+            // with the right leaf is admitted, so the twin's own `ServeWireResponse` answers.
+            if leaf == "ServeWireResponse" {
                 None
             } else {
                 Some(format!(
