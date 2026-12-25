@@ -157,7 +157,7 @@ test fn the_required_job_binds_both_subjects_and_the_audit_builds_only_the_v2_na
     && std.algebra.length(xs: filter(xs: job_names, predicate: fn(n) { n == gunbc.read_set_restore.fast_lane_published_unit_step_name })) == 1
     && cg_required_step_conditions(name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name) == [gunbc.parse_verdict_restore.parse_verdict_pull_request_publish_if()]
     && cg_required_step_conditions(name: gunbc.parse_verdict_restore.parse_verdict_reuse_walk_step_name) == [gunbc.parse_verdict_restore.parse_verdict_reuse_walk_if()]
-    && cg_audit_job_if_condition() == std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: gunbc.ci.repository_ci_profile.gunbc_required_context_name() as String, called_input: gunbc.witness.compiler_gate_workflow.compiler_gate_compose_caller_input_name) }
+    && test.claim.compiler_gate_emit_build_lane_witness.cg_audit_job_if_condition() == std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: gunbc.ci.repository_ci_profile.gunbc_required_context_name() as String, repository: gunbc.ci.repository_ci_profile.gunbc_repository_slug as String) }
 }
 
 test fn the_job_capability_closure_holds() -> Bool {
@@ -755,6 +755,7 @@ test fn the_audit_reads_back_what_it_saved() -> Bool {
     steps_naming_parse_verdict(j: j) == [
       "Walk parse-population and publish its receipts | github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
       "Save parse-verdict receipts to Actions cache | (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main') && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'",
+      "Remove the parse-verdict unit this audit wrote | github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
       "Restore the parse-verdict unit this audit saved | github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'",
       "Refuse unless the saved parse-verdict unit reads back | ",
       "Why this parse-verdict audit is red, and what a red here means | failure()",
@@ -767,8 +768,9 @@ fn script_is_rendered(script: String, pieces: std.types.List<String>) -> Bool {
 }
 
 test fn the_scripts_are_rendered_and_compare_the_whole_identity_file() -> Bool {
-  let unit = ["\"$RESTORED\" '=' 'true'", "'-s' 'gunbc-parse-verdict-receipts.tsv'", "$('cat' 'gunbc-parse-compiler-identity') '=' \"$COMPILER\""]
+  let unit = ["\"$RESTORED\" '=' 'true'", "'-s' 'gunbc-parse-verdict-receipts.tsv'", "'printf' '%s' \"$COMPILER\" | 'cmp' '-s' '-' 'gunbc-parse-compiler-identity'"]
   script_is_rendered(script: gunbc.parse_verdict_restore.parse_verdict_usable_script(), pieces: concat(unit, ["usable=true", "usable=false"]))
     && script_is_rendered(script: gunbc.parse_verdict_restore.parse_verdict_readback_script(), pieces: unit)
-    && script_is_rendered(script: gunbc.read_set_restore.fast_lane_published_unit_script(), pieces: ["\"$RESTORED\" '=' 'true'", "'-x' 'gunbc-fast-lane-native-cli'", "$('cat' 'gunbc-fast-lane-compiler-identity') '=' \"$REQUIRED_JOB_COMPILER\""])
+    && test.claim.compiler_gate_emit_build_lane_witness.script_is_rendered(script: gunbc.read_set_restore.fast_lane_published_unit_script(), pieces: ["\"$RESTORED\" '=' 'true'", "'-x' 'gunbc-fast-lane-native-cli'", "'echo' \"$REQUIRED_JOB_COMPILER\" | 'cmp' '-s' '-' 'gunbc-fast-lane-compiler-identity'"])
+    && test.claim.compiler_gate_emit_build_lane_witness.script_is_rendered(script: gunbc.parse_verdict_restore.parse_verdict_readback_clear_script(), pieces: ["'rm' '-f' 'gunbc-parse-compiler-identity' 'gunbc-parse-verdict-receipts.tsv'"])
 }

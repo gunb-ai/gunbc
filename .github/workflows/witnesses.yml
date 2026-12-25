@@ -773,13 +773,14 @@ jobs:
           key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
           restore-keys: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-
         if: github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
       - name: Check that the restored parse-verdict unit matches this compiler
         id: parse_receipts_usable
         run: |
           set -e
-          if 'test' "$RESTORED" '=' 'true' && 'test' '-s' 'gunbc-parse-verdict-receipts.tsv' && 'test' $('cat' 'gunbc-parse-compiler-identity') '=' "$COMPILER"; then 'echo' 'usable=true' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; else 'echo' 'usable=false' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; fi
+          if 'test' "$RESTORED" '=' 'true' && 'test' '-s' 'gunbc-parse-verdict-receipts.tsv' && 'printf' '%s' "$COMPILER" | 'cmp' '-s' '-' 'gunbc-parse-compiler-identity'; then 'echo' 'usable=true' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; else 'echo' 'usable=false' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; fi
         env:
-          RESTORED: ${{ steps.parse_receipts_.outputs['cache-matched-key'] != '' }}
+          RESTORED: ${{ steps.parse_receipts_.outcome == 'success' && steps.parse_receipts_.outputs['cache-matched-key'] != '' }}
           COMPILER: ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}
         if: github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main'
       - name: Record the restored parse-verdict publication
@@ -825,7 +826,7 @@ jobs:
     runs-on: [self-hosted, linux, arm64]
     needs: [v2-bootstrap]
     timeout-minutes: 90
-    if: "!cancelled() && (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.compose_caller_dag && needs['v2-bootstrap'].result == 'success' && needs['v2-bootstrap'].outputs.parse_verdict_published != 'true')"
+    if: "!cancelled() && (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'gunb-ai/gunbc' && needs['v2-bootstrap'].result == 'success' && needs['v2-bootstrap'].outputs.parse_verdict_published != 'true')"
     permissions:
       contents: read
     steps:
@@ -949,7 +950,7 @@ jobs:
           'test' "$RESTORED" '=' 'true'
           'test' '-x' 'gunbc-fast-lane-native-cli'
           'grep' '-qxE' '[0-9a-f]{64}' 'gunbc-fast-lane-compiler-identity'
-          'test' $('cat' 'gunbc-fast-lane-compiler-identity') '=' "$REQUIRED_JOB_COMPILER"
+          'echo' "$REQUIRED_JOB_COMPILER" | 'cmp' '-s' '-' 'gunbc-fast-lane-compiler-identity'
           'echo' 'compiler_identity='"$REQUIRED_JOB_COMPILER" | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'
           'echo' 'skip=''true' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'
         env:
@@ -1083,6 +1084,11 @@ jobs:
             gunbc-parse-verdict-receipts.tsv
           key: gunbc-materialization-parse-verdict-${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}-${{ steps.parse_population_digest.outputs['population-digest'] }}
         if: (github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main') && steps.parse_population_walk.outcome == 'success' && steps.parse_population_digest.outcome == 'success' && steps.parse_population_digest.outputs['digest-trusted'] == '1'
+      - name: Remove the parse-verdict unit this audit wrote
+        run: |
+          set -e
+          'rm' '-f' 'gunbc-parse-compiler-identity' 'gunbc-parse-verdict-receipts.tsv'
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/main'
       - name: Restore the parse-verdict unit this audit saved
         id: parse_receipts_readback
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
@@ -1096,7 +1102,7 @@ jobs:
       - name: Refuse unless the saved parse-verdict unit reads back
         run: |
           set -e
-          'test' "$RESTORED" '=' 'true' && 'test' '-s' 'gunbc-parse-verdict-receipts.tsv' && 'test' $('cat' 'gunbc-parse-compiler-identity') '=' "$COMPILER"
+          'test' "$RESTORED" '=' 'true' && 'test' '-s' 'gunbc-parse-verdict-receipts.tsv' && 'printf' '%s' "$COMPILER" | 'cmp' '-s' '-' 'gunbc-parse-compiler-identity'
         env:
           RESTORED: ${{ steps.parse_receipts_readback.outputs['cache-hit'] }}
           COMPILER: ${{ steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity || steps.emit_build_v2_native_cli.outputs.compiler_identity }}

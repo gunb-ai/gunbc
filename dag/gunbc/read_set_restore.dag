@@ -547,12 +547,10 @@ fn fast_lane_published_unit_script() -> String {
       fl_cmd(ws: [fl_lit(t: "test"), fl_var(n: "RESTORED"), fl_lit(t: "="), fl_lit(t: gunbc.read_set_schema.fast_lane_skip_true)]),
       fl_cmd(ws: [fl_lit(t: "test"), fl_lit(t: "-x"), fl_lit(t: gunbc.read_set_schema.fast_lane_native_cli_basename)]),
       fl_cmd(ws: [fl_lit(t: "grep"), fl_lit(t: "-qxE"), fl_lit(t: fast_lane_identity_regex()), identity]),
-      fl_cmd(ws: [
-        fl_lit(t: "test"),
-        v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: fl_cmd(ws: [fl_lit(t: "cat"), identity])),
-        fl_lit(t: "="),
-        fl_var(n: "REQUIRED_JOB_COMPILER")
-      ]),
+      gunbc.parse_verdict_restore.parse_verdict_file_is_exactly_test(
+        print: [gunbc.read_set_restore.fl_lit(t: "echo"), gunbc.read_set_restore.fl_var(n: "REQUIRED_JOB_COMPILER")],
+        basename: gunbc.read_set_schema.fast_lane_compiler_identity_basename
+      ),
       fl_output(name: gunbc.read_set_schema.fast_lane_compiler_identity_output, value: fl_var(n: "REQUIRED_JOB_COMPILER")),
       fl_output(name: gunbc.read_set_schema.fast_lane_skip_output, value: fl_lit(t: gunbc.read_set_schema.fast_lane_skip_true)),
     ],

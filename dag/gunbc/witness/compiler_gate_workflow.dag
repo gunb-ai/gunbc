@@ -720,6 +720,11 @@ fn compiler_gate_audit_tail_bound_steps() -> std.types.List<CompilerGateBoundSte
       step_name: gunbc.parse_verdict_publish.parse_verdict_save_step_name(),
     },
     CompilerGateBoundStep {
+      step: gunbc.parse_verdict_restore.parse_verdict_readback_clear_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.parse_verdict_restore.parse_verdict_readback_clear_step_name,
+    },
+    CompilerGateBoundStep {
       step: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step(),
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step_name,
@@ -772,7 +777,7 @@ fn compiler_gate_parse_verdict_audit_job_of(profile: gunbc.ci.repository_ci_prof
       needs: [profile.roster.required_context as String],
       env: std.optional.Present { value: compiler_gate_required_job_env() },
       outputs: none,
-      if_condition: std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: profile.roster.required_context as String, called_input: compiler_gate_compose_caller_input_name) },
+      if_condition: std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: profile.roster.required_context as String, repository: profile.repository) },
       timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: profile.roster.timeout) },
       continue_on_error: none,
       concurrency: none,
