@@ -305,25 +305,29 @@ fn native_file_refusal_at(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol,
     v2.std.diagnostic.SourcePortLocus { anchor: _, file: f, extent: e } => native_file_refusal_textual(file: f, extent: e, path: path, lines: lines)
     v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: inv } => v2.compiler.native_test_vocabulary.FileRefusalAtInvariant { invariant: inv }
     v2.std.diagnostic.DeclarationLocus { declaration: q } => v2.compiler.native_test_vocabulary.FileRefusalAtDeclaration { declaration: q }
-    v2.std.diagnostic.NodeLocus { anchor: a } =>
-      if native_census_claim_proven_by(index: spans, node: a.at.node) {
-        match a.at.node.occurrence_id {
-          std.occurrence_identity.OccurrencePending { caused_by: cause } =>
-            match v2.std.provenance.span_index_textual_locus_optional(index: spans, id: cause) {
-              std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtSpanNotRecorded { occurrence: cause, file: path }
-              std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
-            }
-          _ =>
-            match v2.std.provenance.node_authored_span_optional(node: a.at.node, index: spans) {
-              std.optional.Absent => native_census_node_span_loss(node: a.at.node, file: path)
-              std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
-            }
+    v2.std.diagnostic.NodeLocus { anchor: a } => match a.at.node.occurrence_id {
+      std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } =>
+        if native_census_claim_proven_by(index: spans, node: a.at.node) {
+          native_census_proven_span(node: a.at.node, path: path, spans: spans, lines: lines)
+        } else {
+          v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceUnowned { occurrence: cause.occurrence }
         }
-      } else {
-        match native_census_owner_key(node: a.at.node) {
-          std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceSynthetic
-          std.optional.Present { value: id } => v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceUnowned { occurrence: id }
-        }
+      _ => native_census_proven_span(node: a.at.node, path: path, spans: spans, lines: lines)
+    }
+  }
+}
+
+fn native_census_proven_span(node: v2.std.node.Node, path: v2.std.node.Symbol, spans: v2.std.provenance.SpanIndex, lines: v2.std.source_position.SourcePositionIndex) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
+  match node.occurrence_id {
+    std.occurrence_identity.OccurrencePending { caused_by: cause } =>
+      match v2.std.provenance.span_index_textual_locus_optional(index: spans, id: cause) {
+        std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtSpanNotRecorded { occurrence: cause, file: path }
+        std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
+      }
+    _ =>
+      match v2.std.provenance.node_authored_span_optional(node: node, index: spans) {
+        std.optional.Absent => native_census_node_span_loss(node: node, file: path)
+        std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
       }
   }
 }

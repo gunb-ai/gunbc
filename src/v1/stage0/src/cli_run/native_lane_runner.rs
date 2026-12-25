@@ -1707,67 +1707,79 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         .get("_variant")
         .and_then(|v| v.as_str())
         .ok_or_else(|| format!("file refusal locus carries no _variant: {at}"))?;
-    // A place is only a place when its parts are the right kinds: a file names a file, a line,
-    // a column and an occurrence number count. A value of another kind is refused by field name
-    // rather than printed as if it located something.
-    let named_file = |name: &str| -> Result<String, String> {
-        let v = at
-            .get(name)
-            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))?;
-        if v.is_str() {
-            Ok(v.to_string())
-        } else {
-            Err(format!("{variant} field {name} is not a file name: {at}"))
+    let field = |name: &str| {
+        at.get(name)
+            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))
+    };
+    let numbered = |name: &str| -> Result<u64, String> {
+        match field(name)?.as_u64() {
+            Some(0) => Err(format!("{variant} field {name} is not a positive whole number")),
+            Some(n) => Ok(n),
+            None => Err(format!("{variant} field {name} is not a whole number")),
         }
     };
-    let whole = |name: &str| -> Result<i64, String> {
-        let v = at
-            .get(name)
-            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))?;
-        v.as_i64()
-            .ok_or_else(|| format!("{variant} field {name} is not a whole number: {at}"))
+    let column = |name: &str| -> Result<u64, String> {
+        match field(name)?.get("value") {
+            None => Err(format!("{variant} field {name} carries no value")),
+            Some(value) => match value.as_u64() {
+                Some(0) => Err(format!(
+                    "{variant} field {name} value is not a positive whole number"
+                )),
+                Some(n) => Ok(n),
+                None => Err(format!("{variant} field {name} value is not a whole number")),
+            },
+        }
     };
-    // `byte_column` and `occurrence` are brands, so their number sits in `value`.
-    let branded_whole = |name: &str| -> Result<i64, String> {
-        let v = at
-            .get(name)
-            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))?;
-        v.get("value")
-            .ok_or_else(|| format!("{variant} field {name} carries no value: {at}"))?
-            .as_i64()
-            .ok_or_else(|| format!("{variant} field {name} value is not a whole number: {at}"))
+    let counted = |name: &str| -> Result<u64, String> {
+        match field(name)?.get("value") {
+            None => Err(format!("{variant} field {name} carries no value")),
+            Some(value) => match value.as_u64() {
+                Some(n) => Ok(n),
+                None => Err(format!("{variant} field {name} value is not a whole number")),
+            },
+        }
+    };
+    let named = |name: &str, what: &str| -> Result<String, String> {
+        let value = field(name)?;
+        if value.is_str() {
+            Ok(value.to_string())
+        } else {
+            Err(format!("{variant} field {name} is not {what}"))
+        }
     };
     Ok(match variant {
-        "FileRefusalAtLine" => format!("{}:{}", whole("line")?, branded_whole("byte_column")?),
+        "FileRefusalAtLine" => format!("{}:{}", numbered("line")?, column("byte_column")?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
-        "FileRefusalAtOtherFile" => format!("<other-file {}>", named_file("file")?),
-        "FileRefusalAtInvariant" => format!("<invariant {}>", at.get("invariant").ok_or_else(|| format!("{variant} carries no invariant: {at}"))?),
-        "FileRefusalAtDeclaration" => format!("<declaration {}>", at.get("declaration").ok_or_else(|| format!("{variant} carries no declaration: {at}"))?),
-        "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
+        "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "file name")?),
         "FileRefusalAtOtherFileLine" => format!(
             "<other-file {} at {}:{}>",
-            named_file("file")?,
-            whole("line")?,
-            branded_whole("byte_column")?
+            named("file", "file name")?,
+            numbered("line")?,
+            column("byte_column")?
         ),
+        "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "name")?),
+        "FileRefusalAtDeclaration" => {
+            let value = field("declaration")?;
+            if !value.is_object() {
+                return Err(format!("{variant} field declaration is not a qualified name"));
+            }
+            format!("<declaration {value}>")
+        }
         "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
-        "FileRefusalAtOccurrenceUnowned" => format!("<occurrence-unowned {}>", branded_whole("occurrence")?),
-        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", named_file("file")?),
+        "FileRefusalAtOccurrenceUnowned" => {
+            format!("<occurrence-unowned {}>", counted("occurrence")?)
+        }
+        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", named("file", "file name")?),
         "FileRefusalAtSpanNotRecorded" => format!(
             "<span-not-recorded {} in {}>",
-            branded_whole("occurrence")?,
-            named_file("file")?
+            counted("occurrence")?,
+            named("file", "file name")?
         ),
+        "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
         other => return Err(format!("unknown file refusal locus variant {other}: {at}")),
     })
 }
 
-/// THE REFUSED FILES, NAMED, WITH THE CHAIN STRUCTURED. The summary used to carry
-/// `file_refusals=N` and nothing else, so each identity lived only in driver-rows.jsonl, and a
-/// reader who grepped reasons there saw the chain HEAD (identical on every file) far more often
-/// than the cause -- 209 heads to 1 cause in one run, read three times as the cause. Here the
-/// fatal cause leads each line and the head is printed only as `head=` when it differs, after a
-/// grouped tally of FATAL causes, which is the population a causal account is about.
 fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
     // First-seen order, one map probe per refusal (gunbc.design_argument::how_to_work bare minimum cost: no linear
     // scan per row, whatever the cause count is today).
@@ -6175,6 +6187,52 @@ mod tests {
         assert!(file_refusal_at_text(&at)
             .unwrap_err()
             .contains("field occurrence carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_line_of_zero() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 0,
+            "byte_column": { "value": 1 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a positive whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_column_of_zero() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 1,
+            "byte_column": { "value": 0 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field byte_column value is not a positive whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_invariant_that_is_not_a_name() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtInvariant",
+            "invariant": false
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field invariant is not a name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_declaration_that_is_not_a_qualified_name() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": 5
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field declaration is not a qualified name"));
     }
 
     /// ACCEPTED FILES' ADVISORIES ARE DECODED BY IDENTITY AND COUNTED. Two accepted files, one
