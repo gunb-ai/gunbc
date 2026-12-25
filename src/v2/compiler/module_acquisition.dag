@@ -32,7 +32,7 @@ type AcquiredModule {
 
 type AcquiredOrigin
   = AcquiredFromFile
-  | AcquiredDerivedRoster { inputs: std.types.List<String> }
+  | AcquiredDerivedRoster { inputs: std.types.List<String>, siblings: std.types.List<DerivedSiblingRead> }
 
 type DerivedRosterRefusal
   = DerivedRosterOccupied { file: v2.compiler.source_authority.ModuleFileRef }
@@ -87,7 +87,7 @@ type CandidateVerdict
   | CandidateUnknown
   | CandidateRefusedBy { lookup: v2.compiler.source_authority.ReferenceLookup }
   | CandidateTreeUnbound { tree: v2.std.cross_tree.import_model.SourceRootRef }
-  | CandidateDerived { module: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String, content: String, rows: std.types.List<DerivedRowRead>, inputs: std.types.List<String> }
+  | CandidateDerived { module: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String, content: String, rows: std.types.List<DerivedRowRead>, inputs: std.types.List<String>, siblings: std.types.List<DerivedSiblingRead> }
   | CandidateDerivedRefused { refusal: AcquisitionRefusal }
 
 type DerivedRowRead {
@@ -180,6 +180,10 @@ type HeldReadLookup
   = HeldReadFor { read: HeldSourceRead }
   | HeldReadNone
   | HeldReadMisfiled { held: v2.compiler.source_authority.ModuleFileRef }
+
+fn held_source_read_of(file: v2.compiler.source_authority.ModuleFileRef, content: String) -> HeldSourceRead {
+  HeldSourceRead { file: file, content: content }
+}
 
 fn held_read_of(held: std.types.Map<String, HeldSourceRead>, file: v2.compiler.source_authority.ModuleFileRef) -> HeldReadLookup {
   match std.algebra.map_lookup(m: held, key: v2.compiler.source_authority.module_file_key(file: file)) {
@@ -524,7 +528,8 @@ fn acquisition_derive_candidate(
             host_directory: directory,
             content: content,
             rows: derived_rows_to_admit(state: read, roster: roster, siblings: siblings, members: members),
-            inputs: inputs
+            inputs: inputs,
+            siblings: siblings
           }
         }
       }
@@ -693,8 +698,8 @@ fn acquisition_refusal_at(d: v2.std.diagnostic.NonEmptyDiagnostics, content: Str
   }
 }
 
-fn acquisition_parse(env: AcquisitionEnv, file: v2.compiler.source_authority.ModuleFileRef, content: String) -> MemberParse {
-  match acquisition_parsed(env: env, file: file, content: content) {
+fn member_parse_from_outcome(file: v2.compiler.source_authority.ModuleFileRef, content: String, outcome: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>) -> MemberParse {
+  match outcome {
     v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content) }
     v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       match v2.lens.reference_deps.collect_import_decl_nodes(n: artifact.tree, acc: std.algebra.Empty) {
@@ -896,8 +901,8 @@ fn acquisition_verdict_step(env: AcquisitionEnv, request: AcquisitionRequest, lo
     CandidateFresh { module: module, file: file, host_directory: directory, content: content } =>
       acquisition_admit(env: env, state: looked.state, module: module, file: file, host_directory: directory, content: content, origin: AcquiredFromFile)
     CandidateDerivedRefused { refusal: refusal } => AcquisitionStepRefused { refusal: refusal, state: looked.state }
-    CandidateDerived { module: module, file: file, host_directory: directory, content: content, rows: rows, inputs: inputs } =>
-      acquisition_admit_derived(env: env, state: looked.state, module: module, file: file, host_directory: directory, content: content, rows: rows, inputs: inputs)
+    CandidateDerived { module: module, file: file, host_directory: directory, content: content, rows: rows, inputs: inputs, siblings: siblings } =>
+      acquisition_admit_derived(env: env, state: looked.state, module: module, file: file, host_directory: directory, content: content, rows: rows, inputs: inputs, siblings: siblings)
   }
 }
 
@@ -909,12 +914,13 @@ fn acquisition_admit_derived(
   host_directory: String,
   content: String,
   rows: std.types.List<DerivedRowRead>,
-  inputs: std.types.List<String>
+  inputs: std.types.List<String>,
+  siblings: std.types.List<DerivedSiblingRead>
 ) -> AcquisitionStep {
   match acquisition_admit_rows(env: env, step: AcquisitionAdvanced { state: state }, rows: rows, host_directory: host_directory) {
     AcquisitionStepRefused { refusal: refusal, state: stopped } => AcquisitionStepRefused { refusal: refusal, state: stopped }
     AcquisitionAdvanced { state: admitted } =>
-      acquisition_admit(env: env, state: admitted, module: module, file: file, host_directory: host_directory, content: content, origin: AcquiredDerivedRoster { inputs: inputs })
+      acquisition_admit(env: env, state: admitted, module: module, file: file, host_directory: host_directory, content: content, origin: AcquiredDerivedRoster { inputs: inputs, siblings: siblings })
   }
 }
 
@@ -1472,7 +1478,7 @@ fn acquisition_exactness_named(entries: std.types.List<String>, modules: std.typ
 fn acquisition_member_owed_reads(member: AcquiredModule) -> std.types.List<String> {
   match member.origin {
     AcquiredFromFile => [v2.compiler.source_authority.module_file_key(file: member.file)]
-    AcquiredDerivedRoster { inputs: inputs } => inputs
+    AcquiredDerivedRoster { inputs: inputs, siblings: _ } => inputs
   }
 }
 
@@ -1847,7 +1853,17 @@ type PopulationMember
   = PopulationMemberRead { member: AcquiredModule }
   | PopulationMemberRefused { cause: String }
 
-fn population_member_of(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String) -> PopulationMember {
+fn population_member_of(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String, held: std.types.Map<String, HeldSourceRead>) -> PopulationMember {
+  match held_read_of(held: held, file: file) {
+    HeldReadFor { read: kept } => PopulationMemberRead {
+      member: AcquiredModule { name: name, file: file, host_directory: host_directory, content: kept.content, requests: [], test_markers: [], origin: AcquiredFromFile }
+    }
+    HeldReadMisfiled { held: other } => PopulationMemberRefused { cause: held_misfiled_cause(file: file, held: other) }
+    HeldReadNone {} => population_member_from_source(name: name, file: file, host_directory: host_directory)
+  }
+}
+
+fn population_member_from_source(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String) -> PopulationMember {
   match acquisition_probe(host_directory: host_directory, file: file) {
     v2.compiler.source_authority.ModuleFilePresent { file: _, content: content } =>
       PopulationMemberRead {
@@ -1859,6 +1875,21 @@ fn population_member_of(name: String, file: v2.compiler.source_authority.ModuleF
 }
 
 fn population_member(layout: v2.compiler.source_authority.SourceStorageLayout, bindings: std.types.List<SourceRootBinding>, name: String) -> PopulationMember {
+  population_member_held(layout: layout, bindings: bindings, name: name, held: std.algebra.empty_map())
+}
+
+type PopulationHeldInput {
+  file: v2.compiler.source_authority.ModuleFileRef
+  content: String
+}
+
+fn population_held(inputs: std.types.List<PopulationHeldInput>) -> std.types.Map<String, HeldSourceRead> {
+  std.algebra.fold_list(xs: inputs, empty: std.algebra.empty_map(), cons: fn(acc, item) {
+    std.algebra.map_insert(m: acc, key: v2.compiler.source_authority.module_file_key(file: item.file), value: HeldSourceRead { file: item.file, content: item.content })
+  })
+}
+
+fn population_member_held(layout: v2.compiler.source_authority.SourceStorageLayout, bindings: std.types.List<SourceRootBinding>, name: String, held: std.types.Map<String, HeldSourceRead>) -> PopulationMember {
   match v2.compiler.source_authority.module_file(layout: layout, name: name) {
     v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: cause } => PopulationMemberRefused { cause: cause }
     v2.compiler.source_authority.ModuleFileDerived { file: file } =>
@@ -1866,19 +1897,19 @@ fn population_member(layout: v2.compiler.source_authority.SourceStorageLayout, b
         std.optional.Absent => PopulationMemberRefused { cause: concat("tree ", v2.compiler.source_authority.source_root_ref_label(tree: file.tree), " is not bound") }
         std.optional.Present { value: host_directory } =>
           match v2.compiler.source_authority.derived_roster_named(layout: layout, module: name) {
-            std.optional.Present { value: roster } => population_derived_member(roster: roster, name: name, file: file, host_directory: host_directory)
-            std.optional.Absent => population_member_of(name: name, file: file, host_directory: host_directory)
+            std.optional.Present { value: roster } => population_derived_member(roster: roster, name: name, file: file, host_directory: host_directory, held: held)
+            std.optional.Absent => population_member_of(name: name, file: file, host_directory: host_directory, held: held)
           }
       }
   }
 }
 
-fn population_derived_member(roster: v2.compiler.source_authority.StorageDerivedRoster, name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String) -> PopulationMember {
-  match derived_roster_derive(roster: roster, file: file, host_directory: host_directory, held: std.algebra.empty_map()) {
+fn population_derived_member(roster: v2.compiler.source_authority.StorageDerivedRoster, name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String, held: std.types.Map<String, HeldSourceRead>) -> PopulationMember {
+  match derived_roster_derive(roster: roster, file: file, host_directory: host_directory, held: held) {
     DerivedRosterAbsent => PopulationMemberRefused { cause: concat("derived roster ", name, ": its row directory is absent, so the population holds no such module") }
     DerivedRosterDerivationRefused { refusal: refusal } =>
       PopulationMemberRefused { cause: acquisition_refusal_text(refusal: AcquisitionDerivedRosterRefused { module: name, refusal: refusal }) }
-    DerivedRosterDerived { content: content, inputs: inputs, members: _, siblings: _ } =>
+    DerivedRosterDerived { content: content, inputs: inputs, members: _, siblings: siblings } =>
       PopulationMemberRead {
         member: AcquiredModule {
           name: name,
@@ -1887,7 +1918,7 @@ fn population_derived_member(roster: v2.compiler.source_authority.StorageDerived
           content: content,
           requests: [],
           test_markers: [],
-          origin: AcquiredDerivedRoster { inputs: inputs }
+          origin: AcquiredDerivedRoster { inputs: inputs, siblings: siblings }
         }
       }
   }

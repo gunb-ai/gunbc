@@ -18,10 +18,10 @@ fn siv_env() -> std.optional.Optional<v2.compiler.module_acquisition.Acquisition
   }
 }
 
-fn siv_empty_view() -> std.optional.Optional<v2.cli.reference_check.SharedInputView> {
+fn siv_empty_view() -> std.optional.Optional<v2.cli.shared_input_view.SharedInputView> {
   match siv_env() {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: env } => std.optional.Present { value: v2.cli.reference_check.shared_input_view_empty(env: env) }
+    std.optional.Present { value: env } => std.optional.Present { value: v2.cli.shared_input_view.shared_input_view_empty(env: env) }
   }
 }
 
@@ -33,39 +33,39 @@ fn siv_candidate_names() -> std.types.List<String> {
   [ siv_walk_only, siv_overlap ]
 }
 
-fn siv_read_all(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> v2.cli.reference_check.SharedInputView {
+fn siv_read_all(view: v2.cli.shared_input_view.SharedInputView, names: std.types.List<String>) -> v2.cli.shared_input_view.SharedInputView {
   match names {
     std.algebra.Empty => view
-    std.algebra.Cons { head: n, tail: rest } => siv_read_all(view: v2.cli.reference_check.shared_input_read(view: view, name: n), names: rest)
+    std.algebra.Cons { head: n, tail: rest } => siv_read_all(view: v2.cli.shared_input_view.shared_input_read(view: view, name: n), names: rest)
   }
 }
 
-fn siv_lex_all(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> v2.cli.reference_check.SharedInputView {
+fn siv_lex_all(view: v2.cli.shared_input_view.SharedInputView, names: std.types.List<String>) -> v2.cli.shared_input_view.SharedInputView {
   match names {
     std.algebra.Empty => view
-    std.algebra.Cons { head: n, tail: rest } => siv_lex_all(view: v2.cli.reference_check.shared_input_lex(view: view, name: n), names: rest)
+    std.algebra.Cons { head: n, tail: rest } => siv_lex_all(view: v2.cli.shared_input_view.shared_input_lex(view: view, name: n), names: rest)
   }
 }
 
-fn siv_witnesses(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+fn siv_witnesses(view: v2.cli.shared_input_view.SharedInputView, names: std.types.List<String>) -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
   std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(acc, n) {
-    match v2.cli.reference_check.shared_input_member_of(view: view, name: n) {
+    match v2.cli.shared_input_view.shared_input_member_of(view: view, name: n) {
       std.optional.Present { value: member } => std.algebra.map_insert(m: acc, key: n, value: v2.compiler.module_acquisition.acquisition_witness(module: member))
       std.optional.Absent => acc
     }
   })
 }
 
-fn siv_ingest(view: v2.cli.reference_check.SharedInputView, names: std.types.List<String>) -> v2.compiler.source_authority.SourceRootIngest {
+fn siv_ingest(view: v2.cli.shared_input_view.SharedInputView, names: std.types.List<String>) -> v2.compiler.source_authority.SourceRootIngest {
   std.algebra.fold_list(xs: names, empty: std.algebra.Empty, cons: fn(acc, n) {
-    match v2.cli.reference_check.shared_input_member_of(view: view, name: n) {
+    match v2.cli.shared_input_view.shared_input_member_of(view: view, name: n) {
       std.optional.Present { value: member } => std.algebra.Cons { head: v2.compiler.module_acquisition.acquisition_witness(module: member), tail: acc }
       std.optional.Absent => acc
     }
   })
 }
 
-fn siv_load(view: v2.cli.reference_check.SharedInputView, demanded: std.types.List<String>) -> std.optional.Optional<v2.compiler.live_resolution_context.LiveContextLoad> {
+fn siv_load(view: v2.cli.shared_input_view.SharedInputView, demanded: std.types.List<String>) -> std.optional.Optional<v2.compiler.live_resolution_context.LiveContextLoad> {
   match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
     v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
@@ -73,7 +73,7 @@ fn siv_load(view: v2.cli.reference_check.SharedInputView, demanded: std.types.Li
         v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
         v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } =>
           let seed = v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: v2.compiler.live_resolution_context.DiscardRawEntries)
-          let overlaid = v2.compiler.live_resolution_context.live_context_load_retained(load: seed, retained: v2.cli.reference_check.shared_input_retained_inputs(view: view))
+          let overlaid = v2.compiler.live_resolution_context.live_context_load_retained(load: seed, retained: v2.cli.shared_input_view.shared_input_retained_inputs(view: view))
           std.optional.Present { value: v2.compiler.live_resolution_context.live_context_load_modules(load: overlaid, by_name: siv_witnesses(view: view, names: demanded), modules: demanded, lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
       }
   }
@@ -83,9 +83,9 @@ fn siv_read_count(name: String) -> Int {
   match siv_empty_view() {
     std.optional.Absent => -1
     std.optional.Present { value: v0 } =>
-      let read_once = v2.cli.reference_check.shared_input_read(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), name: name)
-      let read_twice = v2.cli.reference_check.shared_input_read(view: read_once, name: name)
-      v2.cli.reference_check.shared_input_phase_count(view: read_twice, load: siv_empty_load(), name: name, phase: "read")
+      let read_once = v2.cli.shared_input_view.shared_input_read(view: v2.cli.shared_input_view.shared_input_declare(view: v0, names: siv_names()), name: name)
+      let read_twice = v2.cli.shared_input_view.shared_input_read(view: read_once, name: name)
+      v2.cli.shared_input_view.shared_input_phase_count(view: read_twice, load: siv_empty_load(), name: name, phase: "read")
   }
 }
 
@@ -97,11 +97,11 @@ fn siv_phase(module: String, name: String, phase: String) -> Int {
   match siv_empty_view() {
     std.optional.Absent => -1
     std.optional.Present { value: v0 } => {
-      let read = siv_read_all(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      let read = siv_read_all(view: v2.cli.shared_input_view.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
       let lexed = siv_lex_all(view: read, names: siv_candidate_names())
       match siv_load(view: lexed, demanded: [ siv_home, siv_overlap ]) {
         std.optional.Absent => -1
-        std.optional.Present { value: load } => v2.cli.reference_check.shared_input_phase_count(view: lexed, load: load, name: name, phase: phase)
+        std.optional.Present { value: load } => v2.cli.shared_input_view.shared_input_phase_count(view: lexed, load: load, name: name, phase: phase)
       }
     }
   }
@@ -133,11 +133,11 @@ fn siv_overdeepened_walk_only_normalize() -> Int {
   match siv_empty_view() {
     std.optional.Absent => -1
     std.optional.Present { value: v0 } => {
-      let read = siv_read_all(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      let read = siv_read_all(view: v2.cli.shared_input_view.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
       let lexed = siv_lex_all(view: read, names: siv_candidate_names())
       match siv_load(view: lexed, demanded: [ siv_home, siv_overlap, siv_walk_only ]) {
         std.optional.Absent => -1
-        std.optional.Present { value: load } => v2.cli.reference_check.shared_input_phase_count(view: lexed, load: load, name: siv_walk_only, phase: "normalize")
+        std.optional.Present { value: load } => v2.cli.shared_input_view.shared_input_phase_count(view: lexed, load: load, name: siv_walk_only, phase: "normalize")
       }
     }
   }
@@ -151,10 +151,10 @@ test fn the_view_refuses_a_fact_it_was_never_asked_to_produce() -> Bool {
   match siv_empty_view() {
     std.optional.Absent => false
     std.optional.Present { value: v0 } =>
-      let declared = v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names())
-      let probed = v2.cli.reference_check.shared_input_read(view: declared, name: siv_absent)
-      match v2.cli.reference_check.shared_input_read_of(view: probed, name: siv_absent) {
-        v2.cli.reference_check.SharedInputUndemanded => v2.cli.reference_check.shared_input_phase_count(view: probed, load: siv_empty_load(), name: siv_absent, phase: "read") == 0
+      let declared = v2.cli.shared_input_view.shared_input_declare(view: v0, names: siv_names())
+      let probed = v2.cli.shared_input_view.shared_input_read(view: declared, name: siv_absent)
+      match v2.cli.shared_input_view.shared_input_read_of(view: probed, name: siv_absent) {
+        v2.cli.shared_input_view.SharedInputUndemanded => v2.cli.shared_input_view.shared_input_phase_count(view: probed, load: siv_empty_load(), name: siv_absent, phase: "read") == 0
         _ => false
       }
   }
@@ -164,8 +164,8 @@ test fn the_view_never_lexes_a_module_it_did_not_read() -> Bool {
   match siv_empty_view() {
     std.optional.Absent => false
     std.optional.Present { value: v0 } =>
-      let read = siv_read_all(view: v2.cli.reference_check.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
-      match v2.cli.reference_check.shared_input_lex_of(view: read, name: siv_absent) {
+      let read = siv_read_all(view: v2.cli.shared_input_view.shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      match v2.cli.shared_input_view.shared_input_lex_of(view: read, name: siv_absent) {
         std.optional.Absent => true
         _ => false
       }
@@ -210,7 +210,7 @@ fn siv_route_front_end() -> std.optional.Optional<v2.cli.reference_check.Referen
 fn siv_route_phase(name: String, phase: String) -> Int {
   match siv_route_front_end() {
     std.optional.Absent => -1
-    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_phase_count(view: fe.view, load: fe.load, name: name, phase: phase)
+    std.optional.Present { value: fe } => v2.cli.shared_input_view.shared_input_phase_count(view: fe.view, load: fe.load, name: name, phase: phase)
   }
 }
 
@@ -222,7 +222,7 @@ test fn the_real_route_lexes_the_overlap_module_once() -> Bool {
 fn siv_route_walk_census(name: String) -> std.types.List<String> {
   match siv_route_front_end() {
     std.optional.Absent => []
-    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_view_tags(view: fe.view, name: name)
+    std.optional.Present { value: fe } => v2.cli.shared_input_view.shared_input_view_tags(view: fe.view, name: name)
   }
 }
 
@@ -284,7 +284,7 @@ fn siv_ret_front_end() -> std.optional.Optional<v2.cli.reference_check.Reference
 fn siv_ret_member_present(name: String) -> Bool {
   match siv_ret_front_end() {
     std.optional.Absent => false
-    std.optional.Present { value: fe } => match v2.cli.reference_check.shared_input_member_of(view: fe.view, name: name) {
+    std.optional.Present { value: fe } => match v2.cli.shared_input_view.shared_input_member_of(view: fe.view, name: name) {
       std.optional.Present { value: _ } => true
       std.optional.Absent => false
     }
@@ -294,7 +294,7 @@ fn siv_ret_member_present(name: String) -> Bool {
 fn siv_ret_lex_present(name: String) -> Bool {
   match siv_ret_front_end() {
     std.optional.Absent => false
-    std.optional.Present { value: fe } => match v2.cli.reference_check.shared_input_lex_of(view: fe.view, name: name) {
+    std.optional.Present { value: fe } => match v2.cli.shared_input_view.shared_input_lex_of(view: fe.view, name: name) {
       std.optional.Present { value: _ } => true
       std.optional.Absent => false
     }
@@ -304,28 +304,28 @@ fn siv_ret_lex_present(name: String) -> Bool {
 fn siv_ret_retained_sources() -> Int {
   match siv_ret_front_end() {
     std.optional.Absent => -1
-    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_retained_sources(view: fe.view)
+    std.optional.Present { value: fe } => v2.cli.shared_input_view.shared_input_retained_sources(view: fe.view)
   }
 }
 
 fn siv_ret_retained_lexes() -> Int {
   match siv_ret_front_end() {
     std.optional.Absent => -1
-    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_retained_lexes(view: fe.view)
+    std.optional.Present { value: fe } => v2.cli.shared_input_view.shared_input_retained_lexes(view: fe.view)
   }
 }
 
 fn siv_ret_census_tags() -> Int {
   match siv_ret_front_end() {
     std.optional.Absent => -1
-    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_census_tags(view: fe.view)
+    std.optional.Present { value: fe } => v2.cli.shared_input_view.shared_input_census_tags(view: fe.view)
   }
 }
 
 fn siv_ret_census_phase_tag_count() -> Int {
   match siv_ret_front_end() {
     std.optional.Absent => -1
-    std.optional.Present { value: fe } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: fe.view, allowed: ["read", "tokenize", "parse", "normalize"])
+    std.optional.Present { value: fe } => v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: fe.view, allowed: ["read", "tokenize", "parse", "normalize"])
   }
 }
 
@@ -346,21 +346,21 @@ fn siv_ret_walk() -> std.optional.Optional<v2.cli.reference_check.ReferenceWalk>
 fn siv_ret_peak_sources() -> Int {
   match siv_ret_walk() {
     std.optional.Absent => -1
-    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_retained_sources(view: w.view)
+    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_retained_sources(view: w.view)
   }
 }
 
 fn siv_ret_peak_lexes() -> Int {
   match siv_ret_walk() {
     std.optional.Absent => -1
-    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_retained_lexes(view: w.view)
+    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_retained_lexes(view: w.view)
   }
 }
 
 fn siv_ret_peak_lex_present(name: String) -> Bool {
   match siv_ret_walk() {
     std.optional.Absent => false
-    std.optional.Present { value: w } => match v2.cli.reference_check.shared_input_lex_of(view: w.view, name: name) {
+    std.optional.Present { value: w } => match v2.cli.shared_input_view.shared_input_lex_of(view: w.view, name: name) {
       std.optional.Present { value: _ } => true
       std.optional.Absent => false
     }
@@ -370,7 +370,7 @@ fn siv_ret_peak_lex_present(name: String) -> Bool {
 fn siv_ret_peak_member_present(name: String) -> Bool {
   match siv_ret_walk() {
     std.optional.Absent => false
-    std.optional.Present { value: w } => match v2.cli.reference_check.shared_input_member_of(view: w.view, name: name) {
+    std.optional.Present { value: w } => match v2.cli.shared_input_view.shared_input_member_of(view: w.view, name: name) {
       std.optional.Present { value: _ } => true
       std.optional.Absent => false
     }
@@ -380,28 +380,28 @@ fn siv_ret_peak_member_present(name: String) -> Bool {
 fn siv_ret_peak_census_tags() -> Int {
   match siv_ret_walk() {
     std.optional.Absent => -1
-    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_tags(view: w.view)
+    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_census_tags(view: w.view)
   }
 }
 
 fn siv_ret_peak_census_phase_tag_count() -> Int {
   match siv_ret_walk() {
     std.optional.Absent => -1
-    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: w.view, allowed: ["read", "tokenize", "parse", "normalize"])
+    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: w.view, allowed: ["read", "tokenize", "parse", "normalize"])
   }
 }
 
 fn siv_ret_peak_read_events() -> Int {
   match siv_ret_walk() {
     std.optional.Absent => -1
-    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: w.view, allowed: ["read"])
+    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: w.view, allowed: ["read"])
   }
 }
 
 fn siv_ret_peak_tokenize_events() -> Int {
   match siv_ret_walk() {
     std.optional.Absent => -1
-    std.optional.Present { value: w } => v2.cli.reference_check.shared_input_census_phase_tag_count(view: w.view, allowed: ["tokenize"])
+    std.optional.Present { value: w } => v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: w.view, allowed: ["tokenize"])
   }
 }
 

@@ -1,0 +1,111 @@
+module test.claim.front_end_input_verdict_parity
+
+data fixture_sample: std.types.List<String> = ["v2.std.machine"]
+
+data fixture_compiler: String = "front-end-input-parity-compiler"
+
+data fixture_witness_root: String = "src/v2"
+
+data fixture_population_root: String = "dag"
+
+data fixture_parse_name: String = "test.claim.fe_inputs_alpha"
+
+fn header_env(f: fn(v2.compiler.module_acquisition.AcquisitionEnv) -> Bool) -> Bool {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree {}, host_directory: fixture_witness_root }]) {
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => f(env)
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => false
+  }
+}
+
+fn parse_env(f: fn(v2.compiler.module_acquisition.AcquisitionEnv) -> Bool) -> Bool {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree {}, host_directory: fixture_population_root }]) {
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => f(env)
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => false
+  }
+}
+
+fn key_of(name: String) -> String {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => v2.compiler.source_authority.module_file_key(file: file)
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => ""
+  }
+}
+
+fn file_of(name: String) -> std.optional.Optional<v2.compiler.source_authority.ModuleFileRef> {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => std.optional.Present { value: file }
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => std.optional.Absent
+  }
+}
+
+fn sample_files() -> std.types.List<v2.compiler.source_authority.ModuleFileRef> {
+  std.algebra.fold_list(xs: fixture_sample, empty: [], cons: fn(acc, name) {
+    match file_of(name: name) {
+      std.optional.Present { value: file } => std.algebra.Cons { head: file, tail: acc }
+      std.optional.Absent => acc
+    }
+  })
+}
+
+fn content_of(bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>, name: String) -> String {
+  match v2.compiler.module_acquisition.population_member(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings, name: name) {
+    v2.compiler.module_acquisition.PopulationMemberRead { member: member } => member.content
+    v2.compiler.module_acquisition.PopulationMemberRefused { cause: _ } => ""
+  }
+}
+
+fn headers_agree(a: v2.compiler.module_header.ModuleHeaderRead, b: v2.compiler.module_header.ModuleHeaderRead) -> Bool {
+  match a {
+    v2.compiler.module_header.ModuleHeaderDeclared { module: declared } => match b { v2.compiler.module_header.ModuleHeaderDeclared { module: other } => declared == other, _ => false }
+    v2.compiler.module_header.ModuleHeaderRefused { cause: cause } => match b { v2.compiler.module_header.ModuleHeaderRefused { cause: other } => cause == other, _ => false }
+    v2.compiler.module_header.ModuleHeaderAbsent => match b { v2.compiler.module_header.ModuleHeaderAbsent => true, _ => false }
+  }
+}
+
+fn consumer_header_of(headers: std.types.List<v2.compiler.source_authority.LayoutFileHeader>, name: String) -> v2.compiler.module_header.ModuleHeaderRead {
+  match std.algebra.list_head(xs: headers) {
+    std.optional.Absent => v2.compiler.module_header.ModuleHeaderAbsent
+    std.optional.Present { value: header } =>
+      if v2.compiler.source_authority.module_file_key(file: header.file) == key_of(name) {
+        header.declared
+      } else {
+        consumer_header_of(headers: std.algebra.skip(xs: headers, n: 1), name: name)
+      }
+  }
+}
+
+test fn the_layout_consumer_verdict_equals_the_base_reader_verdict_holds() -> Bool {
+  header_env(fn(env) {
+    match v2.cli.layout_verbs.layout_headers_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: sample_files(), acc: []) {
+      v2.cli.layout_verbs.LayoutGathered { view: view, headers: headers } =>
+        std.algebra.length(xs: headers) == std.algebra.length(xs: fixture_sample)
+          && std.algebra.fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
+            acc && headers_agree(
+              a: consumer_header_of(headers: headers, name: name),
+              b: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_header.module_header_reader(lex: env.lex, grammar: env.grammar), file: key_of(name), content: content_of([v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree {}, host_directory: fixture_witness_root }], name: name))
+            )
+          })
+          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
+          && v2.cli.shared_input_view.shared_input_retained_files(view: view) == 0
+      v2.cli.layout_verbs.LayoutHeadersRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn the_parse_consumer_receipt_line_equals_the_base_digest_recipe_holds() -> Bool {
+  parse_env(fn(env) {
+    let content = content_of([v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree {}, host_directory: fixture_population_root }], name: fixture_parse_name)
+    let atom = std.content_hash.content_hash_atom(value: content)
+    match v2.cli.population_verbs.population_parse_begin(classes: [], receipts: v2.cli.population_verbs.PublishReceipts { compiler: fixture_compiler }, reuse: v2.cli.population_verbs.parse_verdict_reuse_off()) {
+        v2.cli.population_verbs.PopulationBegun { tally: tally } =>
+          let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_parse_name]), pending: [fixture_parse_name], tally: tally)
+          let report = v2.cli.population_verbs.population_parse_report(tally: step.tally)
+          report.held
+                && report.text == gunbc.parse_verdict_schema.parse_verdict_stored_accepted_line(module_path: key_of(fixture_parse_name), source_digest: atom.digest as String, compiler: fixture_compiler)
+                && std.algebra.string_contains(s: content, pattern: fixture_parse_name)
+                && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
+                && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+        v2.cli.population_verbs.PopulationDeclarationDuplicated { keys: _ } => false
+      }
+    })
+}
