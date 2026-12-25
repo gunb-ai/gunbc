@@ -1,38 +1,31 @@
 module test.claim.spool_queue_seal_witness
 
-import std.types { Bool, Int, String, List, NonEmptyStr }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.optional { Present, Absent }
-import std.algebra { is_empty }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.spool_queue {
-  spool_declaration_wellformed, SpoolDeclaration, SpoolStage, PrincipalRequester,
-  spool_needs_claim_stage, ExclusiveByRename, ExclusiveByAgreement,
-  spool_requeue_assess, BootsObserved, NoClaimantObservation, RequeueEligible, RequeueClaimantStillBound, RequeueNotClaimed, RequeueRefused,
-  spool_enqueue_assess, EnqueueEligible, EnqueueAlreadyPresent, EntryAbsent, spool_complete_assess, CompleteEligible, SpoolOutcomeDone, RoleDone, spool_role_writers, PrincipalExternalHook, PrincipalDrainer, SpoolPrincipal,
-  SpoolRole, SpoolKind, SpoolAttemptUnit, SpoolAttemptExit, EntryStanding, EntryAmbiguous, RolePending, RoleClaimed, RoleHandedOff, RoleRefused, RoleDeferred,
-  ClaimEligible, ClaimRoleUndeclared, ClaimNotRealized, SpoolPublication, SpoolEntryDirectory, SpoolEntryFile, SpoolOutcomeRefused, spool_role_dir, spool_declaration, CompleteNotClaimed, ClaimAlreadyClaimed, ClaimRefused, ClaimAbsent, ClaimTerminal,
-  spool_claim_assess, spool_stale_assess, StaleNotApplicable, StaleClaimantLive, StaleStopTheLine, StaleRefused,
-  ClaimantObservedDead, ClaimantUnobservable, spool_entry_key_parts, spool_entry_key, spool_entry_key_of_name, spool_entry_wire_name, spool_entry_key_of_wire_name, SpoolKeyMinted, SpoolKeyRefused,
-}
-import gunbc.spool_queue {
-  spool_open, spool_entry_path, SpoolEntryPathReady, SpoolEntryRoleUndeclared, SpoolEntryKindRefused, spool_queue_observe, spool_queue_claim, spool_queue_complete, spool_queue_requeue_on_evidence,
-  spool_defer_assess, spool_undefer_assess, ParkEligible, ParkNotApplicable, ParkNotDeclared, ClaimParked, ClaimWithheld,
-   SpoolClaimNotDone, SpoolCompleteNotDone, SpoolRequeueNotDone, EntryObservationUnavailable, CompleteRefused,
-}
-import gunbc.spool_queue { SpoolComputeExit, partitioned_spool_base_dir, partitioned_spool_uid_dir, partitioned_spool_done_dir }
-import std.nat { Nat, Zero, Succ }
-import gunbc.compute.host_capacity { PartitionedSpoolStore, attempt_exit_spool_uid_policy, AttemptExitSpoolUidPolicy, AttemptExitSpoolUidRoot, AttemptExitSpoolUidAdmissible }
-import std.nat { Nat, Zero, Succ }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn fx(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
+fn seal_row(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_eq(source: source, cls: "SoleConstructorViolation", subject: subject, k: k)
 }
+
+fn located_eq(source: String, cls: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: fx(source: source), diagnostic_class: cls, subject_name: subject, k: k)
+}
+
+fn located_at_least(source: String, cls: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: fx(source: source), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: cls, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: fx(source: source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn pair_delta(hostile: String, safe: String, delta_cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: fx(source: hostile), source_b: safe, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: delta_cmp, k: k))
+}
+
+
 
 data baseline_source: String = "module probe_spool_queue_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.spool_queue { SpoolEntryKey, SpoolKind, SpoolAttemptExit, spool_entry_key, spool_claim_assess }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
@@ -78,374 +71,374 @@ data minted_partitioned_store_safe_source: String = "module probe_spool_queue_mi
 
 data path_taking_route_source: String = "module probe_spool_queue_path_taking_route\nimport std.types { String }\nimport gunbc.spool_queue { SpoolComputeExit, spool_open_uid }\nfn f() -> String {\n  \"path-taking-route probe: importing the deleted path-taking mint resolves to a MissingExport keyed on spool_open_uid\"\n}\n"
 
-test fn a_forged_key_cannot_defer_an_entry() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_defer_source, subject: "SpoolEntryKey"), holds: fn(n) { n == 1 }))
+test fn a_forged_key_cannot_defer_an_entry() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_row(source: forged_defer_source, subject: "SpoolEntryKey", k: 1)
 }
 
-test fn the_same_forged_defer_passes_against_the_seal_stripped_twin() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: twin_defer_source, subject: "SpoolEntryKey"), holds: fn(n) { n == 0 }))
+test fn the_same_forged_defer_passes_against_the_seal_stripped_twin() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_row(source: twin_defer_source, subject: "SpoolEntryKey", k: 0)
 }
 
-test fn a_minted_key_defers_with_no_seal_violation() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: lawful_defer_source, subject: "SpoolEntryKey"), holds: fn(n) { n == 0 }))
+test fn a_minted_key_defers_with_no_seal_violation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_row(source: lawful_defer_source, subject: "SpoolEntryKey", k: 0)
 }
 
-test fn a_forged_entry_key_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_literal_source, subject: "SpoolEntryKey"), holds: fn(n) { n == 1 }))
+test fn a_forged_entry_key_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_row(source: forged_literal_source, subject: "SpoolEntryKey", k: 1)
 }
 
-test fn a_forged_entry_key_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_cast_source, subject: "SpoolEntryKey"), holds: fn(n) { n == 1 }))
+test fn a_forged_entry_key_cast_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_row(source: forged_cast_source, subject: "SpoolEntryKey", k: 1)
 }
 
-test fn the_lawful_entry_key_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: lawful_mint_source, safe: baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_source, subject: "SpoolEntryKey"), holds: fn(n) { n == 0 }),
+test fn the_lawful_entry_key_mint_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    pair_delta(hostile: lawful_mint_source, safe: baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
+    seal_row(source: lawful_mint_source, subject: "SpoolEntryKey", k: 0),
   ])
 }
 
-test fn a_foreign_module_cannot_construct_a_partitioned_spool_store() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_partitioned_store_source, subject: "PartitionedSpoolStore"), holds: fn(n) { n == 1 }))
+test fn a_foreign_module_cannot_construct_a_partitioned_spool_store() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  seal_row(source: forged_partitioned_store_source, subject: "PartitionedSpoolStore", k: 1)
 }
 
-test fn the_same_forged_partitioned_store_passes_against_the_seal_stripped_twin() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: seal_violations(source: twin_partitioned_store_source, subject: "PartitionedSpoolStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: total_blocking_census(source: twin_partitioned_store_source), holds: fn(n) { n == 0 }),
+test fn the_same_forged_partitioned_store_passes_against_the_seal_stripped_twin() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    seal_row(source: twin_partitioned_store_source, subject: "PartitionedSpoolStore", k: 0),
+    clean(source: twin_partitioned_store_source),
   ])
 }
 
-test fn a_minted_partitioned_store_has_no_seal_violation() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: seal_violations(source: minted_partitioned_store_source, subject: "PartitionedSpoolStore"), holds: fn(n) { n == 0 }),
-    blocking_delta(hostile: minted_partitioned_store_source, safe: minted_partitioned_store_safe_source, holds: fn(n) { n <= 0 }),
+test fn a_minted_partitioned_store_has_no_seal_violation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    seal_row(source: minted_partitioned_store_source, subject: "PartitionedSpoolStore", k: 0),
+    pair_delta(hostile: minted_partitioned_store_source, safe: minted_partitioned_store_safe_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
   ])
 }
 
-test fn no_path_taking_mint_survives_in_spool_queue() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: path_taking_route_source, wanted_class: "MissingExport", wanted_subject: "spool_open_uid"), holds: fn(n) { n >= 1 }))
+test fn no_path_taking_mint_survives_in_spool_queue() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_at_least(source: path_taking_route_source, cls: "MissingExport", subject: "spool_open_uid")
 }
 
 data partitioned_reader_twin_source: String = "module probe_partitioned_reader_twin\nimport std.types { String }\nimport gunbc.spool_queue { SpoolComputeExit, partitioned_spool_done_dir }\nfn f() -> String {\n  partitioned_spool_done_dir(kind: SpoolComputeExit {}, instance_root: \"/tmp/compute/root\", uid: 1000)\n}\n"
 
 data partitioned_reader_handjoined_source: String = "module probe_partitioned_reader_handjoined\nimport std.types { String }\nimport gunbc.compute.host_capacity { compute_attempt_exit_spool_done_dir }\nfn f() -> String {\n  compute_attempt_exit_spool_done_dir(\"/tmp/compute/root\", 1000)\n}\n"
 
-test fn the_partitioned_reader_reaches_the_realization_and_the_handjoined_reader_is_refused() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: total_blocking_census(source: partitioned_reader_twin_source), holds: fn(n) { n == 0 }),
-    blocking_delta(hostile: partitioned_reader_handjoined_source, safe: partitioned_reader_twin_source, holds: fn(n) { n >= 1 }),
+test fn the_partitioned_reader_reaches_the_realization_and_the_handjoined_reader_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    clean(source: partitioned_reader_twin_source),
+    pair_delta(hostile: partitioned_reader_handjoined_source, safe: partitioned_reader_twin_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
   ])
 }
 
-test fn a_partitioned_store_mint_refuses_the_root_uid_and_admits_a_real_uid() -> ProcessExit {
-  match attempt_exit_spool_uid_policy(uid: Zero) {
-    AttemptExitSpoolUidRoot =>
-      match attempt_exit_spool_uid_policy(uid: Succ { prev: Zero }) {
-        AttemptExitSpoolUidAdmissible => ExitSuccess
-        AttemptExitSpoolUidRoot => exit_failure(reason: "a real principal uid (1) was refused")
+test fn a_partitioned_store_mint_refuses_the_root_uid_and_admits_a_real_uid() -> std.process.ProcessExit {
+  match gunbc.compute.host_capacity.attempt_exit_spool_uid_policy(uid: std.nat.Zero) {
+    gunbc.compute.host_capacity.AttemptExitSpoolUidRoot =>
+      match gunbc.compute.host_capacity.attempt_exit_spool_uid_policy(uid: (std.nat.Succ { prev: std.nat.Zero })) {
+        gunbc.compute.host_capacity.AttemptExitSpoolUidAdmissible => std.process.ExitSuccess
+        gunbc.compute.host_capacity.AttemptExitSpoolUidRoot => std.process.exit_failure(reason: "a real principal uid (1) was refused")
       }
-    AttemptExitSpoolUidAdmissible => exit_failure(reason: "root (uid 0) was admitted as a seat exit partition owner")
+    gunbc.compute.host_capacity.AttemptExitSpoolUidAdmissible => std.process.exit_failure(reason: "root (uid 0) was admitted as a seat exit partition owner")
   }
 }
 
-test fn the_partitioned_done_directory_is_derived_under_the_uid_segment() -> ProcessExit {
-  let base = partitioned_spool_base_dir(kind: SpoolComputeExit {}, instance_root: "/tmp/compute/root")
-  let uid_dir = partitioned_spool_uid_dir(kind: SpoolComputeExit {}, instance_root: "/tmp/compute/root", uid: Succ { prev: Zero })
-  let p = partitioned_spool_done_dir(kind: SpoolComputeExit {}, instance_root: "/tmp/compute/root", uid: Succ { prev: Zero })
+test fn the_partitioned_done_directory_is_derived_under_the_uid_segment() -> std.process.ProcessExit {
+  let base = gunbc.spool_queue.partitioned_spool_base_dir(kind: gunbc.spool_queue.SpoolComputeExit {}, instance_root: "/tmp/compute/root")
+  let uid_dir = gunbc.spool_queue.partitioned_spool_uid_dir(kind: gunbc.spool_queue.SpoolComputeExit {}, instance_root: "/tmp/compute/root", uid: std.nat.Succ { prev: std.nat.Zero })
+  let p = gunbc.spool_queue.partitioned_spool_done_dir(kind: gunbc.spool_queue.SpoolComputeExit {}, instance_root: "/tmp/compute/root", uid: std.nat.Succ { prev: std.nat.Zero })
   if base == "/tmp/compute/root/attempt-exit-spool" && uid_dir == "/tmp/compute/root/attempt-exit-spool/1" && p == "/tmp/compute/root/attempt-exit-spool/1/done" {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: p)
+    std.process.exit_failure(reason: p)
   }
 }
 
-test fn a_claim_over_a_pending_entry_is_eligible() -> ProcessExit {
-  match spool_claim_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RolePending }) {
-    ClaimEligible { from: _, into: _ } => ExitSuccess
-    ClaimAlreadyClaimed => exit_failure(reason: "a pending entry reads as already claimed")
-    ClaimAbsent => exit_failure(reason: "a pending entry reads as absent")
-    ClaimTerminal { state: _ } => exit_failure(reason: "a pending entry reads as terminal")
-    ClaimRefused { detail: _ } => exit_failure(reason: "a pending entry is refused")
-    ClaimRoleUndeclared { role: _ } => exit_failure(reason: "a pending entry reads as undeclared")
-    ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
-    ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
-    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
+test fn a_claim_over_a_pending_entry_is_eligible() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending })) {
+    gunbc.spool_queue.ClaimEligible { from: _, into: _ } => std.process.ExitSuccess
+    gunbc.spool_queue.ClaimAlreadyClaimed => std.process.exit_failure(reason: "a pending entry reads as already claimed")
+    gunbc.spool_queue.ClaimAbsent => std.process.exit_failure(reason: "a pending entry reads as absent")
+    gunbc.spool_queue.ClaimTerminal { state: _ } => std.process.exit_failure(reason: "a pending entry reads as terminal")
+    gunbc.spool_queue.ClaimRefused { detail: _ } => std.process.exit_failure(reason: "a pending entry is refused")
+    gunbc.spool_queue.ClaimRoleUndeclared { role: _ } => std.process.exit_failure(reason: "a pending entry reads as undeclared")
+    gunbc.spool_queue.ClaimNotRealized => std.process.exit_failure(reason: "claim reads as not realized")
+    gunbc.spool_queue.ClaimParked { role: _ } => std.process.exit_failure(reason: "the entry reads as parked")
+    gunbc.spool_queue.ClaimWithheld { role: _ } => std.process.exit_failure(reason: "the entry reads as withheld")
   }
 }
 
-test fn enqueue_over_absent_is_eligible_and_over_present_is_not() -> ProcessExit {
-  match spool_enqueue_assess(kind: SpoolAttemptUnit, observed: EntryAbsent) {
-    EnqueueEligible { into: _ } =>
-      match spool_enqueue_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RolePending }) {
-        EnqueueAlreadyPresent { state: _ } => ExitSuccess
-        EnqueueEligible { into: _ } => exit_failure(reason: "a present entry is enqueueable again")
-        _ => exit_failure(reason: "a present entry reads as refused")
+test fn enqueue_over_absent_is_eligible_and_over_present_is_not() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_enqueue_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: gunbc.spool_queue.EntryAbsent) {
+    gunbc.spool_queue.EnqueueEligible { into: _ } =>
+      match gunbc.spool_queue.spool_enqueue_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending })) {
+        gunbc.spool_queue.EnqueueAlreadyPresent { state: _ } => std.process.ExitSuccess
+        gunbc.spool_queue.EnqueueEligible { into: _ } => std.process.exit_failure(reason: "a present entry is enqueueable again")
+        _ => std.process.exit_failure(reason: "a present entry reads as refused")
       }
-    _ => exit_failure(reason: "an absent entry is not enqueueable")
+    _ => std.process.exit_failure(reason: "an absent entry is not enqueueable")
   }
 }
 
-test fn only_a_claimed_entry_completes() -> ProcessExit {
-  match spool_complete_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RoleClaimed }, outcome: SpoolOutcomeDone) {
-    CompleteEligible { into: _ } =>
-      match spool_complete_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RolePending }, outcome: SpoolOutcomeDone) {
-        CompleteEligible { into: _ } => exit_failure(reason: "a pending entry completes without a claim")
-        _ => ExitSuccess
+test fn only_a_claimed_entry_completes() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_complete_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed }), outcome: gunbc.spool_queue.SpoolOutcomeDone) {
+    gunbc.spool_queue.CompleteEligible { into: _ } =>
+      match gunbc.spool_queue.spool_complete_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending }), outcome: gunbc.spool_queue.SpoolOutcomeDone) {
+        gunbc.spool_queue.CompleteEligible { into: _ } => std.process.exit_failure(reason: "a pending entry completes without a claim")
+        _ => std.process.ExitSuccess
       }
-    _ => exit_failure(reason: "a claimed entry does not complete")
+    _ => std.process.exit_failure(reason: "a claimed entry does not complete")
   }
 }
 
-fn exit_inbox_writers_include(who: SpoolPrincipal) -> Bool {
-  spool_role_writers(kind: SpoolAttemptExit, role: RolePending) |> any(w => w == who)
+fn exit_inbox_writers_include(who: gunbc.spool_queue.SpoolPrincipal) -> Bool {
+  gunbc.spool_queue.spool_role_writers(kind: gunbc.spool_queue.SpoolAttemptExit, role: gunbc.spool_queue.RolePending) |> any(w => w == who)
 }
 
-test fn the_exit_spool_inbox_is_written_by_the_hook_and_by_requeue_of_the_drainer() -> ProcessExit {
-  if (exit_inbox_writers_include(who: PrincipalExternalHook) && exit_inbox_writers_include(who: PrincipalDrainer)) {
-    ExitSuccess
+test fn the_exit_spool_inbox_is_written_by_the_hook_and_by_requeue_of_the_drainer() -> std.process.ProcessExit {
+  if (exit_inbox_writers_include(who: gunbc.spool_queue.PrincipalExternalHook) && exit_inbox_writers_include(who: gunbc.spool_queue.PrincipalDrainer)) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the exit inbox writers are not the hook and the requeueing drainer")
+    std.process.exit_failure(reason: "the exit inbox writers are not the hook and the requeueing drainer")
   }
 }
 
-test fn a_role_the_spool_never_declared_is_refused_not_elected() -> ProcessExit {
-  match spool_claim_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RoleHandedOff }) {
-    ClaimRoleUndeclared { role: _ } => ExitSuccess
-    ClaimEligible { from: _, into: _ } => exit_failure(reason: "an undeclared role was elected")
-    _ => exit_failure(reason: "an undeclared role has the wrong refusal")
+test fn a_role_the_spool_never_declared_is_refused_not_elected() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleHandedOff })) {
+    gunbc.spool_queue.ClaimRoleUndeclared { role: _ } => std.process.ExitSuccess
+    gunbc.spool_queue.ClaimEligible { from: _, into: _ } => std.process.exit_failure(reason: "an undeclared role was elected")
+    _ => std.process.exit_failure(reason: "an undeclared role has the wrong refusal")
   }
 }
 
-test fn the_publication_spool_has_no_claim_and_refuses_one_typed() -> ProcessExit {
-  match spool_claim_assess(kind: SpoolPublication, observed: EntryStanding { role: RolePending }) {
-    ClaimNotRealized => ExitSuccess
-    _ => exit_failure(reason: "a claim over the claimless publication spool was not refused")
+test fn the_publication_spool_has_no_claim_and_refuses_one_typed() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolPublication, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending })) {
+    gunbc.spool_queue.ClaimNotRealized => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: "a claim over the claimless publication spool was not refused")
   }
 }
 
-test fn the_unit_refusal_has_no_directory_so_completing_into_it_is_refused_typed() -> ProcessExit {
-  match spool_complete_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RoleClaimed }, outcome: SpoolOutcomeRefused { cause: "x" }) {
-    CompleteRoleUndeclared { role: _ } => ExitSuccess
-    _ => exit_failure(reason: "a refusal into a role with no directory was admitted")
+test fn the_unit_refusal_has_no_directory_so_completing_into_it_is_refused_typed() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_complete_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed }), outcome: (gunbc.spool_queue.SpoolOutcomeRefused { cause: "x" })) {
+    CompleteRoleUndeclared { role: _ } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: "a refusal into a role with no directory was admitted")
   }
 }
 
-test fn the_publication_refusal_retires_a_pending_request_in_place() -> ProcessExit {
-  match spool_complete_assess(kind: SpoolPublication, observed: EntryStanding { role: RolePending }, outcome: SpoolOutcomeRefused { cause: "undecodable" }) {
-    CompleteEligible { into: _ } => ExitSuccess
-    _ => exit_failure(reason: "a pending publication request cannot be retired to requests-refused")
+test fn the_publication_refusal_retires_a_pending_request_in_place() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_complete_assess(kind: gunbc.spool_queue.SpoolPublication, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending }), outcome: (gunbc.spool_queue.SpoolOutcomeRefused { cause: "undecodable" })) {
+    gunbc.spool_queue.CompleteEligible { into: _ } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: "a pending publication request cannot be retired to requests-refused")
   }
 }
 
-test fn the_publication_entry_is_a_file_with_a_refused_directory_and_no_claimed_one() -> ProcessExit {
-  if spool_entry_is_file(kind: SpoolPublication) && (!spool_role_dir_present(kind: SpoolPublication, role: RoleClaimed)) && spool_role_dir_present(kind: SpoolPublication, role: RoleRefused) {
-    ExitSuccess
+test fn the_publication_entry_is_a_file_with_a_refused_directory_and_no_claimed_one() -> std.process.ProcessExit {
+  if spool_entry_is_file(kind: gunbc.spool_queue.SpoolPublication) && (!spool_role_dir_present(kind: gunbc.spool_queue.SpoolPublication, role: gunbc.spool_queue.RoleClaimed)) && spool_role_dir_present(kind: gunbc.spool_queue.SpoolPublication, role: gunbc.spool_queue.RoleRefused) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the publication spool disk shape is misdeclared")
+    std.process.exit_failure(reason: "the publication spool disk shape is misdeclared")
   }
 }
 
-fn spool_entry_is_file(kind: SpoolKind) -> Bool {
-  match spool_declaration(kind: kind).entry_kind {
-    SpoolEntryDirectory => false
-    SpoolEntryFile { wire_suffix: _ } => true
+fn spool_entry_is_file(kind: gunbc.spool_queue.SpoolKind) -> Bool {
+  match gunbc.spool_queue.spool_declaration(kind: kind).entry_kind {
+    gunbc.spool_queue.SpoolEntryDirectory => false
+    gunbc.spool_queue.SpoolEntryFile { wire_suffix: _ } => true
   }
 }
 
-fn spool_role_dir_present(kind: SpoolKind, role: SpoolRole) -> Bool {
-  match spool_role_dir(kind: kind, role: role) {
-    Present { value: _ } => true
-    Absent => false
+fn spool_role_dir_present(kind: gunbc.spool_queue.SpoolKind, role: gunbc.spool_queue.SpoolRole) -> Bool {
+  match gunbc.spool_queue.spool_role_dir(kind: kind, role: role) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-test fn the_publication_single_drainer_assumption_ends_when_a_second_drainer_appears() -> ProcessExit {
-  if (!spool_needs_claim_stage(kind: SpoolPublication, drainers: 1)) && spool_needs_claim_stage(kind: SpoolPublication, drainers: 2) && (!spool_needs_claim_stage(kind: SpoolAttemptExit, drainers: 5)) {
-    ExitSuccess
+test fn the_publication_single_drainer_assumption_ends_when_a_second_drainer_appears() -> std.process.ProcessExit {
+  if (!gunbc.spool_queue.spool_needs_claim_stage(kind: gunbc.spool_queue.SpoolPublication, drainers: 1)) && gunbc.spool_queue.spool_needs_claim_stage(kind: gunbc.spool_queue.SpoolPublication, drainers: 2) && (!gunbc.spool_queue.spool_needs_claim_stage(kind: gunbc.spool_queue.SpoolAttemptExit, drainers: 5)) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the second-drainer trigger does not fire for the agreement spool alone")
+    std.process.exit_failure(reason: "the second-drainer trigger does not fire for the agreement spool alone")
   }
 }
 
-test fn claim_realization_agrees_with_the_declared_exclusion() -> ProcessExit {
-  let rename_spools_claim = !(spool_claim_assess(kind: SpoolAttemptExit, observed: EntryAbsent) == ClaimNotRealized)
-  if rename_spools_claim && (spool_claim_assess(kind: SpoolPublication, observed: EntryAbsent) == ClaimNotRealized) && (spool_declaration(kind: SpoolPublication).exclusion != ExclusiveByRename) {
-    ExitSuccess
+test fn claim_realization_agrees_with_the_declared_exclusion() -> std.process.ProcessExit {
+  let rename_spools_claim = !(gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: gunbc.spool_queue.EntryAbsent) == gunbc.spool_queue.ClaimNotRealized)
+  if rename_spools_claim && (gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolPublication, observed: gunbc.spool_queue.EntryAbsent) == gunbc.spool_queue.ClaimNotRealized) && (gunbc.spool_queue.spool_declaration(kind: gunbc.spool_queue.SpoolPublication).exclusion != gunbc.spool_queue.ExclusiveByRename) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "a spool's claim stage disagrees with its declared exclusion")
+    std.process.exit_failure(reason: "a spool's claim stage disagrees with its declared exclusion")
   }
 }
 
-test fn a_lost_election_is_already_claimed_not_absent() -> ProcessExit {
-  match spool_claim_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RoleClaimed }) {
-    ClaimAlreadyClaimed => ExitSuccess
-    ClaimEligible { from: _, into: _ } => exit_failure(reason: "a claimed entry is claimable again")
-    ClaimAbsent => exit_failure(reason: "a claimed entry reads as absent")
-    ClaimTerminal { state: _ } => exit_failure(reason: "a claimed entry reads as terminal")
-    ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role: a claimed entry reads as terminal")
-    ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
-    ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
-    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
-    ClaimRefused { detail: _ } => exit_failure(reason: "a claimed entry is refused")
+test fn a_lost_election_is_already_claimed_not_absent() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed })) {
+    gunbc.spool_queue.ClaimAlreadyClaimed => std.process.ExitSuccess
+    gunbc.spool_queue.ClaimEligible { from: _, into: _ } => std.process.exit_failure(reason: "a claimed entry is claimable again")
+    gunbc.spool_queue.ClaimAbsent => std.process.exit_failure(reason: "a claimed entry reads as absent")
+    gunbc.spool_queue.ClaimTerminal { state: _ } => std.process.exit_failure(reason: "a claimed entry reads as terminal")
+    gunbc.spool_queue.ClaimRoleUndeclared { role: _ } => std.process.exit_failure(reason: "undeclared role: a claimed entry reads as terminal")
+    gunbc.spool_queue.ClaimNotRealized => std.process.exit_failure(reason: "claim reads as not realized")
+    gunbc.spool_queue.ClaimParked { role: _ } => std.process.exit_failure(reason: "the entry reads as parked")
+    gunbc.spool_queue.ClaimWithheld { role: _ } => std.process.exit_failure(reason: "the entry reads as withheld")
+    gunbc.spool_queue.ClaimRefused { detail: _ } => std.process.exit_failure(reason: "a claimed entry is refused")
   }
 }
 
-test fn an_entry_in_two_stages_is_refused_never_picked() -> ProcessExit {
-  match spool_claim_assess(kind: SpoolAttemptUnit, observed: EntryAmbiguous { roles: [RolePending, RoleClaimed] }) {
-    ClaimRefused { detail: _ } => ExitSuccess
-    ClaimEligible { from: _, into: _ } => exit_failure(reason: "an ambiguous entry was claimed")
-    ClaimAlreadyClaimed => exit_failure(reason: "an ambiguous entry was resolved to claimed")
-    ClaimAbsent => exit_failure(reason: "an ambiguous entry was resolved to absent")
-    ClaimTerminal { state: _ } => exit_failure(reason: "an ambiguous entry was resolved to terminal")
-    ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role: an ambiguous entry was resolved to terminal")
-    ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
-    ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
-    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
+test fn an_entry_in_two_stages_is_refused_never_picked() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryAmbiguous { roles: [gunbc.spool_queue.RolePending, gunbc.spool_queue.RoleClaimed] })) {
+    gunbc.spool_queue.ClaimRefused { detail: _ } => std.process.ExitSuccess
+    gunbc.spool_queue.ClaimEligible { from: _, into: _ } => std.process.exit_failure(reason: "an ambiguous entry was claimed")
+    gunbc.spool_queue.ClaimAlreadyClaimed => std.process.exit_failure(reason: "an ambiguous entry was resolved to claimed")
+    gunbc.spool_queue.ClaimAbsent => std.process.exit_failure(reason: "an ambiguous entry was resolved to absent")
+    gunbc.spool_queue.ClaimTerminal { state: _ } => std.process.exit_failure(reason: "an ambiguous entry was resolved to terminal")
+    gunbc.spool_queue.ClaimRoleUndeclared { role: _ } => std.process.exit_failure(reason: "undeclared role: an ambiguous entry was resolved to terminal")
+    gunbc.spool_queue.ClaimNotRealized => std.process.exit_failure(reason: "claim reads as not realized")
+    gunbc.spool_queue.ClaimParked { role: _ } => std.process.exit_failure(reason: "the entry reads as parked")
+    gunbc.spool_queue.ClaimWithheld { role: _ } => std.process.exit_failure(reason: "the entry reads as withheld")
   }
 }
 
-test fn an_unobservable_claimant_is_not_dead() -> ProcessExit {
-  match spool_stale_assess(observed: EntryStanding { role: RoleClaimed }, liveness: ClaimantUnobservable { cause: "no unit status" }) {
-    StaleRefused { cause: _ } => ExitSuccess
-    StaleStopTheLine { evidence: _ } => exit_failure(reason: "an unobservable claimant licensed the line stop")
-    StaleClaimantLive => exit_failure(reason: "an unobservable claimant read as live")
-    StaleNotApplicable { state: _ } => exit_failure(reason: "a claimed entry was not applicable")
+test fn an_unobservable_claimant_is_not_dead() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_stale_assess(observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed }), liveness: (gunbc.spool_queue.ClaimantUnobservable { cause: "no unit status" })) {
+    gunbc.spool_queue.StaleRefused { cause: _ } => std.process.ExitSuccess
+    gunbc.spool_queue.StaleStopTheLine { evidence: _ } => std.process.exit_failure(reason: "an unobservable claimant licensed the line stop")
+    gunbc.spool_queue.StaleClaimantLive => std.process.exit_failure(reason: "an unobservable claimant read as live")
+    gunbc.spool_queue.StaleNotApplicable { state: _ } => std.process.exit_failure(reason: "a claimed entry was not applicable")
   }
 }
 
-test fn an_observed_dead_claimant_stops_the_line_and_is_not_reclaimed() -> ProcessExit {
-  match spool_stale_assess(observed: EntryStanding { role: RoleClaimed }, liveness: ClaimantObservedDead { evidence: "invocation gone" }) {
-    StaleStopTheLine { evidence: _ } => ExitSuccess
-    StaleRefused { cause: _ } => exit_failure(reason: "an observed-dead claimant was refused")
-    StaleClaimantLive => exit_failure(reason: "an observed-dead claimant read as live")
-    StaleNotApplicable { state: _ } => exit_failure(reason: "a claimed entry was not applicable")
+test fn an_observed_dead_claimant_stops_the_line_and_is_not_reclaimed() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_stale_assess(observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed }), liveness: (gunbc.spool_queue.ClaimantObservedDead { evidence: "invocation gone" })) {
+    gunbc.spool_queue.StaleStopTheLine { evidence: _ } => std.process.ExitSuccess
+    gunbc.spool_queue.StaleRefused { cause: _ } => std.process.exit_failure(reason: "an observed-dead claimant was refused")
+    gunbc.spool_queue.StaleClaimantLive => std.process.exit_failure(reason: "an observed-dead claimant read as live")
+    gunbc.spool_queue.StaleNotApplicable { state: _ } => std.process.exit_failure(reason: "a claimed entry was not applicable")
   }
 }
 
-test fn the_claim_effect_resolves() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: probe_claim_source), holds: fn(n) { n == 0 }))
+test fn the_claim_effect_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  clean(source: probe_claim_source)
 }
 
-test fn the_complete_effect_resolves() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: probe_complete_source), holds: fn(n) { n == 0 }))
+test fn the_complete_effect_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  clean(source: probe_complete_source)
 }
 
-test fn the_observe_effect_resolves() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: probe_observe_source), holds: fn(n) { n == 0 }))
+test fn the_observe_effect_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  clean(source: probe_observe_source)
 }
 
-test fn the_instance_keyed_open_resolves() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: probe_open_source), holds: fn(n) { n == 0 }))
+test fn the_instance_keyed_open_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  clean(source: probe_open_source)
 }
 
-test fn the_unit_spool_claimed_dir_is_gone() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: raw_unit_claimed_source, wanted_class: "MissingExport", wanted_subject: "attempt_unit_spool_claimed_dir"), holds: fn(n) { n == 1 }))
+test fn the_unit_spool_claimed_dir_is_gone() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_eq(source: raw_unit_claimed_source, cls: "MissingExport", subject: "attempt_unit_spool_claimed_dir", k: 1)
 }
 
-test fn the_exit_spool_stage_dir_is_gone() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: raw_exit_stage_source, wanted_class: "MissingExport", wanted_subject: "attempt_exit_spool_stage_dir"), holds: fn(n) { n == 1 }))
+test fn the_exit_spool_stage_dir_is_gone() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_eq(source: raw_exit_stage_source, cls: "MissingExport", subject: "attempt_exit_spool_stage_dir", k: 1)
 }
 
-test fn the_publication_request_dir_is_gone() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: raw_publication_source, wanted_class: "MissingExport", wanted_subject: "publication_request_dir"), holds: fn(n) { n == 1 }))
+test fn the_publication_request_dir_is_gone() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_eq(source: raw_publication_source, cls: "MissingExport", subject: "publication_request_dir", k: 1)
 }
 
-test fn a_pending_exit_entry_advances_to_handed_off_not_claimed() -> ProcessExit {
-  match spool_claim_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RolePending }) {
-    ClaimEligible { from: _, into: r } => if (r == RoleHandedOff) { ExitSuccess } else { exit_failure(reason: "the exit chain skipped its handed-off stage") }
-    ClaimAlreadyClaimed => exit_failure(reason: "pending read as claimed")
-    ClaimAbsent => exit_failure(reason: "pending read as absent")
-    ClaimTerminal { state: _ } => exit_failure(reason: "pending read as terminal")
-    ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role: pending read as terminal")
-    ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
-    ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
-    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
-    ClaimRefused { detail: _ } => exit_failure(reason: "pending was refused")
+test fn a_pending_exit_entry_advances_to_handed_off_not_claimed() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending })) {
+    gunbc.spool_queue.ClaimEligible { from: _, into: r } => if (r == gunbc.spool_queue.RoleHandedOff) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "the exit chain skipped its handed-off stage") }
+    gunbc.spool_queue.ClaimAlreadyClaimed => std.process.exit_failure(reason: "pending read as claimed")
+    gunbc.spool_queue.ClaimAbsent => std.process.exit_failure(reason: "pending read as absent")
+    gunbc.spool_queue.ClaimTerminal { state: _ } => std.process.exit_failure(reason: "pending read as terminal")
+    gunbc.spool_queue.ClaimRoleUndeclared { role: _ } => std.process.exit_failure(reason: "undeclared role: pending read as terminal")
+    gunbc.spool_queue.ClaimNotRealized => std.process.exit_failure(reason: "claim reads as not realized")
+    gunbc.spool_queue.ClaimParked { role: _ } => std.process.exit_failure(reason: "the entry reads as parked")
+    gunbc.spool_queue.ClaimWithheld { role: _ } => std.process.exit_failure(reason: "the entry reads as withheld")
+    gunbc.spool_queue.ClaimRefused { detail: _ } => std.process.exit_failure(reason: "pending was refused")
   }
 }
 
-test fn a_refused_entry_is_terminal_and_never_claimable_again() -> ProcessExit {
-  match spool_claim_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RoleRefused }) {
-    ClaimTerminal { state: _ } => ExitSuccess
-    ClaimEligible { from: _, into: _ } => exit_failure(reason: "a refused entry was offered for claim")
-    ClaimAlreadyClaimed => exit_failure(reason: "refused read as claimed")
-    ClaimAbsent => exit_failure(reason: "refused read as absent")
-    ClaimRefused { detail: _ } => exit_failure(reason: "refused was refused")
-    ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role")
-    ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
-    ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
-    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
+test fn a_refused_entry_is_terminal_and_never_claimable_again() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleRefused })) {
+    gunbc.spool_queue.ClaimTerminal { state: _ } => std.process.ExitSuccess
+    gunbc.spool_queue.ClaimEligible { from: _, into: _ } => std.process.exit_failure(reason: "a refused entry was offered for claim")
+    gunbc.spool_queue.ClaimAlreadyClaimed => std.process.exit_failure(reason: "refused read as claimed")
+    gunbc.spool_queue.ClaimAbsent => std.process.exit_failure(reason: "refused read as absent")
+    gunbc.spool_queue.ClaimRefused { detail: _ } => std.process.exit_failure(reason: "refused was refused")
+    gunbc.spool_queue.ClaimRoleUndeclared { role: _ } => std.process.exit_failure(reason: "undeclared role")
+    gunbc.spool_queue.ClaimNotRealized => std.process.exit_failure(reason: "claim reads as not realized")
+    gunbc.spool_queue.ClaimParked { role: _ } => std.process.exit_failure(reason: "the entry reads as parked")
+    gunbc.spool_queue.ClaimWithheld { role: _ } => std.process.exit_failure(reason: "the entry reads as withheld")
   }
 }
 
-fn key_refused(kind: SpoolKind, parts: List<String>) -> Bool {
-  match spool_entry_key(kind: kind, parts: parts) {
-    SpoolKeyRefused { detail: _ } => true
-    SpoolKeyMinted { key: _ } => false
+fn key_refused(kind: gunbc.spool_queue.SpoolKind, parts: std.types.List<String>) -> Bool {
+  match gunbc.spool_queue.spool_entry_key(kind: kind, parts: parts) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: _ } => true
+    gunbc.spool_queue.SpoolKeyMinted { key: _ } => false
   }
 }
 
-test fn a_part_containing_the_separator_is_refused_so_the_mint_is_injective() -> ProcessExit {
-  if key_refused(kind: SpoolAttemptUnit, parts: ["a+b", "c"]) && key_refused(kind: SpoolAttemptUnit, parts: ["a", "b+c"]) { ExitSuccess } else { exit_failure(reason: "a separator-bearing part minted a key") }
+test fn a_part_containing_the_separator_is_refused_so_the_mint_is_injective() -> std.process.ProcessExit {
+  if key_refused(kind: gunbc.spool_queue.SpoolAttemptUnit, parts: ["a+b", "c"]) && key_refused(kind: gunbc.spool_queue.SpoolAttemptUnit, parts: ["a", "b+c"]) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "a separator-bearing part minted a key") }
 }
 
-test fn an_empty_or_unsafe_part_is_refused() -> ProcessExit {
-  if key_refused(kind: SpoolAttemptUnit, parts: ["", "c"]) && key_refused(kind: SpoolAttemptUnit, parts: ["..", "c"]) { ExitSuccess } else { exit_failure(reason: "an empty or unsafe part minted a key") }
+test fn an_empty_or_unsafe_part_is_refused() -> std.process.ProcessExit {
+  if key_refused(kind: gunbc.spool_queue.SpoolAttemptUnit, parts: ["", "c"]) && key_refused(kind: gunbc.spool_queue.SpoolAttemptUnit, parts: ["..", "c"]) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "an empty or unsafe part minted a key") }
 }
 
-test fn a_foreign_name_does_not_decode_to_a_key() -> ProcessExit {
-  if key_refused(kind: SpoolAttemptUnit, parts: ["a", "b", "c"]) {
-    match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: "only") {
-      SpoolKeyRefused { detail: _ } => ExitSuccess
-      SpoolKeyMinted { key: _ } => exit_failure(reason: "a one-part name decoded for a two-part spool")
+test fn a_foreign_name_does_not_decode_to_a_key() -> std.process.ProcessExit {
+  if key_refused(kind: gunbc.spool_queue.SpoolAttemptUnit, parts: ["a", "b", "c"]) {
+    match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: "only") {
+      gunbc.spool_queue.SpoolKeyRefused { detail: _ } => std.process.ExitSuccess
+      gunbc.spool_queue.SpoolKeyMinted { key: _ } => std.process.exit_failure(reason: "a one-part name decoded for a two-part spool")
     }
   } else {
-    exit_failure(reason: "a three-part list minted a two-part key")
+    std.process.exit_failure(reason: "a three-part list minted a two-part key")
   }
 }
 
-test fn a_minted_name_decodes_to_the_same_key() -> ProcessExit {
-  match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: "node1+abc") {
-    SpoolKeyMinted { key: _ } => ExitSuccess
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
+test fn a_minted_name_decodes_to_the_same_key() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: "node1+abc") {
+    gunbc.spool_queue.SpoolKeyMinted { key: _ } => std.process.ExitSuccess
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
   }
 }
 
-test fn no_requeue_operation_exists() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: probe_requeue_source, wanted_class: "MissingExport", wanted_subject: "spool_queue_requeue"), holds: fn(n) { n == 1 }))
+test fn no_requeue_operation_exists() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_eq(source: probe_requeue_source, cls: "MissingExport", subject: "spool_queue_requeue", k: 1)
 }
 
-test fn no_reap_stale_reclaim_operation_exists() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: probe_reap_source, wanted_class: "MissingExport", wanted_subject: "spool_queue_reap_stale"), holds: fn(n) { n == 1 }))
+test fn no_reap_stale_reclaim_operation_exists() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_eq(source: probe_reap_source, cls: "MissingExport", subject: "spool_queue_reap_stale", k: 1)
 }
 
-test fn the_requeue_on_evidence_effect_resolves() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: probe_requeue_on_evidence_source), holds: fn(n) { n == 0 }))
+test fn the_requeue_on_evidence_effect_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  clean(source: probe_requeue_on_evidence_source)
 }
 
-test fn a_different_boot_id_licenses_requeue_to_pending() -> ProcessExit {
-  match spool_requeue_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RoleClaimed }, evidence: BootsObserved { claim_boot_id: "boot-a", current_boot_id: "boot-b" as NonEmptyStr }) {
-    RequeueEligible { from: _, into: t } => if (t == RolePending) { ExitSuccess } else { exit_failure(reason: "requeued somewhere other than pending") }
-    _ => exit_failure(reason: "a different boot id did not license requeue")
+test fn a_different_boot_id_licenses_requeue_to_pending() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_requeue_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed }), evidence: (gunbc.spool_queue.BootsObserved { claim_boot_id: "boot-a", current_boot_id: "boot-b" as std.types.NonEmptyStr })) {
+    gunbc.spool_queue.RequeueEligible { from: _, into: t } => if (t == gunbc.spool_queue.RolePending) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "requeued somewhere other than pending") }
+    _ => std.process.exit_failure(reason: "a different boot id did not license requeue")
   }
 }
 
-test fn the_same_boot_id_or_no_observation_never_requeues() -> ProcessExit {
-  match spool_requeue_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RoleClaimed }, evidence: BootsObserved { claim_boot_id: "boot-a", current_boot_id: "boot-a" as NonEmptyStr }) {
-    RequeueClaimantStillBound =>
-      match spool_requeue_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RoleClaimed }, evidence: NoClaimantObservation { cause: "no boot id readable" as NonEmptyStr }) {
-        RequeueRefused { cause: _ } => ExitSuccess
-        _ => exit_failure(reason: "no observation did not refuse")
+test fn the_same_boot_id_or_no_observation_never_requeues() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_requeue_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed }), evidence: (gunbc.spool_queue.BootsObserved { claim_boot_id: "boot-a", current_boot_id: "boot-a" as std.types.NonEmptyStr })) {
+    gunbc.spool_queue.RequeueClaimantStillBound =>
+      match gunbc.spool_queue.spool_requeue_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed }), evidence: (gunbc.spool_queue.NoClaimantObservation { cause: "no boot id readable" as std.types.NonEmptyStr })) {
+        gunbc.spool_queue.RequeueRefused { cause: _ } => std.process.ExitSuccess
+        _ => std.process.exit_failure(reason: "no observation did not refuse")
       }
-    _ => exit_failure(reason: "the same boot id did not hold the claim")
+    _ => std.process.exit_failure(reason: "the same boot id did not hold the claim")
   }
 }
 
-test fn only_a_claimed_entry_is_requeued() -> ProcessExit {
-  match spool_requeue_assess(kind: SpoolAttemptExit, observed: EntryStanding { role: RoleHandedOff }, evidence: BootsObserved { claim_boot_id: "a", current_boot_id: "b" as NonEmptyStr }) {
-    RequeueNotClaimed { state: _ } => ExitSuccess
-    _ => exit_failure(reason: "a non-claimed entry was requeued")
+test fn only_a_claimed_entry_is_requeued() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_requeue_assess(kind: gunbc.spool_queue.SpoolAttemptExit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleHandedOff }), evidence: (gunbc.spool_queue.BootsObserved { claim_boot_id: "a", current_boot_id: "b" as std.types.NonEmptyStr })) {
+    gunbc.spool_queue.RequeueNotClaimed { state: _ } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: "a non-claimed entry was requeued")
   }
 }
 
@@ -453,16 +446,16 @@ data collapse_mutant_source: String = "module probe_collapse\nimport std.types {
 
 data collapse_typed_twin_source: String = "module probe_collapse\nimport std.types { String }\nimport std.optional { Present, Absent }\nimport gunbc.spool_queue { spool_entry_key, SpoolKind, SpoolAttemptUnit, SpoolEntryPath, SpoolEntryPathReady, SpoolEntryRoleUndeclared, SpoolEntryKindRefused, RolePending, spool_open, spool_entry_path, SpoolKeyMinted, SpoolKeyRefused }\nfn f(p: SpoolEntryPath) -> String {\n  match p {\n    SpoolEntryPathReady { path: _ } => \"ready\"\n    SpoolEntryRoleUndeclared { role: _ } => \"undeclared\"\n    SpoolEntryKindRefused { detail: d } => d\n  }\n}\n"
 
-test fn collapsing_the_path_result_to_an_optional_is_refused_at_compile() -> ProcessExit {
-  census_exit(blocking_delta(hostile: collapse_mutant_source, safe: collapse_typed_twin_source, holds: fn(n) { n >= 1 }))
+test fn collapsing_the_path_result_to_an_optional_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  pair_delta(hostile: collapse_mutant_source, safe: collapse_typed_twin_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 }
 
-test fn the_typed_path_result_consumer_compiles_clean() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: collapse_typed_twin_source), holds: fn(n) { n == 0 }))
+test fn the_typed_path_result_consumer_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  clean(source: collapse_typed_twin_source)
 }
 
-test fn the_host_spool_stage_enum_is_gone() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: raw_host_spool_stage_source, wanted_class: "MissingExport", wanted_subject: "HostSpoolStage"), holds: fn(n) { n == 1 }))
+test fn the_host_spool_stage_enum_is_gone() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  located_eq(source: raw_host_spool_stage_source, cls: "MissingExport", subject: "HostSpoolStage", k: 1)
 }
 
 data deleted_spool_root_source: String = "module probe_deleted_spool_root\nimport std.types { String }\nimport gunbc.compute.host_capacity { compute_attempt_exit_spool_root }\nfn f() -> String { \"gone\" }\n"
@@ -473,65 +466,65 @@ data deleted_spool_done_dir_source: String = "module probe_deleted_spool_done_di
 
 data deleted_spool_declaration_source: String = "module probe_deleted_spool_declaration\nimport std.types { String }\nimport gunbc.compute.host_capacity { ComputeAttemptExitSpoolDeclaration }\nfn f() -> String { \"gone\" }\n"
 
-test fn the_compute_exit_spool_path_functions_are_gone() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_subject_census(source: deleted_spool_root_source, wanted_class: "MissingExport", wanted_subject: "compute_attempt_exit_spool_root"), holds: fn(n) { n == 1 }),
-    census_verdict(census: blocking_subject_census(source: deleted_spool_uid_dir_source, wanted_class: "MissingExport", wanted_subject: "compute_attempt_exit_spool_uid_dir"), holds: fn(n) { n == 1 }),
-    census_verdict(census: blocking_subject_census(source: deleted_spool_done_dir_source, wanted_class: "MissingExport", wanted_subject: "compute_attempt_exit_spool_done_dir"), holds: fn(n) { n == 1 }),
-    census_verdict(census: blocking_subject_census(source: deleted_spool_declaration_source, wanted_class: "MissingExport", wanted_subject: "ComputeAttemptExitSpoolDeclaration"), holds: fn(n) { n == 1 }),
+test fn the_compute_exit_spool_path_functions_are_gone() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    located_eq(source: deleted_spool_root_source, cls: "MissingExport", subject: "compute_attempt_exit_spool_root", k: 1),
+    located_eq(source: deleted_spool_uid_dir_source, cls: "MissingExport", subject: "compute_attempt_exit_spool_uid_dir", k: 1),
+    located_eq(source: deleted_spool_done_dir_source, cls: "MissingExport", subject: "compute_attempt_exit_spool_done_dir", k: 1),
+    located_eq(source: deleted_spool_declaration_source, cls: "MissingExport", subject: "ComputeAttemptExitSpoolDeclaration", k: 1),
   ])
 }
 
-test fn every_declared_spool_has_a_wellformed_stage_graph() -> ProcessExit {
-  if spool_declaration_wellformed(declaration: spool_declaration(kind: SpoolAttemptUnit)) && spool_declaration_wellformed(declaration: spool_declaration(kind: SpoolAttemptExit)) && spool_declaration_wellformed(declaration: spool_declaration(kind: SpoolPublication)) {
-    ExitSuccess
+test fn every_declared_spool_has_a_wellformed_stage_graph() -> std.process.ProcessExit {
+  if gunbc.spool_queue.spool_declaration_wellformed(declaration: gunbc.spool_queue.spool_declaration(kind: gunbc.spool_queue.SpoolAttemptUnit)) && gunbc.spool_queue.spool_declaration_wellformed(declaration: gunbc.spool_queue.spool_declaration(kind: gunbc.spool_queue.SpoolAttemptExit)) && gunbc.spool_queue.spool_declaration_wellformed(declaration: gunbc.spool_queue.spool_declaration(kind: gunbc.spool_queue.SpoolPublication)) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "a declared spool has a malformed stage graph")
+    std.process.exit_failure(reason: "a declared spool has a malformed stage graph")
   }
 }
 
-test fn a_malformed_stage_graph_is_refused() -> ProcessExit {
-  let base = spool_declaration(kind: SpoolAttemptUnit)
-  let overlapping = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [SpoolStage { role: RoleClaimed, directory: "claimed2" }], parked: base.parked, held: base.held, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: "-", key_part_count: 2 }
-  let keyless = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [], parked: base.parked, held: base.held, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: "-", key_part_count: 0 }
-  if spool_declaration_wellformed(declaration: overlapping) || spool_declaration_wellformed(declaration: keyless) {
-    exit_failure(reason: "a malformed stage graph was admitted")
+test fn a_malformed_stage_graph_is_refused() -> std.process.ProcessExit {
+  let base = gunbc.spool_queue.spool_declaration(kind: gunbc.spool_queue.SpoolAttemptUnit)
+  let overlapping = gunbc.spool_queue.SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [gunbc.spool_queue.SpoolStage { role: gunbc.spool_queue.RoleClaimed, directory: "claimed2" }], parked: base.parked, held: base.held, enqueuer: gunbc.spool_queue.PrincipalRequester, claimant: gunbc.spool_queue.PrincipalDrainer, key_separator: "-", key_part_count: 2 }
+  let keyless = gunbc.spool_queue.SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [], parked: base.parked, held: base.held, enqueuer: gunbc.spool_queue.PrincipalRequester, claimant: gunbc.spool_queue.PrincipalDrainer, key_separator: "-", key_part_count: 0 }
+  if gunbc.spool_queue.spool_declaration_wellformed(declaration: overlapping) || gunbc.spool_queue.spool_declaration_wellformed(declaration: keyless) {
+    std.process.exit_failure(reason: "a malformed stage graph was admitted")
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-test fn the_writers_column_names_no_writer_for_an_undeclared_role() -> ProcessExit {
-  if is_empty(xs: spool_role_writers(kind: SpoolAttemptUnit, role: RoleDone)) && is_empty(xs: spool_role_writers(kind: SpoolPublication, role: RoleClaimed)) && (!is_empty(xs: spool_role_writers(kind: SpoolAttemptUnit, role: RoleClaimed))) && (!is_empty(xs: spool_role_writers(kind: SpoolPublication, role: RoleRefused))) {
-    ExitSuccess
+test fn the_writers_column_names_no_writer_for_an_undeclared_role() -> std.process.ProcessExit {
+  if std.algebra.is_empty(xs: gunbc.spool_queue.spool_role_writers(kind: gunbc.spool_queue.SpoolAttemptUnit, role: gunbc.spool_queue.RoleDone)) && std.algebra.is_empty(xs: gunbc.spool_queue.spool_role_writers(kind: gunbc.spool_queue.SpoolPublication, role: gunbc.spool_queue.RoleClaimed)) && (!std.algebra.is_empty(xs: gunbc.spool_queue.spool_role_writers(kind: gunbc.spool_queue.SpoolAttemptUnit, role: gunbc.spool_queue.RoleClaimed))) && (!std.algebra.is_empty(xs: gunbc.spool_queue.spool_role_writers(kind: gunbc.spool_queue.SpoolPublication, role: gunbc.spool_queue.RoleRefused))) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the writers column answers for an undeclared role, or omits a declared one")
+    std.process.exit_failure(reason: "the writers column answers for an undeclared role, or omits a declared one")
   }
 }
 
-test fn the_wire_name_carries_the_declared_entry_kind() -> ProcessExit {
-  match spool_entry_key_of_wire_name(kind: SpoolPublication, wire_name: "abc.json") {
-    SpoolKeyMinted { key: k } =>
-      match spool_entry_key_of_wire_name(kind: SpoolPublication, wire_name: "abc") {
-        SpoolKeyMinted { key: _ } => exit_failure(reason: "a file entry name without the suffix was admitted")
-        SpoolKeyRefused { detail: _ } =>
-          if spool_entry_wire_name(key: k) == "abc.json" {
-            ExitSuccess
+test fn the_wire_name_carries_the_declared_entry_kind() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key_of_wire_name(kind: gunbc.spool_queue.SpoolPublication, wire_name: "abc.json") {
+    gunbc.spool_queue.SpoolKeyMinted { key: k } =>
+      match gunbc.spool_queue.spool_entry_key_of_wire_name(kind: gunbc.spool_queue.SpoolPublication, wire_name: "abc") {
+        gunbc.spool_queue.SpoolKeyMinted { key: _ } => std.process.exit_failure(reason: "a file entry name without the suffix was admitted")
+        gunbc.spool_queue.SpoolKeyRefused { detail: _ } =>
+          if gunbc.spool_queue.spool_entry_wire_name(key: k) == "abc.json" {
+            std.process.ExitSuccess
           } else {
-            exit_failure(reason: "the wire name does not round-trip")
+            std.process.exit_failure(reason: "the wire name does not round-trip")
           }
       }
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
   }
 }
 
-test fn a_hyphenated_node_id_round_trips_and_the_on_disk_name_parses() -> ProcessExit {
-  match spool_entry_key(kind: SpoolAttemptUnit, parts: ["adhoc-ec4fbad6-dec", "attempt-1"]) {
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
-    SpoolKeyMinted { key: k } => {
-      match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: "adhoc-ec4fbad6-dec+attempt-1") {
-        SpoolKeyRefused { detail: d } => exit_failure(reason: d)
-        SpoolKeyMinted { key: k2 } => if (k == k2) && ((k.name as String) == "adhoc-ec4fbad6-dec+attempt-1") && (spool_entry_key_parts(key: k) == ["adhoc-ec4fbad6-dec", "attempt-1"]) { ExitSuccess } else { exit_failure(reason: "a hyphenated node id did not round-trip through the on-disk name") }
+test fn a_hyphenated_node_id_round_trips_and_the_on_disk_name_parses() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key(kind: gunbc.spool_queue.SpoolAttemptUnit, parts: ["adhoc-ec4fbad6-dec", "attempt-1"]) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
+    gunbc.spool_queue.SpoolKeyMinted { key: k } => {
+      match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptUnit, name: "adhoc-ec4fbad6-dec+attempt-1") {
+        gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
+        gunbc.spool_queue.SpoolKeyMinted { key: k2 } => if (k == k2) && ((k.name as String) == "adhoc-ec4fbad6-dec+attempt-1") && (gunbc.spool_queue.spool_entry_key_parts(key: k) == ["adhoc-ec4fbad6-dec", "attempt-1"]) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "a hyphenated node id did not round-trip through the on-disk name") }
       }
     }
   }
@@ -541,110 +534,110 @@ data cross_kind_root: String = "/nonexistent-spool-kind-admission-control"
 
 data cross_kind_detail: String = "a key minted for one spool kind was presented to a store of another kind: req"
 
-test fn a_key_of_another_kind_cannot_address_a_path_in_the_store() -> ProcessExit {
-  match spool_entry_key(kind: SpoolPublication, parts: ["req"]) {
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
-    SpoolKeyMinted { key: k } => {
-      let st = spool_open(kind: SpoolAttemptUnit, instance_root: cross_kind_root)
-      match spool_entry_path(store: st, role: RolePending, key: k) {
-        SpoolEntryKindRefused { detail: d } => if d == cross_kind_detail { ExitSuccess } else { exit_failure(reason: d) }
-        SpoolEntryRoleUndeclared { role: _ } => exit_failure(reason: "a cross-kind key read as an undeclared role")
-        SpoolEntryPathReady { path: _ } => exit_failure(reason: "a cross-kind key addressed a path")
+test fn a_key_of_another_kind_cannot_address_a_path_in_the_store() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key(kind: gunbc.spool_queue.SpoolPublication, parts: ["req"]) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
+    gunbc.spool_queue.SpoolKeyMinted { key: k } => {
+      let st = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: cross_kind_root)
+      match gunbc.spool_queue.spool_entry_path(store: st, role: gunbc.spool_queue.RolePending, key: k) {
+        gunbc.spool_queue.SpoolEntryKindRefused { detail: d } => if d == cross_kind_detail { std.process.ExitSuccess } else { std.process.exit_failure(reason: d) }
+        gunbc.spool_queue.SpoolEntryRoleUndeclared { role: _ } => std.process.exit_failure(reason: "a cross-kind key read as an undeclared role")
+        gunbc.spool_queue.SpoolEntryPathReady { path: _ } => std.process.exit_failure(reason: "a cross-kind key addressed a path")
       }
     }
   }
 }
 
-test fn a_key_of_another_kind_cannot_be_observed() -> ProcessExit {
-  match spool_entry_key(kind: SpoolPublication, parts: ["req"]) {
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
-    SpoolKeyMinted { key: k } => {
-      let st = spool_open(kind: SpoolAttemptUnit, instance_root: cross_kind_root)
-      match spool_queue_observe(store: st, key: k) {
-        EntryObservationUnavailable { detail: d } => if d == cross_kind_detail { ExitSuccess } else { exit_failure(reason: d) }
-        other => exit_failure(reason: "a cross-kind key was observed as an entry state")
+test fn a_key_of_another_kind_cannot_be_observed() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key(kind: gunbc.spool_queue.SpoolPublication, parts: ["req"]) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
+    gunbc.spool_queue.SpoolKeyMinted { key: k } => {
+      let st = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: cross_kind_root)
+      match gunbc.spool_queue.spool_queue_observe(store: st, key: k) {
+        gunbc.spool_queue.EntryObservationUnavailable { detail: d } => if d == cross_kind_detail { std.process.ExitSuccess } else { std.process.exit_failure(reason: d) }
+        other => std.process.exit_failure(reason: "a cross-kind key was observed as an entry state")
       }
     }
   }
 }
 
-test fn a_key_of_another_kind_cannot_be_claimed() -> ProcessExit {
-  match spool_entry_key(kind: SpoolPublication, parts: ["req"]) {
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
-    SpoolKeyMinted { key: k } => {
-      let st = spool_open(kind: SpoolAttemptUnit, instance_root: cross_kind_root)
-      match spool_queue_claim(store: st, key: k) {
-        SpoolClaimNotDone { assessment: ClaimRefused { detail: d } } => if d == cross_kind_detail { ExitSuccess } else { exit_failure(reason: d) }
-        other => exit_failure(reason: "a cross-kind key was claimed or read as absent")
+test fn a_key_of_another_kind_cannot_be_claimed() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key(kind: gunbc.spool_queue.SpoolPublication, parts: ["req"]) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
+    gunbc.spool_queue.SpoolKeyMinted { key: k } => {
+      let st = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: cross_kind_root)
+      match gunbc.spool_queue.spool_queue_claim(store: st, key: k) {
+        gunbc.spool_queue.SpoolClaimNotDone { assessment: gunbc.spool_queue.ClaimRefused { detail: d } } => if d == cross_kind_detail { std.process.ExitSuccess } else { std.process.exit_failure(reason: d) }
+        other => std.process.exit_failure(reason: "a cross-kind key was claimed or read as absent")
       }
     }
   }
 }
 
-test fn a_key_of_another_kind_cannot_be_completed() -> ProcessExit {
-  match spool_entry_key(kind: SpoolPublication, parts: ["req"]) {
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
-    SpoolKeyMinted { key: k } => {
-      let st = spool_open(kind: SpoolAttemptUnit, instance_root: cross_kind_root)
-      match spool_queue_complete(store: st, key: k, outcome: SpoolOutcomeDone) {
-        SpoolCompleteNotDone { assessment: CompleteRefused { detail: d } } => if d == cross_kind_detail { ExitSuccess } else { exit_failure(reason: d) }
-        other => exit_failure(reason: "a cross-kind key was completed or read as not claimed")
+test fn a_key_of_another_kind_cannot_be_completed() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key(kind: gunbc.spool_queue.SpoolPublication, parts: ["req"]) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
+    gunbc.spool_queue.SpoolKeyMinted { key: k } => {
+      let st = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: cross_kind_root)
+      match gunbc.spool_queue.spool_queue_complete(store: st, key: k, outcome: gunbc.spool_queue.SpoolOutcomeDone) {
+        gunbc.spool_queue.SpoolCompleteNotDone { assessment: gunbc.spool_queue.CompleteRefused { detail: d } } => if d == cross_kind_detail { std.process.ExitSuccess } else { std.process.exit_failure(reason: d) }
+        other => std.process.exit_failure(reason: "a cross-kind key was completed or read as not claimed")
       }
     }
   }
 }
 
-test fn a_key_of_another_kind_cannot_be_requeued() -> ProcessExit {
-  match spool_entry_key(kind: SpoolPublication, parts: ["req"]) {
-    SpoolKeyRefused { detail: d } => exit_failure(reason: d)
-    SpoolKeyMinted { key: k } => {
-      let st = spool_open(kind: SpoolAttemptUnit, instance_root: cross_kind_root)
-      match spool_queue_requeue_on_evidence(store: st, key: k, evidence: BootsObserved { claim_boot_id: "a" as NonEmptyStr, current_boot_id: "b" as NonEmptyStr }) {
-        SpoolRequeueNotDone { assessment: RequeueNotClaimed { state: EntryObservationUnavailable { detail: d } } } => if d == cross_kind_detail { ExitSuccess } else { exit_failure(reason: d) }
-        other => exit_failure(reason: "a cross-kind key was requeued or read as absent")
+test fn a_key_of_another_kind_cannot_be_requeued() -> std.process.ProcessExit {
+  match gunbc.spool_queue.spool_entry_key(kind: gunbc.spool_queue.SpoolPublication, parts: ["req"]) {
+    gunbc.spool_queue.SpoolKeyRefused { detail: d } => std.process.exit_failure(reason: d)
+    gunbc.spool_queue.SpoolKeyMinted { key: k } => {
+      let st = gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptUnit, instance_root: cross_kind_root)
+      match gunbc.spool_queue.spool_queue_requeue_on_evidence(store: st, key: k, evidence: (gunbc.spool_queue.BootsObserved { claim_boot_id: "a" as std.types.NonEmptyStr, current_boot_id: "b" as std.types.NonEmptyStr })) {
+        gunbc.spool_queue.SpoolRequeueNotDone { assessment: gunbc.spool_queue.RequeueNotClaimed { state: gunbc.spool_queue.EntryObservationUnavailable { detail: d } } } => if d == cross_kind_detail { std.process.ExitSuccess } else { std.process.exit_failure(reason: d) }
+        other => std.process.exit_failure(reason: "a cross-kind key was requeued or read as absent")
       }
     }
   }
 }
 
-test fn the_parked_stage_is_declared_by_the_attempt_unit_spool_alone() -> ProcessExit {
-  if spool_role_dir_present(kind: SpoolAttemptUnit, role: RoleDeferred) && (!spool_role_dir_present(kind: SpoolAttemptExit, role: RoleDeferred)) && (!spool_role_dir_present(kind: SpoolPublication, role: RoleDeferred)) && (!is_empty(xs: spool_role_writers(kind: SpoolAttemptUnit, role: RoleDeferred))) && is_empty(xs: spool_role_writers(kind: SpoolPublication, role: RoleDeferred)) {
-    ExitSuccess
+test fn the_parked_stage_is_declared_by_the_attempt_unit_spool_alone() -> std.process.ProcessExit {
+  if spool_role_dir_present(kind: gunbc.spool_queue.SpoolAttemptUnit, role: gunbc.spool_queue.RoleDeferred) && (!spool_role_dir_present(kind: gunbc.spool_queue.SpoolAttemptExit, role: gunbc.spool_queue.RoleDeferred)) && (!spool_role_dir_present(kind: gunbc.spool_queue.SpoolPublication, role: gunbc.spool_queue.RoleDeferred)) && (!std.algebra.is_empty(xs: gunbc.spool_queue.spool_role_writers(kind: gunbc.spool_queue.SpoolAttemptUnit, role: gunbc.spool_queue.RoleDeferred))) && std.algebra.is_empty(xs: gunbc.spool_queue.spool_role_writers(kind: gunbc.spool_queue.SpoolPublication, role: gunbc.spool_queue.RoleDeferred)) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the parked stage is not declared by the attempt-unit spool alone")
+    std.process.exit_failure(reason: "the parked stage is not declared by the attempt-unit spool alone")
   }
 }
 
-test fn a_parked_role_in_the_chain_is_refused() -> ProcessExit {
-  let base = spool_declaration(kind: SpoolAttemptUnit)
-  let doubled = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: base.terminals, parked: [SpoolStage { role: RolePending, directory: "deferred" }], held: base.held, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: base.key_separator, key_part_count: base.key_part_count }
-  if spool_declaration_wellformed(declaration: doubled) {
-    exit_failure(reason: "a parked role standing in the chain was admitted")
+test fn a_parked_role_in_the_chain_is_refused() -> std.process.ProcessExit {
+  let base = gunbc.spool_queue.spool_declaration(kind: gunbc.spool_queue.SpoolAttemptUnit)
+  let doubled = gunbc.spool_queue.SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: base.terminals, parked: [gunbc.spool_queue.SpoolStage { role: gunbc.spool_queue.RolePending, directory: "deferred" }], held: base.held, enqueuer: gunbc.spool_queue.PrincipalRequester, claimant: gunbc.spool_queue.PrincipalDrainer, key_separator: base.key_separator, key_part_count: base.key_part_count }
+  if gunbc.spool_queue.spool_declaration_wellformed(declaration: doubled) {
+    std.process.exit_failure(reason: "a parked role standing in the chain was admitted")
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-test fn only_the_two_declared_park_moves_exist() -> ProcessExit {
-  let ok = match spool_defer_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RolePending }) {
-    ParkEligible { from: RolePending, into: RoleDeferred } => true
+test fn only_the_two_declared_park_moves_exist() -> std.process.ProcessExit {
+  let ok = match gunbc.spool_queue.spool_defer_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending })) {
+    gunbc.spool_queue.ParkEligible { from: gunbc.spool_queue.RolePending, into: gunbc.spool_queue.RoleDeferred } => true
     _ => false
-  } && match spool_undefer_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RoleDeferred }) {
-    ParkEligible { from: RoleDeferred, into: RolePending } => true
-    _ => false
-  }
-  let refused = match spool_defer_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RoleClaimed }) {
-    ParkNotApplicable { state: _ } => true
-    _ => false
-  } && match spool_undefer_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RoleClaimed }) {
-    ParkNotApplicable { state: _ } => true
-    _ => false
-  } && match spool_defer_assess(kind: SpoolPublication, observed: EntryStanding { role: RolePending }) {
-    ParkNotDeclared => true
-    _ => false
-  } && match spool_claim_assess(kind: SpoolAttemptUnit, observed: EntryStanding { role: RoleDeferred }) {
-    ClaimParked { role: _ } => true
+  } && match gunbc.spool_queue.spool_undefer_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleDeferred })) {
+    gunbc.spool_queue.ParkEligible { from: gunbc.spool_queue.RoleDeferred, into: gunbc.spool_queue.RolePending } => true
     _ => false
   }
-  if ok && refused { ExitSuccess } else { exit_failure(reason: "a park move outside the two declared ones exists, or a declared one is missing") }
+  let refused = match gunbc.spool_queue.spool_defer_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed })) {
+    gunbc.spool_queue.ParkNotApplicable { state: _ } => true
+    _ => false
+  } && match gunbc.spool_queue.spool_undefer_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleClaimed })) {
+    gunbc.spool_queue.ParkNotApplicable { state: _ } => true
+    _ => false
+  } && match gunbc.spool_queue.spool_defer_assess(kind: gunbc.spool_queue.SpoolPublication, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RolePending })) {
+    gunbc.spool_queue.ParkNotDeclared => true
+    _ => false
+  } && match gunbc.spool_queue.spool_claim_assess(kind: gunbc.spool_queue.SpoolAttemptUnit, observed: (gunbc.spool_queue.EntryStanding { role: gunbc.spool_queue.RoleDeferred })) {
+    gunbc.spool_queue.ClaimParked { role: _ } => true
+    _ => false
+  }
+  if ok && refused { std.process.ExitSuccess } else { std.process.exit_failure(reason: "a park move outside the two declared ones exists, or a declared one is missing") }
 }

@@ -1,8 +1,5 @@
 module std.types
-import std.optional { Absent, Present, optional_absent, optional_present }
 
-import std.algebra { FinitePowerSet, FinitelySupportedFunction, FreeMonoid, kernel_algebra_profile, algebra_type_param_names, carrier_container_algebra_rows, carrier_container_alias_rows, carrier_container_arity_rows, carrier_container_roster_map, collection_map_shape, map_lookup, list_head }
-import std.unicode.types { unicode_scalar }
 
 data kernel_type_set: Map<String, Bool> = {
   "String": true, "Int": true, "Bool": true, "Float": true,
@@ -10,32 +7,32 @@ data kernel_type_set: Map<String, Bool> = {
 }
 
 fn is_kernel_type(name: String) -> Bool {
-  match map_lookup(m: kernel_type_set, key: name) {
-    Present { value: _ } => true
-    Absent => false
+  match std.algebra.map_lookup(m: kernel_type_set, key: name) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-data container_type_arity: Map<String, Int> = map_insert(carrier_container_arity_rows(), "Witness", 1)
+data container_type_arity: Map<String, Int> = map_insert(std.algebra.carrier_container_arity_rows(), "Witness", 1)
 
 fn is_container_type(name: String) -> Bool {
   match container_expected_arity(name: name) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn container_expected_arity(name: String) -> Int? {
-  map_lookup(m: container_type_arity, key: name)
+  std.algebra.map_lookup(m: container_type_arity, key: name)
 }
 
 fn container_param_names_for(kind_name: String) -> List<String> {
   if kind_name == "Witness" {
     ["T"]
   } else {
-    match map_lookup(m: kernel_algebra_profile, key: kind_name) {
-      Present { value: p } => algebra_type_param_names(profile: p)
-      Absent => []
+    match std.algebra.map_lookup(m: std.algebra.kernel_algebra_profile, key: kind_name) {
+      std.optional.Present { value: p } => std.algebra.algebra_type_param_names(profile: p)
+      std.optional.Absent => []
     }
   }
 }
@@ -43,9 +40,9 @@ fn container_param_names_for(kind_name: String) -> List<String> {
 fn container_param_name(kind_name: String, index: Int) -> String? {
   let names = container_param_names_for(kind_name: kind_name)
   if index < 0 {
-    Absent
+    std.optional.Absent
   } else {
-    list_head(xs: std.algebra.skip(xs: names, n: index))
+    std.algebra.list_head(xs: std.algebra.skip(xs: names, n: index))
   }
 }
 
@@ -57,20 +54,20 @@ fn is_ordered_element_collection(name: String) -> Bool {
   map_contains_key(ordered_element_collections, name)
 }
 
-data container_template_algebra_rows: Map<String, String> = carrier_container_algebra_rows()
+data container_template_algebra_rows: Map<String, String> = std.algebra.carrier_container_algebra_rows()
 
-data container_template_alias_rows: Map<String, String> = carrier_container_alias_rows()
+data container_template_alias_rows: Map<String, String> = std.algebra.carrier_container_alias_rows()
 
 fn container_template_algebra(name: String) -> String? {
-  map_lookup(m: container_template_algebra_rows, key: name)
+  std.algebra.map_lookup(m: container_template_algebra_rows, key: name)
 }
 
 fn container_spelling_is_algebra(name: String, algebra: String) -> Bool {
-  container_template_algebra(name: name) == Present { value: algebra }
+  container_template_algebra(name: name) == std.optional.Present { value: algebra }
 }
 
 fn container_template_alias_algebra(name: String) -> String? {
-  map_lookup(m: container_template_alias_rows, key: name)
+  std.algebra.map_lookup(m: container_template_alias_rows, key: name)
 }
 
 data container_algebra_carrier_rows: Map<String, Bool> = container_algebra_carrier_rows_value()
@@ -79,8 +76,8 @@ fn container_algebra_carrier_rows_value() -> Map<String, Bool> {
   let carrier_seed: Map<String, Bool> = empty_map()
   sorted_map_keys(container_template_algebra_rows) |> fold(init: carrier_seed, f: (acc, spelling) =>
     match container_template_algebra(name: spelling) {
-      Present { value: carrier } => map_insert(acc, carrier, true)
-      Absent => acc
+      std.optional.Present { value: carrier } => map_insert(acc, carrier, true)
+      std.optional.Absent => acc
     })
 }
 
@@ -89,7 +86,7 @@ fn is_container_algebra_carrier(name: String) -> Bool {
 }
 
 fn canonical_container_names() -> List<String> {
-  sorted_map_keys(map_insert(carrier_container_roster_map(), "Witness", true))
+  sorted_map_keys(map_insert(std.algebra.carrier_container_roster_map(), "Witness", true))
 }
 
 type Bool = True | False
@@ -109,9 +106,9 @@ fn char_eq(a: Char, b: Char) -> Bool {
   a == b
 }
 
-type List<element> = FreeMonoid<element>
-type Set<element> = FinitePowerSet<element>
-type Map<key, value> = FinitelySupportedFunction<key, value>
+type List<element> = std.algebra.FreeMonoid<element>
+type Set<element> = std.algebra.FinitePowerSet<element>
+type Map<key, value> = std.algebra.FinitelySupportedFunction<key, value>
 
 type CommitSha    = String
 
@@ -126,12 +123,12 @@ fn gt_zero(value: Int) -> Bool {
 
 fn range(value: Int, min: Int?, max: Int?) -> Bool {
   let at_least_min = match min {
-    Present { value: lo } => value >= lo
-    Absent => true
+    std.optional.Present { value: lo } => value >= lo
+    std.optional.Absent => true
   }
   let at_most_max = match max {
-    Present { value: hi } => value <= hi
-    Absent => true
+    std.optional.Present { value: hi } => value <= hi
+    std.optional.Absent => true
   }
   at_least_min && at_most_max
 }
@@ -144,7 +141,7 @@ data http_status_min: Int = 100
 data http_status_max: Int = 599
 
 fn http_status_of(n: Int) -> HttpStatus? {
-  if n < http_status_min || n > http_status_max { optional_absent() } else { optional_present(value: n) }
+  if n < http_status_min || n > http_status_max { std.optional.optional_absent() } else { std.optional.optional_present(value: n) }
 }
 
 type Email        = String
@@ -156,7 +153,7 @@ data port_min: Int = 1
 data port_max: Int = 65535
 
 fn checked_port(n: Int) -> Port? {
-  if n < port_min || n > port_max { optional_absent() } else { optional_present(value: n) }
+  if n < port_min || n > port_max { std.optional.optional_absent() } else { std.optional.optional_present(value: n) }
 }
 
 type GistId       = String
@@ -225,7 +222,7 @@ type Seconds       = Int where range(min: 0), brand("Seconds")
 data epoch_sec_min: Int = 0
 
 fn checked_int_to_epoch_secs(n: Int) -> EpochSecs? {
-  if n < epoch_sec_min { optional_absent() } else { optional_present(value: n) }
+  if n < epoch_sec_min { std.optional.optional_absent() } else { std.optional.optional_present(value: n) }
 }
 
 type LogicalTime   = NonEmptyStr where brand("LogicalTime")

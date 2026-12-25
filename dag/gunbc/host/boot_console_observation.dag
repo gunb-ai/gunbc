@@ -1,63 +1,16 @@
 module gunbc.host.boot_console_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, DissolutionFired, DissolutionPending, DissolutionStatus, DissolutionUnbound, dissolution_status, retires_dissolution }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Absent, Present }
-import std.algebra { trim }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
-import extdeps.tools.coreutils_stat
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.bootloader.grub {
-  GrubBannerOnly, GrubBootFailed, GrubConsoleReport, GrubNothingStated, GrubStillTrying
-  grub_console_banner_prefix, grub_console_report, grub_error_prefix, grub_error_text
-  grub_failed_default_and_fallback
-}
-import gunbc.machine_intake.pre_os_bringup_verdict {
-  FirmwareConsoleReport, FirmwareErrorStatementUnrecognized, NoTerminalStated, TrainingRefusedByFirmware
-  UndecodedErrorCodesOnly, firmware_console_report, is_firmware_err_code_line, is_firmware_error_line
-}
-import gunbc.machine_intake.host_capture_envelope { HostCaptureLiveStream, host_capture_lines }
-import gunbc.machine_intake.ampere_dram_console_observation {
-  AmpereDramConsoleObservation, ampere_dram_console_line, ampere_dram_console_observation
-  ampere_dram_console_text, ampere_dram_fw_version_marker
-}
-import gunbc.machine_intake.ampere_nvparam_console_observation {
-  NvParamConsoleObservation, ampere_nvparam_console_observation, ampere_nvparam_console_text
-}
-import gunbc.machine_intake.linux_boot_console_observation {
-  LinuxBootConsoleObservation, linux_boot_console_observation, linux_boot_console_text
-}
-import gunbc.machine_intake.kernel_module_decompression_observation {
-  KernelModuleDecompressionObservation, kernel_module_decompression_observation, kernel_module_decompression_text
-}
-import gunbc.machine_intake.ampere_socket_console_observation {
-  AmpereSocketConsoleObservation, AmpereSocketReferenceComparison, ampere_socket_console_observation
-  ampere_socket_console_text, ampere_socket_reference_comparison, ampere_socket_reference_comparison_text
-  ampere_summary_rc_marker
-}
-import gunbc.machine_intake.ampere_checkpoint_console_observation {
-  AmpereCheckpointConsoleObservation, AmpereCheckpointFold, AmpereCheckpointReference, AmpereCheckpointRelation
-  AmpereCheckpointSpan, ampere_checkpoint_console_observation, ampere_checkpoint_console_text
-  ampere_checkpoint_relation, ampere_checkpoint_relation_text, ampere_checkpoint_relation_unread
-  ampere_console_span_lines, checkpoint_fold_step, empty_span
-}
-import extdeps.linux.module_decompress { linux_module_zstd_decompress_failed_stem }
-import extdeps.linux.efi_stub { linux_efi_stub_initrd_load_failed_prefix, linux_efi_stub_line_prefix }
-import extdeps.linux.boot_console { linux_banner_prefix, linux_kernel_panic_end_marker, linux_kernel_panic_prefix }
 
 
-data console_bound: ByteSize = byte_size(count: 16777216)
+data console_bound: std.measure.ByteSize = std.measure.byte_size(count: 16777216)
 
 type ConsoleCaptureExcerpt {
-  run_id: NonEmptyStr
-  original_artifact: NonEmptyStr
-  original_sha256: NonEmptyStr
-  excerpt_path: NonEmptyStr
-  rendering: NonEmptyStr
-  lines: List<ConsoleExcerptLine>
+  run_id: std.types.NonEmptyStr
+  original_artifact: std.types.NonEmptyStr
+  original_sha256: std.types.NonEmptyStr
+  excerpt_path: std.types.NonEmptyStr
+  rendering: std.types.NonEmptyStr
+  lines: std.types.List<ConsoleExcerptLine>
 }
 
 type ConsoleExcerptLine {
@@ -66,33 +19,33 @@ type ConsoleExcerptLine {
 }
 
 type CaptureContents
-  = CaptureContentsRead { text: String, digest: Sha256FileDigest }
+  = CaptureContentsRead { text: String, digest: extdeps.tools.sha256sum.Sha256FileDigest }
   | CaptureContentsUnread { reason: String }
 
-fn capture_digest_of(capture: CaptureContents, path: NonEmptyStr) -> Sha256FileDigest {
+fn capture_digest_of(capture: CaptureContents, path: std.types.NonEmptyStr) -> extdeps.tools.sha256sum.Sha256FileDigest {
   match capture {
     CaptureContentsRead { text: _, digest: d } => d
-    CaptureContentsUnread { reason: r } => Sha256FileDigestUnavailable { path: path, reason: r }
+    CaptureContentsUnread { reason: r } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: path, reason: r }
   }
 }
 
-fn capture_socket_comparison(reference: CaptureContents, reference_path: NonEmptyStr, subject: AmpereSocketConsoleObservation) -> AmpereSocketReferenceComparison {
+fn capture_socket_comparison(reference: CaptureContents, reference_path: std.types.NonEmptyStr, subject: gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation) -> gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketReferenceComparison {
   match reference {
-    CaptureContentsRead { text: t, digest: _ } => ampere_socket_reference_comparison(
+    CaptureContentsRead { text: t, digest: _ } => gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_reference_comparison(
       reference_path: reference_path, reference_text: t, read_ok: true, read_error: "", subject: subject)
-    CaptureContentsUnread { reason: r } => ampere_socket_reference_comparison(
+    CaptureContentsUnread { reason: r } => gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_reference_comparison(
       reference_path: reference_path, reference_text: "", read_ok: false, read_error: r as String, subject: subject)
   }
 }
 
 type ConsoleReading
-  = ConsoleRetained { path: NonEmptyStr, size: ByteSize, lines: Int, firmware: FirmwareConsoleReport, firmware_error_lines: Int, capture_digest: Sha256FileDigest, dram: AmpereDramConsoleObservation, checkpoints: AmpereCheckpointConsoleObservation, checkpoint_relations: List<AmpereCheckpointRelation>, milestones: ConsoleMilestoneObservation, sockets: AmpereSocketConsoleObservation, against_reference: AmpereSocketReferenceComparison, loader: GrubConsoleReport, linux: LinuxBootConsoleObservation, modules: KernelModuleDecompressionObservation, nvparam: NvParamConsoleObservation, span_readings: List<SpanConsoleReading> }
-  | ConsoleExceedsBound { path: NonEmptyStr, size: ByteSize, bound: ByteSize }
-  | NotRetained { path: NonEmptyStr }
-  | ConsoleUnread { path: NonEmptyStr, detail: String }
+  = ConsoleRetained { path: std.types.NonEmptyStr, size: std.measure.ByteSize, lines: Int, firmware: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport, firmware_error_lines: Int, capture_digest: extdeps.tools.sha256sum.Sha256FileDigest, dram: gunbc.machine_intake.ampere_dram_console_observation.AmpereDramConsoleObservation, checkpoints: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointConsoleObservation, checkpoint_relations: std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation>, milestones: ConsoleMilestoneObservation, sockets: gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation, against_reference: gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketReferenceComparison, loader: extdeps.bootloader.grub.GrubConsoleReport, linux: gunbc.machine_intake.linux_boot_console_observation.LinuxBootConsoleObservation, modules: gunbc.machine_intake.kernel_module_decompression_observation.KernelModuleDecompressionObservation, nvparam: gunbc.machine_intake.ampere_nvparam_console_observation.NvParamConsoleObservation, span_readings: std.types.List<SpanConsoleReading> }
+  | ConsoleExceedsBound { path: std.types.NonEmptyStr, size: std.measure.ByteSize, bound: std.measure.ByteSize }
+  | NotRetained { path: std.types.NonEmptyStr }
+  | ConsoleUnread { path: std.types.NonEmptyStr, detail: String }
   | ConsoleNotConfigured
 
-fn console_path_retained(path: String, prefix: NonEmptyStr) -> Bool {
+fn console_path_retained(path: String, prefix: std.types.NonEmptyStr) -> Bool {
   let root = filter(split(s: prefix as String, delimiter: "/"), seg => seg != "")
   let segs = filter(split(s: path, delimiter: "/"), seg => seg != "")
   if count(root) == 0 {
@@ -101,10 +54,10 @@ fn console_path_retained(path: String, prefix: NonEmptyStr) -> Bool {
     false
   } else {
     match last(root) {
-      Absent => false
-      Present { value: root_name } => match last(segs) {
-        Absent => false
-        Present { value: file } => {
+      std.optional.Absent => false
+      std.optional.Present { value: root_name } => match last(segs) {
+        std.optional.Absent => false
+        std.optional.Present { value: file } => {
           let dirs = root.take(n: count(root) - 1)
           let parents = segs.take(n: count(segs) - 1).skip(n: (count(segs) - 1) - count(dirs))
           starts_with(s: file, prefix: root_name)
@@ -115,80 +68,80 @@ fn console_path_retained(path: String, prefix: NonEmptyStr) -> Bool {
   }
 }
 
-fn console_size_of_stat(size_text: String) -> ByteSize? {
-  match parse_int(s: trim(size_text)) {
-    Absent => none
-    Present { value: n } =>
-      match checked_int_to_nat(n: n) {
-        Absent => none
-        Present { value: count } => Present { value: byte_size(count: count) }
+fn console_size_of_stat(size_text: String) -> std.measure.ByteSize? {
+  match parse_int(s: std.algebra.trim(size_text)) {
+    std.optional.Absent => none
+    std.optional.Present { value: n } =>
+      match std.checked_arithmetic.checked_int_to_nat(n: n) {
+        std.optional.Absent => none
+        std.optional.Present { value: count } => std.optional.Present { value: std.measure.byte_size(count: count) }
       }
   }
 }
 
-fn checkpoint_relations(checkpoints: AmpereCheckpointConsoleObservation, capture: Sha256FileDigest, reference: CaptureContents, reference_path: NonEmptyStr, firmware_scope: NonEmptyStr, configuration_scope: NonEmptyStr) -> List<AmpereCheckpointRelation> {
+fn checkpoint_relations(checkpoints: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointConsoleObservation, capture: extdeps.tools.sha256sum.Sha256FileDigest, reference: CaptureContents, reference_path: std.types.NonEmptyStr, firmware_scope: std.types.NonEmptyStr, configuration_scope: std.types.NonEmptyStr) -> std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation> {
   flat_map(checkpoints.spans, span => match match reference {
     CaptureContentsRead { text: t, digest: _ } =>
-      ampere_checkpoint_relation(span: span, capture: capture, reference: AmpereCheckpointReference {
+      gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_relation(span: span, capture: capture, reference: (gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointReference {
         path: reference_path, digest: capture_digest_of(capture: reference, path: reference_path),
         firmware_scope: firmware_scope, configuration_scope: configuration_scope,
-        observation: ampere_checkpoint_console_observation(lines: host_capture_lines(capture: HostCaptureLiveStream { text: t })),
-      })
+        observation: gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: gunbc.machine_intake.host_capture_envelope.host_capture_lines(capture: (gunbc.machine_intake.host_capture_envelope.HostCaptureLiveStream { text: t }))),
+      }))
     CaptureContentsUnread { reason: r } =>
-      ampere_checkpoint_relation_unread(span: span, capture: capture, path: reference_path,
+      gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_relation_unread(span: span, capture: capture, path: reference_path,
         digest: capture_digest_of(capture: reference, path: reference_path),
         firmware_scope: firmware_scope, configuration_scope: configuration_scope,
         detail: r as String)
   } {
-    Absent => []
-    Present { value: relation } => [relation]
+    std.optional.Absent => []
+    std.optional.Present { value: relation } => [relation]
   })
 }
 
-fn console_path_guard(path: String, retained_prefix: NonEmptyStr) -> ConsoleReading? {
+fn console_path_guard(path: String, retained_prefix: std.types.NonEmptyStr) -> ConsoleReading? {
   if path == "" {
-    Present { value: ConsoleNotConfigured }
+    std.optional.Present { value: ConsoleNotConfigured }
   } else if !console_path_retained(path: path, prefix: retained_prefix) {
-    Present { value: NotRetained { path: path as NonEmptyStr } }
+    std.optional.Present { value: NotRetained { path: path as std.types.NonEmptyStr } }
   } else {
     none
   }
 }
 
-fn console_size_guard(path: String, size: ByteSize) -> ConsoleReading? {
-  if (byte_size_count(b: size) as Int) > (byte_size_count(b: console_bound) as Int) {
-    Present { value: ConsoleExceedsBound { path: path as NonEmptyStr, size: size, bound: console_bound } }
+fn console_size_guard(path: String, size: std.measure.ByteSize) -> ConsoleReading? {
+  if (std.measure.byte_size_count(b: size) as Int) > (std.measure.byte_size_count(b: console_bound) as Int) {
+    std.optional.Present { value: ConsoleExceedsBound { path: path as std.types.NonEmptyStr, size: size, bound: console_bound } }
   } else {
     none
   }
 }
 
-fn console_reading(path: String, size: ByteSize, capture: CaptureContents, reference: CaptureContents, retained_prefix: NonEmptyStr, census_sol_reference_path: NonEmptyStr, reference_firmware_scope: NonEmptyStr, reference_configuration_scope: NonEmptyStr) -> ConsoleReading {
+fn console_reading(path: String, size: std.measure.ByteSize, capture: CaptureContents, reference: CaptureContents, retained_prefix: std.types.NonEmptyStr, census_sol_reference_path: std.types.NonEmptyStr, reference_firmware_scope: std.types.NonEmptyStr, reference_configuration_scope: std.types.NonEmptyStr) -> ConsoleReading {
   match console_path_guard(path: path, retained_prefix: retained_prefix) {
-    Present { value: refused } => refused
-    Absent => match console_size_guard(path: path, size: size) {
-      Present { value: over_bound } => over_bound
-      Absent => match capture {
-        CaptureContentsUnread { reason: r } => ConsoleUnread { path: path as NonEmptyStr, detail: r }
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => match console_size_guard(path: path, size: size) {
+      std.optional.Present { value: over_bound } => over_bound
+      std.optional.Absent => match capture {
+        CaptureContentsUnread { reason: r } => ConsoleUnread { path: path as std.types.NonEmptyStr, detail: r }
         CaptureContentsRead { text: text, digest: capture_digest } => {
-          let lines = host_capture_lines(capture: HostCaptureLiveStream { text: text })
-          let sockets = ampere_socket_console_observation(lines: lines)
-          let checkpoints = ampere_checkpoint_console_observation(lines: lines)
+          let lines = gunbc.machine_intake.host_capture_envelope.host_capture_lines(capture: gunbc.machine_intake.host_capture_envelope.HostCaptureLiveStream { text: text })
+          let sockets = gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: lines)
+          let checkpoints = gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: lines)
           ConsoleRetained {
-            path: path as NonEmptyStr, size: size, lines: count(lines), firmware: firmware_console_report(lines: lines),
-            firmware_error_lines: count(filter(lines, l => is_firmware_error_line(line: l) || is_firmware_err_code_line(line: l))),
+            path: path as std.types.NonEmptyStr, size: size, lines: count(lines), firmware: gunbc.machine_intake.pre_os_bringup_verdict.firmware_console_report(lines: lines),
+            firmware_error_lines: count(filter(lines, l => gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_error_line(line: l) || gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_err_code_line(line: l))),
             capture_digest: capture_digest,
-            dram: ampere_dram_console_observation(lines: lines),
+            dram: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_observation(lines: lines),
             checkpoints: checkpoints,
             checkpoint_relations: checkpoint_relations(checkpoints: checkpoints, capture: capture_digest, reference: reference, reference_path: census_sol_reference_path, firmware_scope: reference_firmware_scope, configuration_scope: reference_configuration_scope),
             milestones: mtcollins1_console_milestones(lines: lines),
             sockets: sockets,
             against_reference: capture_socket_comparison(reference: reference, reference_path: census_sol_reference_path, subject: sockets),
-            loader: grub_console_report(lines: lines),
-            linux: linux_boot_console_observation(lines: lines),
-            modules: kernel_module_decompression_observation(lines: lines),
-            nvparam: ampere_nvparam_console_observation(lines: lines),
-            span_readings: span_console_readings(spans: ampere_console_span_lines(lines: lines)),
+            loader: extdeps.bootloader.grub.grub_console_report(lines: lines),
+            linux: gunbc.machine_intake.linux_boot_console_observation.linux_boot_console_observation(lines: lines),
+            modules: gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: lines),
+            nvparam: gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: lines),
+            span_readings: span_console_readings(spans: gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_console_span_lines(lines: lines)),
           }
         }
       }
@@ -196,16 +149,16 @@ fn console_reading(path: String, size: ByteSize, capture: CaptureContents, refer
   }
 }
 
-fn console(path: String, retained_prefix: NonEmptyStr, census_sol_reference_path: NonEmptyStr, reference_firmware_scope: NonEmptyStr, reference_configuration_scope: NonEmptyStr) -> ConsoleReading {
+fn console(path: String, retained_prefix: std.types.NonEmptyStr, census_sol_reference_path: std.types.NonEmptyStr, reference_firmware_scope: std.types.NonEmptyStr, reference_configuration_scope: std.types.NonEmptyStr) -> ConsoleReading {
   match console_path_guard(path: path, retained_prefix: retained_prefix) {
-    Present { value: refused } => refused
-    Absent => {
-      let st = coreutils.Stat.PathSize(path: path as NonEmptyStr)
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => {
+      let st = extdeps.tools.coreutils_stat.coreutils.Stat.PathSize(path: path as std.types.NonEmptyStr)
       match if st.success { console_size_of_stat(size_text: st.size_text) } else { none } {
-        Absent => ConsoleUnread { path: path as NonEmptyStr, detail: concat("stat -c %s could not size the capture: ", trim(st.size_text)) }
-        Present { value: size } => match console_size_guard(path: path, size: size) {
-          Present { value: over_bound } => over_bound
-          Absent => console_reading(path: path, size: size,
+        std.optional.Absent => ConsoleUnread { path: path as std.types.NonEmptyStr, detail: concat("stat -c %s could not size the capture: ", std.algebra.trim(st.size_text)) }
+        std.optional.Present { value: size } => match console_size_guard(path: path, size: size) {
+          std.optional.Present { value: over_bound } => over_bound
+          std.optional.Absent => console_reading(path: path, size: size,
             capture: file_capture_contents(path: path),
             reference: file_capture_contents(path: census_sol_reference_path as String),
             retained_prefix: retained_prefix, census_sol_reference_path: census_sol_reference_path,
@@ -218,43 +171,43 @@ fn console(path: String, retained_prefix: NonEmptyStr, census_sol_reference_path
 }
 
 fn file_capture_contents(path: String) -> CaptureContents {
-  let r = Filesystem.Read(path: path)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if r.success {
-    CaptureContentsRead { text: r.content, digest: sha256sum_file_digest_via_shell(path: path as NonEmptyStr) }
+    CaptureContentsRead { text: r.content, digest: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path as std.types.NonEmptyStr) }
   } else {
     CaptureContentsUnread { reason: r.error }
   }
 }
 
 fn bracketed_int(label: String, n: Int?) -> String {
-  match n { Present { value: k } => concat(" [", label, " ", to_string(k), "]") Absent => "" }
+  match n { std.optional.Present { value: k } => concat(" [", label, " ", to_string(k), "]") std.optional.Absent => "" }
 }
 
-fn firmware_report_text(report: FirmwareConsoleReport) -> String {
+fn firmware_report_text(report: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport) -> String {
   match report {
-    NoTerminalStated => "firmware stated no terminal"
-    UndecodedErrorCodesOnly { err_lines: n } => concat("firmware printed ", to_string(n), " undecoded ERR code line(s)")
-    FirmwareErrorStatementUnrecognized { statement: s } => concat("firmware printed an unrecognised statement: ", s as String)
-    TrainingRefusedByFirmware { statement: s, locus: l } =>
+    gunbc.machine_intake.pre_os_bringup_verdict.NoTerminalStated => "firmware stated no terminal"
+    gunbc.machine_intake.pre_os_bringup_verdict.UndecodedErrorCodesOnly { err_lines: n } => concat("firmware printed ", to_string(n), " undecoded ERR code line(s)")
+    gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement: s } => concat("firmware printed an unrecognised statement: ", s as String)
+    gunbc.machine_intake.pre_os_bringup_verdict.TrainingRefusedByFirmware { statement: s, locus: l } =>
       concat("firmware refused memory training: ", s as String, bracketed_int(label: "socket", n: l.socket), bracketed_int(label: "memory controller", n: l.memory_controller))
   }
 }
 
-fn grub_report_text(report: GrubConsoleReport) -> String {
+fn grub_report_text(report: extdeps.bootloader.grub.GrubConsoleReport) -> String {
   match report {
-    GrubNothingStated => "GRUB: nothing printed"
-    GrubBannerOnly => "GRUB: banner printed, no error"
-    GrubStillTrying { errors: es } => concat("GRUB: still trying after ", join(map(es, e => grub_error_text(error: e)), "; "))
-    GrubBootFailed { errors: es } => concat("GRUB: boot FAILED: ", join(map(es, e => grub_error_text(error: e)), "; "))
+    extdeps.bootloader.grub.GrubNothingStated => "GRUB: nothing printed"
+    extdeps.bootloader.grub.GrubBannerOnly => "GRUB: banner printed, no error"
+    extdeps.bootloader.grub.GrubStillTrying { errors: es } => concat("GRUB: still trying after ", join(map(es, e => extdeps.bootloader.grub.grub_error_text(error: e)), "; "))
+    extdeps.bootloader.grub.GrubBootFailed { errors: es } => concat("GRUB: boot FAILED: ", join(map(es, e => extdeps.bootloader.grub.grub_error_text(error: e)), "; "))
   }
 }
 
-fn console_text(c: ConsoleReading, retained_prefix: NonEmptyStr, census_sol_reference_path: NonEmptyStr, reference_firmware_scope: NonEmptyStr, reference_configuration_scope: NonEmptyStr, expected_sockets: List<Int>) -> String {
+fn console_text(c: ConsoleReading, retained_prefix: std.types.NonEmptyStr, census_sol_reference_path: std.types.NonEmptyStr, reference_firmware_scope: std.types.NonEmptyStr, reference_configuration_scope: std.types.NonEmptyStr, expected_sockets: std.types.List<Int>) -> String {
   match c {
     ConsoleRetained { path: p, size: b, lines: n, firmware: f, firmware_error_lines: e, capture_digest: _, dram: d, checkpoints: cp, checkpoint_relations: rs, milestones: ms, sockets: o, against_reference: cmp, loader: g, linux: l, modules: m, nvparam: nv, span_readings: _ } =>
-      concat("capture ", p as String, " retained in this artifact: ", to_string(byte_size_count(b: b)), " bytes (stat), ", to_string(n), " line(s), within the ", to_string(byte_size_count(b: console_bound)), "-byte bound; ", firmware_report_text(report: f), "; ", to_string(e), " firmware error line(s)\n", ampere_dram_console_text(observation: d, expected_sockets: expected_sockets), "\n-- checkpoints --\n", ampere_checkpoint_console_text(o: cp), "\n", if count(rs) == 0 { "no checkpoint relation" } else { join(map(rs, r => ampere_checkpoint_relation_text(r: r)), "\n") }, "\n-- milestones --\n", if count(ms.sightings) == 0 { "none" } else { join(map(ms.sightings, x => console_milestone_sighting_text(s: x)), "\n") }, "\n", ampere_socket_console_text(o: o), ampere_socket_reference_comparison_text(c: cmp), "\n-- loader and linux --\n", grub_report_text(report: g), "\n", linux_boot_console_text(o: l), "\n", kernel_module_decompression_text(o: m), "\n", ampere_nvparam_console_text(o: nv))
+      concat("capture ", p as String, " retained in this artifact: ", to_string(std.measure.byte_size_count(b: b)), " bytes (stat), ", to_string(n), " line(s), within the ", to_string(std.measure.byte_size_count(b: console_bound)), "-byte bound; ", firmware_report_text(report: f), "; ", to_string(e), " firmware error line(s)\n", gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_text(observation: d, expected_sockets: expected_sockets), "\n-- checkpoints --\n", gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_text(o: cp), "\n", if count(rs) == 0 { "no checkpoint relation" } else { join(map(rs, r => gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_relation_text(r: r)), "\n") }, "\n-- milestones --\n", if count(ms.sightings) == 0 { "none" } else { join(map(ms.sightings, x => console_milestone_sighting_text(s: x)), "\n") }, "\n", gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_text(o: o), gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_reference_comparison_text(c: cmp), "\n-- loader and linux --\n", grub_report_text(report: g), "\n", gunbc.machine_intake.linux_boot_console_observation.linux_boot_console_text(o: l), "\n", gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_text(o: m), "\n", gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_text(o: nv))
     ConsoleExceedsBound { path: p, size: b, bound: bound } =>
-      concat("capture ", p as String, " is ", to_string(byte_size_count(b: b)), " bytes (stat), OVER the ", to_string(byte_size_count(b: bound)), "-byte bound; the collector does not truncate, so the artifact carries it whole")
+      concat("capture ", p as String, " is ", to_string(std.measure.byte_size_count(b: b)), " bytes (stat), OVER the ", to_string(std.measure.byte_size_count(b: bound)), "-byte bound; the collector does not truncate, so the artifact carries it whole")
     NotRetained { path: p } =>
       concat("capture ", p as String, " is NOT under ", retained_prefix, " and is not uploaded with this artifact")
     ConsoleUnread { path: p, detail: d } => concat("capture ", p as String, " UNREAD: ", d)
@@ -264,22 +217,22 @@ fn console_text(c: ConsoleReading, retained_prefix: NonEmptyStr, census_sol_refe
 
 type SpanConsoleReading {
   span: Int
-  firmware: FirmwareConsoleReport
-  loader: GrubConsoleReport
-  modules: KernelModuleDecompressionObservation
+  firmware: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport
+  loader: extdeps.bootloader.grub.GrubConsoleReport
+  modules: gunbc.machine_intake.kernel_module_decompression_observation.KernelModuleDecompressionObservation
 }
 
-fn span_console_readings(spans: List<AmpereConsoleSpanLines>) -> List<SpanConsoleReading> {
+fn span_console_readings(spans: std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereConsoleSpanLines>) -> std.types.List<SpanConsoleReading> {
   map(spans, g => SpanConsoleReading {
-    span: g.span, firmware: firmware_console_report(lines: g.lines), loader: grub_console_report(lines: g.lines), modules: kernel_module_decompression_observation(lines: g.lines),
+    span: g.span, firmware: gunbc.machine_intake.pre_os_bringup_verdict.firmware_console_report(lines: g.lines), loader: extdeps.bootloader.grub.grub_console_report(lines: g.lines), modules: gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: g.lines),
   })
 }
 
-data ami_aptio_setup_prompt_marker: NonEmptyStr = "Press <DEL> or <ESC> to Entering the Setup."
+data ami_aptio_setup_prompt_marker: std.types.NonEmptyStr = "Press <DEL> or <ESC> to Entering the Setup."
 
-data edk2_shell_banner_prefix: NonEmptyStr = "UEFI "
+data edk2_shell_banner_prefix: std.types.NonEmptyStr = "UEFI "
 
-data edk2_shell_banner_infix: NonEmptyStr = " Shell v"
+data edk2_shell_banner_infix: std.types.NonEmptyStr = " Shell v"
 
 type ConsoleMilestone
   = DramFirmwareBannerObserved
@@ -292,8 +245,8 @@ type ConsoleMilestone
 
 type ConsoleMilestoneSighting {
   milestone: ConsoleMilestone
-  line: NonEmptyStr
-  marker: NonEmptyStr
+  line: std.types.NonEmptyStr
+  marker: std.types.NonEmptyStr
   line_index: Int
   span: Int
 }
@@ -307,68 +260,68 @@ type ConsoleFailureLine
 
 type ConsoleFailureSighting {
   kind: ConsoleFailureLine
-  line: NonEmptyStr
+  line: std.types.NonEmptyStr
   line_index: Int
   span: Int
 }
 
 
 type ConsoleMilestoneObservation {
-  sightings: List<ConsoleMilestoneSighting>
-  failures: List<ConsoleFailureSighting>
+  sightings: std.types.List<ConsoleMilestoneSighting>
+  failures: std.types.List<ConsoleFailureSighting>
 }
 
 fn failure_kind_of(line: String) -> ConsoleFailureLine? {
-  if is_firmware_error_line(line: line) || is_firmware_err_code_line(line: line) { Present { value: FirmwareErrorStatementLine } }
-  else if string_contains(s: line, pattern: grub_failed_default_and_fallback as String) || starts_with(s: line, prefix: grub_error_prefix as String) { Present { value: GrubFailureLine } }
-  else if string_contains(s: line, pattern: linux_efi_stub_initrd_load_failed_prefix as String) { Present { value: InitrdLoadFailureLine } }
-  else if string_contains(s: line, pattern: linux_kernel_panic_prefix as String) && !string_contains(s: line, pattern: linux_kernel_panic_end_marker as String) { Present { value: KernelPanicLine } }
-  else if string_contains(s: line, pattern: linux_module_zstd_decompress_failed_stem as String) { Present { value: ModuleDecompressionRefusalLine } }
+  if gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_error_line(line: line) || gunbc.machine_intake.pre_os_bringup_verdict.is_firmware_err_code_line(line: line) { std.optional.Present { value: FirmwareErrorStatementLine } }
+  else if string_contains(s: line, pattern: extdeps.bootloader.grub.grub_failed_default_and_fallback as String) || starts_with(s: line, prefix: extdeps.bootloader.grub.grub_error_prefix as String) { std.optional.Present { value: GrubFailureLine } }
+  else if string_contains(s: line, pattern: extdeps.linux.efi_stub.linux_efi_stub_initrd_load_failed_prefix as String) { std.optional.Present { value: InitrdLoadFailureLine } }
+  else if string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_prefix as String) && !string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker as String) { std.optional.Present { value: KernelPanicLine } }
+  else if string_contains(s: line, pattern: extdeps.linux.module_decompress.linux_module_zstd_decompress_failed_stem as String) { std.optional.Present { value: ModuleDecompressionRefusalLine } }
   else { none }
 }
 
 fn milestone_marker_of(line: String) -> ConsoleMilestoneSighting? {
   let banner_shell = starts_with(s: line, prefix: edk2_shell_banner_prefix as String) && string_contains(s: line, pattern: edk2_shell_banner_infix as String)
-  if string_contains(s: line, pattern: ampere_dram_fw_version_marker) { Present { value: sighting(m: DramFirmwareBannerObserved, line: line, marker: ampere_dram_fw_version_marker) } }
-  else if starts_with(s: line, prefix: ampere_summary_rc_marker) { Present { value: sighting(m: FirmwareSummaryObserved, line: line, marker: ampere_summary_rc_marker) } }
-  else if string_contains(s: line, pattern: ami_aptio_setup_prompt_marker as String) { Present { value: sighting(m: UefiConsolePromptObserved, line: line, marker: ami_aptio_setup_prompt_marker as String) } }
-  else if banner_shell { Present { value: sighting(m: UefiShellObserved, line: line, marker: concat(edk2_shell_banner_prefix as String, "%s", edk2_shell_banner_infix as String)) } }
-  else if string_contains(s: line, pattern: grub_console_banner_prefix as String) { Present { value: sighting(m: GrubBannerObserved, line: line, marker: grub_console_banner_prefix as String) } }
-  else if string_contains(s: line, pattern: linux_efi_stub_line_prefix as String) { Present { value: sighting(m: EfiStubLineObserved, line: line, marker: linux_efi_stub_line_prefix as String) } }
-  else if string_contains(s: line, pattern: linux_banner_prefix as String) { Present { value: sighting(m: KernelBannerObserved, line: line, marker: linux_banner_prefix as String) } }
+  if string_contains(s: line, pattern: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_fw_version_marker) { std.optional.Present { value: sighting(m: DramFirmwareBannerObserved, line: line, marker: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_fw_version_marker) } }
+  else if starts_with(s: line, prefix: gunbc.machine_intake.ampere_socket_console_observation.ampere_summary_rc_marker) { std.optional.Present { value: sighting(m: FirmwareSummaryObserved, line: line, marker: gunbc.machine_intake.ampere_socket_console_observation.ampere_summary_rc_marker) } }
+  else if string_contains(s: line, pattern: ami_aptio_setup_prompt_marker as String) { std.optional.Present { value: sighting(m: UefiConsolePromptObserved, line: line, marker: ami_aptio_setup_prompt_marker as String) } }
+  else if banner_shell { std.optional.Present { value: sighting(m: UefiShellObserved, line: line, marker: concat(edk2_shell_banner_prefix as String, "%s", edk2_shell_banner_infix as String)) } }
+  else if string_contains(s: line, pattern: extdeps.bootloader.grub.grub_console_banner_prefix as String) { std.optional.Present { value: sighting(m: GrubBannerObserved, line: line, marker: extdeps.bootloader.grub.grub_console_banner_prefix as String) } }
+  else if string_contains(s: line, pattern: extdeps.linux.efi_stub.linux_efi_stub_line_prefix as String) { std.optional.Present { value: sighting(m: EfiStubLineObserved, line: line, marker: extdeps.linux.efi_stub.linux_efi_stub_line_prefix as String) } }
+  else if string_contains(s: line, pattern: extdeps.linux.boot_console.linux_banner_prefix as String) { std.optional.Present { value: sighting(m: KernelBannerObserved, line: line, marker: extdeps.linux.boot_console.linux_banner_prefix as String) } }
   else { none }
 }
 
 fn sighting(m: ConsoleMilestone, line: String, marker: String) -> ConsoleMilestoneSighting {
-  ConsoleMilestoneSighting { milestone: m, line: line as NonEmptyStr, marker: marker as NonEmptyStr, line_index: 0, span: 0 }
+  ConsoleMilestoneSighting { milestone: m, line: line as std.types.NonEmptyStr, marker: marker as std.types.NonEmptyStr, line_index: 0, span: 0 }
 }
 
 type MilestoneFold {
   index: Int
-  spans: AmpereCheckpointFold
-  sightings: List<ConsoleMilestoneSighting>
-  failures: List<ConsoleFailureSighting>
+  spans: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointFold
+  sightings: std.types.List<ConsoleMilestoneSighting>
+  failures: std.types.List<ConsoleFailureSighting>
 }
 
 fn milestone_fold_step(acc: MilestoneFold, raw: String) -> MilestoneFold {
-  let spans = checkpoint_fold_step(acc: acc.spans, raw: raw)
-  let line = trim(ampere_dram_console_line(raw: raw))
+  let spans = gunbc.machine_intake.ampere_checkpoint_console_observation.checkpoint_fold_step(acc: acc.spans, raw: raw)
+  let line = std.algebra.trim(gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_line(raw: raw))
   let seen = match milestone_marker_of(line: line) {
-    Absent => acc.sightings
-    Present { value: s } => concat(acc.sightings, [ConsoleMilestoneSighting { milestone: s.milestone, line: s.line, marker: s.marker, line_index: acc.index, span: spans.current.index }])
+    std.optional.Absent => acc.sightings
+    std.optional.Present { value: s } => concat(acc.sightings, [ConsoleMilestoneSighting { milestone: s.milestone, line: s.line, marker: s.marker, line_index: acc.index, span: spans.current.index }])
   }
   let failed = match failure_kind_of(line: line) {
-    Absent => acc.failures
-    Present { value: k } => concat(acc.failures, [ConsoleFailureSighting { kind: k, line: line as NonEmptyStr, line_index: acc.index, span: spans.current.index }])
+    std.optional.Absent => acc.failures
+    std.optional.Present { value: k } => concat(acc.failures, [ConsoleFailureSighting { kind: k, line: line as std.types.NonEmptyStr, line_index: acc.index, span: spans.current.index }])
   }
   MilestoneFold { index: acc.index + 1, spans: spans, sightings: seen, failures: failed }
 }
 
-fn mtcollins1_console_milestones(lines: List<String>) -> ConsoleMilestoneObservation {
-  let none_seen: List<ConsoleMilestoneSighting> = []
-  let none_failed: List<ConsoleFailureSighting> = []
-  let none_closed: List<AmpereCheckpointSpan> = []
-  let done = fold(lines, init: MilestoneFold { index: 0, spans: AmpereCheckpointFold { closed: none_closed, current: empty_span(index: 0, opened_by_banner: false) }, sightings: none_seen, failures: none_failed }, f: (acc, l) => milestone_fold_step(acc: acc, raw: l))
+fn mtcollins1_console_milestones(lines: std.types.List<String>) -> ConsoleMilestoneObservation {
+  let none_seen: std.types.List<ConsoleMilestoneSighting> = []
+  let none_failed: std.types.List<ConsoleFailureSighting> = []
+  let none_closed: std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointSpan> = []
+  let done = fold(lines, init: MilestoneFold { index: 0, spans: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointFold { closed: none_closed, current: gunbc.machine_intake.ampere_checkpoint_console_observation.empty_span(index: 0, opened_by_banner: false) }, sightings: none_seen, failures: none_failed }, f: (acc, l) => milestone_fold_step(acc: acc, raw: l))
   ConsoleMilestoneObservation { sightings: done.sightings, failures: done.failures }
 }
 
@@ -388,37 +341,37 @@ fn console_milestone_sighting_text(s: ConsoleMilestoneSighting) -> String {
   concat(console_milestone_name(m: s.milestone), " at line ", to_string(s.line_index), " (span ", to_string(s.span), "): ", s.line as String)
 }
 
-data boot_console_observation_console_reading_decl_ref: DeclarationRef = decl_ref(
+data boot_console_observation_console_reading_decl_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.host.boot_console_observation",
   decl_name: "ConsoleReading",
 )
 
-data boot_console_observation_debt_refs: List<DeclarationRef> = [
+data boot_console_observation_debt_refs: std.types.List<std.decl_ref.DeclarationRef> = [
   boot_console_observation_console_reading_decl_ref,
-  decl_ref(module_path: "gunbc.machine_intake.pre_os_bringup_verdict", decl_name: "FirmwareConsoleReport"),
-  decl_ref(module_path: "gunbc.machine_intake.pre_os_bringup_verdict", decl_name: "firmware_console_report"),
-  decl_ref(module_path: "gunbc.machine_intake.pre_os_bringup_verdict", decl_name: "is_firmware_err_code_line"),
+  std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.pre_os_bringup_verdict", decl_name: "FirmwareConsoleReport"),
+  std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.pre_os_bringup_verdict", decl_name: "firmware_console_report"),
+  std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.pre_os_bringup_verdict", decl_name: "is_firmware_err_code_line"),
 ]
 
-fn boot_console_observation_debt_condition(ref: DeclarationRef) -> DissolutionCondition {
-  retires_dissolution(ref: ref)
+fn boot_console_observation_debt_condition(ref: std.decl_ref.DeclarationRef) -> std.dissolution.DissolutionCondition {
+  std.dissolution.retires_dissolution(ref: ref)
 }
 
-fn boot_console_observation_debt_outstanding(present_decls: List<DeclarationRef>) -> List<DeclarationRef> {
-  filter(boot_console_observation_debt_refs, ref => match dissolution_status(
+fn boot_console_observation_debt_outstanding(present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<std.decl_ref.DeclarationRef> {
+  filter(boot_console_observation_debt_refs, ref => match std.dissolution.dissolution_status(
     condition: boot_console_observation_debt_condition(ref: ref),
     present_decls: present_decls,
   ) {
-    DissolutionPending => true
-    DissolutionFired => false
-    DissolutionUnbound => true
+    std.dissolution.DissolutionPending => true
+    std.dissolution.DissolutionFired => false
+    std.dissolution.DissolutionUnbound => true
   })
 }
 
-fn boot_console_observation_debt_status(present_decls: List<DeclarationRef>) -> DissolutionStatus {
+fn boot_console_observation_debt_status(present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> std.dissolution.DissolutionStatus {
   if length(xs: boot_console_observation_debt_outstanding(present_decls: present_decls)) == 0 {
-    DissolutionFired
+    std.dissolution.DissolutionFired
   } else {
-    DissolutionPending
+    std.dissolution.DissolutionPending
   }
 }

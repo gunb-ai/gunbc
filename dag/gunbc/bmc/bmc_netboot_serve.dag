@@ -1,63 +1,15 @@
 module gunbc.bmc.bmc_netboot_serve
 
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import std.types { NonEmptyStr, String, Int, List, Port }
-import std.algebra { list_append, FreeSemigroup }
-import extdeps.network.mac { Eui48Address, MacParsed, MacParseFailed, parse_mac_address }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import gunbc.host.host_network_diagnosis { boot_nic_of }
-import gunbc.provisioning.public_nocloud_seed {
-  PublicSeedAdmission
-  PublicSeedAdmitted
-  PublicSeedRefused
-  PublicSeedFinding
-  SeedKeyNotAdmitted
-  SeedCredentialField
-  SeedValueNotAdmitted
-  SeedPasswordSshEnabled
-  SeedAuthorizedKeyNotPublic
-  SeedCredentialShapedValue
-  SeedRenderRefused
-  SeedDocument
-  SeedUserData
-  SeedMetaData
-  admit_public_nocloud_seed
-  public_nocloud_seed_user_data
-  public_nocloud_seed_meta_data
-}
-import extdeps.uri { Uri, Http, Https, uri_wire }
-import extdeps.os.ubuntu_autoinstall { UbuntuAutoinstallPayload, nocloud_seedfrom_kernel_arg }
-import extdeps.bootloader.grub { GrubConfig, GrubMenuEntry, grub_config_render }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg, KernelFlag, KernelKeyValue }
-import extdeps.firmware.uefi_http_boot { UefiHttpBootEntry }
-import extdeps.tools.busybox { busybox_cli_tool, busybox_httpd_command }
-import extdeps.exec.command {
-  ArgvCommand,
-  CommandTransport,
-  LocalExec,
-  SshExec,
-  scp_command,
-}
-import extdeps.tools.mkdir { mkdir_parents_command_at }
-import gunbc.remote_shell_command { openbmc_dropbear_interpretation, RemoteExecCommandRefusalCause }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.command_runner { run_shell_command }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.os_install { srv4_ubuntu_autoinstall_on_iso }
-import gunbc.os_install_emit { autoinstall_user_data_document }
 
 type BmcNetbootServePlan {
-  bmc_host: NonEmptyStr
-  serve_port: Port
-  netboot_dir: NonEmptyStr
-  boot_interface: NonEmptyStr
-  subject_host: HostIdentity
-  bulk_iso_url: Uri
-  autoinstall: UbuntuAutoinstallPayload
+  bmc_host: std.types.NonEmptyStr
+  serve_port: std.types.Port
+  netboot_dir: std.types.NonEmptyStr
+  boot_interface: std.types.NonEmptyStr
+  subject_host: product.host_identity.HostIdentity
+  bulk_iso_url: extdeps.uri.Uri
+  autoinstall: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload
 }
 
 data srv4_bmc_netboot_serve_plan: BmcNetbootServePlan = BmcNetbootServePlan {
@@ -65,45 +17,45 @@ data srv4_bmc_netboot_serve_plan: BmcNetbootServePlan = BmcNetbootServePlan {
   serve_port: 8080,
   netboot_dir: "/tmp/netboot",
   boot_interface: "eth2",
-  subject_host: operator_host_srv4,
-  bulk_iso_url: Uri {
-    scheme: Https,
+  subject_host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  bulk_iso_url: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "cdimage.ubuntu.com/ubuntu/releases/24.04/release/ubuntu-24.04.3-live-server-arm64.iso",
   },
-  autoinstall: srv4_ubuntu_autoinstall_on_iso,
+  autoinstall: gunbc.os_install.srv4_ubuntu_autoinstall_on_iso,
 }
 
-fn bmc_netboot_host_port(plan: BmcNetbootServePlan) -> NonEmptyStr {
-  join([plan.bmc_host as String, ":", to_string(plan.serve_port)], "") as NonEmptyStr
+fn bmc_netboot_host_port(plan: BmcNetbootServePlan) -> std.types.NonEmptyStr {
+  join([plan.bmc_host as String, ":", to_string(plan.serve_port)], "") as std.types.NonEmptyStr
 }
 
-fn bmc_netboot_uri(plan: BmcNetbootServePlan, path: NonEmptyStr) -> Uri {
-  Uri {
-    scheme: Http,
-    locator: join([bmc_netboot_host_port(plan: plan) as String, path as String], "") as NonEmptyStr,
+fn bmc_netboot_uri(plan: BmcNetbootServePlan, path: std.types.NonEmptyStr) -> extdeps.uri.Uri {
+  extdeps.uri.Uri {
+    scheme: extdeps.uri.Http,
+    locator: join([bmc_netboot_host_port(plan: plan) as String, path as String], "") as std.types.NonEmptyStr,
   }
 }
 
-fn bmc_netboot_seed_kernel_arg(plan: BmcNetbootServePlan) -> KernelCmdlineArg {
-  nocloud_seedfrom_kernel_arg(datasource: "nocloud-net", seedfrom: uri_wire(uri: bmc_netboot_uri(plan: plan, path: "/nocloud/")) as String)
+fn bmc_netboot_seed_kernel_arg(plan: BmcNetbootServePlan) -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg {
+  extdeps.os.ubuntu_autoinstall.nocloud_seedfrom_kernel_arg(datasource: "nocloud-net", seedfrom: extdeps.uri.uri_wire(uri: bmc_netboot_uri(plan: plan, path: "/nocloud/")) as String)
 }
 
-fn bmc_netboot_kernel_cmdline(plan: BmcNetbootServePlan) -> List<KernelCmdlineArg> {
+fn bmc_netboot_kernel_cmdline(plan: BmcNetbootServePlan) -> std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> {
   [
-    KernelKeyValue { key: "ip", value: "dhcp" },
-    KernelKeyValue { key: "url", value: uri_wire(uri: plan.bulk_iso_url) },
-    KernelFlag { name: "autoinstall" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "ip", value: "dhcp" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "url", value: extdeps.uri.uri_wire(uri: plan.bulk_iso_url) },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "autoinstall" },
     bmc_netboot_seed_kernel_arg(plan: plan),
-    KernelFlag { name: "---" },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "---" },
   ]
 }
 
-fn bmc_netboot_grub_config(plan: BmcNetbootServePlan) -> GrubConfig {
-  GrubConfig {
+fn bmc_netboot_grub_config(plan: BmcNetbootServePlan) -> extdeps.bootloader.grub.GrubConfig {
+  extdeps.bootloader.grub.GrubConfig {
     timeout_seconds: 1,
     default_entry: 0,
     entries: [
-      GrubMenuEntry {
+      extdeps.bootloader.grub.GrubMenuEntry {
         title: "gunbc netboot install",
         linux_image: "/vmlinuz",
         linux_cmdline: bmc_netboot_kernel_cmdline(plan: plan),
@@ -114,11 +66,11 @@ fn bmc_netboot_grub_config(plan: BmcNetbootServePlan) -> GrubConfig {
 }
 
 fn bmc_netboot_grub_cfg_text(plan: BmcNetbootServePlan) -> String {
-  grub_config_render(cfg: bmc_netboot_grub_config(plan: plan))
+  extdeps.bootloader.grub.grub_config_render(cfg: bmc_netboot_grub_config(plan: plan))
 }
 
-fn bmc_netboot_http_boot_entry(plan: BmcNetbootServePlan) -> UefiHttpBootEntry {
-  UefiHttpBootEntry {
+fn bmc_netboot_http_boot_entry(plan: BmcNetbootServePlan) -> extdeps.firmware.uefi_http_boot.UefiHttpBootEntry {
+  extdeps.firmware.uefi_http_boot.UefiHttpBootEntry {
     description: "gunbc-bmc-netboot",
     boot_file_uri: bmc_netboot_uri(plan: plan, path: "/grubaa64.efi"),
     interface_name: plan.boot_interface,
@@ -126,11 +78,11 @@ fn bmc_netboot_http_boot_entry(plan: BmcNetbootServePlan) -> UefiHttpBootEntry {
 }
 
 type NetbootClientMacVerdict
-  = ClientMacNamed { mac: Eui48Address }
-  | ClientMacUnnameable { reason: NonEmptyStr }
+  = ClientMacNamed { mac: extdeps.network.mac.Eui48Address }
+  | ClientMacUnnameable { reason: std.types.NonEmptyStr }
 
 fn seed_client_mac_verdict(plan: BmcNetbootServePlan) -> NetbootClientMacVerdict {
-  match boot_nic_of(host: plan.subject_host) {
+  match gunbc.host.host_network_diagnosis.boot_nic_of(host: plan.subject_host) {
     Absent => ClientMacUnnameable {
       reason: join(
         [
@@ -139,11 +91,11 @@ fn seed_client_mac_verdict(plan: BmcNetbootServePlan) -> NetbootClientMacVerdict
           " has no boot-NIC assignment in gunbc.host.host_network_diagnosis.boot_nic_inventory",
         ],
         "",
-      ) as NonEmptyStr,
+      ) as std.types.NonEmptyStr,
     }
     Present { value: nic } =>
-      match parse_mac_address(text: nic.mac as String) {
-        MacParseFailed { error: _ } => ClientMacUnnameable {
+      match extdeps.network.mac.parse_mac_address(text: nic.mac as String) {
+        extdeps.network.mac.MacParseFailed { error: _ } => ClientMacUnnameable {
           reason: join(
             [
               "bmc-netboot cannot name its netboot client: ",
@@ -153,65 +105,65 @@ fn seed_client_mac_verdict(plan: BmcNetbootServePlan) -> NetbootClientMacVerdict
               " has a mac that does not parse",
             ],
             "",
-          ) as NonEmptyStr,
+          ) as std.types.NonEmptyStr,
         }
-        MacParsed { address: client_mac } => ClientMacNamed { mac: client_mac }
+        extdeps.network.mac.MacParsed { address: client_mac } => ClientMacNamed { mac: client_mac }
       }
   }
 }
 
-fn bmc_netboot_user_seed_admission(plan: BmcNetbootServePlan) -> PublicSeedAdmission {
+fn bmc_netboot_user_seed_admission(plan: BmcNetbootServePlan) -> gunbc.provisioning.public_nocloud_seed.PublicSeedAdmission {
   match seed_client_mac_verdict(plan: plan) {
-    ClientMacUnnameable { reason: why } => PublicSeedRefused {
-      findings: FreeSemigroup {
-        head: SeedRenderRefused { document: SeedUserData, reason: why },
+    ClientMacUnnameable { reason: why } => gunbc.provisioning.public_nocloud_seed.PublicSeedRefused {
+      findings: std.algebra.FreeSemigroup {
+        head: gunbc.provisioning.public_nocloud_seed.SeedRenderRefused { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, reason: why },
         tail: [],
       },
     }
-    ClientMacNamed { mac: client_mac } => admit_public_nocloud_seed(
+    ClientMacNamed { mac: client_mac } => gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(
       client_mac: client_mac,
-      user_data: autoinstall_user_data_document(payload: plan.autoinstall),
+      user_data: gunbc.os_install_emit.autoinstall_user_data_document(payload: plan.autoinstall),
     )
   }
 }
 
-fn bmc_transport(plan: BmcNetbootServePlan) -> CommandTransport {
-  SshExec {
-    ssh_target: join(["root@", plan.bmc_host as String], "") as NonEmptyStr,
-    interpretation: openbmc_dropbear_interpretation,
+fn bmc_transport(plan: BmcNetbootServePlan) -> extdeps.exec.command.CommandTransport {
+  extdeps.exec.command.SshExec {
+    ssh_target: join(["root@", plan.bmc_host as String], "") as std.types.NonEmptyStr,
+    interpretation: gunbc.remote_shell_command.openbmc_dropbear_interpretation,
   }
 }
 
-fn bmc_ssh_target(plan: BmcNetbootServePlan) -> NonEmptyStr {
-  join(["root@", plan.bmc_host as String], "") as NonEmptyStr
+fn bmc_ssh_target(plan: BmcNetbootServePlan) -> std.types.NonEmptyStr {
+  join(["root@", plan.bmc_host as String], "") as std.types.NonEmptyStr
 }
 
-data bmc_netboot_bootstrap_artifact_dir: NonEmptyStr = "/var/lib/gunbc/artifacts/netboot"
+data bmc_netboot_bootstrap_artifact_dir: std.types.NonEmptyStr = "/var/lib/gunbc/artifacts/netboot"
 
-fn bmc_netboot_artifact(name: NonEmptyStr) -> NonEmptyStr {
-  join([bmc_netboot_bootstrap_artifact_dir as String, "/", name as String], "") as NonEmptyStr
+fn bmc_netboot_artifact(name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([bmc_netboot_bootstrap_artifact_dir as String, "/", name as String], "") as std.types.NonEmptyStr
 }
 
-fn bmc_netboot_staged_path(plan: BmcNetbootServePlan, name: NonEmptyStr) -> NonEmptyStr {
-  join([plan.netboot_dir as String, "/", name as String], "") as NonEmptyStr
+fn bmc_netboot_staged_path(plan: BmcNetbootServePlan, name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([plan.netboot_dir as String, "/", name as String], "") as std.types.NonEmptyStr
 }
 
 type BmcNetbootOp
-  = BmcNetbootMakeDir { name: NonEmptyStr }
-  | BmcNetbootPutArtifact { name: NonEmptyStr, artifact: NonEmptyStr }
-  | BmcNetbootPutText { name: NonEmptyStr, text: String }
-  | BmcNetbootPutFromUri { name: NonEmptyStr, source: Uri }
+  = BmcNetbootMakeDir { name: std.types.NonEmptyStr }
+  | BmcNetbootPutArtifact { name: std.types.NonEmptyStr, artifact: std.types.NonEmptyStr }
+  | BmcNetbootPutText { name: std.types.NonEmptyStr, text: String }
+  | BmcNetbootPutFromUri { name: std.types.NonEmptyStr, source: extdeps.uri.Uri }
   | BmcNetbootLaunchServe
 
 type BmcNetbootStagedPathVerdict
-  = BmcNetbootStagedPathWellFormed { name: NonEmptyStr }
-  | BmcNetbootStagedPathNotRelative { name: NonEmptyStr }
+  = BmcNetbootStagedPathWellFormed { name: std.types.NonEmptyStr }
+  | BmcNetbootStagedPathNotRelative { name: std.types.NonEmptyStr }
 
 fn bmc_netboot_path_has_bad_segment(path: String) -> Bool {
   any(split(s: path, delimiter: "/"), seg => seg == "" || seg == "." || seg == "..")
 }
 
-fn bmc_netboot_staged_path_verdict(name: NonEmptyStr) -> BmcNetbootStagedPathVerdict {
+fn bmc_netboot_staged_path_verdict(name: std.types.NonEmptyStr) -> BmcNetbootStagedPathVerdict {
   let n = name as String
   if starts_with(s: n, prefix: "/") || bmc_netboot_path_has_bad_segment(path: n) {
     BmcNetbootStagedPathNotRelative { name: name }
@@ -221,23 +173,23 @@ fn bmc_netboot_staged_path_verdict(name: NonEmptyStr) -> BmcNetbootStagedPathVer
 }
 
 type BmcNetbootPreparedDisposition
-  = BmcNetbootPreparedMakeDir { remote_path: NonEmptyStr }
-  | BmcNetbootPreparedPutArtifact { remote_path: NonEmptyStr, local_path: NonEmptyStr }
-  | BmcNetbootPreparedPutText { remote_path: NonEmptyStr, text: String }
-  | BmcNetbootPreparedLaunchServe { serve_root: NonEmptyStr, serve_port: Port, busybox_path: NonEmptyStr }
+  = BmcNetbootPreparedMakeDir { remote_path: std.types.NonEmptyStr }
+  | BmcNetbootPreparedPutArtifact { remote_path: std.types.NonEmptyStr, local_path: std.types.NonEmptyStr }
+  | BmcNetbootPreparedPutText { remote_path: std.types.NonEmptyStr, text: String }
+  | BmcNetbootPreparedLaunchServe { serve_root: std.types.NonEmptyStr, serve_port: std.types.Port, busybox_path: std.types.NonEmptyStr }
 
 type BmcNetbootPreparedOp sole_constructor { disposition: BmcNetbootPreparedDisposition }
 
 type BmcNetbootStaging
-  = BmcNetbootStagingReady { operations: List<BmcNetbootPreparedOp> }
-  | BmcNetbootStagingRefused { reason: NonEmptyStr }
+  = BmcNetbootStagingReady { operations: std.types.List<BmcNetbootPreparedOp> }
+  | BmcNetbootStagingRefused { reason: std.types.NonEmptyStr }
 
 fn bmc_netboot_staging_refused_path(bad_name: String) -> BmcNetbootStaging {
   BmcNetbootStagingRefused {
     reason: join(
       ["bmc-netboot staged name is not a relative path under the serve root: ", bad_name],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
@@ -246,7 +198,7 @@ fn bmc_netboot_staging_refused_transport(name: String) -> BmcNetbootStaging {
     reason: join(
       ["bmc-netboot staged file has no realized transport: ", name],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
@@ -255,7 +207,7 @@ fn bmc_netboot_staging_refused_seed(cause: String) -> BmcNetbootStaging {
     reason: join(
       ["bmc-netboot staged no seed: ", cause],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
@@ -315,7 +267,7 @@ fn bmc_netboot_op_prepared(plan: BmcNetbootServePlan, op: BmcNetbootOp) -> BmcNe
   }
 }
 
-fn bmc_netboot_staging_of(plan: BmcNetbootServePlan, ops: List<BmcNetbootOp>) -> BmcNetbootStaging {
+fn bmc_netboot_staging_of(plan: BmcNetbootServePlan, ops: std.types.List<BmcNetbootOp>) -> BmcNetbootStaging {
   fold(
     ops,
     init: BmcNetbootStagingReady { operations: [] },
@@ -326,32 +278,32 @@ fn bmc_netboot_staging_of(plan: BmcNetbootServePlan, ops: List<BmcNetbootOp>) ->
           match bmc_netboot_op_prepared(plan: plan, op: op) {
             BmcNetbootStagingRefused { reason: r } => BmcNetbootStagingRefused { reason: r },
             BmcNetbootStagingReady { operations: minted } =>
-              BmcNetbootStagingReady { operations: list_append(left: os, right: minted) },
+              BmcNetbootStagingReady { operations: std.algebra.list_append(left: os, right: minted) },
           },
       },
   )
 }
 
-fn seed_document_name(document: SeedDocument) -> String {
+fn seed_document_name(document: gunbc.provisioning.public_nocloud_seed.SeedDocument) -> String {
   match document {
-    SeedUserData => "user-data"
-    SeedMetaData => "meta-data"
+    gunbc.provisioning.public_nocloud_seed.SeedUserData => "user-data"
+    gunbc.provisioning.public_nocloud_seed.SeedMetaData => "meta-data"
   }
 }
 
-fn seed_finding_cause(finding: PublicSeedFinding) -> String {
+fn seed_finding_cause(finding: gunbc.provisioning.public_nocloud_seed.PublicSeedFinding) -> String {
   match finding {
-    SeedKeyNotAdmitted { document: d, path: p } => join([seed_document_name(document: d), ": field '", p, "' is not a public-seed field"], "")
-    SeedCredentialField { document: d, path: p } => join([seed_document_name(document: d), ": credential field '", p, "' has no place in a seed served to the network"], "")
-    SeedValueNotAdmitted { document: d, path: p } => join([seed_document_name(document: d), ": the value at '", p, "' is not an admitted one"], "")
-    SeedPasswordSshEnabled { document: d, path: p } => join([seed_document_name(document: d), ": password authentication is enabled at '", p, "'"], "")
-    SeedAuthorizedKeyNotPublic { document: d, path: p } => join([seed_document_name(document: d), ": the authorized key at '", p, "' is not a canonical public key line"], "")
-    SeedCredentialShapedValue { document: d, path: p } => join([seed_document_name(document: d), ": the value at '", p, "' is shaped like a credential"], "")
-    SeedRenderRefused { document: d, reason: r } => join([seed_document_name(document: d), " could not render: ", r], "")
+    gunbc.provisioning.public_nocloud_seed.SeedKeyNotAdmitted { document: d, path: p } => join([seed_document_name(document: d), ": field '", p, "' is not a public-seed field"], "")
+    gunbc.provisioning.public_nocloud_seed.SeedCredentialField { document: d, path: p } => join([seed_document_name(document: d), ": credential field '", p, "' has no place in a seed served to the network"], "")
+    gunbc.provisioning.public_nocloud_seed.SeedValueNotAdmitted { document: d, path: p } => join([seed_document_name(document: d), ": the value at '", p, "' is not an admitted one"], "")
+    gunbc.provisioning.public_nocloud_seed.SeedPasswordSshEnabled { document: d, path: p } => join([seed_document_name(document: d), ": password authentication is enabled at '", p, "'"], "")
+    gunbc.provisioning.public_nocloud_seed.SeedAuthorizedKeyNotPublic { document: d, path: p } => join([seed_document_name(document: d), ": the authorized key at '", p, "' is not a canonical public key line"], "")
+    gunbc.provisioning.public_nocloud_seed.SeedCredentialShapedValue { document: d, path: p } => join([seed_document_name(document: d), ": the value at '", p, "' is shaped like a credential"], "")
+    gunbc.provisioning.public_nocloud_seed.SeedRenderRefused { document: d, reason: r } => join([seed_document_name(document: d), " could not render: ", r], "")
   }
 }
 
-fn seed_findings_text(findings: FreeSemigroup<PublicSeedFinding>) -> String {
+fn seed_findings_text(findings: std.algebra.FreeSemigroup<gunbc.provisioning.public_nocloud_seed.PublicSeedFinding>) -> String {
   fold(
     concat([findings.head], findings.tail),
     init: "",
@@ -364,17 +316,17 @@ fn seed_findings_text(findings: FreeSemigroup<PublicSeedFinding>) -> String {
   )
 }
 
-fn seed_admission_cause(findings: FreeSemigroup<PublicSeedFinding>) -> NonEmptyStr {
+fn seed_admission_cause(findings: std.algebra.FreeSemigroup<gunbc.provisioning.public_nocloud_seed.PublicSeedFinding>) -> std.types.NonEmptyStr {
   let note = "bmc-netboot refuses to stage: the seed is not admitted by gunbc.provisioning.public_nocloud_seed"
   let rendered = seed_findings_text(findings: findings)
-  if rendered == "" { note as NonEmptyStr } else { join([note, ": ", rendered], "") as NonEmptyStr }
+  if rendered == "" { note as std.types.NonEmptyStr } else { join([note, ": ", rendered], "") as std.types.NonEmptyStr }
 }
 
 fn bmc_netboot_staging_ops(
   plan: BmcNetbootServePlan,
   user_seed: String,
   meta_seed: String,
-) -> List<BmcNetbootOp> {
+) -> std.types.List<BmcNetbootOp> {
   [
     BmcNetbootMakeDir { name: "nocloud" },
     BmcNetbootPutArtifact { name: "busybox", artifact: bmc_netboot_artifact(name: "busybox") },
@@ -390,28 +342,28 @@ fn bmc_netboot_staging_ops(
 
 fn bmc_netboot_provision_staging(plan: BmcNetbootServePlan) -> BmcNetbootStaging {
   match bmc_netboot_user_seed_admission(plan: plan) {
-    PublicSeedRefused { findings: f } => bmc_netboot_staging_refused_seed(cause: seed_admission_cause(findings: f))
-    PublicSeedAdmitted { seed: admitted } => bmc_netboot_staging_of(
+    gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: f } => bmc_netboot_staging_refused_seed(cause: seed_admission_cause(findings: f))
+    gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: admitted } => bmc_netboot_staging_of(
       plan: plan,
       ops: bmc_netboot_staging_ops(
         plan: plan,
-        user_seed: public_nocloud_seed_user_data(seed: admitted),
-        meta_seed: public_nocloud_seed_meta_data(seed: admitted),
+        user_seed: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: admitted),
+        meta_seed: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_meta_data(seed: admitted),
       ),
     )
   }
 }
 
 type BmcNetbootOpCommand
-  = BmcNetbootOpRunsOnBmc { command: ArgvCommand }
-  | BmcNetbootOpTransfersFile { local_path: NonEmptyStr, remote_path: NonEmptyStr }
-  | BmcNetbootOpStagesFile { local_path: NonEmptyStr, content: String, remote_path: NonEmptyStr }
+  = BmcNetbootOpRunsOnBmc { command: extdeps.exec.command.ArgvCommand }
+  | BmcNetbootOpTransfersFile { local_path: std.types.NonEmptyStr, remote_path: std.types.NonEmptyStr }
+  | BmcNetbootOpStagesFile { local_path: std.types.NonEmptyStr, content: String, remote_path: std.types.NonEmptyStr }
 
-data bmc_path_resolved_mkdir_applet: NonEmptyStr = "mkdir"
+data bmc_path_resolved_mkdir_applet: std.types.NonEmptyStr = "mkdir"
 
-data bmc_netboot_local_staging_prefix: NonEmptyStr = "/tmp/gunbc-bmc-"
+data bmc_netboot_local_staging_prefix: std.types.NonEmptyStr = "/tmp/gunbc-bmc-"
 
-fn bmc_staged_file_basename(remote_path: NonEmptyStr) -> String {
+fn bmc_staged_file_basename(remote_path: std.types.NonEmptyStr) -> String {
   fold(
     split(s: remote_path as String, delimiter: "/"),
     init: "",
@@ -419,15 +371,15 @@ fn bmc_staged_file_basename(remote_path: NonEmptyStr) -> String {
   )
 }
 
-fn bmc_netboot_local_staging_path(remote_path: NonEmptyStr) -> NonEmptyStr {
-  join([bmc_netboot_local_staging_prefix as String, bmc_staged_file_basename(remote_path: remote_path)], "") as NonEmptyStr
+fn bmc_netboot_local_staging_path(remote_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([bmc_netboot_local_staging_prefix as String, bmc_staged_file_basename(remote_path: remote_path)], "") as std.types.NonEmptyStr
 }
 
 fn bmc_netboot_prepared_realization(op: BmcNetbootPreparedOp) -> BmcNetbootOpCommand {
   match op.disposition {
     BmcNetbootPreparedMakeDir { remote_path: p } =>
       BmcNetbootOpRunsOnBmc {
-        command: mkdir_parents_command_at(mkdir_binary: bmc_path_resolved_mkdir_applet, path: p as String),
+        command: extdeps.tools.mkdir.mkdir_parents_command_at(mkdir_binary: bmc_path_resolved_mkdir_applet, path: p as String),
       }
     BmcNetbootPreparedPutArtifact { remote_path: p, local_path: l } =>
       BmcNetbootOpTransfersFile { local_path: l, remote_path: p }
@@ -439,67 +391,67 @@ fn bmc_netboot_prepared_realization(op: BmcNetbootPreparedOp) -> BmcNetbootOpCom
       }
     BmcNetbootPreparedLaunchServe { serve_root: root, serve_port: port, busybox_path: bin } =>
       BmcNetbootOpRunsOnBmc {
-        command: busybox_httpd_command(busybox_bin: bin, document_root: root, port: port),
+        command: extdeps.tools.busybox.busybox_httpd_command(busybox_bin: bin, document_root: root, port: port),
       }
   }
 }
 
-fn bmc_netboot_transfer(plan: BmcNetbootServePlan, local: NonEmptyStr, remote_path: NonEmptyStr) -> ProcessExit {
-  let remote_target = join([bmc_ssh_target(plan: plan) as String, ":", remote_path as String], "") as NonEmptyStr
-  run_shell_command(command: scp_command(local_path: local, remote_target: remote_target), transport: LocalExec)
+fn bmc_netboot_transfer(plan: BmcNetbootServePlan, local: std.types.NonEmptyStr, remote_path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let remote_target = join([bmc_ssh_target(plan: plan) as String, ":", remote_path as String], "") as std.types.NonEmptyStr
+  gunbc.command_runner.run_shell_command(command: extdeps.exec.command.scp_command(local_path: local, remote_target: remote_target), transport: extdeps.exec.command.LocalExec)
 }
 
-fn bmc_netboot_apply_prepared(plan: BmcNetbootServePlan, op: BmcNetbootPreparedOp) -> ProcessExit {
+fn bmc_netboot_apply_prepared(plan: BmcNetbootServePlan, op: BmcNetbootPreparedOp) -> std.process.ProcessExit {
   match bmc_netboot_prepared_realization(op: op) {
     BmcNetbootOpRunsOnBmc { command: c } =>
-      run_shell_command(command: c, transport: bmc_transport(plan: plan))
+      gunbc.command_runner.run_shell_command(command: c, transport: bmc_transport(plan: plan))
     BmcNetbootOpTransfersFile { local_path: l, remote_path: p } =>
       bmc_netboot_transfer(plan: plan, local: l, remote_path: p)
     BmcNetbootOpStagesFile { local_path: l, content: t, remote_path: p } => {
-      let w = Filesystem.Write(path: l as String, content: t)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: l as String, content: t)
       if w.success == false {
-        return exit_failure(reason: concat("bmc-netboot: local write failed for ", p as String))
+        return std.process.exit_failure(reason: concat("bmc-netboot: local write failed for ", p as String))
       }
       bmc_netboot_transfer(plan: plan, local: l, remote_path: p)
     }
   }
 }
 
-fn bmc_netboot_staging_refused_exit(reason: String) -> ProcessExit {
-  exit_failure(reason: concat("bmc-netboot: staging refused, nothing ran: ", reason))
+fn bmc_netboot_staging_refused_exit(reason: String) -> std.process.ProcessExit {
+  std.process.exit_failure(reason: concat("bmc-netboot: staging refused, nothing ran: ", reason))
 }
 
-fn bmc_netboot_apply_staging(plan: BmcNetbootServePlan, staging: BmcNetbootStaging) -> ProcessExit {
+fn bmc_netboot_apply_staging(plan: BmcNetbootServePlan, staging: BmcNetbootStaging) -> std.process.ProcessExit {
   match staging {
     BmcNetbootStagingRefused { reason: r } => bmc_netboot_staging_refused_exit(reason: r as String)
     BmcNetbootStagingReady { operations: os } =>
       fold(
         os,
-        init: ExitSuccess,
+        init: std.process.ExitSuccess,
         f: (acc, op) =>
           match acc {
             ExitFailure { code: _, reason: _ } => acc
-            ExitSuccess => bmc_netboot_apply_prepared(plan: plan, op: op)
+            std.process.ExitSuccess => bmc_netboot_apply_prepared(plan: plan, op: op)
           },
       )
   }
 }
 
-fn bmc_netboot_provision(plan: BmcNetbootServePlan) -> ProcessExit {
+fn bmc_netboot_provision(plan: BmcNetbootServePlan) -> std.process.ProcessExit {
   bmc_netboot_apply_staging(plan: plan, staging: bmc_netboot_provision_staging(plan: plan))
 }
 
-fn srv4_bmc_netboot_provision() -> ProcessExit {
+fn srv4_bmc_netboot_provision() -> std.process.ProcessExit {
   bmc_netboot_provision(plan: srv4_bmc_netboot_serve_plan)
 }
 
-data bmc_netboot_provision_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data bmc_netboot_provision_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.bmc.bmc_netboot_serve",
     decl_name: "bmc_netboot_provision_dissolution_trigger",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data bmc_netboot_provision_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: bmc_netboot_provision — the staging manifest IS the driver, and since 2026-09-30 it is ONE TYPED STAGING: provision folds its ops (BmcNetbootMakeDir / BmcNetbootPutArtifact / BmcNetbootPutText / BmcNetbootPutFromUri / BmcNetbootLaunchServe) through bmc_netboot_staging_of into one BmcNetbootStaging — the prepared operations, or the whole staging refused — and a refused staging runs nothing, so a bad argument cannot act while the ops around it are skipped past. Preparation also NARROWS the sources: the unrealizable uri source refuses as a staging verdict (the old provision ran its mkdir first and discovered the unrealizable put MID-FOLD, after the mkdir and every earlier scp had already executed against the BMC) and has no prepared constructor at all, so the realization match carries no dead arm. The three scattered run_shell_command call sites are gone (bmc_netboot_run_bmc, bmc_netboot_put_path, and the serve launch each reached the transport independently; that was three bridge sites duplicating one pattern): one executor, bmc_netboot_apply_staging, consumes the SEALED staged value (BmcNetbootPreparedOp is a sole_constructor minted only behind the relative-path verdict, so a hand-authored prepared op with a remote path its author chose is a compile-time refusal, proven by the domain witness's cross-module probe) and alone turns an arm into a run. The serve command's rendered-text surface (bmc_netboot_serve_command_text, BmcNetbootServeCommandTextBuilt/Refused) is deleted — the witness reads argv fields now, not scraped shell text. HISTORY, for the stale-citation discipline: this clause previously recorded the heredoc-bridge hop through command_runner's shell_exec_via_bash/retained_runtime, then its deletion when command_runner asked command_over_transport once and handed the result straight to shell.Exec.RunArgv, then the SshExec arm's RFC-4254 fold in extdeps.exec.command (cited IEEE 1003.1-2017 section 2.2.2) — each correction rewritten when it landed, not left standing. Remaining debt, scoped: command_runner_dissolution_trigger's own first clause — host_effect_apply has not yet bound ArgvCommand execution, so the executor's three arms (mkdir on the BMC, the scp transfers, the busybox-httpd launch) still lower through gunbc.command_runner.run_shell_command, which this module inherits rather than duplicates. DISSOLVES WHEN host_effect_apply binds ArgvCommand execution (mkdir / scp / busybox-httpd-launch) as typed staging effects, and dag/gunbc/bmc/bmc_netboot_serve.dag retires command_runner.run_shell_command in its favor — the sealed staged value is already the shape that binding would consume")
+data bmc_netboot_provision_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: bmc_netboot_provision — the staging manifest IS the driver, and since 2026-09-30 it is ONE TYPED STAGING: provision folds its ops (BmcNetbootMakeDir / BmcNetbootPutArtifact / BmcNetbootPutText / BmcNetbootPutFromUri / BmcNetbootLaunchServe) through bmc_netboot_staging_of into one BmcNetbootStaging — the prepared operations, or the whole staging refused — and a refused staging runs nothing, so a bad argument cannot act while the ops around it are skipped past. Preparation also NARROWS the sources: the unrealizable uri source refuses as a staging verdict (the old provision ran its mkdir first and discovered the unrealizable put MID-FOLD, after the mkdir and every earlier scp had already executed against the BMC) and has no prepared constructor at all, so the realization match carries no dead arm. The three scattered run_shell_command call sites are gone (bmc_netboot_run_bmc, bmc_netboot_put_path, and the serve launch each reached the transport independently; that was three bridge sites duplicating one pattern): one executor, bmc_netboot_apply_staging, consumes the SEALED staged value (BmcNetbootPreparedOp is a sole_constructor minted only behind the relative-path verdict, so a hand-authored prepared op with a remote path its author chose is a compile-time refusal, proven by the domain witness's cross-module probe) and alone turns an arm into a run. The serve command's rendered-text surface (bmc_netboot_serve_command_text, BmcNetbootServeCommandTextBuilt/Refused) is deleted — the witness reads argv fields now, not scraped shell text. HISTORY, for the stale-citation discipline: this clause previously recorded the heredoc-bridge hop through command_runner's shell_exec_via_bash/retained_runtime, then its deletion when command_runner asked command_over_transport once and handed the result straight to shell.Exec.RunArgv, then the SshExec arm's RFC-4254 fold in extdeps.exec.command (cited IEEE 1003.1-2017 section 2.2.2) — each correction rewritten when it landed, not left standing. Remaining debt, scoped: command_runner_dissolution_trigger's own first clause — host_effect_apply has not yet bound ArgvCommand execution, so the executor's three arms (mkdir on the BMC, the scp transfers, the busybox-httpd launch) still lower through gunbc.command_runner.run_shell_command, which this module inherits rather than duplicates. DISSOLVES WHEN host_effect_apply binds ArgvCommand execution (mkdir / scp / busybox-httpd-launch) as typed staging effects, and dag/gunbc/bmc/bmc_netboot_serve.dag retires command_runner.run_shell_command in its favor — the sealed staged value is already the shape that binding would consume")

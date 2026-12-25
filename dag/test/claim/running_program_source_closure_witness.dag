@@ -1,7 +1,5 @@
 module test.claim.running_program_source_closure_witness
 
-import std.types { String, Bool, List }
-import v2.lens.module_graph { module_import_names, running_program_source_closure }
 
 data expected_member: String = "src/v2/lens/module_graph.dag"
 
@@ -9,45 +7,52 @@ data expected_member_two: String = "src/v2/compiler/normalized_tree.dag"
 
 data unimported_member: String = "dag/gunbc/fleet/fleet_converge_plan_cli.dag"
 
-fn closure_has(closure: List<String>, path: String) -> Bool {
+fn closure_has(closure: std.types.List<String>, path: String) -> Bool {
   any(closure, m => m == path)
 }
 
 test fn the_compiled_in_closure_carries_every_imported_module() -> Bool {
-  let closure = running_program_source_closure()
+  let closure = v2.lens.module_graph.running_program_source_closure()
   closure_has(closure: closure, path: expected_member)
     && closure_has(closure: closure, path: expected_member_two)
 }
 
 test fn the_compiled_in_closure_excludes_an_unimported_module() -> Bool {
-  let closure = running_program_source_closure()
+  let closure = v2.lens.module_graph.running_program_source_closure()
   !closure_has(closure: closure, path: unimported_member)
 }
 
 data self_entry: String = "dag/test/claim/running_program_source_closure_witness.dag"
-
-data self_entry_module: String = "test.claim.running_program_source_closure_witness"
 
 data import_leg_two_dotted: String = "std.types"
 data import_leg_two_path: String = "dag/std/types.dag"
 data import_leg_three_dotted: String = "v2.lens.module_graph"
 data import_leg_three_path: String = "src/v2/lens/module_graph.dag"
 
-fn live_has(direct: List<String>, name: String) -> Bool {
-  any(direct, m => m == name)
-}
-
-fn compiled_has_path(closure: List<String>, path: String) -> Bool {
+fn compiled_has_path(closure: std.types.List<String>, path: String) -> Bool {
   any(closure, p => p == path)
 }
 
-fn leg_is_inhabited(direct: List<String>, closure: List<String>, dotted: String, path: String) -> Bool {
-  live_has(direct: direct, name: dotted) && compiled_has_path(closure: closure, path: path)
+fn row_has_provider(row: std.types.List<String>, name: String) -> Bool {
+  any(row, m => m == name)
 }
 
+fn leg_is_inhabited(row: std.types.List<String>, closure: std.types.List<String>, dotted: String, path: String) -> Bool {
+  row_has_provider(row: row, name: dotted) && compiled_has_path(closure: closure, path: path)
+}
+
+data self_entry_module_name: String = "test.claim.running_program_source_closure_witness"
+
 test fn the_bounded_direct_import_differential_holds() -> Bool {
-  let direct = module_import_names(module_name: self_entry_module)
-  let closure = running_program_source_closure()
-  leg_is_inhabited(direct: direct, closure: closure, dotted: import_leg_two_dotted, path: import_leg_two_path)
-    && leg_is_inhabited(direct: direct, closure: closure, dotted: import_leg_three_dotted, path: import_leg_three_path)
+  let closure = v2.lens.module_graph.running_program_source_closure()
+  match v2.lens.module_graph.located_import_demands_minted(
+    facts: [v2.lens.module_graph.ModuleDeclarationFact { module: self_entry_module_name, path: self_entry }],
+    pool_roots: ["dag"],
+    mint: v2.lens.module_graph.observed_source_mint
+  ) {
+    v2.std.diagnostic.Accepted { value: demands } =>
+      leg_is_inhabited(row: demands, closure: closure, dotted: import_leg_two_dotted, path: import_leg_two_path)
+        && leg_is_inhabited(row: demands, closure: closure, dotted: import_leg_three_dotted, path: import_leg_three_path)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }

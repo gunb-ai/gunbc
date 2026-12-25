@@ -1,39 +1,5 @@
 module std.realization_cost_fidelity
 
-import std.algebra { CostShape, Equal, Greater, Less, Ordering }
-import std.induction {
-  CostBound,
-  GrowthRank,
-  GrowthNotOrderable,
-  OrderableGrowth,
-  cost_bound_growth_in_param,
-  cost_bound_params,
-  cost_bound_to_shape,
-  param_growth_order,
-}
-import std.pareto {
-  AxisComparison,
-  DominanceUndecided,
-  Dominated,
-  Dominates,
-  Equivalent,
-  Incomparable,
-  LowerIsBetter,
-  Same,
-  UndecidedOnEvidence,
-  axis_comparison,
-  dominance_of_comparisons,
-}
-import std.primitive_identity {
-  CarrierSensitiveCost,
-  CoarseCostOnly,
-  PrimitiveCostFact,
-  RealizationTarget,
-  StructuredCost,
-  primitive_identity_eq,
-}
-import std.primitive_projection { PrimitiveIdentity }
-import std.types { Int, List, String }
 
 type CostFidelity
   = ModeledCostPreserved
@@ -48,12 +14,12 @@ type CostFidelity
   | ModeledCostCarrierUnselected
 
 type RealizationCostFact {
-  primitive: PrimitiveIdentity
-  target: RealizationTarget
-  cost: CostBound
+  primitive: std.primitive_projection.PrimitiveIdentity
+  target: std.primitive_identity.RealizationTarget
+  cost: std.induction.CostBound
 }
 
-fn realization_target_eq(left: RealizationTarget, right: RealizationTarget) -> Bool {
+fn realization_target_eq(left: std.primitive_identity.RealizationTarget, right: std.primitive_identity.RealizationTarget) -> Bool {
   match left {
     InterpreterHost =>
       match right {
@@ -76,11 +42,11 @@ fn realization_target_eq(left: RealizationTarget, right: RealizationTarget) -> B
   }
 }
 
-fn param_union(modeled: CostBound, realized: CostBound) -> List<String> {
-  let seeded = cost_bound_params(b: modeled) |> fold(init: [], f: fn(acc, o) {
+fn param_union(modeled: std.induction.CostBound, realized: std.induction.CostBound) -> std.types.List<String> {
+  let seeded = std.induction.cost_bound_params(b: modeled) |> fold(init: [], f: fn(acc, o) {
     concat([o], acc)
   })
-  reverse(cost_bound_params(b: realized) |> fold(init: seeded, f: fn(acc, o) {
+  reverse(std.induction.cost_bound_params(b: realized) |> fold(init: seeded, f: fn(acc, o) {
     if acc |> fold(init: false, f: fn(seen, x) { seen || x == o }) {
       acc
     } else {
@@ -93,17 +59,17 @@ fn no_parameter_probe() -> String {
   ""
 }
 
-fn bound_answers_for_itself_without_parameters(b: CostBound) -> Bool {
-  match cost_bound_growth_in_param(b: b, param: no_parameter_probe()) {
-    OrderableGrowth { rank: _ } => true
-    GrowthNotOrderable => false
+fn bound_answers_for_itself_without_parameters(b: std.induction.CostBound) -> Bool {
+  match std.induction.cost_bound_growth_in_param(b: b, param: no_parameter_probe()) {
+    std.induction.OrderableGrowth { rank: _ } => true
+    std.induction.GrowthNotOrderable => false
   }
 }
 
 fn param_axis_comparisons(
-  modeled: CostBound,
-  realized: CostBound,
-) -> List<AxisComparison>? {
+  modeled: std.induction.CostBound,
+  realized: std.induction.CostBound,
+) -> std.types.List<std.pareto.AxisComparison>? {
   let params = param_union(modeled: modeled, realized: realized)
   if params.length() == 0 {
     if bound_answers_for_itself_without_parameters(b: modeled)
@@ -127,98 +93,98 @@ fn param_axis_comparisons(
 }
 
 fn param_axis_comparison(
-  modeled: CostBound,
-  realized: CostBound,
+  modeled: std.induction.CostBound,
+  realized: std.induction.CostBound,
   param: String,
-) -> AxisComparison? {
-  match cost_bound_growth_in_param(b: modeled, param: param) {
-    GrowthNotOrderable => none
-    OrderableGrowth { rank: modeled_rank } =>
-      match cost_bound_growth_in_param(b: realized, param: param) {
-        GrowthNotOrderable => none
-        OrderableGrowth { rank: realized_rank } =>
+) -> std.pareto.AxisComparison? {
+  match std.induction.cost_bound_growth_in_param(b: modeled, param: param) {
+    std.induction.GrowthNotOrderable => none
+    std.induction.OrderableGrowth { rank: modeled_rank } =>
+      match std.induction.cost_bound_growth_in_param(b: realized, param: param) {
+        std.induction.GrowthNotOrderable => none
+        std.induction.OrderableGrowth { rank: realized_rank } =>
           Present { value: rank_axis_comparison(realized: realized_rank, modeled: modeled_rank) }
       }
   }
 }
 
-fn body_order(realized: GrowthRank, modeled: GrowthRank) -> Ordering {
+fn body_order(realized: std.induction.GrowthRank, modeled: std.induction.GrowthRank) -> std.algebra.Ordering {
   if realized.bodies < modeled.bodies {
-    Less
+    std.algebra.Less
   } else {
-    if realized.bodies > modeled.bodies { Greater } else { Equal }
+    if realized.bodies > modeled.bodies { std.algebra.Greater } else { std.algebra.Equal }
   }
 }
 
-fn decided_axis(growth: Ordering) -> AxisComparison {
+fn decided_axis(growth: std.algebra.Ordering) -> std.pareto.AxisComparison {
   match growth {
-    Equal => Same
-    Less => axis_comparison(goal: LowerIsBetter, value_order: Less)
-    Greater => axis_comparison(goal: LowerIsBetter, value_order: Greater)
+    std.algebra.Equal => std.pareto.Same
+    std.algebra.Less => std.pareto.axis_comparison(goal: std.pareto.LowerIsBetter, value_order: std.algebra.Less)
+    std.algebra.Greater => std.pareto.axis_comparison(goal: std.pareto.LowerIsBetter, value_order: std.algebra.Greater)
   }
 }
 
-fn rank_axis_comparison(realized: GrowthRank, modeled: GrowthRank) -> AxisComparison {
-  let growth = param_growth_order(a: realized, b: modeled)
+fn rank_axis_comparison(realized: std.induction.GrowthRank, modeled: std.induction.GrowthRank) -> std.pareto.AxisComparison {
+  let growth = std.induction.param_growth_order(a: realized, b: modeled)
   match body_order(realized: realized, modeled: modeled) {
-    Equal => decided_axis(growth: growth)
-    Less =>
+    std.algebra.Equal => decided_axis(growth: growth)
+    std.algebra.Less =>
       match growth {
-        Less => decided_axis(growth: Less)
-        Equal => UndecidedOnEvidence
-        Greater => UndecidedOnEvidence
+        std.algebra.Less => decided_axis(growth: std.algebra.Less)
+        std.algebra.Equal => std.pareto.UndecidedOnEvidence
+        std.algebra.Greater => std.pareto.UndecidedOnEvidence
       }
-    Greater =>
+    std.algebra.Greater =>
       match growth {
-        Greater => decided_axis(growth: Greater)
-        Equal => UndecidedOnEvidence
-        Less => UndecidedOnEvidence
+        std.algebra.Greater => decided_axis(growth: std.algebra.Greater)
+        std.algebra.Equal => std.pareto.UndecidedOnEvidence
+        std.algebra.Less => std.pareto.UndecidedOnEvidence
       }
   }
 }
 
-fn cost_fidelity_of(modeled: CostBound, realized: CostBound) -> CostFidelity {
+fn cost_fidelity_of(modeled: std.induction.CostBound, realized: std.induction.CostBound) -> CostFidelity {
   cost_fidelity_of_orderable(modeled: modeled, realized: realized)
 }
 
-fn cost_fidelity_of_orderable(modeled: CostBound, realized: CostBound) -> CostFidelity {
+fn cost_fidelity_of_orderable(modeled: std.induction.CostBound, realized: std.induction.CostBound) -> CostFidelity {
   match param_axis_comparisons(modeled: modeled, realized: realized) {
     Absent => CostGrowthNotOrderable
     Present { value: comparisons } => fidelity_of_comparisons(comparisons: comparisons)
   }
 }
 
-fn fidelity_of_comparisons(comparisons: List<AxisComparison>) -> CostFidelity {
-  match dominance_of_comparisons(comparisons: comparisons) {
-    Dominates => RealizationFasterThanModeled
-    Dominated => RealizationSlowerThanModeled
-    Equivalent => ModeledCostPreserved
-    Incomparable => RealizationDivergesByOperand
-    DominanceUndecided => RealizationCostBodyDependent
+fn fidelity_of_comparisons(comparisons: std.types.List<std.pareto.AxisComparison>) -> CostFidelity {
+  match std.pareto.dominance_of_comparisons(comparisons: comparisons) {
+    std.pareto.Dominates => RealizationFasterThanModeled
+    std.pareto.Dominated => RealizationSlowerThanModeled
+    std.pareto.Equivalent => ModeledCostPreserved
+    std.pareto.Incomparable => RealizationDivergesByOperand
+    std.pareto.DominanceUndecided => RealizationCostBodyDependent
   }
 }
 
 type RealizationCostFidelityRow {
-  primitive: PrimitiveIdentity
-  target: RealizationTarget
-  modeled: CostBound?
-  realized: CostBound?
+  primitive: std.primitive_projection.PrimitiveIdentity
+  target: std.primitive_identity.RealizationTarget
+  modeled: std.induction.CostBound?
+  realized: std.induction.CostBound?
   fidelity: CostFidelity
-  projected_shape: CostShape?
+  projected_shape: std.algebra.CostShape?
 }
 
 type RealizationCostLookup
   = RealizationCostFactAbsent
-  | RealizationCostFactSingleton { cost: CostBound }
+  | RealizationCostFactSingleton { cost: std.induction.CostBound }
   | RealizationCostFactsDuplicated { count: Int }
 
 fn realization_cost_for(
-  facts: List<RealizationCostFact>,
-  primitive: PrimitiveIdentity,
-  target: RealizationTarget,
+  facts: std.types.List<RealizationCostFact>,
+  primitive: std.primitive_projection.PrimitiveIdentity,
+  target: std.primitive_identity.RealizationTarget,
 ) -> RealizationCostLookup {
   facts |> fold(init: RealizationCostFactAbsent, f: fn(acc, fact) {
-    if primitive_identity_eq(left: fact.primitive, right: primitive)
+    if std.primitive_identity.primitive_identity_eq(left: fact.primitive, right: primitive)
       && realization_target_eq(left: fact.target, right: target) {
       match acc {
         RealizationCostFactAbsent => RealizationCostFactSingleton { cost: fact.cost }
@@ -232,10 +198,10 @@ fn realization_cost_for(
 }
 
 fn realization_cost_fidelity_row(
-  modeled: PrimitiveCostFact,
-  bound: CostBound,
-  target: RealizationTarget,
-  facts: List<RealizationCostFact>,
+  modeled: std.primitive_identity.PrimitiveCostFact,
+  bound: std.induction.CostBound,
+  target: std.primitive_identity.RealizationTarget,
+  facts: std.types.List<RealizationCostFact>,
 ) -> RealizationCostFidelityRow {
   let lookup = realization_cost_for(facts: facts, primitive: modeled.primitive, target: target)
   RealizationCostFidelityRow {
@@ -252,14 +218,14 @@ fn realization_cost_fidelity_row(
       RealizationCostFactSingleton { cost: r } => cost_fidelity_of(modeled: bound, realized: r)
       RealizationCostFactsDuplicated { count: n } => RealizationCostFactsContradict { count: n }
     },
-    projected_shape: cost_bound_to_shape(b: bound),
+    projected_shape: std.induction.cost_bound_to_shape(b: bound),
   }
 }
 
 fn uncomparable_modeled_row(
-  primitive: PrimitiveIdentity,
-  target: RealizationTarget,
-  facts: List<RealizationCostFact>,
+  primitive: std.primitive_projection.PrimitiveIdentity,
+  target: std.primitive_identity.RealizationTarget,
+  facts: std.types.List<RealizationCostFact>,
   uncontradicted: CostFidelity,
 ) -> RealizationCostFidelityRow {
   RealizationCostFidelityRow {
@@ -277,23 +243,23 @@ fn uncomparable_modeled_row(
 }
 
 type FidelityInputRefusal
-  = PrimitiveDuplicatedInSubjects { primitive: PrimitiveIdentity }
+  = PrimitiveDuplicatedInSubjects { primitive: std.primitive_projection.PrimitiveIdentity }
 
 type RealizationCostFidelityReport
   = FidelityInputRefused { cause: FidelityInputRefusal }
-  | FidelityRows { rows: List<RealizationCostFidelityRow> }
+  | FidelityRows { rows: std.types.List<RealizationCostFidelityRow> }
 
-fn primitive_occurrences(ps: List<PrimitiveIdentity>, p: PrimitiveIdentity) -> Int {
+fn primitive_occurrences(ps: std.types.List<std.primitive_projection.PrimitiveIdentity>, p: std.primitive_projection.PrimitiveIdentity) -> Int {
   ps |> fold(init: 0, f: fn(acc, q) {
-    if primitive_identity_eq(left: q, right: p) { acc + 1 } else { acc }
+    if std.primitive_identity.primitive_identity_eq(left: q, right: p) { acc + 1 } else { acc }
   })
 }
 
-fn modeled_primitives(modeled: List<PrimitiveCostFact>) -> List<PrimitiveIdentity> {
+fn modeled_primitives(modeled: std.types.List<std.primitive_identity.PrimitiveCostFact>) -> std.types.List<std.primitive_projection.PrimitiveIdentity> {
   reverse(modeled |> fold(init: [], f: fn(acc, m) { concat([m.primitive], acc) }))
 }
 
-fn fidelity_input_refusal(modeled: List<PrimitiveCostFact>) -> FidelityInputRefusal? {
+fn fidelity_input_refusal(modeled: std.types.List<std.primitive_identity.PrimitiveCostFact>) -> FidelityInputRefusal? {
   let subjects = modeled_primitives(modeled: modeled)
   subjects |> fold(init: none, f: fn(acc, p) {
     match acc {
@@ -309,20 +275,20 @@ fn fidelity_input_refusal(modeled: List<PrimitiveCostFact>) -> FidelityInputRefu
 }
 
 fn realization_cost_fidelity_rows(
-  modeled: List<PrimitiveCostFact>,
-  target: RealizationTarget,
-  facts: List<RealizationCostFact>,
+  modeled: std.types.List<std.primitive_identity.PrimitiveCostFact>,
+  target: std.primitive_identity.RealizationTarget,
+  facts: std.types.List<RealizationCostFact>,
 ) -> RealizationCostFidelityReport {
   match fidelity_input_refusal(modeled: modeled) {
     Present { value: cause } => FidelityInputRefused { cause: cause }
     Absent =>
       FidelityRows { rows: reverse(modeled |> fold(init: [], f: fn(acc, m) {
         concat([match m.cost {
-          StructuredCost { bound: b } =>
+          std.primitive_identity.StructuredCost { bound: b } =>
             realization_cost_fidelity_row(modeled: m, bound: b, target: target, facts: facts)
-          CarrierSensitiveCost { ephemeral: _, persistent: _ } =>
+          std.primitive_identity.CarrierSensitiveCost { ephemeral: _, persistent: _ } =>
             uncomparable_modeled_row(primitive: m.primitive, target: target, facts: facts, uncontradicted: ModeledCostCarrierUnselected)
-          CoarseCostOnly { shape: _, cause: _ } =>
+          std.primitive_identity.CoarseCostOnly { shape: _, cause: _ } =>
             uncomparable_modeled_row(primitive: m.primitive, target: target, facts: facts, uncontradicted: ModeledCostNotStructured)
         }], acc)
       })) }
@@ -365,7 +331,7 @@ type CostFidelityCounts {
   carrier_unselected: Int
 }
 
-fn cost_fidelity_counts(rows: List<RealizationCostFidelityRow>) -> CostFidelityCounts {
+fn cost_fidelity_counts(rows: std.types.List<RealizationCostFidelityRow>) -> CostFidelityCounts {
   rows |> fold(init: CostFidelityCounts {
     preserved: 0, findings: 0, body_dependent: 0,
     not_orderable: 0, contradicted: 0, unmeasured: 0, unmigrated: 0, carrier_unselected: 0,
@@ -383,30 +349,30 @@ fn cost_fidelity_counts(rows: List<RealizationCostFidelityRow>) -> CostFidelityC
   })
 }
 
-fn count_cost_fidelity_findings(rows: List<RealizationCostFidelityRow>) -> Int {
+fn count_cost_fidelity_findings(rows: std.types.List<RealizationCostFidelityRow>) -> Int {
   cost_fidelity_counts(rows: rows).findings
 }
 
-fn count_cost_fidelity_unmeasured(rows: List<RealizationCostFidelityRow>) -> Int {
+fn count_cost_fidelity_unmeasured(rows: std.types.List<RealizationCostFidelityRow>) -> Int {
   cost_fidelity_counts(rows: rows).unmeasured
 }
 
-fn count_cost_body_dependent(rows: List<RealizationCostFidelityRow>) -> Int {
+fn count_cost_body_dependent(rows: std.types.List<RealizationCostFidelityRow>) -> Int {
   cost_fidelity_counts(rows: rows).body_dependent
 }
 
-fn count_cost_facts_contradicted(rows: List<RealizationCostFidelityRow>) -> Int {
+fn count_cost_facts_contradicted(rows: std.types.List<RealizationCostFidelityRow>) -> Int {
   cost_fidelity_counts(rows: rows).contradicted
 }
 
-fn count_cost_not_orderable(rows: List<RealizationCostFidelityRow>) -> Int {
+fn count_cost_not_orderable(rows: std.types.List<RealizationCostFidelityRow>) -> Int {
   cost_fidelity_counts(rows: rows).not_orderable
 }
 
-fn count_cost_model_unmigrated(rows: List<RealizationCostFidelityRow>) -> Int {
+fn count_cost_model_unmigrated(rows: std.types.List<RealizationCostFidelityRow>) -> Int {
   cost_fidelity_counts(rows: rows).unmigrated
 }
 
-fn count_cost_carrier_unselected(rows: List<RealizationCostFidelityRow>) -> Int {
+fn count_cost_carrier_unselected(rows: std.types.List<RealizationCostFidelityRow>) -> Int {
   cost_fidelity_counts(rows: rows).carrier_unselected
 }

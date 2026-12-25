@@ -1,34 +1,30 @@
 module gunbc.fabric.fabric_blob_placement
 
-import std.types { String, NonEmptyStr, List }
-import std.measure { Second, second, seconds_per_day, ByteSize, byte_size }
-import std.cache_interface { ProviderRetention, ReleasedAfterInterval, CapacityUnobserved }
-import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
 
-data fabric_cache_blob_prefix: NonEmptyStr = "blobs/"
+data fabric_cache_blob_prefix: std.types.NonEmptyStr = "blobs/"
 
-fn fabric_cache_release() -> Second {
-  second(count: 7 * seconds_per_day())
+fn fabric_cache_release() -> std.measure.Second {
+  std.measure.second(count: 7 * std.measure.seconds_per_day())
 }
 
-fn fabric_cache_retention() -> ProviderRetention {
-  ProviderRetention { release_policy: ReleasedAfterInterval { after_write: fabric_cache_release() }, capacity: CapacityUnobserved }
+fn fabric_cache_retention() -> std.retention.Retention {
+  std.retention.Retention { release_policy: std.retention.ReleasedAfterInterval { after_write: fabric_cache_release() }, capacity: std.retention.CapacityUnobserved }
 }
 
-fn fabric_cache_object_bound() -> ByteSize {
-  byte_size(count: 4 * 1024 * 1024 * 1024)
+fn fabric_cache_object_bound() -> std.measure.ByteSize {
+  std.measure.byte_size(count: 4 * 1024 * 1024 * 1024)
 }
 
-fn fabric_cache_blob_key(address: FabricBlobAddress) -> NonEmptyStr {
-  concat(fabric_cache_blob_prefix as String, fabric_blob_object_name(address: address) as String) as NonEmptyStr
+fn fabric_cache_blob_key(address: std.fabric_blob.FabricBlobAddress) -> std.types.NonEmptyStr {
+  concat(fabric_cache_blob_prefix as String, std.fabric_blob.fabric_blob_object_name(address: address) as String) as std.types.NonEmptyStr
 }
 
-data fabric_workspace_chunk_prefix: NonEmptyStr = "chunks/"
+data fabric_workspace_chunk_prefix: std.types.NonEmptyStr = "chunks/"
 
-fn fabric_workspace_object_bound() -> ByteSize {
+fn fabric_workspace_object_bound() -> std.measure.ByteSize {
   fabric_cache_object_bound()
 }
 
-fn fabric_workspace_chunk_key(address: FabricBlobAddress) -> NonEmptyStr {
-  concat(fabric_workspace_chunk_prefix as String, fabric_blob_object_name(address: address) as String) as NonEmptyStr
+fn fabric_workspace_chunk_key(address: std.fabric_blob.FabricBlobAddress) -> std.types.NonEmptyStr {
+  concat(fabric_workspace_chunk_prefix as String, std.fabric_blob.fabric_blob_object_name(address: address) as String) as std.types.NonEmptyStr
 }

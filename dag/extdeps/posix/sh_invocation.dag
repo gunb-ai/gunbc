@@ -1,84 +1,62 @@
 module extdeps.posix.sh_invocation
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, List, Int, Bool }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.posix.shell_command_language { PosixShellName, posix_char_in, posix_name_continue_chars }
-import std.optional { Optional, Present, Absent }
-import std.algebra { Cons, Empty, list_append }
-import std.coercion { unicode_scalar_unfold }
-import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import v2.std.node { Node }
-import v2.workflow.bash_emit { bash_emit_stmts, bash_emit_stmt }
-import v2.extdeps.languages.bash_build {
-  bash_build_word_lit, bash_build_word_var, bash_build_word_cmdsubst, bash_build_command_with_words,
-  bash_build_word_double_quoted, bash_build_word_kinded, bash_build_word_positional,
-  bash_build_word_positional_all, bash_build_word_bare, bash_build_word_var_bare, bash_build_quoted_text,
-  bash_build_assign, bash_build_exit, bash_build_or_else, bash_build_command_from_lits,
-  bash_build_and_then, bash_build_with_redir_from_file, bash_build_with_redir_to_file,
-  bash_build_word_concat_from_nodes,
-}
-import extdeps.tools.stat { stat_program }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/sh.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.posix.sh_invocation",
       decl_name: "posix_sh_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn posix_sh_quoted(parts: List<Node>) -> Node {
-  match bash_build_word_double_quoted(parts: parts) {
-    Present { value: n } => n
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: "")
+fn posix_sh_quoted(parts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: parts) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: "")
   }
 }
 
-fn posix_sh_positional(index: String) -> Node {
-  match bash_build_word_positional(index: index) {
-    Present { value: n } => posix_sh_quoted(parts: [n])
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: index)
+fn posix_sh_positional(index: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_word_positional(index: index) {
+    std.optional.Present { value: n } => posix_sh_quoted(parts: [n])
+    std.optional.Absent => v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: index)
   }
 }
 
-fn posix_sh_positional_all(which: String) -> Node {
-  match bash_build_word_positional_all(which: which) {
-    Present { value: n } => posix_sh_quoted(parts: [n])
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: which)
+fn posix_sh_positional_all(which: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_word_positional_all(which: which) {
+    std.optional.Present { value: n } => posix_sh_quoted(parts: [n])
+    std.optional.Absent => v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: which)
   }
 }
 
-fn posix_sh_program_command(script: String) -> ArgvCommand {
-  argv_command(program: posix_sh_program(), arguments: ["-c", script])
+fn posix_sh_program_command(script: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: posix_sh_program(), arguments: ["-c", script])
 }
 
-fn posix_sh_script_argv(path: NonEmptyStr) -> List<String> {
+fn posix_sh_script_argv(path: std.types.NonEmptyStr) -> std.types.List<String> {
   [posix_sh_program_name as String, path as String]
 }
 
-data posix_sh_program_name: NonEmptyStr = "sh"
+data posix_sh_program_name: std.types.NonEmptyStr = "sh"
 
-fn posix_sh_script_command(path: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: posix_sh_program(), arguments: posix_sh_script_argv(path: path))
+fn posix_sh_script_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: posix_sh_program(), arguments: posix_sh_script_argv(path: path))
 }
 
-fn posix_sh_program() -> ProgramIdentity = uncataloged_program(invocation: posix_sh_program_name)
+fn posix_sh_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: posix_sh_program_name)
 
 data posix_sh_export_from_file_unreadable_exit: Int = 78
 
@@ -89,149 +67,149 @@ type PosixShFileDisposition
   | PosixShRemoveFileAfterRead
   | PosixShReplaceFileAfterRead { body: String }
 
-fn posix_sh_export_replace_statements(body: String) -> List<Node> {
+fn posix_sh_export_replace_statements(body: String) -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_or_else(
-      left: bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_assign(
         name: "t",
-        value: bash_build_word_cmdsubst(
-          body: bash_build_command_with_words(words: [
-            bash_build_word_lit(text: "mktemp"),
-            bash_build_word_lit(text: "--"),
-            bash_build_word_concat_from_nodes(parts: [posix_sh_positional(index: "0"), bash_build_word_lit(text: ".XXXXXX")]),
+        value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+          body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "mktemp"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--"),
+            v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [posix_sh_positional(index: "0"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: ".XXXXXX")]),
           ]),
         ),
       ),
-      right: bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
+      right: v2.extdeps.languages.bash_build.bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
     ),
-    bash_build_or_else(
-      left: bash_build_with_redir_to_file(
-        inner: bash_build_command_with_words(words: [
-          bash_build_word_lit(text: "printf"),
-          bash_build_word_lit(text: "%s"),
-          bash_build_word_lit(text: body),
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+        inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%s"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: body),
         ]),
-        path: bash_build_word_var(name: "t"),
+        path: v2.extdeps.languages.bash_build.bash_build_word_var(name: "t"),
       ),
-      right: bash_build_and_then(
-        left: bash_build_command_with_words(words: [bash_build_word_lit(text: "rm"), bash_build_word_lit(text: "-f"), bash_build_word_lit(text: "--"), bash_build_word_var(name: "t")]),
-        right: bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
+      right: v2.extdeps.languages.bash_build.bash_build_and_then(
+        left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rm"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "t")]),
+        right: v2.extdeps.languages.bash_build.bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
       ),
     ),
-    bash_build_or_else(
-      left: bash_build_command_with_words(words: [
-        bash_build_word_lit(text: "mv"),
-        bash_build_word_lit(text: "-f"),
-        bash_build_word_lit(text: "--"),
-        bash_build_word_var(name: "t"),
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "mv"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "t"),
         posix_sh_positional(index: "0"),
       ]),
-      right: bash_build_and_then(
-        left: bash_build_command_with_words(words: [bash_build_word_lit(text: "rm"), bash_build_word_lit(text: "-f"), bash_build_word_lit(text: "--"), bash_build_word_var(name: "t")]),
-        right: bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
+      right: v2.extdeps.languages.bash_build.bash_build_and_then(
+        left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rm"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "t")]),
+        right: v2.extdeps.languages.bash_build.bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
       ),
     ),
   ]
 }
 
-fn posix_sh_export_remove_statements(disposition: PosixShFileDisposition) -> List<Node> {
+fn posix_sh_export_remove_statements(disposition: PosixShFileDisposition) -> std.types.List<v2.std.node.Node> {
   match disposition {
     PosixShKeepFile => []
     PosixShRemoveFileAfterRead =>
       [
-        bash_build_or_else(
-          left: bash_build_command_with_words(words: [bash_build_word_lit(text: "rm"), bash_build_word_lit(text: "-f"), bash_build_word_lit(text: "--"), posix_sh_positional(index: "0")]),
-          right: bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
+        v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rm"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--"), posix_sh_positional(index: "0")]),
+          right: v2.extdeps.languages.bash_build.bash_build_exit(code: to_string(value: posix_sh_export_from_file_unremovable_exit)),
         ),
       ]
     PosixShReplaceFileAfterRead { body } => posix_sh_export_replace_statements(body: body)
   }
 }
 
-fn posix_sh_export_then_exec_program(name: PosixShellName, read_words: List<Node>, middle: List<Node>) -> Outcome<String> {
+fn posix_sh_export_then_exec_program(name: extdeps.posix.shell_command_language.PosixShellName, read_words: std.types.List<v2.std.node.Node>, middle: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<String> {
   let spelling = name.spelling as String
-  bash_emit_stmts(
+  v2.workflow.bash_emit.bash_emit_stmts(
     statements: concat(concat([
-      bash_build_or_else(
-        left: bash_build_assign(
+      v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_build.bash_build_assign(
           name: spelling,
-          value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: read_words)),
+          value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: read_words)),
         ),
-        right: bash_build_exit(code: to_string(value: posix_sh_export_from_file_unreadable_exit)),
+        right: v2.extdeps.languages.bash_build.bash_build_exit(code: to_string(value: posix_sh_export_from_file_unreadable_exit)),
       ),
     ], middle), [
-      bash_build_command_from_lits(lits: ["export", spelling]),
-      bash_build_command_with_words(words: [bash_build_word_lit(text: "exec"), posix_sh_positional_all(which: "@")]),
+      v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["export", spelling]),
+      v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "exec"), posix_sh_positional_all(which: "@")]),
     ]),
     set_e: false,
   )
 }
 
-fn posix_sh_export_from_file_then_exec_program(name: PosixShellName, disposition: PosixShFileDisposition) -> Outcome<String> {
+fn posix_sh_export_from_file_then_exec_program(name: extdeps.posix.shell_command_language.PosixShellName, disposition: PosixShFileDisposition) -> v2.std.diagnostic.Outcome<String> {
   posix_sh_export_then_exec_program(
     name: name,
-    read_words: [bash_build_word_lit(text: "cat"), bash_build_word_lit(text: "--"), posix_sh_positional(index: "0")],
+    read_words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "cat"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--"), posix_sh_positional(index: "0")],
     middle: posix_sh_export_remove_statements(disposition: disposition),
   )
 }
 
-fn posix_sh_export_from_stdin_then_exec_command(name: PosixShellName, command: List<String>) -> PosixShExportExecCommand {
-  match posix_sh_export_then_exec_program(name: name, read_words: [bash_build_word_lit(text: "cat")], middle: []) {
-    Accepted { value: program, diagnostics: _ } =>
+fn posix_sh_export_from_stdin_then_exec_command(name: extdeps.posix.shell_command_language.PosixShellName, command: std.types.List<String>) -> PosixShExportExecCommand {
+  match posix_sh_export_then_exec_program(name: name, read_words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "cat")], middle: []) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       PosixShExportExecReady {
-        command: argv_command(
+        command: extdeps.exec.command.argv_command(
           program: posix_sh_program(),
           arguments: concat(["-c", program, "sh"], command),
         ),
       }
-    Rejected { diagnostics: _ } => PosixShExportExecEmitRefused { name: name.spelling }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => PosixShExportExecEmitRefused { name: name.spelling }
   }
 }
 
 type PosixShExportExecCommand
-  = PosixShExportExecReady { command: ArgvCommand }
-  | PosixShExportExecEmitRefused { name: NonEmptyStr }
+  = PosixShExportExecReady { command: extdeps.exec.command.ArgvCommand }
+  | PosixShExportExecEmitRefused { name: std.types.NonEmptyStr }
 
 fn posix_sh_export_from_file_then_exec_command(
-  name: PosixShellName,
-  path: NonEmptyStr,
-  command: List<String>,
+  name: extdeps.posix.shell_command_language.PosixShellName,
+  path: std.types.NonEmptyStr,
+  command: std.types.List<String>,
   disposition: PosixShFileDisposition,
 ) -> PosixShExportExecCommand {
   match posix_sh_export_from_file_then_exec_program(name: name, disposition: disposition) {
-    Accepted { value: program, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       PosixShExportExecReady {
-        command: argv_command(
+        command: extdeps.exec.command.argv_command(
           program: posix_sh_program(),
           arguments: concat(["-c", program, path as String], command),
         ),
       }
-    Rejected { diagnostics: _ } => PosixShExportExecEmitRefused { name: name.spelling }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => PosixShExportExecEmitRefused { name: name.spelling }
   }
 }
 
 type PosixShOperandPart
   = PosixShOperandText { text: String }
-  | PosixShOperandVariable { name: PosixShellName }
+  | PosixShOperandVariable { name: extdeps.posix.shell_command_language.PosixShellName }
 
 type PosixShExecWithOperand
-  = PosixShExecWithOperandReady { command: ArgvCommand }
-  | PosixShExecWithOperandRefused { reason: NonEmptyStr }
+  = PosixShExecWithOperandReady { command: extdeps.exec.command.ArgvCommand }
+  | PosixShExecWithOperandRefused { reason: std.types.NonEmptyStr }
 
 data posix_sh_exec_builtin: String = "exec"
 
 type PosixShExecWithOperandProgram
-  = PosixShExecWithOperandProgramReady { program: NonEmptyStr }
-  | PosixShExecWithOperandProgramRefused { reason: NonEmptyStr }
+  = PosixShExecWithOperandProgramReady { program: std.types.NonEmptyStr }
+  | PosixShExecWithOperandProgramRefused { reason: std.types.NonEmptyStr }
 
 type PosixShOperandScan
-  = PosixShOperandScanning { nodes: List<Node>, after_variable: Bool }
+  = PosixShOperandScanning { nodes: std.types.List<v2.std.node.Node>, after_variable: Bool }
   | PosixShOperandScanRefused { reason: String }
 
 fn posix_sh_text_extends_name(text: String) -> Bool {
-  match unicode_scalar_unfold(s: text) {
-    Empty => false
-    Cons { head: first, tail: _ } => posix_char_in(alphabet: posix_name_continue_chars, c: first)
+  match std.coercion.unicode_scalar_unfold(s: text) {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: first, tail: _ } => extdeps.posix.shell_command_language.posix_char_in(alphabet: extdeps.posix.shell_command_language.posix_name_continue_chars, c: first)
   }
 }
 
@@ -246,48 +224,48 @@ fn posix_sh_operand_scan_step(acc: PosixShOperandScan, part: PosixShOperandPart)
           } else if after_variable && posix_sh_text_extends_name(text: text) {
             PosixShOperandScanRefused { reason: join(["operand text would be read as more of the variable name before it: ", text], "") }
           } else {
-            match bash_build_quoted_text(text: text) {
-              Present { value: n } => PosixShOperandScanning { nodes: list_append(left: nodes, right: [n]), after_variable: false }
-              Absent => PosixShOperandScanRefused { reason: join(["operand text carries a character a double-quoted shell word would interpret: ", text], "") }
+            match v2.extdeps.languages.bash_build.bash_build_quoted_text(text: text) {
+              std.optional.Present { value: n } => PosixShOperandScanning { nodes: std.algebra.list_append(left: nodes, right: [n]), after_variable: false }
+              std.optional.Absent => PosixShOperandScanRefused { reason: join(["operand text carries a character a double-quoted shell word would interpret: ", text], "") }
             }
           }
         PosixShOperandVariable { name } =>
-          match bash_build_word_var_bare(name: name.spelling as String) {
-            Present { value: n } => PosixShOperandScanning { nodes: list_append(left: nodes, right: [n]), after_variable: true }
-            Absent => PosixShOperandScanRefused { reason: join(["operand variable is not a shell name: ", name.spelling as String], "") }
+          match v2.extdeps.languages.bash_build.bash_build_word_var_bare(name: name.spelling as String) {
+            std.optional.Present { value: n } => PosixShOperandScanning { nodes: std.algebra.list_append(left: nodes, right: [n]), after_variable: true }
+            std.optional.Absent => PosixShOperandScanRefused { reason: join(["operand variable is not a shell name: ", name.spelling as String], "") }
           }
       }
   }
 }
 
-fn posix_sh_exec_with_operand_program(operand: List<PosixShOperandPart>) -> PosixShExecWithOperandProgram {
+fn posix_sh_exec_with_operand_program(operand: std.types.List<PosixShOperandPart>) -> PosixShExecWithOperandProgram {
   match fold(operand, init: PosixShOperandScanning { nodes: [], after_variable: false }, f: (acc, p) => posix_sh_operand_scan_step(acc: acc, part: p)) {
-    PosixShOperandScanRefused { reason } => PosixShExecWithOperandProgramRefused { reason: reason as NonEmptyStr }
+    PosixShOperandScanRefused { reason } => PosixShExecWithOperandProgramRefused { reason: reason as std.types.NonEmptyStr }
     PosixShOperandScanning { nodes, after_variable: _ } =>
-      match bash_build_word_double_quoted(parts: nodes) {
-        Absent => PosixShExecWithOperandProgramRefused { reason: "the operand is empty: it has no text and no variable" as NonEmptyStr }
-        Present { value: word } =>
-          match bash_build_word_bare(text: posix_sh_exec_builtin) {
-            Absent => PosixShExecWithOperandProgramRefused { reason: "the exec builtin is not a bare word" as NonEmptyStr }
-            Present { value: exec_word } =>
-              match bash_emit_stmt(stmt: bash_build_command_with_words(words: [exec_word, posix_sh_positional_all(which: "@"), word])) {
-                Accepted { value: program, diagnostics: _ } => PosixShExecWithOperandProgramReady { program: program as NonEmptyStr }
-                Rejected { diagnostics: _ } => PosixShExecWithOperandProgramRefused { reason: "the exec-with-operand program did not emit" as NonEmptyStr }
+      match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: nodes) {
+        std.optional.Absent => PosixShExecWithOperandProgramRefused { reason: "the operand is empty: it has no text and no variable" as std.types.NonEmptyStr }
+        std.optional.Present { value: word } =>
+          match v2.extdeps.languages.bash_build.bash_build_word_bare(text: posix_sh_exec_builtin) {
+            std.optional.Absent => PosixShExecWithOperandProgramRefused { reason: "the exec builtin is not a bare word" as std.types.NonEmptyStr }
+            std.optional.Present { value: exec_word } =>
+              match v2.workflow.bash_emit.bash_emit_stmt(stmt: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [exec_word, posix_sh_positional_all(which: "@"), word])) {
+                v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => PosixShExecWithOperandProgramReady { program: program as std.types.NonEmptyStr }
+                v2.std.diagnostic.Rejected { diagnostics: _ } => PosixShExecWithOperandProgramRefused { reason: "the exec-with-operand program did not emit" as std.types.NonEmptyStr }
               }
           }
       }
   }
 }
 
-fn posix_sh_exec_with_operand_command(command: List<String>, operand: List<PosixShOperandPart>) -> PosixShExecWithOperand {
+fn posix_sh_exec_with_operand_command(command: std.types.List<String>, operand: std.types.List<PosixShOperandPart>) -> PosixShExecWithOperand {
   match command.first() {
-    Absent => PosixShExecWithOperandRefused { reason: "an empty command has no program to exec" as NonEmptyStr }
-    Present { value: _ } =>
+    std.optional.Absent => PosixShExecWithOperandRefused { reason: "an empty command has no program to exec" as std.types.NonEmptyStr }
+    std.optional.Present { value: _ } =>
       match posix_sh_exec_with_operand_program(operand: operand) {
         PosixShExecWithOperandProgramRefused { reason } => PosixShExecWithOperandRefused { reason: reason }
         PosixShExecWithOperandProgramReady { program } =>
           PosixShExecWithOperandReady {
-            command: argv_command(
+            command: extdeps.exec.command.argv_command(
               program: posix_sh_program(),
               arguments: concat(["-c", program as String, posix_sh_program_name as String], command),
             ),
@@ -296,27 +274,27 @@ fn posix_sh_exec_with_operand_command(command: List<String>, operand: List<Posix
   }
 }
 
-fn posix_sh_receipt_object_body_stmt() -> Node {
-  bash_build_and_then(
-    left: bash_build_command_with_words(words: [
-      bash_build_word_lit(text: stat_program().invocation as String),
-      bash_build_word_lit(text: "-L"),
-      bash_build_word_lit(text: "-c"),
-      bash_build_word_lit(text: "%F|%U|%a"),
-      bash_build_word_lit(text: "/dev/stdin"),
+fn posix_sh_receipt_object_body_stmt() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_and_then(
+    left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: extdeps.tools.stat.stat_program().invocation as String),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-L"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-c"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%F|%U|%a"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/dev/stdin"),
     ]),
-    right: bash_build_command_from_lits(lits: ["cat"]),
+    right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["cat"]),
   )
 }
 
-fn posix_sh_receipt_object_body_program() -> Outcome<String> {
-  bash_emit_stmts(statements: [posix_sh_receipt_object_body_stmt()], set_e: false)
+fn posix_sh_receipt_object_body_program() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: [posix_sh_receipt_object_body_stmt()], set_e: false)
 }
 
-fn posix_sh_receipt_object_program() -> Outcome<String> {
-  bash_emit_stmts(statements: [
-    bash_build_with_redir_from_file(
-      inner: bash_build_command_from_lits(lits: ["exec"]),
+fn posix_sh_receipt_object_program() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: [
+    v2.extdeps.languages.bash_build.bash_build_with_redir_from_file(
+      inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["exec"]),
       path: posix_sh_positional(index: "0"),
     ),
     posix_sh_receipt_object_body_stmt(),
@@ -324,18 +302,18 @@ fn posix_sh_receipt_object_program() -> Outcome<String> {
 }
 
 type PosixShReceiptObjectCommand
-  = PosixShReceiptObjectReady { command: ArgvCommand }
+  = PosixShReceiptObjectReady { command: extdeps.exec.command.ArgvCommand }
   | PosixShReceiptObjectEmitRefused
 
-fn posix_sh_receipt_object_command(path: NonEmptyStr) -> PosixShReceiptObjectCommand {
+fn posix_sh_receipt_object_command(path: std.types.NonEmptyStr) -> PosixShReceiptObjectCommand {
   match posix_sh_receipt_object_program() {
-    Accepted { value: program, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       PosixShReceiptObjectReady {
-        command: argv_command(
+        command: extdeps.exec.command.argv_command(
           program: posix_sh_program(),
           arguments: ["-c", program, path as String],
         ),
       }
-    Rejected { diagnostics: _ } => PosixShReceiptObjectEmitRefused
+    v2.std.diagnostic.Rejected { diagnostics: _ } => PosixShReceiptObjectEmitRefused
   }
 }

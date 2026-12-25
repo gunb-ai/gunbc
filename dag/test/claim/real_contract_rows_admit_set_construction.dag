@@ -1,0 +1,31 @@
+module test.claim.real_contract_rows_admit_set_construction
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+test fn real_row_admits_bare_set_insert_at_resolve() -> Bool {
+  test.claim.bare_primitive_head_real_contract_witness.bpr_resolve_reason(
+    subject_src: "module p\n\nfn sw63_built() -> String {\n  set_insert(empty_set(), 1)\n}\n",
+    peers: test.claim.bare_primitive_head_real_contract_witness.bpr_real_primitives_peers()
+  ) == ^accepted
+}
+
+test fn real_row_admits_bare_empty_set_at_resolve() -> Bool {
+  test.claim.bare_primitive_head_real_contract_witness.bpr_resolve_reason(
+    subject_src: "module p\n\nfn sw63_empty() -> String {\n  empty_set()\n}\n",
+    peers: test.claim.bare_primitive_head_real_contract_witness.bpr_real_primitives_peers()
+  ) == ^accepted
+}
+
+test fn real_row_admits_bare_concat_control_at_resolve() -> Bool {
+  test.claim.bare_primitive_head_real_contract_witness.bpr_resolve_reason(
+    subject_src: "module p\n\nfn sw63_concat(a: String, b: String) -> String {\n  concat(a, b)\n}\n",
+    peers: test.claim.bare_primitive_head_real_contract_witness.bpr_real_primitives_peers()
+  ) == ^accepted
+}
+
+test fn invented_head_refused_as_unbound_control() -> Bool {
+  test.claim.bare_primitive_head_real_contract_witness.bpr_resolve_reason(
+    subject_src: "module p\n\nfn sw63_absent(a: String, b: String) -> String {\n  sw63_no_such_head(a, b)\n}\n",
+    peers: test.claim.bare_primitive_head_real_contract_witness.bpr_real_primitives_peers()
+  ) == ^resolve_reason_unbound_symbol
+}

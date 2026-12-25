@@ -1,19 +1,9 @@
 module test.claim.machine_intake.pre_os_sol_crlf_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.goal_assessment { ObservationEstablished }
-import extdeps.posix.termios { termios_onlcr_output_lines }
-import gunbc.machine_intake.mtcollins1_netboot_client_observation { mtcollins1_host_nic_mac }
-import gunbc.machine_intake.pre_os_observer {
-  pre_os_has_banner, pre_os_terminal_from_console, pre_os_host_userspace_boot, pre_os_host_population_statement,
-}
-import gunbc.machine_intake.pre_os_bringup_verdict { TrainingRefusedByFirmware }
-import gunbc.host.host_memory_qualification { BootReachedOperatingSystem }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data pre_os_sol_crlf_lines: List<String> = [
+data pre_os_sol_crlf_lines: std.types.List<String> = [
   "[SOL Session operational.  Use ~? for help]\r\n",
   "ERROR:   DDR initialization failure. STOP!\r\n",
   "[    0.000000] Linux version 6.12.108\r\n",
@@ -29,30 +19,30 @@ data pre_os_sol_crlf_lines: List<String> = [
 fn pre_os_sol_crlf() -> String { join(pre_os_sol_crlf_lines, "") }
 
 test fn w_sol_crlf_framed_lines_carry_no_mapped_cr() -> Bool {
-  let lines = termios_onlcr_output_lines(text: pre_os_sol_crlf())
+  let lines = extdeps.posix.termios.termios_onlcr_output_lines(text: pre_os_sol_crlf())
   !any(lines, line => ends_with(s: line, suffix: "\r"))
     && any(lines, line => line == "[    5.817433] DMI: Memory slots populated: 16/32")
 }
 
-test fn w_sol_crlf_banner_is_seen() -> Bool { pre_os_has_banner(text: pre_os_sol_crlf()) }
+test fn w_sol_crlf_banner_is_seen() -> Bool { gunbc.machine_intake.pre_os_observer.pre_os_has_banner(text: pre_os_sol_crlf()) }
 
 test fn w_sol_crlf_ddr_statement_has_no_cr() -> Bool {
-  match pre_os_terminal_from_console(text: pre_os_sol_crlf()) {
-    ObservationEstablished { observed: TrainingRefusedByFirmware { statement, locus: _ } } => statement as String == "ERROR:   DDR initialization failure. STOP!"
+  match gunbc.machine_intake.pre_os_observer.pre_os_terminal_from_console(text: pre_os_sol_crlf()) {
+    std.goal_assessment.ObservationEstablished { observed: gunbc.machine_intake.pre_os_bringup_verdict.TrainingRefusedByFirmware { statement, locus: _ } } => statement as String == "ERROR:   DDR initialization failure. STOP!"
     _ => false
   }
 }
 
 test fn w_sol_crlf_userspace_boot_is_established() -> Bool {
-  match pre_os_host_userspace_boot(text: pre_os_sol_crlf(), host_mac: mtcollins1_host_nic_mac) {
-    ObservationEstablished { observed: BootReachedOperatingSystem } => true
+  match gunbc.machine_intake.pre_os_observer.pre_os_host_userspace_boot(text: pre_os_sol_crlf(), host_mac: gunbc.machine_intake.mtcollins1_netboot_client_observation.mtcollins1_host_nic_mac) {
+    std.goal_assessment.ObservationEstablished { observed: gunbc.host.host_memory_qualification.BootReachedOperatingSystem } => true
     _ => false
   }
 }
 
 test fn w_sol_crlf_population_statement_has_no_cr() -> Bool {
-  match pre_os_host_population_statement(text: pre_os_sol_crlf()) {
-    ObservationEstablished { observed: row } => row as String == "[    5.817433] DMI: Memory slots populated: 16/32"
+  match gunbc.machine_intake.pre_os_observer.pre_os_host_population_statement(text: pre_os_sol_crlf()) {
+    std.goal_assessment.ObservationEstablished { observed: row } => row as String == "[    5.817433] DMI: Memory slots populated: 16/32"
     _ => false
   }
 }

@@ -1,47 +1,36 @@
 module test.claim.serving.serving_runner_width_witness
 
-import std.types { Bool }
-import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
-import std.optional { Present, Absent }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
-import gunbc.runner.runner_slot_allocation {
-  RunnerMemoryEnvelopeDerived, RunnerMemoryEnvelopeUnestablished,
-  host_runner_memory_envelope_resolution, host_runner_memory_envelope_resolution_with_serving,
-  runner_memory_envelope_of_optional, host_width_facts,
-  cpu_width_of_threads_withheld, CpuWidthDerived, CpuWidthOfferAbsent, CpuWidthCensusAbsent, CpuWidthOverCommitted,
-}
-import gunbc.serving.serving_reservation { host_memory_reserved, host_cores_withheld_from_runner }
 
 test fn witness_the_runner_width_pays_a_serving_host_its_reserved_memory_to_the_byte() -> Bool {
-  let base = host_runner_memory_envelope_resolution_with_serving(host: operator_host_srv3, serving: byte_size(count: 0))
-  let charged = host_runner_memory_envelope_resolution_with_serving(host: operator_host_srv3, serving: byte_size(count: 4096))
+  let base = gunbc.runner.runner_slot_allocation.host_runner_memory_envelope_resolution_with_serving(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, serving: std.measure.byte_size(count: 0))
+  let charged = gunbc.runner.runner_slot_allocation.host_runner_memory_envelope_resolution_with_serving(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, serving: std.measure.byte_size(count: 4096))
   let base_bytes = match base {
-    RunnerMemoryEnvelopeDerived { bytes: b } => byte_size_count(b: b)
-    RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeDerived { bytes: b } => std.measure.byte_size_count(b: b)
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
   }
   let charged_bytes = match charged {
-    RunnerMemoryEnvelopeDerived { bytes: b } => byte_size_count(b: b)
-    RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeDerived { bytes: b } => std.measure.byte_size_count(b: b)
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
   }
-  let srv3_charge = match host_memory_reserved(operator_host_srv3) {
-    Present { value: m } => byte_size_count(b: m)
-    Absent => 0 - 1
+  let srv3_charge = match gunbc.serving.serving_reservation.host_memory_reserved(gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Present { value: m } => std.measure.byte_size_count(b: m)
+    std.optional.Absent => 0 - 1
   }
-  let srv3_real = match host_runner_memory_envelope_resolution(host: operator_host_srv3) {
-    RunnerMemoryEnvelopeDerived { bytes: b } => byte_size_count(b: b)
-    RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
+  let srv3_real = match gunbc.runner.runner_slot_allocation.host_runner_memory_envelope_resolution(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeDerived { bytes: b } => std.measure.byte_size_count(b: b)
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
   }
-  let prod_charge_is_zero = match host_memory_reserved(operator_host_srv1) {
-    Present { value: m } => byte_size_count(b: m) == 0
-    Absent => false
+  let prod_charge_is_zero = match gunbc.serving.serving_reservation.host_memory_reserved(gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    std.optional.Present { value: m } => std.measure.byte_size_count(b: m) == 0
+    std.optional.Absent => false
   }
-  let prod_bytes = match host_runner_memory_envelope_resolution(host: operator_host_srv1) {
-    RunnerMemoryEnvelopeDerived { bytes: b } => byte_size_count(b: b)
-    RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
+  let prod_bytes = match gunbc.runner.runner_slot_allocation.host_runner_memory_envelope_resolution(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeDerived { bytes: b } => std.measure.byte_size_count(b: b)
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeUnestablished { cause: _ } => 0 - 1
   }
-  let unread_closed = match runner_memory_envelope_of_optional(f: host_width_facts(host: operator_host_srv3), serving: Absent) {
-    RunnerMemoryEnvelopeUnestablished { cause: _ } => true
-    RunnerMemoryEnvelopeDerived { bytes: _ } => false
+  let unread_closed = match gunbc.runner.runner_slot_allocation.runner_memory_envelope_of_optional(f: gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), serving: std.optional.Absent) {
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeUnestablished { cause: _ } => true
+    gunbc.runner.runner_slot_allocation.RunnerMemoryEnvelopeDerived { bytes: _ } => false
   }
   base_bytes > 0
     && charged_bytes > 0
@@ -54,36 +43,36 @@ test fn witness_the_runner_width_pays_a_serving_host_its_reserved_memory_to_the_
 }
 
 test fn witness_an_affinity_pin_leaves_the_cpu_axis_whole_where_an_exclusive_pin_withholds_its_cores() -> Bool {
-  let whole = match cpu_width_of_threads_withheld(host: operator_host_srv3, threads: hardware_thread_count(count: 128), withheld: hardware_thread_count(count: 0)) {
-    CpuWidthDerived { slots: n } => n == 128
-    CpuWidthOfferAbsent { host: _ } => false
-    CpuWidthCensusAbsent { host: _ } => false
-    CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
+  let whole = match gunbc.runner.runner_slot_allocation.cpu_width_of_threads_withheld(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, threads: std.measure.hardware_thread_count(count: 128), withheld: std.measure.hardware_thread_count(count: 0)) {
+    gunbc.runner.runner_slot_allocation.CpuWidthDerived { slots: n } => n == 128
+    gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthCensusAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
   }
-  let minus_forty = match cpu_width_of_threads_withheld(host: operator_host_srv3, threads: hardware_thread_count(count: 128), withheld: hardware_thread_count(count: 40)) {
-    CpuWidthDerived { slots: n } => n == 88
-    CpuWidthOfferAbsent { host: _ } => false
-    CpuWidthCensusAbsent { host: _ } => false
-    CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
+  let minus_forty = match gunbc.runner.runner_slot_allocation.cpu_width_of_threads_withheld(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, threads: std.measure.hardware_thread_count(count: 128), withheld: std.measure.hardware_thread_count(count: 40)) {
+    gunbc.runner.runner_slot_allocation.CpuWidthDerived { slots: n } => n == 88
+    gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthCensusAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
   }
-  let srv3_withholds_none = hardware_thread_count_value(t: host_cores_withheld_from_runner(operator_host_srv3)) == 0
-  let srv3_whole = match cpu_width_of_threads_withheld(host: operator_host_srv3, threads: hardware_thread_count(count: 128), withheld: host_cores_withheld_from_runner(operator_host_srv3)) {
-    CpuWidthDerived { slots: n } => n == 128
-    CpuWidthOfferAbsent { host: _ } => false
-    CpuWidthCensusAbsent { host: _ } => false
-    CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
+  let srv3_withholds_none = std.measure.hardware_thread_count_value(t: gunbc.serving.serving_reservation.host_cores_withheld_from_runner(gunbc.fleet.fleet_host_identity.operator_host_74c35a)) == 0
+  let srv3_whole = match gunbc.runner.runner_slot_allocation.cpu_width_of_threads_withheld(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, threads: std.measure.hardware_thread_count(count: 128), withheld: gunbc.serving.serving_reservation.host_cores_withheld_from_runner(gunbc.fleet.fleet_host_identity.operator_host_74c35a)) {
+    gunbc.runner.runner_slot_allocation.CpuWidthDerived { slots: n } => n == 128
+    gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthCensusAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
   }
-  let over_committed_is_a_refusal = match cpu_width_of_threads_withheld(host: operator_host_srv3, threads: hardware_thread_count(count: 4), withheld: hardware_thread_count(count: 5)) {
-    CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => true
-    CpuWidthDerived { slots: _ } => false
-    CpuWidthOfferAbsent { host: _ } => false
-    CpuWidthCensusAbsent { host: _ } => false
+  let over_committed_is_a_refusal = match gunbc.runner.runner_slot_allocation.cpu_width_of_threads_withheld(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, threads: std.measure.hardware_thread_count(count: 4), withheld: std.measure.hardware_thread_count(count: 5)) {
+    gunbc.runner.runner_slot_allocation.CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => true
+    gunbc.runner.runner_slot_allocation.CpuWidthDerived { slots: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthCensusAbsent { host: _ } => false
   }
-  let genuine_zero_still_derives = match cpu_width_of_threads_withheld(host: operator_host_srv3, threads: hardware_thread_count(count: 4), withheld: hardware_thread_count(count: 4)) {
-    CpuWidthDerived { slots: n } => n == 0
-    CpuWidthOfferAbsent { host: _ } => false
-    CpuWidthCensusAbsent { host: _ } => false
-    CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
+  let genuine_zero_still_derives = match gunbc.runner.runner_slot_allocation.cpu_width_of_threads_withheld(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, threads: std.measure.hardware_thread_count(count: 4), withheld: std.measure.hardware_thread_count(count: 4)) {
+    gunbc.runner.runner_slot_allocation.CpuWidthDerived { slots: n } => n == 0
+    gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthCensusAbsent { host: _ } => false
+    gunbc.runner.runner_slot_allocation.CpuWidthOverCommitted { host: _, threads: _, withheld: _ } => false
   }
   whole && minus_forty && srv3_withholds_none && srv3_whole && over_committed_is_a_refusal && genuine_zero_still_derives
 }

@@ -1,56 +1,45 @@
 module test.claim.fleet.machine_known_hosts_shadow_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { string_contains }
-import std.optional { Present, Absent }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv4 }
-import gunbc.fleet.fleet_host_key_enrollment {
-  KnownHostKeyRow, fleet_host_key_enrollments, known_host_row_field, known_hosts_line,
-}
-import gunbc.fleet.machine_known_hosts_shadow {
-  plan_known_hosts_shadow, plan_known_hosts_shadow_in, KnownHostsShadowReady, KnownHostsShadowRefused,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn same_pin(a: KnownHostKeyRow, b: KnownHostKeyRow) -> Bool {
+fn same_pin(a: gunbc.fleet.fleet_host_keys.KnownHostKeyRow, b: gunbc.fleet.fleet_host_keys.KnownHostKeyRow) -> Bool {
   a.host == b.host && a.key_type == b.key_type && a.public_key_base64 == b.public_key_base64
     && a.sha256_fingerprint == b.sha256_fingerprint && a.provenance == b.provenance
-    && known_host_row_field(k: a) != known_host_row_field(k: b)
+    && gunbc.fleet.fleet_host_keys.known_host_row_field(k: a) != gunbc.fleet.fleet_host_keys.known_host_row_field(k: b)
 }
 
 test fn first_rename_preserves_the_current_pin_and_adds_one_new_address() -> Bool {
-  let prior = filter(fleet_host_key_enrollments, row => row.host == operator_host_srv4)
-  match plan_known_hosts_shadow(machine: operator_host_srv4) {
-    KnownHostsShadowReady { additions: added, fragment: text } =>
+  let prior = filter(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, row => row.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  match gunbc.fleet.machine_known_hosts_shadow.plan_known_hosts_shadow(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    gunbc.fleet.machine_known_hosts_shadow.KnownHostsShadowReady { additions: added, fragment: text } =>
       count(added) == 1 && count(prior) > 0
-        && all(prior, row => string_contains(s: text, pattern: known_hosts_line(k: row)))
-        && all(added, row => string_contains(s: text, pattern: known_hosts_line(k: row))
+        && all(prior, row => std.algebra.string_contains(s: text, pattern: gunbc.fleet.fleet_host_keys.known_hosts_line(k: row)))
+        && all(added, row => std.algebra.string_contains(s: text, pattern: gunbc.fleet.fleet_host_keys.known_hosts_line(k: row))
           && any(prior, old => same_pin(a: old, b: row)))
     _ => false
   }
 }
 
 test fn both_address_families_are_added_once_and_a_conflicting_key_blocks_the_plan() -> Bool {
-  let prior = filter(fleet_host_key_enrollments, row => row.host == operator_host_srv1)
-  match plan_known_hosts_shadow_in(machine: operator_host_srv1, rows: prior) {
-    KnownHostsShadowReady { additions: added, fragment: text } =>
+  let prior = filter(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, row => row.host == gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  match gunbc.fleet.machine_known_hosts_shadow.plan_known_hosts_shadow_in(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, rows: prior) {
+    gunbc.fleet.machine_known_hosts_shadow.KnownHostsShadowReady { additions: added, fragment: text } =>
       count(added) == 2
         && all(added, row => any(prior, old => same_pin(a: old, b: row)))
-        && (match plan_known_hosts_shadow_in(machine: operator_host_srv1, rows: concat(prior, added)) {
-          KnownHostsShadowReady { additions: again, fragment: rendered } => count(again) == 0 && rendered == text
+        && (match gunbc.fleet.machine_known_hosts_shadow.plan_known_hosts_shadow_in(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, rows: concat(prior, added)) {
+          gunbc.fleet.machine_known_hosts_shadow.KnownHostsShadowReady { additions: again, fragment: rendered } => count(again) == 0 && rendered == text
           _ => false
         })
         && (match added.first() {
-          Absent => false
-          Present { value: pin } =>
-            let wrong = KnownHostKeyRow {
+          std.optional.Absent => false
+          std.optional.Present { value: pin } =>
+            let wrong = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
               host: pin.host, address: pin.address, key_type: pin.key_type, public_key_base64: "different",
               sha256_fingerprint: "different", provenance: pin.provenance,
             }
-            match plan_known_hosts_shadow_in(machine: operator_host_srv1, rows: concat(prior, [wrong])) {
-              KnownHostsShadowRefused { reason: _ } => true
+            match gunbc.fleet.machine_known_hosts_shadow.plan_known_hosts_shadow_in(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, rows: concat(prior, [wrong])) {
+              gunbc.fleet.machine_known_hosts_shadow.KnownHostsShadowRefused { reason: _ } => true
               _ => false
             }
         })
@@ -59,8 +48,8 @@ test fn both_address_families_are_added_once_and_a_conflicting_key_blocks_the_pl
 }
 
 test fn a_missing_source_pin_never_becomes_a_first_contact_enrollment() -> Bool {
-  match plan_known_hosts_shadow_in(machine: operator_host_srv4, rows: []) {
-    KnownHostsShadowRefused { reason: _ } => true
+  match gunbc.fleet.machine_known_hosts_shadow.plan_known_hosts_shadow_in(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230, rows: []) {
+    gunbc.fleet.machine_known_hosts_shadow.KnownHostsShadowRefused { reason: _ } => true
     _ => false
   }
 }

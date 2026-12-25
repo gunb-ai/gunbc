@@ -1,37 +1,21 @@
 module gunbc.json_exact_number_witness
 
-import std.live_tree { LiveTreeDisposition }
-import std.types { Bool, Int, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.decimal { ExactDecimal, canonical_exact_decimal, exact_decimal_equal, exact_decimal_wire }
-import extdeps.languages.json.emit { json_string }
-import extdeps.languages.json.number {
-  JsonNumberMagnitudeOutsideCarrierRange,
-  JsonNumberExact,
-  JsonNumberOutsideExactFragment,
-  JsonNumberUsesExponent,
-  JsonNumberValueRead,
-  JsonValueIsNotANumber,
-  read_json_number_lexeme,
-  read_json_number_value,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn reads(lexeme: String, units: Int, fraction_digits: Int) -> Bool {
-  match read_json_number_lexeme(lexeme: lexeme) {
-    JsonNumberExact { value } =>
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: lexeme) {
+    extdeps.languages.json.number.JsonNumberExact { value } =>
       value.units == units && value.fraction_digits == fraction_digits
     other => false
   }
 }
 
 fn the_two_spellings_of_thirty_agree() -> Bool {
-  match read_json_number_lexeme(lexeme: "30.0") {
-    JsonNumberExact { value: a } =>
-      match read_json_number_lexeme(lexeme: "30") {
-        JsonNumberExact { value: b } => exact_decimal_equal(a: a, b: b)
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "30.0") {
+    extdeps.languages.json.number.JsonNumberExact { value: a } =>
+      match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "30") {
+        extdeps.languages.json.number.JsonNumberExact { value: b } => std.decimal.exact_decimal_equal(a: a, b: b)
         other => false
       }
     other => false
@@ -39,10 +23,10 @@ fn the_two_spellings_of_thirty_agree() -> Bool {
 }
 
 fn two_different_numbers_still_differ() -> Bool {
-  match read_json_number_lexeme(lexeme: "30.0") {
-    JsonNumberExact { value: a } =>
-      match read_json_number_lexeme(lexeme: "30.5") {
-        JsonNumberExact { value: b } => !exact_decimal_equal(a: a, b: b)
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "30.0") {
+    extdeps.languages.json.number.JsonNumberExact { value: a } =>
+      match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "30.5") {
+        extdeps.languages.json.number.JsonNumberExact { value: b } => !std.decimal.exact_decimal_equal(a: a, b: b)
         other => false
       }
     other => false
@@ -58,15 +42,15 @@ fn the_deployed_coefficients_read_exactly() -> Bool {
 }
 
 fn canonicalisation_does_not_reach_the_whole_part() -> Bool {
-  let three_hundred = canonical_exact_decimal(d: ExactDecimal { units: 300, fraction_digits: 0 })
+  let three_hundred = std.decimal.canonical_exact_decimal(d: std.decimal.ExactDecimal { units: 300, fraction_digits: 0 })
   three_hundred.units == 300 && three_hundred.fraction_digits == 0
 }
 
 fn the_exponent_form_refuses_by_name() -> Bool {
-  match read_json_number_lexeme(lexeme: "1e3") {
-    JsonNumberOutsideExactFragment { lexeme, refusal } =>
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "1e3") {
+    extdeps.languages.json.number.JsonNumberOutsideExactFragment { lexeme, refusal } =>
       lexeme == "1e3" && match refusal {
-        JsonNumberUsesExponent => true
+        extdeps.languages.json.number.JsonNumberUsesExponent => true
         other => false
       }
     other => false
@@ -74,59 +58,59 @@ fn the_exponent_form_refuses_by_name() -> Bool {
 }
 
 fn the_capital_exponent_refuses_too() -> Bool {
-  match read_json_number_lexeme(lexeme: "1E3") {
-    JsonNumberOutsideExactFragment { lexeme, refusal } => true
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "1E3") {
+    extdeps.languages.json.number.JsonNumberOutsideExactFragment { lexeme, refusal } => true
     other => false
   }
 }
 
 fn a_quoted_number_is_not_a_number() -> Bool {
-  match read_json_number_value(v: json_string(s: "30")) {
-    JsonValueIsNotANumber => true
+  match extdeps.languages.json.number.read_json_number_value(v: extdeps.languages.json.emit.json_string(s: "30")) {
+    extdeps.languages.json.number.JsonValueIsNotANumber => true
     other => false
   }
 }
 
 fn the_wire_renders_the_canonical_value() -> Bool {
-  match read_json_number_lexeme(lexeme: "30.0") {
-    JsonNumberExact { value } => exact_decimal_wire(d: value) == "30"
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "30.0") {
+    extdeps.languages.json.number.JsonNumberExact { value } => std.decimal.exact_decimal_wire(d: value) == "30"
     other => false
   }
 }
 
 fn the_negative_wire_carries_its_sign_outside_the_whole_part() -> Bool {
-  match read_json_number_lexeme(lexeme: "-0.5") {
-    JsonNumberExact { value } => exact_decimal_wire(d: value) == "-0.5"
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "-0.5") {
+    extdeps.languages.json.number.JsonNumberExact { value } => std.decimal.exact_decimal_wire(d: value) == "-0.5"
     other => false
   }
 }
 
 fn equality_reduces_values_it_was_handed_unreduced() -> Bool {
-  exact_decimal_equal(
-    a: ExactDecimal { units: 300, fraction_digits: 1 },
-    b: ExactDecimal { units: 30, fraction_digits: 0 },
+  std.decimal.exact_decimal_equal(
+    a: std.decimal.ExactDecimal { units: 300, fraction_digits: 1 },
+    b: std.decimal.ExactDecimal { units: 30, fraction_digits: 0 },
   )
 }
 
 fn unreduced_equality_still_separates_different_numbers() -> Bool {
-  !exact_decimal_equal(
-    a: ExactDecimal { units: 305, fraction_digits: 1 },
-    b: ExactDecimal { units: 30, fraction_digits: 0 },
+  !std.decimal.exact_decimal_equal(
+    a: std.decimal.ExactDecimal { units: 305, fraction_digits: 1 },
+    b: std.decimal.ExactDecimal { units: 30, fraction_digits: 0 },
   )
 }
 
 fn an_oversized_coefficient_names_the_carrier_limit() -> Bool {
-  match read_json_number_lexeme(lexeme: "123456789012345678901234567890") {
-    JsonNumberOutsideExactFragment { lexeme, refusal } =>
+  match extdeps.languages.json.number.read_json_number_lexeme(lexeme: "123456789012345678901234567890") {
+    extdeps.languages.json.number.JsonNumberOutsideExactFragment { lexeme, refusal } =>
       match refusal {
-        JsonNumberMagnitudeOutsideCarrierRange => true
+        extdeps.languages.json.number.JsonNumberMagnitudeOutsideCarrierRange => true
         other => false
       }
     other => false
   }
 }
 
-fn json_exact_number_witness() -> ProcessExit {
+fn json_exact_number_witness() -> std.process.ProcessExit {
   if the_two_spellings_of_thirty_agree()
     && two_different_numbers_still_differ()
     && the_deployed_coefficients_read_exactly()
@@ -139,8 +123,8 @@ fn json_exact_number_witness() -> ProcessExit {
     && equality_reduces_values_it_was_handed_unreduced()
     && unreduced_equality_still_separates_different_numbers()
     && an_oversized_coefficient_names_the_carrier_limit() {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "JSON exact number reading: canonical equality across spellings, the deployed coefficients, or the exponent refusal changed")
+    std.process.exit_failure(reason: "JSON exact number reading: canonical equality across spellings, the deployed coefficients, or the exponent refusal changed")
   }
 }

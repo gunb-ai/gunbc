@@ -1,44 +1,26 @@
 module gunbc.process_hold_identity
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.algebra { trim }
-import std.durable_exclusive_hold { DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.tools.gnu_coreutils { readlink_command }
-import extdeps.linux.proc_pid_stat {
-  proc_pid_stat_start_time, StartTimeObserved, StartTimeCommUnterminated, StartTimeFieldAbsent, StartTimeUnparseable,
-  proc_pid_stat_pid, PidObserved, PidUnparseable,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_exact_read, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-}
 
 data process_hold_marker: String = "@boot="
 
-fn process_hold_text(p: ProcessIdentity, pid_namespace: NonEmptyStr) -> String {
+fn process_hold_text(p: gunbc.build_cache.build_cache_instance.ProcessIdentity, pid_namespace: std.types.NonEmptyStr) -> String {
   join([process_hold_marker, p.boot_id as String, ",pid=", to_string(p.pid), ",start=", p.start_time as String, ",pidns=", pid_namespace as String], "")
 }
 
 type ProcessHoldHolder {
-  process: ProcessIdentity
-  pid_namespace: NonEmptyStr
+  process: gunbc.build_cache.build_cache_instance.ProcessIdentity
+  pid_namespace: std.types.NonEmptyStr
 }
 
-fn text_at(xs: List<String>, i: Int) -> String {
+fn text_at(xs: std.types.List<String>, i: Int) -> String {
   match xs.skip(n: i).first() {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
 type ProcessHoldOwnerReading
-  = ProcessHoldOwnerRead { head: NonEmptyStr, holder: ProcessHoldHolder }
+  = ProcessHoldOwnerRead { head: std.types.NonEmptyStr, holder: ProcessHoldHolder }
   | ProcessHoldOwnerNamesNoProcess
   | ProcessHoldOwnerProcessUndecodable
 
@@ -48,8 +30,8 @@ fn process_hold_owner_read(owner: String) -> ProcessHoldOwnerReading {
     ProcessHoldOwnerNamesNoProcess
   } else {
     match process_hold_decode(text: concat("boot=", text_at(xs: halves, i: 1))) {
-      Present { value: h } => ProcessHoldOwnerRead { head: text_at(xs: halves, i: 0) as NonEmptyStr, holder: h }
-      Absent => ProcessHoldOwnerProcessUndecodable
+      std.optional.Present { value: h } => ProcessHoldOwnerRead { head: text_at(xs: halves, i: 0) as std.types.NonEmptyStr, holder: h }
+      std.optional.Absent => ProcessHoldOwnerProcessUndecodable
     }
   }
 }
@@ -70,12 +52,12 @@ fn process_hold_decode(text: String) -> ProcessHoldHolder? {
       let start = substring(s: start_text, start: 6, end: string_length(start_text))
       let ns = substring(s: ns_text, start: 6, end: string_length(ns_text))
       match parse_int(s: substring(s: pid_text, start: 4, end: string_length(pid_text))) {
-        Absent => none
-        Present { value: n } =>
-          match checked_int_to_nat(n: n) {
-            Absent => none
-            Present { value: pid } =>
-              if boot == "" || start == "" || ns == "" { none } else { Present { value: ProcessHoldHolder { process: ProcessIdentity { boot_id: boot as NonEmptyStr, pid: pid, start_time: start as NonEmptyStr }, pid_namespace: ns as NonEmptyStr } } }
+        std.optional.Absent => none
+        std.optional.Present { value: n } =>
+          match std.checked_arithmetic.checked_int_to_nat(n: n) {
+            std.optional.Absent => none
+            std.optional.Present { value: pid } =>
+              if boot == "" || start == "" || ns == "" { none } else { std.optional.Present { value: ProcessHoldHolder { process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: boot as std.types.NonEmptyStr, pid: pid, start_time: start as std.types.NonEmptyStr }, pid_namespace: ns as std.types.NonEmptyStr } } }
           }
       }
     }
@@ -89,82 +71,83 @@ data proc_self_stat_path: String = "/proc/self/stat"
 data proc_self_pid_namespace_path: String = "/proc/self/ns/pid"
 
 type PidNamespaceReading
-  = PidNamespaceRead { namespace: NonEmptyStr }
-  | PidNamespaceUnread { cause: NonEmptyStr }
+  = PidNamespaceRead { namespace: std.types.NonEmptyStr }
+  | PidNamespaceUnread { cause: std.types.NonEmptyStr }
 
 fn own_pid_namespace() -> PidNamespaceReading {
-  match run_shell_command_capture(command: readlink_command(path: proc_self_pid_namespace_path), transport: LocalExec) {
-    ProcessOutputPresent { text: t } =>
-      if trim(s: t) == "" { PidNamespaceUnread { cause: "readlink /proc/self/ns/pid printed nothing" as NonEmptyStr } }
-      else { PidNamespaceRead { namespace: trim(s: t) as NonEmptyStr } }
-    ProcessOutputAbsent => PidNamespaceUnread { cause: "readlink /proc/self/ns/pid printed nothing" as NonEmptyStr }
-    ProcessRefused { exit_code: c, stderr: e } => PidNamespaceUnread { cause: join(["readlink /proc/self/ns/pid exited ", to_string(c), ": ", e], "") as NonEmptyStr }
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.readlink_command(path: proc_self_pid_namespace_path), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } =>
+      if std.algebra.trim(s: t) == "" { PidNamespaceUnread { cause: "readlink /proc/self/ns/pid printed nothing" as std.types.NonEmptyStr } }
+      else { PidNamespaceRead { namespace: std.algebra.trim(s: t) as std.types.NonEmptyStr } }
+    extdeps.shell.exec.ProcessOutputAbsent => PidNamespaceUnread { cause: "readlink /proc/self/ns/pid printed nothing" as std.types.NonEmptyStr }
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } => PidNamespaceUnread { cause: join(["readlink /proc/self/ns/pid exited ", to_string(c), ": ", e], "") as std.types.NonEmptyStr }
   }
 }
 
-fn exact_read_of(path: String) -> FilesystemExactRead {
-  let read = Filesystem.Read(path: path)
-  filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind)
+fn exact_read_of(path: String) -> extdeps.filesystem.filesystem_io.FilesystemExactRead {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind)
 }
 
 type ExactText
   = ExactTextRead { text: String }
   | ExactTextAbsent
-  | ExactTextUnread { cause: NonEmptyStr }
+  | ExactTextUnread { cause: std.types.NonEmptyStr }
 
 fn exact_text(path: String) -> ExactText {
   match exact_read_of(path: path) {
-    FilesystemExactPathRead { path: _, content: c } => ExactTextRead { text: c }
-    FilesystemExactPathAbsent { path: _ } => ExactTextAbsent
-    FilesystemExactPathUnreadable { path: _, kind: _, error: e } => ExactTextUnread { cause: join([path, " could not be read: ", e], "") as NonEmptyStr }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => ExactTextUnread { cause: join([path, " failed with an unrecognized error kind ", o, ": ", e], "") as NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => ExactTextRead { text: c }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ExactTextAbsent
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: e } => ExactTextUnread { cause: join([path, " could not be read: ", e], "") as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => ExactTextUnread { cause: join([path, " failed with an unrecognized error kind ", o, ": ", e], "") as std.types.NonEmptyStr }
   }
 }
 
 fn start_time_text(stat: String) -> String? {
-  match proc_pid_stat_start_time(content: stat) {
-    StartTimeObserved { ticks_since_boot: t } => Present { value: to_string(t) }
-    StartTimeCommUnterminated => none
-    StartTimeFieldAbsent { fields_after_comm: _ } => none
-    StartTimeUnparseable { field: _ } => none
+  match extdeps.linux.proc_pid_stat.proc_pid_stat_start_time(content: stat) {
+    extdeps.linux.proc_pid_stat.StartTimeObserved { ticks_since_boot: t } => std.optional.Present { value: to_string(t) }
+    extdeps.linux.proc_pid_stat.StartTimeCommUnterminated => none
+    extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: _ } => none
+    extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: _ } => none
+    extdeps.linux.proc_pid_stat.StartTimeNegative { value: _ } => none
   }
 }
 
-fn holder_process_liveness(p: ProcessIdentity, pid_namespace: NonEmptyStr) -> DurableHoldHolderLiveness {
+fn holder_process_liveness(p: gunbc.build_cache.build_cache_instance.ProcessIdentity, pid_namespace: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match own_pid_namespace() {
-    PidNamespaceUnread { cause: c } => HolderLivenessUnobservable { cause: c }
+    PidNamespaceUnread { cause: c } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c }
     PidNamespaceRead { namespace: mine } =>
       if (mine as String) != (pid_namespace as String) {
-        HolderLivenessUnobservable { cause: join(["the holder's pid namespace is ", pid_namespace as String, " and this reader's is ", mine as String, "; its pid cannot be looked up from here"], "") as NonEmptyStr }
+        std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the holder's pid namespace is ", pid_namespace as String, " and this reader's is ", mine as String, "; its pid cannot be looked up from here"], "") as std.types.NonEmptyStr }
       } else {
         holder_process_liveness_in_namespace(p: p)
       }
   }
 }
 
-fn holder_process_liveness_in_namespace(p: ProcessIdentity) -> DurableHoldHolderLiveness {
+fn holder_process_liveness_in_namespace(p: gunbc.build_cache.build_cache_instance.ProcessIdentity) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match exact_text(path: proc_boot_id_path) {
-    ExactTextAbsent => HolderLivenessUnobservable { cause: concat(proc_boot_id_path, " is absent on this host") as NonEmptyStr }
-    ExactTextUnread { cause: c } => HolderLivenessUnobservable { cause: c }
+    ExactTextAbsent => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: concat(proc_boot_id_path, " is absent on this host") as std.types.NonEmptyStr }
+    ExactTextUnread { cause: c } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c }
     ExactTextRead { text: t } => {
-      let now = trim(s: t)
+      let now = std.algebra.trim(s: t)
       if now == "" {
-        HolderLivenessUnobservable { cause: concat(proc_boot_id_path, " was empty") as NonEmptyStr }
+        std.durable_exclusive_hold.HolderLivenessUnobservable { cause: concat(proc_boot_id_path, " was empty") as std.types.NonEmptyStr }
       } else if now != (p.boot_id as String) {
-        HolderObservedDead { evidence: join(["the host has booted since the holder started (boot ", p.boot_id as String, ", now ", now, ")"], "") as NonEmptyStr }
+        std.durable_exclusive_hold.HolderObservedDead { evidence: join(["the host has booted since the holder started (boot ", p.boot_id as String, ", now ", now, ")"], "") as std.types.NonEmptyStr }
       } else {
         let stat_path = join(["/proc/", to_string(p.pid), "/stat"], "")
         match exact_text(path: stat_path) {
-          ExactTextAbsent => HolderObservedDead { evidence: join(["no process ", to_string(p.pid), " on the holder's boot (", stat_path, " not found)"], "") as NonEmptyStr }
-          ExactTextUnread { cause: c } => HolderLivenessUnobservable { cause: c }
+          ExactTextAbsent => std.durable_exclusive_hold.HolderObservedDead { evidence: join(["no process ", to_string(p.pid), " on the holder's boot (", stat_path, " not found)"], "") as std.types.NonEmptyStr }
+          ExactTextUnread { cause: c } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c }
           ExactTextRead { text: stat } =>
             match start_time_text(stat: stat) {
-              Absent => HolderLivenessUnobservable { cause: concat(stat_path, " carried no readable starttime") as NonEmptyStr }
-              Present { value: st } =>
+              std.optional.Absent => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: concat(stat_path, " carried no readable starttime") as std.types.NonEmptyStr }
+              std.optional.Present { value: st } =>
                 if st == (p.start_time as String) {
-                  HolderObservedLive { evidence: join(["process ", to_string(p.pid), " started at tick ", st, " still runs"], "") as NonEmptyStr }
+                  std.durable_exclusive_hold.HolderObservedLive { evidence: join(["process ", to_string(p.pid), " started at tick ", st, " still runs"], "") as std.types.NonEmptyStr }
                 } else {
-                  HolderObservedDead { evidence: join(["pid ", to_string(p.pid), " now names another process (start tick ", st, ", holder's ", p.start_time as String, ")"], "") as NonEmptyStr }
+                  std.durable_exclusive_hold.HolderObservedDead { evidence: join(["pid ", to_string(p.pid), " now names another process (start tick ", st, ", holder's ", p.start_time as String, ")"], "") as std.types.NonEmptyStr }
                 }
             }
         }
@@ -174,33 +157,33 @@ fn holder_process_liveness_in_namespace(p: ProcessIdentity) -> DurableHoldHolder
 }
 
 type SelfProcessIdentity
-  = SelfIdentified { process: ProcessIdentity, pid_namespace: NonEmptyStr }
-  | SelfUnidentified { cause: NonEmptyStr }
+  = SelfIdentified { process: gunbc.build_cache.build_cache_instance.ProcessIdentity, pid_namespace: std.types.NonEmptyStr }
+  | SelfUnidentified { cause: std.types.NonEmptyStr }
 
 fn self_process_identity() -> SelfProcessIdentity {
   match exact_text(path: proc_boot_id_path) {
-    ExactTextAbsent => SelfUnidentified { cause: concat(proc_boot_id_path, " is absent on this host") as NonEmptyStr }
+    ExactTextAbsent => SelfUnidentified { cause: concat(proc_boot_id_path, " is absent on this host") as std.types.NonEmptyStr }
     ExactTextUnread { cause: c } => SelfUnidentified { cause: c }
     ExactTextRead { text: b } => {
-      let boot = trim(s: b)
+      let boot = std.algebra.trim(s: b)
       match exact_text(path: proc_self_stat_path) {
-        ExactTextAbsent => SelfUnidentified { cause: concat(proc_self_stat_path, " is absent on this host") as NonEmptyStr }
+        ExactTextAbsent => SelfUnidentified { cause: concat(proc_self_stat_path, " is absent on this host") as std.types.NonEmptyStr }
         ExactTextUnread { cause: c } => SelfUnidentified { cause: c }
         ExactTextRead { text: stat } =>
-          match proc_pid_stat_pid(content: stat) {
-            PidUnparseable { field: f } => SelfUnidentified { cause: concat("/proc/self/stat carried no pid: ", f) as NonEmptyStr }
-            PidObserved { pid: n } =>
+          match extdeps.linux.proc_pid_stat.proc_pid_stat_pid(content: stat) {
+            extdeps.linux.proc_pid_stat.PidUnparseable { field: f } => SelfUnidentified { cause: concat("/proc/self/stat carried no pid: ", f) as std.types.NonEmptyStr }
+            extdeps.linux.proc_pid_stat.PidObserved { pid: n } =>
               match start_time_text(stat: stat) {
-                Absent => SelfUnidentified { cause: "/proc/self/stat carried no readable starttime" as NonEmptyStr }
-                Present { value: st } =>
-                  match checked_int_to_nat(n: n) {
-                    Absent => SelfUnidentified { cause: "/proc/self/stat pid is not a natural number" as NonEmptyStr }
-                    Present { value: pid } =>
-                      if boot == "" { SelfUnidentified { cause: concat(proc_boot_id_path, " was empty") as NonEmptyStr } }
+                std.optional.Absent => SelfUnidentified { cause: "/proc/self/stat carried no readable starttime" as std.types.NonEmptyStr }
+                std.optional.Present { value: st } =>
+                  match std.checked_arithmetic.checked_int_to_nat(n: n) {
+                    std.optional.Absent => SelfUnidentified { cause: "/proc/self/stat pid is not a natural number" as std.types.NonEmptyStr }
+                    std.optional.Present { value: pid } =>
+                      if boot == "" { SelfUnidentified { cause: concat(proc_boot_id_path, " was empty") as std.types.NonEmptyStr } }
                       else {
                         match own_pid_namespace() {
                           PidNamespaceUnread { cause: c } => SelfUnidentified { cause: c }
-                          PidNamespaceRead { namespace: n } => SelfIdentified { process: ProcessIdentity { boot_id: boot as NonEmptyStr, pid: pid, start_time: st as NonEmptyStr }, pid_namespace: n }
+                          PidNamespaceRead { namespace: n } => SelfIdentified { process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: boot as std.types.NonEmptyStr, pid: pid, start_time: st as std.types.NonEmptyStr }, pid_namespace: n }
                         }
                       }
                   }

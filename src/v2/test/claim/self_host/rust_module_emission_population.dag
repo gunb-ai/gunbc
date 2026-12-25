@@ -1,52 +1,21 @@
 module v2.test.claim.self_host.rust_module_emission_population
 
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, empty_map, length }
-import v2.compiler.target_carriers { emit_module_decl_separator }
-import v2.compiler.emit_produced { produced_decl_conjs_in_tree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.self_host.candidate_generation {
-  ArtifactProduced,
-  AssemblyRejected,
-  EmissionRejected,
-  InferenceRejected,
-  ProducerReceiptRejected,
-  observe_provenanced_rust_emission_from_ingest
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.extdeps.languages.rust { rust_fn_add_lex, rust_source_text, rust_target_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.std.node { Node, TypeNode, Conj }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.compilers.target_model {
-  PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired,
-  TargetModel,
-  target_model_emit_transforms_empty,
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.integer { Int }
-import v2.std.text { String }
 
-data population_missing_rules_bundle: Node = Node {
-  kind: TypeNode { connective: Conj },
+data population_missing_rules_bundle: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data population_missing_rules_target: TargetModel = TargetModel {
-  primitive_realizations: PrimitiveRealizationsUnwired,
-  produced_decl_support: ProducedDeclUnwired,
+data population_missing_rules_target: v2.std.compilers.target_model.TargetModel = v2.std.compilers.target_model.TargetModel {
+  primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+  produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
   bundle: population_missing_rules_bundle,
-  lex: rust_fn_add_lex(),
-  binding_spellings: empty_map(),
-  token_class_emit_transforms: target_model_emit_transforms_empty,
+  lex: v2.extdeps.languages.rust.rust_fn_add_lex(),
+  binding_spellings: std.algebra.empty_map(),
+  token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
   authority_source_text: "",
-  runtime_row: target_emit_host_runtime_row_unconfigured,
+  runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured,
 }
 
 data population_module_path: String = "src/v2/test/claim/self_host/rust_module_emission_population.dag"
@@ -59,28 +28,28 @@ data population_src_add_then_add2: String = "module module_population_probe\n\nf
 
 data population_src_no_declarations: String = "module module_population_probe\n"
 
-fn population_ingest(src: String) -> SourceRootIngest {
-  Cons {
-    head: DagSourceReadWitness {
-      source: Medium { carried: src, fidelity: Lossless },
-      artifact: Artifact {
-        kind: SourceFile,
+fn population_ingest(src: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+      artifact: v2.std.artifact.Artifact {
+        kind: v2.std.artifact.SourceFile,
         id: ^rust_module_emission_population_artifact,
         file_path: population_module_path
       },
       compilation_unit: ^rust_module_emission_population_cu,
       source_root: V2Tree
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
-fn population_admission() -> Admission {
-  Admission {
-    subject: ResolutionSubject {
-      name: Cons { head: ^module_population_probe, tail: Empty }
+fn population_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject {
+      name: std.algebra.Cons { head: ^module_population_probe, tail: std.algebra.Empty }
     },
-    imports: Empty
+    imports: std.algebra.Empty
   }
 }
 
@@ -91,23 +60,23 @@ type PopulationStage
   | PopulationReceiptRejected
   | PopulationProduced { text: String }
 
-fn population_observe(src: String, target: TargetModel) -> PopulationStage {
-  match observe_provenanced_rust_emission_from_ingest(
+fn population_observe(src: String, target: v2.std.compilers.target_model.TargetModel) -> PopulationStage {
+  match v2.compiler.self_host.candidate_generation.observe_provenanced_rust_emission_from_ingest(
     ingest: population_ingest(src: src),
     admission: population_admission(),
     target: target,
     module_path: population_module_path
   ) {
-    AssemblyRejected { diagnostics: _ } => PopulationAssemblyRejected
-    InferenceRejected { diagnostics: _ } => PopulationInferenceRejected
-    EmissionRejected { diagnostics: _ } => PopulationEmissionRejected
-    ProducerReceiptRejected { diagnostics: _ } => PopulationReceiptRejected
-    ArtifactProduced { artifact: a } => PopulationProduced { text: a.source.carried }
+    v2.compiler.self_host.candidate_generation.AssemblyRejected { diagnostics: _ } => PopulationAssemblyRejected
+    v2.compiler.self_host.candidate_generation.InferenceRejected { diagnostics: _ } => PopulationInferenceRejected
+    v2.compiler.self_host.candidate_generation.EmissionRejected { diagnostics: _ } => PopulationEmissionRejected
+    v2.compiler.self_host.candidate_generation.ProducerReceiptRejected { diagnostics: _ } => PopulationReceiptRejected
+    v2.compiler.self_host.candidate_generation.ArtifactProduced { artifact: a } => PopulationProduced { text: a.source.carried }
   }
 }
 
 fn population_emitted_text_of(src: String) -> String {
-  match population_observe(src: src, target: rust_target_model()) {
+  match population_observe(src: src, target: v2.extdeps.languages.rust.rust_target_model()) {
     PopulationProduced { text: t } => t
     _ => ""
   }
@@ -125,7 +94,7 @@ fn population_emission_add_then_add2() -> String {
   population_emitted_text_of(src: population_src_add_then_add2)
 }
 
-fn population_refused_at_emission(src: String, target: TargetModel) -> Bool {
+fn population_refused_at_emission(src: String, target: v2.std.compilers.target_model.TargetModel) -> Bool {
   match population_observe(src: src, target: target) {
     PopulationEmissionRejected => true
     _ => false
@@ -135,7 +104,7 @@ fn population_refused_at_emission(src: String, target: TargetModel) -> Bool {
 fn population_declarationless_refuses() -> Bool {
   population_refused_at_emission(
     src: population_src_no_declarations,
-    target: rust_target_model()
+    target: v2.extdeps.languages.rust.rust_target_model()
   )
 }
 
@@ -147,17 +116,17 @@ fn population_unwired_two_declaration_refuses() -> Bool {
 }
 
 fn population_declaration_count_of(src: String) -> Int {
-  match assemble_program_from_ingest(
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: population_ingest(src: src),
     admission: population_admission(),
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   ) {
-    Rejected { diagnostics: _ } => 0 - 1
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Rejected { diagnostics: _ } => 0 - 2
-        Accepted { value: inferred, diagnostics: _ } =>
-          length(xs: produced_decl_conjs_in_tree(root: inferred.root))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 2
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          std.algebra.length(xs: v2.compiler.emit_produced.produced_decl_conjs_in_tree(root: inferred.root))
       }
   }
 }
@@ -179,7 +148,7 @@ test fn population_one_declaration_module_collects_one() -> Bool {
 }
 
 test fn population_one_declaration_module_emits_terminated_declaration() -> Bool {
-  population_emission_add() == concat(rust_source_text, emit_module_decl_separator)
+  population_emission_add() == concat(v2.extdeps.languages.rust.rust_source_text, v2.compiler.target_carriers.emit_module_decl_separator)
 }
 
 test fn population_two_declaration_module_emits_both_in_source_order() -> Bool {
@@ -211,5 +180,5 @@ fn population_emission_generic_id() -> String {
 }
 
 test fn population_generic_arrow_module_emits_its_type_parameter_list() -> Bool {
-  population_emission_generic_id() == concat("fn id<T>(x: T) -> T { x }", emit_module_decl_separator)
+  population_emission_generic_id() == concat("fn id<T>(x: T) -> T { x }", v2.compiler.target_carriers.emit_module_decl_separator)
 }

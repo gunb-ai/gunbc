@@ -1,93 +1,71 @@
 module test.claim.roadmap.roadmap_item_gantt_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_push }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, RoadmapEdge, Pointer, NodeParent, MemberOf, AdmittedRoot, NotDispatchable }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid, edge }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, WorkStage, WorkPiece, StageDependency, decomposition_for, expand_decomposition, roadmap_decompositions, decomposition, leaf, findings_family, Join }
-import gunbc.roadmap.roadmap_schedule { schedule, Scheduled, NotScheduled }
-import gunbc.roadmap.roadmap_schedule_calendar { bound_day_to_date }
-import gunbc.roadmap.roadmap_effort_estimate { EstimateEntry, estimate_row, estimate_recorded, days_estimate, d }
-import gunbc.roadmap.roadmap_estimate_derivation { node_by_slug, UnsizedWhy, NothingEstimated, ContainedChildUnsized, FindingsUnprobed }
-import gunbc.roadmap.roadmap_item_gantt {
-  GanttInput, GanttAnswer, GanttRow, GanttRowState, GanttRefusal, gantt_answer, gantt_answer_live, gantt_rows,
-  gantt_refusal, gantt_unpriced_count,
-  GanttAnswered, GanttContradictionsPresent, GanttNoWorkers, RowBlocked, RowLeafGrainRefused, RowNoFindingsCount, RowPlaced, RowRollup, RowUnplaced, RowUnsized,
-  GanttRefused, BlockedCause, NotEstimated, RollupBelow, PiecesRefused, PiecesFindingsCount, PiecesZeroDays, BlockedBelow,
-  WaitsOnItsOwnContainer,
+
+fn fixture_fields(headline: String) -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: headline, produces: [], needs: [], checks: [] }
 }
 
-fn fixture_fields(headline: String) -> TicketFields {
-  TicketFields { headline: headline, produces: [], needs: [], checks: [] }
+fn fixture_identity(slug: String) -> gunbc.planning.piece.MintedIdentity {
+  join(["fixture_identity_", slug], "") as gunbc.planning.piece.MintedIdentity
 }
 
-fn fixture_identity(slug: String) -> MintedIdentity {
-  join(["fixture_identity_", slug], "") as MintedIdentity
-}
-
-fn fixture_node(slug: String, parent: NodeParent?) -> RoadmapNode {
-  RoadmapNode {
-    identity: (fixture_identity(slug: slug) as String) as MintedIdentity,
-    node: slug as RoadmapNodeId,
-    line: TicketLine { ticket: fixture_fields(headline: slug) },
-    carriers: [] as List<Pointer>,
-    dispatch: NotDispatchable,
+fn fixture_node(slug: String, parent: gunbc.roadmap.roadmap_model.NodeParent?) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: (fixture_identity(slug: slug) as String) as gunbc.planning.piece.MintedIdentity,
+    node: slug as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: fixture_fields(headline: slug) },
+    carriers: [] as std.types.List<gunbc.roadmap.roadmap_model.Pointer>,
+    dispatch: gunbc.roadmap.roadmap_model.NotDispatchable,
     execution: ExecutionContractUnspecified,
     owner: "item-gantt-fixture",
     parent: parent,
   }
 }
 
-fn fixture_under(project: String) -> NodeParent? {
-  Present { value: MemberOf { project: project, contribution: "fixture containment" as NonEmptyStr } }
-}
-
-fn fixture_nodes() -> List<RoadmapNode> {
+fn fixture_nodes() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   [
-    fixture_node(slug: "fixture-payoff", parent: AdmittedRoot),
-    fixture_node(slug: "fixture-milestone", parent: fixture_under(project: "fixture-payoff")),
-    fixture_node(slug: "fixture-leaf-a", parent: fixture_under(project: "fixture-milestone")),
-    fixture_node(slug: "fixture-leaf-b", parent: fixture_under(project: "fixture-milestone")),
-    fixture_node(slug: "fixture-leaf-c", parent: fixture_under(project: "fixture-milestone")),
+    fixture_node(slug: "fixture-payoff", parent: gunbc.roadmap.roadmap_model.AdmittedRoot),
+    fixture_node(slug: "fixture-milestone", parent: gunbc.roadmap.roadmap_model.AdmittedRoot),
+    fixture_node(slug: "fixture-leaf-a", parent: gunbc.roadmap.roadmap_model.AdmittedRoot),
+    fixture_node(slug: "fixture-leaf-b", parent: gunbc.roadmap.roadmap_model.AdmittedRoot),
+    fixture_node(slug: "fixture-leaf-c", parent: gunbc.roadmap.roadmap_model.AdmittedRoot),
   ]
 }
 
-fn node_of(slug: String) -> Optional<RoadmapNode> {
-  node_by_slug(nodes: fixture_nodes(), slug: slug)
+fn node_of(slug: String) -> std.optional.Optional<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  match filter(fixture_nodes(), n => (n.node as String) == slug) {
+    Empty => std.optional.Absent
+    Cons { head: n, tail: _ } => std.optional.Present { value: n }
+  }
 }
 
-fn planted(slug: String, days: Int) -> EstimateEntry {
+fn planted(slug: String, days: Int) -> gunbc.roadmap.roadmap_effort_estimate.EstimateEntry {
   match node_of(slug: slug) {
-    Absent => estimate_recorded(row: estimate_row(
-      subject: "rn_01FIXTURENODEABSENT" as MintedIdentity,
+    std.optional.Absent => gunbc.roadmap.roadmap_effort_estimate.estimate_recorded(row: gunbc.roadmap.roadmap_effort_estimate.estimate_row(
+      subject: "rn_01FIXTURENODEABSENT" as gunbc.planning.piece.MintedIdentity,
       made: read_date(),
-      value: days_estimate(working_days: days),
+      value: gunbc.roadmap.roadmap_effort_estimate.days_estimate(working_days: days),
       basis: "witness fixture: a fixture node was missing",
     ))
-    Present { value: n } => estimate_recorded(row: estimate_row(
+    std.optional.Present { value: n } => gunbc.roadmap.roadmap_effort_estimate.estimate_recorded(row: gunbc.roadmap.roadmap_effort_estimate.estimate_row(
       subject: n.identity,
       made: read_date(),
-      value: days_estimate(working_days: days),
+      value: gunbc.roadmap.roadmap_effort_estimate.days_estimate(working_days: days),
       basis: "witness fixture: planted duration",
     ))
   }
 }
 
-fn read_date() -> Iso8601CivilDate { d(y: 2026, m: 11, day: 19) }
+fn read_date() -> extdeps.units.iso8601_calendar.Iso8601CivilDate { gunbc.roadmap.roadmap_effort_estimate.d(y: 2026, m: 11, day: 19) }
 
-fn lanes(count: Int) -> BeltCapacity { BeltCapacity { max_concurrent: count } }
+fn lanes(count: Int) -> gunbc.roadmap.roadmap_belt.BeltCapacity { gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: count } }
 
-fn read(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, entries: List<EstimateEntry>) -> GanttAnswer {
-  read_with_pieces(nodes: nodes, edges: edges, entries: entries, pieces: [] as List<WorkDecomposition>)
+fn read(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>) -> gunbc.roadmap.roadmap_item_gantt.GanttAnswer {
+  read_with_pieces(nodes: nodes, edges: edges, entries: entries, pieces: [] as std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>)
 }
 
-fn read_with_pieces(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, entries: List<EstimateEntry>, pieces: List<WorkDecomposition>) -> GanttAnswer {
-  gantt_answer(input: GanttInput {
+fn read_with_pieces(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>, pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>) -> gunbc.roadmap.roadmap_item_gantt.GanttAnswer {
+  gunbc.roadmap.roadmap_item_gantt.gantt_answer(input: gunbc.roadmap.roadmap_item_gantt.GanttInput {
     nodes: nodes,
     edges: edges,
     entries: entries,
@@ -98,374 +76,221 @@ fn read_with_pieces(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, entries:
   })
 }
 
-fn row_of(a: GanttAnswer, slug: String) -> Optional<GanttRow> {
+fn row_of(a: gunbc.roadmap.roadmap_item_gantt.GanttAnswer, slug: String) -> std.optional.Optional<gunbc.roadmap.roadmap_item_gantt.GanttRow> {
   match node_of(slug: slug) {
-    Absent => Absent
-    Present { value: n } => match filter(gantt_rows(a: a), r => r.node == n.node) {
-      Empty => Absent
-      Cons { head: r, tail: _ } => Present { value: r }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } => match filter(gunbc.roadmap.roadmap_item_gantt.gantt_rows(a: a), r => r.node == n.node) {
+      Empty => std.optional.Absent
+      Cons { head: r, tail: _ } => std.optional.Present { value: r }
     }
   }
 }
 
-fn placed_days(r: Optional<GanttRow>) -> Optional<Int> {
+fn placed_days(r: std.optional.Optional<gunbc.roadmap.roadmap_item_gantt.GanttRow>) -> std.optional.Optional<Int> {
   match r {
-    Absent => Absent
-    Present { value: row } => match row.state {
-      RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => Present { value: f - s }
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => Absent
-      RowUnsized { why: _ } => Absent
-      RowBlocked { behind: _ } => Absent
-      RowLeafGrainRefused { cause: _ } => Absent
-      RowUnplaced => Absent
-      RowNoFindingsCount { count: _ } => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => match row.state {
+      gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => std.optional.Present { value: f - s }
+      gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_item_gantt.RowUnplaced => std.optional.Absent
+      gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => std.optional.Absent
     }
   }
 }
 
 test fn an_unpriced_roadmap_lists_every_node_and_prices_none() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>)
+  let a = read(nodes: fixture_nodes(), edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [] as std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>)
   match a {
-    GanttAnswered { rows: rows, horizon: h, in_flight: _, critical: _ } => count(rows) == 5
+    gunbc.roadmap.roadmap_item_gantt.GanttAnswered { rows: rows, horizon: h, in_flight: _, critical: _ } => count(rows) == 5
       && h == 0
-      && count(filter(rows, r => match r.work_days { Present { value: _ } => true, Absent => false })) == 0
-      && gantt_unpriced_count(a: a) == 5
-    GanttRefused { refusal: _ } => false
+      && count(filter(rows, r => match r.work_days { std.optional.Present { value: _ } => true, std.optional.Absent => false })) == 0
+      && gunbc.roadmap.roadmap_item_gantt.gantt_unpriced_count(a: a) == 5
+    gunbc.roadmap.roadmap_item_gantt.GanttRefused { refusal: _ } => false
   }
 }
 
 test fn a_priced_leaf_is_placed_and_its_days_bind_to_dates() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [planted(slug: "fixture-leaf-a", days: 10)])
+  let a = read(nodes: fixture_nodes(), edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [planted(slug: "fixture-leaf-a", days: 10)])
   match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowPlaced { start_day: s, finish_day: f, lane: l, start: sd, finish: fd } => s == 0 && f == 10 && l == 0
-        && sd == bound_day_to_date(read_date: read_date(), day: s)
-        && fd == bound_day_to_date(read_date: read_date(), day: f)
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowUnsized { why: _ } => false
-      RowBlocked { behind: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.state {
+      gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: s, finish_day: f, lane: l, start: sd, finish: fd } => s == 0 && f == 10 && l == 0
+        && sd == gunbc.roadmap.roadmap_schedule_calendar.bound_day_to_date(read_date: read_date(), day: s)
+        && fd == gunbc.roadmap.roadmap_schedule_calendar.bound_day_to_date(read_date: read_date(), day: f)
+      gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+      gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
     }
   }
 }
 
 test fn independent_leaves_start_together_on_different_lanes() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
+  let a = read(nodes: fixture_nodes(), edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [
     planted(slug: "fixture-leaf-a", days: 10),
     planted(slug: "fixture-leaf-b", days: 12),
   ])
   match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: x } => match row_of(a: a, slug: "fixture-leaf-b") {
-      Absent => false
-      Present { value: y } => match x.state {
-        RowPlaced { start_day: xs, finish_day: _, lane: xl, start: _, finish: _ } => match y.state {
-          RowPlaced { start_day: ys, finish_day: _, lane: yl, start: _, finish: _ } => xs == 0 && ys == 0 && xl != yl
-          RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-          RowUnsized { why: _ } => false
-          RowBlocked { behind: _ } => false
-          RowLeafGrainRefused { cause: _ } => false
-          RowUnplaced => false
-          RowNoFindingsCount { count: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: x } => match row_of(a: a, slug: "fixture-leaf-b") {
+      std.optional.Absent => false
+      std.optional.Present { value: y } => match x.state {
+        gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: xs, finish_day: _, lane: xl, start: _, finish: _ } => match y.state {
+          gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: ys, finish_day: _, lane: yl, start: _, finish: _ } => xs == 0 && ys == 0 && xl != yl
+          gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+          gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
         }
-        RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-        RowUnsized { why: _ } => false
-        RowBlocked { behind: _ } => false
-        RowLeafGrainRefused { cause: _ } => false
-        RowUnplaced => false
-        RowNoFindingsCount { count: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+        gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
       }
     }
   }
 }
 
 test fn a_prerequisite_delays_the_task_that_waits_on_it() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [edge(child: "fixture-leaf-b", parent: "fixture-leaf-a")], entries: [
+  let a = read(nodes: fixture_nodes(), edges: [gunbc.roadmap.roadmap_authority.edge(child: "fixture-leaf-b", parent: "fixture-leaf-a")], entries: [
     planted(slug: "fixture-leaf-a", days: 10),
     planted(slug: "fixture-leaf-b", days: 12),
   ])
   match placed_days(r: row_of(a: a, slug: "fixture-leaf-b")) {
-    Present { value: d1 } => d1 == 12 && start_of(a: a, slug: "fixture-leaf-b") == 10
-    Absent => false
+    std.optional.Present { value: d1 } => d1 == 12 && start_of(a: a, slug: "fixture-leaf-b") == 10
+    std.optional.Absent => false
   }
 }
 
-fn start_of(a: GanttAnswer, slug: String) -> Int {
+fn start_of(a: gunbc.roadmap.roadmap_item_gantt.GanttAnswer, slug: String) -> Int {
   match row_of(a: a, slug: slug) {
-    Absent => -1
-    Present { value: row } => match row.state {
-      RowPlaced { start_day: s, finish_day: _, lane: _, start: _, finish: _ } => s
-      RowRollup { start_day: s, finish_day: _, start: _, finish: _ } => s
-      RowUnsized { why: _ } => -1
-      RowBlocked { behind: _ } => -1
-      RowLeafGrainRefused { cause: _ } => -1
-      RowUnplaced => -1
-      RowNoFindingsCount { count: _ } => -1
+    std.optional.Absent => -1
+    std.optional.Present { value: row } => match row.state {
+      gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: s, finish_day: _, lane: _, start: _, finish: _ } => s
+      gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => -1
+      gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => -1
+      gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => -1
+      gunbc.roadmap.roadmap_item_gantt.RowUnplaced => -1
+      gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => -1
     }
   }
 }
 
 test fn a_task_waiting_on_an_unpriced_task_is_blocked_and_named() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [edge(child: "fixture-leaf-a", parent: "fixture-leaf-c")], entries: [
+  let a = read(nodes: fixture_nodes(), edges: [gunbc.roadmap.roadmap_authority.edge(child: "fixture-leaf-a", parent: "fixture-leaf-c")], entries: [
     planted(slug: "fixture-leaf-a", days: 10),
   ])
   match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: b } => count(filter(b, c => match c {
-        NotEstimated { node: n, why: why } => n == nid(s: "fixture-leaf-c") && match why {
-          NothingEstimated => true
-          ContainedChildUnsized { child: _ } => false
-          FindingsUnprobed { family: _, probe: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.state {
+      gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: b } => count(filter(b, c => match c {
+        gunbc.roadmap.roadmap_item_gantt.NotEstimated { node: n, why: why } => n == gunbc.roadmap.roadmap_authority.nid(s: "fixture-leaf-c") && match why {
+          gunbc.roadmap.roadmap_estimate_derivation.NothingEstimated => true
+          gunbc.roadmap.roadmap_estimate_derivation.FindingsUnprobed { family: _, probe: _ } => false
         }
-        NotEstimated { node: _, why: ContainedChildUnsized { child: _ } } => false
-        RollupBelow { node: _, work_days: _ } => false
-        PiecesRefused { node: _, cause: _ } => false
-        PiecesFindingsCount { node: _, count: _ } => false
-        PiecesZeroDays { node: _ } => false
-        BlockedBelow { node: _ } => false
-        WaitsOnItsOwnContainer { node: _, container: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.PiecesRefused { node: _, cause: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.PiecesFindingsCount { node: _, count: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.PiecesZeroDays { node: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.BlockedBelow { node: _ } => false
       })) == 1
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowUnsized { why: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn an_empty_milestone_blocks_its_dependent_naming_the_no_priced_descendants_cause() -> Bool {
-  let nodes = list_push(xs: fixture_nodes(), item: fixture_node(slug: "fixture-empty-milestone", parent: fixture_under(project: "fixture-payoff")))
-  let a = read(nodes: nodes, edges: [edge(child: "fixture-leaf-a", parent: "fixture-empty-milestone")], entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-  ])
-  match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: b } => count(filter(b, c => match c {
-        NotEstimated { node: n, why: why } => n == nid(s: "fixture-empty-milestone") && match why {
-          NothingEstimated => true
-          ContainedChildUnsized { child: _ } => false
-          FindingsUnprobed { family: _, probe: _ } => false
-        }
-        NotEstimated { node: _, why: ContainedChildUnsized { child: _ } } => false
-        RollupBelow { node: _, work_days: _ } => false
-        PiecesRefused { node: _, cause: _ } => false
-        PiecesFindingsCount { node: _, count: _ } => false
-        PiecesZeroDays { node: _ } => false
-        BlockedBelow { node: _ } => false
-        WaitsOnItsOwnContainer { node: _, container: _ } => false
-      })) == 1
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowUnsized { why: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn a_row_ordered_behind_its_own_container_is_blocked_by_name_while_the_read_still_answers() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [
-    edge(child: "fixture-leaf-a", parent: "fixture-payoff"),
-    edge(child: "fixture-leaf-c", parent: "fixture-leaf-a"),
-  ], entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-    planted(slug: "fixture-leaf-b", days: 5),
-    planted(slug: "fixture-leaf-c", days: 3),
-  ])
-  let answered = match gantt_refusal(a: a) {
-    Absent => true
-    Present { value: _ } => false
-  }
-  let contradicted = match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: b } => count(filter(b, c => match c {
-        WaitsOnItsOwnContainer { node: n, container: cn } => n == nid(s: "fixture-leaf-a") && cn == nid(s: "fixture-payoff")
-        NotEstimated { node: _, why: _ } => false
-        RollupBelow { node: _, work_days: _ } => false
-        PiecesRefused { node: _, cause: _ } => false
-        PiecesFindingsCount { node: _, count: _ } => false
-        PiecesZeroDays { node: _ } => false
-        BlockedBelow { node: _ } => false
-      })) == 1
-      _ => false
-    }
-  }
-  let dependent = match row_of(a: a, slug: "fixture-leaf-c") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: _ } => true
-      _ => false
-    }
-  }
-  let untouched = match row_of(a: a, slug: "fixture-leaf-b") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => true
-      _ => false
-    }
-  }
-  answered && contradicted && dependent && untouched
-}
-
-test fn an_unpriced_container_names_the_child_that_stops_it_being_totalled() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-  ])
-  match row_of(a: a, slug: "fixture-payoff") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowUnsized { why: why } => match why {
-        ContainedChildUnsized { child: c } => c == nid(s: "fixture-milestone")
-        NothingEstimated => false
-        FindingsUnprobed { family: _, probe: _ } => false
-      }
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowBlocked { behind: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+      gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
     }
   }
 }
 
 test fn a_dependent_of_a_blocked_row_is_blocked_naming_it_as_blocked_below() -> Bool {
   let a = read(nodes: fixture_nodes(), edges: [
-    edge(child: "fixture-leaf-a", parent: "fixture-leaf-b"),
-    edge(child: "fixture-leaf-b", parent: "fixture-leaf-c"),
+    gunbc.roadmap.roadmap_authority.edge(child: "fixture-leaf-a", parent: "fixture-leaf-b"),
+    gunbc.roadmap.roadmap_authority.edge(child: "fixture-leaf-b", parent: "fixture-leaf-c"),
   ], entries: [
     planted(slug: "fixture-leaf-a", days: 10),
     planted(slug: "fixture-leaf-b", days: 12),
   ])
   match row_of(a: a, slug: "fixture-leaf-a") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowBlocked { behind: b } => count(filter(b, c => match c {
-        BlockedBelow { node: n } => n == nid(s: "fixture-leaf-b")
-        NotEstimated { node: _, why: why } => match why {
-          NothingEstimated => false
-          ContainedChildUnsized { child: _ } => false
-          FindingsUnprobed { family: _, probe: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.state {
+      gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: b } => count(filter(b, c => match c {
+        gunbc.roadmap.roadmap_item_gantt.BlockedBelow { node: n } => n == gunbc.roadmap.roadmap_authority.nid(s: "fixture-leaf-b")
+        gunbc.roadmap.roadmap_item_gantt.NotEstimated { node: _, why: why } => match why {
+          gunbc.roadmap.roadmap_estimate_derivation.NothingEstimated => false
+          gunbc.roadmap.roadmap_estimate_derivation.FindingsUnprobed { family: _, probe: _ } => false
         }
-        RollupBelow { node: _, work_days: _ } => false
-        PiecesRefused { node: _, cause: _ } => false
-        PiecesFindingsCount { node: _, count: _ } => false
-        PiecesZeroDays { node: _ } => false
-        WaitsOnItsOwnContainer { node: _, container: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.PiecesRefused { node: _, cause: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.PiecesFindingsCount { node: _, count: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.PiecesZeroDays { node: _ } => false
       })) == 1
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowUnsized { why: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+      gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
     }
   }
 }
 
 test fn an_unpriced_sibling_is_listed_beside_a_placed_one() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
+  let a = read(nodes: fixture_nodes(), edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [
     planted(slug: "fixture-leaf-a", days: 10),
     planted(slug: "fixture-leaf-b", days: 12),
   ])
   match row_of(a: a, slug: "fixture-leaf-c") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowUnsized { why: _ } => match row.work_days { Absent => true, Present { value: _ } => false }
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowBlocked { behind: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn a_derived_parent_spans_its_children_and_holds_no_lane() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
-    planted(slug: "fixture-leaf-a", days: 10),
-    planted(slug: "fixture-leaf-b", days: 12),
-    planted(slug: "fixture-leaf-c", days: 8),
-  ])
-  match row_of(a: a, slug: "fixture-milestone") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowRollup { start_day: s, finish_day: f, start: _, finish: _ } => s == 0 && f == 12
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowUnsized { why: _ } => false
-      RowBlocked { behind: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
-    }
-  }
-}
-
-test fn a_contradiction_refuses_the_whole_picture_by_name() -> Bool {
-  let a = read(nodes: fixture_nodes(), edges: [] as List<RoadmapEdge>, entries: [
-    planted(slug: "fixture-milestone", days: 5),
-    planted(slug: "fixture-leaf-a", days: 10),
-  ])
-  match gantt_refusal(a: a) {
-    Absent => false
-    Present { value: refusal } => match refusal {
-      GanttContradictionsPresent { contradictions: clashes } => count(clashes) == 1
-        && match first(clashes) {
-          Absent => false
-          Present { value: c } => c.ancestor == nid(s: "fixture-milestone") && c.descendant == nid(s: "fixture-leaf-a")
-        }
-      _ => false
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.state {
+      gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => match row.work_days { std.optional.Absent => true, std.optional.Present { value: _ } => false }
+      gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+      gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
     }
   }
 }
 
 test fn a_read_with_no_workers_refuses_naming_the_capacity() -> Bool {
-  let a = gantt_answer(input: GanttInput {
+  let a = gunbc.roadmap.roadmap_item_gantt.gantt_answer(input: gunbc.roadmap.roadmap_item_gantt.GanttInput {
     nodes: fixture_nodes(),
-    edges: [] as List<RoadmapEdge>,
+    edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
     entries: [planted(slug: "fixture-leaf-a", days: 10)],
-    pieces: [] as List<WorkDecomposition>,
+    pieces: [] as std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
     workers: lanes(0),
     findings_count: 1,
     read_date: read_date(),
   })
-  match gantt_refusal(a: a) {
-    Absent => false
-    Present { value: refusal } => match refusal {
-      GanttNoWorkers { cap: c } => c.max_concurrent == 0
+  match gunbc.roadmap.roadmap_item_gantt.gantt_refusal(a: a) {
+    std.optional.Absent => false
+    std.optional.Present { value: refusal } => match refusal {
+      gunbc.roadmap.roadmap_item_gantt.GanttNoWorkers { cap: c } => c.max_concurrent == 0
       _ => false
     }
   }
 }
 
 test fn an_item_that_owns_pieces_borrows_its_elapsed_from_the_leaf_scheduler() -> Bool {
-  let plan = decomposition(node: "fixture-item-rows", identity: fixture_identity(slug: "fixture-item-rows"), waits_on: [] as List<StageDependency>, stages: [
-    [leaf(label: "fixture-leaf-first", days: 2), leaf(label: "fixture-leaf-second", days: 3)],
+  let plan = gunbc.roadmap.roadmap_decomposition.decomposition(node: "fixture-item-rows", identity: fixture_identity(slug: "fixture-item-rows"), waits_on: [] as std.types.List<gunbc.roadmap.roadmap_decomposition.StageDependency>, stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "fixture-leaf-first", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "fixture-leaf-second", days: 3)],
   ])
-  let a = read_with_pieces(nodes: pieces_nodes(), edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>, pieces: [plan])
+  let a = read_with_pieces(nodes: pieces_nodes(), edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [] as std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>, pieces: [plan])
   match row_of_in(nodes: pieces_nodes(), a: a, slug: "fixture-item-rows") {
-    Absent => false
-    Present { value: row } => match leaf_horizon(plan: plan) {
-      Absent => false
-      Present { value: days } => if days > 0 {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match leaf_horizon(plan: plan) {
+      std.optional.Absent => false
+      std.optional.Present { value: days } => if days > 0 {
         match row.state {
-          RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => s == 0 && f == days && f - s == days
-          RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-          RowUnsized { why: _ } => false
-          RowBlocked { behind: _ } => false
-          RowLeafGrainRefused { cause: _ } => false
-          RowUnplaced => false
-          RowNoFindingsCount { count: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => s == 0 && f == days && f - s == days
+          gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+          gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
         }
       } else {
         false
@@ -475,124 +300,118 @@ test fn an_item_that_owns_pieces_borrows_its_elapsed_from_the_leaf_scheduler() -
 }
 
 test fn an_item_whose_pieces_price_nothing_is_blocked_naming_its_own_pieces() -> Bool {
-  let plan = decomposition(node: "fixture-item-zero", identity: fixture_identity(slug: "fixture-item-zero"), waits_on: [] as List<StageDependency>, stages: [
-    [Join { label: "fixture-wait-only" }],
+  let plan = gunbc.roadmap.roadmap_decomposition.decomposition(node: "fixture-item-zero", identity: fixture_identity(slug: "fixture-item-zero"), waits_on: [] as std.types.List<gunbc.roadmap.roadmap_decomposition.StageDependency>, stages: [
+    [gunbc.roadmap.roadmap_decomposition.Join { label: "fixture-wait-only" }],
   ])
-  let a = read_with_pieces(nodes: pieces_nodes(), edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>, pieces: [plan])
+  let a = read_with_pieces(nodes: pieces_nodes(), edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [] as std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>, pieces: [plan])
   match leaf_horizon(plan: plan) {
-    Present { value: days } => if days == 0 {
+    std.optional.Present { value: days } => if days == 0 {
       match row_of_in(nodes: pieces_nodes(), a: a, slug: "fixture-item-zero") {
-        Absent => false
-        Present { value: row } => match row.state {
-          RowBlocked { behind: b } => count(filter(b, c => match c {
-            PiecesZeroDays { node: n } => n == nid(s: "fixture-item-zero")
-            NotEstimated { node: _, why: _ } => false
-            RollupBelow { node: _, work_days: _ } => false
-            PiecesRefused { node: _, cause: _ } => false
-            PiecesFindingsCount { node: _, count: _ } => false
-            BlockedBelow { node: _ } => false
-            WaitsOnItsOwnContainer { node: _, container: _ } => false
+        std.optional.Absent => false
+        std.optional.Present { value: row } => match row.state {
+          gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: b } => count(filter(b, c => match c {
+            gunbc.roadmap.roadmap_item_gantt.PiecesZeroDays { node: n } => n == gunbc.roadmap.roadmap_authority.nid(s: "fixture-item-zero")
+            gunbc.roadmap.roadmap_item_gantt.NotEstimated { node: _, why: _ } => false
+            gunbc.roadmap.roadmap_item_gantt.PiecesRefused { node: _, cause: _ } => false
+            gunbc.roadmap.roadmap_item_gantt.PiecesFindingsCount { node: _, count: _ } => false
+            gunbc.roadmap.roadmap_item_gantt.BlockedBelow { node: _ } => false
           })) == 1
-          RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-          RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-          RowUnsized { why: _ } => false
-          RowLeafGrainRefused { cause: _ } => false
-          RowUnplaced => false
-          RowNoFindingsCount { count: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+          gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+          gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
         }
       }
     } else {
       false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn an_unprobed_findings_item_is_listed_as_unsized_naming_its_family_and_probe() -> Bool {
-  let nodes = [fixture_node(slug: "fixture-item-findings", parent: AdmittedRoot)]
-  let plan = decomposition(node: "fixture-item-findings", identity: fixture_identity(slug: "fixture-item-findings"), waits_on: [] as List<StageDependency>, stages: [
-    [findings_family(label: "fixture-findings-family", days: 2, probe: "enumerate the members (probe)", owner: "fixture-item-findings")],
+  let nodes = [fixture_node(slug: "fixture-item-findings", parent: gunbc.roadmap.roadmap_model.AdmittedRoot)]
+  let plan = gunbc.roadmap.roadmap_decomposition.decomposition(node: "fixture-item-findings", identity: fixture_identity(slug: "fixture-item-findings"), waits_on: [] as std.types.List<gunbc.roadmap.roadmap_decomposition.StageDependency>, stages: [
+    [gunbc.roadmap.roadmap_decomposition.findings_family(label: "fixture-findings-family", days: 2, probe: "enumerate the members (probe)", owner: "fixture-item-findings")],
   ])
-  let a = read_with_pieces(nodes: nodes, edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>, pieces: [plan])
+  let a = read_with_pieces(nodes: nodes, edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [] as std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>, pieces: [plan])
   match row_of_in(nodes: nodes, a: a, slug: "fixture-item-findings") {
-    Absent => false
-    Present { value: row } => match row.state {
-      RowUnsized { why: why } => match why {
-        FindingsUnprobed { family: f, probe: p } => f == "fixture-findings-family" && p == "enumerate the members (probe)"
-        NothingEstimated => false
-        ContainedChildUnsized { child: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.state {
+      gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: why } => match why {
+        gunbc.roadmap.roadmap_estimate_derivation.FindingsUnprobed { family: f, probe: p } => f == "fixture-findings-family" && p == "enumerate the members (probe)"
+        gunbc.roadmap.roadmap_estimate_derivation.NothingEstimated => false
       }
-      RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-      RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-      RowBlocked { behind: _ } => false
-      RowLeafGrainRefused { cause: _ } => false
-      RowUnplaced => false
-      RowNoFindingsCount { count: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+      gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+      gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
     }
   }
 }
 
 test fn the_live_item_that_owns_pieces_spans_exactly_its_leaf_grain_makespan() -> Bool {
   let item = "namespace-reference-derived-producer-bounded"
-  let a = read_with_pieces(nodes: declared_roadmap_nodes(), edges: [] as List<RoadmapEdge>, entries: [] as List<EstimateEntry>, pieces: roadmap_decompositions)
+  let a = read_with_pieces(nodes: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), edges: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, entries: [] as std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>, pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions)
   match leaf_grain_answer(item: item) {
-    Absent => false
-    Present { value: days } => match row_of_live(a: a, slug: item) {
-      Absent => false
-      Present { value: row } => match row.state {
-        RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => f - s == days
-        RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
-        RowUnsized { why: _ } => false
-        RowBlocked { behind: _ } => false
-        RowLeafGrainRefused { cause: _ } => false
-        RowUnplaced => false
-        RowNoFindingsCount { count: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: days } => match row_of_live(a: a, slug: item) {
+      std.optional.Absent => false
+      std.optional.Present { value: row } => match row.state {
+        gunbc.roadmap.roadmap_item_gantt.RowPlaced { start_day: s, finish_day: f, lane: _, start: _, finish: _ } => f - s == days
+        gunbc.roadmap.roadmap_item_gantt.RowUnsized { why: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.RowBlocked { behind: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.RowLeafGrainRefused { cause: _ } => false
+        gunbc.roadmap.roadmap_item_gantt.RowUnplaced => false
+        gunbc.roadmap.roadmap_item_gantt.RowNoFindingsCount { count: _ } => false
       }
     }
   }
 }
 
-fn pieces_nodes() -> List<RoadmapNode> {
+fn pieces_nodes() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   [
-    fixture_node(slug: "fixture-item-rows", parent: AdmittedRoot),
-    fixture_node(slug: "fixture-item-zero", parent: AdmittedRoot),
+    fixture_node(slug: "fixture-item-rows", parent: gunbc.roadmap.roadmap_model.AdmittedRoot),
+    fixture_node(slug: "fixture-item-zero", parent: gunbc.roadmap.roadmap_model.AdmittedRoot),
   ]
 }
 
-fn row_of_in(nodes: List<RoadmapNode>, a: GanttAnswer, slug: String) -> Optional<GanttRow> {
-  match filter(nodes, n => n.node == nid(s: slug)) {
-    Empty => Absent
-    Cons { head: n, tail: _ } => match filter(gantt_rows(a: a), r => r.node == n.node) {
-      Empty => Absent
-      Cons { head: r, tail: _ } => Present { value: r }
+fn row_of_in(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, a: gunbc.roadmap.roadmap_item_gantt.GanttAnswer, slug: String) -> std.optional.Optional<gunbc.roadmap.roadmap_item_gantt.GanttRow> {
+  match filter(nodes, n => n.node == gunbc.roadmap.roadmap_authority.nid(s: slug)) {
+    Empty => std.optional.Absent
+    Cons { head: n, tail: _ } => match filter(gunbc.roadmap.roadmap_item_gantt.gantt_rows(a: a), r => r.node == n.node) {
+      Empty => std.optional.Absent
+      Cons { head: r, tail: _ } => std.optional.Present { value: r }
     }
   }
 }
 
 
-fn leaf_grain_answer(item: String) -> Optional<Int> {
-  match first(decomposition_for(node: nid(s: item))) {
-    Absent => Absent
-    Present { value: d0 } => leaf_horizon(plan: d0)
+fn leaf_grain_answer(item: String) -> std.optional.Optional<Int> {
+  match first(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: item))) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d0 } => leaf_horizon(plan: d0)
   }
 }
 
-fn leaf_horizon(plan: WorkDecomposition) -> Optional<Int> {
-  match schedule(d: plan, e: expand_decomposition(d: plan, findings_count: 1), workers: lanes(3)) {
-    Scheduled { answer: s } => Present { value: s.horizon }
-    NotScheduled { refusal: _ } => Absent
+fn leaf_horizon(plan: gunbc.roadmap.roadmap_decomposition.WorkDecomposition) -> std.optional.Optional<Int> {
+  match gunbc.roadmap.roadmap_schedule.schedule(d: plan, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: plan, findings_count: 1), workers: lanes(3)) {
+    gunbc.roadmap.roadmap_schedule.Scheduled { answer: s } => std.optional.Present { value: s.horizon }
+    gunbc.roadmap.roadmap_schedule.NotScheduled { refusal: _ } => std.optional.Absent
   }
 }
 
-fn row_of_live(a: GanttAnswer, slug: String) -> Optional<GanttRow> {
-  row_of_in(nodes: declared_roadmap_nodes(), a: a, slug: slug)
+fn row_of_live(a: gunbc.roadmap.roadmap_item_gantt.GanttAnswer, slug: String) -> std.optional.Optional<gunbc.roadmap.roadmap_item_gantt.GanttRow> {
+  row_of_in(nodes: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), a: a, slug: slug)
 }
 
 test fn the_live_read_over_the_whole_roadmap_lists_every_node_and_prices_none_at_zero() -> Bool {
-  let a = gantt_answer_live(workers: lanes(3), findings_count: 1, at: read_date())
+  let a = gunbc.roadmap.roadmap_item_gantt.gantt_answer_live(workers: lanes(3), findings_count: 1, at: read_date())
   match a {
-    GanttAnswered { rows: rows, horizon: _, in_flight: _, critical: _ } => count(rows) == count(filter(declared_roadmap_nodes(), n => true))
-      && count(filter(rows, r => match r.work_days { Present { value: v } => v <= 0, Absent => false })) == 0
-    GanttRefused { refusal: _ } => false
+    gunbc.roadmap.roadmap_item_gantt.GanttAnswered { rows: rows, horizon: _, in_flight: _, critical: _ } => count(rows) == count(filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => true))
+      && count(filter(rows, r => match r.work_days { std.optional.Present { value: v } => v <= 0, std.optional.Absent => false })) == 0
+    gunbc.roadmap.roadmap_item_gantt.GanttRefused { refusal: _ } => false
   }
 }

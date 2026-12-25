@@ -1,42 +1,33 @@
 module extdeps.network.ipv6
 
-import std.types { Int, String, Bool, NonEmptyStr, List, range }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { bound_dissolution }
-import std.decl_ref { decl_ref }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.numeric.base16 { int_to_lower_hex }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc4291",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.network.ipv6", decl_name: "ipv6_is_loopback", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.network.ipv6", decl_name: "ipv6_is_loopback", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data ipv6_text_representation_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data ipv6_text_representation_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc5952",
   }
 }
 
-data ipv6_text_codec_staged_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.network.ipv6", decl_name: "Ipv6Address"),
+data ipv6_text_codec_staged_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.network.ipv6", decl_name: "Ipv6Address"),
     reason: "Ipv6Address has an RFC 5952 render but no parse yet; extdeps.network.endpoint parse_network_host refuses v6 literal text with NetworkHostIpv6LiteralUnparsed until parse_ipv6_address lands",
-    dissolution: bound_dissolution(ref: decl_ref(module_path: "extdeps.network.ipv6", decl_name: "parse_ipv6_address")),
+    dissolution: std.dissolution.bound_dissolution(ref: std.decl_ref.decl_ref(module_path: "extdeps.network.ipv6", decl_name: "parse_ipv6_address")),
   )
 ]
 
@@ -83,7 +74,7 @@ type Ipv6ZeroScan {
   current: Ipv6ZeroRun
 }
 
-fn ipv6_groups(addr: Ipv6Address) -> List<Ipv6GroupAt> {
+fn ipv6_groups(addr: Ipv6Address) -> std.types.List<Ipv6GroupAt> {
   [
     Ipv6GroupAt { index: 0, value: addr.group1 }, Ipv6GroupAt { index: 1, value: addr.group2 },
     Ipv6GroupAt { index: 2, value: addr.group3 }, Ipv6GroupAt { index: 3, value: addr.group4 },
@@ -92,7 +83,7 @@ fn ipv6_groups(addr: Ipv6Address) -> List<Ipv6GroupAt> {
   ]
 }
 
-fn ipv6_longest_zero_run(groups: List<Ipv6GroupAt>) -> Ipv6ZeroRun {
+fn ipv6_longest_zero_run(groups: std.types.List<Ipv6GroupAt>) -> Ipv6ZeroRun {
   let scan = fold(groups, init: Ipv6ZeroScan { best: Ipv6ZeroRun { start: 0, len: 0 }, current: Ipv6ZeroRun { start: 0, len: 0 } }, f: (acc, g) =>
     if g.value == 0 {
       let cur = if acc.current.len == 0 { Ipv6ZeroRun { start: g.index, len: 1 } } else { Ipv6ZeroRun { start: acc.current.start, len: acc.current.len + 1 } }
@@ -104,14 +95,14 @@ fn ipv6_longest_zero_run(groups: List<Ipv6GroupAt>) -> Ipv6ZeroRun {
 }
 
 fn ipv6_group_text(g: Ipv6GroupAt) -> String {
-  int_to_lower_hex(n: g.value)
+  extdeps.numeric.base16.int_to_lower_hex(n: g.value)
 }
 
-fn render_ipv6_address(addr: Ipv6Address) -> NonEmptyStr {
+fn render_ipv6_address(addr: Ipv6Address) -> std.types.NonEmptyStr {
   let groups = ipv6_groups(addr: addr)
   let run = ipv6_longest_zero_run(groups: groups)
   if run.len < 2 {
-    join(map(groups, g => ipv6_group_text(g: g)), ":") as NonEmptyStr
+    join(map(groups, g => ipv6_group_text(g: g)), ":") as std.types.NonEmptyStr
   } else {
     let left = filter(groups, g => g.index < run.start)
     let right = filter(groups, g => g.index >= run.start + run.len)
@@ -119,6 +110,6 @@ fn render_ipv6_address(addr: Ipv6Address) -> NonEmptyStr {
       join(map(left, g => ipv6_group_text(g: g)), ":"),
       "::",
       join(map(right, g => ipv6_group_text(g: g)), ":"),
-    ], "") as NonEmptyStr
+    ], "") as std.types.NonEmptyStr
   }
 }

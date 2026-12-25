@@ -1,72 +1,54 @@
 module test.claim.roadmap.roadmap_authority_subtree_fixture
-import gunbc.site.document { site_styles }
 
-import std.types { String, Bool, List, Map }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.markup { Fragment }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapEdge, section_group }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes, declared_roadmap_edges,
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected,
-}
-import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
-import gunbc.roadmap.roadmap_event_log { StandingsUnobserved }
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_page {
-  roadmap_page_for_projection_launch_with_stylesheet,
-  roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet,
-}
 
-fn fx_multi_parent_ids() -> List<String> {
+fn fx_multi_parent_ids() -> std.types.List<String> {
   ["namespace-legacy-choice-retirement", "names-bind-to-the-unique-declaration", "declaration-identity-switchover", "v1-interpreter-delete"]
 }
 
-fn fx_subtree_fixture_ids() -> List<String> {
+fn fx_subtree_fixture_ids() -> std.types.List<String> {
   fx_multi_parent_ids()
 }
 
-fn fx_subtree_id_set(ids: List<String>) -> Map<String, Bool> {
-  let empty: Map<String, Bool> = empty_map()
-  fold(ids, init: empty, f: (acc, i) => map_insert(m: acc, key: i, value: true))
+fn fx_subtree_id_set(ids: std.types.List<String>) -> std.types.Map<String, Bool> {
+  let empty: std.types.Map<String, Bool> = std.algebra.empty_map()
+  fold(ids, init: empty, f: (acc, i) => std.algebra.map_insert(m: acc, key: i, value: true))
 }
 
-fn fx_subtree_id_in(set: Map<String, Bool>, id: String) -> Bool {
-  match map_lookup(m: set, key: id) { Present { value: _ } => true  Absent => false }
+fn fx_subtree_id_in(set: std.types.Map<String, Bool>, id: String) -> Bool {
+  match std.algebra.map_lookup(m: set, key: id) { Present { value: _ } => true  Absent => false }
 }
 
-fn fx_authority_subtree_doc(ids: List<String>, title: String) -> RoadmapDocument {
+fn fx_authority_subtree_doc(ids: std.types.List<String>, title: String) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
   let set = fx_subtree_id_set(ids: ids)
-  let nodes = declared_roadmap_nodes() |> filter(rn => fx_subtree_id_in(set: set, id: rn.node as String))
-  let edges = declared_roadmap_edges() |> filter(e => fx_subtree_id_in(set: set, id: e.child as String) && fx_subtree_id_in(set: set, id: e.parent as String))
-  RoadmapDocument { preamble: [], lead_lanes: [], sections: [ RoadmapSection {
+  let nodes = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes() |> filter(rn => fx_subtree_id_in(set: set, id: rn.node as String))
+  let edges = gunbc.roadmap.roadmap_authority.declared_roadmap_edges() |> filter(e => fx_subtree_id_in(set: set, id: e.child as String) && fx_subtree_id_in(set: set, id: e.parent as String))
+  gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [ gunbc.roadmap.roadmap_document.RoadmapSection {
     title: title,
-    elements: [ section_group(label: "", nodes: nodes, edges: edges) ],
+    elements: [ gunbc.roadmap.roadmap_model.section_group(label: "", nodes: nodes, edges: edges) ],
   } ] }
 }
 
-fn fx_authority_subtree_projection(ids: List<String>) -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected { doc: fx_authority_subtree_doc(ids: ids, title: "Active deliverables — dependency order"), accepted: [], withheld: [], receipt_mismatched: [] }
+fn fx_authority_subtree_projection(ids: std.types.List<String>) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: fx_authority_subtree_doc(ids: ids, title: "Active deliverables — dependency order"), accepted: [], withheld: [], receipt_mismatched: [] }
 }
 
-fn fx_authority_subtree_roadmap_page(ids: List<String>) -> Fragment {
-  roadmap_page_for_projection_launch_with_stylesheet(
+fn fx_authority_subtree_roadmap_page(ids: std.types.List<String>) -> std.markup.Fragment {
+  gunbc.roadmap.roadmap_page.roadmap_page_for_projection_launch_with_stylesheet(
     proj: fx_authority_subtree_projection(ids: ids),
-    launch: launch_host_unobserved_static_render(),
-    stylesheet: site_styles(rules: []),
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(),
+    stylesheet: gunbc.site.document.site_styles(rules: []),
   )
 }
 
-fn fx_authority_subtree_daily_page(ids: List<String>) -> Fragment {
-  roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
+fn fx_authority_subtree_daily_page(ids: std.types.List<String>) -> std.markup.Fragment {
+  gunbc.roadmap.roadmap_page.roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
     proj: fx_authority_subtree_projection(ids: ids),
     attempts: [],
     attempts_refused: none,
-    standings: StandingsUnobserved { reason: "static render: the event carrier is not consulted" },
-    launch: launch_host_unobserved_static_render(),
+    standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "static render: the event carrier is not consulted" },
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(),
     stale_nodes: [],
     profiles: [],
-    memberships: roadmap_memberships(),
-    stylesheet: site_styles(rules: []),
+    stylesheet: gunbc.site.document.site_styles(rules: []), source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded()
   )
 }

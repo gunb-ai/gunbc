@@ -1,16 +1,9 @@
 module extdeps.numeric.base16
 
-import std.types { Int, String, List, Bool }
-import std.integer { QualifiedOctets, qualified_octets, qualified_octet_members }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.optional { Absent, Present }
-import std.algebra { collection_concat_shape, collection_map_shape, collection_join_shape, list_push }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc4648#section-3"
   }
 }
@@ -21,7 +14,7 @@ type Base16DigitRow {
   upper: String
 }
 
-data base16_digit_rows: List<Base16DigitRow> = [
+data base16_digit_rows: std.types.List<Base16DigitRow> = [
   Base16DigitRow { value: 0, lower: "0", upper: "0" },
   Base16DigitRow { value: 1, lower: "1", upper: "1" },
   Base16DigitRow { value: 2, lower: "2", upper: "2" },
@@ -42,7 +35,7 @@ data base16_digit_rows: List<Base16DigitRow> = [
 
 data base16_digit_refusal_sentinel: String = "!"
 
-fn base16_digit_char(rows: List<Base16DigitRow>, d: Int, upper: Bool) -> String {
+fn base16_digit_char(rows: std.types.List<Base16DigitRow>, d: Int, upper: Bool) -> String {
   let found = fold(rows, init: "", f: (acc, row) =>
     if row.value == d {
       if upper { row.upper } else { row.lower }
@@ -84,8 +77,8 @@ fn int_to_lower_hex(n: Int) -> String {
   else { int_to_lower_hex_inner(n: n, acc: "") }
 }
 
-fn base16_encode_lower(octets: QualifiedOctets) -> String {
-  map(qualified_octet_members(q: octets), octet => byte_hex_lower(v: octet)) |> join(separator: "")
+fn base16_encode_lower(octets: std.integer.QualifiedOctets) -> String {
+  map(std.integer.qualified_octet_members(q: octets), octet => byte_hex_lower(v: octet)) |> join(separator: "")
 }
 
 fn base16_is_lower_digit_code_point(cp: Int) -> Bool {
@@ -100,70 +93,73 @@ fn base16_is_upper_digit_code_point(cp: Int) -> Bool {
   any(base16_digit_rows, row => code_point(row.upper) == cp && row.lower != row.upper)
 }
 
-fn base16_decode_any_from(hex: String, i: Int, len: Int, acc: List<Int>) -> List<Int>? {
+fn base16_decode_any_from(hex: String, i: Int, len: Int, acc: std.types.List<Int>) -> std.types.List<Int>? {
   if i >= len {
-    Present { value: acc }
+    std.optional.Present { value: acc }
   } else {
     match base16_digit_value_at(cp: code_point(char_at(hex, i))) {
-      Absent => none
-      Present { value: high } =>
+      std.optional.Absent => none
+      std.optional.Present { value: high } =>
         match base16_digit_value_at(cp: code_point(char_at(hex, i + 1))) {
-          Absent => none
-          Present { value: low } =>
+          std.optional.Absent => none
+          std.optional.Present { value: low } =>
             base16_decode_any_from(hex: hex, i: i + 2, len: len, acc: acc |> list_push(high * 16 + low))
         }
     }
   }
 }
 
-fn base16_decode_any(hex: String) -> QualifiedOctets? {
+fn base16_decode_any(hex: String) -> std.integer.QualifiedOctets? {
   let len = string_length(hex)
   if len % 2 != 0 {
     none
   } else {
     match base16_decode_any_from(hex: hex, i: 0, len: len, acc: []) {
-      Absent => none
-      Present { value: members } => Present { value: qualified_octets(members: members) }
+      std.optional.Absent => none
+      std.optional.Present { value: decoded } => {
+        let members: std.types.List<Int> = decoded
+        std.optional.Present { value: std.integer.qualified_octets(members: members) }
+      }
     }
   }
 }
 
 fn base16_lower_digit_value_at(cp: Int) -> Int? {
   fold(base16_digit_rows, init: none, f: (acc, row) =>
-    if code_point(row.lower) == cp { Present { value: row.value } } else { acc })
+    if code_point(row.lower) == cp { std.optional.Present { value: row.value } } else { acc })
 }
 
 fn base16_text_is_lowercase(hex: String) -> Bool {
   let cps = hex |> chars
   any(cps, cp => match base16_lower_digit_value_at(cp: cp) {
-    Absent => true
-    Present { value: digit } => false
+    std.optional.Absent => true
+    std.optional.Present { value: digit } => false
   }) == false
 }
 
-fn base16_decode_lower(hex: String) -> QualifiedOctets? {
+fn base16_decode_lower(hex: String) -> std.integer.QualifiedOctets? {
   match base16_decode_any(hex: hex) {
-    Absent => none
-    Present { value: octets } =>
-      if base16_text_is_lowercase(hex: hex) { Present { value: octets } } else { none }
+    std.optional.Absent => none
+    std.optional.Present { value: octets } =>
+      if base16_text_is_lowercase(hex: hex) { std.optional.Present { value: octets } } else { none }
   }
 }
 
 fn base16_digit_value_at(cp: Int) -> Int? {
   fold(base16_digit_rows, init: none, f: (acc, row) =>
-    if code_point(row.lower) == cp || code_point(row.upper) == cp { Present { value: row.value } } else { acc })
+    if code_point(row.lower) == cp || code_point(row.upper) == cp { std.optional.Present { value: row.value } } else { acc })
 }
 
 fn base16_word_value(word: String, max_digits: Int) -> Int? {
   let cps = word |> chars
   if length(cps) == 0 || length(cps) > max_digits || max_digits > 15 { none } else {
-    fold(cps, init: Present { value: 0 }, f: (acc, cp) =>
+    fold(cps, init: std.optional.Present { value: 0 }, f: (acc, cp) =>
       match acc {
-        Absent => none
-        Present { value: v } =>
+        std.optional.Absent => none
+        std.optional.Present { value: v } =>
           match base16_digit_value_at(cp: cp) {
-            Absent => none
-            Present { value: d } => Present { value: v * 16 + d }
+            std.optional.Absent => none
+            std.optional.Present { value: d } => std.optional.Present { value: v * 16 + d }
           }
       })
   }
@@ -171,18 +167,18 @@ fn base16_word_value(word: String, max_digits: Int) -> Int? {
 
 fn base16_upper_digit_value_at(cp: Int) -> Int? {
   fold(base16_digit_rows, init: none, f: (acc, row) =>
-    if code_point(row.upper) == cp { Present { value: row.value } } else { acc })
+    if code_point(row.upper) == cp { std.optional.Present { value: row.value } } else { acc })
 }
 
 fn base16_text_is_uppercase(hex: String) -> Bool {
   let cps = hex |> chars
-  any(cps, cp => match base16_upper_digit_value_at(cp: cp) { Absent => true, Present { value: digit } => false }) == false
+  any(cps, cp => match base16_upper_digit_value_at(cp: cp) { std.optional.Absent => true, std.optional.Present { value: digit } => false }) == false
 }
 
 fn base16_word_value_upper(word: String, max_digits: Int) -> Int? {
   match base16_word_value(word: word, max_digits: max_digits) {
-    Absent => none
-    Present { value: v } =>
-      if base16_text_is_uppercase(hex: word) { Present { value: v } } else { none }
+    std.optional.Absent => none
+    std.optional.Present { value: v } =>
+      if base16_text_is_uppercase(hex: word) { std.optional.Present { value: v } } else { none }
   }
 }

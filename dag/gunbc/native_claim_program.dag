@@ -1,8 +1,5 @@
 module gunbc.native_claim_program
 
-import std.types { Int, List, String, Bool }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.algebra { Cons, Empty }
 
 data native_claim_no_observation_code: Int = 2
 data native_claim_not_held_code: Int = 1
@@ -17,14 +14,14 @@ type NativeClaimRowParse
   | NativeClaimRowMalformed { line: String }
 
 type NativeClaimRowsParse
-  = NativeClaimRowsParsed { rows: List<NativeClaimRow> }
+  = NativeClaimRowsParsed { rows: std.types.List<NativeClaimRow> }
   | NativeClaimRowsMalformed { line: String }
 
 type NativeClaimReportParse
-  = NativeClaimReportParsed { roster: List<String>, rows: List<NativeClaimRow> }
+  = NativeClaimReportParsed { roster: std.types.List<String>, rows: std.types.List<NativeClaimRow> }
   | NativeClaimReportMalformed { reason: String }
 
-fn native_claim_lines(stdout: String) -> List<String> {
+fn native_claim_lines(stdout: String) -> std.types.List<String> {
   split(s: stdout, delimiter: "\n") |> filter(l => l != "")
 }
 
@@ -46,29 +43,29 @@ fn native_claim_row_of(line: String, identity: String, verdict: String, observed
 
 fn native_claim_row(line: String) -> NativeClaimRowParse {
   match split(s: line, delimiter: " ") {
-    Cons { head: tag, tail: r1 } =>
+    std.algebra.Cons { head: tag, tail: r1 } =>
       if tag != "case" { NativeClaimRowMalformed { line: line } } else {
         match r1 {
-          Cons { head: identity, tail: r2 } =>
+          std.algebra.Cons { head: identity, tail: r2 } =>
             match r2 {
-              Cons { head: verdict, tail: r3 } =>
+              std.algebra.Cons { head: verdict, tail: r3 } =>
                 match r3 {
-                  Cons { head: observed, tail: _ } => native_claim_row_of(line: line, identity: identity, verdict: verdict, observed: observed)
-                  Empty => NativeClaimRowMalformed { line: line }
+                  std.algebra.Cons { head: observed, tail: _ } => native_claim_row_of(line: line, identity: identity, verdict: verdict, observed: observed)
+                  std.algebra.Empty => NativeClaimRowMalformed { line: line }
                 }
-              Empty => NativeClaimRowMalformed { line: line }
+              std.algebra.Empty => NativeClaimRowMalformed { line: line }
             }
-          Empty => NativeClaimRowMalformed { line: line }
+          std.algebra.Empty => NativeClaimRowMalformed { line: line }
         }
       }
-    Empty => NativeClaimRowMalformed { line: line }
+    std.algebra.Empty => NativeClaimRowMalformed { line: line }
   }
 }
 
-fn native_claim_rows(lines: List<String>, acc: List<NativeClaimRow>) -> NativeClaimRowsParse {
+fn native_claim_rows(lines: std.types.List<String>, acc: std.types.List<NativeClaimRow>) -> NativeClaimRowsParse {
   match lines {
-    Empty => NativeClaimRowsParsed { rows: acc }
-    Cons { head: line, tail: rest } =>
+    std.algebra.Empty => NativeClaimRowsParsed { rows: acc }
+    std.algebra.Cons { head: line, tail: rest } =>
       match native_claim_row(line: line) {
         NativeClaimRowParsed { row: r } => native_claim_rows(lines: rest, acc: acc |> list_push(r))
         NativeClaimRowMalformed { line: bad } => NativeClaimRowsMalformed { line: bad }
@@ -76,14 +73,14 @@ fn native_claim_rows(lines: List<String>, acc: List<NativeClaimRow>) -> NativeCl
   }
 }
 
-fn occurrences(xs: List<String>, x: String) -> Int {
+fn occurrences(xs: std.types.List<String>, x: String) -> Int {
   xs |> filter(y => y == x) |> count
 }
 
 fn native_claim_report_parse(stdout: String) -> NativeClaimReportParse {
   match native_claim_lines(stdout: stdout) {
-    Empty => NativeClaimReportMalformed { reason: "the report is empty" }
-    Cons { head: first, tail: rest } =>
+    std.algebra.Empty => NativeClaimReportMalformed { reason: "the report is empty" }
+    std.algebra.Cons { head: first, tail: rest } =>
       if !starts_with(s: first, prefix: "roster ") {
         NativeClaimReportMalformed { reason: concat("the first line is not a roster: ", first) }
       } else {
@@ -102,7 +99,7 @@ fn native_claim_report_parse(stdout: String) -> NativeClaimReportParse {
   }
 }
 
-fn native_claim_join_breaks(roster: List<String>, rows: List<NativeClaimRow>) -> List<String> {
+fn native_claim_join_breaks(roster: std.types.List<String>, rows: std.types.List<NativeClaimRow>) -> std.types.List<String> {
   let row_ids = rows |> map(r => r.identity)
   concat(
     roster |> filter(id => occurrences(xs: row_ids, x: id) != 1),
@@ -110,11 +107,11 @@ fn native_claim_join_breaks(roster: List<String>, rows: List<NativeClaimRow>) ->
   )
 }
 
-fn no_observation(reason: String) -> ProcessExit {
-  ExitFailure { code: native_claim_no_observation_code, reason: concat("no observation: ", reason) }
+fn no_observation(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: native_claim_no_observation_code, reason: concat("no observation: ", reason) }
 }
 
-fn native_claim_program_standing(stdout: String, status: Int) -> ProcessExit {
+fn native_claim_program_standing(stdout: String, status: Int) -> std.process.ProcessExit {
   match native_claim_report_parse(stdout: stdout) {
     NativeClaimReportMalformed { reason: r } => no_observation(reason: r)
     NativeClaimReportParsed { roster: roster, rows: rows } =>
@@ -123,9 +120,9 @@ fn native_claim_program_standing(stdout: String, status: Int) -> ProcessExit {
       if (breaks |> count) > 0 {
         no_observation(reason: concat("rows do not join the roster one-for-one at: ", breaks |> join(separator: ",")))
       } else if status == 0 && (failed |> count) == 0 {
-        ExitSuccess
+        std.process.ExitSuccess
       } else if status == 1 && (failed |> count) > 0 {
-        ExitFailure { code: native_claim_not_held_code, reason: concat("not held: ", failed |> join(separator: ",")) }
+        std.process.ExitFailure { code: native_claim_not_held_code, reason: concat("not held: ", failed |> join(separator: ",")) }
       } else if status == native_claim_no_observation_code {
         no_observation(reason: "the program reported no observation")
       } else {

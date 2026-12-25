@@ -1,180 +1,156 @@
 module test.claim.pipeline_transport_emit_rest_shell_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.process { ProcessExit }
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit, CensusVerdict }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_rest_uses_transport_method() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1a\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItems {\n    output { items: List<String> }\n    transport rest { method: GET, path: \"/items\" }\n    response {\n      200 => List<String>\n    }\n    mock_response {\n      200 => [\"a\"] \"items\"\n    }\n  }\n}\n"))
+fn w_rest_uses_transport_method() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1a\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItems {\n    output { items: List<String> }\n    transport rest { method: GET, path: \"/items\" }\n    response {\n      200 => List<String>\n    }\n    mock_response {\n      200 => [\"a\"] \"items\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_substitutes_path_template() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1b\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItem {\n    input { owner: String, repo: String }\n    output { name: String }\n    transport rest { method: GET, path: \"/repos/\{owner\}/\{repo\}\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"item\"\n    }\n  }\n}\n"))
+fn w_rest_substitutes_path_template() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1b\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItem {\n    input { owner: String, repo: String }\n    output { name: String }\n    transport rest { method: GET, path: \"/repos/\{owner\}/\{repo\}\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"item\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_includes_query_params() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1c\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation Search {\n    input { q: String, limit: Int }\n    output { results: List<String> }\n    transport rest { method: GET, path: \"/search\", query: { q: q, limit: limit } }\n    response {\n      200 => List<String>\n    }\n    mock_response {\n      200 => [\"r\"] \"results\"\n    }\n  }\n}\n"))
+fn w_rest_includes_query_params() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1c\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation Search {\n    input { q: String, limit: Int }\n    output { results: List<String> }\n    transport rest { method: GET, path: \"/search\", query: { q: q, limit: limit } }\n    response {\n      200 => List<String>\n    }\n    mock_response {\n      200 => [\"r\"] \"results\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_uses_bearer_auth() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1d\n\nimport extdeps.transports.rest { RestResult }\n\nimport std.types { AuthScheme }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n    auth: Bearer\n    auth_input: token\n  }\n  operation GetData {\n    input { token: String }\n    output { data: String }\n    transport rest { method: GET, path: \"/data\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"data\"\n    }\n  }\n}\n"))
+fn w_rest_uses_bearer_auth() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1d\n\nimport extdeps.transports.rest { RestResult }\n\nimport std.types { AuthScheme }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n    auth: Bearer\n    auth_input: token\n  }\n  operation GetData {\n    input { token: String }\n    output { data: String }\n    transport rest { method: GET, path: \"/data\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"data\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_maps_response_codes() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1e\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItem {\n    output { name: String }\n    transport rest { method: GET, path: \"/item\" }\n    response {\n      200 => String\n      404 => String\n    }\n    mock_response {\n      200 => \"ok\" \"item\"\n    }\n  }\n}\n"))
+fn w_rest_maps_response_codes() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1e\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItem {\n    output { name: String }\n    transport rest { method: GET, path: \"/item\" }\n    response {\n      200 => String\n      404 => String\n    }\n    mock_response {\n      200 => \"ok\" \"item\"\n    }\n  }\n}\n"))
 }
 
-fn w_shell_uses_transport_argv() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1f\n\nservice shell.Run {\n  operation Exec {\n    input { script: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-lc\", \"\{script\}\"] }\n    mock_response {\n      0 => \"done\" \"result\"\n    }\n  }\n}\n"))
+fn w_shell_uses_transport_argv() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1f\n\nservice shell.Run {\n  operation Exec {\n    input { script: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-lc\", \"\{script\}\"] }\n    mock_response {\n      0 => \"done\" \"result\"\n    }\n  }\n}\n"))
 }
 
-fn w_shell_checks_exit_code() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1h\n\nservice shell.Run {\n  operation Exec {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n    exit {\n      0 => Unit\n      nonzero => String \"command failed\"\n    }\n    mock_response {\n      0 => \"done\" \"result\"\n    }\n  }\n}\n"))
+fn w_shell_checks_exit_code() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1h\n\nservice shell.Run {\n  operation Exec {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n    exit {\n      0 => Unit\n      nonzero => String \"command failed\"\n    }\n    mock_response {\n      0 => \"done\" \"result\"\n    }\n  }\n}\n"))
 }
 
-fn w_shell_pipes_stdin() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module stdin_test\n\nservice test.Shell {\n  config {\n    endpoint: \"local\"\n  }\n  operation Run {\n    input { prompt: String }\n    output { result: String }\n    transport shell { argv: [\"cat\"], stdin: prompt }\n  }\n}\n"))
+fn w_shell_pipes_stdin() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module stdin_test\n\nservice test.Shell {\n  config {\n    endpoint: \"local\"\n  }\n  operation Run {\n    input { prompt: String }\n    output { result: String }\n    transport shell { argv: [\"cat\"], stdin: prompt }\n  }\n}\n"))
 }
 
-fn w_shell_optional_param_in_interp() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1i\n\nservice cron.Tab {\n  operation Upsert {\n    input {\n      tag: String\n      log_path: String?\n    }\n    output { success: Bool }\n    transport shell {\n      argv: [\"sh\", \"-c\", \"echo \{tag\} >> \{log_path\}\"]\n    }\n    mock_response {\n      0 => { success: true } \"ok\"\n    }\n  }\n}\n"))
+fn w_shell_optional_param_in_interp() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1i\n\nservice cron.Tab {\n  operation Upsert {\n    input {\n      tag: String\n      log_path: String?\n    }\n    output { success: Bool }\n    transport shell {\n      argv: [\"sh\", \"-c\", \"echo \{tag\} >> \{log_path\}\"]\n    }\n    mock_response {\n      0 => { success: true } \"ok\"\n    }\n  }\n}\n"))
 }
 
-fn w_shell_stdin_pipes_and_writes() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1g\n\nservice shell.Pipe {\n  operation Send {\n    input { data: String }\n    output { result: String }\n    transport shell {\n      argv: [\"cat\"]\n      stdin: data\n    }\n    mock_response {\n      0 => \"echoed\" \"result\"\n    }\n  }\n}\n"))
+fn w_shell_stdin_pipes_and_writes() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1g\n\nservice shell.Pipe {\n  operation Send {\n    input { data: String }\n    output { result: String }\n    transport shell {\n      argv: [\"cat\"]\n      stdin: data\n    }\n    mock_response {\n      0 => \"echoed\" \"result\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_post_body_single_field() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1_body1\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation CreateItem {\n    input { name: String }\n    output { id: Int from \"id\" }\n    transport rest { method: POST, path: \"/items\", body: { name: name } }\n    response {\n      201 => Json\n    }\n    mock_response {\n      201 => { id: 1 } \"created\"\n    }\n  }\n}\n"))
+fn w_rest_post_body_single_field() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1_body1\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation CreateItem {\n    input { name: String }\n    output { id: Int from \"id\" }\n    transport rest { method: POST, path: \"/items\", body: { name: name } }\n    response {\n      201 => Json\n    }\n    mock_response {\n      201 => { id: 1 } \"created\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_post_body_multiple_fields() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1_body2\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation CreateReview {\n    input { body: String, event: String }\n    output { id: Int from \"id\" }\n    transport rest { method: POST, path: \"/reviews\", body: { body: body, event: event } }\n    response {\n      200 => Json\n    }\n    mock_response {\n      200 => { id: 1 } \"review\"\n    }\n  }\n}\n"))
+fn w_rest_post_body_multiple_fields() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1_body2\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation CreateReview {\n    input { body: String, event: String }\n    output { id: Int from \"id\" }\n    transport rest { method: POST, path: \"/reviews\", body: { body: body, event: event } }\n    response {\n      200 => Json\n    }\n    mock_response {\n      200 => { id: 1 } \"review\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_uses_header_auth() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re1d_header\n\nimport extdeps.transports.rest { RestResult }\n\nimport std.types { AuthScheme }\n\nservice test.Api {\n  config {\n    endpoint: \"https://api.example.com\"\n    auth: Header(\"x-api-key\")\n    auth_input: api_key\n  }\n  operation GetData {\n    input { api_key: Secret }\n    output { data: String }\n    transport rest { method: GET, path: \"/data\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"data\"\n    }\n  }\n}\n"))
+fn w_rest_uses_header_auth() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1d_header\n\nimport extdeps.transports.rest { RestResult }\n\nimport std.types { AuthScheme }\n\nservice test.Api {\n  config {\n    endpoint: \"https://api.example.com\"\n    auth: Header(\"x-api-key\")\n    auth_input: api_key\n  }\n  operation GetData {\n    input { api_key: Secret }\n    output { data: String }\n    transport rest { method: GET, path: \"/data\" }\n    response {\n      200 => String\n    }\n    mock_response {\n      200 => \"ok\" \"data\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_post_with_auth_source() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re3b\n\nimport extdeps.transports.rest { RestResult }\n\nimport std.types { AuthScheme }\nimport std.credentials { CredentialSource }\n\nservice test.Api {\n  config {\n    endpoint: \"https://api.example.com\"\n    auth: Bearer\n    auth_source: EnvVar { name: \"TEST_TOKEN\" }\n  }\n  operation CreateItem {\n    input { name: String }\n    output { id: Int from \"id\" }\n    transport rest { method: POST, path: \"/items\", body: { name: name } }\n    response {\n      201 => Json\n    }\n    mock_response {\n      201 => { id: 1 } \"created\"\n    }\n  }\n}\n"))
+fn w_rest_post_with_auth_source() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re3b\n\nimport extdeps.transports.rest { RestResult }\n\nimport std.types { AuthScheme }\nimport std.credentials { CredentialSource }\n\nservice test.Api {\n  config {\n    endpoint: \"https://api.example.com\"\n    auth: Bearer\n    auth_source: EnvVar { name: \"TEST_TOKEN\" }\n  }\n  operation CreateItem {\n    input { name: String }\n    output { id: Int from \"id\" }\n    transport rest { method: POST, path: \"/items\", body: { name: name } }\n    response {\n      201 => Json\n    }\n    mock_response {\n      201 => { id: 1 } \"created\"\n    }\n  }\n}\n"))
 }
 
-fn w_shell_captures_stdout() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re3c\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { script: String }\n    output { success: Bool, stdout: String, stderr: String }\n    transport shell { argv: [\"sh\", \"-lc\", \"\{script\}\"] }\n    exit { 0 => Unit  nonzero => String }\n    mock_response {\n      0 => { success: true, stdout: \"hello\", stderr: \"\" } \"ok\"\n    }\n  }\n}\n"))
+fn w_shell_captures_stdout() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re3c\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { script: String }\n    output { success: Bool, stdout: String, stderr: String }\n    transport shell { argv: [\"sh\", \"-lc\", \"\{script\}\"] }\n    exit { 0 => Unit  nonzero => String }\n    mock_response {\n      0 => { success: true, stdout: \"hello\", stderr: \"\" } \"ok\"\n    }\n  }\n}\n"))
 }
 
-fn w_shell_cron_upsert_script() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re3d\n\nservice test.Cron {\n  config {}\n  operation Upsert {\n    input { tag: String, schedule: String, command: String }\n    output { success: Bool }\n    transport shell {\n      argv: [\"sh\", \"-c\", \"TAG='\{tag\}'; ENTRY='\{schedule\} \{command\}'; crontab -l | grep -v $TAG; echo $ENTRY\"]\n    }\n    exit { 0 => Unit  nonzero => String }\n    mock_response {\n      0 => { success: true } \"ok\"\n    }\n  }\n}\n"))
+fn w_shell_cron_upsert_script() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re3d\n\nservice test.Cron {\n  config {}\n  operation Upsert {\n    input { tag: String, schedule: String, command: String }\n    output { success: Bool }\n    transport shell {\n      argv: [\"sh\", \"-c\", \"TAG='\{tag\}'; ENTRY='\{schedule\} \{command\}'; crontab -l | grep -v $TAG; echo $ENTRY\"]\n    }\n    exit { 0 => Unit  nonzero => String }\n    mock_response {\n      0 => { success: true } \"ok\"\n    }\n  }\n}\n"))
 }
 
-test data rest_emit_uses_transport_method: CompileFixtureRow =
-  row_with_emitted_text(w_rest_uses_transport_method(), "src/re1a.rs", ["client.get("], [])
-test data rest_emit_substitutes_path_template: CompileFixtureRow =
-  row_with_emitted_text(w_rest_substitutes_path_template(), "src/re1b.rs", ["format!(\"{}", "self.base_url"], [])
-test data rest_emit_includes_query_params: CompileFixtureRow =
-  row_with_emitted_text(w_rest_includes_query_params(), "src/re1c.rs", [".query("], [])
-test data rest_emit_uses_bearer_auth: CompileFixtureRow =
-  row_with_emitted_text(w_rest_uses_bearer_auth(), "src/re1d.rs", ["Authorization", "Bearer"], [])
-test data rest_emit_maps_response_codes: CompileFixtureRow =
-  row_with_emitted_text(w_rest_maps_response_codes(), "src/re1e.rs", ["if !(200..300).contains(&status)", "RestStatusRefused \{ status: status as i64, body: __rest_text \}"], ["HTTP \{\}: \{\}"])
-test data shell_emit_uses_transport_argv: CompileFixtureRow =
-  row_with_emitted_text(w_shell_uses_transport_argv(), "src/re1f.rs", ["Command::new(\"sh\")", ".arg(\"-lc\")"], [])
-test data shell_emit_checks_exit_code: CompileFixtureRow =
-  row_with_emitted_text(w_shell_checks_exit_code(), "src/re1h.rs", ["exit_code"], [])
-test data shell_emit_pipes_stdin: CompileFixtureRow =
-  row_with_emitted_text(w_shell_pipes_stdin(), "src/stdin_test.rs", ["stdin"], [])
-test data shell_emit_optional_param_in_interp: CompileFixtureRow =
-  row_with_emitted_text(w_shell_optional_param_in_interp(), "src/re1i.rs", ["log_path.as_deref().unwrap_or"], [])
-test data shell_emit_stdin_pipes_and_writes: CompileFixtureRow =
-  row_with_emitted_text(w_shell_stdin_pipes_and_writes(), "src/re1g.rs", ["Stdio::piped()", "stdin.write_all", "stdout(std::process::Stdio::piped())"], [])
-test data rest_emit_post_body_single_field: CompileFixtureRow =
-  row_with_emitted_text(w_rest_post_body_single_field(), "src/re1_body1.rs", ["serde_json::json!", "\"name\""], [])
-test data rest_emit_post_body_multiple_fields: CompileFixtureRow =
-  row_with_emitted_text(w_rest_post_body_multiple_fields(), "src/re1_body2.rs", ["serde_json::json!", "\"body\"", "\"event\""], [])
-test data rest_emit_uses_header_auth: CompileFixtureRow =
-  row_with_emitted_text(w_rest_uses_header_auth(), "src/re1d_header.rs", ["x-api-key"], ["Bearer"])
-test data rest_emit_post_with_auth_source: CompileFixtureRow =
-  row_with_emitted_text(w_rest_post_with_auth_source(), "src/re3b.rs", ["serde_json::json!", "self.auth_token"], [])
-test data shell_emit_captures_stdout: CompileFixtureRow =
-  row_with_emitted_text(w_shell_captures_stdout(), "src/re3c.rs", ["output.status.success()", "stdout.clone()", "stderr.clone()"], ["Ok((stdout.clone(), stdout.clone(), stdout.clone()))"])
-test data shell_emit_cron_upsert_script: CompileFixtureRow =
-  row_with_emitted_text(w_shell_cron_upsert_script(), "src/re3d.rs", ["crontab"], [])
+test data rest_emit_uses_transport_method: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_uses_transport_method(), "src/re1a.rs", ["client.get("], [])
+test data rest_emit_substitutes_path_template: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_substitutes_path_template(), "src/re1b.rs", ["format!(\"{}", "self.base_url"], [])
+test data rest_emit_includes_query_params: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_includes_query_params(), "src/re1c.rs", [".query("], [])
+test data rest_emit_uses_bearer_auth: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_uses_bearer_auth(), "src/re1d.rs", ["Authorization", "Bearer"], [])
+test data rest_emit_maps_response_codes: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_maps_response_codes(), "src/re1e.rs", ["if !(200..300).contains(&status)", "RestStatusRefused \{ status: status as i64, body: __rest_text \}"], ["HTTP \{\}: \{\}"])
+test data shell_emit_uses_transport_argv: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_uses_transport_argv(), "src/re1f.rs", ["Command::new(\"sh\")", ".arg(\"-lc\")"], [])
+test data shell_emit_checks_exit_code: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_checks_exit_code(), "src/re1h.rs", ["exit_code"], [])
+test data shell_emit_pipes_stdin: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_pipes_stdin(), "src/stdin_test.rs", ["stdin"], [])
+test data shell_emit_optional_param_in_interp: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_optional_param_in_interp(), "src/re1i.rs", ["log_path.as_deref().unwrap_or"], [])
+test data shell_emit_stdin_pipes_and_writes: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_stdin_pipes_and_writes(), "src/re1g.rs", ["Stdio::piped()", "stdin.write_all", "stdout(std::process::Stdio::piped())"], [])
+test data rest_emit_post_body_single_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_post_body_single_field(), "src/re1_body1.rs", ["serde_json::json!", "\"name\""], [])
+test data rest_emit_post_body_multiple_fields: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_post_body_multiple_fields(), "src/re1_body2.rs", ["serde_json::json!", "\"body\"", "\"event\""], [])
+test data rest_emit_uses_header_auth: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_uses_header_auth(), "src/re1d_header.rs", ["x-api-key"], ["Bearer"])
+test data rest_emit_post_with_auth_source: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_post_with_auth_source(), "src/re3b.rs", ["serde_json::json!", "self.auth_token"], [])
+test data shell_emit_captures_stdout: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_captures_stdout(), "src/re3c.rs", ["output.status.success()", "stdout.clone()", "stderr.clone()"], ["Ok((stdout.clone(), stdout.clone(), stdout.clone()))"])
+test data shell_emit_cron_upsert_script: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_cron_upsert_script(), "src/re3d.rs", ["crontab"], [])
 
-fn w_shell_multi_field_answers_each_declared_channel() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re4a\n\nservice test.Shell {\n  config {}\n  operation Probe {\n    input { cmd: String }\n    output { code: Int from \"exit_code\", ok: Bool from \"exit_success\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
+fn w_shell_multi_field_answers_each_declared_channel() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4a\n\nservice test.Shell {\n  config {}\n  operation Probe {\n    input { cmd: String }\n    output { code: Int from \"exit_code\", ok: Bool from \"exit_success\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
 }
 
-fn w_shell_single_named_field_answers_its_channel() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re4b\n\nservice test.Shell {\n  config {}\n  operation Check {\n    input { cmd: String }\n    output { success: Bool }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
+fn w_shell_single_named_field_answers_its_channel() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4b\n\nservice test.Shell {\n  config {}\n  operation Check {\n    input { cmd: String }\n    output { success: Bool }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
 }
 
-fn w_shell_single_unkeyed_field_keeps_whole_stdout() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re4c\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
+fn w_shell_single_unkeyed_field_keeps_whole_stdout() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4c\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
 }
 
-fn w_shell_unmodeled_output_key_refuses() -> ProcessExit {
-  census_exit(shell_blocking_verdict(
-    source: "module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 1 }
-  ))
+fn w_shell_unmodeled_output_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
 }
 
-fn shell_blocking_verdict(source: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: "TransportEmissionNotModeled"), holds: holds)
+fn w_shell_single_field_authored_unknown_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
 }
 
-fn w_shell_single_field_authored_unknown_key_refuses() -> ProcessExit {
-  census_exit(shell_blocking_verdict(
-    source: "module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 1 }
-  ))
+fn w_shell_unkeyed_field_emits_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 0)
 }
 
-fn w_shell_unkeyed_field_emits_no_diagnostic() -> ProcessExit {
-  census_exit(shell_blocking_verdict(
-    source: "module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n",
-    holds: fn(n) { n == 0 }
-  ))
+fn w_shell_single_field_authored_known_key_binds() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4g\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { code: Int from \"exit_code\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
 }
 
-fn w_shell_single_field_authored_known_key_binds() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re4g\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { code: Int from \"exit_code\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n"))
+fn w_shell_exit_error_arm_is_boxed() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4e\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n    exit { 0 => Unit  nonzero => String }\n  }\n}\n"))
 }
 
-fn w_shell_exit_error_arm_is_boxed() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re4e\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n    exit { 0 => Unit  nonzero => String }\n  }\n}\n"))
+fn w_rest_result_is_the_declared_coproduct() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4i\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItem {\n    output { name: String }\n    transport rest { method: GET, path: \"/item\" }\n    response {\n      200 => String\n      404 => String\n    }\n    mock_response {\n      200 => \"ok\" \"item\"\n    }\n  }\n}\n"))
 }
 
-fn w_rest_result_is_the_declared_coproduct() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module re4i\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItem {\n    output { name: String }\n    transport rest { method: GET, path: \"/item\" }\n    response {\n      200 => String\n      404 => String\n    }\n    mock_response {\n      200 => \"ok\" \"item\"\n    }\n  }\n}\n"))
-}
-
-test data shell_emit_multi_field_answers_each_declared_channel: CompileFixtureRow =
-  row_with_emitted_text(w_shell_multi_field_answers_each_declared_channel(), "src/re4a.rs", ["output.status.code().unwrap_or(-1) as i64", "output.status.success()"], ["stdout.clone()"])
-test data shell_emit_single_named_field_answers_its_channel: CompileFixtureRow =
-  row_with_emitted_text(w_shell_single_named_field_answers_its_channel(), "src/re4b.rs", ["output.status.success()"], ["stdout.clone()"])
-test data shell_emit_single_unkeyed_field_keeps_whole_stdout: CompileFixtureRow =
-  row_with_emitted_text(w_shell_single_unkeyed_field_keeps_whole_stdout(), "src/re4c.rs", ["stdout.clone()"], [])
-test fn shell_emit_single_field_authored_unknown_key_refuses() -> ProcessExit { w_shell_single_field_authored_unknown_key_refuses() }
-test data shell_emit_single_field_authored_known_key_binds: CompileFixtureRow =
-  row_with_emitted_text(w_shell_single_field_authored_known_key_binds(), "src/re4g.rs", ["output.status.code().unwrap_or(-1) as i64"], ["transport binding refused"])
-test fn shell_emit_unkeyed_field_emits_no_diagnostic() -> ProcessExit { w_shell_unkeyed_field_emits_no_diagnostic() }
-test fn shell_emit_unmodeled_output_key_refuses() -> ProcessExit { w_shell_unmodeled_output_key_refuses() }
-test data shell_emit_exit_error_arm_is_boxed: CompileFixtureRow =
-  row_with_emitted_text(w_shell_exit_error_arm_is_boxed(), "src/re4e.rs", ["Err(stderr.into())"], ["Err(stderr)"])
-test data rest_emit_result_is_the_declared_coproduct: CompileFixtureRow =
-  row_with_emitted_text(w_rest_result_is_the_declared_coproduct(), "src/re4i.rs", [
+test data shell_emit_multi_field_answers_each_declared_channel: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_multi_field_answers_each_declared_channel(), "src/re4a.rs", ["output.status.code().unwrap_or(-1) as i64", "output.status.success()"], ["stdout.clone()"])
+test data shell_emit_single_named_field_answers_its_channel: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_single_named_field_answers_its_channel(), "src/re4b.rs", ["output.status.success()"], ["stdout.clone()"])
+test data shell_emit_single_unkeyed_field_keeps_whole_stdout: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_single_unkeyed_field_keeps_whole_stdout(), "src/re4c.rs", ["stdout.clone()"], [])
+test fn shell_emit_single_field_authored_unknown_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { w_shell_single_field_authored_unknown_key_refuses() }
+test data shell_emit_single_field_authored_known_key_binds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_single_field_authored_known_key_binds(), "src/re4g.rs", ["output.status.code().unwrap_or(-1) as i64"], ["transport binding refused"])
+test fn shell_emit_unkeyed_field_emits_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { w_shell_unkeyed_field_emits_no_diagnostic() }
+test fn shell_emit_unmodeled_output_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { w_shell_unmodeled_output_key_refuses() }
+test data shell_emit_exit_error_arm_is_boxed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_shell_exit_error_arm_is_boxed(), "src/re4e.rs", ["Err(stderr.into())"], ["Err(stderr)"])
+test data rest_emit_result_is_the_declared_coproduct: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_rest_result_is_the_declared_coproduct(), "src/re4i.rs", [
       "-> Result<std::rc::Rc<crate::extdeps_transports_rest::RestResult<",
       "RestTransportRefused \{ cause: error.to_string() \}",
       "RestStatusRefused \{ status: status as i64, body: __rest_text \}",

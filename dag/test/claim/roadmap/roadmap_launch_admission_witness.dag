@@ -1,264 +1,209 @@
 module test.claim.roadmap.roadmap_launch_admission_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, srv1_lab_dashboard_instance, srv1_lab_belt_max_concurrent, belt_max_concurrent_default, dashboard_instance_spawn_mode }
-import std.types { String, Int, List, Bool, NonEmptyStr }
-import std.integer { nat_to_int }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
 
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_document { RoadmapDocument }
-import gunbc.roadmap.roadmap_spawner { spawn_frontier }
-import gunbc.worker_lifecycle { WorkerProcessRunning, WorkerProcessExited, WorkerProcessAbsent, WorkerProcessUnobserved }
-import gunbc.roadmap.roadmap_launch_admission { LaunchCensusRow }
-import gunbc.roadmap.roadmap_belt { DesiredMember, belt_reconcile_upsert_count, BeltCapacity, belt_free_slots_int }
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, roadmap_belt_production_spawn_mode, spawn_mode_label }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltSpawnOutcome, Spawned, SpawnFailed, SpawnNotAdmitted, SpawnLaunchPending,
-  belt_tick_admit_and_spawn, belt_dispatch_status_label, belt_dispatch_result_ok,
-  BeltLaunchDecision, BeltLaunchDecided, BeltLaunchWithheld, belt_tick_admit,
-  BeltLaunchPass, belt_tick_launch_pass,
-  belt_spawn_outcome_json,
-  BeltTickReceipt, belt_tick_receipt_json_value, belt_tick_receipt_decode,
-  BeltTickReceiptRead, BeltTickReceiptPresent, BeltTickReceiptAbsent, BeltTickReceiptUnreadable,
-  BeltPassRecorded,
-  belt_capacity_of_instance,
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn graph() -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent(), test.claim.roadmap.roadmap_launch_canary_witness.canary_child()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
-import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
-  AttemptSlotsCutoverNotRun,
-}import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
-import gunbc.roadmap.roadmap_presentation {
-  WorkAction, ActionAvailable, ActionUnavailable, PrimaryAction, SecondaryAction, DiagnosticAction,
-  OpenLifecycle, DoneLifecycle, dispatch_action,
-}
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchRefusal, LaunchNoActuatingInstance, LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable, LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict, LaunchNoCapacity, LaunchCauseNotPermitted, LaunchGateNotEvaluated, LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchIdentity, LaunchHostStanding, LaunchHostObserveOnly, LaunchHostHalted, HostTransitionGate, HostRevisionGate, launch_host_refusal, LaunchStagedAdmission, LaunchStageDecided, LaunchStageNeedsSessions, launch_admission_staged, LaunchSessionsObserved, launch_host_with_sessions, LaunchGraphStanding, launch_graph_of_document, LaunchGraphUnobserved, LaunchGateVerdict, GatePassed, GateRefused, GateNotReached, LaunchGateLedger, LaunchDecisionFacts, launch_decision_facts, launch_admission_of_facts, launch_identity_node_id_text, launch_identity_revision_hex, LaunchIdentityStanding, LaunchIdentityBound, LaunchIdentityWithheld, LaunchIdentityDecode, LaunchIdentityDecoded, LaunchIdentityUnreadable, launch_identity_of_json, launch_admission, launch_admission_label, launch_admission_reason, launch_refusal_label, launch_refusal_reason, launch_refusal_exemplars, launch_host_unobserved_static_render, launch_gate_names, launch_admission_contract_text, launch_admission_contract_digest_hex, LaunchGateRow, LaunchGateStage, PreSessionGate, SessionGate, launch_gate_template, launch_contract_text_of_rows,
-}
-import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, OperatorOrder, launch_cause_label }
-import gunbc.roadmap.roadmap_launch_canary {
-  roadmap_launch_canary_child_identity,
-  roadmap_launch_canary_parent_node_id, roadmap_launch_canary_child_node_id,
-  roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
-}
-import test.claim.roadmap.roadmap_launch_canary_witness {
-  canary_node, canary_parent, canary_child, canary_doc,
-}
-import gunbc.roadmap.roadmap_launch_canary { roadmap_launch_canary_parent_identity }
-import test.claim.roadmap.roadmap_launch_admission_fixture {
-  launch_fixture_instance_id, launch_fixture_desired_hex,
-  launch_fixture_standing, launch_fixture_standing_clear,
-  launch_fixture_standing_observe_only, launch_fixture_standing_transition_inhibited,
-  launch_fixture_revision_observed, launch_fixture_revision_unobserved,
-  launch_fixture_session,
-  launch_fixture_standing_halt_transition, launch_fixture_standing_halt_unobserved, launch_fixture_standing_sessions_unobserved,
-  launch_fixture_standing_pending,
-  launch_fixture_identity,
-}
-import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapDependencies, readiness_gap_label }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn graph() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: [])
-}
-
-fn child_with_contract() -> RoadmapNode {
-  canary_node(
-    identity: roadmap_launch_canary_child_identity,
-    id: roadmap_launch_canary_child_node_id(),
-    execution: roadmap_launch_canary_execution_contract(),
+fn child_with_contract() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_launch_canary_witness.canary_node(
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity,
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
   )
 }
 
-fn graph_child_contracted() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), child_with_contract()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: [])
+fn graph_child_contracted() -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent(), child_with_contract()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
-fn graph_parent_accepted() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [child_with_contract()], edges: []), accepted: [], withheld: [], receipt_mismatched: [])
+fn graph_parent_accepted() -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [child_with_contract()], edges: []), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
-fn parent_id() -> String { roadmap_launch_canary_parent_node_id() as String }
-fn child_id() -> String { roadmap_launch_canary_child_node_id() as String }
-fn parent_key() -> String { roadmap_launch_canary_parent_identity as String }
-fn child_key() -> String { roadmap_launch_canary_child_identity as String }
+fn parent_id() -> String { gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id() as String }
+fn child_id() -> String { gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id() as String }
+fn parent_key() -> String { gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_identity as String }
+fn child_key() -> String { gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity as String }
 
-fn decide(cause: LaunchCause, standing: LaunchHostStanding, g: LaunchGraphStanding, node_id: String) -> LaunchAdmission {
-  launch_admission(cause: cause, standing: standing, graph: g, merged: [], node_id: node_id, reserved: 0)
+fn decide(cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, standing: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, g: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding, node_id: String) -> gunbc.roadmap.roadmap_launch_admission.LaunchAdmission {
+  gunbc.roadmap.roadmap_launch_admission.launch_admission(cause: cause, standing: standing, graph: g, merged: [], node_id: node_id, reserved: 0)
 }
 
-fn not_ready_missing(a: LaunchAdmission, gap: String) -> Bool {
+fn not_ready_missing(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission, gap: String) -> Bool {
   match a {
-    LaunchAdmitted { identity: _ } => false
-    LaunchRefused { refusal } => match refusal {
-      LaunchNotReady { missing } => any(missing, g => readiness_gap_label(g: g) == gap)
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => match refusal {
+      gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing } => any(missing, g => gunbc.roadmap.roadmap_readiness.readiness_gap_label(g: g) == gap)
       _ => false
     }
   }
 }
 
-fn refused_as(a: LaunchAdmission, label: String) -> Bool {
+fn refused_as(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission, label: String) -> Bool {
   match a {
-    LaunchAdmitted { identity: _ } => false
-    LaunchRefused { refusal } => launch_refusal_label(r: refusal) == label
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: refusal) == label
   }
 }
 
 test fn witness_operator_admitted_for_ready_parent() -> Bool {
-  match decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id()) {
-    LaunchAdmitted { identity } =>
-      launch_identity_node_id_text(id: identity) == parent_key()
-        && (match identity.cause { Operator => true Timer => false OperatorOrder { order_id: _ } => false })
-        && identity.instance_id == launch_fixture_instance_id()
-        && launch_identity_revision_hex(id: identity) == launch_fixture_desired_hex
-        && spawn_mode_label(m: identity.mode) == "manual_ready"
-    LaunchRefused { refusal: _ } => false
+  match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: parent_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } =>
+      gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: identity) == parent_key()
+        && (match identity.cause { gunbc.roadmap.roadmap_spawn_mode.Operator => true gunbc.roadmap.roadmap_spawn_mode.Timer => false gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: _ } => false })
+        && identity.instance_id == test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id()
+        && gunbc.roadmap.roadmap_launch_admission.launch_identity_revision_hex(id: identity) == test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_desired_hex
+        && gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: identity.mode) == "manual_ready"
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false
   }
 }
 
 test fn witness_blocked_child_refused_not_ready_on_its_dependency() -> Bool {
-  match decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph_child_contracted(), node_id: child_id()) {
-    LaunchRefused { refusal } =>
+  match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph_child_contracted(), node_id: child_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } =>
       match refusal {
-        LaunchNotReady { missing } =>
-          count(missing) == 1 && all(missing, g => match g { GapDependencies { blockers } => blockers == [parent_id()]  _ => false })
+        gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing } =>
+          count(missing) == 1 && all(missing, g => match g { gunbc.roadmap.roadmap_readiness.GapDependencies { blockers } => blockers == [parent_id()]  _ => false })
         _ => false
       }
-    LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
   }
 }
 
-fn no_actuation_outcome(o: BeltSpawnOutcome) -> Bool {
+fn no_actuation_outcome(o: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> Bool {
   match o {
-    SpawnNotAdmitted { node_id: _, refusal: _ } => true
-    Spawned { node_id: _, session_name: _, provider: _, launch: _ } => false
-    SpawnFailed { node_id: _, step: _, detail: _, provider: _, launch: _ } => false
-    SpawnLaunchPending { node_id: _, session_name: _, provider: _, launch: _, entry: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: _, session_name: _, provider: _, launch: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step: _, detail: _, provider: _, launch: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.SpawnLaunchPending { node_id: _, session_name: _, provider: _, launch: _, entry: _ } => false
   }
 }
 
 test fn witness_blocked_child_fold_reaches_no_actuation() -> Bool {
-  let outcomes = belt_tick_admit_and_spawn(
-    instance: srv1_live_dashboard_instance(),
-    candidates: [ DesiredMember { node_id: child_key(), node: child_with_contract() } ],
-    standing: launch_fixture_standing_clear(mode: AutomaticReady),
+  let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_tick_admit_and_spawn(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    candidates: [ gunbc.roadmap.roadmap_belt.DesiredMember { node: child_with_contract() } ],
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady),
     graph: graph_child_contracted(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
-    && all(outcomes, o => belt_dispatch_status_label(r: o) == "not_ready")
+    && all(outcomes, o => gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: o) == "not_ready")
 }
 
 test fn witness_dependency_gate_is_load_bearing() -> Bool {
-  let facts = launch_decision_facts(
-    cause: Operator,
-    standing: launch_fixture_standing_clear(mode: ManualReady),
+  let facts = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady),
     graph: graph_child_contracted(),
     merged: [],
     node_id: child_id(),
     reserved: 0,
   )
   let ledger = facts.ledger
-  let mutated = LaunchDecisionFacts { ledger: LaunchGateLedger {
+  let mutated = gunbc.roadmap.roadmap_launch_admission.LaunchDecisionFacts { ledger: gunbc.roadmap.roadmap_launch_admission.LaunchGateLedger {
     instance: ledger.instance,
     transition: ledger.transition,
     revision: ledger.revision,
     node: ledger.node,
-    readiness: GatePassed,
+    readiness: gunbc.roadmap.roadmap_launch_admission.GatePassed,
     live: ledger.live,
     capacity: ledger.capacity,
     cause: ledger.cause,
   }, identity: facts.identity }
-  not_ready_missing(a: launch_admission_of_facts(f: facts), gap: "dependencies")
-    && (match launch_admission_of_facts(f: mutated) {
-      LaunchAdmitted { identity } => launch_identity_node_id_text(id: identity) == child_key()
-      LaunchRefused { refusal: _ } => false
+  not_ready_missing(a: gunbc.roadmap.roadmap_launch_admission.launch_admission_of_facts(f: facts), gap: "dependencies")
+    && (match gunbc.roadmap.roadmap_launch_admission.launch_admission_of_facts(f: mutated) {
+      gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: identity) == child_key()
+      gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false
     })
-    && (match ledger.live { GatePassed => true _ => false })
-    && (match ledger.capacity { GatePassed => true _ => false })
-    && (match ledger.cause { GatePassed => true _ => false })
+    && (match ledger.live { gunbc.roadmap.roadmap_launch_admission.GatePassed => true _ => false })
+    && (match ledger.capacity { gunbc.roadmap.roadmap_launch_admission.GatePassed => true _ => false })
+    && (match ledger.cause { gunbc.roadmap.roadmap_launch_admission.GatePassed => true _ => false })
 }
 
 test fn witness_mutating_a_passing_gate_changes_nothing() -> Bool {
-  let facts = launch_decision_facts(
-    cause: Operator,
-    standing: launch_fixture_standing_clear(mode: ManualReady),
+  let facts = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady),
     graph: graph_child_contracted(),
     merged: [],
     node_id: child_id(),
     reserved: 0,
   )
   let ledger = facts.ledger
-  let mutated = LaunchDecisionFacts { ledger: LaunchGateLedger {
+  let mutated = gunbc.roadmap.roadmap_launch_admission.LaunchDecisionFacts { ledger: gunbc.roadmap.roadmap_launch_admission.LaunchGateLedger {
     instance: ledger.instance,
     transition: ledger.transition,
     revision: ledger.revision,
     node: ledger.node,
     readiness: ledger.readiness,
     live: ledger.live,
-    capacity: GatePassed,
-    cause: GatePassed,
+    capacity: gunbc.roadmap.roadmap_launch_admission.GatePassed,
+    cause: gunbc.roadmap.roadmap_launch_admission.GatePassed,
   }, identity: facts.identity }
-  not_ready_missing(a: launch_admission_of_facts(f: mutated), gap: "dependencies")
+  not_ready_missing(a: gunbc.roadmap.roadmap_launch_admission.launch_admission_of_facts(f: mutated), gap: "dependencies")
 }
 
 test fn witness_timer_in_manual_ready_refused_cause_not_permitted() -> Bool {
-  match decide(cause: Timer, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id()) {
-    LaunchRefused { refusal } =>
+  match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Timer, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: parent_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } =>
       match refusal {
-        LaunchCauseNotPermitted { cause, mode } =>
-          (match cause { Timer => true Operator => false OperatorOrder { order_id: _ } => false }) && spawn_mode_label(m: mode) == "manual_ready"
+        gunbc.roadmap.roadmap_launch_admission.LaunchCauseNotPermitted { cause, mode } =>
+          (match cause { gunbc.roadmap.roadmap_spawn_mode.Timer => true gunbc.roadmap.roadmap_spawn_mode.Operator => false gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: _ } => false }) && gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: mode) == "manual_ready"
         _ => false
       }
-    LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
   }
 }
 
 test fn witness_timer_fold_in_manual_ready_starts_nothing() -> Bool {
-  let outcomes = belt_tick_admit_and_spawn(
-    instance: srv1_live_dashboard_instance(),
-    candidates: [ DesiredMember { node_id: parent_key(), node: canary_parent() } ],
-    standing: launch_fixture_standing_clear(mode: ManualReady),
+  let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_tick_admit_and_spawn(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    candidates: [ gunbc.roadmap.roadmap_belt.DesiredMember { node: test.claim.roadmap.roadmap_launch_canary_witness.canary_parent() } ],
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady),
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
-    && all(outcomes, o => belt_dispatch_status_label(r: o) == "cause_not_permitted_by_mode")
+    && all(outcomes, o => gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: o) == "cause_not_permitted_by_mode")
 }
 
 test fn witness_timer_in_automatic_ready_is_admitted() -> Bool {
-  match decide(cause: Timer, standing: launch_fixture_standing_clear(mode: AutomaticReady), g: graph(), node_id: parent_id()) {
-    LaunchAdmitted { identity } => (match identity.cause { Timer => true Operator => false OperatorOrder { order_id: _ } => false })
-    LaunchRefused { refusal: _ } => false
+  match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Timer, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady), g: graph(), node_id: parent_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } => (match identity.cause { gunbc.roadmap.roadmap_spawn_mode.Timer => true gunbc.roadmap.roadmap_spawn_mode.Operator => false gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: _ } => false })
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false
   }
 }
 
 test fn witness_production_mode_is_manual_ready() -> Bool {
-  spawn_mode_label(m: roadmap_belt_production_spawn_mode) == "manual_ready"
+  gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: gunbc.roadmap.roadmap_spawn_mode.roadmap_belt_production_spawn_mode) == "manual_ready"
 }
 
 test fn witness_paused_refuses_both_causes() -> Bool {
-  refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: Paused), g: graph(), node_id: parent_id()), label: "cause_not_permitted_by_mode")
-    && refused_as(a: decide(cause: Timer, standing: launch_fixture_standing_clear(mode: Paused), g: graph(), node_id: parent_id()), label: "cause_not_permitted_by_mode")
+  refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.Paused), g: graph(), node_id: parent_id()), label: "cause_not_permitted_by_mode")
+    && refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Timer, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.Paused), g: graph(), node_id: parent_id()), label: "cause_not_permitted_by_mode")
 }
 
-fn action_of(a: LaunchAdmission) -> WorkAction? {
-  dispatch_action(lifecycle: OpenLifecycle, admission: a).first()
+fn action_of(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission) -> gunbc.roadmap.roadmap_presentation.WorkAction? {
+  gunbc.roadmap.roadmap_presentation.dispatch_action(lifecycle: gunbc.roadmap.roadmap_presentation.OpenLifecycle, admission: a).first()
 }
 
 test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> Bool {
-  let drifted = launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_unobserved(), live: [], max_concurrent: 3)
-  let ui = decide(cause: Operator, standing: drifted, g: graph(), node_id: parent_id())
-  let backend = belt_tick_admit_and_spawn(
-    instance: srv1_live_dashboard_instance(),
-    candidates: [ DesiredMember { node_id: parent_key(), node: canary_parent() } ],
-    standing: launch_fixture_standing(mode: AutomaticReady, revision: launch_fixture_revision_unobserved(), live: [], max_concurrent: 3),
+  let drifted = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_unobserved(), live: [], max_concurrent: 3)
+  let ui = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: drifted, g: graph(), node_id: parent_id())
+  let backend = gunbc.roadmap.roadmap_belt_actuate.belt_tick_admit_and_spawn(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    candidates: [ gunbc.roadmap.roadmap_belt.DesiredMember { node: test.claim.roadmap.roadmap_launch_canary_witness.canary_parent() } ],
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_unobserved(), live: [], max_concurrent: 3),
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
@@ -266,17 +211,17 @@ test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> 
   match action_of(a: ui) {
     Absent => false
     Present { value: action } =>
-      (match action.availability { ActionUnavailable => true ActionAvailable => false })
+      (match action.availability { gunbc.roadmap.roadmap_presentation.ActionUnavailable => true gunbc.roadmap.roadmap_presentation.ActionAvailable => false })
         && action.label == "deployed_revision_unobserved"
         && (match backend.first() {
           Absent => false
           Present { value: o } =>
-            belt_dispatch_status_label(r: o) == action.label
+            gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: o) == action.label
               && (match o {
-                SpawnNotAdmitted { node_id: _, refusal } =>
-                  launch_refusal_reason(r: refusal) == action.detail
+                gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal } =>
+                  gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: refusal) == action.detail
                     && (match refusal {
-                      LaunchRevisionUnobserved { cause } => cause != ""
+                      gunbc.roadmap.roadmap_launch_admission.LaunchRevisionUnobserved { cause } => cause != ""
                       _ => false
                     })
                 _ => false
@@ -286,49 +231,49 @@ test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> 
 }
 
 test fn witness_admitted_row_renders_primary_available_action() -> Bool {
-  match action_of(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id())) {
+  match action_of(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: parent_id())) {
     Absent => false
     Present { value: action } =>
-      (match action.availability { ActionAvailable => true ActionUnavailable => false })
-        && (match action.priority { PrimaryAction => true SecondaryAction => false DiagnosticAction => false })
+      (match action.availability { gunbc.roadmap.roadmap_presentation.ActionAvailable => true gunbc.roadmap.roadmap_presentation.ActionUnavailable => false })
+        && (match action.priority { gunbc.roadmap.roadmap_presentation.PrimaryAction => true gunbc.roadmap.roadmap_presentation.SecondaryAction => false gunbc.roadmap.roadmap_presentation.DiagnosticAction => false })
         && action.label == "admitted"
   }
 }
 
 test fn witness_done_lifecycle_renders_no_dispatch_action() -> Bool {
-  count(dispatch_action(lifecycle: DoneLifecycle, admission: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id()))) == 0
+  count(gunbc.roadmap.roadmap_presentation.dispatch_action(lifecycle: gunbc.roadmap.roadmap_presentation.DoneLifecycle, admission: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: parent_id()))) == 0
 }
 
 test fn witness_second_operator_admission_is_already_live() -> Bool {
-  let first = decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id())
-  let running = launch_fixture_session(node_id: parent_key(), process: WorkerProcessRunning { command: "codex" as NonEmptyStr })
+  let first = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: parent_id())
+  let running = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: parent_key(), process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr })
   let second = decide(
-    cause: Operator,
-    standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [running], max_concurrent: 3),
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [running], max_concurrent: 3),
     g: graph(),
     node_id: parent_id(),
   )
-  (match first { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
+  (match first { gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => true gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false })
     && (match second {
-      LaunchRefused { refusal } =>
+      gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } =>
         match refusal {
-          LaunchAlreadyLive { session_name } => session_name == running.session_name
+          gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name } => session_name == running.session_name
           _ => false
         }
-      LaunchAdmitted { identity: _ } => false
+      gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
     })
     && (match second {
-      LaunchRefused { refusal } => belt_dispatch_result_ok(r: SpawnNotAdmitted { node_id: parent_id(), refusal: refusal })
-      LaunchAdmitted { identity: _ } => false
+      gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_result_ok(r: gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: parent_id(), refusal: refusal })
+      gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
     })
 }
 
 test fn witness_retained_dead_pane_refuses_stale_not_live() -> Bool {
-  let dead = launch_fixture_session(node_id: parent_key(), process: WorkerProcessExited { exit_code: 0, last_command: "codex" })
+  let dead = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: parent_key(), process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" })
   refused_as(
     a: decide(
-      cause: Operator,
-      standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [dead], max_concurrent: 3),
+      cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+      standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [dead], max_concurrent: 3),
       g: graph(),
       node_id: parent_id(),
     ),
@@ -337,219 +282,228 @@ test fn witness_retained_dead_pane_refuses_stale_not_live() -> Bool {
 }
 
 test fn witness_two_sessions_for_one_node_refuse_multiplicity() -> Bool {
-  let a = launch_fixture_session(node_id: parent_key(), process: WorkerProcessRunning { command: "codex" as NonEmptyStr })
-  let b = launch_fixture_session(node_id: parent_key(), process: WorkerProcessExited { exit_code: 0, last_command: "codex" })
-  let forward = decide(cause: Operator, standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [a, b], max_concurrent: 3), g: graph(), node_id: parent_id())
-  let reverse = decide(cause: Operator, standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [b, a], max_concurrent: 3), g: graph(), node_id: parent_id())
+  let a = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: parent_key(), process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr })
+  let b = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: parent_key(), process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" })
+  let forward = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [a, b], max_concurrent: 3), g: graph(), node_id: parent_id())
+  let reverse = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [b, a], max_concurrent: 3), g: graph(), node_id: parent_id())
   refused_as(a: forward, label: "session_multiplicity_conflict")
     && refused_as(a: reverse, label: "session_multiplicity_conflict")
 }
 
-fn other_running(id: String) -> RoadmapNode {
-  canary_node(identity: roadmap_launch_canary_child_identity, id: id as RoadmapNodeId, execution: roadmap_launch_canary_execution_contract())
+fn other_running(id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_launch_canary_witness.canary_node(identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity, id: id as gunbc.roadmap.roadmap_model.RoadmapNodeId, execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract())
 }
 
 test fn witness_capacity_refuses_operator_too() -> Bool {
   let occupied = [
-    launch_fixture_session(node_id: "other-1", process: WorkerProcessRunning { command: "codex" as NonEmptyStr }),
-    launch_fixture_session(node_id: "other-2", process: WorkerProcessRunning { command: "codex" as NonEmptyStr }),
+    test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: "other-1", process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr }),
+    test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: "other-2", process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr }),
   ]
-  let full = decide(cause: Operator, standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: occupied, max_concurrent: 2), g: graph(), node_id: parent_id())
-  let room = decide(cause: Operator, standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: occupied, max_concurrent: 3), g: graph(), node_id: parent_id())
+  let full = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: occupied, max_concurrent: 2), g: graph(), node_id: parent_id())
+  let room = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: occupied, max_concurrent: 3), g: graph(), node_id: parent_id())
   (match full {
-    LaunchRefused { refusal } => match refusal { LaunchNoCapacity { occupied: n, max_concurrent: m } => n == 2 && m == 2 _ => false }
-    LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => match refusal { gunbc.roadmap.roadmap_launch_admission.LaunchNoCapacity { occupied: n, max_concurrent: m } => n == 2 && m == 2 _ => false }
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
   })
-    && (match room { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
+    && (match room { gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => true gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false })
 }
 
 test fn witness_launch_admission_refuses_the_lab_at_its_own_ceiling() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
-  let lab_cap = belt_capacity_of_instance(instance: lab)
-  let live_cap = belt_capacity_of_instance(instance: live)
-  belt_free_slots_int(cap: lab_cap, occupied_count: nat_to_int(n: srv1_lab_belt_max_concurrent) - 1) > 0
-    && belt_free_slots_int(cap: lab_cap, occupied_count: nat_to_int(n: srv1_lab_belt_max_concurrent)) == 0
-    && belt_free_slots_int(cap: live_cap, occupied_count: nat_to_int(n: belt_max_concurrent_default) - 1) > 0
-    && belt_free_slots_int(cap: live_cap, occupied_count: nat_to_int(n: belt_max_concurrent_default)) == 0
-    && belt_free_slots_int(cap: lab_cap, occupied_count: nat_to_int(n: belt_max_concurrent_default)) > 0
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab_cap = gunbc.roadmap.roadmap_belt_actuate.belt_capacity_of_instance(instance: lab)
+  let live_cap = gunbc.roadmap.roadmap_belt_actuate.belt_capacity_of_instance(instance: live)
+  gunbc.roadmap.roadmap_belt.belt_free_slots_int(cap: lab_cap, occupied_count: std.integer.nat_to_int(n: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_belt_max_concurrent) - 1) > 0
+    && gunbc.roadmap.roadmap_belt.belt_free_slots_int(cap: lab_cap, occupied_count: std.integer.nat_to_int(n: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_belt_max_concurrent)) == 0
+    && gunbc.roadmap.roadmap_belt.belt_free_slots_int(cap: live_cap, occupied_count: std.integer.nat_to_int(n: gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default) - 1) > 0
+    && gunbc.roadmap.roadmap_belt.belt_free_slots_int(cap: live_cap, occupied_count: std.integer.nat_to_int(n: gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default)) == 0
+    && gunbc.roadmap.roadmap_belt.belt_free_slots_int(cap: lab_cap, occupied_count: std.integer.nat_to_int(n: gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default)) > 0
 }
 
-fn refused_cause_not_permitted_in(a: LaunchAdmission, mode_label: String) -> Bool {
+fn refused_cause_not_permitted_in(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission, mode_label: String) -> Bool {
   match a {
-    LaunchRefused { refusal } => match refusal { LaunchCauseNotPermitted { cause: _, mode } => spawn_mode_label(m: mode) == mode_label _ => false }
-    LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => match refusal { gunbc.roadmap.roadmap_launch_admission.LaunchCauseNotPermitted { cause: _, mode } => gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: mode) == mode_label _ => false }
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
   }
 }
 
-test fn witness_the_lab_admits_both_causes_and_live_admits_only_the_operator() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
-  let lab_standing = launch_fixture_standing(mode: dashboard_instance_spawn_mode(instance: lab), revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
-  let live_standing = launch_fixture_standing(mode: dashboard_instance_spawn_mode(instance: live), revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
-  (match decide(cause: Timer, standing: lab_standing, g: graph(), node_id: parent_id()) { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
-    && (match decide(cause: Operator, standing: lab_standing, g: graph(), node_id: parent_id()) { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
-    && refused_cause_not_permitted_in(a: decide(cause: Timer, standing: live_standing, g: graph(), node_id: parent_id()), mode_label: "manual_ready")
-    && (match decide(cause: Operator, standing: live_standing, g: graph(), node_id: parent_id()) { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
-    && spawn_mode_label(m: dashboard_instance_spawn_mode(instance: lab)) == "automatic_ready"
-    && spawn_mode_label(m: dashboard_instance_spawn_mode(instance: live)) == spawn_mode_label(m: roadmap_belt_production_spawn_mode)
+fn admitted(a: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission) -> Bool {
+  match a { gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => true gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false }
+}
+
+fn instance_admits_the_causes_its_mode_permits(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  let mode = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_spawn_mode(instance: instance)
+  let standing = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: mode, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 3)
+  let timer = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Timer, standing: standing, g: graph(), node_id: parent_id())
+  let operator = decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: standing, g: graph(), node_id: parent_id())
+  match mode {
+    gunbc.roadmap.roadmap_spawn_mode.AutomaticReady => admitted(a: timer) && admitted(a: operator)
+    gunbc.roadmap.roadmap_spawn_mode.ManualReady => refused_cause_not_permitted_in(a: timer, mode_label: "manual_ready") && admitted(a: operator)
+    gunbc.roadmap.roadmap_spawn_mode.Paused => refused_cause_not_permitted_in(a: timer, mode_label: "paused") && refused_cause_not_permitted_in(a: operator, mode_label: "paused")
+  }
+}
+
+test fn witness_each_instance_admits_the_causes_its_spawn_mode_permits() -> Bool {
+  instance_admits_the_causes_its_mode_permits(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
+    && instance_admits_the_causes_its_mode_permits(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+    && gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_spawn_mode(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())) == gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: gunbc.roadmap.roadmap_spawn_mode.roadmap_belt_production_spawn_mode)
 }
 
 test fn witness_reserved_launches_consume_capacity() -> Bool {
   refused_as(
-    a: launch_admission(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), graph: graph(), merged: [], node_id: parent_id(), reserved: 3),
+    a: gunbc.roadmap.roadmap_launch_admission.launch_admission(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), graph: graph(), merged: [], node_id: parent_id(), reserved: 3),
     label: "no_capacity",
   )
 }
 
 test fn witness_instance_gate_precedes_dependencies() -> Bool {
-  refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_observe_only(), g: graph_child_contracted(), node_id: child_id()), label: "disabled")
+  refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_observe_only(), g: graph_child_contracted(), node_id: child_id()), label: "disabled")
 }
 
 test fn witness_observe_only_standing_refuses_without_observation() -> Bool {
-  match decide(cause: Operator, standing: LaunchHostObserveOnly { instance_id: "preview" }, g: graph(), node_id: parent_id()) {
-    LaunchRefused { refusal } =>
+  match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: (gunbc.roadmap.roadmap_launch_admission.LaunchHostObserveOnly { instance_id: "preview" }), g: graph(), node_id: parent_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } =>
       match refusal {
-        LaunchInstanceActuationRefused { instance_id, reason } =>
+        gunbc.roadmap.roadmap_launch_admission.LaunchInstanceActuationRefused { instance_id, reason } =>
           instance_id == "preview" && string_contains(s: reason, pattern: "before observation, provider preflight, or worktree creation")
         _ => false
       }
-    LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
   }
 }
 
 test fn witness_transition_gate_precedes_dependencies() -> Bool {
-  refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_transition_inhibited(), g: graph_child_contracted(), node_id: child_id()), label: "deployment_transition_inhibited")
+  refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_transition_inhibited(), g: graph_child_contracted(), node_id: child_id()), label: "deployment_transition_inhibited")
 }
 
 test fn witness_revision_gate_precedes_node_gates() -> Bool {
   refused_as(
-    a: decide(cause: Operator, standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_unobserved(), live: [], max_concurrent: 3), g: graph(), node_id: "no-such-node"),
+    a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_unobserved(), live: [], max_concurrent: 3), g: graph(), node_id: "no-such-node"),
     label: "deployed_revision_unobserved",
   )
 }
 
 test fn witness_unknown_node_refused() -> Bool {
-  refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: "no-such-node"), label: "node_not_found")
+  refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: "no-such-node"), label: "node_not_found")
 }
 
 test fn witness_authority_unobserved_refused_after_host_gates() -> Bool {
-  refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: LaunchGraphUnobserved { detail: "fixture refusal" }, node_id: parent_id()), label: "authority_refused")
-    && refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_observe_only(), g: LaunchGraphUnobserved { detail: "fixture refusal" }, node_id: parent_id()), label: "disabled")
+  refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: gunbc.roadmap.roadmap_launch_admission.LaunchGraphUnobserved { detail: "fixture refusal" }, node_id: parent_id()), label: "authority_refused")
+    && refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_observe_only(), g: gunbc.roadmap.roadmap_launch_admission.LaunchGraphUnobserved { detail: "fixture refusal" }, node_id: parent_id()), label: "disabled")
 }
 
 test fn witness_accepted_parent_relaunch_refused_not_in_plan() -> Bool {
-  refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph_parent_accepted(), node_id: parent_id()), label: "node_not_found")
+  refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph_parent_accepted(), node_id: parent_id()), label: "node_not_found")
 }
 
 test fn witness_accepted_parent_unlocks_child() -> Bool {
-  match decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph_parent_accepted(), node_id: child_id()) {
-    LaunchAdmitted { identity } => launch_identity_node_id_text(id: identity) == child_key()
-    LaunchRefused { refusal: _ } => false
+  match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph_parent_accepted(), node_id: child_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: identity) == child_key()
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false
   }
 }
 
-fn unbound_child() -> RoadmapNode {
-  canary_node(
-    identity: roadmap_launch_canary_child_identity,
-    id: roadmap_launch_canary_child_node_id(),
-    execution: ExecutionContractUnspecified,
+fn unbound_child() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_launch_canary_witness.canary_node(
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity,
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
   )
 }
 
 test fn witness_unspecified_contract_refused_where_frontier_admits() -> Bool {
-  let doc = canary_doc(nodes: [unbound_child()], edges: [])
-  let frontier_admits = any(spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: []).ready, n => n.node == roadmap_launch_canary_child_node_id())
+  let doc = test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [unbound_child()], edges: [])
+  let frontier_admits = any(gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: []).ready, n => n.node == gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id())
   frontier_admits
-    && not_ready_missing(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: launch_graph_of_document(doc: doc, accepted: [], withheld: [], receipt_mismatched: []), node_id: child_id()), gap: "contract")
+    && not_ready_missing(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: doc, accepted: [], withheld: [], receipt_mismatched: []), node_id: child_id()), gap: "contract")
 }
 
 test fn witness_static_render_refuses_at_instance_gate() -> Bool {
-  match decide(cause: Operator, standing: launch_host_unobserved_static_render(), g: graph(), node_id: parent_id()) {
-    LaunchRefused { refusal } =>
+  match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(), g: graph(), node_id: parent_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } =>
       match refusal {
-        LaunchNoActuatingInstance { reason } => string_contains(s: reason, pattern: "no dashboard instance")
+        gunbc.roadmap.roadmap_launch_admission.LaunchNoActuatingInstance { reason } => string_contains(s: reason, pattern: "no dashboard instance")
         _ => false
       }
-    LaunchAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
   }
 }
 
-fn labels_distinct(labels: List<String>) -> Bool {
+fn labels_distinct(labels: std.types.List<String>) -> Bool {
   all(labels, l => count(filter(labels, x => x == l)) == 1)
 }
 
 test fn witness_refusal_labels_are_distinct_and_total() -> Bool {
-  let labels = map(launch_refusal_exemplars(), r => launch_refusal_label(r: r))
+  let labels = map(gunbc.roadmap.roadmap_launch_admission.launch_refusal_exemplars(), r => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: r))
   count(labels) == 19 && labels_distinct(labels: labels)
 }
 
 test fn witness_contract_text_carries_gate_order_and_digest_is_hex16() -> Bool {
-  let text = launch_admission_contract_text()
-  let hex = launch_admission_contract_digest_hex()
+  let text = gunbc.roadmap.roadmap_launch_admission.launch_admission_contract_text()
+  let hex = gunbc.roadmap.roadmap_launch_admission.launch_admission_contract_digest_hex()
   string_contains(s: text, pattern: "gates=instance>transition>revision>node>readiness>live>capacity>cause")
     && string_contains(s: text, pattern: "not_ready")
     && string_contains(s: text, pattern: "modes=paused,manual_ready,automatic_ready")
     && string_length(s: hex) == 16
-    && count(launch_gate_names()) == 8
+    && count(gunbc.roadmap.roadmap_launch_admission.launch_gate_names()) == 8
 }
 
-fn rlm_identity_of(id: String) -> MintedIdentity {
+fn rlm_identity_of(id: String) -> gunbc.planning.piece.MintedIdentity {
   if id == parent_id() {
-    roadmap_launch_canary_parent_identity
+    gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_identity
   } else if id == child_id() {
-    roadmap_launch_canary_child_identity
+    gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity
   } else {
-    "rnfx_RLMTHIRDCANARY" as MintedIdentity
+    "rnfx_RLMTHIRDCANARY" as gunbc.planning.piece.MintedIdentity
   }
 }
 
-fn rlm_ready_node(id: String) -> RoadmapNode {
-  canary_node(
+fn rlm_ready_node(id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_launch_canary_witness.canary_node(
     identity: rlm_identity_of(id: id),
-    id: id as RoadmapNodeId,
-    execution: roadmap_launch_canary_execution_contract(),
+    id: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
   )
 }
 
-fn rlm_centered_ids() -> List<String> {
+fn rlm_centered_ids() -> std.types.List<String> {
   [parent_id(), child_id(), "rlm-third-canary"]
 }
 
-fn rlm_three_ready() -> List<RoadmapNode> {
+fn rlm_three_ready() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   rlm_centered_ids() |> map(id => rlm_ready_node(id: id))
 }
 
-fn rlm_three_graph() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: rlm_three_ready(), edges: []), accepted: [], withheld: [], receipt_mismatched: [])
+fn rlm_three_graph() -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: rlm_three_ready(), edges: []), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
-fn rlm_three_candidates() -> List<DesiredMember> {
-  rlm_three_ready() |> map(n => DesiredMember { node_id: n.identity as String, node: n })
+fn rlm_three_candidates() -> std.types.List<gunbc.roadmap.roadmap_belt.DesiredMember> {
+  rlm_three_ready() |> map(n => gunbc.roadmap.roadmap_belt.DesiredMember { node: n })
 }
 
-fn decision_admits_node(d: BeltLaunchDecision, id: String) -> Bool {
+fn decision_admits_node(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision, id: String) -> Bool {
   match d {
-    BeltLaunchDecided { member: _, launch } => launch_identity_node_id_text(id: launch) == id
-    BeltLaunchWithheld { node_id: _, refusal: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: launch) == id
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal: _ } => false
   }
 }
 
-fn decision_withheld_as(d: BeltLaunchDecision, id: String, label: String) -> Bool {
+fn decision_withheld_as(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision, id: String, label: String) -> Bool {
   match d {
-    BeltLaunchDecided { member: _, launch: _ } => false
-    BeltLaunchWithheld { node_id, refusal } => node_id == id && launch_refusal_label(r: refusal) == label
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id, refusal } => node_id == id && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: refusal) == label
   }
 }
 
-fn nth(ds: List<BeltLaunchDecision>, n: Int) -> BeltLaunchDecision? {
+fn nth(ds: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision>, n: Int) -> gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision? {
   ds.skip(n: n).first()
 }
 
 test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
-  let ds = belt_tick_admit(
+  let ds = gunbc.roadmap.roadmap_belt_actuate.belt_tick_admit(
     candidates: rlm_three_candidates(),
-    standing: launch_fixture_standing(mode: AutomaticReady, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 1),
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
   )
@@ -559,7 +513,7 @@ test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
     && (match nth(ds: ds, n: 2) {
       Present { value: d } =>
         match d {
-          BeltLaunchWithheld { node_id: _, refusal: LaunchNoCapacity { occupied, max_concurrent } } => occupied == 1 && max_concurrent == 1
+          gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoCapacity { occupied, max_concurrent } } => occupied == 1 && max_concurrent == 1
           _ => false
         }
       Absent => false
@@ -567,47 +521,47 @@ test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
 }
 
 test fn witness_three_candidates_manual_ready_all_reach_cause_gate() -> Bool {
-  let ds = belt_tick_admit(
+  let ds = gunbc.roadmap.roadmap_belt_actuate.belt_tick_admit(
     candidates: rlm_three_candidates(),
-    standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 1),
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
   )
   count(ds) == 3
     && all(ds, d => match d {
-      BeltLaunchWithheld { node_id: _, refusal: LaunchCauseNotPermitted { cause: Timer, mode: ManualReady } } => true
+      gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchCauseNotPermitted { cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady } } => true
       _ => false
     })
 }
 
-fn pass_withholds_every_desired_as(pass: BeltLaunchPass, label: String) -> Bool {
+fn pass_withholds_every_desired_as(pass: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchPass, label: String) -> Bool {
   count(pass.decisions) == 1
     && all(pass.decisions, d => decision_withheld_as(d: d, id: parent_id(), label: label))
     && count(pass.teardowns) == 0
-    && belt_reconcile_upsert_count(r: pass.reconcile) == 0
-    && (match pass.host_refusal { Present { value: r } => launch_refusal_label(r: r) == label Absent => false })
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: pass.reconcile) == 0
+    && (match pass.host_refusal { Present { value: r } => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: r) == label Absent => false })
 }
 
-fn page_label_and_reason_match(standing: LaunchHostStanding, label: String, pass: BeltLaunchPass) -> Bool {
-  match action_of(a: decide(cause: Operator, standing: standing, g: graph(), node_id: parent_id())) {
+fn page_label_and_reason_match(standing: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, label: String, pass: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchPass) -> Bool {
+  match action_of(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: standing, g: graph(), node_id: parent_id())) {
     Absent => false
     Present { value: action } =>
       action.label == label
-        && (match action.availability { ActionUnavailable => true ActionAvailable => false })
+        && (match action.availability { gunbc.roadmap.roadmap_presentation.ActionUnavailable => true gunbc.roadmap.roadmap_presentation.ActionAvailable => false })
         && all(pass.decisions, d => match d {
-          BeltLaunchWithheld { node_id: _, refusal } =>
-            launch_refusal_reason(r: refusal) == action.detail
-              && belt_dispatch_status_label(r: SpawnNotAdmitted { node_id: parent_id(), refusal: refusal }) == action.label
-          BeltLaunchDecided { member: _, launch: _ } => false
+          gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal } =>
+            gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: refusal) == action.detail
+              && gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: parent_id(), refusal: refusal }) == action.label
+          gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _ } => false
         })
   }
 }
 
-fn timer_pass_over_canary(standing: LaunchHostStanding) -> BeltLaunchPass {
-  belt_tick_launch_pass(
+fn timer_pass_over_canary(standing: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding) -> gunbc.roadmap.roadmap_belt_actuate.BeltLaunchPass {
+  gunbc.roadmap.roadmap_belt_actuate.belt_tick_launch_pass(
     standing: standing,
-    state: AutomaticReady,
-    frontier: spawn_frontier(doc: canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()]),
+    state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady,
+    frontier: gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent(), test.claim.roadmap.roadmap_launch_canary_witness.canary_child()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()]),
       merged: [], accepted: [], withheld: [], receipt_mismatched: [],
     ),
     graph: graph(),
@@ -617,102 +571,102 @@ fn timer_pass_over_canary(standing: LaunchHostStanding) -> BeltLaunchPass {
 }
 
 test fn witness_timer_pass_transition_halt_refuses_every_desired_node() -> Bool {
-  let standing = launch_fixture_standing_halt_transition()
+  let standing = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_halt_transition()
   let pass = timer_pass_over_canary(standing: standing)
   pass_withholds_every_desired_as(pass: pass, label: "deployment_transition_inhibited")
     && page_label_and_reason_match(standing: standing, label: "deployment_transition_inhibited", pass: pass)
 }
 
 test fn witness_timer_pass_revision_unobserved_refuses_before_sessions() -> Bool {
-  let standing = launch_fixture_standing_halt_unobserved()
+  let standing = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_halt_unobserved()
   let pass = timer_pass_over_canary(standing: standing)
   pass_withholds_every_desired_as(pass: pass, label: "deployed_revision_unobserved")
     && page_label_and_reason_match(standing: standing, label: "deployed_revision_unobserved", pass: pass)
-    && (match standing { LaunchHostHalted { instance_id: _, gate: HostRevisionGate, refusal: _ } => true _ => false })
+    && (match standing { gunbc.roadmap.roadmap_launch_admission.LaunchHostHalted { instance_id: _, gate: gunbc.roadmap.roadmap_launch_admission.HostRevisionGate, refusal: _ } => true _ => false })
 }
 
 test fn witness_timer_pass_sessions_unobserved_is_shared_refusal() -> Bool {
-  let standing = launch_fixture_standing_sessions_unobserved(mode: AutomaticReady)
+  let standing = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_sessions_unobserved(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady)
   let pass = timer_pass_over_canary(standing: standing)
   pass_withholds_every_desired_as(pass: pass, label: "observe_refused")
     && page_label_and_reason_match(standing: standing, label: "observe_refused", pass: pass)
 }
 
 test fn witness_halted_ledger_marks_later_gates_not_reached() -> Bool {
-  let l = launch_decision_facts(cause: Timer, standing: launch_fixture_standing_halt_transition(), graph: graph(), merged: [], node_id: parent_id(), reserved: 0).ledger
-  (match l.instance { GatePassed => true _ => false })
-    && (match l.transition { GateRefused { refusal: LaunchTransitionInhibited { reason: _ } } => true _ => false })
-    && (match l.revision { GateNotReached => true _ => false })
-    && (match l.live { GateNotReached => true _ => false })
-    && (match launch_host_refusal(standing: launch_fixture_standing_transition_inhibited()) {
-      Present { value: LaunchTransitionInhibited { reason: _ } } => true
+  let l = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(cause: gunbc.roadmap.roadmap_spawn_mode.Timer, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_halt_transition(), graph: graph(), merged: [], node_id: parent_id(), reserved: 0).ledger
+  (match l.instance { gunbc.roadmap.roadmap_launch_admission.GatePassed => true _ => false })
+    && (match l.transition { gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchTransitionInhibited { reason: _ } } => true _ => false })
+    && (match l.revision { gunbc.roadmap.roadmap_launch_admission.GateNotReached => true _ => false })
+    && (match l.live { gunbc.roadmap.roadmap_launch_admission.GateNotReached => true _ => false })
+    && (match gunbc.roadmap.roadmap_launch_admission.launch_host_refusal(standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_transition_inhibited()) {
+      Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchTransitionInhibited { reason: _ } } => true
       _ => false
     })
 }
 
 test fn witness_timer_pass_clear_host_decides_ready_parent() -> Bool {
-  let pass = timer_pass_over_canary(standing: launch_fixture_standing_clear(mode: AutomaticReady))
+  let pass = timer_pass_over_canary(standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady))
   count(pass.decisions) == 1
     && all(pass.decisions, d => decision_admits_node(d: d, id: parent_key()))
-    && belt_reconcile_upsert_count(r: pass.reconcile) == 1
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: pass.reconcile) == 1
     && (match pass.host_refusal { Absent => true Present { value: _ } => false })
 }
 
 test fn witness_unobserved_process_occupies_a_slot() -> Bool {
-  let unknown = launch_fixture_session(node_id: "some-other-node", process: WorkerProcessUnobserved { reason: "pane unreadable" as NonEmptyStr })
+  let unknown = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: "some-other-node", process: gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "pane unreadable" as std.types.NonEmptyStr })
   match decide(
-    cause: Operator,
-    standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [unknown], max_concurrent: 1),
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [unknown], max_concurrent: 1),
     g: graph(),
     node_id: parent_id(),
   ) {
-    LaunchRefused { refusal: LaunchNoCapacity { occupied, max_concurrent } } => occupied == 1 && max_concurrent == 1
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoCapacity { occupied, max_concurrent } } => occupied == 1 && max_concurrent == 1
     _ => false
   }
 }
 
 test fn witness_exited_or_absent_process_frees_its_slot() -> Bool {
-  let exited = launch_fixture_session(node_id: "some-other-node", process: WorkerProcessExited { exit_code: 0, last_command: "codex" })
-  let absent = launch_fixture_session(node_id: "another-node", process: WorkerProcessAbsent)
+  let exited = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: "some-other-node", process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" })
+  let absent = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_session(node_id: "another-node", process: gunbc.worker_lifecycle.WorkerProcessAbsent)
   one_slot_admits_parent_beside(live: [exited]) && one_slot_admits_parent_beside(live: [absent])
 }
 
-fn one_slot_admits_parent_beside(live: List<LaunchCensusRow>) -> Bool {
+fn one_slot_admits_parent_beside(live: std.types.List<gunbc.roadmap.roadmap_launch_admission.LaunchCensusRow>) -> Bool {
   match decide(
-    cause: Operator,
-    standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: live, max_concurrent: 1),
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: live, max_concurrent: 1),
     g: graph(),
     node_id: parent_id(),
   ) {
-    LaunchAdmitted { identity: _ } => true
-    LaunchRefused { refusal: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => true
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => false
   }
 }
 
-fn identity_parity(a: LaunchIdentity, b: LaunchIdentity) -> Bool {
+fn identity_parity(a: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity, b: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity) -> Bool {
   a.node_id == b.node_id
     && a.instance_id == b.instance_id
     && a.revision == b.revision
-    && spawn_mode_label(m: a.mode) == spawn_mode_label(m: b.mode)
+    && gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: a.mode) == gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: b.mode)
 }
 
 test fn witness_page_post_timer_bind_one_identity() -> Bool {
-  let standing = launch_fixture_standing_clear(mode: AutomaticReady)
-  let page = match action_of(a: decide(cause: Operator, standing: standing, g: graph(), node_id: parent_id())) {
+  let standing = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady)
+  let page = match action_of(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: standing, g: graph(), node_id: parent_id())) {
     Present { value: action } => action.launch
     Absent => none
   }
-  let post = match decide(cause: Operator, standing: standing, g: graph(), node_id: parent_id()) {
-    LaunchAdmitted { identity } => Present { value: identity }
-    LaunchRefused { refusal: _ } => none
+  let post = match decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: standing, g: graph(), node_id: parent_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } => Present { value: identity }
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } => none
   }
-  let timer = match (belt_tick_admit(
-    candidates: [ DesiredMember { node_id: parent_key(), node: canary_parent() } ],
+  let timer = match (gunbc.roadmap.roadmap_belt_actuate.belt_tick_admit(
+    candidates: [ (gunbc.roadmap.roadmap_belt.DesiredMember { node: test.claim.roadmap.roadmap_launch_canary_witness.canary_parent() }) ],
     standing: standing,
     graph: graph(),
     merged: [],
   )).first() {
-    Present { value: BeltLaunchDecided { member: _, launch } } => Present { value: launch }
+    Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } } => Present { value: launch }
     _ => none
   }
   match page {
@@ -725,184 +679,184 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
             Absent => false
             Present { value: t } =>
               identity_parity(a: p, b: q) && identity_parity(a: p, b: t)
-                && launch_cause_label(c: p.cause) == "operator"
-                && launch_cause_label(c: q.cause) == "operator"
-                && launch_cause_label(c: t.cause) == "timer"
-                && launch_identity_node_id_text(id: p) == parent_key()
-                && p.instance_id == launch_fixture_instance_id()
-                && launch_identity_revision_hex(id: p) == launch_fixture_desired_hex
+                && gunbc.roadmap.roadmap_spawn_mode.launch_cause_label(c: p.cause) == "operator"
+                && gunbc.roadmap.roadmap_spawn_mode.launch_cause_label(c: q.cause) == "operator"
+                && gunbc.roadmap.roadmap_spawn_mode.launch_cause_label(c: t.cause) == "timer"
+                && gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: p) == parent_key()
+                && p.instance_id == test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id()
+                && gunbc.roadmap.roadmap_launch_admission.launch_identity_revision_hex(id: p) == test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_desired_hex
           }
       }
   }
 }
 
 test fn witness_spawn_outcome_json_carries_launch_identity() -> Bool {
-  let id = launch_fixture_identity(node_id: parent_key(), cause: Operator, mode: ManualReady)
-  let spawned = serialize_json(v: belt_spawn_outcome_json(o: Spawned { node_id: parent_id(), session_name: "s", provider: "codex", launch: id }))
-  let failed = serialize_json(v: belt_spawn_outcome_json(o: SpawnFailed { node_id: parent_id(), step: "git", detail: "d", provider: "codex", launch: id }))
+  let id = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: parent_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Operator, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady)
+  let spawned = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_outcome_json(o: gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: parent_id(), session_name: "s", provider: "codex", launch: id }))
+  let failed = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_outcome_json(o: gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: parent_id(), step: "git", detail: "d", provider: "codex", launch: id }))
   string_contains(s: spawned, pattern: "\"launch\"")
     && string_contains(s: spawned, pattern: "\"cause\": \"operator\"")
     && string_contains(s: spawned, pattern: "\"mode\": \"manual_ready\"")
-    && string_contains(s: spawned, pattern: launch_fixture_instance_id() as String)
-    && string_contains(s: spawned, pattern: launch_fixture_desired_hex)
+    && string_contains(s: spawned, pattern: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_instance_id() as String)
+    && string_contains(s: spawned, pattern: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_desired_hex)
     && string_contains(s: failed, pattern: "\"launch\"")
-    && string_contains(s: failed, pattern: launch_fixture_desired_hex)
+    && string_contains(s: failed, pattern: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_desired_hex)
 }
 
 test fn witness_tick_receipt_round_trips_launch_identities() -> Bool {
-  let id = launch_fixture_identity(node_id: parent_key(), cause: Timer, mode: AutomaticReady)
-  let receipt = BeltTickReceipt {
+  let id = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: parent_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady)
+  let receipt = gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt {
     observed_at: "2026-08-30T00:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: ManualReady },
+    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
     launches: [id],
-    spawn_pass: BeltPassRecorded,
-    teardown_pass: BeltPassRecorded,
-    discovery_pass: BeltPassRecorded,
+    spawn_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
+    teardown_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
+    discovery_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
     slots_cutover_pass: BeltPassDeferred { reason: "witness fixture: the cutover pass did not run" },
   }
-  match belt_tick_receipt_decode(raw: serialize_json(v: belt_tick_receipt_json_value(receipt: receipt))) {
-    BeltTickReceiptPresent { receipt: back } =>
+  match gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_json_value(receipt: receipt))) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: back } =>
       count(back.launches) == 1
-        && all(back.launches, l => identity_parity(a: l, b: id) && launch_cause_label(c: l.cause) == "timer")
-    BeltTickReceiptAbsent => false
-    BeltTickReceiptUnreadable { reason: _ } => false
+        && all(back.launches, l => identity_parity(a: l, b: id) && gunbc.roadmap.roadmap_spawn_mode.launch_cause_label(c: l.cause) == "timer")
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: _ } => false
   }
 }
 
-fn staged(standing: LaunchHostStanding, g: LaunchGraphStanding, node_id: String) -> LaunchStagedAdmission {
-  launch_admission_staged(cause: Operator, standing: standing, graph: g, merged: [], node_id: node_id, reserved: 0)
+fn staged(standing: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, g: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding, node_id: String) -> gunbc.roadmap.roadmap_launch_admission.LaunchStagedAdmission {
+  gunbc.roadmap.roadmap_launch_admission.launch_admission_staged(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: standing, graph: g, merged: [], node_id: node_id, reserved: 0)
 }
 
-fn stage_not_ready_missing(st: LaunchStagedAdmission, gap: String) -> Bool {
+fn stage_not_ready_missing(st: gunbc.roadmap.roadmap_launch_admission.LaunchStagedAdmission, gap: String) -> Bool {
   match st {
-    LaunchStageDecided { admission } => not_ready_missing(a: admission, gap: gap)
-    LaunchStageNeedsSessions => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchStageDecided { admission } => not_ready_missing(a: admission, gap: gap)
+    gunbc.roadmap.roadmap_launch_admission.LaunchStageNeedsSessions => false
   }
 }
 
-fn stage_refused_as(st: LaunchStagedAdmission, label: String) -> Bool {
+fn stage_refused_as(st: gunbc.roadmap.roadmap_launch_admission.LaunchStagedAdmission, label: String) -> Bool {
   match st {
-    LaunchStageDecided { admission } => refused_as(a: admission, label: label)
-    LaunchStageNeedsSessions => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchStageDecided { admission } => refused_as(a: admission, label: label)
+    gunbc.roadmap.roadmap_launch_admission.LaunchStageNeedsSessions => false
   }
 }
 
 test fn witness_pending_sessions_unknown_node_decided_without_sessions() -> Bool {
-  stage_refused_as(st: staged(standing: launch_fixture_standing_pending(mode: ManualReady), g: graph(), node_id: "no-such-node"), label: "node_not_found")
+  stage_refused_as(st: staged(standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_pending(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: "no-such-node"), label: "node_not_found")
 }
 
 test fn witness_pending_sessions_contract_missing_decided_without_sessions() -> Bool {
-  stage_not_ready_missing(st: staged(standing: launch_fixture_standing_pending(mode: ManualReady), g: launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), unbound_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: []), node_id: child_id()), gap: "contract")
+  stage_not_ready_missing(st: staged(standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_pending(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: [test.claim.roadmap.roadmap_launch_canary_witness.canary_parent(), unbound_child()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: []), node_id: child_id()), gap: "contract")
 }
 
 test fn witness_pending_sessions_blocked_child_decided_without_sessions() -> Bool {
-  stage_not_ready_missing(st: staged(standing: launch_fixture_standing_pending(mode: ManualReady), g: graph_child_contracted(), node_id: child_id()), gap: "dependencies")
+  stage_not_ready_missing(st: staged(standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_pending(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph_child_contracted(), node_id: child_id()), gap: "dependencies")
 }
 
 test fn witness_pending_sessions_ready_parent_needs_sessions() -> Bool {
-  match staged(standing: launch_fixture_standing_pending(mode: ManualReady), g: graph(), node_id: parent_id()) {
-    LaunchStageNeedsSessions => true
-    LaunchStageDecided { admission: _ } => false
+  match staged(standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_pending(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: parent_id()) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchStageNeedsSessions => true
+    gunbc.roadmap.roadmap_launch_admission.LaunchStageDecided { admission: _ } => false
   }
 }
 
 test fn witness_pending_sessions_completed_admits_ready_parent() -> Bool {
-  let completed = launch_host_with_sessions(standing: launch_fixture_standing_pending(mode: ManualReady), sessions: LaunchSessionsObserved { live: [] })
+  let completed = gunbc.roadmap.roadmap_launch_admission.launch_host_with_sessions(standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_pending(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: [] })
   match staged(standing: completed, g: graph(), node_id: parent_id()) {
-    LaunchStageDecided { admission: LaunchAdmitted { identity } } => launch_identity_node_id_text(id: identity) == parent_key()
+    gunbc.roadmap.roadmap_launch_admission.LaunchStageDecided { admission: gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: identity) == parent_key()
     _ => false
   }
 }
 
 test fn witness_pending_sessions_reaching_full_decision_refuses_live_gate() -> Bool {
-  refused_as(a: decide(cause: Operator, standing: launch_fixture_standing_pending(mode: ManualReady), g: graph(), node_id: parent_id()), label: "gate_not_evaluated")
+  refused_as(a: decide(cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_pending(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady), g: graph(), node_id: parent_id()), label: "gate_not_evaluated")
 }
 
-fn flip_stage(row: LaunchGateRow) -> LaunchGateRow {
-  LaunchGateRow {
+fn flip_stage(row: gunbc.roadmap.roadmap_launch_admission.LaunchGateRow) -> gunbc.roadmap.roadmap_launch_admission.LaunchGateRow {
+  gunbc.roadmap.roadmap_launch_admission.LaunchGateRow {
     gate: row.gate,
-    stage: (match row.stage { PreSessionGate => SessionGate SessionGate => PreSessionGate }),
+    stage: (match row.stage { gunbc.roadmap.roadmap_launch_admission.PreSessionGate => gunbc.roadmap.roadmap_launch_admission.SessionGate gunbc.roadmap.roadmap_launch_admission.SessionGate => gunbc.roadmap.roadmap_launch_admission.PreSessionGate }),
     verdict: row.verdict,
   }
 }
 
 test fn witness_contract_binds_the_session_boundary() -> Bool {
-  let rows = launch_gate_template()
-  let canonical = launch_contract_text_of_rows(rows: rows)
-  let reclassified = launch_contract_text_of_rows(rows: rows |> map(row => if row.gate == "readiness" { flip_stage(row: row) } else { row }))
-  let reordered = launch_contract_text_of_rows(rows: concat(rows.skip(n: 1), rows.take(n: 1)))
-  canonical == launch_admission_contract_text()
+  let rows = gunbc.roadmap.roadmap_launch_admission.launch_gate_template()
+  let canonical = gunbc.roadmap.roadmap_launch_admission.launch_contract_text_of_rows(rows: rows)
+  let reclassified = gunbc.roadmap.roadmap_launch_admission.launch_contract_text_of_rows(rows: rows |> map(row => if row.gate == "readiness" { flip_stage(row: row) } else { row }))
+  let reordered = gunbc.roadmap.roadmap_launch_admission.launch_contract_text_of_rows(rows: concat(rows.skip(n: 1), rows.take(n: 1)))
+  canonical == gunbc.roadmap.roadmap_launch_admission.launch_admission_contract_text()
     && string_contains(s: canonical, pattern: ";pre_session=instance,transition,revision,node,readiness;session=live,capacity,cause")
     && reclassified != canonical
     && reordered != canonical
 }
 
 test fn witness_identity_duplicated_member_names_the_duplication() -> Bool {
-  let doubled = json_object(members: [
-    json_kv(key: "node_id", value: json_string(s: "a")),
-    json_kv(key: "node_id", value: json_string(s: "b")),
+  let doubled = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: "a")),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: "b")),
   ])
-  let not_object = json_string(s: "not an object")
-  (match launch_identity_of_json(doc: doubled) {
-    LaunchIdentityUnreadable { reason } => string_contains(s: reason, pattern: "node_id appears 2 times")
-    LaunchIdentityDecoded { identity: _ } => false
+  let not_object = extdeps.languages.json.emit.json_string(s: "not an object")
+  (match gunbc.roadmap.roadmap_launch_admission.launch_identity_of_json(doc: doubled) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchIdentityUnreadable { reason } => string_contains(s: reason, pattern: "node_id appears 2 times")
+    gunbc.roadmap.roadmap_launch_admission.LaunchIdentityDecoded { identity: _ } => false
   })
-    && (match launch_identity_of_json(doc: not_object) {
-      LaunchIdentityUnreadable { reason } => string_contains(s: reason, pattern: "not an object")
-      LaunchIdentityDecoded { identity: _ } => false
+    && (match gunbc.roadmap.roadmap_launch_admission.launch_identity_of_json(doc: not_object) {
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityUnreadable { reason } => string_contains(s: reason, pattern: "not an object")
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityDecoded { identity: _ } => false
     })
-    && (match launch_identity_of_json(doc: json_object(members: [json_kv(key: "node_id", value: json_string(s: ""))])) {
-      LaunchIdentityUnreadable { reason } => string_contains(s: reason, pattern: "node_id is empty")
-      LaunchIdentityDecoded { identity: _ } => false
+    && (match gunbc.roadmap.roadmap_launch_admission.launch_identity_of_json(doc: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: ""))])) {
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityUnreadable { reason } => string_contains(s: reason, pattern: "node_id is empty")
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityDecoded { identity: _ } => false
     })
 }
 
 test fn witness_withheld_identity_carries_the_withholding_gates_refusal() -> Bool {
-  let drifted = launch_decision_facts(
-    cause: Operator,
-    standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_unobserved(), live: [], max_concurrent: 3),
+  let drifted = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_unobserved(), live: [], max_concurrent: 3),
     graph: graph(), merged: [], node_id: parent_id(), reserved: 0,
   )
-  let unknown = launch_decision_facts(
-    cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady),
+  let unknown = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady),
     graph: graph(), merged: [], node_id: "no-such-node", reserved: 0,
   )
-  let bound = launch_decision_facts(
-    cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady),
+  let bound = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady),
     graph: graph(), merged: [], node_id: parent_id(), reserved: 0,
   )
   (match drifted.identity {
-    LaunchIdentityWithheld { refusal } =>
-      launch_refusal_label(r: refusal) == "deployed_revision_unobserved"
-        && (match drifted.ledger.revision { GateRefused { refusal: r } => launch_refusal_label(r: r) == "deployed_revision_unobserved" _ => false })
-    LaunchIdentityBound { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchIdentityWithheld { refusal } =>
+      gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: refusal) == "deployed_revision_unobserved"
+        && (match drifted.ledger.revision { gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: r } => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: r) == "deployed_revision_unobserved" _ => false })
+    gunbc.roadmap.roadmap_launch_admission.LaunchIdentityBound { identity: _ } => false
   })
     && (match unknown.identity {
-      LaunchIdentityWithheld { refusal } => launch_refusal_label(r: refusal) == "node_not_found"
-      LaunchIdentityBound { identity: _ } => false
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityWithheld { refusal } => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: refusal) == "node_not_found"
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityBound { identity: _ } => false
     })
     && (match bound.identity {
-      LaunchIdentityBound { identity } => launch_identity_node_id_text(id: identity) == parent_key()
-      LaunchIdentityWithheld { refusal: _ } => false
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityBound { identity } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: identity) == parent_key()
+      gunbc.roadmap.roadmap_launch_admission.LaunchIdentityWithheld { refusal: _ } => false
     })
 }
 
-fn withheld_matches_row(identity: LaunchIdentityStanding, row: LaunchGateVerdict, label: String) -> Bool {
+fn withheld_matches_row(identity: gunbc.roadmap.roadmap_launch_admission.LaunchIdentityStanding, row: gunbc.roadmap.roadmap_launch_admission.LaunchGateVerdict, label: String) -> Bool {
   match identity {
-    LaunchIdentityWithheld { refusal } =>
-      launch_refusal_label(r: refusal) == label
-        && (match row { GateRefused { refusal: r } => launch_refusal_label(r: r) == label _ => false })
-    LaunchIdentityBound { identity: _ } => false
+    gunbc.roadmap.roadmap_launch_admission.LaunchIdentityWithheld { refusal } =>
+      gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: refusal) == label
+        && (match row { gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: r } => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: r) == label _ => false })
+    gunbc.roadmap.roadmap_launch_admission.LaunchIdentityBound { identity: _ } => false
   }
 }
 
 test fn witness_identity_withheld_by_instance_and_transition_gates_in_order() -> Bool {
-  let observe_only = launch_decision_facts(
-    cause: Operator, standing: launch_fixture_standing_observe_only(),
+  let observe_only = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_observe_only(),
     graph: graph(), merged: [], node_id: parent_id(), reserved: 0,
   )
-  let inhibited = launch_decision_facts(
-    cause: Operator, standing: launch_fixture_standing_transition_inhibited(),
+  let inhibited = gunbc.roadmap.roadmap_launch_admission.launch_decision_facts(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator, standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_transition_inhibited(),
     graph: graph(), merged: [], node_id: parent_id(), reserved: 0,
   )
   withheld_matches_row(identity: observe_only.identity, row: observe_only.ledger.instance, label: "disabled")

@@ -1,51 +1,37 @@
 module v2.std.operation_realization
 
-import std.optional { Present, Absent }
-import std.types { Bool, Int, List, Map, NonEmptyStr, String }
-import std.effect_grant {
-  Envelope, HandlerBinding, RealTransport, CoveredBy, NoCoveringGrant, covering_grant,
-  NamespacePosition, ServiceOpTree, Read, Write, Verb,
-}
-import std.operation_argv { OperationRef, BoundOperationInvocation, InputText, InputTextList }
-import std.list { first_duplicate_by_key }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.measure { Second, second, second_count }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
-import extdeps.transports.shell { ShellExchangeObservation, ShellProcessExited }
-import extdeps.transports.file { FileExchangeObservation }
 
 type TransportObservation
-  = ShellObserved { observation: ShellExchangeObservation }
-  | FileObserved { observation: FileExchangeObservation }
+  = ShellObserved { observation: extdeps.transports.shell.ShellExchangeObservation }
+  | FileObserved { observation: extdeps.transports.file.FileExchangeObservation }
 
 type OperationStep<S>
-  = OperationObserved { observation: TransportObservation, state: S, elapsed: Second }
+  = OperationObserved { observation: TransportObservation, state: S, elapsed: std.measure.Second }
   | OperationWorkerKilled { committed: Bool, state: S }
-  | OperationHarnessFault { reason: NonEmptyStr }
+  | OperationHarnessFault { reason: std.types.NonEmptyStr }
 
 type OperationCall {
-  invocation: BoundOperationInvocation
-  now: Second
+  invocation: std.operation_argv.BoundOperationInvocation
+  now: std.measure.Second
 }
 
 type OperationBinding<S> {
-  at: OperationRef
+  at: std.operation_argv.OperationRef
   handler: fn(S, OperationCall) -> OperationStep<S>
 }
 
 type OperationRealization<S> {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   initial: S
-  epoch: Second
-  bindings: List<OperationBinding<S>>
-  advance: fn(S, Second) -> S
+  epoch: std.measure.Second
+  bindings: std.types.List<OperationBinding<S>>
+  advance: fn(S, std.measure.Second) -> S
 }
 
 type DispatchOutcome
   = DispatchObserved { observation: TransportObservation }
   | DispatchWorkerKilled { committed: Bool }
-  | DispatchHarnessFault { reason: NonEmptyStr }
+  | DispatchHarnessFault { reason: std.types.NonEmptyStr }
   | DispatchUnbound { cause: OperationBindingRefusal }
   | DispatchCallbackFailed { stage: CallbackStage, cause: String }
 
@@ -55,115 +41,115 @@ type CallbackStage
 
 type DispatchRecord {
   ordinal: Int
-  invocation: BoundOperationInvocation
-  realization: NonEmptyStr
-  dispatched_at: Second
-  completed_at: Second
+  invocation: std.operation_argv.BoundOperationInvocation
+  realization: std.types.NonEmptyStr
+  dispatched_at: std.measure.Second
+  completed_at: std.measure.Second
   outcome: DispatchOutcome
 }
 
 type OperationBindingRefusal
-  = OperationUncovered { at: OperationRef }
-  | OperationBoundElsewhere { at: OperationRef, binding: HandlerBinding }
-  | OperationRealizationMismatch { at: OperationRef, named: String, active: NonEmptyStr }
-  | OperationNotBound { at: OperationRef }
+  = OperationUncovered { at: std.operation_argv.OperationRef }
+  | OperationBoundElsewhere { at: std.operation_argv.OperationRef, binding: std.effect_grant.HandlerBinding }
+  | OperationRealizationMismatch { at: std.operation_argv.OperationRef, named: String, active: std.types.NonEmptyStr }
+  | OperationNotBound { at: std.operation_argv.OperationRef }
 
 type OperationHandlerSelection<S>
   = OperationHandlerSelected { binding: OperationBinding<S> }
   | OperationHandlerRefused { cause: OperationBindingRefusal }
 
-fn operation_ref_eq(a: OperationRef, b: OperationRef) -> Bool {
+fn operation_ref_eq(a: std.operation_argv.OperationRef, b: std.operation_argv.OperationRef) -> Bool {
   a.path == b.path && a.service == b.service && a.operation == b.operation
 }
 
-fn operation_position(at: OperationRef) -> NamespacePosition {
-  NamespacePosition { tree: ServiceOpTree { service: at.service }, path: [at.operation] }
+fn operation_position(at: std.operation_argv.OperationRef) -> std.effect_grant.NamespacePosition {
+  std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: at.service }, path: [at.operation] }
 }
 
-fn operation_verb(readonly: Bool) -> Verb {
-  if readonly { Read } else { Write }
+fn operation_verb(readonly: Bool) -> std.effect_grant.Verb {
+  if readonly { std.effect_grant.Read } else { std.effect_grant.Write }
 }
 
 fn operation_handler_selection<S>(
-  env: Envelope,
+  env: std.effect_grant.Envelope,
   realization: OperationRealization<S>,
-  index: Map<String, OperationBinding<S>>,
-  invocation: BoundOperationInvocation,
+  index: std.types.Map<String, OperationBinding<S>>,
+  invocation: std.operation_argv.BoundOperationInvocation,
   readonly: Bool,
 ) -> OperationHandlerSelection<S> {
   let at = invocation.at
-  match covering_grant(env: env, verb: operation_verb(readonly: readonly), target: operation_position(at: at)) {
-    NoCoveringGrant { verb: _, target: _, frame: _ } => OperationHandlerRefused { cause: OperationUncovered { at: at } }
-    CoveredBy { grant: covering } => match covering.binding {
+  match std.effect_grant.covering_grant(env: env, verb: operation_verb(readonly: readonly), target: operation_position(at: at)) {
+    std.effect_grant.NoCoveringGrant { verb: _, target: _, frame: _ } => OperationHandlerRefused { cause: OperationUncovered { at: at } }
+    std.effect_grant.CoveredBy { grant: covering } => match covering.binding {
       ModeledRealization { realization: named } =>
         if named != (realization.identity as String) {
           OperationHandlerRefused { cause: OperationRealizationMismatch { at: at, named: named, active: realization.identity } }
         } else {
-          match map_lookup(m: index, key: operation_ref_key(at: at)) {
-            Absent => OperationHandlerRefused { cause: OperationNotBound { at: at } }
-            Present { value: b } => OperationHandlerSelected { binding: b }
+          match std.algebra.map_lookup(m: index, key: operation_ref_key(at: at)) {
+            std.optional.Absent => OperationHandlerRefused { cause: OperationNotBound { at: at } }
+            std.optional.Present { value: b } => OperationHandlerSelected { binding: b }
           }
         }
-      RealTransport => OperationHandlerRefused { cause: OperationBoundElsewhere { at: at, binding: RealTransport } }
+      std.effect_grant.RealTransport => OperationHandlerRefused { cause: OperationBoundElsewhere { at: at, binding: std.effect_grant.RealTransport } }
       other => OperationHandlerRefused { cause: OperationBoundElsewhere { at: at, binding: other } }
     }
   }
 }
 
-fn operation_realization_index<S>(realization: OperationRealization<S>) -> Map<String, OperationBinding<S>> {
-  fold(realization.bindings, init: empty_map(), f: fn(acc, b) { map_insert(m: acc, key: operation_ref_key(at: b.at), value: b) })
+fn operation_realization_index<S>(realization: OperationRealization<S>) -> std.types.Map<String, OperationBinding<S>> {
+  fold(realization.bindings, init: std.algebra.empty_map(), f: fn(acc, b) { std.algebra.map_insert(m: acc, key: operation_ref_key(at: b.at), value: b) })
 }
 
-fn operation_ref_key(at: OperationRef) -> String {
+fn operation_ref_key(at: std.operation_argv.OperationRef) -> String {
   join([at.path, "#", at.service, ".", at.operation], "")
 }
 
 fn operation_realization_duplicate<S>(realization: OperationRealization<S>) -> OperationBinding<S>? {
-  first_duplicate_by_key(xs: realization.bindings, key: fn(b) { operation_ref_key(at: b.at) })
+  std.list.first_duplicate_by_key(xs: realization.bindings, key: fn(b) { operation_ref_key(at: b.at) })
 }
 
-fn operation_input_text(invocation: BoundOperationInvocation, name: String) -> String? {
+fn operation_input_text(invocation: std.operation_argv.BoundOperationInvocation, name: String) -> String? {
   fold(invocation.bindings, init: none, f: fn(acc, b) {
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => if b.name == name {
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => if b.name == name {
         match b.value {
-          InputText { text: t } => Present { value: t }
-          InputTextList { items: _ } => none
+          std.operation_argv.InputText { text: t } => std.optional.Present { value: t }
+          std.operation_argv.InputTextList { items: _ } => none
         }
       } else { none }
     }
   })
 }
 
-fn operation_input_text_list(invocation: BoundOperationInvocation, name: String) -> List<String>? {
+fn operation_input_text_list(invocation: std.operation_argv.BoundOperationInvocation, name: String) -> std.types.List<String>? {
   fold(invocation.bindings, init: none, f: fn(acc, b) {
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => if b.name == name {
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => if b.name == name {
         match b.value {
-          InputText { text: _ } => none
-          InputTextList { items: xs } => Present { value: xs }
+          std.operation_argv.InputText { text: _ } => none
+          std.operation_argv.InputTextList { items: xs } => std.optional.Present { value: xs }
         }
       } else { none }
     }
   })
 }
 
-fn virtual_delay_binding<S>(at: OperationRef, seconds_input: String) -> OperationBinding<S> {
+fn virtual_delay_binding<S>(at: std.operation_argv.OperationRef, seconds_input: String) -> OperationBinding<S> {
   OperationBinding {
     at: at,
     handler: fn(state, call) {
       match operation_input_text(invocation: call.invocation, name: seconds_input) {
-        Absent => OperationHarnessFault { reason: join(["the delay was dispatched without its `", seconds_input, "` input"], "") as NonEmptyStr }
-        Present { value: text } => match parse_int(s: text) {
-          Absent => OperationHarnessFault { reason: join(["the delay input `", text, "` is not a whole number of seconds"], "") as NonEmptyStr }
-          Present { value: n } => match checked_int_to_nat(n: n) {
-            Absent => OperationHarnessFault { reason: join(["the delay input `", text, "` is not a natural number of seconds"], "") as NonEmptyStr }
-            Present { value: count } => OperationObserved {
-              observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
+        std.optional.Absent => OperationHarnessFault { reason: join(["the delay was dispatched without its `", seconds_input, "` input"], "") as std.types.NonEmptyStr }
+        std.optional.Present { value: text } => match parse_int(s: text) {
+          std.optional.Absent => OperationHarnessFault { reason: join(["the delay input `", text, "` is not a whole number of seconds"], "") as std.types.NonEmptyStr }
+          std.optional.Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
+            std.optional.Absent => OperationHarnessFault { reason: join(["the delay input `", text, "` is not a natural number of seconds"], "") as std.types.NonEmptyStr }
+            std.optional.Present { value: count } => OperationObserved {
+              observation: ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
               state: state,
-              elapsed: second(count: count),
+              elapsed: std.measure.second(count: count),
             }
           }
         }
@@ -172,18 +158,18 @@ fn virtual_delay_binding<S>(at: OperationRef, seconds_input: String) -> Operatio
   }
 }
 
-fn virtual_clock_origin() -> Second {
-  second(count: 0)
+fn virtual_clock_origin() -> std.measure.Second {
+  std.measure.second(count: 0)
 }
 
-fn virtual_clock_after(now: Second, elapsed: Second) -> Second {
-  second(count: second_count(s: now) + second_count(s: elapsed))
+fn virtual_clock_after(now: std.measure.Second, elapsed: std.measure.Second) -> std.measure.Second {
+  std.measure.second(count: std.measure.second_count(s: now) + std.measure.second_count(s: elapsed))
 }
 
-fn modeled_realization_admitted_in(mode: ExecutionMode) -> Bool {
+fn modeled_realization_admitted_in(mode: std.execution_mode.ExecutionMode) -> Bool {
   match mode {
-    Hermetic => true
-    Wet => false
-    Record => false
+    std.execution_mode.Hermetic => true
+    std.execution_mode.Wet => false
+    std.execution_mode.Record => false
   }
 }

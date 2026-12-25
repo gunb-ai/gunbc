@@ -1,15 +1,10 @@
 module extdeps.rust.cargo
 
-import extdeps.rust.version { CargoPackageVersion, CargoVersionRequirement, CargoToolVersionFloor }
-import std.types { Bool, FilePathParts, NonEmptyStr, String, List }
-import std.workspace_artifact { WorkspaceFootprint, WorkspaceArtifact, FootprintProvenance, CitedUpstream, RegenerableFromSource, LocalCacheState }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/"
   }
 }
@@ -31,17 +26,17 @@ fn rust_edition_str(edition: RustEdition) -> String {
 
 data default_rust_edition: RustEdition = Edition2021
 
-data min_cargo_version: CargoToolVersionFloor = ">= 1.56"
+data min_cargo_version: extdeps.rust.version.CargoToolVersionFloor = ">= 1.56"
 
 type CargoPackage {
   name: String
-  version: CargoPackageVersion
+  version: extdeps.rust.version.CargoPackageVersion
   edition: RustEdition
   path: String
 }
 
 type CargoDepSource
-  = RegistryDep  { version: CargoVersionRequirement, default_features: Bool, features: List<String> }
+  = RegistryDep  { version: extdeps.rust.version.CargoVersionRequirement, default_features: Bool, features: std.types.List<String> }
   | LocalPathDep { path: String }
 
 type CargoDependency {
@@ -56,44 +51,44 @@ type CargoTarget
   | Example { name: String }
   | Bench { name: String }
 
-fn cargo_target_source_path(target: CargoTarget, package_name: String) -> FilePathParts {
+fn cargo_target_source_path(target: CargoTarget, package_name: String) -> std.types.FilePathParts {
   match target {
-    Lib => FilePathParts { segments: ["src", "lib.rs"] }
+    Lib => std.types.FilePathParts { segments: ["src", "lib.rs"] }
     Bin { name: name } =>
       if name == package_name {
-        FilePathParts { segments: ["src", "main.rs"] }
+        std.types.FilePathParts { segments: ["src", "main.rs"] }
       } else {
-        FilePathParts { segments: ["src", "bin", concat(name, ".rs")] }
+        std.types.FilePathParts { segments: ["src", "bin", concat(name, ".rs")] }
       }
-    CargoTest { name: name } => FilePathParts { segments: ["tests", concat(name, ".rs")] }
-    Example { name: name } => FilePathParts { segments: ["examples", concat(name, ".rs")] }
-    Bench { name: name } => FilePathParts { segments: ["benches", concat(name, ".rs")] }
+    CargoTest { name: name } => std.types.FilePathParts { segments: ["tests", concat(name, ".rs")] }
+    Example { name: name } => std.types.FilePathParts { segments: ["examples", concat(name, ".rs")] }
+    Bench { name: name } => std.types.FilePathParts { segments: ["benches", concat(name, ".rs")] }
   }
 }
 
-fn rust_module_candidate_paths(stem: String) -> List<FilePathParts> {
+fn rust_module_candidate_paths(stem: String) -> std.types.List<std.types.FilePathParts> {
   [
-    FilePathParts { segments: ["src", concat(stem, ".rs")] },
-    FilePathParts { segments: ["src", stem, "mod.rs"] }
+    std.types.FilePathParts { segments: ["src", concat(stem, ".rs")] },
+    std.types.FilePathParts { segments: ["src", stem, "mod.rs"] }
   ]
 }
 
 type CargoProfile = String
 
-data canonical_profiles: List<String> = ["dev", "release", "test", "bench"]
+data canonical_profiles: std.types.List<String> = ["dev", "release", "test", "bench"]
 
 type CargoFeature {
   name: String
-  dependencies: List<String>
+  dependencies: std.types.List<String>
 }
 
 type TestHarness = Harness | NoHarness
 
 data default_profile: CargoProfile = "dev"
 
-data cargo_environment_variables_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cargo_environment_variables_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/reference/environment-variables.html"
   }
 }
@@ -105,7 +100,7 @@ type CargoEnvironmentVariable
   | RustcWrapperEnv
   | RustflagsEnv
 
-fn cargo_environment_variable_name(variable: CargoEnvironmentVariable) -> NonEmptyStr {
+fn cargo_environment_variable_name(variable: CargoEnvironmentVariable) -> std.types.NonEmptyStr {
   match variable {
     CargoHomeEnv => "CARGO_HOME"
     CargoTargetDirEnv => "CARGO_TARGET_DIR"
@@ -115,19 +110,19 @@ fn cargo_environment_variable_name(variable: CargoEnvironmentVariable) -> NonEmp
   }
 }
 
-fn cargo_workspace_footprint(target_dir_patterns: List<String>, cargo_home_pattern: String) -> WorkspaceFootprint {
-  WorkspaceFootprint {
-    provenance: CitedUpstream { display: "Cargo build artifacts", upstream: "doc.rust-lang.org/cargo/" },
+fn cargo_workspace_footprint(target_dir_patterns: std.types.List<String>, cargo_home_pattern: String) -> std.workspace_artifact.WorkspaceFootprint {
+  std.workspace_artifact.WorkspaceFootprint {
+    provenance: std.workspace_artifact.CitedUpstream { display: "Cargo build artifacts", upstream: "doc.rust-lang.org/cargo/" },
     artifacts: concat(
-      map(target_dir_patterns, p => WorkspaceArtifact {
+      map(target_dir_patterns, p => std.workspace_artifact.WorkspaceArtifact {
         pattern: p,
         meaning: "cargo build output tree (compiled artifacts, incremental state)",
-        reason: RegenerableFromSource
+        reason: std.workspace_artifact.RegenerableFromSource
       }),
-      [WorkspaceArtifact {
+      [std.workspace_artifact.WorkspaceArtifact {
         pattern: cargo_home_pattern,
         meaning: "CARGO_HOME registry/cache; may include git checkouts",
-        reason: LocalCacheState
+        reason: std.workspace_artifact.LocalCacheState
       }]
     )
   }

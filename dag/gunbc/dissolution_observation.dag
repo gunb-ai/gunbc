@@ -1,82 +1,48 @@
 module gunbc.dissolution_observation
 
-import std.roster_frontier {
-  FrontierRow,
-  FrontierExpiryReport,
-  DeclSubject,
-  PathSubject,
-  fold_frontier_expiry,
-}
-import std.dissolution {
-  DissolutionCondition,
-  BoundDissolution,
-  UnboundDissolution,
-  dissolution_is_bound,
-  dissolution_trigger_ref,
-}
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import std.algebra { contains, fold_list, list_append, list_snoc_item }
-import v2.std.decl_index { DeclFact }
-import v2.lens.module_graph {
-  ModuleDeclarationFact,
-  ModuleDeclarationNotThere,
-  ModuleDeclarationRead,
-  ModuleDeclarationReading,
-  ModuleDeclarationUnreadable,
-  module_declaration_reading_for,
-  module_declaration_readings,
-}
-import v2.std.decl_ref_resolution_host {
-  resolve_declaration_ref,
-  DeclarationRefResolved,
-  DeclarationRefModuleAbsent,
-  DeclarationRefDeclarationAbsent,
-  DeclarationRefFieldAbsent,
-  DeclarationRefAmbiguous,
-}
 
-fn census_cited_module_names(refs: List<DeclarationRef>) -> List<String> {
-  fold_list(
+fn census_cited_module_names(refs: List<std.decl_ref.DeclarationRef>) -> List<String> {
+  std.algebra.fold_list(
     xs: refs,
     empty: [],
     cons: fn(acc, ref) {
       let name = ref.module_path as String
-      if contains(xs: acc, item: name, eq: fn(a, b) { a == b }) { acc } else { list_snoc_item(xs: acc, item: name) }
+      if std.algebra.contains(xs: acc, item: name, eq: fn(a, b) { a == b }) { acc } else { std.algebra.list_snoc_item(xs: acc, item: name) }
     },
   )
 }
 
-fn census_module_readings(rows: List<FrontierRow>) -> List<ModuleDeclarationReading> {
-  module_declaration_readings(
+fn census_module_readings(rows: List<std.roster_frontier.FrontierRow>) -> List<v2.lens.module_graph.ModuleDeclarationReading> {
+  v2.lens.module_graph.module_declaration_readings(
     module_names: census_cited_module_names(
-    refs: list_append(left: census_trigger_refs(rows: rows), right: census_subject_refs(rows: rows)),
+    refs: std.algebra.list_append(left: census_trigger_refs(rows: rows), right: census_subject_refs(rows: rows)),
   )
   )
 }
 
-fn frontier_row_trigger_refs(row: FrontierRow) -> List<DeclarationRef> {
+fn frontier_row_trigger_refs(row: std.roster_frontier.FrontierRow) -> List<std.decl_ref.DeclarationRef> {
   match row.dissolution {
-    BoundDissolution { trigger: t } => [dissolution_trigger_ref(trigger: t)]
-    UnboundDissolution { description: _ } => []
+    std.dissolution.BoundDissolution { trigger: t } => [std.dissolution.dissolution_trigger_ref(trigger: t)]
+    std.dissolution.UnboundDissolution { description: _ } => []
   }
 }
 
-fn frontier_row_subject_refs(row: FrontierRow) -> List<DeclarationRef> {
+fn frontier_row_subject_refs(row: std.roster_frontier.FrontierRow) -> List<std.decl_ref.DeclarationRef> {
   match row.subject {
-    DeclSubject { ref: r } => [r]
-    PathSubject { path: _ } => []
+    std.roster_frontier.DeclSubject { ref: r } => [r]
+    std.roster_frontier.PathSubject { path: _ } => []
   }
 }
 
-fn census_subject_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
+fn census_subject_refs(rows: List<std.roster_frontier.FrontierRow>) -> List<std.decl_ref.DeclarationRef> {
   flat_map(rows, row => frontier_row_subject_refs(row: row))
 }
 
 fn frontier_stale_subject_refs(
-  rows: List<FrontierRow>,
-  facts: List<DeclFact>,
-  readings: List<ModuleDeclarationReading>,
-) -> List<DeclarationRef> {
+  rows: List<std.roster_frontier.FrontierRow>,
+  facts: List<v2.std.decl_index.DeclFact>,
+  readings: List<v2.lens.module_graph.ModuleDeclarationReading>,
+) -> List<std.decl_ref.DeclarationRef> {
   census_subject_refs(rows: rows)
     |> map(ref => census_ref_verdict(ref: ref, facts: facts, readings: readings))
     |> filter(v => match v {
@@ -90,72 +56,72 @@ fn frontier_stale_subject_refs(
 }
 
 fn frontier_undecided_subject_refs(
-  rows: List<FrontierRow>,
-  facts: List<DeclFact>,
-  readings: List<ModuleDeclarationReading>,
-) -> List<DeclarationRef> {
+  rows: List<std.roster_frontier.FrontierRow>,
+  facts: List<v2.std.decl_index.DeclFact>,
+  readings: List<v2.lens.module_graph.ModuleDeclarationReading>,
+) -> List<std.decl_ref.DeclarationRef> {
   census_subject_refs(rows: rows)
     |> map(ref => census_ref_verdict(ref: ref, facts: facts, readings: readings))
     |> filter(v => census_ref_is_undecided(verdict: v))
     |> map(v => census_ref_verdict_ref(verdict: v))
 }
 
-fn census_trigger_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
+fn census_trigger_refs(rows: List<std.roster_frontier.FrontierRow>) -> List<std.decl_ref.DeclarationRef> {
   flat_map(rows, row => frontier_row_trigger_refs(row: row))
 }
 
-fn module_rel_path(module_path: String, readings: List<ModuleDeclarationReading>) -> String {
-  match module_declaration_reading_for(readings: readings, module_name: module_path) {
-    Present { value: ModuleDeclarationRead { fact: f } } => f.path
-    Present { value: ModuleDeclarationNotThere { module_name: _, cause: _ } } => ""
-    Present { value: ModuleDeclarationUnreadable { module_name: _, cause: _ } } => ""
+fn module_rel_path(module_path: String, readings: List<v2.lens.module_graph.ModuleDeclarationReading>) -> String {
+  match v2.lens.module_graph.module_declaration_reading_for(readings: readings, module_name: module_path) {
+    Present { value: v2.lens.module_graph.ModuleDeclarationRead { fact: f } } => f.path
+    Present { value: v2.lens.module_graph.ModuleDeclarationNotThere { module_name: _, cause: _ } } => ""
+    Present { value: v2.lens.module_graph.ModuleDeclarationUnreadable { module_name: _, cause: _ } } => ""
     Absent => ""
   }
 }
 
-fn index_covers_rel_path(rel_path: String, facts: List<DeclFact>) -> Bool {
+fn index_covers_rel_path(rel_path: String, facts: List<v2.std.decl_index.DeclFact>) -> Bool {
   fold(facts, init: false, f: fn(acc, f) { acc || f.rel_path == rel_path })
 }
 
 type CensusRefVerdict
-  = CensusRefPresent { ref: DeclarationRef }
-  | CensusRefAbsent { ref: DeclarationRef }
-  | CensusRefOutsideIndex { ref: DeclarationRef }
-  | CensusRefAmbiguous { ref: DeclarationRef }
-  | CensusRefUnreadable { ref: DeclarationRef, cause: String }
+  = CensusRefPresent { ref: std.decl_ref.DeclarationRef }
+  | CensusRefAbsent { ref: std.decl_ref.DeclarationRef }
+  | CensusRefOutsideIndex { ref: std.decl_ref.DeclarationRef }
+  | CensusRefAmbiguous { ref: std.decl_ref.DeclarationRef }
+  | CensusRefUnreadable { ref: std.decl_ref.DeclarationRef, cause: String }
 
 fn census_ref_verdict(
-  ref: DeclarationRef,
-  facts: List<DeclFact>,
-  readings: List<ModuleDeclarationReading>,
+  ref: std.decl_ref.DeclarationRef,
+  facts: List<v2.std.decl_index.DeclFact>,
+  readings: List<v2.lens.module_graph.ModuleDeclarationReading>,
 ) -> CensusRefVerdict {
-  match module_declaration_reading_for(readings: readings, module_name: ref.module_path as String) {
-    Present { value: ModuleDeclarationUnreadable { module_name: _, cause: c } } =>
+  match v2.lens.module_graph.module_declaration_reading_for(readings: readings, module_name: ref.module_path as String) {
+    Present { value: v2.lens.module_graph.ModuleDeclarationUnreadable { module_name: _, cause: c } } =>
       CensusRefUnreadable { ref: ref, cause: c }
-    Present { value: ModuleDeclarationNotThere { module_name: _, cause: _ } } =>
+    Present { value: v2.lens.module_graph.ModuleDeclarationNotThere { module_name: _, cause: _ } } =>
       CensusRefAbsent { ref: ref }
     Absent =>
       CensusRefUnreadable {
         ref: ref,
         cause: "no reading was taken for the cited module, so nothing about it is known",
       }
-    Present { value: ModuleDeclarationRead { fact: f } } =>
+    Present { value: v2.lens.module_graph.ModuleDeclarationRead { fact: f } } =>
       census_ref_verdict_over_fact(ref: ref, facts: facts, fact: f, readings: readings)
   }
 }
 
 fn census_ref_verdict_over_fact(
-  ref: DeclarationRef,
-  facts: List<DeclFact>,
-  fact: ModuleDeclarationFact,
-  readings: List<ModuleDeclarationReading>,
+  ref: std.decl_ref.DeclarationRef,
+  facts: List<v2.std.decl_index.DeclFact>,
+  fact: v2.lens.module_graph.ModuleDeclarationFact,
+  readings: List<v2.lens.module_graph.ModuleDeclarationReading>,
 ) -> CensusRefVerdict {
-  match resolve_declaration_ref(ref: ref, facts: facts, modules: [fact]) {
-    DeclarationRefResolved { declaration_identity: _ } => CensusRefPresent { ref: ref }
-    DeclarationRefAmbiguous { reference: _, candidates: _ } => CensusRefAmbiguous { ref: ref }
-    DeclarationRefFieldAbsent { reference: _ } => CensusRefAbsent { ref: ref }
-    DeclarationRefModuleAbsent { reference: _ } => CensusRefAbsent { ref: ref }
-    DeclarationRefDeclarationAbsent { reference: _ } =>
+  match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: ref, facts: facts, modules: [fact]) {
+    v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: _ } => CensusRefPresent { ref: ref }
+    v2.std.decl_ref_resolution_host.DeclarationRefAmbiguous { reference: _, candidates: _ } => CensusRefAmbiguous { ref: ref }
+    v2.std.decl_ref_resolution_host.DeclarationRefFieldAbsent { reference: _ } => CensusRefAbsent { ref: ref }
+    v2.std.decl_ref_resolution_host.DeclarationRefModuleAbsent { reference: _ } => CensusRefAbsent { ref: ref }
+    v2.std.decl_ref_resolution_host.DeclarationRefDeclarationAbsent { reference: _ } =>
       if index_covers_rel_path(
         rel_path: module_rel_path(module_path: ref.module_path as String, readings: readings),
         facts: facts,
@@ -187,7 +153,7 @@ fn census_ref_is_undecided(verdict: CensusRefVerdict) -> Bool {
   }
 }
 
-fn census_ref_verdict_ref(verdict: CensusRefVerdict) -> DeclarationRef {
+fn census_ref_verdict_ref(verdict: CensusRefVerdict) -> std.decl_ref.DeclarationRef {
   match verdict {
     CensusRefPresent { ref: r } => r
     CensusRefAbsent { ref: r } => r
@@ -198,34 +164,34 @@ fn census_ref_verdict_ref(verdict: CensusRefVerdict) -> DeclarationRef {
 }
 
 fn census_ref_verdicts(
-  rows: List<FrontierRow>,
-  facts: List<DeclFact>,
-  readings: List<ModuleDeclarationReading>,
+  rows: List<std.roster_frontier.FrontierRow>,
+  facts: List<v2.std.decl_index.DeclFact>,
+  readings: List<v2.lens.module_graph.ModuleDeclarationReading>,
 ) -> List<CensusRefVerdict> {
   census_trigger_refs(rows: rows)
     |> map(ref => census_ref_verdict(ref: ref, facts: facts, readings: readings))
 }
 
-fn census_present_decls(verdicts: List<CensusRefVerdict>) -> List<DeclarationRef> {
+fn census_present_decls(verdicts: List<CensusRefVerdict>) -> List<std.decl_ref.DeclarationRef> {
   verdicts
     |> filter(v => census_ref_is_present(verdict: v))
     |> map(v => census_ref_verdict_ref(verdict: v))
 }
 
-fn census_undecided_refs(verdicts: List<CensusRefVerdict>) -> List<DeclarationRef> {
+fn census_undecided_refs(verdicts: List<CensusRefVerdict>) -> List<std.decl_ref.DeclarationRef> {
   verdicts
     |> filter(v => census_ref_is_undecided(verdict: v))
     |> map(v => census_ref_verdict_ref(verdict: v))
 }
 
 type DissolutionCensusVerdict
-  = DissolutionCensusAnswered { report: FrontierExpiryReport }
-  | DissolutionCensusRefused { undecided: List<DeclarationRef> }
+  = DissolutionCensusAnswered { report: std.roster_frontier.FrontierExpiryReport }
+  | DissolutionCensusRefused { undecided: List<std.decl_ref.DeclarationRef> }
 
 fn dissolution_census_verdict_for(
-  rows: List<FrontierRow>,
-  facts: List<DeclFact>,
-  readings: List<ModuleDeclarationReading>,
+  rows: List<std.roster_frontier.FrontierRow>,
+  facts: List<v2.std.decl_index.DeclFact>,
+  readings: List<v2.lens.module_graph.ModuleDeclarationReading>,
 ) -> DissolutionCensusVerdict {
   let verdicts = census_ref_verdicts(rows: rows, facts: facts, readings: readings)
   let undecided = census_undecided_refs(verdicts: verdicts)
@@ -233,7 +199,7 @@ fn dissolution_census_verdict_for(
     DissolutionCensusRefused { undecided: undecided }
   } else {
     DissolutionCensusAnswered {
-      report: fold_frontier_expiry(
+      report: std.roster_frontier.fold_frontier_expiry(
         rows: rows,
         present_decls: census_present_decls(verdicts: verdicts),
       ),

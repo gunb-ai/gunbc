@@ -1,22 +1,17 @@
 module gunbc.machine_intake.linux_boot_console_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.linux.efi_stub { linux_efi_stub_line_prefix, linux_efi_stub_initrd_load_failed_prefix, linux_efi_load_error_rendering }
-import extdeps.linux.boot_console { linux_banner_prefix, linux_kernel_panic_prefix, linux_kernel_panic_end_marker }
 
 type EfiStubStatus
   = EfiLoadError
-  | EfiStatusOther { digits: NonEmptyStr }
+  | EfiStatusOther { digits: std.types.NonEmptyStr }
 
 type EfiStubInitrdReading
   = InitrdFailureNotPrinted
-  | InitrdLoadFailed { status: EfiStubStatus, line: NonEmptyStr }
+  | InitrdLoadFailed { status: EfiStubStatus, line: std.types.NonEmptyStr }
 
 type KernelPanicReading
   = KernelPanicNotPrinted
-  | KernelPanicked { reason: NonEmptyStr }
+  | KernelPanicked { reason: std.types.NonEmptyStr }
 
 type LinuxBootConsoleObservation {
   stub_lines: Int
@@ -27,55 +22,55 @@ type LinuxBootConsoleObservation {
 
 fn text_after_marker(line: String, marker: String) -> String? {
   let parts = split(s: line, delimiter: marker)
-  if count(parts) < 2 { none } else { Present { value: join(parts.skip(n: 1), marker) } }
+  if count(parts) < 2 { none } else { std.optional.Present { value: join(parts.skip(n: 1), marker) } }
 }
 
 fn efi_stub_status_of(digits: String) -> EfiStubStatus? {
-  let d = trim(digits)
+  let d = std.algebra.trim(digits)
   if d == "" { none }
-  else if d == (linux_efi_load_error_rendering as String) { Present { value: EfiLoadError } }
-  else { Present { value: EfiStatusOther { digits: d as NonEmptyStr } } }
+  else if d == (extdeps.linux.efi_stub.linux_efi_load_error_rendering as String) { std.optional.Present { value: EfiLoadError } }
+  else { std.optional.Present { value: EfiStatusOther { digits: d as std.types.NonEmptyStr } } }
 }
 
 fn initrd_reading_of(line: String) -> EfiStubInitrdReading? {
-  match text_after_marker(line: line, marker: linux_efi_stub_initrd_load_failed_prefix as String) {
+  match text_after_marker(line: line, marker: extdeps.linux.efi_stub.linux_efi_stub_initrd_load_failed_prefix as String) {
     Absent => none
-    Present { value: rest } => match efi_stub_status_of(digits: rest) {
+    std.optional.Present { value: rest } => match efi_stub_status_of(digits: rest) {
       Absent => none
-      Present { value: st } => Present { value: InitrdLoadFailed { status: st, line: trim(line) as NonEmptyStr } }
+      std.optional.Present { value: st } => std.optional.Present { value: InitrdLoadFailed { status: st, line: std.algebra.trim(line) as std.types.NonEmptyStr } }
     }
   }
 }
 
 fn panic_reason_of(line: String) -> String? {
-  if string_contains(s: line, pattern: linux_kernel_panic_end_marker as String) { none } else {
-    match text_after_marker(line: line, marker: linux_kernel_panic_prefix as String) {
+  if string_contains(s: line, pattern: extdeps.linux.boot_console.linux_kernel_panic_end_marker as String) { none } else {
+    match text_after_marker(line: line, marker: extdeps.linux.boot_console.linux_kernel_panic_prefix as String) {
       Absent => none
-      Present { value: r } => if trim(r) == "" { none } else { Present { value: trim(r) } }
+      std.optional.Present { value: r } => if std.algebra.trim(r) == "" { none } else { std.optional.Present { value: std.algebra.trim(r) } }
     }
   }
 }
 
-fn linux_boot_console_observation(lines: List<String>) -> LinuxBootConsoleObservation {
-  let initrd = match flat_map(lines, l => match initrd_reading_of(line: l) { Absent => [] Present { value: r } => [r] }).first() {
+fn linux_boot_console_observation(lines: std.types.List<String>) -> LinuxBootConsoleObservation {
+  let initrd = match flat_map(lines, l => match initrd_reading_of(line: l) { Absent => [] std.optional.Present { value: r } => [r] }).first() {
     Absent => InitrdFailureNotPrinted
-    Present { value: r } => r
+    std.optional.Present { value: r } => r
   }
-  let panic = match flat_map(lines, l => match panic_reason_of(line: l) { Absent => [] Present { value: r } => [r] }).first() {
+  let panic = match flat_map(lines, l => match panic_reason_of(line: l) { Absent => [] std.optional.Present { value: r } => [r] }).first() {
     Absent => KernelPanicNotPrinted
-    Present { value: r } => KernelPanicked { reason: r as NonEmptyStr }
+    std.optional.Present { value: r } => KernelPanicked { reason: r as std.types.NonEmptyStr }
   }
   LinuxBootConsoleObservation {
-    stub_lines: count(filter(lines, l => string_contains(s: l, pattern: linux_efi_stub_line_prefix as String))),
+    stub_lines: count(filter(lines, l => string_contains(s: l, pattern: extdeps.linux.efi_stub.linux_efi_stub_line_prefix as String))),
     initrd: initrd,
-    kernel_banner_printed: any(lines, l => string_contains(s: l, pattern: linux_banner_prefix as String)),
+    kernel_banner_printed: any(lines, l => string_contains(s: l, pattern: extdeps.linux.boot_console.linux_banner_prefix as String)),
     panic: panic,
   }
 }
 
 fn efi_stub_status_text(s: EfiStubStatus) -> String {
   match s {
-    EfiLoadError => concat("EFI_LOAD_ERROR (0x", linux_efi_load_error_rendering as String, ")")
+    EfiLoadError => concat("EFI_LOAD_ERROR (0x", extdeps.linux.efi_stub.linux_efi_load_error_rendering as String, ")")
     EfiStatusOther { digits: d } => concat("0x", d as String)
   }
 }

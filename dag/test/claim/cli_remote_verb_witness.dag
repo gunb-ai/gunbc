@@ -1,94 +1,118 @@
 module test.claim.cli_remote_verb_witness
 
-import std.types { Bool, Int, List, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import gunbc.cli_dispatch_surface {
-  CliOptionRow, CliAtMostOne, CliTextValue, cli_remote_build_host_option_field, cli_remote_build_host_pin_doc,
-}
-import gunbc.cli_dispatch_surface {
-  gunbc_cli_subcommands, modeled_subcommand_bound_fields, cli_claim_label_forms, CliOperandRow,
-  admitted_bootstrap_operation_declaration, GunbcRemoteBuildOperation,
-  gunbc_remote_build_operation_ref, gunbc_remote_build_operation_binding,
-  CliSubcommandRow, CliBootstrapDagOperationBinding,
-  CliBootstrapSourceOrigin, CallerWorktreeSources, RunningBinarySources,
-  CliArmRealization, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer,
-  CliDelegatesToHostFn, CliRetainedHostKernel, CliRefusesUnwired, CliKnownOperationNoRealization,
-}
 
-fn remote_rows() -> List<CliSubcommandRow> {
-  gunbc_cli_subcommands() |> filter(sub => sub.verb == "remote")
+fn remote_rows() -> std.types.List<gunbc.cli_dispatch_surface.CliSubcommandRow> {
+  gunbc.cli_dispatch_surface.gunbc_cli_subcommands() |> filter(sub => sub.verb == "remote")
 }
 
 test fn the_remote_verb_is_integrated_rather_than_a_standalone_subcommand() -> Bool {
   (remote_rows() |> count) == 0
-    && gunbc_remote_build_operation_binding().operation == GunbcRemoteBuildOperation {}
 }
 
-test fn the_remote_operation_is_the_client_entry_as_a_whole_declaration() -> Bool {
-  let d = admitted_bootstrap_operation_declaration(identity: GunbcRemoteBuildOperation {})
-  d == gunbc_remote_build_operation_ref()
-    && d.module_path == "gunbc.compute.remote_build_client"
-    && d.decl_name == "remote_build_operator_cli_entry"
-    && d.field == WholeDeclaration
+data w_nowhere: String = "/nonexistent.cli-remote-verb-witness"
+
+fn w_dispatch(operation: String, target: String) -> std.process.ProcessExit {
+  gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: operation, target: target, receipt_path: w_nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
 }
 
-test fn the_remote_binding_supplies_the_entry_parameters_by_name() -> Bool {
-  let b = gunbc_remote_build_operation_binding()
-  let supplied = concat(b.public_operands |> map(o => o.parameter), b.public_options |> map(o => o.parameter))
-  supplied == ["operation", "target", "identity_file", "host", "isolation", "wait_bound"]
-    && b.receipt.parameter == "receipt_path"
-    && b.receipt.path == ".gunbc-remote-receipts"
+fn w_refused_two(exit: std.process.ProcessExit, pattern: String) -> Bool {
+  match exit {
+    std.process.ExitFailure { code: c, reason: r } => c == 2 && std.algebra.string_contains(s: r, pattern: pattern)
+    std.process.ExitSuccess => false
+  }
 }
 
-fn bootstrap_origin_of(verb: String) -> List<CliBootstrapSourceOrigin> {
-  gunbc_cli_subcommands()
-    |> filter(sub => sub.verb == verb)
-    |> flat_map(sub => match sub.realization {
-      CliInvokesBootstrapDagOperation { binding: b } => [b.source_origin]
-      CliInvokesBoundTargetProducer => []
-      CliDelegatesToHostFn { symbol: _ } => []
-      CliRetainedHostKernel => []
-      CliRefusesUnwired { successor: _ } => []
-      CliKnownOperationNoRealization { operation: _ } => []
+test fn the_clippy_label_reaches_the_test_arm_as_its_declared_row() -> Bool {
+  (match gunbc.compute.remote_build_client.remote_test_operand_of(operand: "//gunbc/instruments:clippy") {
+    gunbc.compute.remote_build_client.RemoteTestDeclaredRow { row } => row == gunbc.compute.declared_operation_key.ClippyAllTargets {}
+    gunbc.compute.remote_build_client.RemoteTestClaimPattern { pattern: _ } => false
+  })
+    && (match gunbc.instrument_targets.declared_operation_bound_to(operand: "//gunbc/instruments:clippy") {
+      std.optional.Present { value: row } => row == gunbc.compute.declared_operation_key.ClippyAllTargets {}
+      std.optional.Absent => false
     })
 }
 
-test fn the_remote_client_runs_from_the_running_binarys_sources_while_build_runs_from_the_callers() -> Bool {
-  gunbc_remote_build_operation_binding().source_origin == RunningBinarySources {}
-    && bootstrap_origin_of(verb: "build") == [CallerWorktreeSources {}]
+test fn only_a_label_bound_to_a_declared_operation_decodes_as_one() -> Bool {
+  let others = ["//gunbc/instruments:self-host", "//test/claim/compute/declared_operation_witness:all", "clippy", "//gunbc/instruments:clippy:all"]
+  all(others, o => match gunbc.compute.remote_build_client.remote_test_operand_of(operand: o) {
+    gunbc.compute.remote_build_client.RemoteTestClaimPattern { pattern } => pattern == o
+    gunbc.compute.remote_build_client.RemoteTestDeclaredRow { row: _ } => false
+  })
+}
+
+test fn a_free_form_string_under_the_test_arm_refuses_typed_before_any_snapshot() -> Bool {
+  w_refused_two(exit: w_dispatch(operation: "test", target: "cargo clippy --all-targets"), pattern: "the pattern is refused")
+    && w_refused_two(exit: w_dispatch(operation: "test", target: "//gunbc/instruments:self-host"), pattern: "the pattern is refused")
+}
+
+test fn the_entry_admits_only_test_and_compile() -> Bool {
+  all(["cargo", "carries", "clippy", "declared"], op => w_refused_two(exit: w_dispatch(operation: op, target: "clippy"), pattern: "OPERATION must be compile or test"))
+}
+
+test fn a_declared_row_that_was_not_sent_is_exit_two() -> Bool {
+  gunbc.compute.remote_build_client.remote_declared_exit_status(run: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "snapshot", detail: "w" }) == 2
 }
 
 fn operand_doc(verb: String, field: String) -> String {
-  join(gunbc_cli_subcommands() |> filter(sub => sub.verb == verb) |> flat_map(sub => sub.operands) |> filter(o => o.field == field) |> flat_map(o => o.doc), " ")
+  join(gunbc.cli_dispatch_surface.gunbc_cli_subcommands() |> filter(sub => sub.verb == verb) |> flat_map(sub => sub.operands) |> filter(o => o.field == field) |> flat_map(o => o.doc), " ")
 }
 
 test fn the_test_target_help_teaches_the_claim_label_forms() -> Bool {
   let local = operand_doc(verb: "test", field: "operands")
-  let forms = cli_claim_label_forms()
+  let forms = gunbc.cli_dispatch_surface.cli_claim_label_forms()
   count(forms) == 4
-    && all(forms, f => string_contains(s: local, pattern: join(["`", f.example, "`: ", f.meaning], "")))
-    && string_contains(s: local, pattern: "`//test/claim/<module>:all`")
-    && string_contains(s: local, pattern: "`//test/claim/<module>:<test_fn>`")
-    && string_contains(s: local, pattern: "`//test/claim/<dir>/...`")
-    && string_contains(s: local, pattern: "`//dag/test/claim:<file>` is refused")
+    && all(forms, f => std.algebra.string_contains(s: local, pattern: join(["`", f.example, "`: ", f.meaning], "")))
+    && std.algebra.string_contains(s: local, pattern: "`//test/claim/<module>:all`")
+    && std.algebra.string_contains(s: local, pattern: "`//test/claim/<module>:<test_fn>`")
+    && std.algebra.string_contains(s: local, pattern: "`//test/claim/<dir>/...`")
+    && std.algebra.string_contains(s: local, pattern: "`//dag/test/claim:<file>` is refused")
 }
 
-fn test_option_rows(field: String) -> List<CliOptionRow> {
-  gunbc_cli_subcommands() |> filter(sub => sub.verb == "test") |> flat_map(sub => sub.options) |> filter(o => o.field == field)
+fn verb_option_rows(verb: String, field: String) -> std.types.List<gunbc.cli_dispatch_surface.CliOptionRow> {
+  gunbc.cli_dispatch_surface.gunbc_cli_subcommands() |> filter(sub => sub.verb == verb) |> flat_map(sub => sub.options) |> filter(o => o.field == field)
+}
+
+fn test_option_rows(field: String) -> std.types.List<gunbc.cli_dispatch_surface.CliOptionRow> {
+  verb_option_rows(verb: "test", field: field)
+}
+
+fn unbounded_text_at_most_once(r: gunbc.cli_dispatch_surface.CliOptionRow) -> Bool {
+  (match r.arity { gunbc.cli_dispatch_surface.CliAtMostOne => true  _ => false })
+    && (match r.value { gunbc.cli_dispatch_surface.CliTextValue { text_default } => match text_default { std.optional.Absent => true  std.optional.Present { value: _ } => false }  _ => false })
+}
+
+test fn the_compile_verb_pins_a_remote_host_through_the_same_host_option_as_test() -> Bool {
+  let field = gunbc.cli_dispatch_surface.cli_remote_build_host_option_field()
+  let compile_rows = verb_option_rows(verb: "compile", field: field)
+  let test_rows = test_option_rows(field: field)
+  count(compile_rows) == 1 && count(test_rows) == 1
+    && all(concat(compile_rows, test_rows), r => r.long == "host" && r.doc == gunbc.cli_dispatch_surface.cli_remote_build_host_pin_doc() && unbounded_text_at_most_once(r: r))
+    && std.algebra.string_contains(s: join(gunbc.cli_dispatch_surface.cli_remote_build_host_pin_doc(), " "), pattern: "`gunbc compile` check")
+    && std.algebra.string_contains(s: join(gunbc.cli_dispatch_surface.cli_remote_build_host_pin_doc(), " "), pattern: "--output-dir")
+}
+
+test fn a_compile_without_output_dir_is_a_check_and_local_moves_it_here() -> Bool {
+  let output = verb_option_rows(verb: "compile", field: "output_dir")
+  let target = verb_option_rows(verb: "compile", field: "target")
+  let local = verb_option_rows(verb: "compile", field: "local")
+  count(output) == 1 && count(target) == 1 && count(local) == 1
+    && all(output, r => unbounded_text_at_most_once(r: r) && std.algebra.string_contains(s: join(r.doc, " "), pattern: "compiles on this host, as before"))
+    && all(target, r => unbounded_text_at_most_once(r: r) && std.algebra.string_contains(s: join(r.doc, " "), pattern: "a remote check emits dag"))
+    && all(local, r => r.long == "local"
+      && (match r.value { gunbc.cli_dispatch_surface.CliToggleValue => true  _ => false })
+      && (match r.arity { gunbc.cli_dispatch_surface.CliRequired => true  _ => false })
+      && std.algebra.string_contains(s: join(r.doc, " "), pattern: "remote check by default"))
 }
 
 test fn the_test_verb_pins_a_remote_host_through_the_remote_clients_own_host_parameter() -> Bool {
-  let field = cli_remote_build_host_option_field()
+  let field = gunbc.cli_dispatch_surface.cli_remote_build_host_option_field()
   let rows = test_option_rows(field: field)
-  let pinned = gunbc_remote_build_operation_binding().public_options |> filter(o => o.parameter == "host")
   count(rows) == 1
-    && all(rows, r => r.long == "host" && r.doc == cli_remote_build_host_pin_doc()
-      && (match r.arity { CliAtMostOne => true  _ => false })
-      && (match r.value { CliTextValue { text_default } => match text_default { Absent => true  Present { value: _ } => false }  _ => false }))
-    && count(pinned) == 1
-    && all(pinned, o => o.option_field == field)
-    && string_contains(s: join(cli_remote_build_host_pin_doc(), " "), pattern: "remote_build_host_pin")
+    && field == "host"
+    && all(rows, r => r.long == "host" && r.doc == gunbc.cli_dispatch_surface.cli_remote_build_host_pin_doc()
+      && (match r.arity { gunbc.cli_dispatch_surface.CliAtMostOne => true  _ => false })
+      && (match r.value { gunbc.cli_dispatch_surface.CliTextValue { text_default } => match text_default { std.optional.Absent => true  std.optional.Present { value: _ } => false }  _ => false }))
+    && std.algebra.string_contains(s: join(gunbc.cli_dispatch_surface.cli_remote_build_host_pin_doc(), " "), pattern: "remote_build_host_pin")
+    && std.algebra.string_contains(s: join(gunbc.cli_dispatch_surface.cli_remote_build_host_pin_doc(), " "), pattern: "//gunbc/instruments:clippy")
 }
-

@@ -1,15 +1,10 @@
 module gunbc.recurring_failure_mode.ledger_row_authored_unread_after_the_rung_migration
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { FoundBelowTheLadder, BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-data ledger_row_authored_unread_after_the_rung_migration: RecurringFailureMode = RecurringFailureMode {
-  identity: "ledger_row_authored_unread_after_the_rung_migration" as NonEmptyStr,
+data ledger_row_authored_unread_after_the_rung_migration: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "ledger_row_authored_unread_after_the_rung_migration" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: AwaitsOneGrounding { grounding: GroundingUndeclared }, trigger_capability: "ingestion-time row-introduced-at-revision for gunbc.recurring_failure_mode rows, so that a row introduced after the typed-rung migration whose rung is RungUnread is refused at ingestion rather than admitted" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundBelowTheLadder, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.AwaitsOneGrounding { grounding: gunbc.rung_climb.GroundingUndeclared }, trigger_capability: "ingestion-time row-introduced-at-revision for gunbc.recurring_failure_mode rows, so that a row introduced after the typed-rung migration whose rung is RungUnread is refused at ingestion rather than admitted" } },
 
   receipts: [
     "INVALID STATE: a recurring-failure-mode row authored AFTER the typed-rung migration carries `rung: RungUnread { cause: ... }`, so the class is filed with no found-at rung, no ceiling and no next-rung trigger -- the untracked stall gunbc.design_argument::guarantee_ladder obligation 2 forbids. The migration deliberately has no not-yet-migrated arm, but the unread causes are real prose classes and nothing distinguishes a legacy row from a new one.",
@@ -20,6 +15,6 @@ data ledger_row_authored_unread_after_the_rung_migration: RecurringFailureMode =
   ],
 
   evidence: [
-    DeclarationRef { module_path: "gunbc.recurring_failure_mode", decl_name: "UnreadCause", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.recurring_failure_mode", decl_name: "UnreadCause", field: std.decl_ref.WholeDeclaration },
   ],
 }

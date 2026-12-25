@@ -1,48 +1,17 @@
 module gunbc.site.gunb_ai_page
 
-import std.types { String, Int, List, Bool }
-import std.optional { Optional, Present, Absent }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.compiler_entry { CompilerEntryDriver, NativeCliDriver }
-import std.algebra { string_contains }
-import std.render_repeat_string_bootstrap { repeat_string }
-import std.markup {
-  Fragment, Element, FragmentText, MarkupComment, MarkupDocument, Attribute, attr,
-  MarkupMedium, EscapeHtml, SelfClose, document_line_ending,
-}
-import extdeps.languages.html {
-  canonical_html_spellings, html5_void_tags, html5_raw_text_tags, html_doctype_name,
-  html_markup_medium, try_serialize_html_document_with, EmitOk, EmitRejected,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.design.palette { swatch_paint }
-import gunbc.site.markup { page_render_refusal_prefix }
-import gunbc.site.gunb_ai_content {
-  site_wordmark, site_eyebrow, document_title, meta_description_text,
-  headline_text, tagline_text, hero_paragraph_one, hero_emphasis_lead,
-  hero_paragraph_two_tail, hero_paragraph_three,
-  install_label, install_prompt, install_commands,
-  link_repository, link_contact, glyph_middle_dot,
-}
-import gunbc.design.brand_mark {
-  brand_mark_box_path, brand_mark_disc_path, BrandMarkBox, BrandMarkDisc,
-}
-import gunbc.design.gunb_ai_hues { theme_chrome_black }
-import extdeps.fonts.google_fonts { jetbrains_mono_source, noto_sans_source, jetbrains_mono_weights, noto_sans_weights,
-  google_fonts_api_host, google_fonts_static_host, google_fonts_css2_endpoint, google_fonts_url,
-}
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeCliDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeCliDriver
 
-data page_medium: MarkupMedium = MarkupMedium {
+data page_medium: std.markup.MarkupMedium = std.markup.MarkupMedium {
   tag_overrides: [],
-  bracket: canonical_html_spellings,
-  text_escape: EscapeHtml,
-  void_tags: concat(html5_void_tags, [seal_tag]),
-  void_rendering: SelfClose,
-  raw_text_tags: html5_raw_text_tags,
-  comment_grammar: html_markup_medium().comment_grammar,
-  document_grammar: html_markup_medium().document_grammar,
+  bracket: extdeps.languages.html.canonical_html_spellings,
+  text_escape: std.markup.EscapeHtml,
+  void_tags: concat(extdeps.languages.html.html5_void_tags, [seal_tag]),
+  void_rendering: std.markup.SelfClose,
+  raw_text_tags: extdeps.languages.html.html5_raw_text_tags,
+  comment_grammar: extdeps.languages.html.html_markup_medium().comment_grammar,
+  document_grammar: extdeps.languages.html.html_markup_medium().document_grammar,
 }
 
 data page_language: String = "en"
@@ -74,7 +43,7 @@ data comment_hero: String = "Hero spine \u{2014} identity on the left; prose + i
 data comment_carved_rule: String = "Carved rule \u{2014} fills page width, aligns with specimen cards below"
 data comment_footer: String = "Footer"
 
-data comment_deck_lines: List<String> = [
+data comment_deck_lines: std.types.List<String> = [
   "One Users system, three isolated views. Each card pivots on a",
   "different structural claim (closure, propagation, budget) but",
   "all read from the same source model. Navigate with prev/next",
@@ -89,22 +58,22 @@ data heading_terminal_mark: String = "."
 
 data seal_tag: String = "path"
 
-data hero_shell: BrandMarkBox = BrandMarkBox { x: 10, y: 20, w: 100, h: 80, r: 30 }
-data hero_mouth: BrandMarkBox = BrandMarkBox { x: 52, y: 54, w: 16, h: 6, r: 2 }
-data hero_eye_left: BrandMarkDisc = BrandMarkDisc { cx: 35, cy: 48, r: 8 }
-data hero_eye_right: BrandMarkDisc = BrandMarkDisc { cx: 85, cy: 48, r: 8 }
+data hero_shell: gunbc.design.brand_mark.BrandMarkBox = gunbc.design.brand_mark.BrandMarkBox { x: 10, y: 20, w: 100, h: 80, r: 30 }
+data hero_mouth: gunbc.design.brand_mark.BrandMarkBox = gunbc.design.brand_mark.BrandMarkBox { x: 52, y: 54, w: 16, h: 6, r: 2 }
+data hero_eye_left: gunbc.design.brand_mark.BrandMarkDisc = gunbc.design.brand_mark.BrandMarkDisc { cx: 35, cy: 48, r: 8 }
+data hero_eye_right: gunbc.design.brand_mark.BrandMarkDisc = gunbc.design.brand_mark.BrandMarkDisc { cx: 85, cy: 48, r: 8 }
 
 fn hero_seal_d() -> String {
   join(
     [
       seal_path_line_break,
-      brand_mark_box_path(b: hero_shell),
+      gunbc.design.brand_mark.brand_mark_box_path(b: hero_shell),
       seal_path_line_break,
-      brand_mark_disc_path(c: hero_eye_left),
+      gunbc.design.brand_mark.brand_mark_disc_path(c: hero_eye_left),
       seal_path_line_break,
-      brand_mark_disc_path(c: hero_eye_right),
+      gunbc.design.brand_mark.brand_mark_disc_path(c: hero_eye_right),
       seal_path_line_break,
-      brand_mark_box_path(b: hero_mouth),
+      gunbc.design.brand_mark.brand_mark_box_path(b: hero_mouth),
       seal_path_close_indent,
     ],
     "",
@@ -113,23 +82,23 @@ fn hero_seal_d() -> String {
 
 
 fn pg_spaces(n: Int) -> String {
-  repeat_string(s: " ", n: n)
+  std.render_repeat_string_bootstrap.repeat_string(s: " ", n: n)
 }
 
-fn pg_break(col: Int) -> Fragment {
-  FragmentText { content: join(["\n", pg_spaces(n: col)], "") }
+fn pg_break(col: Int) -> std.markup.Fragment {
+  std.markup.FragmentText { content: join(["\n", pg_spaces(n: col)], "") }
 }
 
-fn pg_gap(col: Int) -> Fragment {
-  FragmentText { content: join(["\n\n", pg_spaces(n: col)], "") }
+fn pg_gap(col: Int) -> std.markup.Fragment {
+  std.markup.FragmentText { content: join(["\n\n", pg_spaces(n: col)], "") }
 }
 
-fn pg_text(s: String) -> Fragment {
-  FragmentText { content: s }
+fn pg_text(s: String) -> std.markup.Fragment {
+  std.markup.FragmentText { content: s }
 }
 
-fn pg_stacked(tag: String, attrs: List<Attribute>, col: Int, kids: List<Fragment>, close_col: Int) -> Fragment {
-  Element {
+fn pg_stacked(tag: String, attrs: std.types.List<std.markup.Attribute>, col: Int, kids: std.types.List<std.markup.Fragment>, close_col: Int) -> std.markup.Fragment {
+  std.markup.Element {
     tag: tag,
     attributes: attrs,
     children: concat(
@@ -139,38 +108,38 @@ fn pg_stacked(tag: String, attrs: List<Attribute>, col: Int, kids: List<Fragment
   }
 }
 
-fn pg_inline(tag: String, attrs: List<Attribute>, kids: List<Fragment>) -> Fragment {
-  Element { tag: tag, attributes: attrs, children: kids }
+fn pg_inline(tag: String, attrs: std.types.List<std.markup.Attribute>, kids: std.types.List<std.markup.Fragment>) -> std.markup.Fragment {
+  std.markup.Element { tag: tag, attributes: attrs, children: kids }
 }
 
-fn pg_wrapped(tag: String, attrs: List<Attribute>, col: Int, kids: List<Fragment>) -> Fragment {
-  Element {
+fn pg_wrapped(tag: String, attrs: std.types.List<std.markup.Attribute>, col: Int, kids: std.types.List<std.markup.Fragment>) -> std.markup.Fragment {
+  std.markup.Element {
     tag: tag,
     attributes: attrs,
     children: concat([pg_break(col: col + 2)], concat(kids, [pg_break(col: col)])),
   }
 }
 
-fn class_attr(cls: String) -> Attribute {
-  attr(name: attr_class, value: cls)
+fn class_attr(cls: String) -> std.markup.Attribute {
+  std.markup.attr(name: attr_class, value: cls)
 }
 
-fn pg_note(body: String) -> Fragment {
-  MarkupComment { body: body }
+fn pg_note(body: String) -> std.markup.Fragment {
+  std.markup.MarkupComment { body: body }
 }
 
-fn page_document() -> MarkupDocument {
-  MarkupDocument { doctype: html_doctype_name, root: page_root() }
+fn page_document() -> std.markup.MarkupDocument {
+  std.markup.MarkupDocument { doctype: extdeps.languages.html.html_doctype_name, root: page_root() }
 }
 
-fn page_root() -> Fragment {
+fn page_root() -> std.markup.Fragment {
   pg_stacked(
-    tag: tag_html, attrs: [attr(name: "lang", value: page_language)], col: 0,
+    tag: tag_html, attrs: [std.markup.attr(name: "lang", value: page_language)], col: 0,
     kids: [page_head(), page_body()], close_col: 0,
   )
 }
 
-fn comment_texts() -> List<String> {
+fn comment_texts() -> std.types.List<String> {
   concat(
     [comment_masthead, comment_hero, comment_carved_rule, comment_footer],
     [deck_comment_body()],
@@ -185,36 +154,36 @@ fn render_page() -> PageRender {
   render_document(doc: page_document())
 }
 
-fn render_document(doc: MarkupDocument) -> PageRender {
-  match try_serialize_html_document_with(doc: doc, medium: page_medium) {
-    EmitOk { html: h } => PageRendered { bytes: concat(h, document_line_ending()) }
-    EmitRejected { reason: r } => PageRefused { reason: r }
+fn render_document(doc: std.markup.MarkupDocument) -> PageRender {
+  match extdeps.languages.html.try_serialize_html_document_with(doc: doc, medium: page_medium) {
+    extdeps.languages.html.EmitOk { html: h } => PageRendered { bytes: concat(h, std.markup.document_line_ending()) }
+    extdeps.languages.html.EmitRejected { reason: r } => PageRefused { reason: r }
   }
 }
 
-fn meta_tag(name: String, content: String) -> Fragment {
-  pg_inline(tag: tag_meta, attrs: [attr(name: attr_name, value: name), attr(name: attr_content, value: content)], kids: [])
+fn meta_tag(name: String, content: String) -> std.markup.Fragment {
+  pg_inline(tag: tag_meta, attrs: [std.markup.attr(name: attr_name, value: name), std.markup.attr(name: attr_content, value: content)], kids: [])
 }
 
-fn link_tag(attrs: List<Attribute>) -> Fragment {
+fn link_tag(attrs: std.types.List<std.markup.Attribute>) -> std.markup.Fragment {
   pg_inline(tag: tag_link, attrs: attrs, kids: [])
 }
 
-fn page_head() -> Fragment {
+fn page_head() -> std.markup.Fragment {
   pg_stacked(
     tag: tag_head, attrs: [], col: 2, close_col: 0,
     kids: [
-      pg_inline(tag: tag_meta, attrs: [attr(name: meta_charset_name, value: meta_charset_value)], kids: []),
+      pg_inline(tag: tag_meta, attrs: [std.markup.attr(name: meta_charset_name, value: meta_charset_value)], kids: []),
       meta_tag(name: meta_viewport_name, content: meta_viewport_content),
-      pg_inline(tag: tag_title, attrs: [], kids: [pg_text(s: document_title())]),
-      meta_tag(name: meta_description_name, content: meta_description_text()),
-      link_tag(attrs: [attr(name: attr_rel, value: rel_icon), attr(name: attr_type, value: icon_type), attr(name: attr_href, value: icon_href)]),
+      pg_inline(tag: tag_title, attrs: [], kids: [pg_text(s: gunbc.site.gunb_ai_content.document_title())]),
+      meta_tag(name: meta_description_name, content: gunbc.site.gunb_ai_content.meta_description_text()),
+      link_tag(attrs: [std.markup.attr(name: attr_rel, value: rel_icon), std.markup.attr(name: attr_type, value: icon_type), std.markup.attr(name: attr_href, value: icon_href)]),
       meta_tag(name: meta_theme_color_name, content: theme_color_value()),
-      link_tag(attrs: [attr(name: attr_rel, value: rel_preconnect), attr(name: attr_href, value: google_fonts_url(uri: google_fonts_api_host))]),
-      link_tag(attrs: [attr(name: attr_rel, value: rel_preconnect), attr(name: attr_href, value: google_fonts_url(uri: google_fonts_static_host)), attr(name: crossorigin_attribute, value: "")]),
-      link_tag(attrs: [attr(name: attr_href, value: fonts_stylesheet_url()), attr(name: attr_rel, value: rel_stylesheet)]),
-      link_tag(attrs: [attr(name: attr_rel, value: rel_stylesheet), attr(name: attr_href, value: stylesheet_href)]),
-      pg_inline(tag: tag_script, attrs: [attr(name: attr_src, value: cards_script_src), attr(name: script_defer_attribute, value: "")], kids: []),
+      link_tag(attrs: [std.markup.attr(name: attr_rel, value: rel_preconnect), std.markup.attr(name: attr_href, value: extdeps.fonts.google_fonts.google_fonts_url(uri: extdeps.fonts.google_fonts.google_fonts_api_host))]),
+      link_tag(attrs: [std.markup.attr(name: attr_rel, value: rel_preconnect), std.markup.attr(name: attr_href, value: extdeps.fonts.google_fonts.google_fonts_url(uri: extdeps.fonts.google_fonts.google_fonts_static_host)), std.markup.attr(name: crossorigin_attribute, value: "")]),
+      link_tag(attrs: [std.markup.attr(name: attr_href, value: fonts_stylesheet_url()), std.markup.attr(name: attr_rel, value: rel_stylesheet)]),
+      link_tag(attrs: [std.markup.attr(name: attr_rel, value: rel_stylesheet), std.markup.attr(name: attr_href, value: stylesheet_href)]),
+      pg_inline(tag: tag_script, attrs: [std.markup.attr(name: attr_src, value: cards_script_src), std.markup.attr(name: script_defer_attribute, value: "")], kids: []),
     ],
   )
 }
@@ -238,7 +207,7 @@ data class_notch: String = "notch"
 data class_foot: String = "foot"
 data class_sep: String = "sep"
 
-fn page_classes() -> List<String> {
+fn page_classes() -> std.types.List<String> {
   [
     class_page, class_masthead, class_mark, class_wordmark, class_eyebrow, class_masthead_nav,
     class_hero_spine, class_hero_left, class_hero_right, class_tagline, class_install,
@@ -285,17 +254,17 @@ data seal_fill: String = "currentColor"
 data seal_fill_rule: String = "evenodd"
 
 fn theme_color_value() -> String {
-  swatch_paint(sw: theme_chrome_black)
+  gunbc.design.palette.swatch_paint(sw: gunbc.design.gunb_ai_hues.theme_chrome_black)
 }
 
 fn fonts_stylesheet_url() -> String {
   join(
-    [google_fonts_url(uri: google_fonts_css2_endpoint), "?", family_request(family: jetbrains_mono_source.family, weights: jetbrains_mono_weights), google_fonts_family_separator, family_request(family: noto_sans_source.family, weights: noto_sans_weights), "&", display_request()],
+    [extdeps.fonts.google_fonts.google_fonts_url(uri: extdeps.fonts.google_fonts.google_fonts_css2_endpoint), "?", family_request(family: extdeps.fonts.google_fonts.jetbrains_mono_source.family, weights: extdeps.fonts.google_fonts.jetbrains_mono_weights), google_fonts_family_separator, family_request(family: extdeps.fonts.google_fonts.noto_sans_source.family, weights: extdeps.fonts.google_fonts.noto_sans_weights), "&", display_request()],
     "",
   )
 }
 
-fn family_request(family: String, weights: List<Int>) -> String {
+fn family_request(family: String, weights: std.types.List<Int>) -> String {
   join(["family=", family_spaces_to_plus(family: family), ":wght@", weight_list(weights: weights)], "")
 }
 
@@ -303,7 +272,7 @@ fn family_spaces_to_plus(family: String) -> String {
   family.replace(from: " ", to: "+")
 }
 
-fn weight_list(weights: List<Int>) -> String {
+fn weight_list(weights: std.types.List<Int>) -> String {
   join(map(weights, w => to_string(w)), ";")
 }
 
@@ -314,16 +283,16 @@ fn display_request() -> String {
   join([font_display_directive, "=", font_display_value], "")
 }
 
-fn page_body() -> Fragment {
-  Element {
+fn page_body() -> std.markup.Fragment {
+  std.markup.Element {
     tag: tag_body,
     attributes: [],
     children: [pg_gap(col: 2), page_main(), pg_gap(col: 0)],
   }
 }
 
-fn page_main() -> Fragment {
-  Element {
+fn page_main() -> std.markup.Fragment {
+  std.markup.Element {
     tag: tag_main,
     attributes: [class_attr(cls: class_page)],
     children: [
@@ -344,77 +313,77 @@ fn page_main() -> Fragment {
 
 data seal_view_box: String = "0 0 120 120"
 
-fn masthead() -> Fragment {
+fn masthead() -> std.markup.Fragment {
   pg_stacked(
     tag: tag_header, attrs: [class_attr(cls: class_masthead)], col: 6, close_col: 4,
     kids: [
       pg_stacked(
         tag: tag_svg, close_col: 6, col: 8,
-        attrs: [class_attr(cls: class_mark), attr(name: attr_view_box, value: seal_view_box), attr(name: attr_aria_hidden, value: hidden_true)],
+        attrs: [class_attr(cls: class_mark), std.markup.attr(name: attr_view_box, value: seal_view_box), std.markup.attr(name: attr_aria_hidden, value: hidden_true)],
         kids: [seal()],
       ),
-      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_wordmark)], kids: [pg_text(s: site_wordmark)]),
-      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_eyebrow)], kids: [pg_text(s: site_eyebrow())]),
+      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_wordmark)], kids: [pg_text(s: gunbc.site.gunb_ai_content.site_wordmark)]),
+      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_eyebrow)], kids: [pg_text(s: gunbc.site.gunb_ai_content.site_eyebrow())]),
       pg_stacked(
         tag: tag_nav, attrs: [class_attr(cls: class_masthead_nav)], col: 8, close_col: 6,
-        kids: [link_anchor(href: link_repository.href, label: link_repository.label)],
+        kids: [link_anchor(href: gunbc.site.gunb_ai_content.link_repository.href, label: gunbc.site.gunb_ai_content.link_repository.label)],
       ),
     ],
   )
 }
 
-fn link_anchor(href: String, label: String) -> Fragment {
-  pg_inline(tag: tag_a, attrs: [attr(name: attr_href, value: href)], kids: [pg_text(s: label)])
+fn link_anchor(href: String, label: String) -> std.markup.Fragment {
+  pg_inline(tag: tag_a, attrs: [std.markup.attr(name: attr_href, value: href)], kids: [pg_text(s: label)])
 }
 
-fn seal() -> Fragment {
+fn seal() -> std.markup.Fragment {
   pg_inline(
     tag: seal_tag,
     attrs: [
-      attr(name: attr_fill_rule, value: seal_fill_rule),
-      attr(name: attr_fill, value: seal_fill),
-      attr(name: attr_d, value: hero_seal_d()),
+      std.markup.attr(name: attr_fill_rule, value: seal_fill_rule),
+      std.markup.attr(name: attr_fill, value: seal_fill),
+      std.markup.attr(name: attr_d, value: hero_seal_d()),
     ],
     kids: [],
   )
 }
 
-fn hero() -> Fragment {
+fn hero() -> std.markup.Fragment {
   pg_stacked(
     tag: tag_section, attrs: [class_attr(cls: class_hero_spine)], col: 6, close_col: 4,
     kids: [hero_left(), hero_right()],
   )
 }
 
-fn hero_left() -> Fragment {
+fn hero_left() -> std.markup.Fragment {
   pg_stacked(
     tag: tag_div, attrs: [class_attr(cls: class_hero_left)], col: 8, close_col: 6,
     kids: [
-      pg_inline(tag: tag_h1, attrs: [], kids: [pg_text(s: join([headline_text, heading_terminal_mark], ""))]),
-      pg_inline(tag: tag_p, attrs: [class_attr(cls: class_tagline)], kids: [pg_text(s: tagline_text)]),
+      pg_inline(tag: tag_h1, attrs: [], kids: [pg_text(s: join([gunbc.site.gunb_ai_content.headline_text, heading_terminal_mark], ""))]),
+      pg_inline(tag: tag_p, attrs: [class_attr(cls: class_tagline)], kids: [pg_text(s: gunbc.site.gunb_ai_content.tagline_text)]),
     ],
   )
 }
 
-fn hero_right() -> Fragment {
+fn hero_right() -> std.markup.Fragment {
   pg_stacked(
     tag: tag_div, attrs: [class_attr(cls: class_hero_right)], col: 8, close_col: 6,
     kids: [
-      pg_wrapped(tag: tag_p, attrs: [], col: 8, kids: [pg_text(s: hero_paragraph_one())]),
-      pg_wrapped(tag: tag_p, attrs: [], col: 8, kids: [pg_inline(tag: tag_strong, attrs: [], kids: [pg_text(s: hero_emphasis_lead())]), pg_text(s: join([" ", hero_paragraph_two_tail], ""))]),
-      pg_wrapped(tag: tag_p, attrs: [], col: 8, kids: [pg_text(s: hero_paragraph_three)]),
+      pg_wrapped(tag: tag_p, attrs: [], col: 8, kids: [pg_text(s: gunbc.site.gunb_ai_content.hero_paragraph_one())]),
+      pg_wrapped(tag: tag_p, attrs: [], col: 8, kids: [pg_inline(tag: tag_strong, attrs: [], kids: [pg_text(s: gunbc.site.gunb_ai_content.hero_emphasis_lead())]), pg_text(s: join([" ", gunbc.site.gunb_ai_content.hero_paragraph_two_tail], ""))]),
+      pg_wrapped(tag: tag_p, attrs: [], col: 8, kids: [pg_text(s: gunbc.site.gunb_ai_content.hero_paragraph_three)]),
       install(),
     ],
   )
 }
 
-fn install() -> Fragment {
-  Element {
+fn install() -> std.markup.Fragment {
+  std.markup.Element {
     tag: tag_section,
     attributes: [class_attr(cls: class_install)],
     children: [
       pg_break(col: 10),
-      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_section_label)], kids: [pg_text(s: install_label())]),
+      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_section_label)], kids: [pg_text(s: gunbc.site.gunb_ai_content.install_label())]),
       pg_text(s: "\n"),
       pg_inline(tag: tag_pre, attrs: [class_attr(cls: class_command)], kids: command_children()),
       pg_break(col: 8),
@@ -422,11 +391,11 @@ fn install() -> Fragment {
   }
 }
 
-fn command_children() -> List<Fragment> {
-  children_from(rows: install_commands(), i: 0)
+fn command_children() -> std.types.List<std.markup.Fragment> {
+  children_from(rows: gunbc.site.gunb_ai_content.install_commands(), i: 0)
 }
 
-fn children_from(rows: List<String>, i: Int) -> List<Fragment> {
+fn children_from(rows: std.types.List<String>, i: Int) -> std.types.List<std.markup.Fragment> {
   let n = rows.length()
   if i >= n {
     []
@@ -438,27 +407,27 @@ fn children_from(rows: List<String>, i: Int) -> List<Fragment> {
   }
 }
 
-fn row_at(rows: List<String>, i: Int) -> String {
+fn row_at(rows: std.types.List<String>, i: Int) -> String {
   match get(rows, i) {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
-fn prompt_span() -> Fragment {
-  pg_inline(tag: tag_span, attrs: [class_attr(cls: class_prompt)], kids: [pg_text(s: install_prompt)])
+fn prompt_span() -> std.markup.Fragment {
+  pg_inline(tag: tag_span, attrs: [class_attr(cls: class_prompt)], kids: [pg_text(s: gunbc.site.gunb_ai_content.install_prompt)])
 }
 
-fn carved_rule() -> Fragment {
+fn carved_rule() -> std.markup.Fragment {
   pg_inline(
     tag: tag_div,
-    attrs: [class_attr(cls: class_carved_rule), attr(name: attr_aria_hidden, value: hidden_true)],
+    attrs: [class_attr(cls: class_carved_rule), std.markup.attr(name: attr_aria_hidden, value: hidden_true)],
     kids: [pg_inline(tag: tag_span, attrs: [class_attr(cls: class_notch)], kids: [])],
   )
 }
 
-fn deck_mount() -> Fragment {
-  pg_inline(tag: tag_div, attrs: [attr(name: deck_mount_attribute, value: deck_mount_value)], kids: [])
+fn deck_mount() -> std.markup.Fragment {
+  pg_inline(tag: tag_div, attrs: [std.markup.attr(name: deck_mount_attribute, value: deck_mount_value)], kids: [])
 }
 
 fn deck_comment_body() -> String {
@@ -470,7 +439,7 @@ fn deck_comment_body() -> String {
   }
 }
 
-fn continuation_block(lines: List<String>, i: Int, n: Int) -> String {
+fn continuation_block(lines: std.types.List<String>, i: Int, n: Int) -> String {
   if i >= n {
     ""
   } else {
@@ -479,13 +448,13 @@ fn continuation_block(lines: List<String>, i: Int, n: Int) -> String {
   }
 }
 
-fn footer() -> Fragment {
+fn footer() -> std.markup.Fragment {
   pg_stacked(
     tag: tag_footer, attrs: [class_attr(cls: class_foot)], col: 6, close_col: 4,
     kids: [
-      link_anchor(href: link_repository.href, label: link_repository.label),
-      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_sep)], kids: [pg_text(s: glyph_middle_dot)]),
-      link_anchor(href: link_contact.href, label: link_contact.label),
+      link_anchor(href: gunbc.site.gunb_ai_content.link_repository.href, label: gunbc.site.gunb_ai_content.link_repository.label),
+      pg_inline(tag: tag_span, attrs: [class_attr(cls: class_sep)], kids: [pg_text(s: gunbc.site.gunb_ai_content.glyph_middle_dot)]),
+      link_anchor(href: gunbc.site.gunb_ai_content.link_contact.href, label: gunbc.site.gunb_ai_content.link_contact.label),
     ],
   )
 }
@@ -499,7 +468,7 @@ fn page_write(dir: String) -> PageWrite {
     PageRefused { reason: r } => PageWriteRefused { reason: r }
     PageRendered { bytes: b } => {
       let path = join([dir, "/", output_name], "")
-      let wrote = Filesystem.Write(path: path, content: b)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: b)
       if wrote.success {
         PageWritten { path: path }
       } else {
@@ -511,20 +480,20 @@ fn page_write(dir: String) -> PageWrite {
 
 data output_name: String = "index.html"
 
-fn page_exit(run: PageWrite) -> ProcessExit {
+fn page_exit(run: PageWrite) -> std.process.ProcessExit {
   match run {
-    PageWritten { path: _ } => ExitSuccess
-    PageWriteRefused { reason: r } => exit_failure(reason: join([page_render_refusal_prefix, r], ""))
+    PageWritten { path: _ } => std.process.ExitSuccess
+    PageWriteRefused { reason: r } => std.process.exit_failure(reason: join([gunbc.site.markup.page_render_refusal_prefix, r], ""))
   }
 }
 
-fn page_write_arg(dir: String) -> ProcessExit {
+fn page_write_arg(dir: String) -> std.process.ProcessExit {
   page_exit(run: page_write(dir: dir))
 }
 
-fn v2_cli_main(argv: List<String>) -> ProcessExit {
+fn v2_cli_main(argv: std.types.List<String>) -> std.process.ProcessExit {
   match get(argv, 0) {
-    Present { value: dir } => page_exit(run: page_write(dir: dir))
-    Absent => exit_failure(reason: "usage: gunb_ai_page <out-dir>")
+    std.optional.Present { value: dir } => page_exit(run: page_write(dir: dir))
+    std.optional.Absent => std.process.exit_failure(reason: "usage: gunb_ai_page <out-dir>")
   }
 }

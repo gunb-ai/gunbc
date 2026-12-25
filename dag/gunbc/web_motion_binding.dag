@@ -1,35 +1,5 @@
 module gunbc.web_motion_binding
 
-import std.types { String, Bool, Int, List, Milliseconds }
-import std.decl_ref { DeclarationRef }
-import gunbc.host.host_realization { HostRealization, ResolvedRef, ref_is_resolved, host_identity_is_exact }
-import extdeps.w3c.accelerometer {
-  AccelerometerInterface, AccelerometerSensor, LinearAccelerationSensor, GravitySensor,
-  accelerometer_interface_name, interface_suits_a_knock_detector,
-}
-import gunbc.capability_binding {
-  BindingStreamState, InterfaceUnavailable, PolicyRefused, PermissionRefused,
-  BackendConnectionRefused, NoSamplesObserved, HollowSamplesObserved, SamplesObserved,
-  BindingStreamUnobserved,
-  SampleLifecycle, LifecycleActivated, LifecycleActivationUnobserved,
-  SampleReceipt, FrequencyObservation, FrequencyObserved, FrequencyUnobserved,
-  NoiseFloorObservation, NoiseFloorObserved, NoiseFloorUnobserved,
-  AxisCountObservation, AxisCountObserved, AxisCountUnobserved,
-  GravityNormalization, GravityNormalized, GravityNotNormalized, GravityNormalizationUnobserved,
-  LatencyObservation, LatencyObserved, LatencyUnobserved,
-  NegativeControl, NegativeControlNotRun,
-}
-import extdeps.w3c.device_orientation_and_motion {
-  PermissionState, PermissionGranted, PermissionDenied, PermissionPrompt,
-  permission_state_wire,
-}
-import extdeps.w3c.generic_sensor {
-  SensorAccessOutcome, sensor_access_outcome_key,
-}
-import gunbc.design.instrument_physical {
-  SensorAvailability, SensorPresent, SensorAbsent, SensorPermissionNotRequested,
-  SensorPermissionDenied, SensorAvailabilityUnknown, sensor_availability_key,
-}
 
 type BrowsingContextPosition
   = TopLevelContext
@@ -75,12 +45,12 @@ fn permission_method_exposure_key(e: PermissionMethodExposure) -> String {
 }
 
 type PermissionObservation
-  = PermissionObservedAs { state: PermissionState }
+  = PermissionObservedAs { state: extdeps.w3c.device_orientation_and_motion.PermissionState }
   | PermissionObservationUnobserved
 
 fn permission_observation_key(p: PermissionObservation) -> String {
   match p {
-    PermissionObservedAs { state } => permission_state_wire(s: state)
+    PermissionObservedAs { state } => extdeps.w3c.device_orientation_and_motion.permission_state_wire(s: state)
     PermissionObservationUnobserved => "permission-unobserved"
   }
 }
@@ -93,7 +63,7 @@ type MotionStreamState
   | StreamActivatedNoReading
   | StreamNoEventsObserved
   | StreamHollowEventsObserved { count: Int }
-  | StreamReadingsObserved { count: Int, peak_milli_m_per_s2: Int, sample_interval_ms: Milliseconds }
+  | StreamReadingsObserved { count: Int, peak_milli_m_per_s2: Int, sample_interval_ms: std.types.Milliseconds }
   | StreamUnobserved
 
 fn stream_state_key(s: MotionStreamState) -> String {
@@ -142,14 +112,14 @@ fn web_provider_key(p: WebMotionProvider) -> String {
 fn provider_removes_gravity(p: WebMotionProvider) -> Bool {
   match p {
     DeviceMotionEventProvider => true
-    AccelerometerProvider => interface_suits_a_knock_detector(i: AccelerometerSensor)
-    LinearAccelerationSensorProvider => interface_suits_a_knock_detector(i: LinearAccelerationSensor)
-    GravitySensorProvider => interface_suits_a_knock_detector(i: GravitySensor)
+    AccelerometerProvider => extdeps.w3c.accelerometer.interface_suits_a_knock_detector(i: extdeps.w3c.accelerometer.AccelerometerSensor)
+    LinearAccelerationSensorProvider => extdeps.w3c.accelerometer.interface_suits_a_knock_detector(i: extdeps.w3c.accelerometer.LinearAccelerationSensor)
+    GravitySensorProvider => extdeps.w3c.accelerometer.interface_suits_a_knock_detector(i: extdeps.w3c.accelerometer.GravitySensor)
   }
 }
 
 type WebMotionObservation {
-  host: HostRealization
+  host: gunbc.host.host_realization.HostRealization
   provider: WebMotionProvider
   browsing_context: BrowsingContextPosition
   secure_context: SecureContextState
@@ -161,7 +131,7 @@ type WebMotionObservation {
   permission_method: PermissionMethodExposure
   permission: PermissionObservation
   stream: MotionStreamState
-  observation_window_ms: Milliseconds
+  observation_window_ms: std.types.Milliseconds
 }
 
 type MotionReachability
@@ -209,20 +179,20 @@ fn derive_reachability(o: WebMotionObservation) -> MotionReachability {
   }
 }
 
-fn project_sensor_availability(o: WebMotionObservation) -> SensorAvailability {
+fn project_sensor_availability(o: WebMotionObservation) -> gunbc.design.instrument_physical.SensorAvailability {
   if observation_contradictions(o: o).length() > 0 {
-    SensorAvailabilityUnknown
+    gunbc.design.instrument_physical.SensorAvailabilityUnknown
   } else {
   match o.stream {
-    StreamReadingsObserved { count, peak_milli_m_per_s2, sample_interval_ms } => SensorPresent
-    StreamInterfaceNotExposed => SensorAbsent
-    StreamPermissionDenied => SensorPermissionDenied
-    StreamPolicyBlocked => SensorAvailabilityUnknown
-    StreamConnectionRefused { error_name } => SensorAvailabilityUnknown
-    StreamActivatedNoReading => SensorAvailabilityUnknown
-    StreamNoEventsObserved => SensorAvailabilityUnknown
-    StreamHollowEventsObserved { count } => SensorAvailabilityUnknown
-    StreamUnobserved => SensorAvailabilityUnknown
+    StreamReadingsObserved { count, peak_milli_m_per_s2, sample_interval_ms } => gunbc.design.instrument_physical.SensorPresent
+    StreamInterfaceNotExposed => gunbc.design.instrument_physical.SensorAbsent
+    StreamPermissionDenied => gunbc.design.instrument_physical.SensorPermissionDenied
+    StreamPolicyBlocked => gunbc.design.instrument_physical.SensorAvailabilityUnknown
+    StreamConnectionRefused { error_name } => gunbc.design.instrument_physical.SensorAvailabilityUnknown
+    StreamActivatedNoReading => gunbc.design.instrument_physical.SensorAvailabilityUnknown
+    StreamNoEventsObserved => gunbc.design.instrument_physical.SensorAvailabilityUnknown
+    StreamHollowEventsObserved { count } => gunbc.design.instrument_physical.SensorAvailabilityUnknown
+    StreamUnobserved => gunbc.design.instrument_physical.SensorAvailabilityUnknown
   }
   }
 }
@@ -347,50 +317,50 @@ fn observation_is_decisive(o: WebMotionObservation) -> Bool {
   unobserved_axis_count(o: o) == 0 && o.observation_window_ms > 0
 }
 
-fn frequency_from_interval(sample_interval_ms: Milliseconds) -> FrequencyObservation {
+fn frequency_from_interval(sample_interval_ms: std.types.Milliseconds) -> gunbc.capability_binding.FrequencyObservation {
   if sample_interval_ms > 0 {
-    FrequencyObserved { hz: 1000 / sample_interval_ms }
+    gunbc.capability_binding.FrequencyObserved { hz: 1000 / sample_interval_ms }
   } else {
-    FrequencyUnobserved
+    gunbc.capability_binding.FrequencyUnobserved
   }
 }
 
-fn web_sample_receipt(count: Int, peak_milli: Int, sample_interval_ms: Milliseconds) -> SampleReceipt {
-  SampleReceipt {
+fn web_sample_receipt(count: Int, peak_milli: Int, sample_interval_ms: std.types.Milliseconds) -> gunbc.capability_binding.SampleReceipt {
+  gunbc.capability_binding.SampleReceipt {
     count: count,
     frequency: frequency_from_interval(sample_interval_ms: sample_interval_ms),
-    noise_floor: NoiseFloorUnobserved,
-    observed_axes: AxisCountUnobserved,
-    gravity: GravityNormalizationUnobserved,
+    noise_floor: gunbc.capability_binding.NoiseFloorUnobserved,
+    observed_axes: gunbc.capability_binding.AxisCountUnobserved,
+    gravity: gunbc.capability_binding.GravityNormalizationUnobserved,
     peak_magnitude_milli: peak_milli,
-    detection_latency_ms: LatencyUnobserved,
-    negative_control: NegativeControlNotRun,
+    detection_latency_ms: gunbc.capability_binding.LatencyUnobserved,
+    negative_control: gunbc.capability_binding.NegativeControlNotRun,
   }
 }
 
-fn project_binding_stream(o: WebMotionObservation) -> BindingStreamState {
+fn project_binding_stream(o: WebMotionObservation) -> gunbc.capability_binding.BindingStreamState {
   if observation_contradictions(o: o).length() > 0 {
-    BindingStreamUnobserved
+    gunbc.capability_binding.BindingStreamUnobserved
   } else {
   match o.stream {
-    StreamInterfaceNotExposed => InterfaceUnavailable
-    StreamPolicyBlocked => PolicyRefused
-    StreamPermissionDenied => PermissionRefused
-    StreamConnectionRefused { error_name } => BackendConnectionRefused { error_name: error_name }
+    StreamInterfaceNotExposed => gunbc.capability_binding.InterfaceUnavailable
+    StreamPolicyBlocked => gunbc.capability_binding.PolicyRefused
+    StreamPermissionDenied => gunbc.capability_binding.PermissionRefused
+    StreamConnectionRefused { error_name } => gunbc.capability_binding.BackendConnectionRefused { error_name: error_name }
     StreamActivatedNoReading =>
-      NoSamplesObserved { lifecycle: LifecycleActivated }
+      gunbc.capability_binding.NoSamplesObserved { lifecycle: gunbc.capability_binding.LifecycleActivated }
     StreamNoEventsObserved =>
-      NoSamplesObserved { lifecycle: LifecycleActivationUnobserved }
+      gunbc.capability_binding.NoSamplesObserved { lifecycle: gunbc.capability_binding.LifecycleActivationUnobserved }
     StreamHollowEventsObserved { count } =>
-      HollowSamplesObserved { count: count }
+      gunbc.capability_binding.HollowSamplesObserved { count: count }
     StreamReadingsObserved { count, peak_milli_m_per_s2, sample_interval_ms } =>
-      SamplesObserved {
+      gunbc.capability_binding.SamplesObserved {
         receipt: web_sample_receipt(
           count: count,
           peak_milli: peak_milli_m_per_s2,
           sample_interval_ms: sample_interval_ms),
       }
-    StreamUnobserved => BindingStreamUnobserved
+    StreamUnobserved => gunbc.capability_binding.BindingStreamUnobserved
   }
   }
 }
@@ -426,7 +396,7 @@ fn stream_carries_readings(s: MotionStreamState) -> Bool {
   }
 }
 
-fn contradiction_when(holds: Bool, c: ObservationContradiction) -> List<ObservationContradiction> {
+fn contradiction_when(holds: Bool, c: ObservationContradiction) -> std.types.List<ObservationContradiction> {
   if holds {
     [c]
   } else {
@@ -434,7 +404,7 @@ fn contradiction_when(holds: Bool, c: ObservationContradiction) -> List<Observat
   }
 }
 
-fn insecure_contradiction(o: WebMotionObservation) -> List<ObservationContradiction> {
+fn insecure_contradiction(o: WebMotionObservation) -> std.types.List<ObservationContradiction> {
   match o.secure_context {
     SecureContextNo =>
       contradiction_when(holds: stream_carries_readings(s: o.stream), c: ReadingsUnderInsecureContext)
@@ -447,7 +417,7 @@ fn one_policy_contradiction(
   p: PolicyAdmission,
   s: MotionStreamState,
   c: ObservationContradiction,
-) -> List<ObservationContradiction> {
+) -> std.types.List<ObservationContradiction> {
   match p {
     PolicyBlocksFeature => contradiction_when(holds: stream_carries_readings(s: s), c: c)
     PolicyAllowsFeature => []
@@ -455,7 +425,7 @@ fn one_policy_contradiction(
   }
 }
 
-fn policy_contradiction(o: WebMotionObservation) -> List<ObservationContradiction> {
+fn policy_contradiction(o: WebMotionObservation) -> std.types.List<ObservationContradiction> {
   concat(
     one_policy_contradiction(p: o.accelerometer_policy, s: o.stream, c: ReadingsUnderBlockedPolicy),
     if provider_requires_gyroscope_policy(p: o.provider) {
@@ -465,24 +435,24 @@ fn policy_contradiction(o: WebMotionObservation) -> List<ObservationContradictio
     })
 }
 
-fn permission_state_contradiction(state: PermissionState, s: MotionStreamState) -> List<ObservationContradiction> {
+fn permission_state_contradiction(state: extdeps.w3c.device_orientation_and_motion.PermissionState, s: MotionStreamState) -> std.types.List<ObservationContradiction> {
   match state {
-    PermissionDenied =>
+    extdeps.w3c.device_orientation_and_motion.PermissionDenied =>
       contradiction_when(holds: stream_carries_readings(s: s), c: ReadingsUnderDeniedPermission)
-    PermissionGranted => []
-    PermissionPrompt =>
+    extdeps.w3c.device_orientation_and_motion.PermissionGranted => []
+    extdeps.w3c.device_orientation_and_motion.PermissionPrompt =>
       contradiction_when(holds: stream_carries_readings(s: s), c: ReadingsUnderUnansweredPermissionPrompt)
   }
 }
 
-fn permission_contradiction(o: WebMotionObservation) -> List<ObservationContradiction> {
+fn permission_contradiction(o: WebMotionObservation) -> std.types.List<ObservationContradiction> {
   match o.permission {
     PermissionObservedAs { state } => permission_state_contradiction(state: state, s: o.stream)
     PermissionObservationUnobserved => []
   }
 }
 
-fn observation_contradictions(o: WebMotionObservation) -> List<ObservationContradiction> {
+fn observation_contradictions(o: WebMotionObservation) -> std.types.List<ObservationContradiction> {
   concat(
     insecure_contradiction(o: o),
     concat(policy_contradiction(o: o), permission_contradiction(o: o)))
@@ -490,7 +460,7 @@ fn observation_contradictions(o: WebMotionObservation) -> List<ObservationContra
 
 type WebMotionObservationAdmission
   = ObservationAdmitted { observation: WebMotionObservation }
-  | ObservationContradicted { contradictions: List<ObservationContradiction> }
+  | ObservationContradicted { contradictions: std.types.List<ObservationContradiction> }
 
 fn admit_web_observation(o: WebMotionObservation) -> WebMotionObservationAdmission {
   let found = observation_contradictions(o: o)

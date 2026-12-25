@@ -1,103 +1,94 @@
 module test.claim.decl_facts_field_binder_witness
 
-import std.types { String, List, Bool }
-import std.optional { Optional, Present, Absent, optional_absent, optional_present }
-import v2.std.concept_index { ConceptDecl, FieldRef, QualifiedConcept, enumerate_concepts_from_decls }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Node, Edge, Authored, OccurrenceSynthetic, TypeNode, ComputationNode, Value, Atom, Conj, Symbol, NotADeclaration, symbol_intern_lexeme, symbol_lexeme }
-import v2.std.node_query { DeclaredField, declared_field_list, binder_node, edge_field_type_name, FieldDefault, LiteralDefault, field_default_reading }
 
-fn atom(name: String) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: symbol_of(text: name) } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn atom(name: String) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: symbol_of(text: name) } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn symbol_of(text: String) -> Symbol {
-  symbol_intern_lexeme(lexeme: text)
+fn symbol_of(text: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: text)
 }
 
-fn field_edge(name: String, ty: String, default: Optional<String>) -> Edge {
-  Edge {
-    label: Authored { name: symbol_of(text: name) }
-    target: binder_node(type_node: atom(name: ty), default: default_node(default: default))
-    declaration: NotADeclaration
+fn field_edge(name: String, ty: String, default: std.optional.Optional<String>) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: symbol_of(text: name) }
+    target: v2.std.node_query.binder_node(type_node: atom(name: ty), default: default_node(default: default))
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-fn default_node(default: Optional<String>) -> Optional<Node> {
+fn default_node(default: std.optional.Optional<String>) -> std.optional.Optional<v2.std.node.Node> {
   match default {
-    Present { value: d } => optional_present(value: literal_node(lexeme: d))
-    Absent => optional_absent()
+    std.optional.Present { value: d } => std.optional.optional_present(value: literal_node(lexeme: d))
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn literal_node(lexeme: String) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Value }
-    children: [Edge { label: Authored { name: symbol_of(text: "0") }, target: atom(name: lexeme), declaration: NotADeclaration }]
-    occurrence_id: OccurrenceSynthetic
+fn literal_node(lexeme: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: symbol_of(text: "0") }, target: atom(name: lexeme), declaration: v2.std.node.NotADeclaration }]
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn compiler_built_conj(fields: List<Edge>) -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: fields, occurrence_id: OccurrenceSynthetic }
+fn compiler_built_conj(fields: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: fields, occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn render_field(f: DeclaredField) -> String {
-  concat(concat(concat(symbol_lexeme(sym: f.name), ":"), symbol_lexeme(sym: edge_field_type_name(target: f.type_node))), render_default(d: f.default))
+fn render_field(f: v2.std.node_query.DeclaredField) -> String {
+  concat(concat(concat(v2.std.node.symbol_lexeme(sym: f.name), ":"), v2.std.node.symbol_lexeme(sym: v2.std.node_query.edge_field_type_name(target: f.type_node))), render_default(d: f.default))
 }
 
-fn render_default(d: Optional<Node>) -> String {
+fn render_default(d: std.optional.Optional<v2.std.node.Node>) -> String {
   match d {
-    Present { value: n } => match field_default_reading(d: n) {
-      LiteralDefault { lexeme: l } => concat("=L:", symbol_lexeme(sym: l))
+    std.optional.Present { value: n } => match v2.std.node_query.field_default_reading(d: n) {
+      v2.std.node_query.LiteralDefault { lexeme: l } => concat("=L:", v2.std.node.symbol_lexeme(sym: l))
       MalformedDefault { reason: _ } => "=MALFORMED"
     }
-    Absent => ""
+    std.optional.Absent => ""
   }
 }
 
-fn render_fields(payload: Node) -> List<String> {
-  map(declared_field_list(payload: payload), f => render_field(f: f))
+fn render_fields(payload: v2.std.node.Node) -> std.types.List<String> {
+  map(v2.std.node_query.declared_field_list(payload: payload), f => render_field(f: f))
 }
 
-fn first_default(payload: Node) -> String {
-  fold(declared_field_list(payload: payload), init: "", f: fn(acc, fld) {
+fn first_default(payload: v2.std.node.Node) -> String {
+  fold(v2.std.node_query.declared_field_list(payload: payload), init: "", f: fn(acc, fld) {
     if acc == "" { render_default(d: fld.default) } else { acc }
   })
 }
 
 test fn defaults_with_one_spelling_are_distinct_readings() -> Bool {
-  let quoted = render_default(d: optional_present(value: literal_node(lexeme: "\"none\"")))
-  let bool_false = render_default(d: optional_present(value: literal_node(lexeme: "false")))
-  let quoted_false = render_default(d: optional_present(value: literal_node(lexeme: "\"false\"")))
-  let source = render_default(d: optional_present(value: atom(name: "none")))
+  let quoted = render_default(d: std.optional.optional_present(value: literal_node(lexeme: "\"none\"")))
+  let bool_false = render_default(d: std.optional.optional_present(value: literal_node(lexeme: "false")))
+  let quoted_false = render_default(d: std.optional.optional_present(value: literal_node(lexeme: "\"false\"")))
+  let source = render_default(d: std.optional.optional_present(value: atom(name: "none")))
   quoted != source && bool_false != quoted_false && source == "=MALFORMED" && bool_false == "=L:false"
 }
 
 test fn a_malformed_default_is_not_a_literal() -> Bool {
-  let empty_value = Node { kind: ComputationNode { behavior: Value }, children: [], occurrence_id: OccurrenceSynthetic }
+  let empty_value = v2.std.node.Node { kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
   let conj = compiler_built_conj(fields: [])
-  render_default(d: optional_present(value: empty_value)) == "=MALFORMED" && render_default(d: optional_present(value: conj)) == "=MALFORMED"
+  render_default(d: std.optional.optional_present(value: empty_value)) == "=MALFORMED" && render_default(d: std.optional.optional_present(value: conj)) == "=MALFORMED"
 }
 
-fn has_field(fields: List<FieldRef>, fname: String, tname: String) -> Bool {
+fn has_field(fields: std.types.List<v2.std.concept_index.FieldRef>, fname: String, tname: String) -> Bool {
   fold(fields, init: false, f: fn(acc, fr) { acc || (fr.field == fname && fr.type_name == tname) })
 }
 
 test fn an_overfull_literal_default_is_malformed_and_its_single_child_form_is_a_literal() -> Bool {
-  let second = Edge { label: Authored { name: symbol_of(text: "1") }, target: atom(name: "extra"), declaration: NotADeclaration }
-  let first = Edge { label: Authored { name: symbol_of(text: "0") }, target: atom(name: "true"), declaration: NotADeclaration }
-  let overfull = Node { kind: ComputationNode { behavior: Value }, children: [first, second], occurrence_id: OccurrenceSynthetic }
-  let single = Node { kind: ComputationNode { behavior: Value }, children: [first], occurrence_id: OccurrenceSynthetic }
-  render_default(d: optional_present(value: overfull)) == "=MALFORMED" && render_default(d: optional_present(value: single)) == "=L:true"
+  let second = v2.std.node.Edge { label: v2.std.node.Authored { name: symbol_of(text: "1") }, target: atom(name: "extra"), declaration: v2.std.node.NotADeclaration }
+  let first = v2.std.node.Edge { label: v2.std.node.Authored { name: symbol_of(text: "0") }, target: atom(name: "true"), declaration: v2.std.node.NotADeclaration }
+  let overfull = v2.std.node.Node { kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [first, second], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
+  let single = v2.std.node.Node { kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [first], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
+  render_default(d: std.optional.optional_present(value: overfull)) == "=MALFORMED" && render_default(d: std.optional.optional_present(value: single)) == "=L:true"
 }
 
 
-fn named_record_binder_facts_hold(decls: List<ConceptDecl>) -> Bool {
-  let concepts = enumerate_concepts_from_decls(decls: decls)
+fn named_record_binder_facts_hold(decls: std.types.List<v2.std.concept_index.ConceptDecl>) -> Bool {
+  let concepts = v2.std.concept_index.enumerate_concepts_from_decls(decls: decls)
   let field_ref_hits = filter(concepts, c => c.qualified_name == "v2.std.concept_index.FieldRef")
   let browser_hits = filter(concepts, c => c.qualified_name == "extdeps.browser.BrowserConfig")
   count(field_ref_hits) == 1
@@ -114,16 +105,16 @@ fn named_record_binder_facts_hold(decls: List<ConceptDecl>) -> Bool {
         && has_field(fields: c.concept.fields, fname: "viewport_height", tname: "Int"))
 }
 
-fn home_concept_decls(home: String) -> List<ConceptDecl> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: _, file: _, cause: _ } => []
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
-          fold(module_root_declaration_bindings(root: root), init: [], f: fn(acc, b) {
-            let n = symbol_lexeme(sym: b.name)
-            concat(acc, [ConceptDecl { qualified_name: concat(h, ".", n), name: n, node: b.declaration }])
+fn home_concept_decls(home: String) -> std.types.List<v2.std.concept_index.ConceptDecl> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => []
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+          fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f: fn(acc, b) {
+            let n = v2.std.node.symbol_lexeme(sym: b.name)
+            concat(acc, [v2.std.concept_index.ConceptDecl { qualified_name: concat(h, ".", n), name: n, node: b.declaration }])
           })
       }
   }
@@ -135,14 +126,14 @@ test fn the_named_records_read_through_binder_fields_from_their_real_homes() -> 
   )
 }
 
-fn supplied_named_record_decls() -> List<ConceptDecl> {
+fn supplied_named_record_decls() -> std.types.List<v2.std.concept_index.ConceptDecl> {
   [
-    ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: optional_absent()), field_edge(name: "type_name", ty: "String", default: optional_absent())]) },
-    ConceptDecl { qualified_name: "extdeps.browser.BrowserConfig", name: "BrowserConfig", node: compiler_built_conj(fields: [
-      field_edge(name: "headless", ty: "Bool", default: optional_present(value: "false")),
-      field_edge(name: "profile_path", ty: "FilePath", default: optional_absent()),
-      field_edge(name: "viewport_width", ty: "Int", default: optional_present(value: "1280")),
-      field_edge(name: "viewport_height", ty: "Int", default: optional_present(value: "900"))
+    v2.std.concept_index.ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: std.optional.optional_absent()), field_edge(name: "type_name", ty: "String", default: std.optional.optional_absent())]) },
+    v2.std.concept_index.ConceptDecl { qualified_name: "extdeps.browser.BrowserConfig", name: "BrowserConfig", node: compiler_built_conj(fields: [
+      field_edge(name: "headless", ty: "Bool", default: std.optional.optional_present(value: "false")),
+      field_edge(name: "profile_path", ty: "FilePath", default: std.optional.optional_absent()),
+      field_edge(name: "viewport_width", ty: "Int", default: std.optional.optional_present(value: "1280")),
+      field_edge(name: "viewport_height", ty: "Int", default: std.optional.optional_present(value: "900"))
     ]) }
   ]
 }
@@ -153,29 +144,29 @@ test fn the_binder_predicate_holds_on_supplied_record_shaped_declarations() -> B
 
 test fn a_field_ref_missing_its_type_name_refuses_the_binder_predicate() -> Bool {
   !named_record_binder_facts_hold(decls: [
-    ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: optional_absent())]) },
-    ConceptDecl { qualified_name: "extdeps.browser.BrowserConfig", name: "BrowserConfig", node: compiler_built_conj(fields: [
-      field_edge(name: "headless", ty: "Bool", default: optional_present(value: "false")),
-      field_edge(name: "profile_path", ty: "FilePath", default: optional_absent()),
-      field_edge(name: "viewport_width", ty: "Int", default: optional_present(value: "1280")),
-      field_edge(name: "viewport_height", ty: "Int", default: optional_present(value: "900"))
+    v2.std.concept_index.ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: std.optional.optional_absent())]) },
+    v2.std.concept_index.ConceptDecl { qualified_name: "extdeps.browser.BrowserConfig", name: "BrowserConfig", node: compiler_built_conj(fields: [
+      field_edge(name: "headless", ty: "Bool", default: std.optional.optional_present(value: "false")),
+      field_edge(name: "profile_path", ty: "FilePath", default: std.optional.optional_absent()),
+      field_edge(name: "viewport_width", ty: "Int", default: std.optional.optional_present(value: "1280")),
+      field_edge(name: "viewport_height", ty: "Int", default: std.optional.optional_present(value: "900"))
     ]) }
   ])
 }
 
 test fn a_browser_config_that_dropped_its_defaulted_field_refuses_the_binder_predicate() -> Bool {
   !named_record_binder_facts_hold(decls: [
-    ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: optional_absent()), field_edge(name: "type_name", ty: "String", default: optional_absent())]) },
-    ConceptDecl { qualified_name: "extdeps.browser.BrowserConfig", name: "BrowserConfig", node: compiler_built_conj(fields: [
-      field_edge(name: "headless", ty: "Bool", default: optional_present(value: "false")),
-      field_edge(name: "profile_path", ty: "FilePath", default: optional_absent()),
-      field_edge(name: "viewport_width", ty: "Int", default: optional_present(value: "1280"))
+    v2.std.concept_index.ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: std.optional.optional_absent()), field_edge(name: "type_name", ty: "String", default: std.optional.optional_absent())]) },
+    v2.std.concept_index.ConceptDecl { qualified_name: "extdeps.browser.BrowserConfig", name: "BrowserConfig", node: compiler_built_conj(fields: [
+      field_edge(name: "headless", ty: "Bool", default: std.optional.optional_present(value: "false")),
+      field_edge(name: "profile_path", ty: "FilePath", default: std.optional.optional_absent()),
+      field_edge(name: "viewport_width", ty: "Int", default: std.optional.optional_present(value: "1280"))
     ]) }
   ])
 }
 
 test fn a_missing_named_record_refuses_the_binder_predicate() -> Bool {
   !named_record_binder_facts_hold(decls: [
-    ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: optional_absent()), field_edge(name: "type_name", ty: "String", default: optional_absent())]) }
+    v2.std.concept_index.ConceptDecl { qualified_name: "v2.std.concept_index.FieldRef", name: "FieldRef", node: compiler_built_conj(fields: [field_edge(name: "field", ty: "String", default: std.optional.optional_absent()), field_edge(name: "type_name", ty: "String", default: std.optional.optional_absent())]) }
   ])
 }

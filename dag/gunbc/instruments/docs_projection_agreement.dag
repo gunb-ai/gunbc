@@ -1,14 +1,13 @@
 module gunbc.instruments.docs_projection_agreement
 
-import std.process { ProcessExit, ExitSuccess, exit_failure }
 
 data docs_projection_regen_command: String = "gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/docs_projection_gate.dag --function regen"
 
-fn docs_projection_bytes_agree(path: String, expected: String, committed: String) -> ProcessExit {
+fn docs_projection_bytes_agree(path: String, expected: String, committed: String) -> std.process.ProcessExit {
   if expected == committed {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat(
+    std.process.exit_failure(reason: concat(
       "generated-artifact drift: ",
       concat(path, concat(" is not derived from its .dag authority; regenerate with ", docs_projection_regen_command))
     ))

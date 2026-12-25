@@ -1,6 +1,5 @@
 module gunbc.design.principles
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 type PrincipleId
   = QuietSurface
@@ -19,16 +18,16 @@ type PrincipleId
 type RegisterPrinciple {
   id: PrincipleId
   law: String
-  enforced_by: DeclarationRef
+  enforced_by: std.decl_ref.DeclarationRef
 }
 
 data register_thesis: String = "Calm field; luminous focus; physical response; every response true."
 
-fn principle_ref(module_path: String, decl_name: String) -> DeclarationRef {
-  DeclarationRef {
+fn principle_ref(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: module_path,
     decl_name: decl_name,
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
@@ -115,8 +114,8 @@ fn principle_id_key(id: PrincipleId) -> String {
 fn principles_all_carried(principles: List<RegisterPrinciple>) -> Bool {
   all(principles, p =>
     p.law.length() > 0
-      && p.enforced_by.module_path.length() > 0
-      && p.enforced_by.decl_name.length() > 0)
+      && string_length(s: p.enforced_by.module_path as String) > 0
+      && string_length(s: p.enforced_by.decl_name as String) > 0)
 }
 
 fn principle_keys(principles: List<RegisterPrinciple>) -> List<String> {

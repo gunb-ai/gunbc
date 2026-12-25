@@ -1,49 +1,7 @@
 module v2.test.claim.bash_program_fold
 
-import std.types { List }
-import v2.extdeps.languages.bash_build {
-  bash_build_and_then,
-  bash_build_assign,
-  bash_build_assign_lit,
-  bash_build_command_from_lits,
-  bash_build_command_from_word_nodes,
-  bash_build_command_words_pair,
-  bash_build_command_words_single,
-  bash_build_exit,
-  bash_build_if_from_stmts,
-  bash_build_or_else,
-  bash_build_subshell_from_stmts,
-  bash_build_with_redir,
-  bash_build_word_cmdsubst,
-  bash_build_word_concat,
-  bash_build_word_concat_from_nodes,
-  bash_build_word_lit,
-  bash_build_word_var
-}
-import v2.workflow.bash_emit {
-  BashEmitSpecial,
-  BashEmitStmt,
-  BashEmitTagged,
-  bash_emit_matches_golden,
-  bash_emit_program,
-  bash_emit_program_matches_golden,
-  bash_emit_program_sequence
-}
-import std.algebra { list_append, list_map }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import v2.test.claim.bash_program_fold_support {
-  bash_program_fixture_assign_root_node,
-  bash_program_fold_tag_assign,
-  bash_program_fold_tag_command,
-  bash_program_fold_tag_if,
-  bash_program_fold_tag_or_else,
-  bash_program_fold_tag_subshell,
-  bash_program_fold_tag_with_redir
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data bash_program_fold_sample_set_e_golden: String = "set -e\n'echo' 'hi'\nX='1'\n"
 data bash_program_fold_sample_no_set_e_golden: String = "'echo' 'hi'\nX='1'\n"
@@ -63,46 +21,46 @@ data bash_program_real_witness_golden: String = "set -e\nROOT=$('git' 'rev-parse
 
 data bash_program_real_claims_golden: String = "set -e\nROOT=$('git' 'rev-parse' '--show-toplevel' 2>/dev/null || 'pwd')\nGUNBC=\"$ROOT\"'/target/release/gunbc'\nif '[' '!' '-x' \"$GUNBC\" ']'; then ('cd' \"$ROOT\" && 'cargo' 'build' '-p' 'v1-compiler' '--release' '--bin' 'gunbc') || exit 1; fi\nif '[' '!' '-x' \"$GUNBC\" ']'; then 'echo' '::error::build verification: declared artifact '\\''gunbc'\\'' absent or not executable after a '\\''successful'\\'' build (sccache/cache corruption — gunbc.design_argument::fail_closed fail-open); failing closed: '\"$GUNBC\" >&2; exit 1; fi\nif '[' '!' '-s' \"$GUNBC\" ']'; then 'echo' '::error::build verification: declared artifact '\\''gunbc'\\'' is zero-byte after a '\\''successful'\\'' build (sccache served a truncated/empty cached artifact — gunbc.design_argument::fail_closed fail-open); failing closed: '\"$GUNBC\" >&2; exit 1; fi\n\"$GUNBC\" 'run' '--source-root' 'src/v2' '--source-root' 'dag' '--entry' 'src/v2/test/claim/bash_program_fold.dag' '--function' 'bash_program_serialize_matches_golden_holds' '--claim-run'\n"
 
-fn bash_program_fold_sample_specials() -> List<BashEmitSpecial> {
+fn bash_program_fold_sample_specials() -> std.types.List<v2.workflow.bash_emit.BashEmitSpecial> {
   [
-    bash_program_fold_tag_command(node: bash_build_command_from_lits(lits: ["echo", "hi"])),
-    bash_program_fold_tag_assign(node: bash_build_assign_lit(name: "X", text: "1"))
+    v2.test.claim.bash_program_fold_support.bash_program_fold_tag_command(node: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "hi"])),
+    v2.test.claim.bash_program_fold_support.bash_program_fold_tag_assign(node: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "X", text: "1"))
   ]
 }
 
-fn bash_program_depth2_cmdsubst_specials() -> List<BashEmitSpecial> {
+fn bash_program_depth2_cmdsubst_specials() -> std.types.List<v2.workflow.bash_emit.BashEmitSpecial> {
   [
-    bash_program_fold_tag_assign(
-      node: bash_build_assign(
+    v2.test.claim.bash_program_fold_support.bash_program_fold_tag_assign(
+      node: v2.extdeps.languages.bash_build.bash_build_assign(
         name: "ROOT",
-        value: bash_build_word_cmdsubst(
-          body: bash_build_command_from_lits(lits: ["pwd"])
+        value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+          body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["pwd"])
         )
       )
     )
   ]
 }
 
-fn bash_program_depth2_redir_specials() -> List<BashEmitSpecial> {
+fn bash_program_depth2_redir_specials() -> std.types.List<v2.workflow.bash_emit.BashEmitSpecial> {
   [
-    bash_program_fold_tag_with_redir(
-      node: bash_build_with_redir(
-        inner: bash_build_command_from_lits(lits: ["git", "rev-parse"]),
+    v2.test.claim.bash_program_fold_support.bash_program_fold_tag_with_redir(
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir(
+        inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "rev-parse"]),
         redir: ^bash_production_fold_redir_stderr_null
       )
     )
   ]
 }
 
-fn bash_program_depth2_concat_specials() -> List<BashEmitSpecial> {
+fn bash_program_depth2_concat_specials() -> std.types.List<v2.workflow.bash_emit.BashEmitSpecial> {
   [
-    bash_program_fold_tag_assign(
-      node: bash_build_assign(
+    v2.test.claim.bash_program_fold_support.bash_program_fold_tag_assign(
+      node: v2.extdeps.languages.bash_build.bash_build_assign(
         name: "BIN",
-        value: bash_build_word_concat(
-          parts: bash_build_command_words_pair(
-            left: bash_build_command_words_single(word: bash_build_word_var(name: "ROOT")),
-            right: bash_build_word_lit(text: "/target/release/gunbc")
+        value: v2.extdeps.languages.bash_build.bash_build_word_concat(
+          parts: v2.extdeps.languages.bash_build.bash_build_command_words_pair(
+            left: v2.extdeps.languages.bash_build.bash_build_command_words_single(word: v2.extdeps.languages.bash_build.bash_build_word_var(name: "ROOT")),
+            right: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/target/release/gunbc")
           )
         )
       )
@@ -110,28 +68,28 @@ fn bash_program_depth2_concat_specials() -> List<BashEmitSpecial> {
   ]
 }
 
-fn bash_program_mktemp_rm_specials() -> List<BashEmitSpecial> {
+fn bash_program_mktemp_rm_specials() -> std.types.List<v2.workflow.bash_emit.BashEmitSpecial> {
   [
-    bash_program_fold_tag_assign(
-      node: bash_build_assign(
+    v2.test.claim.bash_program_fold_support.bash_program_fold_tag_assign(
+      node: v2.extdeps.languages.bash_build.bash_build_assign(
         name: "OUT",
-        value: bash_build_word_cmdsubst(
-          body: bash_build_command_from_lits(lits: ["mktemp", "-d"])
+        value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+          body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["mktemp", "-d"])
         )
       )
     ),
-    bash_program_fold_tag_command(
-      node: bash_build_command_from_word_nodes(words: [
-        bash_build_word_lit(text: "rm"),
-        bash_build_word_lit(text: "-rf"),
-        bash_build_word_var(name: "OUT")
+    v2.test.claim.bash_program_fold_support.bash_program_fold_tag_command(
+      node: v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rm"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-rf"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "OUT")
       ])
     )
   ]
 }
 
 test fn bash_program_mktemp_rm_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: bash_program_mktemp_rm_specials(),
     set_e: true,
     golden: bash_program_mktemp_rm_golden
@@ -139,10 +97,10 @@ test fn bash_program_mktemp_rm_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_metachars_quoted_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: [
-      bash_program_fold_tag_command(
-        node: bash_build_command_from_lits(lits: ["echo", "$(rm -rf /)"])
+      v2.test.claim.bash_program_fold_support.bash_program_fold_tag_command(
+        node: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "$(rm -rf /)"])
       )
     ],
     set_e: false,
@@ -151,12 +109,12 @@ test fn bash_program_metachars_quoted_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_varref_vs_lit_quoting_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: [
-      bash_program_fold_tag_command(
-        node: bash_build_command_from_word_nodes(words: [
-          bash_build_word_var(name: "ROOT"),
-          bash_build_word_lit(text: "ROOT")
+      v2.test.claim.bash_program_fold_support.bash_program_fold_tag_command(
+        node: v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes(words: [
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "ROOT"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "ROOT")
         ])
       )
     ],
@@ -166,7 +124,7 @@ test fn bash_program_varref_vs_lit_quoting_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_serialize_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: bash_program_fold_sample_specials(),
     set_e: true,
     golden: bash_program_fold_sample_set_e_golden
@@ -174,15 +132,15 @@ test fn bash_program_serialize_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_serialize_set_e_has_teeth_holds() -> Bool {
-  match bash_emit_program(statements: bash_program_fold_sample_specials(), set_e: true) {
-    Accepted { value: folded, diagnostics: _ } =>
+  match v2.workflow.bash_emit.bash_emit_program(statements: bash_program_fold_sample_specials(), set_e: true) {
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } =>
       folded != bash_program_fold_sample_no_set_e_golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_program_serialize_cmdsubst_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: bash_program_depth2_cmdsubst_specials(),
     set_e: false,
     golden: bash_program_depth2_cmdsubst_golden
@@ -190,7 +148,7 @@ test fn bash_program_serialize_cmdsubst_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_serialize_redir_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: bash_program_depth2_redir_specials(),
     set_e: false,
     golden: bash_program_depth2_redir_golden
@@ -198,7 +156,7 @@ test fn bash_program_serialize_redir_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_serialize_concat_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: bash_program_depth2_concat_specials(),
     set_e: false,
     golden: bash_program_depth2_concat_golden
@@ -206,20 +164,20 @@ test fn bash_program_serialize_concat_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_assign_root_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
-    statements: [bash_program_fold_tag_assign(node: bash_program_fixture_assign_root_node())],
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
+    statements: [v2.test.claim.bash_program_fold_support.bash_program_fold_tag_assign(node: v2.test.claim.bash_program_fold_support.bash_program_fixture_assign_root_node())],
     set_e: false,
     golden: bash_program_assign_root_golden
   )
 }
 
 test fn bash_program_exit_in_subshell_tail_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: [
-      bash_program_fold_tag_subshell(
-        node: bash_build_subshell_from_stmts(stmts: [
-          bash_build_command_from_lits(lits: ["echo", "hi"]),
-          bash_build_exit(code: "1")
+      v2.test.claim.bash_program_fold_support.bash_program_fold_tag_subshell(
+        node: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+          v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "hi"]),
+          v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
         ])
       )
     ],
@@ -229,14 +187,14 @@ test fn bash_program_exit_in_subshell_tail_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_exit_in_if_body_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: [
-      bash_program_fold_tag_if(
-        node: bash_build_if_from_stmts(
-          cond: bash_build_command_from_lits(lits: ["true"]),
+      v2.test.claim.bash_program_fold_support.bash_program_fold_tag_if(
+        node: v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+          cond: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
           then_stmts: [
-            bash_build_command_from_lits(lits: ["echo", "hi"]),
-            bash_build_exit(code: "1")
+            v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "hi"]),
+            v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
           ]
         )
       )
@@ -247,11 +205,11 @@ test fn bash_program_exit_in_if_body_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_exit_spelling_literal_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: BashEmitStmt {
-      node: bash_build_subshell_from_stmts(stmts: [
-        bash_build_command_from_lits(lits: ["echo", "hi"]),
-        bash_build_exit(code: "1")
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: v2.workflow.bash_emit.BashEmitStmt {
+      node: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+        v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "hi"]),
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]),
       production_binding: ^bash_production_fold_subshell,
       rule_name: ^bash_relation_rule_fold_subshell
@@ -261,12 +219,12 @@ test fn bash_program_exit_spelling_literal_holds() -> Bool {
 }
 
 test fn bash_program_andor_exit_matches_golden_holds() -> Bool {
-  bash_emit_program_matches_golden(
+  v2.workflow.bash_emit.bash_emit_program_matches_golden(
     statements: [
-      bash_program_fold_tag_or_else(
-        node: bash_build_or_else(
-          left: bash_build_command_from_lits(lits: ["true"]),
-          right: bash_build_exit(code: "1")
+      v2.test.claim.bash_program_fold_support.bash_program_fold_tag_or_else(
+        node: v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
+          right: v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
         )
       )
     ],
@@ -276,22 +234,22 @@ test fn bash_program_andor_exit_matches_golden_holds() -> Bool {
 }
 
 test fn bash_program_sequence_joins_terminated_parts_in_order_holds() -> Bool {
-  match bash_emit_program_sequence(programs: ["A=1\n", "echo \"$A\"\n", "true"]) {
-    Accepted { value: text, diagnostics: _ } => text == "A=1\necho \"$A\"\ntrue"
-    Rejected { diagnostics: _ } => false
+  match v2.workflow.bash_emit.bash_emit_program_sequence(programs: ["A=1\n", "echo \"$A\"\n", "true"]) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == "A=1\necho \"$A\"\ntrue"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_program_sequence_refuses_an_unterminated_non_final_part_holds() -> Bool {
-  match bash_emit_program_sequence(programs: ["A=1", "echo \"$A\"\n"]) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match v2.workflow.bash_emit.bash_emit_program_sequence(programs: ["A=1", "echo \"$A\"\n"]) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn bash_program_sequence_refuses_an_empty_non_final_part_holds() -> Bool {
-  match bash_emit_program_sequence(programs: ["", "true"]) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match v2.workflow.bash_emit.bash_emit_program_sequence(programs: ["", "true"]) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }

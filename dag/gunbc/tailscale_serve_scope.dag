@@ -1,42 +1,35 @@
 module gunbc.tailscale_serve_scope
 
-import std.types { Bool, NonEmptyStr }
-import std.key_relation { KeyRelation, KeyedResourceRelation, StateRelation }
-import product.network_topology { NetworkEndpoint }
-import extdeps.tailscale.serve {
-  TailscaleServeEndpoint, TailscaleServeRouteKey, tailscale_serve_route_key, tailscale_serve_route_key_eq,
-  tailscale_endpoint_state_of, tailscale_endpoint_state_eq, tailscale_endpoint_value_eq,
-}
 
 type TailscaleServeService
   = | ServeCli
 
 type TailscaleServeScope {
-  node: NetworkEndpoint
+  node: product.network_topology.NetworkEndpoint
   service: TailscaleServeService
 }
 
 type TailscaleServeRouteSubject {
   scope: TailscaleServeScope
-  endpoint: TailscaleServeEndpoint
+  endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint
 }
 
 fn tailscale_serve_service() -> TailscaleServeService {
   ServeCli
 }
 
-fn tailscale_serve_scope(node: NetworkEndpoint) -> TailscaleServeScope {
+fn tailscale_serve_scope(node: product.network_topology.NetworkEndpoint) -> TailscaleServeScope {
   TailscaleServeScope { node: node, service: tailscale_serve_service() }
 }
 
 fn tailscale_serve_route_subject(
   scope: TailscaleServeScope,
-  endpoint: TailscaleServeEndpoint,
+  endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint,
 ) -> TailscaleServeRouteSubject {
   TailscaleServeRouteSubject { scope: scope, endpoint: endpoint }
 }
 
-fn tailscale_network_endpoint_label_eq(a: NetworkEndpoint, b: NetworkEndpoint) -> Bool {
+fn tailscale_network_endpoint_label_eq(a: product.network_topology.NetworkEndpoint, b: product.network_topology.NetworkEndpoint) -> Bool {
   a.label == b.label
 }
 
@@ -54,31 +47,31 @@ fn tailscale_serve_route_scope_of(subject: TailscaleServeRouteSubject) -> Tailsc
   subject.scope
 }
 
-fn tailscale_serve_route_key_of(subject: TailscaleServeRouteSubject) -> TailscaleServeRouteKey {
-  tailscale_serve_route_key(endpoint: subject.endpoint)
+fn tailscale_serve_route_key_of(subject: TailscaleServeRouteSubject) -> extdeps.tailscale.serve.TailscaleServeRouteKey {
+  extdeps.tailscale.serve.tailscale_serve_route_key(endpoint: subject.endpoint)
 }
 
 type TailscaleServeRouteKeyRelation
 
-data tailscale_serve_route_key_relation: KeyRelation<TailscaleServeRouteKeyRelation, TailscaleServeRouteSubject, TailscaleServeScope, TailscaleServeRouteKey> = KeyRelation {
+data tailscale_serve_route_key_relation: std.key_relation.KeyRelation<TailscaleServeRouteKeyRelation, TailscaleServeRouteSubject, TailscaleServeScope, extdeps.tailscale.serve.TailscaleServeRouteKey> = std.key_relation.KeyRelation {
   scope_of: tailscale_serve_route_scope_of,
   key_of: tailscale_serve_route_key_of,
   scope_eq: tailscale_serve_scope_eq,
-  key_eq: tailscale_serve_route_key_eq,
+  key_eq: extdeps.tailscale.serve.tailscale_serve_route_key_eq,
 }
 
-fn tailscale_serve_route_endpoint_state_of(subject: TailscaleServeRouteSubject) -> NonEmptyStr {
-  tailscale_endpoint_state_of(endpoint: subject.endpoint)
+fn tailscale_serve_route_endpoint_state_of(subject: TailscaleServeRouteSubject) -> std.types.NonEmptyStr {
+  extdeps.tailscale.serve.tailscale_endpoint_state_of(endpoint: subject.endpoint)
 }
 
 fn tailscale_serve_route_subject_value_eq(a: TailscaleServeRouteSubject, b: TailscaleServeRouteSubject) -> Bool {
-  tailscale_endpoint_value_eq(a: a.endpoint, b: b.endpoint)
+  extdeps.tailscale.serve.tailscale_endpoint_value_eq(a: a.endpoint, b: b.endpoint)
 }
 
-data tailscale_serve_resource_relation: KeyedResourceRelation<TailscaleServeRouteKeyRelation, TailscaleServeRouteSubject, TailscaleServeScope, TailscaleServeRouteKey, NonEmptyStr> = KeyedResourceRelation {
+data tailscale_serve_resource_relation: std.key_relation.KeyedResourceRelation<TailscaleServeRouteKeyRelation, TailscaleServeRouteSubject, TailscaleServeScope, extdeps.tailscale.serve.TailscaleServeRouteKey, std.types.NonEmptyStr> = std.key_relation.KeyedResourceRelation {
   key: tailscale_serve_route_key_relation,
-  state: StateRelation {
+  state: std.key_relation.StateRelation {
     state_of: tailscale_serve_route_endpoint_state_of,
-    state_eq: tailscale_endpoint_state_eq,
+    state_eq: extdeps.tailscale.serve.tailscale_endpoint_state_eq,
   },
 }

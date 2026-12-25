@@ -1,7 +1,5 @@
 module gunbc.emit_diagnostic_observation
 
-import std.types { Bool, Int, String }
-import std.measure { ByteSize, byte_size, byte_size_count }
 
 data emit_error_bracket_prefix: String = "error["
 data emit_advisory_bracket_prefix: String = "advisory["
@@ -223,12 +221,32 @@ fn emit_entry_scope_confirmed(lines: List<String>) -> Bool {
 
 type CaptureExtent {
   truncated: Bool
-  total: ByteSize
-  retained: ByteSize
+  total: std.measure.ByteSize
+  retained: std.measure.ByteSize
+}
+
+type StderrCaptureExtent
+  = StderrCaptureExtentObserved { extent: CaptureExtent }
+  | StderrCaptureExtentUnwhole { field: std.types.NonEmptyStr, value: Int }
+
+fn stderr_capture_extent(truncated: Bool, total_bytes: Int, retained_bytes: Int) -> StderrCaptureExtent {
+  match std.checked_arithmetic.checked_int_to_nat(n: total_bytes) {
+    std.optional.Absent => StderrCaptureExtentUnwhole { field: "stderr_total_bytes", value: total_bytes }
+    std.optional.Present { value: total } => match std.checked_arithmetic.checked_int_to_nat(n: retained_bytes) {
+      std.optional.Absent => StderrCaptureExtentUnwhole { field: "stderr_retained_bytes", value: retained_bytes }
+      std.optional.Present { value: retained } => StderrCaptureExtentObserved {
+        extent: CaptureExtent {
+          truncated: truncated,
+          total: std.measure.byte_size(count: total),
+          retained: std.measure.byte_size(count: retained)
+        }
+      }
+    }
+  }
 }
 
 fn capture_overage_bytes(extent: CaptureExtent) -> Int {
-  byte_size_count(extent.total) - byte_size_count(extent.retained)
+  std.measure.byte_size_count(extent.total) - std.measure.byte_size_count(extent.retained)
 }
 
 fn read_emit_diagnostics(stderr: String, capture: CaptureExtent) -> EmitDiagnosticRead {
@@ -350,8 +368,8 @@ fn emit_diagnostic_read_refusal_reason(read: EmitDiagnosticRead) -> String {
     EmitOutputTruncated { extent: e } =>
       concat(
         concat(
-          concat("the compiler's stderr reached this decode TRUNCATED: the host retained ", to_string(byte_size_count(e.retained))),
-          concat(" of ", concat(to_string(byte_size_count(e.total)), " byte(s), discarding "))
+          concat("the compiler's stderr reached this decode TRUNCATED: the host retained ", to_string(std.measure.byte_size_count(e.retained))),
+          concat(" of ", concat(to_string(std.measure.byte_size_count(e.total)), " byte(s), discarding "))
         ),
         concat(
           to_string(capture_overage_bytes(extent: e)),

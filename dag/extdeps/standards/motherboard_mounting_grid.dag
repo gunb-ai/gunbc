@@ -1,15 +1,9 @@
 module extdeps.standards.motherboard_mounting_grid
 
-import std.types { List, NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.standards.motherboard_mounting_location { MountingLocation }
-import extdeps.standards.micro_atx { micro_atx_mounting_locations }
-import extdeps.standards.atx_2_2 { atx_mounting_locations }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "web.archive.org/web/20180417122513/http://www.formfactors.org:80/developer/specs/atx2_2.pdf"
   }
 }
@@ -18,14 +12,14 @@ type StandardMountingGrid
   = MicroAtxMountingGrid
   | Atx22MountingGrid
 
-fn standard_mounting_grid_locations(grid: StandardMountingGrid) -> List<MountingLocation> {
+fn standard_mounting_grid_locations(grid: StandardMountingGrid) -> std.types.List<extdeps.standards.motherboard_mounting_location.MountingLocation> {
   match grid {
-    MicroAtxMountingGrid => micro_atx_mounting_locations
-    Atx22MountingGrid => atx_mounting_locations
+    MicroAtxMountingGrid => extdeps.standards.micro_atx.micro_atx_mounting_locations
+    Atx22MountingGrid => extdeps.standards.atx_2_2.atx_mounting_locations
   }
 }
 
-fn standard_mounting_grid_label(grid: StandardMountingGrid) -> NonEmptyStr {
+fn standard_mounting_grid_label(grid: StandardMountingGrid) -> std.types.NonEmptyStr {
   match grid {
     MicroAtxMountingGrid => "microATX"
     Atx22MountingGrid => "ATX 2.2"

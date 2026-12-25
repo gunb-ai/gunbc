@@ -49,17 +49,34 @@ test fn a_rostered_seam_with_a_shape_row_selects_its_bridge() -> Bool {
   }
 }
 
-test fn the_census_emission_refusal_is_located_not_a_name_bridge() -> Bool {
-  let census = census_seam_decl(decl_name: "compile_dag_diagnostic_census")
-  let reason = extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
-    declaration: census,
-    primitive: std.primitive_projection.primitive_identity_slug(name: "compile_dag_diagnostic_census"),
+fn census_refusal_call_fixture() -> String {
+  "module test.claim.host_seam_census_refusal_call\nfn probe() -> std.integer.Int {\n  let _ = gunbc.compile_diagnostic_census.shell_transport_operation_rows()\n  1\n}\n"
+}
+
+test fn the_census_seam_call_emits_the_located_refusal_on_the_production_route() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(census_refusal_call_fixture())),
+    "src/test_claim_host_seam_census_refusal_call.rs",
+    ["v1_rt::unrealized_host_seam::<", "shell_transport_operation_rows has no v1_rt realization", "a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes", "and a body in v1.runtime_rust"],
+    ["crate::gunbc_compile_diagnostic_census::shell_transport_operation_rows(", "compile_error!("]
   )
-  let message = extdeps.languages.rust.emit.rust_host_seam_call_refusal(scope_module: "gunbc.compile_diagnostic_census", reason: reason)
-  std.algebra.string_contains(s: message, pattern: "EMIT REFUSED")
-    && std.algebra.string_contains(s: message, pattern: "compile_dag_diagnostic_census")
-    && std.algebra.string_contains(s: reason, pattern: "not a realization")
-    && !std.algebra.string_contains(s: message, pattern: "v1_rt::")
+}
+
+test fn a_planted_realization_row_on_the_census_seam_selects_its_bridge_not_the_refusal() -> Bool {
+  let seam = census_seam_decl(decl_name: "shell_transport_operation_rows")
+  let bridges_with_planted_row = match extdeps.languages.rust.emit.rust_host_seam_call_decision_with_rows(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: seam },
+    projection_rows: [planted_seam_row(primitive_name: "list_push", declaration: seam)],
+  ) {
+    std.optional.Present { value: extdeps.languages.rust.emit.SeamRealized { bridge: bridge } } => bridge.bridge_name == "rc_list_push"
+    _ => false
+  }
+  let refuses_without_row = match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: seam) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: _ } => refused.decl_name == "shell_transport_operation_rows"
+    _ => false
+  }
+  bridges_with_planted_row && refuses_without_row
 }
 
 test fn a_planted_bridge_row_for_the_census_seam_selects_its_bridge() -> Bool {
@@ -71,4 +88,43 @@ test fn a_planted_bridge_row_for_the_census_seam_selects_its_bridge() -> Bool {
     std.optional.Present { value: extdeps.languages.rust.emit.SeamRealized { bridge: bridge } } => bridge.bridge_name == "rc_list_push"
     _ => false
   }
+}
+
+test fn a_full_path_call_to_a_declaration_in_a_no_import_owner_resolves_to_that_declaration() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_seam_owner.dag", "module test.claim.ss261_seam_owner\n\nfn ss261_seam(xs: Int) -> Int { xs }\n"),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_full_path_bridged.dag", "module test.claim.ss261_full_path_bridged\n\nfn probe() -> Int { test.claim.ss261_seam_owner.ss261_seam(xs: 3) }\n"),
+      ],
+      "test/claim/ss261_full_path_bridged.dag"),
+    "src/test_claim_ss261_full_path_bridged.rs",
+    ["crate::test_claim_ss261_seam_owner::ss261_seam("],
+    ["unrealized_host_seam", "compile_error!(", "has no v1_rt realization"]
+  )
+}
+
+test fn a_full_path_call_to_a_declared_fn_whose_leaf_collides_with_a_builtin_resolves_to_the_declaration() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_builtin_collision\nfn parse_int(s: Int) -> Int { s }\nfn probe() -> Int { test.claim.ss261_builtin_collision.parse_int(s: 5) }\n")),
+    "src/test_claim_ss261_builtin_collision.rs",
+    ["pub fn parse_int(s: i64) -> i64 {\n    s\n}", "pub fn probe() -> i64 {\n    parse_int(5)\n}"],
+    ["v1_rt::parse_int", "compile_error!("]
+  )
+}
+
+test fn a_full_path_call_to_an_absent_leaf_under_a_loaded_owner_refuses_located() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_leaf_absent\nfn probe() -> Int { std.algebra.ss261_no_such_fn(x: 1) }\n")),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "function:std.algebra.ss261_no_such_fn", count: 1),
+            gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "effect summary incomplete: call to 'std.algebra.ss261_no_such_fn' in test.cla…", count: 1)])
+}
+
+test fn a_full_path_call_to_an_unloaded_owner_module_refuses_located() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_owner_absent\nfn probe() -> Int { test.claim.ss261_never_loaded_owner.ss261_fn(x: 1) }\n")),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "UnresolvedQualifiedReference", subject_name: "test.claim.ss261_never_loaded_owner.ss261_fn", count: 1)])
 }

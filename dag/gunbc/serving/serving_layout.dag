@@ -1,49 +1,26 @@
 module gunbc.serving.serving_layout
 
-import gunbc.serving.strata_names { StrataNames, srv3_strata_names, srv4_strata_names, strata_card_group }
-import std.types { String, NonEmptyStr, List, Bool }
-import std.nat { Nat, nat_add }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_identity }
-import std.measure { ByteSize, byte_size, byte_size_count, TokenCount, token_count, token_count_value, kibibyte, kibibyte_to_byte_size, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size, positive_slot_count, positive_measure_count }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.content_hash { identity_frame }
-import product.host_identity { HostIdentity }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_asset_identity { gpu_board_05, gpu_board_06, gpu_board_17, gpu_board_18 }
-import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv3, operator_host_srv4 }
-import extdeps.strata.serve_flags { StrataKvInt8 }
-import extdeps.strata.q4_lite { StrataQ4LiteLaunch, StrataQ4LiteBuild, StrataQ4LitePacking, StrataQ4LiteNoPack, StrataQ4LiteMtpDrafter }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
-import gunbc.serving.serving_host_memory {
-  ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread,
-  ServingEngineMemory, ServingDedicatedHostMemory, ServingMemoryVerdict, ServingMemoryFits,
-  serving_host_memory_verdict, serving_reading_bytes_or_zero, serving_reading_assumption, serving_reading_missing, serving_reading_known_bytes,
-  ConversationSnapshotCost, conversation_snapshot_bytes, strata_iq3_s_snapshot_cost, serving_engine_swap_bound,
-  host_6ce85c_serving_memory_observed,
-}
 
 type ServingDevice {
-  device: NonEmptyStr
-  board: DeclarationRef
-  vram: ServingMemoryReading
+  device: std.types.NonEmptyStr
+  board: std.decl_ref.DeclarationRef
+  vram: gunbc.serving.serving_host_memory.ServingMemoryReading
 }
 
 type ServingArtifactMedium = ArtifactOnDevice | ArtifactInHostRam | ArtifactOnDisk
 
-type ServingArtifactHold = ArtifactHeldPinned { mechanism: NonEmptyStr } | ArtifactHeldEvictable { bound_by: NonEmptyStr, floor: ServingMemoryReading, occupies: ServingMemoryReading }
+type ServingArtifactHold = ArtifactHeldPinned { mechanism: std.types.NonEmptyStr } | ArtifactHeldEvictable { bound_by: std.types.NonEmptyStr, floor: gunbc.serving.serving_host_memory.ServingMemoryReading, occupies: gunbc.serving.serving_host_memory.ServingMemoryReading }
 
 type ServingArtifactRung = {
-  bytes: ServingMemoryReading,
+  bytes: gunbc.serving.serving_host_memory.ServingMemoryReading,
   holds: ServingArtifactHold,
-  realizes: NonEmptyStr
+  realizes: std.types.NonEmptyStr
 }
 
 type ServingSharedArtifact = {
-  name: NonEmptyStr,
-  bytes: ByteSize,
-  owner: NonEmptyStr,
+  name: std.types.NonEmptyStr,
+  bytes: std.measure.ByteSize,
+  owner: std.types.NonEmptyStr,
   device: ServingArtifactRung?,
   host_ram: ServingArtifactRung?,
   disk: ServingArtifactRung?
@@ -53,62 +30,62 @@ fn serving_artifact_hold_text(h: ServingArtifactHold) -> String {
   match h { ArtifactHeldPinned { mechanism: _ } => "pinned" , ArtifactHeldEvictable { bound_by: _, floor: _, occupies: _ } => "evictable"  }
 }
 
-fn serving_rung_reading_frame_value(r: ServingMemoryReading) -> String {
+fn serving_rung_reading_frame_value(r: gunbc.serving.serving_host_memory.ServingMemoryReading) -> String {
   match r {
-    ServingMemoryRead { bytes: b, provenance: _ } => to_string(byte_size_count(b: b))
-    ServingMemoryAssumed { bytes: b, reason: _ } => to_string(byte_size_count(b: b))
-    ServingMemoryUnread { reason: _ } => "unread"
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: b, provenance: _ } => to_string(std.measure.byte_size_count(b: b))
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: _ } => to_string(std.measure.byte_size_count(b: b))
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => "unread"
   }
 }
 
 fn serving_artifact_rung_frame(prefix: String, r: ServingArtifactRung?) -> String {
   match r {
-    Absent => ""
-    Present { value: rung } => concat(identity_frame(label: concat(prefix, "-hold"), value: serving_artifact_hold_text(h: rung.holds)),
-      concat(identity_frame(label: concat(prefix, "-bytes"), value: serving_rung_reading_frame_value(r: rung.bytes)),
-      concat(identity_frame(label: concat(prefix, "-floor"), value: match rung.holds {
+    std.optional.Absent => ""
+    std.optional.Present { value: rung } => concat(std.content_hash.identity_frame(label: concat(prefix, "-hold"), value: serving_artifact_hold_text(h: rung.holds)),
+      concat(std.content_hash.identity_frame(label: concat(prefix, "-bytes"), value: serving_rung_reading_frame_value(r: rung.bytes)),
+      concat(std.content_hash.identity_frame(label: concat(prefix, "-floor"), value: match rung.holds {
         ArtifactHeldPinned { mechanism: _ } => "none"
         ArtifactHeldEvictable { bound_by: _, floor: f, occupies: _ } => serving_rung_reading_frame_value(r: f)
-      }), concat(identity_frame(label: concat(prefix, "-occupies"), value: match rung.holds {
+      }), concat(std.content_hash.identity_frame(label: concat(prefix, "-occupies"), value: match rung.holds {
         ArtifactHeldPinned { mechanism: _ } => "none"
         ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => serving_rung_reading_frame_value(r: o)
-      }), identity_frame(label: concat(prefix, "-realizes"), value: rung.realizes as String)))))
+      }), std.content_hash.identity_frame(label: concat(prefix, "-realizes"), value: rung.realizes as String)))))
   }
 }
 
-fn serving_artifact_host_ram_charge(a: ServingSharedArtifact) -> ByteSize {
+fn serving_artifact_host_ram_charge(a: ServingSharedArtifact) -> std.measure.ByteSize {
   match a.host_ram {
-    Absent => byte_size(count: 0)
-    Present { value: r } => match r.holds {
-      ArtifactHeldPinned { mechanism: _ } => serving_reading_bytes_or_zero(r: r.bytes)
-      ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => serving_reading_bytes_or_zero(r: o)
+    std.optional.Absent => std.measure.byte_size(count: 0)
+    std.optional.Present { value: r } => match r.holds {
+      ArtifactHeldPinned { mechanism: _ } => gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: r.bytes)
+      ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: o)
     }
   }
 }
 
-fn serving_artifact_charged_host_ram(a: ServingSharedArtifact) -> ServingMemoryReading? {
+fn serving_artifact_charged_host_ram(a: ServingSharedArtifact) -> gunbc.serving.serving_host_memory.ServingMemoryReading? {
   match a.host_ram {
-    Absent => Absent
-    Present { value: r } => match r.holds {
-      ArtifactHeldPinned { mechanism: _ } => Present { value: r.bytes }
-      ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => Present { value: o }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => match r.holds {
+      ArtifactHeldPinned { mechanism: _ } => std.optional.Present { value: r.bytes }
+      ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => std.optional.Present { value: o }
     }
   }
 }
 
-fn serving_artifact_rung_assumptions(rung: ServingArtifactRung?) -> List<NonEmptyStr> {
+fn serving_artifact_rung_assumptions(rung: ServingArtifactRung?) -> std.types.List<std.types.NonEmptyStr> {
   match rung {
-    Absent => [] as List<NonEmptyStr>
-    Present { value: r } => match r.holds {
-      ArtifactHeldPinned { mechanism: _ } => serving_reading_assumption(r: r.bytes)
+    std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
+    std.optional.Present { value: r } => match r.holds {
+      ArtifactHeldPinned { mechanism: _ } => gunbc.serving.serving_host_memory.serving_reading_assumption(r: r.bytes)
       ArtifactHeldEvictable { bound_by: _, floor: f, occupies: o } => concat(
-        serving_reading_assumption(r: r.bytes),
-        concat(serving_reading_assumption(r: f), serving_reading_assumption(r: o)))
+        gunbc.serving.serving_host_memory.serving_reading_assumption(r: r.bytes),
+        concat(gunbc.serving.serving_host_memory.serving_reading_assumption(r: f), gunbc.serving.serving_host_memory.serving_reading_assumption(r: o)))
     }
   }
 }
 
-fn serving_artifact_assumptions(a: ServingSharedArtifact) -> List<NonEmptyStr> {
+fn serving_artifact_assumptions(a: ServingSharedArtifact) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     serving_artifact_rung_assumptions(rung: a.device),
     concat(serving_artifact_rung_assumptions(rung: a.host_ram), serving_artifact_rung_assumptions(rung: a.disk))
@@ -116,196 +93,196 @@ fn serving_artifact_assumptions(a: ServingSharedArtifact) -> List<NonEmptyStr> {
 }
 
 type ServingResourceGrant {
-  host: HostIdentity
-  usable_ram: HostUsableRam
-  overhead: HostFixedOverhead
-  shared: List<ServingSharedArtifact>
-  swap_bound: ServingMemoryReading
-  devices: List<ServingDevice>
-  charging: List<NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRam
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverhead
+  shared: std.types.List<ServingSharedArtifact>
+  swap_bound: gunbc.serving.serving_host_memory.ServingMemoryReading
+  devices: std.types.List<ServingDevice>
+  charging: std.types.List<std.types.NonEmptyStr>
 }
 
 type ServingDeviceGroup {
-  name: NonEmptyStr
-  devices: List<NonEmptyStr>
+  name: std.types.NonEmptyStr
+  devices: std.types.List<std.types.NonEmptyStr>
 }
 
 type ServingBackendProfile {
-  backend: NonEmptyStr
-  device_fixed_vram: ServingMemoryReading
-  device_min_elastic_vram: ServingMemoryReading
-  replica_base_ram: ServingMemoryReading
-  active_slots: Nat
-  active_slot_ram: ServingMemoryReading
+  backend: std.types.NonEmptyStr
+  device_fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryReading
+  device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryReading
+  replica_base_ram: gunbc.serving.serving_host_memory.ServingMemoryReading
+  active_slots: std.nat.Nat
+  active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryReading
   retention: ServingRetention
-  park_free_floor: ServingMemoryReading
-  max_devices_with_retention: Nat
-  max_context: TokenCount
+  park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryReading
+  max_devices_with_retention: std.nat.Nat
+  max_context: std.measure.TokenCount
 }
 
 type ServingRetention
-  = RetainedInHostRam { cost: ConversationSnapshotCost }
-  | RetainedInDeviceSlots { slots: Nat, reason: NonEmptyStr }
+  = RetainedInHostRam { cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost }
+  | RetainedInDeviceSlots { slots: std.nat.Nat, reason: std.types.NonEmptyStr }
 
-fn serving_retained_snapshot_bytes(r: ServingRetention, context: TokenCount) -> Nat {
+fn serving_retained_snapshot_bytes(r: ServingRetention, context: std.measure.TokenCount) -> std.nat.Nat {
   match r {
-    RetainedInHostRam { cost: c } => byte_size_count(b: conversation_snapshot_bytes(cost: c, context: context))
+    RetainedInHostRam { cost: c } => std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: c, context: context))
     RetainedInDeviceSlots { slots: _, reason: _ } => 0
   }
 }
 
 type ServingRequirement {
-  max_context: TokenCount
-  min_retained_per_replica: Nat
+  max_context: std.measure.TokenCount
+  min_retained_per_replica: std.nat.Nat
 }
 
 type ServingReplicaConfig {
-  group: NonEmptyStr
-  devices: List<NonEmptyStr>
-  memory_max: ByteSize
-  swap_max: ServingMemoryReading
-  retention_budget: ByteSize
-  admitted_conversations: Nat
-  active_slots: Nat
-  max_context: TokenCount
+  group: std.types.NonEmptyStr
+  devices: std.types.List<std.types.NonEmptyStr>
+  memory_max: std.measure.ByteSize
+  swap_max: gunbc.serving.serving_host_memory.ServingMemoryReading
+  retention_budget: std.measure.ByteSize
+  admitted_conversations: std.nat.Nat
+  active_slots: std.nat.Nat
+  max_context: std.measure.TokenCount
 }
 
 type ServingBackendSupport
   = ServingBackendSupportsTopology
-  | ServingBackendRefusesTopology { group: NonEmptyStr, reason: NonEmptyStr }
+  | ServingBackendRefusesTopology { group: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 type ServingLiveQualification
-  = ServingLiveUnqualified { obligation: NonEmptyStr }
-  | ServingLiveQualified { receipt: NonEmptyStr, configuration: String }
+  = ServingLiveUnqualified { obligation: std.types.NonEmptyStr }
+  | ServingLiveQualified { receipt: std.types.NonEmptyStr, configuration: String }
 
 type ServingLiveStanding
-  = ServingLiveStandingUnqualified { obligation: NonEmptyStr }
-  | ServingLiveStandingQualified { receipt: NonEmptyStr }
+  = ServingLiveStandingUnqualified { obligation: std.types.NonEmptyStr }
+  | ServingLiveStandingQualified { receipt: std.types.NonEmptyStr }
   | ServingLiveRequalificationRequired { qualified: String, derived: String }
 
 type ServingLayoutEvidence {
   configuration: String
-  budget: ServingMemoryVerdict
-  assumptions: List<NonEmptyStr>
+  budget: gunbc.serving.serving_host_memory.ServingMemoryVerdict
+  assumptions: std.types.List<std.types.NonEmptyStr>
   backend: ServingBackendSupport
   live: ServingLiveStanding
 }
 
 type ServingLayoutRefusal
-  = ServingLayoutInputsUnread { missing: List<NonEmptyStr> }
+  = ServingLayoutInputsUnread { missing: std.types.List<std.types.NonEmptyStr> }
   | ServingLayoutNoGroups
-  | ServingLayoutUnknownDevice { group: NonEmptyStr, device: NonEmptyStr }
-  | ServingLayoutDeviceInTwoGroups { device: NonEmptyStr }
-  | ServingLayoutEmptyGroup { group: NonEmptyStr }
-  | ServingLayoutDuplicateGroupName { group: NonEmptyStr }
-  | ServingLayoutContextAboveBackend { required: TokenCount, backend: TokenCount }
-  | ServingLayoutSnapshotCostNotPositive { context: TokenCount }
-  | ServingLayoutDeviceSlotsShort { required: Nat, slots: Nat }
-  | ServingLayoutBackendCannotRetain { group: NonEmptyStr, devices: Nat, most: Nat }
-  | ServingLayoutDeviceTooSmall { device: NonEmptyStr, needed: ByteSize, has: ByteSize }
-  | ServingLayoutRamShort { needed: ByteSize, available: ByteSize, terms: ServingCapTerms }
-  | ServingArtifactHoldBelowFloor { host: NonEmptyStr, artifact: NonEmptyStr, floor: ByteSize, occupies: ByteSize }
+  | ServingLayoutUnknownDevice { group: std.types.NonEmptyStr, device: std.types.NonEmptyStr }
+  | ServingLayoutDeviceInTwoGroups { device: std.types.NonEmptyStr }
+  | ServingLayoutEmptyGroup { group: std.types.NonEmptyStr }
+  | ServingLayoutDuplicateGroupName { group: std.types.NonEmptyStr }
+  | ServingLayoutContextAboveBackend { required: std.measure.TokenCount, backend: std.measure.TokenCount }
+  | ServingLayoutSnapshotCostNotPositive { context: std.measure.TokenCount }
+  | ServingLayoutDeviceSlotsShort { required: std.nat.Nat, slots: std.nat.Nat }
+  | ServingLayoutBackendCannotRetain { group: std.types.NonEmptyStr, devices: std.nat.Nat, most: std.nat.Nat }
+  | ServingLayoutDeviceTooSmall { device: std.types.NonEmptyStr, needed: std.measure.ByteSize, has: std.measure.ByteSize }
+  | ServingLayoutRamShort { needed: std.measure.ByteSize, available: std.measure.ByteSize, terms: ServingCapTerms }
+  | ServingArtifactHoldBelowFloor { host: std.types.NonEmptyStr, artifact: std.types.NonEmptyStr, floor: std.measure.ByteSize, occupies: std.measure.ByteSize }
 
 type ServingLayoutResult
-  = ServingLayoutConfigured { replicas: List<ServingReplicaConfig>, unallocated_ram: ByteSize, evidence: ServingLayoutEvidence }
+  = ServingLayoutConfigured { replicas: std.types.List<ServingReplicaConfig>, unallocated_ram: std.measure.ByteSize, evidence: ServingLayoutEvidence }
   | ServingLayoutRefused { refusal: ServingLayoutRefusal }
 
-fn serving_cap_granule() -> ByteSize { mebibyte_to_byte_size(m: mebibyte(count: 1)) }
+fn serving_cap_granule() -> std.measure.ByteSize { std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 1)) }
 
-fn serving_roundings_per_replica() -> Nat { 2 }
+fn serving_roundings_per_replica() -> std.nat.Nat { 2 }
 
-fn serving_mib_ceil(b: Nat) -> ByteSize {
-  let g = byte_size_count(b: serving_cap_granule())
-  byte_size(count: ((b + g - 1) / g) * g)
+fn serving_mib_ceil(b: std.nat.Nat) -> std.measure.ByteSize {
+  let g = std.measure.byte_size_count(b: serving_cap_granule())
+  std.measure.byte_size(count: ((b + g - 1) / g) * g)
 }
 
-fn serving_bytes_sum(xs: List<ByteSize>) -> Nat {
-  fold(xs, init: 0, f: (acc, x) => acc + byte_size_count(b: x))
+fn serving_bytes_sum(xs: std.types.List<std.measure.ByteSize>) -> std.nat.Nat {
+  fold(xs, init: 0, f: (acc, x) => acc + std.measure.byte_size_count(b: x))
 }
 
-fn serving_grant_ram(g: ServingResourceGrant) -> Nat {
+fn serving_grant_ram(g: ServingResourceGrant) -> std.nat.Nat {
   match g.usable_ram {
-    HostUsableRamMeasured { bytes: b, provenance: _ } => byte_size_count(b: b)
-    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => byte_size_count(b: b)
-    HostUsableRamUnmeasured { reason: _ } => 0
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => 0
   }
 }
 
-fn serving_grant_overhead(g: ServingResourceGrant) -> Nat {
+fn serving_grant_overhead(g: ServingResourceGrant) -> std.nat.Nat {
   match g.overhead {
-    HostFixedOverheadMeasured { bytes: b, provenance: _ } => byte_size_count(b: b)
-    HostFixedOverheadAllowance { bytes: b, reason: _ } => byte_size_count(b: b)
-    HostFixedOverheadUnmeasured { reason: _ } => 0
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: b, provenance: _ } => std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: b, reason: _ } => std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: _ } => 0
   }
 }
 
-fn serving_profile_readings(b: ServingBackendProfile) -> List<ServingMemoryReading> {
+fn serving_profile_readings(b: ServingBackendProfile) -> std.types.List<gunbc.serving.serving_host_memory.ServingMemoryReading> {
   [b.device_fixed_vram, b.device_min_elastic_vram, b.replica_base_ram, b.active_slot_ram, b.park_free_floor]
 }
 
-fn serving_layout_missing(g: ServingResourceGrant, b: ServingBackendProfile) -> List<NonEmptyStr> {
+fn serving_layout_missing(g: ServingResourceGrant, b: ServingBackendProfile) -> std.types.List<std.types.NonEmptyStr> {
   let ram = match g.usable_ram {
-    HostUsableRamUnmeasured { reason: r } => [r]
-    _ => [] as List<NonEmptyStr>
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: r } => [r]
+    _ => [] as std.types.List<std.types.NonEmptyStr>
   }
   let overhead = match g.overhead {
-    HostFixedOverheadUnmeasured { reason: r } => [r]
-    _ => [] as List<NonEmptyStr>
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: r } => [r]
+    _ => [] as std.types.List<std.types.NonEmptyStr>
   }
-  let backend_figures = flat_map(serving_profile_readings(b: b), x => serving_reading_missing(r: x))
-  let devices_missing = flat_map(g.devices, d => serving_reading_missing(r: d.vram))
-  let swap_missing = flat_map([g.swap_bound], x => serving_reading_missing(r: x))
+  let backend_figures = flat_map(serving_profile_readings(b: b), x => gunbc.serving.serving_host_memory.serving_reading_missing(r: x))
+  let devices_missing = flat_map(g.devices, d => gunbc.serving.serving_host_memory.serving_reading_missing(r: d.vram))
+  let swap_missing = flat_map([g.swap_bound], x => gunbc.serving.serving_host_memory.serving_reading_missing(r: x))
   let artifact_missing = flat_map(g.shared, a => match serving_artifact_charged_host_ram(a: a) {
-    Absent => [] as List<NonEmptyStr>
-    Present { value: r } => serving_reading_missing(r: r)
+    std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
+    std.optional.Present { value: r } => gunbc.serving.serving_host_memory.serving_reading_missing(r: r)
   })
   concat(ram, concat(overhead, concat(backend_figures, concat(devices_missing, concat(swap_missing, artifact_missing)))))
 }
 
-fn serving_retention_extrapolated(b: ServingBackendProfile, r: ServingRequirement) -> List<NonEmptyStr> {
+fn serving_retention_extrapolated(b: ServingBackendProfile, r: ServingRequirement) -> std.types.List<std.types.NonEmptyStr> {
   match b.retention {
     RetainedInHostRam { cost: c } =>
-      if token_count_value(t: r.max_context) > token_count_value(t: c.observed_up_to) {
-        ["retention cost at the context ceiling is extrapolated: no conversation that long has been parked and read" as NonEmptyStr]
-      } else { [] as List<NonEmptyStr> }
-    RetainedInDeviceSlots { slots: _, reason: _ } => [] as List<NonEmptyStr>
+      if std.measure.token_count_value(t: r.max_context) > std.measure.token_count_value(t: c.observed_up_to) {
+        ["retention cost at the context ceiling is extrapolated: no conversation that long has been parked and read" as std.types.NonEmptyStr]
+      } else { [] as std.types.List<std.types.NonEmptyStr> }
+    RetainedInDeviceSlots { slots: _, reason: _ } => [] as std.types.List<std.types.NonEmptyStr>
   }
 }
 
-fn serving_layout_assumptions(g: ServingResourceGrant, b: ServingBackendProfile) -> List<NonEmptyStr> {
+fn serving_layout_assumptions(g: ServingResourceGrant, b: ServingBackendProfile) -> std.types.List<std.types.NonEmptyStr> {
   let overhead = match g.overhead {
-    HostFixedOverheadAllowance { bytes: _, reason: r } => [r]
-    _ => [] as List<NonEmptyStr>
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: _, reason: r } => [r]
+    _ => [] as std.types.List<std.types.NonEmptyStr>
   }
-  let backend_figures = flat_map(serving_profile_readings(b: b), x => serving_reading_assumption(r: x))
-  let swap_assumptions = serving_reading_assumption(r: g.swap_bound)
+  let backend_figures = flat_map(serving_profile_readings(b: b), x => gunbc.serving.serving_host_memory.serving_reading_assumption(r: x))
+  let swap_assumptions = gunbc.serving.serving_host_memory.serving_reading_assumption(r: g.swap_bound)
   let artifact_assumptions = flat_map(g.shared, a => serving_artifact_assumptions(a: a))
-  let device_assumptions = flat_map(g.devices, d => serving_reading_assumption(r: d.vram))
+  let device_assumptions = flat_map(g.devices, d => gunbc.serving.serving_host_memory.serving_reading_assumption(r: d.vram))
   concat(overhead, concat(backend_figures, concat(device_assumptions, concat(swap_assumptions, artifact_assumptions))))
 }
 
-fn serving_device_named(g: ServingResourceGrant, name: NonEmptyStr) -> ServingDevice? {
-  fold(g.devices, init: Absent, f: (acc, d) => match acc {
-    Present { value: v } => Present { value: v }
-    Absent => if d.device == name { Present { value: d } } else { Absent }
+fn serving_device_named(g: ServingResourceGrant, name: std.types.NonEmptyStr) -> ServingDevice? {
+  fold(g.devices, init: std.optional.Absent, f: (acc, d) => match acc {
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent => if d.device == name { std.optional.Present { value: d } } else { std.optional.Absent }
   })
 }
 
-fn serving_group_count_with(groups: List<ServingDeviceGroup>, device: NonEmptyStr) -> Nat {
+fn serving_group_count_with(groups: std.types.List<ServingDeviceGroup>, device: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(groups, init: 0, f: (acc, gr) => acc + filter(gr.devices, d => d == device).length())
 }
 
-fn serving_topology_fault(g: ServingResourceGrant, groups: List<ServingDeviceGroup>) -> ServingLayoutRefusal? {
-  if groups.length() == 0 { Present { value: ServingLayoutNoGroups } } else {
-    fold(groups, init: Absent, f: (acc, gr) => match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
-        if gr.devices.length() == 0 { Present { value: ServingLayoutEmptyGroup { group: gr.name } } } else if filter(groups, o => o.name == gr.name).length() > 1 { Present { value: ServingLayoutDuplicateGroupName { group: gr.name } } } else {
-          fold(gr.devices, init: Absent, f: (inner, d) => match inner {
-            Present { value: v } => Present { value: v }
-            Absent => match serving_device_named(g: g, name: d) {
-              Absent => Present { value: ServingLayoutUnknownDevice { group: gr.name, device: d } }
-              Present { value: _ } => if serving_group_count_with(groups: groups, device: d) > 1 { Present { value: ServingLayoutDeviceInTwoGroups { device: d } } } else { Absent }
+fn serving_topology_fault(g: ServingResourceGrant, groups: std.types.List<ServingDeviceGroup>) -> ServingLayoutRefusal? {
+  if groups.length() == 0 { std.optional.Present { value: ServingLayoutNoGroups } } else {
+    fold(groups, init: std.optional.Absent, f: (acc, gr) => match acc {
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
+        if gr.devices.length() == 0 { std.optional.Present { value: ServingLayoutEmptyGroup { group: gr.name } } } else if filter(groups, o => o.name == gr.name).length() > 1 { std.optional.Present { value: ServingLayoutDuplicateGroupName { group: gr.name } } } else {
+          fold(gr.devices, init: std.optional.Absent, f: (inner, d) => match inner {
+            std.optional.Present { value: v } => std.optional.Present { value: v }
+            std.optional.Absent => match serving_device_named(g: g, name: d) {
+              std.optional.Absent => std.optional.Present { value: ServingLayoutUnknownDevice { group: gr.name, device: d } }
+              std.optional.Present { value: _ } => if serving_group_count_with(groups: groups, device: d) > 1 { std.optional.Present { value: ServingLayoutDeviceInTwoGroups { device: d } } } else { std.optional.Absent }
             }
           })
         }
@@ -314,104 +291,104 @@ fn serving_topology_fault(g: ServingResourceGrant, groups: List<ServingDeviceGro
 }
 
 fn serving_device_fault(g: ServingResourceGrant, b: ServingBackendProfile) -> ServingLayoutRefusal? {
-  let need = byte_size_count(b: serving_reading_bytes_or_zero(r: b.device_fixed_vram)) + byte_size_count(b: serving_reading_bytes_or_zero(r: b.device_min_elastic_vram))
-  fold(g.devices, init: Absent, f: (acc, d) => match acc {
-    Present { value: v } => Present { value: v }
-    Absent =>
-      if byte_size_count(b: serving_reading_bytes_or_zero(r: d.vram)) < need {
-        Present { value: ServingLayoutDeviceTooSmall { device: d.device, needed: byte_size(count: need), has: serving_reading_bytes_or_zero(r: d.vram) } }
-      } else { Absent }
+  let need = std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: b.device_fixed_vram)) + std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: b.device_min_elastic_vram))
+  fold(g.devices, init: std.optional.Absent, f: (acc, d) => match acc {
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent =>
+      if std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: d.vram)) < need {
+        std.optional.Present { value: ServingLayoutDeviceTooSmall { device: d.device, needed: std.measure.byte_size(count: need), has: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: d.vram) } }
+      } else { std.optional.Absent }
   })
 }
 
-fn serving_retention_fault(groups: List<ServingDeviceGroup>, b: ServingBackendProfile) -> ServingLayoutRefusal? {
-  fold(groups, init: Absent, f: (acc, gr) => match acc {
-    Present { value: v } => Present { value: v }
-    Absent => if gr.devices.length() > b.max_devices_with_retention { Present { value: ServingLayoutBackendCannotRetain { group: gr.name, devices: gr.devices.length(), most: b.max_devices_with_retention } } } else { Absent }
+fn serving_retention_fault(groups: std.types.List<ServingDeviceGroup>, b: ServingBackendProfile) -> ServingLayoutRefusal? {
+  fold(groups, init: std.optional.Absent, f: (acc, gr) => match acc {
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent => if gr.devices.length() > b.max_devices_with_retention { std.optional.Present { value: ServingLayoutBackendCannotRetain { group: gr.name, devices: gr.devices.length(), most: b.max_devices_with_retention } } } else { std.optional.Absent }
   })
 }
 
 fn serving_artifact_hold_fault(g: ServingResourceGrant) -> ServingLayoutRefusal? {
-  fold(g.shared, init: Absent, f: (acc, a) => match acc {
-    Present { value: v } => Present { value: v }
-    Absent => match a.host_ram {
-      Present { value: r } => match r.holds {
-        ArtifactHeldEvictable { bound_by: _, floor: fl, occupies: oc } => match serving_reading_known_bytes(r: fl) {
-          Present { value: fb } => match serving_reading_known_bytes(r: oc) {
-            Present { value: ob } => if byte_size_count(b: ob) < byte_size_count(b: fb) {
-              Present { value: ServingArtifactHoldBelowFloor { host: g.host, artifact: a.name, floor: fb, occupies: ob } }
-            } else { Absent }
-            Absent => Absent
+  fold(g.shared, init: std.optional.Absent, f: (acc, a) => match acc {
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent => match a.host_ram {
+      std.optional.Present { value: r } => match r.holds {
+        ArtifactHeldEvictable { bound_by: _, floor: fl, occupies: oc } => match gunbc.serving.serving_host_memory.serving_reading_known_bytes(r: fl) {
+          std.optional.Present { value: fb } => match gunbc.serving.serving_host_memory.serving_reading_known_bytes(r: oc) {
+            std.optional.Present { value: ob } => if std.measure.byte_size_count(b: ob) < std.measure.byte_size_count(b: fb) {
+              std.optional.Present { value: ServingArtifactHoldBelowFloor { host: g.host, artifact: a.name, floor: fb, occupies: ob } }
+            } else { std.optional.Absent }
+            std.optional.Absent => std.optional.Absent
           }
-          Absent => Absent
+          std.optional.Absent => std.optional.Absent
         }
-        _ => Absent
+        _ => std.optional.Absent
       }
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     }
   })
 }
 
-fn serving_replica_fixed_ram(b: ServingBackendProfile) -> Nat {
-  byte_size_count(b: serving_reading_bytes_or_zero(r: b.replica_base_ram)) + b.active_slots * byte_size_count(b: serving_reading_bytes_or_zero(r: b.active_slot_ram))
-    + byte_size_count(b: serving_reading_bytes_or_zero(r: b.park_free_floor))
+fn serving_replica_fixed_ram(b: ServingBackendProfile) -> std.nat.Nat {
+  std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: b.replica_base_ram)) + b.active_slots * std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: b.active_slot_ram))
+    + std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: b.park_free_floor))
 }
 
 type ServingCapTerms {
-  expert_host_ram: ByteSize
-  replica_fixed_ram: ByteSize
-  retention_floor: ByteSize
-  rounding_headroom: ByteSize
-  replicas: Nat
-  minimum_cap: ByteSize
+  expert_host_ram: std.measure.ByteSize
+  replica_fixed_ram: std.measure.ByteSize
+  retention_floor: std.measure.ByteSize
+  rounding_headroom: std.measure.ByteSize
+  replicas: std.nat.Nat
+  minimum_cap: std.measure.ByteSize
 }
 
-fn serving_cgroup_terms(g: ServingResourceGrant, groups: List<ServingDeviceGroup>, b: ServingBackendProfile, r: ServingRequirement) -> ServingCapTerms {
+fn serving_cgroup_terms(g: ServingResourceGrant, groups: std.types.List<ServingDeviceGroup>, b: ServingBackendProfile, r: ServingRequirement) -> ServingCapTerms {
   let expert = serving_bytes_sum(xs: map(g.shared, a => serving_artifact_host_ram_charge(a: a)))
   let fixed = serving_replica_fixed_ram(b: b)
   let retention = r.min_retained_per_replica * serving_retained_snapshot_bytes(r: b.retention, context: r.max_context)
-  let roundings = serving_roundings_per_replica() * byte_size_count(b: serving_cap_granule())
+  let roundings = serving_roundings_per_replica() * std.measure.byte_size_count(b: serving_cap_granule())
   let n = groups.length()
   ServingCapTerms {
-    expert_host_ram: byte_size(count: expert),
-    replica_fixed_ram: byte_size(count: fixed),
-    retention_floor: byte_size(count: retention),
-    rounding_headroom: byte_size(count: roundings),
+    expert_host_ram: std.measure.byte_size(count: expert),
+    replica_fixed_ram: std.measure.byte_size(count: fixed),
+    retention_floor: std.measure.byte_size(count: retention),
+    rounding_headroom: std.measure.byte_size(count: roundings),
     replicas: n,
-    minimum_cap: byte_size(count: serving_grant_overhead(g: g) + expert + n * (fixed + retention + roundings)),
+    minimum_cap: std.measure.byte_size(count: serving_grant_overhead(g: g) + expert + n * (fixed + retention + roundings)),
   }
 }
 
-fn serving_replica_config(gr: ServingDeviceGroup, b: ServingBackendProfile, r: ServingRequirement, swap: ServingMemoryReading, admitted: Nat) -> ServingReplicaConfig {
+fn serving_replica_config(gr: ServingDeviceGroup, b: ServingBackendProfile, r: ServingRequirement, swap: gunbc.serving.serving_host_memory.ServingMemoryReading, admitted: std.nat.Nat) -> ServingReplicaConfig {
   let snapshot = serving_retained_snapshot_bytes(r: b.retention, context: r.max_context)
   let retention = serving_mib_ceil(b: admitted * snapshot)
   ServingReplicaConfig {
     group: gr.name, devices: gr.devices,
-    memory_max: serving_mib_ceil(b: serving_replica_fixed_ram(b: b) + byte_size_count(b: retention)),
+    memory_max: serving_mib_ceil(b: serving_replica_fixed_ram(b: b) + std.measure.byte_size_count(b: retention)),
     swap_max: swap, retention_budget: retention, admitted_conversations: admitted,
     active_slots: b.active_slots, max_context: r.max_context,
   }
 }
 
-fn serving_dealt(index: Nat, replicas: Nat, base: Nat, extra: Nat) -> Nat {
+fn serving_dealt(index: std.nat.Nat, replicas: std.nat.Nat, base: std.nat.Nat, extra: std.nat.Nat) -> std.nat.Nat {
   let rounds = extra / replicas
   let remainder = extra - rounds * replicas
-  if index < remainder { nat_add(a: base + rounds, b: 1) } else { base + rounds }
+  if index < remainder { std.nat.nat_add(a: base + rounds, b: 1) } else { base + rounds }
 }
 
-fn serving_allocate(g: ServingResourceGrant, groups: List<ServingDeviceGroup>, b: ServingBackendProfile, r: ServingRequirement) -> ServingLayoutResult {
+fn serving_allocate(g: ServingResourceGrant, groups: std.types.List<ServingDeviceGroup>, b: ServingBackendProfile, r: ServingRequirement) -> ServingLayoutResult {
   let n = groups.length()
   let pool_total = serving_grant_ram(g: g)
   let terms = serving_cgroup_terms(g: g, groups: groups, b: b, r: r)
   let snapshot = serving_retained_snapshot_bytes(r: b.retention, context: r.max_context)
-  let reserved = serving_grant_overhead(g: g) + byte_size_count(b: terms.expert_host_ram)
-  let needed = byte_size_count(b: terms.minimum_cap)
+  let reserved = serving_grant_overhead(g: g) + std.measure.byte_size_count(b: terms.expert_host_ram)
+  let needed = std.measure.byte_size_count(b: terms.minimum_cap)
   if pool_total < needed {
-    ServingLayoutRefused { refusal: ServingLayoutRamShort { needed: byte_size(count: needed), available: byte_size(count: pool_total), terms: terms } }
+    ServingLayoutRefused { refusal: ServingLayoutRamShort { needed: std.measure.byte_size(count: needed), available: std.measure.byte_size(count: pool_total), terms: terms } }
   } else {
     let configs = match b.retention {
       RetainedInHostRam { cost: _ } =>
-        fold(groups, init: [] as List<ServingReplicaConfig>, f: (acc, gr) =>
+        fold(groups, init: [] as std.types.List<ServingReplicaConfig>, f: (acc, gr) =>
           concat(acc, [serving_replica_config(gr: gr, b: b, r: r, swap: g.swap_bound, admitted: serving_dealt(index: acc.length(), replicas: n, base: r.min_retained_per_replica, extra: (pool_total - needed) / snapshot))]))
       RetainedInDeviceSlots { slots: k, reason: _ } =>
         map(groups, gr => serving_replica_config(gr: gr, b: b, r: r, swap: g.swap_bound, admitted: k))
@@ -419,45 +396,45 @@ fn serving_allocate(g: ServingResourceGrant, groups: List<ServingDeviceGroup>, b
     let committed = reserved + serving_bytes_sum(xs: map(configs, c => c.memory_max))
     ServingLayoutConfigured {
       replicas: configs,
-      unallocated_ram: byte_size(count: pool_total - committed),
+      unallocated_ram: std.measure.byte_size(count: pool_total - committed),
       evidence: ServingLayoutEvidence {
         configuration: serving_layout_identity(g: g, b: b, replicas: configs),
-        budget: serving_host_memory_verdict(h: serving_layout_host_memory(g: g, b: b, configs: configs)),
+        budget: gunbc.serving.serving_host_memory.serving_host_memory_verdict(h: serving_layout_host_memory(g: g, b: b, configs: configs)),
         assumptions: concat(serving_layout_assumptions(g: g, b: b), concat(serving_retention_extrapolated(b: b, r: r), g.charging)),
         backend: ServingBackendSupportsTopology,
-        live: ServingLiveStandingUnqualified { obligation: "unqualified: no live receipt has been taken on this configuration" as NonEmptyStr },
+        live: ServingLiveStandingUnqualified { obligation: "unqualified: no live receipt has been taken on this configuration" as std.types.NonEmptyStr },
       },
     }
   }
 }
 
-fn serving_layout_host_memory(g: ServingResourceGrant, b: ServingBackendProfile, configs: List<ServingReplicaConfig>) -> ServingDedicatedHostMemory {
-  ServingDedicatedHostMemory {
+fn serving_layout_host_memory(g: ServingResourceGrant, b: ServingBackendProfile, configs: std.types.List<ServingReplicaConfig>) -> gunbc.serving.serving_host_memory.ServingDedicatedHostMemory {
+  gunbc.serving.serving_host_memory.ServingDedicatedHostMemory {
     host: g.host, usable_ram: g.usable_ram, overhead: g.overhead,
-    shared_resident: byte_size(count: serving_bytes_sum(xs: map(g.shared, a => serving_artifact_host_ram_charge(a: a)))),
-    swap_bound: serving_reading_bytes_or_zero(r: g.swap_bound),
-    engines: map(configs, c => ServingEngineMemory {
+    shared_resident: std.measure.byte_size(count: serving_bytes_sum(xs: map(g.shared, a => serving_artifact_host_ram_charge(a: a)))),
+    swap_bound: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: g.swap_bound),
+    engines: map(configs, c => gunbc.serving.serving_host_memory.ServingEngineMemory {
       name: c.group,
-      memory_cap: ServingMemoryRead { bytes: c.memory_max, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive" as NonEmptyStr },
-      memory_max: ServingMemoryRead { bytes: c.memory_max, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive; the layout profile's c.memory_max is the hard ceiling, so cap and max coincide for a derived engine" as NonEmptyStr },
+      memory_cap: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: c.memory_max, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive" as std.types.NonEmptyStr },
+      memory_max: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: c.memory_max, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive; the layout profile's c.memory_max is the hard ceiling, so cap and max coincide for a derived engine" as std.types.NonEmptyStr },
       swap_cap: c.swap_max,
-      base: ServingMemoryAssumed { bytes: byte_size(count: serving_replica_fixed_ram(b: b)), reason: "base, active-slot RAM and park headroom from the backend profile" as NonEmptyStr },
-      conversation_cache: ServingMemoryRead { bytes: c.retention_budget, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive" as NonEmptyStr },
-      conversation_slots: Present { value: c.admitted_conversations },
+      base: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.byte_size(count: serving_replica_fixed_ram(b: b)), reason: "base, active-slot RAM and park headroom from the backend profile" as std.types.NonEmptyStr },
+      conversation_cache: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: c.retention_budget, provenance: "derived by gunbc.serving.serving_layout serving_layout_derive" as std.types.NonEmptyStr },
+      conversation_slots: std.optional.Present { value: c.admitted_conversations },
     }),
   }
 }
 
-fn serving_layout_derive(g: ServingResourceGrant, groups: List<ServingDeviceGroup>, b: ServingBackendProfile, r: ServingRequirement) -> ServingLayoutResult {
+fn serving_layout_derive(g: ServingResourceGrant, groups: std.types.List<ServingDeviceGroup>, b: ServingBackendProfile, r: ServingRequirement) -> ServingLayoutResult {
   if serving_layout_missing(g: g, b: b).length() > 0 {
     ServingLayoutRefused { refusal: ServingLayoutInputsUnread { missing: serving_layout_missing(g: g, b: b) } }
   } else {
     match serving_artifact_hold_fault(g: g) {
-      Present { value: f } => ServingLayoutRefused { refusal: f }
-      Absent => match serving_topology_fault(g: g, groups: groups) {
-        Present { value: f } => ServingLayoutRefused { refusal: f }
-        Absent =>
-          if token_count_value(t: r.max_context) > token_count_value(t: b.max_context) {
+      std.optional.Present { value: f } => ServingLayoutRefused { refusal: f }
+      std.optional.Absent => match serving_topology_fault(g: g, groups: groups) {
+        std.optional.Present { value: f } => ServingLayoutRefused { refusal: f }
+        std.optional.Absent =>
+          if std.measure.token_count_value(t: r.max_context) > std.measure.token_count_value(t: b.max_context) {
             ServingLayoutRefused { refusal: ServingLayoutContextAboveBackend { required: r.max_context, backend: b.max_context } }
           } else if serving_retention_unbacked(b: b, r: r) {
             ServingLayoutRefused { refusal: ServingLayoutSnapshotCostNotPositive { context: r.max_context } }
@@ -465,10 +442,10 @@ fn serving_layout_derive(g: ServingResourceGrant, groups: List<ServingDeviceGrou
             ServingLayoutRefused { refusal: ServingLayoutDeviceSlotsShort { required: r.min_retained_per_replica, slots: serving_device_slot_count(b: b) } }
           } else {
             match serving_retention_fault(groups: groups, b: b) {
-              Present { value: f } => ServingLayoutRefused { refusal: f }
-              Absent => match serving_device_fault(g: g, b: b) {
-                Present { value: f } => ServingLayoutRefused { refusal: f }
-                Absent => serving_allocate(g: g, groups: groups, b: b, r: r)
+              std.optional.Present { value: f } => ServingLayoutRefused { refusal: f }
+              std.optional.Absent => match serving_device_fault(g: g, b: b) {
+                std.optional.Present { value: f } => ServingLayoutRefused { refusal: f }
+                std.optional.Absent => serving_allocate(g: g, groups: groups, b: b, r: r)
               }
             }
           }
@@ -479,12 +456,12 @@ fn serving_layout_derive(g: ServingResourceGrant, groups: List<ServingDeviceGrou
 
 fn serving_retention_unbacked(b: ServingBackendProfile, r: ServingRequirement) -> Bool {
   match b.retention {
-    RetainedInHostRam { cost: c } => byte_size_count(b: conversation_snapshot_bytes(cost: c, context: r.max_context)) == 0
+    RetainedInHostRam { cost: c } => std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: c, context: r.max_context)) == 0
     RetainedInDeviceSlots { slots: _, reason: _ } => false
   }
 }
 
-fn serving_device_slot_count(b: ServingBackendProfile) -> Nat {
+fn serving_device_slot_count(b: ServingBackendProfile) -> std.nat.Nat {
   match b.retention {
     RetainedInHostRam { cost: _ } => 0
     RetainedInDeviceSlots { slots: k, reason: _ } => k
@@ -499,51 +476,51 @@ fn serving_device_slots_short(b: ServingBackendProfile, r: ServingRequirement) -
 }
 
 fn serving_replica_identity(c: ServingReplicaConfig) -> String {
-  concat(identity_frame(label: "group", value: c.group as String),
-    concat(identity_frame(label: "devices", value: to_string(c.devices.length())),
-    concat(fold(c.devices, init: "", f: (acc, d) => concat(acc, identity_frame(label: "device", value: d as String))),
-    concat(identity_frame(label: "memory-max", value: to_string(byte_size_count(b: c.memory_max))),
-    concat(identity_frame(label: "swap-max", value: to_string(byte_size_count(b: serving_reading_bytes_or_zero(r: c.swap_max)))),
-    concat(identity_frame(label: "retention", value: to_string(byte_size_count(b: c.retention_budget))),
-    concat(identity_frame(label: "admitted", value: to_string(c.admitted_conversations)),
-    concat(identity_frame(label: "active-slots", value: to_string(c.active_slots)),
-      identity_frame(label: "max-context", value: to_string(token_count_value(t: c.max_context)))))))))))
+  concat(std.content_hash.identity_frame(label: "group", value: c.group as String),
+    concat(std.content_hash.identity_frame(label: "devices", value: to_string(c.devices.length())),
+    concat(fold(c.devices, init: "", f: (acc, d) => concat(acc, std.content_hash.identity_frame(label: "device", value: d as String))),
+    concat(std.content_hash.identity_frame(label: "memory-max", value: to_string(std.measure.byte_size_count(b: c.memory_max))),
+    concat(std.content_hash.identity_frame(label: "swap-max", value: to_string(std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: c.swap_max)))),
+    concat(std.content_hash.identity_frame(label: "retention", value: to_string(std.measure.byte_size_count(b: c.retention_budget))),
+    concat(std.content_hash.identity_frame(label: "admitted", value: to_string(c.admitted_conversations)),
+    concat(std.content_hash.identity_frame(label: "active-slots", value: to_string(c.active_slots)),
+      std.content_hash.identity_frame(label: "max-context", value: to_string(std.measure.token_count_value(t: c.max_context)))))))))))
 }
 
-fn serving_configuration_identity(replicas: List<ServingReplicaConfig>) -> String {
-  concat(identity_frame(label: "replicas", value: to_string(replicas.length())),
-    fold(replicas, init: "", f: (acc, c) => concat(acc, identity_frame(label: "replica", value: serving_replica_identity(c: c)))))
+fn serving_configuration_identity(replicas: std.types.List<ServingReplicaConfig>) -> String {
+  concat(std.content_hash.identity_frame(label: "replicas", value: to_string(replicas.length())),
+    fold(replicas, init: "", f: (acc, c) => concat(acc, std.content_hash.identity_frame(label: "replica", value: serving_replica_identity(c: c)))))
 }
 
-fn serving_grant_identity(g: ServingResourceGrant, replicas: List<ServingReplicaConfig>) -> String {
-  concat(identity_frame(label: "usable-ram", value: to_string(serving_grant_ram(g: g))),
-    concat(identity_frame(label: "overhead", value: to_string(serving_grant_overhead(g: g))),
-    concat(identity_frame(label: "shared", value: to_string(g.shared.length())),
-    concat(fold(g.shared, init: "", f: (acc, a) => concat(acc, concat(identity_frame(label: "artifact", value: a.name as String), concat(identity_frame(label: "artifact-bytes", value: to_string(byte_size_count(b: a.bytes))), concat(identity_frame(label: "artifact-owner", value: a.owner as String), concat(serving_artifact_rung_frame(prefix: "artifact-device", r: a.device), concat(serving_artifact_rung_frame(prefix: "artifact-host-ram", r: a.host_ram), serving_artifact_rung_frame(prefix: "artifact-disk", r: a.disk)))))))),
-    concat(identity_frame(label: "charging", value: to_string(g.charging.length())),
-    concat(fold(g.charging, init: "", f: (acc, c) => concat(acc, identity_frame(label: "assumption", value: c as String))),
+fn serving_grant_identity(g: ServingResourceGrant, replicas: std.types.List<ServingReplicaConfig>) -> String {
+  concat(std.content_hash.identity_frame(label: "usable-ram", value: to_string(serving_grant_ram(g: g))),
+    concat(std.content_hash.identity_frame(label: "overhead", value: to_string(serving_grant_overhead(g: g))),
+    concat(std.content_hash.identity_frame(label: "shared", value: to_string(g.shared.length())),
+    concat(fold(g.shared, init: "", f: (acc, a) => concat(acc, concat(std.content_hash.identity_frame(label: "artifact", value: a.name as String), concat(std.content_hash.identity_frame(label: "artifact-bytes", value: to_string(std.measure.byte_size_count(b: a.bytes))), concat(std.content_hash.identity_frame(label: "artifact-owner", value: a.owner as String), concat(serving_artifact_rung_frame(prefix: "artifact-device", r: a.device), concat(serving_artifact_rung_frame(prefix: "artifact-host-ram", r: a.host_ram), serving_artifact_rung_frame(prefix: "artifact-disk", r: a.disk)))))))),
+    concat(std.content_hash.identity_frame(label: "charging", value: to_string(g.charging.length())),
+    concat(fold(g.charging, init: "", f: (acc, c) => concat(acc, std.content_hash.identity_frame(label: "assumption", value: c as String))),
       fold(replicas, init: "", f: (acc, c) => concat(acc, fold(c.devices, init: "", f: (inner, d) => concat(inner, match serving_device_named(g: g, name: d) {
-        Present { value: dv } => concat(identity_frame(label: "selected-device", value: d as String), concat(identity_frame(label: "board", value: declaration_ref_identity(reference: dv.board).digest), identity_frame(label: "vram", value: to_string(byte_size_count(b: serving_reading_bytes_or_zero(r: dv.vram))))))
-        Absent => identity_frame(label: "selected-device-ungranted", value: d as String)
+        std.optional.Present { value: dv } => concat(std.content_hash.identity_frame(label: "selected-device", value: d as String), concat(std.content_hash.identity_frame(label: "board", value: std.decl_ref.declaration_ref_identity(reference: dv.board).digest), std.content_hash.identity_frame(label: "vram", value: to_string(std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: dv.vram))))))
+        std.optional.Absent => std.content_hash.identity_frame(label: "selected-device-ungranted", value: d as String)
       }))))))))))
 }
 
-fn serving_layout_identity(g: ServingResourceGrant, b: ServingBackendProfile, replicas: List<ServingReplicaConfig>) -> String {
-  concat(identity_frame(label: "host", value: g.host as String),
-    concat(identity_frame(label: "grant", value: serving_grant_identity(g: g, replicas: replicas)),
-    concat(identity_frame(label: "backend", value: b.backend as String),
+fn serving_layout_identity(g: ServingResourceGrant, b: ServingBackendProfile, replicas: std.types.List<ServingReplicaConfig>) -> String {
+  concat(std.content_hash.identity_frame(label: "host", value: g.host as String),
+    concat(std.content_hash.identity_frame(label: "grant", value: serving_grant_identity(g: g, replicas: replicas)),
+    concat(std.content_hash.identity_frame(label: "backend", value: b.backend as String),
     concat(serving_retention_identity(r: b.retention),
-    concat(identity_frame(label: "park-floor", value: to_string(byte_size_count(b: serving_reading_bytes_or_zero(r: b.park_free_floor)))),
-    concat(identity_frame(label: "backend-max-context", value: to_string(token_count_value(t: b.max_context))),
+    concat(std.content_hash.identity_frame(label: "park-floor", value: to_string(std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: b.park_free_floor)))),
+    concat(std.content_hash.identity_frame(label: "backend-max-context", value: to_string(std.measure.token_count_value(t: b.max_context))),
       serving_configuration_identity(replicas: replicas)))))))
 }
 
 fn serving_retention_identity(r: ServingRetention) -> String {
   match r {
     RetainedInHostRam { cost: c } =>
-      concat(identity_frame(label: "snapshot-fixed", value: to_string(byte_size_count(b: c.fixed))),
-        identity_frame(label: "snapshot-per-token", value: to_string(byte_size_count(b: c.per_token))))
-    RetainedInDeviceSlots { slots: k, reason: _ } => identity_frame(label: "device-slots", value: to_string(k))
+      concat(std.content_hash.identity_frame(label: "snapshot-fixed", value: to_string(std.measure.byte_size_count(b: c.fixed))),
+        std.content_hash.identity_frame(label: "snapshot-per-token", value: to_string(std.measure.byte_size_count(b: c.per_token))))
+    RetainedInDeviceSlots { slots: k, reason: _ } => std.content_hash.identity_frame(label: "device-slots", value: to_string(k))
   }
 }
 
@@ -563,254 +540,254 @@ fn serving_layout_with_qualification(result: ServingLayoutResult, q: ServingLive
 }
 
 type ServingAdmission
-  = ServingAdmitted { now_admitted: Nat }
-  | ServingAdmissionRefused { admitted: Nat, capacity: Nat }
+  = ServingAdmitted { now_admitted: std.nat.Nat }
+  | ServingAdmissionRefused { admitted: std.nat.Nat, capacity: std.nat.Nat }
 
-fn serving_replica_admit(c: ServingReplicaConfig, admitted: Nat) -> ServingAdmission {
+fn serving_replica_admit(c: ServingReplicaConfig, admitted: std.nat.Nat) -> ServingAdmission {
   if admitted < c.admitted_conversations { ServingAdmitted { now_admitted: admitted + 1 } } else { ServingAdmissionRefused { admitted: admitted, capacity: c.admitted_conversations } }
 }
 
 fn host_6ce85c_a16_device(bus: String) -> ServingDevice {
   ServingDevice {
-    device: ("a16-" + bus) as NonEmptyStr,
-    board: decl_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_catalog"),
-    vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 15356)), provenance: "nvidia-smi memory.total 15356 MiB, every A16 GPU on h11-a16, read 2026-10-30" as NonEmptyStr },
+    device: ("a16-" + bus) as std.types.NonEmptyStr,
+    board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia_a16", decl_name: "nvidia_a16_board_catalog"),
+    vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15356)), provenance: "nvidia-smi memory.total 15356 MiB, every A16 GPU on h11-a16, read 2026-10-30" as std.types.NonEmptyStr },
   }
 }
 
-data host_6ce85c_a16_buses: List<String> = ["85", "87", "88", "c8"]
+data host_6ce85c_a16_buses: std.types.List<String> = ["85", "87", "88", "c8"]
 
 data host_6ce85c_routed_expert_artifact: ServingSharedArtifact = ServingSharedArtifact {
-  name: "Qwen3.8-Flash-Next IQ3_S routed-expert GGUF part 1" as NonEmptyStr,
-  bytes: host_6ce85c_serving_memory_observed.shared_resident,
-  owner: "strata-expert-lock.service (mlock, one page-cache copy mapped by every engine)" as NonEmptyStr,
-  device: Absent,
-  host_ram: Present { value: ServingArtifactRung {
-    holds: ArtifactHeldPinned { mechanism: "strata-expert-lock.service mlocks the file; engines start After= it, so no engine pays for it and nothing can reclaim it" as NonEmptyStr },
-    bytes: ServingMemoryRead { bytes: host_6ce85c_serving_memory_observed.shared_resident, provenance: "the lock service's resident copy as the host charges it (host_6ce85c_serving_memory_observed.shared_resident)" as NonEmptyStr },
-    realizes: "one page-cache copy, mlocked, mapped by every engine on the host; the GGUF shard on the drive is its source, so an expert miss is a re-read, never a loss -- the drive is where the bytes come FROM, not a rung charged to anyone (review 92384)" as NonEmptyStr,
+  name: "Qwen3.8-Flash-Next IQ3_S routed-expert GGUF part 1" as std.types.NonEmptyStr,
+  bytes: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.shared_resident,
+  owner: "strata-expert-lock.service (mlock, one page-cache copy mapped by every engine)" as std.types.NonEmptyStr,
+  device: std.optional.Absent,
+  host_ram: std.optional.Present { value: ServingArtifactRung {
+    holds: ArtifactHeldPinned { mechanism: "strata-expert-lock.service mlocks the file; engines start After= it, so no engine pays for it and nothing can reclaim it" as std.types.NonEmptyStr },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.shared_resident, provenance: "the lock service's resident copy as the host charges it (host_6ce85c_serving_memory_observed.shared_resident)" as std.types.NonEmptyStr },
+    realizes: "one page-cache copy, mlocked, mapped by every engine on the host; the GGUF shard on the drive is its source, so an expert miss is a re-read, never a loss -- the drive is where the bytes come FROM, not a rung charged to anyone (review 92384)" as std.types.NonEmptyStr,
   } },
-  disk: Absent,
+  disk: std.optional.Absent,
 }
 
 data host_6ce85c_grant: ServingResourceGrant = ServingResourceGrant {
-  host: operator_host_6ce85c,
-  usable_ram: host_6ce85c_serving_memory_observed.usable_ram,
-  overhead: HostFixedOverheadAllowance { bytes: gibibyte_to_byte_size(g: gibibyte(count: 6)), reason: "h11 host overhead: a 6 GiB allowance for the OS, sshd and the server.py front ends until a reading with every engine stopped replaces it" as NonEmptyStr },
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  usable_ram: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.usable_ram,
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)), reason: "h11 host overhead: a 6 GiB allowance for the OS, sshd and the server.py front ends until a reading with every engine stopped replaces it" as std.types.NonEmptyStr },
   shared: [host_6ce85c_routed_expert_artifact],
-  swap_bound: serving_engine_swap_bound,
-  charging: ["shared expert pages are charged to strata-expert-lock, not the engines: 47,784 MiB of the 51.05 GiB file read unevictable in its cgroup on 2026-10-30T19:20Z, and engines start After= it from that date; the remaining ~3.3 GiB's charge is unread" as NonEmptyStr],
+  swap_bound: gunbc.serving.serving_host_memory.serving_engine_swap_bound,
+  charging: ["shared expert pages are charged to strata-expert-lock, not the engines: 47,784 MiB of the 51.05 GiB file read unevictable in its cgroup on 2026-10-30T19:20Z, and engines start After= it from that date; the remaining ~3.3 GiB's charge is unread" as std.types.NonEmptyStr],
   devices: map(host_6ce85c_a16_buses, b => host_6ce85c_a16_device(bus: b)),
 }
 
-data host_6ce85c_independent_groups: List<ServingDeviceGroup> = map(host_6ce85c_a16_buses, b => ServingDeviceGroup {
-  name: concat("h11-strata@", b) as NonEmptyStr,
-  devices: [concat("a16-", b) as NonEmptyStr],
+data host_6ce85c_independent_groups: std.types.List<ServingDeviceGroup> = map(host_6ce85c_a16_buses, b => ServingDeviceGroup {
+  name: concat("h11-strata@", b) as std.types.NonEmptyStr,
+  devices: [concat("a16-", b) as std.types.NonEmptyStr],
 })
 
 data strata_iq3_s_a16_profile: ServingBackendProfile = ServingBackendProfile {
-  backend: "strata 0.1.48 (44df8fd5) qwen3.8-flash-next-iq3_s" as NonEmptyStr,
-  device_fixed_vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 6609)), provenance: "h11-a16 nvidia-smi memory.used 14544 MiB less the engine's expert_cache_mib 7935, 2026-10-30" as NonEmptyStr },
-  device_min_elastic_vram: ServingMemoryAssumed { bytes: gibibyte_to_byte_size(g: gibibyte(count: 2)), reason: "least expert cache the engine is run with: a 2 GiB assumption until a run below it is read" as NonEmptyStr },
-  replica_base_ram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 5747)), provenance: "h11-strata@c7 memory.current 5747 MiB (anon 3405 + shmem 2224), loaded, idle for the whole window, nothing parked, read every 15 s 2026-10-31T20:05-21:06Z by ~/runs/cm-anon-sampler.sh on h11" as NonEmptyStr },
+  backend: "strata 0.1.48 (44df8fd5) qwen3.8-flash-next-iq3_s" as std.types.NonEmptyStr,
+  device_fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 6609)), provenance: "h11-a16 nvidia-smi memory.used 14544 MiB less the engine's expert_cache_mib 7935, 2026-10-30" as std.types.NonEmptyStr },
+  device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 2)), reason: "least expert cache the engine is run with: a 2 GiB assumption until a run below it is read" as std.types.NonEmptyStr },
+  replica_base_ram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 5747)), provenance: "h11-strata@c7 memory.current 5747 MiB (anon 3405 + shmem 2224), loaded, idle for the whole window, nothing parked, read every 15 s 2026-10-31T20:05-21:06Z by ~/runs/cm-anon-sampler.sh on h11" as std.types.NonEmptyStr },
   active_slots: 1,
-  active_slot_ram: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 3328)), reason: "the LIVE conversation stays in host RAM after its turn: measured +2308 MiB anon on h11-strata@85 at 166,510 tokens (3289 -> 5597 MiB), +1608 MiB on c5 at 98,710 and +1033 MiB on 88 at 97,840, i.e. 10.8-17 KiB per token (sampler 2026-10-31T20:05-21:06Z). Extrapolated to the 229,376-token ceiling at the measured 14.2 KiB/token: 3328 MiB. An extrapolation, not a reading at the ceiling (the previous 512 MiB figure was 4-6x low)" as NonEmptyStr },
-  retention: RetainedInHostRam { cost: strata_iq3_s_snapshot_cost },
-  park_free_floor: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 512)), provenance: "h11-strata@c7 engine log: skip parking (physical RAM admission; need 1250 MiB plus 512 MiB floor, 1262 MiB available, source cgroup), 2026-10-30" as NonEmptyStr },
+  active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 3328)), reason: "the LIVE conversation stays in host RAM after its turn: measured +2308 MiB anon on h11-strata@85 at 166,510 tokens (3289 -> 5597 MiB), +1608 MiB on c5 at 98,710 and +1033 MiB on 88 at 97,840, i.e. 10.8-17 KiB per token (sampler 2026-10-31T20:05-21:06Z). Extrapolated to the 229,376-token ceiling at the measured 14.2 KiB/token: 3328 MiB. An extrapolation, not a reading at the ceiling (the previous 512 MiB figure was 4-6x low)" as std.types.NonEmptyStr },
+  retention: RetainedInHostRam { cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost },
+  park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)), provenance: "h11-strata@c7 engine log: skip parking (physical RAM admission; need 1250 MiB plus 512 MiB floor, 1262 MiB available, source cgroup), 2026-10-30" as std.types.NonEmptyStr },
   max_devices_with_retention: 1,
-  max_context: token_count(count: 229376),
+  max_context: std.measure.token_count(count: 229376),
 }
 
-data serving_context_ceiling_requirement: ServingRequirement = ServingRequirement { max_context: serving_fleet_context_cap, min_retained_per_replica: 1 }
+data serving_context_ceiling_requirement: ServingRequirement = ServingRequirement { max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap, min_retained_per_replica: 1 }
 
 data host_6ce85c_layout: ServingLayoutResult = serving_layout_with_qualification(
   result: serving_layout_derive(g: host_6ce85c_grant, groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement),
-  q: ServingLiveUnqualified { obligation: "h11 has not run this configuration: apply it, read each engine's memory.peak through real turns at the ceiling, and bind the receipt to this configuration's identity" as NonEmptyStr },
+  q: ServingLiveUnqualified { obligation: "h11 has not run this configuration: apply it, read each engine's memory.peak through real turns at the ceiling, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
 )
 
 type ServingCardClass {
-  name: NonEmptyStr
-  board: DeclarationRef
-  launch: StrataQ4LiteLaunch
+  name: std.types.NonEmptyStr
+  board: std.decl_ref.DeclarationRef
+  launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch
   profile: ServingBackendProfile
-  memory_high: ServingMemoryReading
+  memory_high: gunbc.serving.serving_host_memory.ServingMemoryReading
 }
 
 type ServingCardRow {
   bus: String
-  card: Nat
-  board: PhysicalAssetIdentity
-  port: Nat
-  vram: ServingMemoryReading
+  card: std.nat.Nat
+  board: product.placement_supply.PhysicalAssetIdentity
+  port: std.nat.Nat
+  vram: gunbc.serving.serving_host_memory.ServingMemoryReading
 }
 
 fn serving_card_device(class: ServingCardClass, row: ServingCardRow) -> ServingDevice {
   ServingDevice {
-    device: concat(class.name as String, "-", row.bus) as NonEmptyStr,
+    device: concat(class.name as String, "-", row.bus) as std.types.NonEmptyStr,
     board: class.board,
     vram: row.vram,
   }
 }
 
-fn serving_card_devices(class: ServingCardClass, cards: List<ServingCardRow>) -> List<ServingDevice> {
+fn serving_card_devices(class: ServingCardClass, cards: std.types.List<ServingCardRow>) -> std.types.List<ServingDevice> {
   map(cards, c => serving_card_device(class: class, row: c))
 }
 
-fn serving_per_card_groups(names: StrataNames, class: ServingCardClass, cards: List<ServingCardRow>) -> List<ServingDeviceGroup> {
+fn serving_per_card_groups(names: gunbc.serving.strata_names.StrataNames, class: ServingCardClass, cards: std.types.List<ServingCardRow>) -> std.types.List<ServingDeviceGroup> {
   map(cards, c => ServingDeviceGroup {
-    name: strata_card_group(names: names, bus: c.bus),
+    name: gunbc.serving.strata_names.strata_card_group(names: names, bus: c.bus),
     devices: [serving_card_device(class: class, row: c).device],
   })
 }
 
-fn serving_per_card_layout(g: ServingResourceGrant, names: StrataNames, class: ServingCardClass, cards: List<ServingCardRow>, r: ServingRequirement) -> ServingLayoutResult {
+fn serving_per_card_layout(g: ServingResourceGrant, names: gunbc.serving.strata_names.StrataNames, class: ServingCardClass, cards: std.types.List<ServingCardRow>, r: ServingRequirement) -> ServingLayoutResult {
   serving_layout_derive(g: g, groups: serving_per_card_groups(names: names, class: class, cards: cards), b: class.profile, r: r)
 }
 
-data qwen4_compact_q4_lite_upstream_commit: NonEmptyStr = "3c18849d1ec6a9d737c05a691b0f339f502da6e5" as NonEmptyStr
+data qwen4_compact_q4_lite_upstream_commit: std.types.NonEmptyStr = "3c18849d1ec6a9d737c05a691b0f339f502da6e5" as std.types.NonEmptyStr
 
-data qwen4_compact_q4_lite_deploy_patch_sha256: NonEmptyStr = "1b162df031bcd888f43c8b58a9c072c79678fb930a0f1f221ba8a43f6160459c" as NonEmptyStr
+data qwen4_compact_q4_lite_deploy_patch_sha256: std.types.NonEmptyStr = "1b162df031bcd888f43c8b58a9c072c79678fb930a0f1f221ba8a43f6160459c" as std.types.NonEmptyStr
 
-fn qwen4_compact_per_card_launch(cuda_arch: String, packing: StrataQ4LitePacking) -> StrataQ4LiteLaunch {
-  StrataQ4LiteLaunch {
-    build: StrataQ4LiteBuild {
+fn qwen4_compact_per_card_launch(cuda_arch: String, packing: extdeps.strata.q4_lite.StrataQ4LitePacking) -> extdeps.strata.q4_lite.StrataQ4LiteLaunch {
+  extdeps.strata.q4_lite.StrataQ4LiteLaunch {
+    build: extdeps.strata.q4_lite.StrataQ4LiteBuild {
       upstream_commit: qwen4_compact_q4_lite_upstream_commit,
-      cuda_arch: cuda_arch as NonEmptyStr,
+      cuda_arch: cuda_arch as std.types.NonEmptyStr,
       deploy_patch_sha256: qwen4_compact_q4_lite_deploy_patch_sha256,
     },
-    served_model_name: "qwen4-35b-a3b-compact" as NonEmptyStr,
-    kv_format: StrataKvInt8,
-    max_context: serving_fleet_context_cap,
-    parallel: positive_slot_count(count: positive_measure_count(predecessor: 0)),
+    served_model_name: "qwen4-35b-a3b-compact" as std.types.NonEmptyStr,
+    kv_format: extdeps.strata.serve_flags.StrataKvInt8,
+    max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+    parallel: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 0)),
     packing: packing,
-    drafter: StrataQ4LiteMtpDrafter { speculative_tokens: 2 },
+    drafter: extdeps.strata.q4_lite.StrataQ4LiteMtpDrafter { speculative_tokens: 2 },
   }
 }
 
 data qwen4_compact_one_slot_in_device: ServingRetention = RetainedInDeviceSlots {
   slots: 1,
-  reason: "strata-q4-lite keeps no host conversation cache: the one retained conversation is the slot's own KV on the card, kept between that conversation's turns by the deploy patch's lone-turn-in-slot (STRATA_Q4_SOLO=0), and a second conversation replaces it" as NonEmptyStr,
+  reason: "strata-q4-lite keeps no host conversation cache: the one retained conversation is the slot's own KV on the card, kept between that conversation's turns by the deploy patch's lone-turn-in-slot (STRATA_Q4_SOLO=0), and a second conversation replaces it" as std.types.NonEmptyStr,
 }
 
-fn qwen4_compact_sm89_profile(fixed_vram: ServingMemoryReading, packing: String) -> ServingBackendProfile {
+fn qwen4_compact_sm89_profile(fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryReading, packing: String) -> ServingBackendProfile {
   ServingBackendProfile {
-    backend: concat("strata-q4-lite 3c18849d1 + deploy patch 1b162df0, sm_89, Qwen4-35B-A3B Compact, int8 KV, MTP drafter, one slot, ", packing) as NonEmptyStr,
+    backend: concat("strata-q4-lite 3c18849d1 + deploy patch 1b162df0, sm_89, Qwen4-35B-A3B Compact, int8 KV, MTP drafter, one slot, ", packing) as std.types.NonEmptyStr,
     device_fixed_vram: fixed_vram,
-    device_min_elastic_vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 2325)), provenance: "the one slot's int8 KV at 229,376 cells: the engine log's 'kv: 0.12 of 2.27 GiB mapped under 40 pools' (srv3 and srv4, 2026-12-19/20). Below it the elastic KV takes 2 MiB chunks from the experts, which are then read over PCIe from pinned host memory each token; the engine also keeps 1 GiB free for the driver, which this term does not count. Measured at the NoPack launch: 0 chunks taken through 221,696 cells and 4 (8 MiB) at 225,792; the last 3,584 cells to the cap were not reached" as NonEmptyStr },
-    replica_base_ram: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 10)), provenance: "the per-card unit's MemoryMax=10G under MemoryHigh=6G, the bound both cards ran under on srv3 and one card on srv4 (2026-12-19/20) with no memory.events max or oom_kill through load and a 211,447-token decode: steady memory.current 5.6-5.86 GB = anon 0.64-0.66 GiB + CUDA pinned host memory 2.70 GiB (cgroup shmem) + up to 2.1 GiB of the PLE table's clean page cache, which MemoryHigh reclaims. The 10.7 GiB PLE table is not locked (RLIMIT_MEMLOCK), so the engine reads its rows from the drive, and the load leaves up to 11.5 GB of clean page cache charged to the unit -- an 18 GiB cap without MemoryHigh was crossed at load (19.33 GB peak)" as NonEmptyStr },
+    device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2325)), provenance: "the one slot's int8 KV at 229,376 cells: the engine log's 'kv: 0.12 of 2.27 GiB mapped under 40 pools' (srv3 and srv4, 2026-12-19/20). Below it the elastic KV takes 2 MiB chunks from the experts, which are then read over PCIe from pinned host memory each token; the engine also keeps 1 GiB free for the driver, which this term does not count. Measured at the NoPack launch: 0 chunks taken through 221,696 cells and 4 (8 MiB) at 225,792; the last 3,584 cells to the cap were not reached" as std.types.NonEmptyStr },
+    replica_base_ram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 10)), provenance: "the per-card unit's MemoryMax=10G under MemoryHigh=6G, the bound both cards ran under on srv3 and one card on srv4 (2026-12-19/20) with no memory.events max or oom_kill through load and a 211,447-token decode: steady memory.current 5.6-5.86 GB = anon 0.64-0.66 GiB + CUDA pinned host memory 2.70 GiB (cgroup shmem) + up to 2.1 GiB of the PLE table's clean page cache, which MemoryHigh reclaims. The 10.7 GiB PLE table is not locked (RLIMIT_MEMLOCK), so the engine reads its rows from the drive, and the load leaves up to 11.5 GB of clean page cache charged to the unit -- an 18 GiB cap without MemoryHigh was crossed at load (19.33 GB peak)" as std.types.NonEmptyStr },
     active_slots: 1,
-    active_slot_ram: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "the slot's KV is on the card: memory.current moved within 0.7 MiB across a decode window at 211,447 prompt tokens, with 0 major faults and PCIe RX averaging 2.3 MB/s (srv3 GPU0, 2026-12-19); both cards decoding at ~211K together moved within 0.5 MiB" as NonEmptyStr },
+    active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "the slot's KV is on the card: memory.current moved within 0.7 MiB across a decode window at 211,447 prompt tokens, with 0 major faults and PCIe RX averaging 2.3 MB/s (srv3 GPU0, 2026-12-19); both cards decoding at ~211K together moved within 0.5 MiB" as std.types.NonEmptyStr },
     retention: qwen4_compact_one_slot_in_device,
-    park_free_floor: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "strata-q4-lite parks no conversation in host RAM, so no free-RAM floor is held for parking" as NonEmptyStr },
+    park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "strata-q4-lite parks no conversation in host RAM, so no free-RAM floor is held for parking" as std.types.NonEmptyStr },
     max_devices_with_retention: 1,
-    max_context: serving_fleet_context_cap,
+    max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
   }
 }
 
 data qwen4_compact_sm89_no_pack_profile: ServingBackendProfile = qwen4_compact_sm89_profile(
-  fixed_vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 12527)), provenance: "nvidia-smi memory.used 12650 MiB at load with STRATA_Q4_NO_PACK=1 (srv3 GPU0 2026-12-19 and srv4 GPU0 2026-12-20, the same figure), less the 0.12 GiB of KV mapped at load: trunk 2.11 GiB, experts 8.00 GiB (all 10,240 on the card), MTP 0.45 GiB, packed S8 copies 0.00 GiB, plus CUDA context and scratch" as NonEmptyStr },
+  fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 12527)), provenance: "nvidia-smi memory.used 12650 MiB at load with STRATA_Q4_NO_PACK=1 (srv3 GPU0 2026-12-19 and srv4 GPU0 2026-12-20, the same figure), less the 0.12 GiB of KV mapped at load: trunk 2.11 GiB, experts 8.00 GiB (all 10,240 on the card), MTP 0.45 GiB, packed S8 copies 0.00 GiB, plus CUDA context and scratch" as std.types.NonEmptyStr },
   packing: "STRATA_Q4_NO_PACK=1",
 )
 
 data qwen4_compact_sm89_packed_profile: ServingBackendProfile = qwen4_compact_sm89_profile(
-  fixed_vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 14435)), provenance: "nvidia-smi memory.used 14558 MiB at load with the packed S8 copies on (1.44 GiB; the launch dan runs), srv3 GPU0 2026-12-19, less the 0.12 GiB of KV mapped at load. Measured consequence: 1,393 MiB stayed free, so by 211K tokens the KV had taken ~2.2 GiB of experts and decode read ~770 MB/s over PCIe from pinned host memory" as NonEmptyStr },
+  fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 14435)), provenance: "nvidia-smi memory.used 14558 MiB at load with the packed S8 copies on (1.44 GiB; the launch dan runs), srv3 GPU0 2026-12-19, less the 0.12 GiB of KV mapped at load. Measured consequence: 1,393 MiB stayed free, so by 211K tokens the KV had taken ~2.2 GiB of experts and decode read ~770 MB/s over PCIe from pinned host memory" as std.types.NonEmptyStr },
   packing: "packed S8 copies",
 )
 
 data rtx_2000_ada_sm89_card_class: ServingCardClass = ServingCardClass {
-  name: "rtx2000ada" as NonEmptyStr,
-  board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog"),
-  launch: qwen4_compact_per_card_launch(cuda_arch: "89", packing: StrataQ4LiteNoPack),
+  name: "rtx2000ada" as std.types.NonEmptyStr,
+  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog"),
+  launch: qwen4_compact_per_card_launch(cuda_arch: "89", packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack),
   profile: qwen4_compact_sm89_no_pack_profile,
-  memory_high: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 6)), provenance: "MemoryHigh=6G on both srv3 per-card units and srv4's card 0 (2026-12-19/20): at it the kernel reclaimed the PLE table's clean page cache the load leaves charged to the unit, holding memory.current at 5.6-5.86 GB with no memory.events max; an 18 GiB MemoryMax with no MemoryHigh was crossed at load (19.33 GB peak)" as NonEmptyStr },
+  memory_high: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)), provenance: "MemoryHigh=6G on both srv3 per-card units and srv4's card 0 (2026-12-19/20): at it the kernel reclaimed the PLE table's clean page cache the load leaves charged to the unit, holding memory.current at 5.6-5.86 GB with no memory.events max; an 18 GiB MemoryMax with no MemoryHigh was crossed at load (19.33 GB peak)" as std.types.NonEmptyStr },
 }
 
 data tesla_t10_sm75_card_class: ServingCardClass = ServingCardClass {
-  name: "t10" as NonEmptyStr,
-  board: decl_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_catalog"),
-  launch: qwen4_compact_per_card_launch(cuda_arch: "75", packing: StrataQ4LiteNoPack),
+  name: "t10" as std.types.NonEmptyStr,
+  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_catalog"),
+  launch: qwen4_compact_per_card_launch(cuda_arch: "75", packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack),
   profile: ServingBackendProfile {
-    backend: "strata-q4-lite 3c18849d1 + deploy patch 1b162df0, sm_75, Qwen4-35B-A3B Compact, int8 KV, MTP drafter, one slot, STRATA_Q4_NO_PACK=1" as NonEmptyStr,
-    device_fixed_vram: ServingMemoryUnread { reason: "no sm_75 build of this launch has run: build strata-q4-lite with -DQ4LITE_CUDA_ARCH=75 and read nvidia-smi memory.used at load on a T10 with STRATA_Q4_NO_PACK=1, one slot, 229,376 context. The T10 launch running on dan (two slots, packed S8 copies) cannot stand in for it: on the 16 GB sm_89 card that packed launch left 1,393 MiB free against a 2,325 MiB KV" as NonEmptyStr },
-    device_min_elastic_vram: ServingMemoryUnread { reason: "the slot's int8 KV at 229,376 cells on the sm_75 build: read the engine log's 'kv: ... GiB mapped' line on a T10" as NonEmptyStr },
-    replica_base_ram: ServingMemoryUnread { reason: "the sm_75 replica's host memory under MemoryHigh=6G/MemoryMax=10G: read memory.stat through load and a long-context decode on a T10 host" as NonEmptyStr },
+    backend: "strata-q4-lite 3c18849d1 + deploy patch 1b162df0, sm_75, Qwen4-35B-A3B Compact, int8 KV, MTP drafter, one slot, STRATA_Q4_NO_PACK=1" as std.types.NonEmptyStr,
+    device_fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "no sm_75 build of this launch has run: build strata-q4-lite with -DQ4LITE_CUDA_ARCH=75 and read nvidia-smi memory.used at load on a T10 with STRATA_Q4_NO_PACK=1, one slot, 229,376 context. The T10 launch running on dan (two slots, packed S8 copies) cannot stand in for it: on the 16 GB sm_89 card that packed launch left 1,393 MiB free against a 2,325 MiB KV" as std.types.NonEmptyStr },
+    device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the slot's int8 KV at 229,376 cells on the sm_75 build: read the engine log's 'kv: ... GiB mapped' line on a T10" as std.types.NonEmptyStr },
+    replica_base_ram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the sm_75 replica's host memory under MemoryHigh=6G/MemoryMax=10G: read memory.stat through load and a long-context decode on a T10 host" as std.types.NonEmptyStr },
     active_slots: 1,
-    active_slot_ram: ServingMemoryUnread { reason: "whether host memory stays flat through decode on the sm_75 build: read memory.current across a long-context decode window on a T10" as NonEmptyStr },
+    active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "whether host memory stays flat through decode on the sm_75 build: read memory.current across a long-context decode window on a T10" as std.types.NonEmptyStr },
     retention: qwen4_compact_one_slot_in_device,
-    park_free_floor: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "strata-q4-lite parks no conversation in host RAM, so no free-RAM floor is held for parking" as NonEmptyStr },
+    park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "strata-q4-lite parks no conversation in host RAM, so no free-RAM floor is held for parking" as std.types.NonEmptyStr },
     max_devices_with_retention: 1,
-    max_context: serving_fleet_context_cap,
+    max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
   },
-  memory_high: ServingMemoryUnread { reason: "the sm_75 replica's reclaim bound: read memory.current and memory.events through load and a long-context decode on a T10 under a MemoryHigh, as the sm_89 class was read" as NonEmptyStr },
+  memory_high: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the sm_75 replica's reclaim bound: read memory.current and memory.events through load and a long-context decode on a T10 under a MemoryHigh, as the sm_89 class was read" as std.types.NonEmptyStr },
 }
 
-fn rtx_2000_ada_card_row(bus: String, card: Nat, board: PhysicalAssetIdentity, port: Nat, host: String, read_on: String) -> ServingCardRow {
+fn rtx_2000_ada_card_row(bus: String, card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, port: std.nat.Nat, host: String, read_on: String) -> ServingCardRow {
   ServingCardRow {
     bus: bus,
     card: card,
     board: board,
     port: port,
-    vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 15951)), provenance: concat("nvidia-smi memory.used + memory.free at load, 12650 + 3301 MiB (memory.total 16380 MiB; the rest is the driver's), ", host, " ", read_on) as NonEmptyStr },
+    vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15951)), provenance: concat("nvidia-smi memory.used + memory.free at load, 12650 + 3301 MiB (memory.total 16380 MiB; the rest is the driver's), ", host, " ", read_on) as std.types.NonEmptyStr },
   }
 }
 
-data srv3_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gpu_board_17, port: 18080, host: "srv3", read_on: "2026-12-19")
+data srv3_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_17, port: 18080, host: "srv3", read_on: "2026-12-19")
 
-data srv3_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gpu_board_18, port: 18081, host: "srv3", read_on: "2026-12-19")
+data srv3_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_18, port: 18081, host: "srv3", read_on: "2026-12-19")
 
-data srv3_card_rows: List<ServingCardRow> = [srv3_card_0, srv3_card_1]
+data srv3_card_rows: std.types.List<ServingCardRow> = [srv3_card_0, srv3_card_1]
 
-data srv4_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gpu_board_05, port: 18080, host: "srv4", read_on: "2026-12-20")
+data srv4_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_05, port: 18080, host: "srv4", read_on: "2026-12-20")
 
-data srv4_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gpu_board_06, port: 18081, host: "srv4", read_on: "2026-12-20 (memory.used 2 MiB + memory.free 15949 MiB idle; card 0 read 12650 + 3301 MiB at load)")
+data srv4_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_06, port: 18081, host: "srv4", read_on: "2026-12-20 (memory.used 2 MiB + memory.free 15949 MiB idle; card 0 read 12650 + 3301 MiB at load)")
 
-data srv4_card_rows: List<ServingCardRow> = [srv4_card_0, srv4_card_1]
+data srv4_card_rows: std.types.List<ServingCardRow> = [srv4_card_0, srv4_card_1]
 
-fn per_card_charging(host: String) -> List<NonEmptyStr> {
+fn per_card_charging(host: String) -> std.types.List<std.types.NonEmptyStr> {
   [
-    concat("each card's replica is its own unit and is charged only to itself on ", host, ": anon, CUDA pinned host memory (cgroup shmem) and the PLE table's clean page cache, reclaimed at MemoryHigh. No host-RAM artifact is shared between the replicas -- each reads the PLE table from the drive itself (~1.7 MB/s in decode), so nothing is charged once for both") as NonEmptyStr,
-    "the CI runners, sshd and the OS live outside the per-card units; the serving reservation (gunbc.serving.serving_reservation serving_host_reservations) takes the units' memory_max from the runner slots" as NonEmptyStr,
+    concat("each card's replica is its own unit and is charged only to itself on ", host, ": anon, CUDA pinned host memory (cgroup shmem) and the PLE table's clean page cache, reclaimed at MemoryHigh. No host-RAM artifact is shared between the replicas -- each reads the PLE table from the drive itself (~1.7 MB/s in decode), so nothing is charged once for both") as std.types.NonEmptyStr,
+    "the CI runners, sshd and the OS live outside the per-card units; the serving reservation (gunbc.serving.serving_reservation serving_host_reservations) takes the units' memory_max from the runner slots" as std.types.NonEmptyStr,
   ]
 }
 
 data srv4_grant: ServingResourceGrant = ServingResourceGrant {
-  host: operator_host_srv4,
-  usable_ram: HostUsableRamMeasured { bytes: kibibyte_to_byte_size(k: kibibyte(count: 526643028)), provenance: "srv4 /proc/meminfo MemTotal 526643028 kB, read 2026-12-20" as NonEmptyStr },
-  overhead: HostFixedOverheadAllowance { bytes: byte_size(count: 0), reason: "the grant charges only the per-card units; the runners and the OS are outside them and are not reserved inside this grant" as NonEmptyStr },
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 526643028)), provenance: "srv4 /proc/meminfo MemTotal 526643028 kB, read 2026-12-20" as std.types.NonEmptyStr },
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant charges only the per-card units; the runners and the OS are outside them and are not reserved inside this grant" as std.types.NonEmptyStr },
   shared: [],
-  swap_bound: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "MemorySwapMax=0 on the per-card unit srv4 ran, 2026-12-20" as NonEmptyStr },
+  swap_bound: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "MemorySwapMax=0 on the per-card unit srv4 ran, 2026-12-20" as std.types.NonEmptyStr },
   charging: per_card_charging(host: "srv4"),
   devices: serving_card_devices(class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows),
 }
 
 data srv4_layout: ServingLayoutResult = serving_layout_with_qualification(
-  result: serving_per_card_layout(g: srv4_grant, names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows, r: serving_context_ceiling_requirement),
-  q: ServingLiveUnqualified { obligation: "srv4 ran card 0 of this configuration by hand under a transient unit (2026-12-20: load and short decodes, then one 211,420-token turn at its 30 W cap -- host memory flat, PCIe RX ~1.6 MB/s, no expert taken by the KV), not from this derived configuration: render each card's unit from this layout, read memory.peak through real turns at the ceiling on both cards, and bind the receipt to this configuration's identity" as NonEmptyStr },
+  result: serving_per_card_layout(g: srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows, r: serving_context_ceiling_requirement),
+  q: ServingLiveUnqualified { obligation: "srv4 ran card 0 of this configuration by hand under a transient unit (2026-12-20: load and short decodes, then one 211,420-token turn at its 30 W cap -- host memory flat, PCIe RX ~1.6 MB/s, no expert taken by the KV), not from this derived configuration: render each card's unit from this layout, read memory.peak through real turns at the ceiling on both cards, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
 )
 
 data srv3_grant: ServingResourceGrant = ServingResourceGrant {
-  host: operator_host_srv3,
-  usable_ram: HostUsableRamMeasured { bytes: kibibyte_to_byte_size(k: kibibyte(count: 526643036)), provenance: "srv3 /proc/meminfo MemTotal 526643036 kB, read 2026-12-20" as NonEmptyStr },
-  overhead: HostFixedOverheadAllowance { bytes: byte_size(count: 0), reason: "the grant charges only the per-card units; the CI runners, the compile door and the OS are outside them and are not reserved inside this grant" as NonEmptyStr },
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 526643036)), provenance: "srv3 /proc/meminfo MemTotal 526643036 kB, read 2026-12-20" as std.types.NonEmptyStr },
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant charges only the per-card units; the CI runners, the compile door and the OS are outside them and are not reserved inside this grant" as std.types.NonEmptyStr },
   shared: [],
-  swap_bound: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "MemorySwapMax=0 on both per-card units srv3 ran, 2026-12-19/20" as NonEmptyStr },
+  swap_bound: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "MemorySwapMax=0 on both per-card units srv3 ran, 2026-12-19/20" as std.types.NonEmptyStr },
   charging: per_card_charging(host: "srv3"),
   devices: serving_card_devices(class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows),
 }
 
 data srv3_layout: ServingLayoutResult = serving_layout_with_qualification(
-  result: serving_per_card_layout(g: srv3_grant, names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows, r: serving_context_ceiling_requirement),
-  q: ServingLiveUnqualified { obligation: "srv3 ran both cards of this configuration by hand under transient units (2026-12-19/20: both decoding at ~211K tokens together, host memory flat, PCIe RX ~3 MB/s), not from this derived configuration: render each card's unit from this layout, read memory.peak through real turns at the ceiling, and bind the receipt to this configuration's identity" as NonEmptyStr },
+  result: serving_per_card_layout(g: srv3_grant, names: gunbc.serving.strata_names.srv3_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows, r: serving_context_ceiling_requirement),
+  q: ServingLiveUnqualified { obligation: "srv3 ran both cards of this configuration by hand under transient units (2026-12-19/20: both decoding at ~211K tokens together, host memory flat, PCIe RX ~3 MB/s), not from this derived configuration: render each card's unit from this layout, read memory.peak through real turns at the ceiling, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
 )
 
-data serving_admission_protocol_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete when the router's admission is one transaction per request: find or acquire the conversation's retention reservation (keyed by authenticated namespace and explicit conversation identity, never a content hash), then its active-turn grant through gunbc.serving.turn_admission, so that retries, concurrency, storage pressure and client disconnects can neither mint capacity nor erase a reservation; and serving_replica_admit's count is read from those reservations." as NonEmptyStr
+data serving_admission_protocol_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "Delete when the router's admission is one transaction per request: find or acquire the conversation's retention reservation (keyed by authenticated namespace and explicit conversation identity, never a content hash), then its active-turn grant through gunbc.serving.turn_admission, so that retries, concurrency, storage pressure and client disconnects can neither mint capacity nor erase a reservation; and serving_replica_admit's count is read from those reservations." as std.types.NonEmptyStr
 )
 
-data serving_layout_transition_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete when a transition plan derives from the applied configuration, the current reservations and their retained-state locations, and the target layout: it keeps valid placements, never shrinks a replica beneath its outstanding reservations before they are discharged, never advertises capacity before its configuration is applied and read back, names every conversation that needs drain or explicit reconstruction, and refuses when no transition fits the grant." as NonEmptyStr
+data serving_layout_transition_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "Delete when a transition plan derives from the applied configuration, the current reservations and their retained-state locations, and the target layout: it keeps valid placements, never shrinks a replica beneath its outstanding reservations before they are discharged, never advertises capacity before its configuration is applied and read back, names every conversation that needs drain or explicit reconstruction, and refuses when no transition fits the grant." as std.types.NonEmptyStr
 )
 
-data serving_layout_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "Delete when the h11 Strata launch row renders each engine's MemoryMax, MemorySwapMax and conversation-cache flags from host_6ce85c_layout, and router placement admits through serving_replica_admit." as NonEmptyStr
+data serving_layout_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "Delete when the h11 Strata launch row renders each engine's MemoryMax, MemorySwapMax and conversation-cache flags from host_6ce85c_layout, and router placement admits through serving_replica_admit." as std.types.NonEmptyStr
 )

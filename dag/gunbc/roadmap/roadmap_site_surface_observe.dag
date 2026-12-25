@@ -1,109 +1,81 @@
 module gunbc.roadmap.roadmap_site_surface_observe
 
-import gunbc.roadmap.roadmap_event_log { StandingsUnobserved, RetiredIdentitiesLoaded }
-import gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoaded }
-import std.types { String, NonEmptyStr, List }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural }
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection,
-  RoadmapAuthorityProjected,
-  RoadmapAuthorityProjectionRefused,
-  roadmap_authority_projection_with,
-  expected_roadmap_md_for_projection,
-}
-import gunbc.roadmap.roadmap_spawner { roadmap_dispatch_file_content_for_projection }
-import gunbc.roadmap.roadmap_page {
-  roadmap_daily_workspace_page_for_projection_observed,
-}
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_component { dispatch_client_js_source, roadmap_dispatch_asset_path }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_site_surface_types {
-  RoadmapSiteSurfaceArtifact,
-  RoadmapSiteSurfaceBundle,
-}
-import gunbc.roadmap.roadmap_site_surface_render {
-  roadmap_site_dispatch_url_path,
-  roadmap_site_daily_url_path,
-  site_artifact_digest,
-  served_page_body,
-  healthz_body_from_surface_artifacts,
+
+fn roadmap_site_surface_producer_identity() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: "gunbc.roadmap_site_surface_observe/v1" as std.types.NonEmptyStr)
 }
 
-fn roadmap_site_surface_producer_identity() -> Fnv1a64Structural {
-  content_hash_atom(value: "gunbc.roadmap_site_surface_observe/v1" as NonEmptyStr)
-}
-
-fn acceptance_identity_from_accepted(accepted: List<RoadmapNodeId>) -> Fnv1a64Structural {
-  fold(accepted, init: content_hash_atom(value: "roadmap-acceptance-snapshot/v1" as NonEmptyStr), f: (acc, id) =>
-    content_hash_combine_structural(
+fn acceptance_identity_from_accepted(accepted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.content_hash.Fnv1a64Structural {
+  fold(accepted, init: std.content_hash.content_hash_atom(value: "roadmap-acceptance-snapshot/v1" as std.types.NonEmptyStr), f: (acc, id) =>
+    std.content_hash.content_hash_combine_structural(
       left: acc,
-      right: content_hash_atom(value: id as NonEmptyStr),
+      right: std.content_hash.content_hash_atom(value: id as std.types.NonEmptyStr),
     )
   )
 }
 
-fn subject_identity_for_projection(proj: RoadmapAuthorityProjection, dispatch_body: String) -> Fnv1a64Structural {
+fn subject_identity_for_projection(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, dispatch_body: String) -> std.content_hash.Fnv1a64Structural {
   match proj {
-    RoadmapAuthorityProjectionRefused { detail: detail } =>
-      content_hash_tagged_structural(
-        tag: "roadmap-site-surface-subject-refused/v1" as NonEmptyStr,
-        payload: content_hash_atom(value: detail as NonEmptyStr),
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: detail } =>
+      std.content_hash.content_hash_tagged_structural(
+        tag: "roadmap-site-surface-subject-refused/v1" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_atom(value: detail as std.types.NonEmptyStr),
       )
-    RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: _, receipt_mismatched: _ } =>
-      content_hash_combine_structural(
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: _, receipt_mismatched: _ } =>
+      std.content_hash.content_hash_combine_structural(
         left: acceptance_identity_from_accepted(accepted: accepted),
-        right: content_hash_combine_structural(
-          left: site_artifact_digest(body: expected_roadmap_md_for_projection(proj: proj)),
-          right: site_artifact_digest(body: dispatch_body),
+        right: std.content_hash.content_hash_combine_structural(
+          left: gunbc.roadmap.roadmap_site_surface_render.site_artifact_digest(body: gunbc.roadmap.roadmap_authority.expected_roadmap_md_for_projection(proj: proj)),
+          right: gunbc.roadmap.roadmap_site_surface_render.site_artifact_digest(body: dispatch_body),
         ),
       )
   }
 }
 
 fn bundle_identity_from_artifacts(
-  dispatch: RoadmapSiteSurfaceArtifact,
-  daily: RoadmapSiteSurfaceArtifact,
-  dispatch_js: RoadmapSiteSurfaceArtifact,
-) -> Fnv1a64Structural {
+  dispatch: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  daily: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  dispatch_js: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+) -> std.content_hash.Fnv1a64Structural {
   fold(
     [dispatch.digest, daily.digest, dispatch_js.digest],
-    init: content_hash_atom(value: "roadmap-site-surface-bundle/v1" as NonEmptyStr),
-    f: (acc, digest) => content_hash_combine_structural(left: acc, right: digest),
+    init: std.content_hash.content_hash_atom(value: "roadmap-site-surface-bundle/v1" as std.types.NonEmptyStr),
+    f: (acc, digest) => std.content_hash.content_hash_combine_structural(left: acc, right: digest),
   )
 }
 
-fn render_roadmap_site_surface_bundle_for_projection(proj: RoadmapAuthorityProjection) -> RoadmapSiteSurfaceBundle {
-  let dispatch_body = roadmap_dispatch_file_content_for_projection(proj: proj)
+fn render_roadmap_site_surface_bundle_for_projection(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle {
+  let dispatch_body = gunbc.roadmap.roadmap_spawner.roadmap_dispatch_file_content_for_projection(proj: proj)
   let subject_identity = subject_identity_for_projection(proj: proj, dispatch_body: dispatch_body)
   let producer_identity = roadmap_site_surface_producer_identity()
-  let daily_body = served_page_body(
-    page: roadmap_daily_workspace_page_for_projection_observed(
+  let daily_body = gunbc.roadmap.roadmap_site_surface_render.served_page_body(
+    page: gunbc.roadmap.roadmap_page.roadmap_daily_workspace_page_for_projection_observed(
       proj: proj,
       attempts: [],
       attempts_refused: none,
-      standings: StandingsUnobserved { reason: "site surface observation renders the static page and does not consult the event carrier" },
-      launch: launch_host_unobserved_static_render(),
+      standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "site surface observation renders the static page and does not consult the event carrier" },
+      launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(),
       profiles: [],
+      source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded(),
     )
   )
-  let js_body = dispatch_client_js_source()
-  let dispatch = RoadmapSiteSurfaceArtifact {
-    url_path: roadmap_site_dispatch_url_path,
+  let js_body = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
+  let dispatch = gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact {
+    url_path: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path,
     body: dispatch_body,
-    digest: site_artifact_digest(body: dispatch_body),
+    digest: gunbc.roadmap.roadmap_site_surface_render.site_artifact_digest(body: dispatch_body),
   }
-  let daily = RoadmapSiteSurfaceArtifact {
-    url_path: roadmap_site_daily_url_path,
+  let daily = gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact {
+    url_path: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path,
     body: daily_body,
-    digest: site_artifact_digest(body: daily_body),
+    digest: gunbc.roadmap.roadmap_site_surface_render.site_artifact_digest(body: daily_body),
   }
-  let dispatch_js = RoadmapSiteSurfaceArtifact {
-    url_path: roadmap_dispatch_asset_path as NonEmptyStr,
+  let dispatch_js = gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact {
+    url_path: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path as std.types.NonEmptyStr,
     body: js_body,
-    digest: site_artifact_digest(body: js_body),
+    digest: gunbc.roadmap.roadmap_site_surface_render.site_artifact_digest(body: js_body),
   }
-  RoadmapSiteSurfaceBundle {
+  gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle {
     subject_identity: subject_identity,
     producer_identity: producer_identity,
     bundle_identity: bundle_identity_from_artifacts(
@@ -114,7 +86,7 @@ fn render_roadmap_site_surface_bundle_for_projection(proj: RoadmapAuthorityProje
     dispatch_json: dispatch,
     daily_html: daily,
     dispatch_js: dispatch_js,
-    healthz_body: healthz_body_from_surface_artifacts(
+    healthz_body: gunbc.roadmap.roadmap_site_surface_render.healthz_body_from_surface_artifacts(
       dispatch: dispatch,
       daily: daily,
       dispatch_js: dispatch_js,
@@ -122,14 +94,14 @@ fn render_roadmap_site_surface_bundle_for_projection(proj: RoadmapAuthorityProje
   }
 }
 
-fn roadmap_site_tree_projection() -> RoadmapAuthorityProjection {
-  roadmap_authority_projection_with(
-    history: RoadmapAcceptanceEventHistoryLoaded { events: [] },
+fn roadmap_site_tree_projection() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.roadmap_authority_projection_with(
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] },
     runtime: [],
-    retired: RetiredIdentitiesLoaded { identities: [] },
+    retired: gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: [] },
   )
 }
 
-fn roadmap_site_tree_surface_bundle() -> RoadmapSiteSurfaceBundle {
+fn roadmap_site_tree_surface_bundle() -> gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle {
   render_roadmap_site_surface_bundle_for_projection(proj: roadmap_site_tree_projection())
 }

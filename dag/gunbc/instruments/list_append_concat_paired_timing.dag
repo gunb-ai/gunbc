@@ -1,30 +1,29 @@
 module gunbc.instruments.list_append_concat_paired_timing
 
-import std.algebra { list_append, Cons, Empty, FreeMonoid, fold_list_right, length, zip_eq }
 
-fn list_append_from_fold_list_right(left: FreeMonoid<Int>, right: FreeMonoid<Int>) -> FreeMonoid<Int> {
-  fold_list_right(xs: left, empty: right, snoc: fn(acc, item) {
-    Cons { head: item, tail: acc }
+fn list_append_from_fold_list_right(left: std.algebra.FreeMonoid<Int>, right: std.algebra.FreeMonoid<Int>) -> std.algebra.FreeMonoid<Int> {
+  std.algebra.fold_list_right(xs: left, empty: right, snoc: fn(acc, item) {
+    std.algebra.Cons { head: item, tail: acc }
   })
 }
 
-fn singleton_one() -> FreeMonoid<Int> {
-  Cons { head: 1, tail: Empty }
+fn singleton_one() -> std.algebra.FreeMonoid<Int> {
+  std.algebra.Cons { head: 1, tail: std.algebra.Empty }
 }
 
-fn ones(n: Int) -> FreeMonoid<Int> {
+fn ones(n: Int) -> std.algebra.FreeMonoid<Int> {
   if n <= 0 {
-    Empty
+    std.algebra.Empty
   } else {
-    Cons { head: 1, tail: ones(n: n - 1) }
+    std.algebra.Cons { head: 1, tail: ones(n: n - 1) }
   }
 }
 
-fn list_times_two(xs: FreeMonoid<Int>) -> FreeMonoid<Int> {
-  list_append(left: xs, right: xs)
+fn list_times_two(xs: std.algebra.FreeMonoid<Int>) -> std.algebra.FreeMonoid<Int> {
+  std.algebra.list_append(left: xs, right: xs)
 }
 
-fn pow2_ones(k: Int) -> FreeMonoid<Int> {
+fn pow2_ones(k: Int) -> std.algebra.FreeMonoid<Int> {
   if k <= 0 {
     singleton_one()
   } else {
@@ -43,17 +42,17 @@ fn same_flag_text(same: Bool) -> String {
 fn paired_timing() -> String {
   let left = pow2_ones(k: 8)
   let right = ones(n: 20)
-  let left_n = length(xs: left)
-  let right_n = length(xs: right)
+  let left_n = std.algebra.length(xs: left)
+  let right_n = std.algebra.length(xs: right)
   let new_start = observed_monotonic_nanos("list-append-concat-start")
-  let new_out = list_append(left: left, right: right)
+  let new_out = std.algebra.list_append(left: left, right: right)
   let new_end = observed_monotonic_nanos("list-append-concat-end")
   let old_start = observed_monotonic_nanos("list-append-fold-right-start")
   let old_out = list_append_from_fold_list_right(left: left, right: right)
   let old_end = observed_monotonic_nanos("list-append-fold-right-end")
   let new_ns = new_end - new_start
   let old_ns = old_end - old_start
-  let same = zip_eq(a: new_out, b: old_out, eq: fn(a, b) { a == b })
+  let same = std.algebra.zip_eq(a: new_out, b: old_out, eq: fn(a, b) { a == b })
   let same_text = same_flag_text(same: same)
   concat(
     "carrier=emitted-list_append-vs-reconstructed-fold_list_right ",

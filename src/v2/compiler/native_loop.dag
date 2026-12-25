@@ -1,43 +1,36 @@
 module v2.compiler.native_loop
 
-import std.algebra { FreeMonoid }
-import std.types { NonEmptyStr, String, List }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.node { Node }
-import std.optional { Optional }
-import v2.std.diagnostic { NonEmptyDiagnostics }
-import gunbc.repository_census_observation { SourceRootIdentity }
 
-type EntryIdentity { value: NonEmptyStr }
-type TestRosterIdentity { value: NonEmptyStr }
-type OutputDirectory { value: NonEmptyStr }
+type EntryIdentity { value: std.types.NonEmptyStr }
+type TestRosterIdentity { value: std.types.NonEmptyStr }
+type OutputDirectory { value: std.types.NonEmptyStr }
 type NativeSourceRoots {
-  first_source_root: SourceRootIdentity
-  additional_source_roots: List<SourceRootIdentity>
+  first_source_root: gunbc.repository_census_observation.SourceRootIdentity
+  additional_source_roots: std.types.List<gunbc.repository_census_observation.SourceRootIdentity>
 }
 
 type NativeRequest
-  = CompileRequest { source_roots: NativeSourceRoots, entry: EntryIdentity, target: TargetModel, output_directory: OutputDirectory }
-  | TestRequest { source_roots: NativeSourceRoots, roster_identity: TestRosterIdentity, optional_subject_selection: Optional<EntryIdentity> }
-  | ExecuteRequest { source_roots: NativeSourceRoots, entry: EntryIdentity, inputs: FreeMonoid<Node> }
+  = CompileRequest { source_roots: NativeSourceRoots, entry: EntryIdentity, target: v2.std.compilers.target_model.TargetModel, output_directory: OutputDirectory }
+  | TestRequest { source_roots: NativeSourceRoots, roster_identity: TestRosterIdentity, optional_subject_selection: std.optional.Optional<EntryIdentity> }
+  | ExecuteRequest { source_roots: NativeSourceRoots, entry: EntryIdentity, inputs: std.algebra.FreeMonoid<v2.std.node.Node> }
 
 type NativeRequestDecode
   = NativeRequestDecoded { request: NativeRequest }
   | NativeRequestDecodeRefusedUnknownAction {
       action: String,
-      diagnostics: NonEmptyDiagnostics
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
     }
-  | NativeRequestDecodeRefusedMalformedJson { diagnostics: NonEmptyDiagnostics }
+  | NativeRequestDecodeRefusedMalformedJson { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type CompileResponse
   = CompileAccepted { output_directory: OutputDirectory }
-  | CompileRefused { diagnostics: NonEmptyDiagnostics }
+  | CompileRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 type TestResponse
   = TestAccepted { roster_identity: TestRosterIdentity }
-  | TestRefused { diagnostics: NonEmptyDiagnostics }
+  | TestRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 type ExecuteResponse
-  = ExecuteAccepted { value: Node }
-  | ExecuteRefused { diagnostics: NonEmptyDiagnostics }
+  = ExecuteAccepted { value: v2.std.node.Node }
+  | ExecuteRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type NativeResponse
   = NativeCompileResponse { response: CompileResponse }

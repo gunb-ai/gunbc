@@ -1,40 +1,29 @@
 module test.claim.non_fold_residue_frontier
 
-import std.types { NonEmptyStr }
-import gunbc.non_fold_residue { non_fold_residue_frontier }
-import std.roster_frontier {
-  FrontierRow,
-  PathSubject,
-  frontier_row_well_formed,
-  frontier_rows_well_formed,
-  frontier_rows_keyed_roster_build,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.keyed_roster { KeyedRosterBuilt, KeyedRosterBuildDuplicateKey }
 
 test fn non_fold_residue_frontier_rows_well_formed_holds() -> Bool {
-  frontier_rows_well_formed(rows: non_fold_residue_frontier)
+  std.roster_frontier.frontier_rows_well_formed(rows: gunbc.non_fold_residue.non_fold_residue_frontier)
 }
 
 test fn non_fold_residue_frontier_keyed_roster_build_admits() -> Bool {
-  match frontier_rows_keyed_roster_build(rows: non_fold_residue_frontier) {
-    KeyedRosterBuilt { rows: _ } => true
-    KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
+  match std.roster_frontier.frontier_rows_keyed_roster_build(rows: gunbc.non_fold_residue.non_fold_residue_frontier) {
+    std.keyed_roster.KeyedRosterBuilt { rows: _ } => true
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
   }
 }
 
-fn synthetic_nonliteral_text(text: String) -> NonEmptyStr {
+fn synthetic_nonliteral_text(text: String) -> std.types.NonEmptyStr {
   concat(text, "")
 }
 
-fn synthetic_empty_condition(text: String) -> DissolutionCondition {
-  unbound_dissolution(description: synthetic_nonliteral_text(text: text))
+fn synthetic_empty_condition(text: String) -> std.dissolution.DissolutionCondition {
+  std.dissolution.unbound_dissolution(description: synthetic_nonliteral_text(text: text))
 }
 
 test fn non_fold_residue_frontier_red_control_empty_trigger_reds() -> Bool {
-  let verdict = frontier_row_well_formed(
-    row: FrontierRow {
-      subject: PathSubject { path: "synthetic.dag::f" },
+  let verdict = std.roster_frontier.frontier_row_well_formed(
+    row: std.roster_frontier.FrontierRow {
+      subject: std.roster_frontier.PathSubject { path: "synthetic.dag::f" },
       reason: "a reason without a trigger is not a frontier row",
       dissolution: synthetic_empty_condition(text: "")
     }
@@ -43,21 +32,21 @@ test fn non_fold_residue_frontier_red_control_empty_trigger_reds() -> Bool {
 }
 
 test fn non_fold_residue_frontier_red_control_duplicate_path_reds() -> Bool {
-  match frontier_rows_keyed_roster_build(
+  match std.roster_frontier.frontier_rows_keyed_roster_build(
     rows: [
-      FrontierRow {
-        subject: PathSubject { path: "synthetic/a.dag::f" },
+      (std.roster_frontier.FrontierRow {
+        subject: (std.roster_frontier.PathSubject { path: "synthetic/a.dag::f" }),
         reason: "r1",
-        dissolution: unbound_dissolution(description: "d1"),
-      },
-      FrontierRow {
-        subject: PathSubject { path: "synthetic/a.dag::f" },
+        dissolution: std.dissolution.unbound_dissolution(description: "d1"),
+      }),
+      (std.roster_frontier.FrontierRow {
+        subject: (std.roster_frontier.PathSubject { path: "synthetic/a.dag::f" }),
         reason: "r2",
-        dissolution: unbound_dissolution(description: "d2"),
-      },
+        dissolution: std.dissolution.unbound_dissolution(description: "d2"),
+      }),
     ]
   ) {
-    KeyedRosterBuilt { rows: _ } => false
-    KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => true
+    std.keyed_roster.KeyedRosterBuilt { rows: _ } => false
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => true
   }
 }

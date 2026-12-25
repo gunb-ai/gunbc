@@ -1,90 +1,77 @@
 module test.claim.altra_datasheet_supersession_witness
 
-import std.types { Bool }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.publication {
-  HeldSpecificationSupersessionStanding,
-  HeldRevisionIsCurrentPublicCopy, NewerRevisionExistsUnretrieved, NewerRevisionPubliclyServed,
-}
-import extdeps.cpu.ampere {
-  ampere_altra_max_rev_a1_datasheet_supersession_standing,
-  ampere_altra_classic_rev_a1_datasheet_supersession_standing,
-  ampere_altra_device_documentation_authority,
-  ampere_altra_max_rev_a1_v1_30_authority,
-}
 
 test fn w_the_non_max_altra_citation_is_superseded_by_1_55() -> Bool {
-  match ampere_altra_classic_rev_a1_datasheet_supersession_standing {
-    HeldRevisionIsCurrentPublicCopy => false
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
-    NewerRevisionPubliclyServed { newer_version_label: v, newer_authority: _, index_authority: _, held_version_label: h, detail: _ } =>
+  match extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_supersession_standing {
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => false
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: v, newer_authority: _, index_authority: _, held_version_label: h, detail: _ } =>
       v == "v1.55" && h == "v1.50"
   }
 }
 
 test fn w_the_altra_max_citation_is_superseded() -> Bool {
-  match ampere_altra_max_rev_a1_datasheet_supersession_standing {
-    HeldRevisionIsCurrentPublicCopy => false
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
-    NewerRevisionPubliclyServed { newer_version_label: v, newer_authority: _, index_authority: _, held_version_label: h, detail: _ } =>
+  match extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_supersession_standing {
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => false
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: v, newer_authority: _, index_authority: _, held_version_label: h, detail: _ } =>
       v == "v1.30" && h == "v1.15"
   }
 }
 
 test fn w_neither_citation_claims_to_be_current() -> Bool {
-  let classic_is_superseded = match ampere_altra_classic_rev_a1_datasheet_supersession_standing {
-    HeldRevisionIsCurrentPublicCopy => false
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => true
-    NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => true
+  let classic_is_superseded = match extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_supersession_standing {
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => false
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => true
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => true
   }
-  let max_is_superseded = match ampere_altra_max_rev_a1_datasheet_supersession_standing {
-    HeldRevisionIsCurrentPublicCopy => false
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => true
-    NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => true
+  let max_is_superseded = match extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_supersession_standing {
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => false
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => true
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => true
   }
   classic_is_superseded && max_is_superseded
 }
 
 test fn w_RED_the_current_arm_is_reachable_and_separates_from_superseded() -> Bool {
-  let current: HeldSpecificationSupersessionStanding = HeldRevisionIsCurrentPublicCopy
+  let current: extdeps.publication.HeldSpecificationSupersessionStanding = extdeps.publication.HeldRevisionIsCurrentPublicCopy
   let current_reads_current = match current {
-    HeldRevisionIsCurrentPublicCopy => true
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
-    NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => false
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => true
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => false
   }
-  let held_reads_superseded = match ampere_altra_classic_rev_a1_datasheet_supersession_standing {
-    HeldRevisionIsCurrentPublicCopy => false
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => true
-    NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => true
+  let held_reads_superseded = match extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_supersession_standing {
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => false
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => true
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: _, held_version_label: _, detail: _ } => true
   }
   current_reads_current && held_reads_superseded
 }
 
-fn standing_index_authority_is(s: HeldSpecificationSupersessionStanding, a: ExternalAuthority) -> Bool {
+fn standing_index_authority_is(s: extdeps.publication.HeldSpecificationSupersessionStanding, a: extdeps.external_authority.ExternalAuthority) -> Bool {
   match s {
-    HeldRevisionIsCurrentPublicCopy => false
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: i, held_version_label: _, detail: _ } => i == a
-    NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: i, held_version_label: _, detail: _ } => i == a
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => false
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: i, held_version_label: _, detail: _ } => i == a
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: _, index_authority: i, held_version_label: _, detail: _ } => i == a
   }
 }
 
 test fn w_both_standings_cite_the_device_documentation_surface() -> Bool {
-  standing_index_authority_is(s: ampere_altra_classic_rev_a1_datasheet_supersession_standing, a: ampere_altra_device_documentation_authority)
-    && standing_index_authority_is(s: ampere_altra_max_rev_a1_datasheet_supersession_standing, a: ampere_altra_device_documentation_authority)
+  standing_index_authority_is(s: extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_supersession_standing, a: extdeps.cpu.ampere.ampere_altra_device_documentation_authority)
+    && standing_index_authority_is(s: extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_supersession_standing, a: extdeps.cpu.ampere.ampere_altra_device_documentation_authority)
 }
 
 test fn w_RED_a_wrong_index_authority_is_refused_on_either_standing() -> Bool {
-  let other = ExternalAuthority { uri: Uri { scheme: Https, locator: "example.invalid/not-the-index" } }
-  !standing_index_authority_is(s: ampere_altra_classic_rev_a1_datasheet_supersession_standing, a: other)
-    && !standing_index_authority_is(s: ampere_altra_max_rev_a1_datasheet_supersession_standing, a: other)
+  let other = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "example.invalid/not-the-index" } }
+  !standing_index_authority_is(s: extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_supersession_standing, a: other)
+    && !standing_index_authority_is(s: extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_supersession_standing, a: other)
 }
 
 test fn w_the_served_successor_is_a_typed_authority() -> Bool {
-  match ampere_altra_max_rev_a1_datasheet_supersession_standing {
-    HeldRevisionIsCurrentPublicCopy => false
-    NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
-    NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: n, index_authority: _, held_version_label: _, detail: _ } =>
-      n == ampere_altra_max_rev_a1_v1_30_authority
+  match extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_supersession_standing {
+    extdeps.publication.HeldRevisionIsCurrentPublicCopy => false
+    extdeps.publication.NewerRevisionExistsUnretrieved { newer_version_label: _, newer_publication_date: _, index_authority: _, held_version_label: _, detail: _ } => false
+    extdeps.publication.NewerRevisionPubliclyServed { newer_version_label: _, newer_authority: n, index_authority: _, held_version_label: _, detail: _ } =>
+      n == extdeps.cpu.ampere.ampere_altra_max_rev_a1_v1_30_authority
   }
 }

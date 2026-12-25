@@ -1,11 +1,5 @@
 module gunbc.workspace_repository_materialisation
 
-import std.types { String, List, Bool }
-import extdeps.github.github { Repository }
-import extdeps.github.repository {
-  repository_visibility, repository_is_world_readable, repository_visibility_label
-}
-import gunbc.repository { gunbc_private_repository }
 
 type MaterialisationMethod
   = NestedClone
@@ -30,40 +24,40 @@ fn staged_shape_label(shape: StagedShape) -> String {
 }
 
 type WorkspaceMaterialisation {
-  source: Repository
+  source: extdeps.github.github.Repository
   prefix: String
   method: MaterialisationMethod
   meaning: String
 }
 
-fn workspace_materialisations() -> List<WorkspaceMaterialisation> {
+fn workspace_materialisations() -> std.types.List<WorkspaceMaterialisation> {
   [
     WorkspaceMaterialisation {
-      source: gunbc_private_repository,
+      source: gunbc.repository.gunbc_private_repository,
       prefix: "private_repo",
       method: NestedClone,
       meaning: "nested clone of the private repository beside the public checkout"
     },
     WorkspaceMaterialisation {
-      source: gunbc_private_repository,
+      source: gunbc.repository.gunbc_private_repository,
       prefix: "private_overlay",
       method: FileCopy,
       meaning: "overlay copy made by the private-witness step (cp -a of the private dag tree)"
     },
     WorkspaceMaterialisation {
-      source: gunbc_private_repository,
+      source: gunbc.repository.gunbc_private_repository,
       prefix: "base_overlay",
       method: FileCopy,
       meaning: "overlay copy under the first observed recipe argument"
     },
     WorkspaceMaterialisation {
-      source: gunbc_private_repository,
+      source: gunbc.repository.gunbc_private_repository,
       prefix: "wb62_overlay",
       method: FileCopy,
       meaning: "overlay copy under a third observed recipe argument, which is why this roster is a list of spellings"
     },
     WorkspaceMaterialisation {
-      source: gunbc_private_repository,
+      source: gunbc.repository.gunbc_private_repository,
       prefix: "privdag",
       method: FileCopy,
       meaning: "private .dag source root materialised beside the public one"
@@ -72,10 +66,10 @@ fn workspace_materialisations() -> List<WorkspaceMaterialisation> {
 }
 
 fn materialisation_must_not_be_tracked(m: WorkspaceMaterialisation) -> Bool {
-  !repository_is_world_readable(repository: m.source)
+  !extdeps.github.repository.repository_is_world_readable(repository: m.source)
 }
 
-fn untracked_materialisations(all: List<WorkspaceMaterialisation>) -> List<WorkspaceMaterialisation> {
+fn untracked_materialisations(all: std.types.List<WorkspaceMaterialisation>) -> std.types.List<WorkspaceMaterialisation> {
   filter(all, m => materialisation_must_not_be_tracked(m: m))
 }
 
@@ -83,7 +77,7 @@ fn materialisation_ignore_reason(m: WorkspaceMaterialisation) -> String {
   concat(
     concat(
       concat(m.source.full_name, " is "),
-      concat(repository_visibility_label(visibility: repository_visibility(repository: m.source)), " — never tracked by this repository; ")
+      concat(extdeps.github.repository.repository_visibility_label(visibility: extdeps.github.repository.repository_visibility(repository: m.source)), " — never tracked by this repository; ")
     ),
     concat(
       concat("materialised here by ", staged_shape_label(shape: materialisation_staged_shape(method: m.method))),

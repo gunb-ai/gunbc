@@ -1,27 +1,11 @@
 module v2.test.claim.emit.supplemental_bound_requirement_order
 
-import std.algebra { Cons, Empty, fold_list, length }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.languages.rust.derive_contracts { im_15_1_0_vector_clone_impl_authority }
-import v2.std.compilers.target_model {
-  TargetDeriveSupplementalGenericBoundContractAuthority,
-  TargetDeriveSupplementalGenericBoundRequirementAuthority,
-  TargetDeriveSupplementalGenericBoundRequirementSet,
-  target_derive_supplemental_generic_bound_contract_requirements_empty,
-  target_derive_supplemental_generic_bound_requirement_set_empty,
-  target_derive_supplemental_generic_bound_requirement_nodes_for_contract,
-  target_collection_node_atom_identity,
-}
-import v2.std.node_query { find_named_child }
-import v2.std.node { Node }
-import v2.std.logic { Bool }
-import v2.std.text { String }
 
-fn sbro_requirement_set(authority: ExternalAuthority) -> TargetDeriveSupplementalGenericBoundRequirementSet {
+fn sbro_requirement_set(authority: extdeps.external_authority.ExternalAuthority) -> v2.std.compilers.target_model.TargetDeriveSupplementalGenericBoundRequirementSet {
   map_insert(
-    m: target_derive_supplemental_generic_bound_requirement_set_empty(),
+    m: v2.std.compilers.target_model.target_derive_supplemental_generic_bound_requirement_set_empty(),
     key: ^target_capability_clone,
-    value: TargetDeriveSupplementalGenericBoundRequirementAuthority { authority: authority }
+    value: v2.std.compilers.target_model.TargetDeriveSupplementalGenericBoundRequirementAuthority { authority: authority }
   )
 }
 
@@ -35,23 +19,23 @@ data sbro_sorted_parameters: List<String> = [
   "sbro_p08", "sbro_p09", "sbro_p10", "sbro_p11", "sbro_p12", "sbro_p13", "sbro_p14", "sbro_p15"
 ]
 
-fn sbro_contract() -> TargetDeriveSupplementalGenericBoundContractAuthority {
-  TargetDeriveSupplementalGenericBoundContractAuthority {
-    authority: im_15_1_0_vector_clone_impl_authority,
-    requirements: fold_list(
+fn sbro_contract() -> v2.std.compilers.target_model.TargetDeriveSupplementalGenericBoundContractAuthority {
+  v2.std.compilers.target_model.TargetDeriveSupplementalGenericBoundContractAuthority {
+    authority: extdeps.languages.rust.derive_contracts.im_15_1_0_vector_clone_impl_authority,
+    requirements: std.algebra.fold_list(
       xs: sbro_parameters,
-      empty: target_derive_supplemental_generic_bound_contract_requirements_empty(),
+      empty: v2.std.compilers.target_model.target_derive_supplemental_generic_bound_contract_requirements_empty(),
       cons: fn(acc, p) {
-        map_insert(m: acc, key: p, value: sbro_requirement_set(authority: im_15_1_0_vector_clone_impl_authority))
+        map_insert(m: acc, key: p, value: sbro_requirement_set(authority: extdeps.languages.rust.derive_contracts.im_15_1_0_vector_clone_impl_authority))
       }
     )
   }
 }
 
-fn sbro_parameter_of(node: Node) -> String {
-  match find_named_child(root: node, name: ^target_derive_supplemental_generic_bound_requirement_field_representation_parameter) {
+fn sbro_parameter_of(node: v2.std.node.Node) -> String {
+  match v2.std.node_query.find_named_child(root: node, name: ^target_derive_supplemental_generic_bound_requirement_field_representation_parameter) {
     Accepted { value: parameter_node, diagnostics: _ } =>
-      match target_collection_node_atom_identity(node: parameter_node) {
+      match v2.std.compilers.target_model.target_collection_node_atom_identity(node: parameter_node) {
         Accepted { value: id, diagnostics: _ } => id as String
         Rejected { diagnostics: _ } => "<undecodable>"
       }
@@ -60,7 +44,7 @@ fn sbro_parameter_of(node: Node) -> String {
 }
 
 fn sbro_emitted_parameters() -> List<String> {
-  target_derive_supplemental_generic_bound_requirement_nodes_for_contract(contract_authority: sbro_contract())
+  v2.std.compilers.target_model.target_derive_supplemental_generic_bound_requirement_nodes_for_contract(contract_authority: sbro_contract())
     |> map(n => sbro_parameter_of(node: n))
 }
 
@@ -69,5 +53,5 @@ test fn requirement_nodes_are_emitted_in_canonical_parameter_order() -> Bool {
 }
 
 test fn every_requirement_is_emitted_once() -> Bool {
-  length(xs: sbro_emitted_parameters()) == 16
+  std.algebra.length(xs: sbro_emitted_parameters()) == 16
 }

@@ -1,10 +1,5 @@
 module std.resources
 
-import std.filesystem { FileClassification }
-import std.types { Timestamp, FilePath, TextFilePath }
-import std.integer { UInt8 }
-import std.measure { ByteSize }
-import std.resource_contract { Capability, Observation, Read, ReadWrite }
 
 type ResourceHandle {
   type: String
@@ -20,22 +15,22 @@ resource Filesystem {
   release {}
 
   capability probe {
-    input { path: FilePath }
-    output { classification: FileClassification }
+    input { path: std.types.FilePath }
+    output { classification: std.filesystem.FileClassification }
   }
 
   capability read {
-    input { path: TextFilePath }
+    input { path: std.types.TextFilePath }
     output { content: String }
   }
 
   capability read_bytes {
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output { content: Bytes }
   }
 
   capability write {
-    input { path: FilePath, content: String }
+    input { path: std.types.FilePath, content: String }
     output { written: Bool }
   }
 }
@@ -55,7 +50,7 @@ resource Clock {
 
   capability now {
     input {}
-    output { timestamp: Timestamp }
+    output { timestamp: std.types.Timestamp }
   }
 
 }
@@ -77,7 +72,7 @@ resource Entropy {
   release {}
 
   capability read_bytes {
-    input { count: ByteSize }
-    output { octets: List<UInt8> }
+    input { count: std.measure.ByteSize }
+    output { octets: List<std.integer.UInt8> }
   }
 }

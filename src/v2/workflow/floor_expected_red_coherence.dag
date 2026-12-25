@@ -1,20 +1,5 @@
 module v2.workflow.floor_expected_red_coherence
 
-import std.types { Bool, List, String }
-import std.algebra { list_append, Cons, Empty, contains, length, list_reverse }
-import v2.std.decl_facts_skeleton {
-  DeclFactQualifiedNameResolution,
-  DeclFactResolvedAmbiguous,
-  DeclFactResolvedMissing,
-  DeclFactResolvedUnique,
-  decl_fact_skeleton_for_resolution,
-  node_skeleton_authored_non_construction_atom_lexemes,
-  resolve_decl_fact_by_qualified_name,
-  skeleton_contains_marshal_atom_lexeme,
-}
-import std.optional { Absent, Present }
-import v2.std.decl_index { DeclFact }
-import v2.std.node { Node }
 
 type ChunkDeclRef {
   qualified_name: String
@@ -22,15 +7,15 @@ type ChunkDeclRef {
 }
 
 type ChunkCoherenceRefusal
-  = ChunkDeclarationUnresolved { qualified_name: String, resolution: DeclFactQualifiedNameResolution }
-  | AggregatorDeclarationUnresolved { qualified_name: String, resolution: DeclFactQualifiedNameResolution }
+  = ChunkDeclarationUnresolved { qualified_name: String, resolution: v2.std.decl_facts_skeleton.DeclFactQualifiedNameResolution }
+  | AggregatorDeclarationUnresolved { qualified_name: String, resolution: v2.std.decl_facts_skeleton.DeclFactQualifiedNameResolution }
   | ChunkNotLinkedIntoAggregator { chunk_qualified_name: String, chunk_short_name: String, aggregator_qualified_name: String }
   | AuthoredIdentityMissingFromRoster { identity: String, source_chunk_qualified_name: String, message: String }
   | RosterIdentityMissingFromAuthoredChunks { identity: String, message: String }
 
 type ChunkCoherenceVerdict
   = ChunkCoherenceCoherent { checked_chunk_count: Int, checked_identity_count: Int }
-  | ChunkCoherenceRefused { causes: List<ChunkCoherenceRefusal> }
+  | ChunkCoherenceRefused { causes: std.types.List<ChunkCoherenceRefusal> }
 
 fn authored_identity_missing_from_roster_message(identity: String, source_chunk_qualified_name: String) -> String {
   concat(
@@ -58,21 +43,21 @@ fn roster_identity_missing_from_authored_chunks_message(identity: String) -> Str
   )
 }
 
-fn chunk_short_name_linked(node: Node, chunk: ChunkDeclRef) -> Bool {
-  skeleton_contains_marshal_atom_lexeme(node: node, lexeme: chunk.short_name)
+fn chunk_short_name_linked(node: v2.std.node.Node, chunk: ChunkDeclRef) -> Bool {
+  v2.std.decl_facts_skeleton.skeleton_contains_marshal_atom_lexeme(node: node, lexeme: chunk.short_name)
 }
 
 fn chunk_authored_identities_against_roster(
-  node: Node,
+  node: v2.std.node.Node,
   chunk: ChunkDeclRef,
-  roster: List<String>
-) -> List<ChunkCoherenceRefusal> {
-  let authored = node_skeleton_authored_non_construction_atom_lexemes(node: node)
-  list_reverse(xs: fold(authored, init: Empty, f: fn(acc, identity) {
-    if contains(xs: roster, item: identity, eq: fn(a, b) { a == b }) {
+  roster: std.types.List<String>
+) -> std.types.List<ChunkCoherenceRefusal> {
+  let authored = v2.std.decl_facts_skeleton.node_skeleton_authored_non_construction_atom_lexemes(node: node)
+  std.algebra.list_reverse(xs: fold(authored, init: std.algebra.Empty, f: fn(acc, identity) {
+    if std.algebra.contains(xs: roster, item: identity, eq: fn(a, b) { a == b }) {
       acc
     } else {
-      Cons {
+      std.algebra.Cons {
         head: AuthoredIdentityMissingFromRoster {
           identity: identity,
           source_chunk_qualified_name: chunk.qualified_name,
@@ -88,36 +73,36 @@ fn chunk_authored_identities_against_roster(
 }
 
 fn all_checked_chunk_authored_identities(
-  facts: List<DeclFact>,
-  chunks: List<ChunkDeclRef>
-) -> List<String> {
-  list_reverse(xs: fold(chunks, init: Empty, f: fn(acc, chunk) {
-    let resolution = resolve_decl_fact_by_qualified_name(facts: facts, qn: chunk.qualified_name)
-    match decl_fact_skeleton_for_resolution(resolution: resolution) {
-      Present { value: node } =>
-        fold(node_skeleton_authored_non_construction_atom_lexemes(node: node), init: acc, f: fn(inner_acc, identity) {
-          if contains(xs: inner_acc, item: identity, eq: fn(a, b) { a == b }) {
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  chunks: std.types.List<ChunkDeclRef>
+) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: fold(chunks, init: std.algebra.Empty, f: fn(acc, chunk) {
+    let resolution = v2.std.decl_facts_skeleton.resolve_decl_fact_by_qualified_name(facts: facts, qn: chunk.qualified_name)
+    match v2.std.decl_facts_skeleton.decl_fact_skeleton_for_resolution(resolution: resolution) {
+      std.optional.Present { value: node } =>
+        fold(v2.std.decl_facts_skeleton.node_skeleton_authored_non_construction_atom_lexemes(node: node), init: acc, f: fn(inner_acc, identity) {
+          if std.algebra.contains(xs: inner_acc, item: identity, eq: fn(a, b) { a == b }) {
             inner_acc
           } else {
-            Cons { head: identity, tail: inner_acc }
+            std.algebra.Cons { head: identity, tail: inner_acc }
           }
         })
-      Absent => acc
+      std.optional.Absent => acc
     }
   }))
 }
 
 fn roster_identities_missing_from_authored_chunks(
-  facts: List<DeclFact>,
-  chunks: List<ChunkDeclRef>,
-  roster: List<String>
-) -> List<ChunkCoherenceRefusal> {
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  chunks: std.types.List<ChunkDeclRef>,
+  roster: std.types.List<String>
+) -> std.types.List<ChunkCoherenceRefusal> {
   let union_authored = all_checked_chunk_authored_identities(facts: facts, chunks: chunks)
-  list_reverse(xs: fold(roster, init: Empty, f: fn(acc, identity) {
-    if contains(xs: union_authored, item: identity, eq: fn(a, b) { a == b }) {
+  std.algebra.list_reverse(xs: fold(roster, init: std.algebra.Empty, f: fn(acc, identity) {
+    if std.algebra.contains(xs: union_authored, item: identity, eq: fn(a, b) { a == b }) {
       acc
     } else {
-      Cons {
+      std.algebra.Cons {
         head: RosterIdentityMissingFromAuthoredChunks {
           identity: identity,
           message: roster_identity_missing_from_authored_chunks_message(identity: identity)
@@ -129,67 +114,67 @@ fn roster_identities_missing_from_authored_chunks(
 }
 
 fn floor_expected_red_chunk_coherence_check(
-  facts: List<DeclFact>,
-  chunks: List<ChunkDeclRef>,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  chunks: std.types.List<ChunkDeclRef>,
   aggregator_qualified_name: String,
-  evaluated_roster: List<String>
+  evaluated_roster: std.types.List<String>
 ) -> ChunkCoherenceVerdict {
-  let aggregator_resolution = resolve_decl_fact_by_qualified_name(facts: facts, qn: aggregator_qualified_name)
+  let aggregator_resolution = v2.std.decl_facts_skeleton.resolve_decl_fact_by_qualified_name(facts: facts, qn: aggregator_qualified_name)
   let aggregator_causes = match aggregator_resolution {
-    DeclFactResolvedUnique { fact: _ } => Empty
-    DeclFactResolvedMissing { qualified_name: _ } => Cons {
+    v2.std.decl_facts_skeleton.DeclFactResolvedUnique { fact: _ } => std.algebra.Empty
+    v2.std.decl_facts_skeleton.DeclFactResolvedMissing { qualified_name: _ } => std.algebra.Cons {
       head: AggregatorDeclarationUnresolved { qualified_name: aggregator_qualified_name, resolution: aggregator_resolution },
-      tail: Empty
+      tail: std.algebra.Empty
     }
-    DeclFactResolvedAmbiguous { qualified_name: _, match_count: _ } => Cons {
+    v2.std.decl_facts_skeleton.DeclFactResolvedAmbiguous { qualified_name: _, match_count: _ } => std.algebra.Cons {
       head: AggregatorDeclarationUnresolved { qualified_name: aggregator_qualified_name, resolution: aggregator_resolution },
-      tail: Empty
+      tail: std.algebra.Empty
     }
   }
 
-  let per_chunk_causes = fold(chunks, init: Empty, f: fn(acc, chunk) {
-    let resolution = resolve_decl_fact_by_qualified_name(facts: facts, qn: chunk.qualified_name)
-    match decl_fact_skeleton_for_resolution(resolution: resolution) {
-      Absent =>
-        list_append(
+  let per_chunk_causes = fold(chunks, init: std.algebra.Empty, f: fn(acc, chunk) {
+    let resolution = v2.std.decl_facts_skeleton.resolve_decl_fact_by_qualified_name(facts: facts, qn: chunk.qualified_name)
+    match v2.std.decl_facts_skeleton.decl_fact_skeleton_for_resolution(resolution: resolution) {
+      std.optional.Absent =>
+        std.algebra.list_append(
           left: acc,
-          right: Cons {
+          right: std.algebra.Cons {
             head: ChunkDeclarationUnresolved { qualified_name: chunk.qualified_name, resolution: resolution },
-            tail: Empty
+            tail: std.algebra.Empty
           }
         )
-      Present { value: chunk_node } => {
+      std.optional.Present { value: chunk_node } => {
         let identity_causes = chunk_authored_identities_against_roster(node: chunk_node, chunk: chunk, roster: evaluated_roster)
-        let link_causes = match decl_fact_skeleton_for_resolution(resolution: aggregator_resolution) {
-          Present { value: aggregator_node } =>
+        let link_causes = match v2.std.decl_facts_skeleton.decl_fact_skeleton_for_resolution(resolution: aggregator_resolution) {
+          std.optional.Present { value: aggregator_node } =>
             if chunk_short_name_linked(node: aggregator_node, chunk: chunk) {
-              Empty
+              std.algebra.Empty
             } else {
-              Cons {
+              std.algebra.Cons {
                 head: ChunkNotLinkedIntoAggregator {
                   chunk_qualified_name: chunk.qualified_name,
                   chunk_short_name: chunk.short_name,
                   aggregator_qualified_name: aggregator_qualified_name
                 },
-                tail: Empty
+                tail: std.algebra.Empty
               }
             }
-          Absent => Empty
+          std.optional.Absent => std.algebra.Empty
         }
-        list_append(left: acc, right: list_append(left: identity_causes, right: link_causes))
+        std.algebra.list_append(left: acc, right: std.algebra.list_append(left: identity_causes, right: link_causes))
       }
     }
   })
 
   let roster_causes = roster_identities_missing_from_authored_chunks(facts: facts, chunks: chunks, roster: evaluated_roster)
 
-  let all_causes = list_append(left: aggregator_causes, right: list_append(left: per_chunk_causes, right: roster_causes))
-  if length(xs: all_causes) > 0 {
+  let all_causes = std.algebra.list_append(left: aggregator_causes, right: std.algebra.list_append(left: per_chunk_causes, right: roster_causes))
+  if std.algebra.length(xs: all_causes) > 0 {
     ChunkCoherenceRefused { causes: all_causes }
   } else {
     ChunkCoherenceCoherent {
-      checked_chunk_count: length(xs: chunks),
-      checked_identity_count: length(xs: evaluated_roster)
+      checked_chunk_count: std.algebra.length(xs: chunks),
+      checked_identity_count: std.algebra.length(xs: evaluated_roster)
     }
   }
 }
