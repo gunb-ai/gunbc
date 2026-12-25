@@ -381,20 +381,20 @@ fn tailscale_ping_command(spec: TailscalePingSpec) -> TailscalePingCommand {
 
 type TailscalePingVerdict
   = PingAnswered { node_name: String, line: String }
-  | PingNoAnswer { detail: String }
+  | PingNoAnswer { exit_code: Int }
   | PingUnreadable { cause: String }
 
-fn tailscale_ping_verdict(exit_code: Int, stdout: String, stderr: String) -> TailscalePingVerdict {
+fn tailscale_ping_verdict(exit_code: Int, stdout: String) -> TailscalePingVerdict {
   if exit_code == 0 && string_contains(s: stdout, pattern: tailscale_ping_pong_prefix) {
     match tailscale_ping_answer_name(stdout: stdout) {
       std.optional.Present { value: pair } => PingAnswered { node_name: pair, line: tailscale_first_line(text: stdout) }
       std.optional.Absent =>
-        PingUnreadable { cause: concat("pong line carries no node name: ", tailscale_first_line(text: stdout)) }
+        PingUnreadable { cause: "the pong line carries no node name" }
     }
   } else if exit_code == 0 {
-    PingUnreadable { cause: concat("ping exited 0 without a pong line; stdout: ", stdout) }
+    PingUnreadable { cause: "ping exited 0 without a pong line" }
   } else {
-    PingNoAnswer { detail: tailscale_detail_of(exit_code: exit_code, stdout: stdout, stderr: stderr) }
+    PingNoAnswer { exit_code: exit_code }
   }
 }
 
@@ -424,17 +424,6 @@ fn tailscale_first_line(text: String) -> String {
   match tailscale_index_of(s: text, marker: "\n") {
     std.optional.Present { value: index } => substring(s: text, start: 0, end: index)
     std.optional.Absent => text
-  }
-}
-
-fn tailscale_detail_of(exit_code: Int, stdout: String, stderr: String) -> String {
-  let head = concat("exit ", to_string(exit_code))
-  if 0 < string_length(s: stderr) {
-    concat(concat(head, ": "), stderr)
-  } else if 0 < string_length(s: stdout) {
-    concat(concat(head, ": "), stdout)
-  } else {
-    head
   }
 }
 
