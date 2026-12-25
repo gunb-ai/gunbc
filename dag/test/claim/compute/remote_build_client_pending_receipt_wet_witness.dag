@@ -164,7 +164,8 @@ test fn a_run_with_no_pending_record_publishes_without_a_sends_member() -> Bool 
   let document = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }))
   !std.algebra.string_contains(s: document, pattern: "\"sends\"")
     && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "\"sends\"")
-    && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "sr1.5")
+    && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "pending_send_about_to_make")
+    && !std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "sr1.5")
     && std.algebra.string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "placement", detail: "no host was free" }, record: gunbc.compute.remote_build_client.RemoteBuildPendingRecord { sends: [test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.5")], unreadable: ["an unreadable pending file"] })), pattern: "pending_records_unreadable")
 }
 test fn the_published_receipt_names_the_send_the_client_made() -> Bool {
@@ -285,4 +286,32 @@ fn w_is_a_not_sent_receipt(path: String, reason: String) -> Bool {
     && std.algebra.string_contains(s: body, pattern: "\"refused_at\"")
     && std.algebra.string_contains(s: body, pattern: "\"served\"")
     && !std.algebra.string_contains(s: body, pattern: "\"sends\"")
+}
+test fn a_leg_that_was_not_sent_publishes_the_record_as_about_to_make() -> Bool {
+  let receipt_path = w_receipt_path(step: "not_sent", request_id: "r1")
+  let pending = test.claim.compute.remote_build_client_pending_receipt_witness.w_send(request_id: "sr1.9")
+  match gunbc.compute.remote_build_client.remote_build_pending_send_write(
+    receipt_path: std.optional.Present { value: receipt_path },
+    pending: pending,
+  ) {
+    std.optional.Present { value: refusal } => false
+    std.optional.Absent => {
+      let held = gunbc.compute.remote_build_client.remote_build_pending_records(
+        receipt_path: receipt_path,
+        prefix: join([std.filesystem.path_basename(path: receipt_path), "."], ""),
+      )
+      let document = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json_with_pending(
+        r: gunbc.compute.remote_build_client.RemoteBuildNotSent { step: "leg", detail: "no send went out on this leg" },
+        record: held,
+      ))
+      count(held.sends) == 1
+        && match first(held.sends) {
+             std.optional.Present { value: s } => s.request_id == "sr1.9"
+             std.optional.Absent => false
+           }
+        && std.algebra.string_contains(s: document, pattern: "the client was about to make 1 send(s) on this leg, and no send went out on it")
+        && !std.algebra.string_contains(s: document, pattern: "sr1.9")
+        && !std.algebra.string_contains(s: document, pattern: "\"sends\"")
+    }
+  }
 }

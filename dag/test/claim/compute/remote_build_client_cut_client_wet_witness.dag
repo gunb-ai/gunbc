@@ -116,8 +116,13 @@ fn w_finished_receipts_name_no_send(ids: std.types.List<String>) -> Bool {
     false
   } else {
     let documents = filter(listed.entries.split(delimiter: "\n"), n => !ends_with(s: n, suffix: pending_suffix) && !ends_with(s: n, suffix: staged_suffix))
-    let bodies = map(documents, n => extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([receipt_dir, "/", n], "")).content)
-    all(ids, id => all(bodies, body => !std.algebra.string_contains(s: body, pattern: id)))
+    let reads = map(documents, n => extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([receipt_dir, "/", n], "")))
+    if !all(reads, r => r.success) {
+      false
+    } else {
+      let bodies = map(reads, r => r.content)
+      all(ids, id => all(bodies, body => !std.algebra.string_contains(s: body, pattern: id)))
+    }
   }
 }
 
@@ -135,9 +140,14 @@ test fn a_client_cut_after_its_pending_record_leaves_that_record_behind() -> Boo
     extdeps.posix.process.Spawned { pid: pid } => {
       let open = w_still_running(pid: pid)
       let fresh = w_await_my_record(pid: pid, seen: before, attempts_left: record_wait_rounds)
-      let cut = match extdeps.posix.process.signal_target_pid(pid: pid) {
-        std.optional.Absent => false
-        std.optional.Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
+      let live_before_cut = w_still_running(pid: pid)
+      let cut = if live_before_cut {
+        match extdeps.posix.process.signal_target_pid(pid: pid) {
+          std.optional.Absent => false
+          std.optional.Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
+        }
+      } else {
+        false
       }
       let reaped = match gunbc.process_lifecycle.process_await_reap(pid: pid, remaining: reap_grace) {
         extdeps.posix.process.Signaled { signal: signal } => signal == term_signal_number
@@ -150,6 +160,7 @@ test fn a_client_cut_after_its_pending_record_leaves_that_record_behind() -> Boo
       dir != ""
         && open
         && count(fresh) > 0
+        && live_before_cut
         && cut
         && reaped
         && count(held) > 0

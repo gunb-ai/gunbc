@@ -2052,15 +2052,15 @@ fn remote_build_publish_sends_clause(record: RemoteBuildPendingRecord) -> String
   if count(record.sends) > 0 && count(record.unreadable) > 0 {
     join([
       "the pending send record beside it names ", to_string(value: count(record.sends)),
-      " send the client made, and holds those sends, never an outcome; and ",
+      " send(s) the client was about to make, and holds those sends, never an outcome; and ",
       to_string(value: count(record.unreadable)), " of its records could not be read (", join(record.unreadable, "; "), ")",
     ], "")
   } else if count(record.sends) > 0 {
-    join(["the pending send record beside it names ", to_string(value: count(record.sends)), " send the client made, and holds those sends, never an outcome"], "")
+    join(["the pending send record beside it names ", to_string(value: count(record.sends)), " send(s) the client was about to make, and holds those sends, never an outcome"], "")
   } else if count(record.unreadable) > 0 {
-    join(["the pending send records beside it could not be read (", join(record.unreadable, "; "), "), so whether this client sent is not known"], "")
+    join(["the pending send records beside it could not be read (", join(record.unreadable, "; "), "), so whether this client was about to send is not known"], "")
   } else {
-    "no pending send record was written, so this client made no send"
+    "no pending send record was written, so this client was about to send nothing"
   }
 }
 
@@ -2072,10 +2072,12 @@ fn remote_build_publish_refusal_cause(receipt_path: String, cause: String, recor
   ], "")
 }
 
-fn remote_build_run_pending_members(record: RemoteBuildPendingRecord) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+fn remote_build_run_pending_members(record: RemoteBuildPendingRecord, made: Bool) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   concat(
     if count(record.sends) == 0 {
       [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
+    } else if !made {
+      [extdeps.languages.json.emit.json_kv(key: "pending_send_about_to_make", value: extdeps.languages.json.emit.json_string(s: join(["the client was about to make ", to_string(value: count(record.sends)), " send(s) on this leg, and no send went out on it"], "")))]
     } else {
       [extdeps.languages.json.emit.json_kv(key: remote_build_client_pending_sends_member_key, value: extdeps.languages.json.emit.json_array(elements: map(record.sends, s => remote_build_pending_send_json(s: s))))]
     },
@@ -2135,7 +2137,7 @@ fn remote_build_receipt_publish_of(receipt_path: String, record: RemoteBuildPend
 fn remote_build_run_json_with_pending(r: RemoteBuildRun, record: RemoteBuildPendingRecord) -> extdeps.languages.json.emit.JsonValue {
   match r {
     RemoteBuildNotSent { step, detail } =>
-      extdeps.languages.json.emit.json_object(members: concat([extdeps.languages.json.emit.json_kv(key: "served", value: extdeps.languages.json.emit.json_bool(b: false)), extdeps.languages.json.emit.json_kv(key: "refused_at", value: extdeps.languages.json.emit.json_string(s: step)), extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail))], remote_build_run_pending_members(record: record)))
+      extdeps.languages.json.emit.json_object(members: concat([extdeps.languages.json.emit.json_kv(key: "served", value: extdeps.languages.json.emit.json_bool(b: false)), extdeps.languages.json.emit.json_kv(key: "refused_at", value: extdeps.languages.json.emit.json_string(s: step)), extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail))], remote_build_run_pending_members(record: record, made: false)))
     RemoteBuildRan { commit, snapshot, source_ref, results } =>
       extdeps.languages.json.emit.json_object(members: concat([
         extdeps.languages.json.emit.json_kv(key: "served", value: extdeps.languages.json.emit.json_bool(b: remote_build_run_served(r: r))),
@@ -2144,7 +2146,7 @@ fn remote_build_run_json_with_pending(r: RemoteBuildRun, record: RemoteBuildPend
         extdeps.languages.json.emit.json_kv(key: "source_delivery", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.remote_build_wire.remote_build_delivery_bundle_word as String)),
         extdeps.languages.json.emit.json_kv(key: "source_ref", value: extdeps.languages.json.emit.json_string(s: source_ref)),
         extdeps.languages.json.emit.json_kv(key: "requests", value: extdeps.languages.json.emit.json_array(elements: map(results, remote_build_request_result_json))),
-      ], remote_build_run_pending_members(record: record)))
+      ], remote_build_run_pending_members(record: record, made: true)))
   }
 }
 
@@ -2870,7 +2872,7 @@ fn remote_test_receipt_json_with_pending(run: RemoteTestRounds, record: RemoteBu
     extdeps.languages.json.emit.json_kv(key: "modules", value: extdeps.languages.json.emit.json_array(elements: map(run.modules, m => remote_test_module_reading_json(m: m)))),
   ], remote_test_outcome_members(run: run)), [
     extdeps.languages.json.emit.json_kv(key: "exit", value: extdeps.languages.json.emit.json_string(s: to_string(value: remote_test_exit_status(run: run)))),
-  ]), remote_build_run_pending_members(record: record)))
+  ]), remote_build_run_pending_members(record: record, made: remote_test_sent(run: run)))
 }
 
 fn remote_test_exit_published(receipt_path: String, run: RemoteTestRounds, document: String) -> std.process.ProcessExit {
