@@ -2406,7 +2406,7 @@ fn build_cache_install_is_cited_not_package_manager() -> Bool {
     && !string_contains(s: rendered, pattern: "/usr/bin/sccache")
 }
 
-fn build_cache_presence_for_render(install_needed: Bool) -> Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence> {
+fn build_cache_presence_for_render(install_needed: Bool) -> std.optional.Optional<gunbc.host.verified_binary_install.VerifiedBinaryInstallPresence> {
   if install_needed {
     Present { value: InstallNeeded { dest_path: extdeps.cache.sccache.sccache_installed_binary_path as String } }
   } else {
@@ -3658,7 +3658,7 @@ fn realize_nbd_proxy_session_on_host(
 }
 
 
-fn live_deploy_apply_candidate_locus_refusal(transport: gunbc.host.host_effect.HostEffectTransport) -> Optional<String> {
+fn live_deploy_apply_candidate_locus_refusal(transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   match transport {
     gunbc.host.host_effect.LocalShell => none
     gunbc.host.host_effect.SshShell { ssh_host: h } =>
@@ -3809,7 +3809,7 @@ fn live_deploy_preamble_leg_step(leg: LiveDeployPreambleLeg) -> LiveDeployPreamb
   }
 }
 
-fn live_deploy_preamble_either_act_step(leg: LiveDeployPreambleLeg) -> Optional<LiveDeployPreambleStep> {
+fn live_deploy_preamble_either_act_step(leg: LiveDeployPreambleLeg) -> std.optional.Optional<LiveDeployPreambleStep> {
   match leg {
     PreambleArgv { step: _, command: _ } => Absent
     PreambleStdin { step: _, command: _, payload: _ } => Absent
@@ -4092,7 +4092,7 @@ fn live_deploy_preamble_acquire_scratch(access: gunbc.ci.ci_deploy_access.Deploy
   }
 }
 
-fn live_deploy_preamble_cleanup_scratch(scratch: String, access: gunbc.ci.ci_deploy_access.DeployAccess) -> Optional<String> {
+fn live_deploy_preamble_cleanup_scratch(scratch: String, access: gunbc.ci.ci_deploy_access.DeployAccess) -> std.optional.Optional<String> {
   match run_argv_over_host_effect_transport(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: scratch), transport: access.transport) {
     RunArgvTransportRefused { reason: r } => Present { value: r }
     RunArgvTransportObserved { observed: o } =>
@@ -4153,7 +4153,7 @@ fn live_deploy_apply_preamble_on_host(access: gunbc.ci.ci_deploy_access.DeployAc
 
 fn live_deploy_preamble_verdict(
   state: LiveDeployPreambleLegState,
-  cleanup_failure: Optional<String>,
+  cleanup_failure: std.optional.Optional<String>,
   scratch: String,
   principal: String,
 ) -> LiveDeployPreambleVerdict {
@@ -4276,7 +4276,7 @@ fn deploy_apply_selected_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, appro
   }
 }
 
-fn live_deploy_retract_candidate_locus_refusal(transport: gunbc.host.host_effect.HostEffectTransport) -> Optional<String> {
+fn live_deploy_retract_candidate_locus_refusal(transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   match transport {
     gunbc.host.host_effect.LocalShell => none
     gunbc.host.host_effect.SshShell { ssh_host: h } =>
@@ -4332,7 +4332,7 @@ type RetractOrchestration {
 }
 
 fn live_deploy_retract_orchestrate(
-  locus_refusal: Optional<String>,
+  locus_refusal: std.optional.Optional<String>,
   plan: gunbc.live_deploy.retract_legs.DeployRetractPlan,
   principal: std.types.NonEmptyStr,
   preamble: fn(std.types.NonEmptyStr) -> LiveDeployPreambleVerdict,
@@ -4424,7 +4424,7 @@ fn deploy_retract_load_state_of(capture: gunbc.systemctl_show_read.SystemdProper
   }
 }
 
-fn deploy_retract_command_failure(outcome: RunArgvTransportOutcome) -> Optional<String> {
+fn deploy_retract_command_failure(outcome: RunArgvTransportOutcome) -> std.optional.Optional<String> {
   match outcome {
     RunArgvTransportRefused { reason: r } => Present { value: r }
     RunArgvTransportObserved { observed: o } =>
@@ -4436,14 +4436,14 @@ fn deploy_retract_command_failure(outcome: RunArgvTransportOutcome) -> Optional<
   }
 }
 
-fn deploy_retract_remove_failure(verdict: std.realization_reconcile.Reconciliation<HostRemoveTarget, HostRemoveEvidence>) -> Optional<String> {
+fn deploy_retract_remove_failure(verdict: std.realization_reconcile.Reconciliation<HostRemoveTarget, HostRemoveEvidence>) -> std.optional.Optional<String> {
   match verdict {
     std.realization_reconcile.Converged { evidence: _, applied: _ } => Absent
     std.realization_reconcile.NotConverged { reason: r, applied: _ } => Present { value: r }
   }
 }
 
-fn deploy_retract_disable_failure(load: RetractLoadState, disable: RunArgvTransportOutcome) -> Optional<String> {
+fn deploy_retract_disable_failure(load: RetractLoadState, disable: RunArgvTransportOutcome) -> std.optional.Optional<String> {
   match load {
     RetractUnitNotFound => Absent
     RetractLoadStateUnreadable { reason: r } => Present { value: join(["the unit's LoadState was unreadable, so disable --now was not attempted: ", r], "") }
@@ -4451,7 +4451,7 @@ fn deploy_retract_disable_failure(load: RetractLoadState, disable: RunArgvTransp
   }
 }
 
-fn deploy_retract_gone_failure(load: RetractLoadState) -> Optional<String> {
+fn deploy_retract_gone_failure(load: RetractLoadState) -> std.optional.Optional<String> {
   match load {
     RetractUnitNotFound => Absent
     RetractUnitLoaded => Present { value: "leftover timer still loaded after retire -- LoadState is not not-found (fail-closed)" }
@@ -4460,7 +4460,7 @@ fn deploy_retract_gone_failure(load: RetractLoadState) -> Optional<String> {
 }
 
 type RetractLegRun {
-  failure: Optional<String>
+  failure: std.optional.Optional<String>
   calls: std.types.List<RetractPortCall>
 }
 
@@ -4569,10 +4569,10 @@ type DeployApplyPorts {
   provisioned: fn(gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading
   stdin: fn(extdeps.exec.command.ArgvCommand, String) -> RunArgvTransportOutcome
   ensure_directory: fn(gunbc.owned_directory.OwnedDirectoryTarget) -> gunbc.owned_directory.OwnedDirectoryEnsureOutcome
-  state_directories: fn(gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> Optional<String>
-  root_helper_snapshot: fn(gunbc.live_deploy.release_locus.HelperLocus, std.types.List<String>, gunbc.live_deploy.release_locus.ReleaseRevisionBinding, gunbc.live_deploy.apply_legs.HelperSnapshotAction) -> Optional<String>
-  broker_tree: fn(gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> Optional<String>
-  dependency: fn(gunbc.live_deploy.spec.DeploymentDependencyStep) -> Optional<String>
+  state_directories: fn(gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.optional.Optional<String>
+  root_helper_snapshot: fn(gunbc.live_deploy.release_locus.HelperLocus, std.types.List<String>, gunbc.live_deploy.release_locus.ReleaseRevisionBinding, gunbc.live_deploy.apply_legs.HelperSnapshotAction) -> std.optional.Optional<String>
+  broker_tree: fn(gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.optional.Optional<String>
+  dependency: fn(gunbc.live_deploy.spec.DeploymentDependencyStep) -> std.optional.Optional<String>
   retract: DeployRetractPorts
   object_source: fn() -> extdeps.git.partial_clone.ObjectSourceServeAdmission
 }
@@ -4665,14 +4665,14 @@ type DeployApplyRun
   = ApplyRunOk { legs_run: Int, reports: std.types.List<String> }
   | ApplyRunFailed { step: String, reason: String, legs_run: Int }
 
-fn live_deploy_apply_state_directories_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, principal: gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipal, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> Optional<String> {
+fn live_deploy_apply_state_directories_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, principal: gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipal, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   match dark_state_directories_install(i: DarkInstallInputs { spec: spec, revision: revision, principal: principal, source_root: source_root, transport: transport }) {
     DarkOk => Absent
     DarkFailed { step: s, reason: r } => Present { value: join(["broker state directories refused at step ", dark_install_step_name(step: s), ": ", r], "") }
   }
 }
 
-fn live_deploy_apply_root_helper_snapshot_on_host(locus: gunbc.live_deploy.release_locus.HelperLocus, spine: std.types.List<String>, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, action: gunbc.live_deploy.apply_legs.HelperSnapshotAction, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> Optional<String> {
+fn live_deploy_apply_root_helper_snapshot_on_host(locus: gunbc.live_deploy.release_locus.HelperLocus, spine: std.types.List<String>, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, action: gunbc.live_deploy.apply_legs.HelperSnapshotAction, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   let tree: gunbc.live_deploy.release_locus.ReleaseLocus = gunbc.live_deploy.release_locus.helper_release_locus_record(locus: locus, spine: spine, revision: revision)
   match (match action {
     gunbc.live_deploy.apply_legs.HelperSnapshotInstall => dark_helper_snapshot_at(locus: locus, tree: tree, source_root: source_root, transport: transport)
@@ -4684,14 +4684,14 @@ fn live_deploy_apply_root_helper_snapshot_on_host(locus: gunbc.live_deploy.relea
   }
 }
 
-fn live_deploy_apply_dependency_on_host(dep: gunbc.live_deploy.spec.DeploymentDependencyStep, transport: gunbc.host.host_effect.HostEffectTransport, intent: gunbc.host.host_effect.HostEffectIntent) -> Optional<String> {
+fn live_deploy_apply_dependency_on_host(dep: gunbc.live_deploy.spec.DeploymentDependencyStep, transport: gunbc.host.host_effect.HostEffectTransport, intent: gunbc.host.host_effect.HostEffectIntent) -> std.optional.Optional<String> {
   match realize_live_deploy_ensure_dependency_on_host(dep: dep, transport: transport, intent: intent) {
     std.realization_reconcile.Converged { evidence: _, applied: _ } => Absent
     std.realization_reconcile.NotConverged { reason: r, applied: _ } => Present { value: r }
   }
 }
 
-fn deploy_apply_digest_env_failure(binary: String, env_name: String, dest: String, owner: std.types.NonEmptyStr, ports: DeployApplyPorts) -> Optional<String> {
+fn deploy_apply_digest_env_failure(binary: String, env_name: String, dest: String, owner: std.types.NonEmptyStr, ports: DeployApplyPorts) -> std.optional.Optional<String> {
   let command = ports.command
   match command(extdeps.crypto.hash.sha256sum_file_command(path: binary)) {
     RunArgvTransportRefused { reason: r } => Present { value: join(["sha256sum of ", binary, " was refused: ", r], "") }
@@ -4757,7 +4757,7 @@ fn credstore_copy_bracket(source: std.types.NonEmptyStr, dest: std.types.NonEmpt
   }
 }
 
-fn credstore_copy_failure(bracket: gunbc.live_deploy.apply_legs.CredstoreCopyBracket) -> Optional<String> {
+fn credstore_copy_failure(bracket: gunbc.live_deploy.apply_legs.CredstoreCopyBracket) -> std.optional.Optional<String> {
   match bracket {
     gunbc.live_deploy.apply_legs.CredstoreCopyCompleted { installed: i } =>
       if i { Absent } else { Present { value: "the root install of the worker credential into the credstore failed; the stage was removed" } }
@@ -4768,14 +4768,14 @@ fn credstore_copy_failure(bracket: gunbc.live_deploy.apply_legs.CredstoreCopyBra
   }
 }
 
-fn deploy_apply_retract_leg_failure(leg: gunbc.live_deploy.retract_legs.DeployRetractLeg, ports: DeployRetractPorts) -> Optional<String> {
+fn deploy_apply_retract_leg_failure(leg: gunbc.live_deploy.retract_legs.DeployRetractLeg, ports: DeployRetractPorts) -> std.optional.Optional<String> {
   match live_deploy_retract_run_legs(legs: [leg], ports: ports) {
     RetractRunOk { legs_run: _, calls: _ } => Absent
     RetractRunFailed { step: s, reason: r, legs_run: _, calls: _ } => Present { value: join(["retract leg ", s, ": ", r], "") }
   }
 }
 
-fn live_deploy_apply_broker_tree_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> Optional<String> {
+fn live_deploy_apply_broker_tree_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   let base_root: String = spec.approval_broker.repo_root as String
   match approval_broker_tree_install(
     owner: spec.service.service_user,
@@ -4804,7 +4804,7 @@ fn deploy_apply_diagnosed_failure(why: String, diagnosis: RunArgvTransportOutcom
   }
 }
 
-fn deploy_apply_digest_failure(path: String, digest: extdeps.crypto.hash.Digest, outcome: RunArgvTransportOutcome) -> Optional<String> {
+fn deploy_apply_digest_failure(path: String, digest: extdeps.crypto.hash.Digest, outcome: RunArgvTransportOutcome) -> std.optional.Optional<String> {
   match outcome {
     RunArgvTransportRefused { reason: r } => Present { value: r }
     RunArgvTransportObserved { observed: o } =>
@@ -4827,7 +4827,7 @@ fn deploy_apply_digest_failure(path: String, digest: extdeps.crypto.hash.Digest,
   }
 }
 
-fn deploy_apply_acl_grant_failure(grant: gunbc.owned_directory.DirectoryAclGrant, command: fn(extdeps.exec.command.ArgvCommand) -> RunArgvTransportOutcome) -> Optional<String> {
+fn deploy_apply_acl_grant_failure(grant: gunbc.owned_directory.DirectoryAclGrant, command: fn(extdeps.exec.command.ArgvCommand) -> RunArgvTransportOutcome) -> std.optional.Optional<String> {
   match gunbc.owned_directory.directory_acl_grant_set_command(g: grant) {
     Absent => match gunbc.owned_directory.directory_acl_grant_readback_refusal(g: grant, receipt: "") {
       Present { value: why } => Present { value: why as String }
@@ -4853,7 +4853,7 @@ fn deploy_apply_acl_grant_failure(grant: gunbc.owned_directory.DirectoryAclGrant
   }
 }
 
-fn deploy_apply_run_leg(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg, ports: DeployApplyPorts) -> Optional<String> {
+fn deploy_apply_run_leg(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg, ports: DeployApplyPorts) -> std.optional.Optional<String> {
   let command = ports.command
   let ensure = ports.ensure_directory
   match leg {
@@ -4971,7 +4971,7 @@ fn live_deploy_apply_verdict(
 }
 
 fn live_deploy_apply_orchestrate(
-  locus_refusal: Optional<String>,
+  locus_refusal: std.optional.Optional<String>,
   prepare: fn() -> DeployApplyPrepared,
   principal: std.types.NonEmptyStr,
   preamble: fn(std.types.NonEmptyStr, DeployApplyProvisioning) -> LiveDeployPreambleVerdict,
@@ -5172,7 +5172,7 @@ type TreeMetadataFieldWalk {
   ok: Bool
 }
 
-fn tree_metadata_fields_of(fields: std.types.List<String>) -> Optional<TreeMetadataFieldWalk> {
+fn tree_metadata_fields_of(fields: std.types.List<String>) -> std.optional.Optional<TreeMetadataFieldWalk> {
   let walked = fold(
     fields,
     init: TreeMetadataFieldWalk { i: 0, rel: "", kind: "", mode: "", owner: "", group: "", size: "", link_target: "", ok: true },
@@ -5201,7 +5201,7 @@ fn tree_metadata_line_is_starting_point(line: String) -> Bool {
   }
 }
 
-fn tree_metadata_entry_of_line(line: String, sub: String, starting_point_expected: Bool) -> Optional<TreeMetadataEntry> {
+fn tree_metadata_entry_of_line(line: String, sub: String, starting_point_expected: Bool) -> std.optional.Optional<TreeMetadataEntry> {
   if line == "" {
     Absent
   } else if starting_point_expected && tree_metadata_line_is_starting_point(line: line) {
@@ -5214,7 +5214,7 @@ fn tree_metadata_entry_of_line(line: String, sub: String, starting_point_expecte
   }
 }
 
-fn tree_metadata_entry_of_fields(f: TreeMetadataFieldWalk, sub: String) -> Optional<TreeMetadataEntry> {
+fn tree_metadata_entry_of_fields(f: TreeMetadataFieldWalk, sub: String) -> std.optional.Optional<TreeMetadataEntry> {
   if !tree_metadata_text_is_decimal_digits(text: f.size) {
     Absent
   } else if f.rel == "" || f.owner == "" || f.group == "" {
@@ -5242,7 +5242,7 @@ fn tree_metadata_entries_of_stdout(stdout: String, sub: String, starting_point_e
   flat_map(split(s: stdout, delimiter: "\n"), line => match tree_metadata_entry_of_line(line: line, sub: sub, starting_point_expected: starting_point_expected) { Absent => [], Present { value: e } => [e] })
 }
 
-fn tree_self_metadata_entry_of_stdout(stdout: String, path: String) -> Optional<TreeMetadataEntry> {
+fn tree_self_metadata_entry_of_stdout(stdout: String, path: String) -> std.optional.Optional<TreeMetadataEntry> {
   let lines = filter(split(s: stdout, delimiter: "\n"), l => l != "")
   match lines {
     std.algebra.Cons { head: line, tail: rest } =>
@@ -5283,11 +5283,11 @@ fn tree_metadata_lines(entries: std.types.List<TreeMetadataEntry>) -> String {
 
 data tree_installed_symlink_mode: String = "0777"
 
-fn tree_installed_expectation(entries: std.types.List<TreeMetadataEntry>, owner: std.types.NonEmptyStr) -> Optional<std.types.List<TreeMetadataEntry>> {
+fn tree_installed_expectation(entries: std.types.List<TreeMetadataEntry>, owner: std.types.NonEmptyStr) -> std.optional.Optional<std.types.List<TreeMetadataEntry>> {
   tree_installed_expectation_owned(entries: entries, owner: extdeps.posix.identity.PosixOwnerNames { user: owner, group: owner })
 }
 
-fn tree_installed_expectation_owned(entries: std.types.List<TreeMetadataEntry>, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
+fn tree_installed_expectation_owned(entries: std.types.List<TreeMetadataEntry>, owner: extdeps.posix.identity.PosixOwnerNames) -> std.optional.Optional<std.types.List<TreeMetadataEntry>> {
   match extdeps.access.posix.file_mode_of_octal_text(text: gunbc.live_deploy.emit.install_file_shared_mode as String) {
     Absent => Absent
     Present { value: file_m } => match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
@@ -5322,7 +5322,7 @@ fn tree_locus_children_expectation_owned(
   subdirs: std.types.List<String>,
   executables: std.types.List<String>,
   owner: extdeps.posix.identity.PosixOwnerNames,
-) -> Optional<std.types.List<TreeMetadataEntry>> {
+) -> std.optional.Optional<std.types.List<TreeMetadataEntry>> {
   match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } => match extdeps.access.posix.file_mode_of_octal_text(text: gunbc.live_deploy.emit.install_executable_shared_mode as String) {
@@ -5345,7 +5345,7 @@ fn tree_locus_children_expectation_owned(
   }
 }
 
-fn tree_walk_root_expectation_owned(subdirs: std.types.List<String>, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
+fn tree_walk_root_expectation_owned(subdirs: std.types.List<String>, owner: extdeps.posix.identity.PosixOwnerNames) -> std.optional.Optional<std.types.List<TreeMetadataEntry>> {
   match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } =>
@@ -5361,7 +5361,7 @@ fn tree_walk_root_expectation_owned(subdirs: std.types.List<String>, owner: extd
 
 type TreeLocusChildrenPartition {
   kept: std.types.List<TreeMetadataEntry>
-  refusal: Optional<String>
+  refusal: std.optional.Optional<String>
 }
 
 fn tree_locus_children_partition(
@@ -5395,7 +5395,7 @@ fn tree_locus_agreement(
   spine_expected: std.types.List<TreeMetadataEntry>,
   spine_observed: std.types.List<TreeMetadataEntry>,
   permitted_extras: std.types.List<String>,
-) -> Optional<String> {
+) -> std.optional.Optional<String> {
   let partition = tree_locus_children_partition(
     locus_children_expected: locus_children_expected,
     walk_root_expected: walk_root_expected,
@@ -5412,7 +5412,7 @@ fn tree_locus_agreement(
   }
 }
 
-fn tree_spine_expectation_owned(spine: std.types.List<String>, locus: String, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
+fn tree_spine_expectation_owned(spine: std.types.List<String>, locus: String, owner: extdeps.posix.identity.PosixOwnerNames) -> std.optional.Optional<std.types.List<TreeMetadataEntry>> {
   match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } => {
@@ -5424,7 +5424,7 @@ fn tree_spine_expectation_owned(spine: std.types.List<String>, locus: String, ow
   }
 }
 
-fn tree_metadata_disagreement(expected: std.types.List<TreeMetadataEntry>, observed: std.types.List<TreeMetadataEntry>) -> Optional<String> {
+fn tree_metadata_disagreement(expected: std.types.List<TreeMetadataEntry>, observed: std.types.List<TreeMetadataEntry>) -> std.optional.Optional<String> {
   let expected_lines = flat_map(sort_tree_metadata(entries: expected), e => [tree_metadata_entry_line(entry: e)])
   let observed_lines = flat_map(sort_tree_metadata(entries: observed), e => [tree_metadata_entry_line(entry: e)])
   tree_metadata_merge_disagreement(expected: expected_lines, observed: observed_lines)
@@ -5432,10 +5432,10 @@ fn tree_metadata_disagreement(expected: std.types.List<TreeMetadataEntry>, obser
 
 type TreeMetadataMergeWalk {
   obs: std.types.List<String>
-  bad: Optional<String>
+  bad: std.optional.Optional<String>
 }
 
-fn tree_metadata_merge_disagreement(expected: std.types.List<String>, observed: std.types.List<String>) -> Optional<String> {
+fn tree_metadata_merge_disagreement(expected: std.types.List<String>, observed: std.types.List<String>) -> std.optional.Optional<String> {
   let stepped = fold(expected, init: TreeMetadataMergeWalk { obs: observed, bad: none }, f: (w, e) =>
     match w.bad {
       Present { value: _ } => w
@@ -5686,7 +5686,7 @@ fn tree_run_realm_write(state: TreeInstallStepState, step: TreeInstallStep, writ
   }
 }
 
-fn tree_realm_readback_owner(realm: TreeInstallRealm, observed: std.types.List<TreeMetadataEntry>) -> Optional<extdeps.posix.identity.PosixOwnerNames> {
+fn tree_realm_readback_owner(realm: TreeInstallRealm, observed: std.types.List<TreeMetadataEntry>) -> std.optional.Optional<extdeps.posix.identity.PosixOwnerNames> {
   match realm {
     TreeInstallElevated { owner: o } => Present { value: extdeps.posix.identity.PosixOwnerNames { user: o, group: o } }
     TreeInstallStaged { staging_root: _r, archive_owner: _o } =>
@@ -5698,7 +5698,7 @@ fn tree_realm_readback_owner(realm: TreeInstallRealm, observed: std.types.List<T
   }
 }
 
-fn tree_staged_archive_disagreement(archive_owner: std.types.NonEmptyStr, staged: std.types.List<TreeMetadataEntry>, listing: String) -> Optional<String> {
+fn tree_staged_archive_disagreement(archive_owner: std.types.NonEmptyStr, staged: std.types.List<TreeMetadataEntry>, listing: String) -> std.optional.Optional<String> {
   let lines = filter(split(s: listing, delimiter: "\n"), l => std.algebra.trim(s: l) != "")
   let members = std.algebra.list_map(xs: lines, f: l => tree_archive_member_of_line(line: l, archive_owner: archive_owner))
   match fold(members, init: none, f: (acc, m) => match acc { Present { value: _ } => acc  Absent => match m { TreeArchiveMemberUnread { line: l } => Present { value: concat("an archive listing line is not a member this reader can name: ", l) }  TreeArchiveMemberRead { entry: _e, owner_ids: ids } => if ids == "0/0" { none } else { Present { value: join(["an archive member is owned by ", ids, ", not 0/0"], "") } } } }) {
@@ -6347,7 +6347,7 @@ fn dark_helper_snapshot_at(locus: gunbc.live_deploy.release_locus.HelperLocus, t
   }
 }
 
-fn dark_helper_retire_command(locus: gunbc.live_deploy.release_locus.HelperLocus, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, retention: WorkerHelperRetention) -> Optional<extdeps.exec.command.ArgvCommand> {
+fn dark_helper_retire_command(locus: gunbc.live_deploy.release_locus.HelperLocus, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, retention: WorkerHelperRetention) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
   match retention {
     WorkerHelperRetained => Absent
     WorkerHelperReclaimable => Present { value: extdeps.tools.findutils.find_other_children_exec_command(
@@ -7836,7 +7836,7 @@ fn host_remove_state_present(state: HostRemovePathState) -> Bool {
   }
 }
 
-fn host_remove_unreadable_reason(states: std.types.List<HostRemovePathState>) -> Optional<String> {
+fn host_remove_unreadable_reason(states: std.types.List<HostRemovePathState>) -> std.optional.Optional<String> {
   std.algebra.fold_list(
     xs: states,
     empty: Absent,
@@ -8228,15 +8228,15 @@ fn build_cache_unlink_then_ensure(
 fn build_cache_stats_read_present(
   command: extdeps.exec.command.ArgvCommand,
   transport: gunbc.host.host_effect.HostEffectTransport,
-) -> Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome> {
+) -> std.optional.Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome> {
   Present { value: build_cache_argv_read_outcome(command: command, transport: transport) }
 }
 
-fn build_cache_stats_read_skipped() -> Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome> {
+fn build_cache_stats_read_skipped() -> std.optional.Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome> {
   Absent
 }
 
-fn read_back_observed_carrier(read_back: Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome>, stats_line: String) -> ShellExecObserved {
+fn read_back_observed_carrier(read_back: std.optional.Optional<gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunOutcome>, stats_line: String) -> ShellExecObserved {
   match read_back {
     Present { value: gunbc.host.build_cache_daemon_ensure.Ran { observed: o } } =>
       ShellExecObserved {
