@@ -1478,11 +1478,15 @@ fn run_census_pair_check(
     let hb = census_histogram_map(&triples_b);
     // blocking / advisory per side, from the same `census_count` rule (all minus blocking is advisory).
     let side_totals = |rows: &[CensusRowTriple]| -> (i64, i64) {
-        let all = census_count(&CensusSelector::AllRows, rows, CensusMeasure::Occurrences);
+        let all = census_count(
+            &CensusSelector::AllRows,
+            rows,
+            CensusMeasure::MeasureOccurrences,
+        );
         let blocking = census_count(
             &CensusSelector::AllBlocking,
             rows,
-            CensusMeasure::Occurrences,
+            CensusMeasure::MeasureOccurrences,
         );
         (blocking, all - blocking)
     };
@@ -1499,8 +1503,8 @@ fn run_census_pair_check(
     };
     // differ_by_exactly_key's target (forced blocking) is ALWAYS printed, equal or not, so a red shows a=0 b=0.
     let target: Option<CensusKey> = match relation {
-        CensusPairRelation::DifferByExactlyKey { class, subject } => {
-            Some((class.clone(), subject.clone(), true))
+        CensusPairRelation::DifferByExactlyKey { key } => {
+            Some((key.diagnostic_class.clone(), key.subject_name.clone(), true))
         }
         _ => None,
     };
@@ -2335,10 +2339,10 @@ mod tests {
     fn the_census_pair_count_delta_prints_the_deciding_counts() {
         use super::CompileDiagnosticCensus::Observed;
         let rel = CensusPairRelation::CountDelta {
-            selector: CensusSelector::AllBlocking,
-            cmp: CensusDeltaCmp::AtMost,
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusDeltaCmp::DeltaAtMost,
             k: 0,
-            measure: CensusMeasure::Occurrences,
+            measure: CensusMeasure::MeasureOccurrences,
         };
         let a = vec![pp_row("A", "x", true, 1), pp_row("B", "y", true, 1)];
         let b = a.clone();
@@ -2372,8 +2376,10 @@ mod tests {
             a.push(pp_triple("Filler", &format!("f{i}"), true, 1));
         }
         let rel = CensusPairRelation::DifferByExactlyKey {
-            class: "T".to_string(),
-            subject: "k".to_string(),
+            key: Rc::new(CensusRelationKey {
+                diagnostic_class: "T".to_string(),
+                subject_name: "k".to_string(),
+            }),
         };
         assert!(!census_pair_relation_holds(&a, &b, &rel));
         let target = ("T".to_string(), "k".to_string(), true);
@@ -2408,8 +2414,10 @@ mod tests {
             b.push(pp_row("Eq", &format!("e{i}"), true, 1));
         }
         let rel = CensusPairRelation::DifferByExactlyKey {
-            class: "T".to_string(),
-            subject: "k".to_string(),
+            key: Rc::new(CensusRelationKey {
+                diagnostic_class: "T".to_string(),
+                subject_name: "k".to_string(),
+            }),
         };
         let detail = match run_census_pair_check(&Observed(a), &Observed(b), &rel) {
             CheckVerdict::DidNotHold { detail } => detail,
@@ -2453,10 +2461,10 @@ mod tests {
             pp_row("C", "z", true, 1),
         ];
         let delta_eq = CensusPairRelation::CountDelta {
-            selector: CensusSelector::AllBlocking,
-            cmp: CensusDeltaCmp::Eq,
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusDeltaCmp::DeltaEq,
             k: -1,
-            measure: CensusMeasure::Rows,
+            measure: CensusMeasure::MeasureRows,
         };
         let detail =
             match run_census_pair_check(&Observed(a.clone()), &Observed(b.clone()), &delta_eq) {
@@ -2468,10 +2476,10 @@ mod tests {
             "{detail}"
         );
         let delta_floor = CensusPairRelation::CountDelta {
-            selector: CensusSelector::AllBlocking,
-            cmp: CensusDeltaCmp::AtLeast,
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusDeltaCmp::DeltaAtLeast,
             k: 0,
-            measure: CensusMeasure::Rows,
+            measure: CensusMeasure::MeasureRows,
         };
         let detail = match run_census_pair_check(&Observed(a), &Observed(b), &delta_floor) {
             CheckVerdict::DidNotHold { detail } => detail,
