@@ -21,7 +21,7 @@ test fn procfs_provision_follows_the_kernel_not_the_name() -> Bool {
 
 test fn procfs_availability_is_absent_for_every_path_on_darwin() -> Bool {
   all(
-    extdeps.linux.procfs.procfs_paths_read_by_this_repository,
+    extdeps.linux.procfs_path.procfs_paths_read_by_this_repository,
     p =>
       !extdeps.linux.procfs.procfs_availability_is_available(a: extdeps.linux.procfs.procfs_availability(kernel: std.os.types.Darwin, path: p))
         && !extdeps.linux.procfs.procfs_availability_is_available(a: extdeps.linux.procfs.procfs_availability(kernel: std.os.types.Linux, path: p))
@@ -37,13 +37,13 @@ test fn procfs_availability_is_absent_for_every_path_on_darwin() -> Bool {
 }
 
 test fn proc_net_pnp_is_a_kernel_config_obligation_on_linux_not_an_availability() -> Bool {
-  (match extdeps.linux.procfs.procfs_availability(kernel: std.os.types.Linux, path: extdeps.linux.procfs.ProcNetPnp) {
+  (match extdeps.linux.procfs.procfs_availability(kernel: std.os.types.Linux, path: extdeps.linux.procfs_path.ProcNetPnp) {
     extdeps.linux.procfs.ProcfsConditionalOnKernelConfig { path: _, option: o } => (o as String) == "CONFIG_IP_PNP"
     extdeps.linux.procfs.ProcfsAvailable => false
     extdeps.linux.procfs.ProcfsProvisionUnqualified { path: _ } => false
     extdeps.linux.procfs.ProcfsAbsentOnKernel { kernel: _, path: _ } => false
   })
-    && (match extdeps.linux.procfs.procfs_availability(kernel: std.os.types.Linux, path: extdeps.linux.procfs.ProcNetUnix) {
+    && (match extdeps.linux.procfs.procfs_availability(kernel: std.os.types.Linux, path: extdeps.linux.procfs_path.ProcNetUnix) {
       extdeps.linux.procfs.ProcfsProvisionUnqualified { path: _ } => true
       extdeps.linux.procfs.ProcfsAvailable => false
       extdeps.linux.procfs.ProcfsConditionalOnKernelConfig { path: _, option: _ } => false
@@ -53,8 +53,8 @@ test fn proc_net_pnp_is_a_kernel_config_obligation_on_linux_not_an_availability(
 
 test fn every_procfs_path_renders_an_absolute_proc_path() -> Bool {
   all(
-    extdeps.linux.procfs.procfs_paths_read_by_this_repository,
-    p => starts_with(s: extdeps.linux.procfs.procfs_path_literal(p: p) as String, prefix: "/proc/")
+    extdeps.linux.procfs_path.procfs_paths_read_by_this_repository,
+    p => starts_with(s: extdeps.linux.procfs_path.procfs_path_literal(p: p) as String, prefix: "/proc/")
   )
 }
 
