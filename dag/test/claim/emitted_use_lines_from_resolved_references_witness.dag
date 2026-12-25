@@ -74,3 +74,193 @@ fn w_uselines_data_field_only_fixture() -> gunbc.instruments.multi_module_compil
 
 test data uselines_data_value_variant_field_gets_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_data_field_only_fixture(), "src/uselines_data_field_consumer.rs", ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\n        payload: UselinesDescent,\n", "\n    pub fn payload(&self) -> UselinesDescent \{\n"], uselines_bare_form_excludes())
+
+fn uselines_list_none_consumer_source() -> String {
+  "module uselines_list_none_consumer\n\nfn uselines_sum(d: test.fixture.emitted_use_lines_provider.UselinesDescent, e: test.fixture.emitted_use_lines_provider.UselinesDescent) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank(d) + test.fixture.emitted_use_lines_provider.uselines_rank(e)\n\}\n"
+}
+
+fn w_uselines_list_none_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_list_none_consumer_source()))
+}
+
+fn uselines_list_none_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub fn uselines_sum(d: UselinesDescent, e: UselinesDescent) -> i64 \{\n", "\n    v1_rt::int_add(crate::test_fixture_emitted_use_lines_provider::uselines_rank(d), crate::test_fixture_emitted_use_lines_provider::uselines_rank(e))\n"]
+}
+
+fn uselines_list_none_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub use crate::test_fixture_emitted_use_lines_provider::\{uselines_rank\};", ", uselines_rank\};"]
+}
+
+test data uselines_import_line_absent_gets_the_reference_lines: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_list_none_consumer_fixture(), "src/uselines_list_none_consumer.rs", uselines_list_none_consumer_expected(), uselines_list_none_consumer_excludes())
+
+fn uselines_list_type_consumer_source() -> String {
+  "module uselines_list_type_consumer\n\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent \}\n\nfn uselines_sum(d: test.fixture.emitted_use_lines_provider.UselinesDescent, e: test.fixture.emitted_use_lines_provider.UselinesDescent) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank(d) + test.fixture.emitted_use_lines_provider.uselines_rank(e)\n\}\n"
+}
+
+fn w_uselines_list_type_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_list_type_consumer_source()))
+}
+
+fn uselines_list_type_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub fn uselines_sum(d: UselinesDescent, e: UselinesDescent) -> i64 \{\n", "\n    v1_rt::int_add(crate::test_fixture_emitted_use_lines_provider::uselines_rank(d), crate::test_fixture_emitted_use_lines_provider::uselines_rank(e))\n"]
+}
+
+fn uselines_list_type_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub use crate::test_fixture_emitted_use_lines_provider::\{uselines_rank\};", ", uselines_rank\};"]
+}
+
+test data uselines_import_line_naming_the_type_changes_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_list_type_consumer_fixture(), "src/uselines_list_type_consumer.rs", uselines_list_type_consumer_expected(), uselines_list_type_consumer_excludes())
+
+fn uselines_list_fn_consumer_source() -> String {
+  "module uselines_list_fn_consumer\n\nimport test.fixture.emitted_use_lines_provider \{ uselines_rank \}\n\nfn uselines_sum(d: test.fixture.emitted_use_lines_provider.UselinesDescent, e: test.fixture.emitted_use_lines_provider.UselinesDescent) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank(d) + test.fixture.emitted_use_lines_provider.uselines_rank(e)\n\}\n"
+}
+
+fn w_uselines_list_fn_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_list_fn_consumer_source()))
+}
+
+fn uselines_list_fn_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub fn uselines_sum(d: UselinesDescent, e: UselinesDescent) -> i64 \{\n", "\n    v1_rt::int_add(crate::test_fixture_emitted_use_lines_provider::uselines_rank(d), crate::test_fixture_emitted_use_lines_provider::uselines_rank(e))\n"]
+}
+
+fn uselines_list_fn_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub use crate::test_fixture_emitted_use_lines_provider::\{uselines_rank\};", ", uselines_rank\};"]
+}
+
+test data uselines_import_line_naming_the_fn_changes_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_list_fn_consumer_fixture(), "src/uselines_list_fn_consumer.rs", uselines_list_fn_consumer_expected(), uselines_list_fn_consumer_excludes())
+
+fn uselines_list_both_consumer_source() -> String {
+  "module uselines_list_both_consumer\n\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent, uselines_rank \}\n\nfn uselines_sum(d: test.fixture.emitted_use_lines_provider.UselinesDescent, e: test.fixture.emitted_use_lines_provider.UselinesDescent) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank(d) + test.fixture.emitted_use_lines_provider.uselines_rank(e)\n\}\n"
+}
+
+fn w_uselines_list_both_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_list_both_consumer_source()))
+}
+
+fn uselines_list_both_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub fn uselines_sum(d: UselinesDescent, e: UselinesDescent) -> i64 \{\n", "\n    v1_rt::int_add(crate::test_fixture_emitted_use_lines_provider::uselines_rank(d), crate::test_fixture_emitted_use_lines_provider::uselines_rank(e))\n"]
+}
+
+fn uselines_list_both_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub use crate::test_fixture_emitted_use_lines_provider::\{uselines_rank\};", ", uselines_rank\};"]
+}
+
+test data uselines_import_line_naming_both_changes_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_list_both_consumer_fixture(), "src/uselines_list_both_consumer.rs", uselines_list_both_consumer_expected(), uselines_list_both_consumer_excludes())
+
+fn uselines_unused_listed_consumer_source() -> String {
+  "module uselines_unused_listed_consumer\n\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent, uselines_rank_int \}\n\ntype UselinesHolder \{\n  direct: UselinesDescent\n\}\n\nfn uselines_rank_of(h: UselinesHolder) -> Int \{\n  h.direct.rank\n\}\n"
+}
+
+fn w_uselines_unused_listed_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_unused_listed_consumer_source()))
+}
+
+fn uselines_unused_listed_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\n    pub direct: UselinesDescent,\n"]
+}
+
+fn uselines_unused_listed_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "uselines_rank_int"]
+}
+
+test data uselines_imported_name_the_body_never_names_gets_no_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_unused_listed_consumer_fixture(), "src/uselines_unused_listed_consumer.rs", uselines_unused_listed_consumer_expected(), uselines_unused_listed_consumer_excludes())
+
+fn uselines_pattern_consumer_source() -> String {
+  "module uselines_pattern_consumer\n\nfn uselines_head_or_zero(xs: std.algebra.FreeMonoid<std.integer.Int>) -> Int \{\n  match test.fixture.qualified_spellings.first_or_absent(xs: xs) \{\n    std.optional.Optional.Present \{ value: v \} => v\n    std.optional.Optional.Absent => 0\n  \}\n\}\n"
+}
+
+fn w_uselines_pattern_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_pattern_consumer_source()))
+}
+
+fn uselines_pattern_consumer_expected() -> std.types.List<String> {
+  ["\n    match crate::test_fixture_qualified_spellings::first_or_absent(xs) \{\n", "\n    Some(v) => v.clone(),\n", "\n    std::option::Option::None => 0,\n"]
+}
+
+fn uselines_pattern_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.qualified_spellings", "test::fixture", "pub use crate::test_fixture_qualified_spellings", "Optional"]
+}
+
+test data uselines_pattern_only_names_need_no_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_pattern_consumer_fixture(), "src/uselines_pattern_consumer.rs", uselines_pattern_consumer_expected(), uselines_pattern_consumer_excludes())
+
+fn uselines_cast_consumer_source() -> String {
+  "module uselines_cast_consumer\n\nfn cast_identity(d: test.fixture.emitted_use_lines_provider.UselinesDescent) -> Int \{\n  d.rank + (d as test.fixture.emitted_use_lines_provider.UselinesDescent).rank\n\}\n"
+}
+
+fn w_uselines_cast_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_cast_consumer_source()))
+}
+
+fn uselines_cast_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\n    v1_rt::int_add(d.rank.clone(), d.clone().rank.clone())\n"]
+}
+
+fn uselines_cast_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", " as UselinesDescent", "(d as "]
+}
+
+test data uselines_identity_cast_owes_no_use_line_of_its_own: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_cast_consumer_fixture(), "src/uselines_cast_consumer.rs", uselines_cast_consumer_expected(), uselines_cast_consumer_excludes())
+
+fn uselines_generic_argument_consumer_source() -> String {
+  "module uselines_generic_argument_consumer\n\ntype UselinesBoxed<T> \{\n  value: T\n\}\n\nfn uselines_boxed_rank(b: UselinesBoxed<test.fixture.emitted_use_lines_provider.UselinesDescent>) -> Int \{\n  b.value.rank\n\}\n"
+}
+
+fn w_uselines_generic_argument_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_generic_argument_consumer_source()))
+}
+
+fn uselines_generic_argument_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub fn uselines_boxed_rank(b: Rc<UselinesBoxed<UselinesDescent>>) -> i64 \{\n"]
+}
+
+fn uselines_generic_argument_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture"]
+}
+
+test data uselines_generic_argument_gets_its_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_generic_argument_consumer_fixture(), "src/uselines_generic_argument_consumer.rs", uselines_generic_argument_consumer_expected(), uselines_generic_argument_consumer_excludes())
+
+fn uselines_alias_no_line_consumer_source() -> String {
+  "module uselines_alias_no_line_consumer\n\ntype UselinesLocal = test.fixture.emitted_use_lines_provider.UselinesDescent\n\nfn uselines_alias_use(l: UselinesLocal) -> Int \{\n  l.rank\n\}\n"
+}
+
+fn w_uselines_alias_no_line_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_alias_no_line_consumer_source()))
+}
+
+fn uselines_alias_no_line_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub type UselinesLocal = UselinesDescent;\n"]
+}
+
+fn uselines_alias_no_line_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub type UselinesLocal = crate::"]
+}
+
+test data uselines_alias_rhs_without_import_line_gets_its_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_alias_no_line_consumer_fixture(), "src/uselines_alias_no_line_consumer.rs", uselines_alias_no_line_consumer_expected(), uselines_alias_no_line_consumer_excludes())
+
+fn uselines_alias_with_line_consumer_source() -> String {
+  "module uselines_alias_with_line_consumer\n\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent \}\n\ntype UselinesLocal = UselinesDescent\n\nfn uselines_alias_use(l: UselinesLocal) -> Int \{\n  l.rank\n\}\n"
+}
+
+fn w_uselines_alias_with_line_consumer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(uselines_alias_with_line_consumer_source()))
+}
+
+fn uselines_alias_with_line_consumer_expected() -> std.types.List<String> {
+  ["\npub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};\n", "\npub type UselinesLocal = UselinesDescent;\n"]
+}
+
+fn uselines_alias_with_line_consumer_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub type UselinesLocal = crate::"]
+}
+
+test data uselines_alias_rhs_with_import_line_emits_the_same_text: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_alias_with_line_consumer_fixture(), "src/uselines_alias_with_line_consumer.rs", uselines_alias_with_line_consumer_expected(), uselines_alias_with_line_consumer_excludes())
