@@ -335,11 +335,11 @@ type OadSourceResult
   = OadValue { value: Int }
   | OadRefusedAt { stage: v2.std.node.Symbol, reason: v2.std.node.Symbol }
 
-fn oad_source_assemble() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+fn oad_source_assemble(carried: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: std.algebra.Cons {
       head: v2.compiler.source_authority.DagSourceReadWitness {
-        source: extdeps.communication.medium.Medium { carried: oad_source_add_text, fidelity: extdeps.communication.medium.Lossless },
+        source: extdeps.communication.medium.Medium { carried: carried, fidelity: extdeps.communication.medium.Lossless },
         artifact: oad_source_add_artifact,
         compilation_unit: ^oad_source_add_cu,
         source_root: v2.std.cross_tree.import_model.V2Tree
@@ -387,8 +387,8 @@ fn oad_int_of(v: v2.std.runtime.RuntimeValue) -> std.optional.Optional<Int> {
   }
 }
 
-fn oad_source_add_result() -> OadSourceResult {
-  match oad_source_assemble() {
+fn oad_source_add_result(source_text: String) -> OadSourceResult {
+  match oad_source_assemble(carried: source_text) {
     v2.std.diagnostic.Rejected { diagnostics: d } => OadRefusedAt { stage: ^oad_stage_assemble, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.infer.infer(tree: resolved) {
@@ -420,6 +420,40 @@ fn oad_source_add_result() -> OadSourceResult {
 
 test fn the_source_text_addition_evaluates_to_its_sum() -> Bool {
   match oad_source_add_result() {
+    OadValue { value: got } => got == 5
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+}
+
+data oad_source_add_other_literals_text: String = "module p\n\nfn f() -> Int {\n  7 + 8\n}\n\nfn g() -> Int {\n  f()\n}\n"
+
+data oad_source_swapped_operands_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  y + x\n}\n\nfn g() -> Int {\n  f(x: 2, y: 3)\n}\n"
+
+data oad_source_named_actuals_text: String = "module p\n\nfn f(x: Int, y: Int) -> Int {\n  x + y\n}\n\nfn g() -> Int {\n  f(y: 3, x: 2)\n}\n"
+
+test fn the_source_text_addition_of_other_literals_evaluates_to_its_sum() -> Bool {
+  match oad_source_add_result(source_text: oad_source_add_other_literals_text) {
+    OadValue { value: got } => got == 15
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+}
+
+test fn the_source_text_addition_does_not_answer_a_sum_that_is_not_there() -> Bool {
+  match oad_source_add_result(source_text: oad_source_add_other_literals_text) {
+    OadValue { value: got } => got != 16
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+}
+
+test fn the_source_text_body_with_operands_swapped_adds_the_called_pair() -> Bool {
+  match oad_source_add_result(source_text: oad_source_swapped_operands_text) {
+    OadValue { value: got } => got == 5
+    OadRefusedAt { stage: _, reason: _ } => false
+  }
+}
+
+test fn the_source_text_actuals_bound_by_name_add_the_pair() -> Bool {
+  match oad_source_add_result(source_text: oad_source_named_actuals_text) {
     OadValue { value: got } => got == 5
     OadRefusedAt { stage: _, reason: _ } => false
   }
