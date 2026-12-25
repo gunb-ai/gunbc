@@ -1212,12 +1212,67 @@ mod test_route_emitted_entry_tests {
         )
     }
 
+    /// the same child, run from a directory inside this checkout: a path that resolves to a real
+    /// workspace root, so the host body reaches the provider that answers where to run.
+    fn spawned_in_checkout(test_name: &str, named: &[(&str, &str)]) -> (i32, String) {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        let dir = base.join(format!(
+            "gunbc-emitted-entry-{}-{}",
+            std::process::id(),
+            test_name.rsplit("::").next().unwrap_or(test_name)
+        ));
+        std::fs::create_dir_all(&dir).expect("the child gets a directory of its own");
+        let err_path = dir.join("stderr.log");
+        let err_file = std::fs::File::create(&err_path).expect("the child's stderr file");
+        let mut command = std::process::Command::new(std::env::current_exe().expect("test exe"));
+        command
+            .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
+            .current_dir(&dir)
+            .env(CHILD, "1")
+            .env("CARGO_TARGET_DIR", base.join("child-target"))
+            .env_remove("GUNBC_REMOTE_BUILD_IDENTITY_FILE")
+            .env_remove("HOME")
+            .env_remove("GUNBC_WORKSPACE_ROOT")
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove(TEST_ROUTE_ENV)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::from(err_file));
+        for (name, value) in named {
+            command.env(name, *value);
+        }
+        let mut child = command.spawn().expect("the emitted-entry child starts");
+        let started = std::time::Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    if started.elapsed() >= std::time::Duration::from_secs(CHILD_LIMIT_SECS) {
+                        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGKILL) };
+                        let _ = child.wait();
+                        panic!(
+                            "the emitted-entry child {test_name} did not end within {CHILD_LIMIT_SECS} s: \
+                             its route went past a refusal into work"
+                        );
+                    }
+                }
+                Err(why) => panic!("the emitted-entry child could not be waited on: {why}"),
+            }
+        };
+        let printed = std::fs::read_to_string(&err_path).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        (status.code().unwrap_or(-1), printed)
+    }
+
     #[test]
     fn the_emitted_entry_refuses_a_declared_label_asked_to_run_here() {
-        let (status, printed) = spawned(
+        let (status, printed) = spawned_in_checkout(
             "test_route_emitted_entry_tests::child_a_declared_label_asked_to_run_here",
             &[],
         );
+        // from a real workspace the module says "this runs here", the host body obeys it, and the
+        // local provider is what refuses a declared row: a refusal reachable only because the call
+        // site asked the module where to run.
         assert_eq!(status, 2, "{printed}");
         for want in [
             "//gunbc/instruments:clippy",
@@ -1225,6 +1280,7 @@ mod test_route_emitted_entry_tests {
             "no local-provider entry admits a declared row",
             "gunbc.planning.piece.declared_operation_runs_through_the_local_provider",
             "nothing ran",
+            "this request runs here",
         ] {
             assert!(
                 printed.contains(want),
