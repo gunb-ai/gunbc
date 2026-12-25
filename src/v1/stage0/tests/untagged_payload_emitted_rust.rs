@@ -37,6 +37,30 @@ data boxed_contract: std.serialization.CoproductWireContract = {
 }
 "#;
 
+/// The two std modules a contract row names, cut down to the declarations it uses.
+const SERIALIZATION: &str = r#"module std.serialization
+
+type VariantNaming = AsAuthored | SnakeCase
+
+type VariantEncoding = StringVariant { naming: VariantNaming } | UntaggedVariant | TaggedVariant
+
+type CoproductWireContract {
+  coproduct: std.decl_ref.DeclarationRef
+  encoding: VariantEncoding
+}
+"#;
+
+const DECL_REF: &str = r#"module std.decl_ref
+
+type DeclField = WholeDeclaration | NamedField { field_name: String }
+
+type DeclarationRef {
+  module_path: String
+  decl_name: String
+  field: DeclField
+}
+"#;
+
 const MAIN: &str = r#"pub use v1_compiler::*;
 pub mod untagged_probe;
 use std::rc::Rc;
@@ -81,42 +105,24 @@ fn unique_rlib(deps: &Path, name: &str) -> PathBuf {
     matches[0].clone()
 }
 
-/// The dag/ modules a source names, with those they name in turn.
-fn named_modules(
-    content: &str,
-    dag: &Path,
-    found: &mut std::collections::BTreeMap<String, String>,
-) {
-    for word in content.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')) {
-        let segments: Vec<&str> = word.split('.').collect();
-        for end in 2..=segments.len() {
-            let relative = format!("{}.dag", segments[..end].join("/"));
-            if found.contains_key(&relative) {
-                continue;
-            }
-            if let Ok(text) = std::fs::read_to_string(dag.join(&relative)) {
-                found.insert(relative, text.clone());
-                named_modules(&text, dag, found);
-            }
-        }
-    }
-}
-
 fn emit(source: &str) -> String {
-    let dag = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dag");
-    let mut modules = std::collections::BTreeMap::new();
-    named_modules(source, &dag, &mut modules);
-    let mut sources = vec![Rc::new(SourceFile {
-        path: "untagged_probe.dag".into(),
-        content: source.into(),
-    })];
-    sources.extend(modules.into_iter().map(|(path, content)| {
+    let file = |path: &str, content: &str| {
         Rc::new(SourceFile {
-            path: format!("dag/{path}"),
-            content,
+            path: path.into(),
+            content: content.into(),
         })
-    }));
-    let result = compile_sources(Rc::new(sources.into()), RenderTarget::Rust);
+    };
+    let result = compile_sources(
+        Rc::new(
+            vec![
+                file("untagged_probe.dag", source),
+                file("std/serialization.dag", SERIALIZATION),
+                file("std/decl_ref.dag", DECL_REF),
+            ]
+            .into(),
+        ),
+        RenderTarget::Rust,
+    );
     result
         .files
         .iter()
