@@ -44,6 +44,8 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> std.types.Li
 fn canned_line_for(path: String, fixture: String, arm: String) -> String {
   if path == "/seam-a" {
     canned_seam_line(fixture: fixture, arm: arm)
+  } else if path == "/seam-b" && fixture == "red-body" && arm == "2" {
+    canned_response(status: 200, body: canned_changed_body(path: path))
   } else {
     canned_response(status: 200, body: canned_plain_body(path: path))
   }
@@ -54,8 +56,6 @@ fn canned_seam_line(fixture: String, arm: String) -> String {
     canned_response(status: 503, body: "the seam route is unavailable")
   } else if fixture == "red-status-only" && arm == "2" {
     canned_response(status: 410, body: canned_plain_body(path: "/seam-a"))
-  } else if fixture == "red-body" && arm == "2" {
-    canned_response(status: 200, body: canned_changed_body(path: "/seam-a"))
   } else if fixture == "red-transport-truncated" && arm == "2" {
     canned_response_with_declared_octets(
       status: 200,
