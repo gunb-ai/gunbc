@@ -20054,20 +20054,7 @@ pub fn value_to_wire_json(
             v1_interpreter::Value::Bool(b) => Ok(serde_json::Value::Bool(*b)),
             v1_interpreter::Value::Int(n) => Ok(serde_json::json!(*n)),
             v1_interpreter::Value::Float(f) => Ok(serde_json::json!(*f)),
-            Value::Str(s) => {
-                if s.starts_with('[') || s.starts_with('{') {
-                    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(s) {
-                        // An inlined JSON string counts at its own depth, and refuses here rather
-                        // than handing the reader a document deeper than it reads.
-                        let _inlined = crate::v1_interpreter::claim_json_nesting(
-                            crate::v1_interpreter::json_container_depth(&parsed),
-                            "",
-                        )?;
-                        return Ok(parsed);
-                    }
-                }
-                Ok(serde_json::Value::String(s.to_string()))
-            }
+            v1_interpreter::Value::Str(s) => Ok(serde_json::Value::String(s.to_string())),
             v1_interpreter::Value::List(items) => {
                 let _array = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut arr = Vec::with_capacity(items.len());
