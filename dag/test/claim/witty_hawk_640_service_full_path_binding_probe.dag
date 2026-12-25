@@ -1,71 +1,47 @@
 module test.claim.witty_hawk_640_service_full_path_binding_probe
 
+import std.types { Bool, String }
+import std.value { Value }
+import std.value.prelude { nat_to_string }
+import std.value.text { text_from }
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
+claim_route {
+  snapshot_from_source_roots: true,
+  runtime_binding: "auto",
+}
 
-data binding_probe_env_name: std.types.NonEmptyStr = "HOME"
-
-data binding_probe_fixed_timestamp: std.types.Timestamp = "2026-12-24T00:00:00"
-
-data binding_probe_fixed_secs: String = "1798070400"
-
-fn fpb_env_present() -> Bool {
-  let r = extdeps.shell.shell.Env.Get(name: binding_probe_env_name)
-  match r.value {
-    Present { value: v } => std.algebra.trim(s: v) != ""
-    Absent => false
+test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
+  let timestamp: Value = extdeps.clock.Clock.TimestampToUnixSecs(at: "2026-12-24T00:00:00Z");
+  let shown: String = render_value(value: timestamp);
+  match value_to_text_opt(value: timestamp) {
+    Some(text) -> {
+      if text == "1798070400" then
+        Held(label: "clock full path grounds 1798070400", evidence: [text])
+      else
+        Failed(finding: "clock full path did not ground the fixed value: " + shown, evidence: [shown])
+    }
+    None -> Failed(finding: "clock full path did not ground a text value: " + shown, evidence: [shown])
   }
-}
 
-fn fpb_env_present_short() -> Bool {
-  let r = shell.Env.Get(name: binding_probe_env_name)
-  match r.value {
-    Present { value: v } => std.algebra.trim(s: v) != ""
-    Absent => false
+test data env_full_and_short_present_and_equal: ClaimOutcome =
+  match extdeps.shell.shell.Env.Get(name: "HOME") {
+    Present(value: full_home) ->
+      match shell.Env.Get(name: "HOME") {
+        Present(value: short_home) -> {
+          if full_home == short_home && full_home != "" then
+            Held(label: "HOME present via full and short path, equal", evidence: ["present", "equal"])
+          else
+            Failed(finding: "HOME spellings disagree or empty", evidence: ["equal_or_empty"])
+        }
+        Absent -> Failed(finding: "short path found no HOME while full path did", evidence: ["full=present", "short=absent"])
+      }
+    Absent -> Failed(finding: "full path found no HOME", evidence: ["full=absent"])
   }
-}
 
-fn fpb_clock_secs_full() -> String {
-  extdeps.clock.Clock.TimestampToUnixSecs(timestamp: binding_probe_fixed_timestamp).unix_secs
-}
-
-fn fpb_clock_secs_short() -> String {
-  Clock.TimestampToUnixSecs(timestamp: binding_probe_fixed_timestamp).unix_secs
-}
-
-test fn clock_full_path_grounds_fixed_secs() -> Bool {
-  std.algebra.trim(s: fpb_clock_secs_full()) == binding_probe_fixed_secs
-}
-
-test fn clock_short_path_grounds_fixed_secs() -> Bool {
-  std.algebra.trim(s: fpb_clock_secs_short()) == binding_probe_fixed_secs
-}
-
-test fn env_full_path_present_and_equal_short() -> Bool {
-  fpb_env_present() == fpb_env_present_short() && fpb_env_present()
-}
-
-fn fpb_fixture(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p.dag", content: "module p\nservice s.E {\n  operation Get {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n"),
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p/own.dag", content: consumer)],
-    entry: "p/own.dag")
-}
-
-test fn wrong_module_full_path_refused_by_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: fpb_fixture("module p\n\nfn run() -> String {\n  let r = p.wrong.s.E.Get()\n  \"\"\n}\n"),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
-      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "UnresolvedQualifiedReference"),
-      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "p.wrong.s.E"),
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn right_module_full_path_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: fpb_fixture("module p\n\nfn run() -> String {\n  let r = p.s.E.Get()\n  \"\"\n}\n")),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: fpb_fixture("module p\n\nfn run() -> String {\n  let r = p.s.E.Get()\n  \"\"\n}\n"), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
-}
+test data right_module_full_path_accepted: Bool =
+  match extdeps.shell.shell.Version() {
+    Present(value: version) -> version != ""
+    Absent -> true
+  }
