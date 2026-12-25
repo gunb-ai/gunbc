@@ -1,0 +1,70 @@
+module test.claim.unmeasured_plug_head_duct_witness
+
+
+fn unread_head_gap() -> product.printed_chassis.chassis_clearances.ChassisGap {
+  product.printed_chassis.chassis_clearances.NeedsMeasurement {name: "witness: plugged 8-pin head, unread", from_point: "the card's plug end face, around the connector opening", to_point: "the outermost point of the plugged 8-pin head", read_obligation: "witness: read the head's reach with a depth gauge before the seat is sized"}
+}
+
+fn a16_dims() -> product.printed_chassis.duct_card_catalog.DuctCardDims {
+  product.printed_chassis.duct_card_catalog.DuctCardDims { face: product.printed_chassis.gpu_duct.a16_end_face, card: product.printed_chassis.gpu_duct.CardEnvelope { name: "NVIDIA A16 PCIe (PG171 SKU 200)", length: std.measure.micrometer(count: 266700) }, wall: product.printed_chassis.gpu_duct.a16_duct_design, fan: product.printed_chassis.gpu_duct.a16_blower_duct_design }
+}
+
+fn plane_on_end_root() -> product.printed_chassis.printable_assembly.PrintedAssemblyRoot {
+  product.printed_chassis.printable_assembly.DuctCardRoot { card: "witness-plane-on-end", kind: product.printed_chassis.printable_assembly.BlowerFlatOnEndDuct }
+}
+
+test fn w_the_read_gap_reaches_the_seat_with_estimate_plus_bound() -> Bool {
+  match product.printed_chassis.gpu_duct.plane_on_end_plug_head_reach(head_gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion) {
+    product.printed_chassis.gpu_duct.HeadReach { reach: r } => product.printed_chassis.gpu_duct.um(m: r) == 7000
+    product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: _ } => false
+  }
+}
+
+test fn w_an_unread_plug_head_refuses_by_name_not_as_zero() -> Bool {
+  match product.printed_chassis.gpu_duct.plane_on_end_plug_head_reach(head_gap: unread_head_gap()) {
+    product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: g } => g == "witness: plugged 8-pin head, unread"
+    product.printed_chassis.gpu_duct.HeadReach { reach: _ } => false
+  }
+}
+
+test fn w_the_selection_refuses_the_unread_head_at_its_entry() -> Bool {
+  match product.printed_chassis.printable_assembly_selection.plane_on_end_selection_of(root: plane_on_end_root(), dims: a16_dims(), head_gap: unread_head_gap()) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == "the plugged 8-pin head is unread (witness: plugged 8-pin head, unread): the blower seat behind the end face is sized at the head's worst-case reach, and the duct geometry refuses to build it on an unread head -- never on a zero"
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
+  }
+}
+
+test fn w_the_fan_only_demand_says_it_is_the_fan_alone() -> Bool {
+  product.printed_chassis.card_cooling_route.demand_display(n: product.printed_chassis.card_cooling_route.RouteDemand { name: "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread", needed: std.measure.micrometer(count: 33500), of_gap: "plug end to rear chassis fan" }) == "behind the plug end, for the fan alone; the seat before it is sized by the plugged head's reach, which is unread 33.5 mm (against the gap named plug end to rear chassis fan)"
+}
+
+test fn w_todays_admission_names_the_back_demand_plainly() -> Bool {
+  match product.printed_chassis.card_cooling_route.admit_home(s: product.printed_chassis.card_cooling_route.a16_route_subject(), home: product.printed_chassis.card_cooling_route.PlaneOnEnd) {
+    product.printed_chassis.card_cooling_route.RouteAdmittedOnOperatorBound {home: _, needs: ns, on_bound: _, governed_by: _, margin: _} =>
+      any(ns, n => n.name == "behind the plug end")
+        && !any(ns, n => string_contains(s: n.name as String, pattern: "for the fan alone"))
+    product.printed_chassis.card_cooling_route.RouteAdmitted {home: _, needs: _} => false
+    product.printed_chassis.card_cooling_route.RouteProposalOnly {home: _, needs: _, on_estimate: _, margin: _} => false
+    product.printed_chassis.card_cooling_route.RouteRefusedByChassis {home: _, unmet: _, gap: _} => false
+    product.printed_chassis.card_cooling_route.RouteHomeUnmeasured {home: _, unmet: _, gap: _} => false
+  }
+}
+
+test fn w_the_admission_refuses_an_unread_head_instead_of_saying_admitted() -> Bool {
+  !product.printed_chassis.card_cooling_route.plugged_head_admits_head(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head_gap: unread_head_gap())
+}
+
+test fn w_todays_geometry_is_the_seat_on_the_read_reach_to_the_number() -> Bool {
+  match product.printed_chassis.printable_assembly_selection.plane_on_end_selection(root: plane_on_end_root(), card: product.printed_chassis.duct_card_catalog.a16_duct_card) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: a } =>
+      any(a.assembly_members, id => id == "DUCT")
+        && any(a.assembly_members, id => id == "FAN")
+        && match product.printed_chassis.gpu_duct.plane_on_end_plug_head_reach(head_gap: product.printed_chassis.chassis_clearances.power_connector_head_protrusion) {
+          product.printed_chassis.gpu_duct.HeadReach { reach: r } =>
+            product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_blower_bottom_standoff(head_reach: r, d: product.printed_chassis.gpu_duct.a16_duct_design)) == 7500
+              && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: product.printed_chassis.gpu_duct.a16_blower_duct_design, head_reach: r, d: product.printed_chassis.gpu_duct.a16_duct_design)) == 41000
+          product.printed_chassis.gpu_duct.PlugHeadUnmeasured { gap: _ } => false
+        }
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: _ } => false
+  }
+}

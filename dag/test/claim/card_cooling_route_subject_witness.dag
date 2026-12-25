@@ -39,20 +39,25 @@ test fn w_shape_max_for_home_measures_the_subject_it_is_shown_not_the_a16() -> B
 }
 
 test fn w_fan_pose_checks_measures_the_subject_it_is_shown_not_the_a16() -> Bool {
-  let pose = product.printed_chassis.card_cooling_route.printed_pose(s: product.printed_chassis.card_cooling_route.a16_route_subject())
-  product.printed_chassis.card_cooling_route.fan_pose_admits(fit: product.printed_chassis.card_cooling_route.fan_pose_checks(pose: pose, s: product.printed_chassis.card_cooling_route.a16_route_subject()))
+  match product.printed_chassis.card_cooling_route.plugged_head_reach() {
+    std.optional.Present { value: hr } => {
+    let pose = product.printed_chassis.card_cooling_route.printed_pose(s: product.printed_chassis.card_cooling_route.a16_route_subject(), head_reach: hr)
+    product.printed_chassis.card_cooling_route.fan_pose_admits(fit: product.printed_chassis.card_cooling_route.fan_pose_checks(pose: pose, s: product.printed_chassis.card_cooling_route.a16_route_subject()))
     && !product.printed_chassis.card_cooling_route.fan_pose_admits(fit: product.printed_chassis.card_cooling_route.fan_pose_checks(pose: pose, s: a_subject_at(face_length: 20000)))
+    }
+    std.optional.Absent => false
+  }
 }
 
 test fn w_cable_bend_path_measures_the_subject_it_is_shown_not_the_a16() -> Bool {
-  let on_a16 = match product.printed_chassis.card_cooling_route.cable_bend_path(depth: std.measure.micrometer(count: 3000), s: product.printed_chassis.card_cooling_route.a16_route_subject(), stays_across_the_window: false) {
+  let on_a16 = match product.printed_chassis.card_cooling_route.plugged_head_reach() { std.optional.Present { value: hr } => match product.printed_chassis.card_cooling_route.cable_bend_path(depth: std.measure.micrometer(count: 3000), head_reach: hr, s: product.printed_chassis.card_cooling_route.a16_route_subject(), stays_across_the_window: false) {
     product.printed_chassis.card_cooling_route.MeetsPrintedSeat { cable_depth_behind_face: _, seat_surface_behind_face: _, relief_edge_from_face_centre: e, which_wall: _ } => product.printed_chassis.gpu_duct.um(m: e) == 22920
     _ => false
-  }
-  let on_tall = match product.printed_chassis.card_cooling_route.cable_bend_path(depth: std.measure.micrometer(count: 3000), s: a_subject_at(face_length: 120000), stays_across_the_window: false) {
+  } std.optional.Absent => false }
+  let on_tall = match product.printed_chassis.card_cooling_route.plugged_head_reach() { std.optional.Present { value: hr } => match product.printed_chassis.card_cooling_route.cable_bend_path(depth: std.measure.micrometer(count: 3000), head_reach: hr, s: a_subject_at(face_length: 120000), stays_across_the_window: false) {
     product.printed_chassis.card_cooling_route.MeetsPrintedSeat { cable_depth_behind_face: _, seat_surface_behind_face: _, relief_edge_from_face_centre: e, which_wall: _ } => product.printed_chassis.gpu_duct.um(m: e) != 22920
     _ => false
-  }
+  } std.optional.Absent => false }
   on_a16 && on_tall
 }
 
