@@ -197,7 +197,7 @@ fn not_in_repository(base: String) -> std.process.ProcessExit {
   if isolated.exit_code == 128 && std.algebra.string_contains(s: isolated.stderr, pattern: not_a_repository_needle) {
     let inherited = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: base as std.types.FilePath,
-      bin_path: "/usr/bin/git" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
       args: ["-C", base, "rev-parse", "--git-dir"]
     )
     if inherited.exit_code == 128 && std.algebra.string_contains(s: inherited.stderr, pattern: not_a_repository_needle) {
@@ -278,17 +278,17 @@ fn paths_inside_temp(base: String, repo: String) -> std.process.ProcessExit {
     let resolved_base = std.algebra.trim(s: resolved_run.stdout)
     let git_dir_run = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: "/" as std.types.FilePath,
-      bin_path: "/usr/bin/git" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
       args: ["-C", repo, "rev-parse", "--absolute-git-dir"]
     )
     let objects_run = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: "/" as std.types.FilePath,
-      bin_path: "/usr/bin/git" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
       args: ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"]
     )
     let common_run = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: "/" as std.types.FilePath,
-      bin_path: "/usr/bin/git" as std.types.FilePath,
+      bin_path: "git" as std.types.FilePath,
       args: ["-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]
     )
     if git_dir_run.exit_code != 0 || objects_run.exit_code != 0 || common_run.exit_code != 0 {
@@ -297,7 +297,7 @@ fn paths_inside_temp(base: String, repo: String) -> std.process.ProcessExit {
       let git_dir = std.algebra.trim(s: git_dir_run.stdout)
       let objects = std.algebra.trim(s: objects_run.stdout)
       let common_dir = std.algebra.trim(s: common_run.stdout)
-      let prefix = concat([resolved_base, "/"], "")
+      let prefix = join([resolved_base, "/"], "")
       if git_dir != "" && starts_with(s: git_dir, prefix: prefix) && objects != "" && starts_with(s: objects, prefix: prefix) && common_dir != "" && starts_with(s: common_dir, prefix: prefix) {
         std.process.ExitSuccess
       } else {
