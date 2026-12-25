@@ -1149,7 +1149,7 @@ mod test_route_emitted_entry_tests {
             &["//gunbc/instruments:clippy"],
             false,
             false,
-            &["dag", "src/v2"],
+            &[],
             None,
             true,
         )
@@ -1205,7 +1205,7 @@ mod test_route_emitted_entry_tests {
         run_entry(
             &["//test/claim/compute/declared_operation_witness:all"],
             true,
-            false,
+            true,
             &named.iter().map(String::as_str).collect::<Vec<_>>(),
             None,
             false,
