@@ -196,3 +196,16 @@ test fn an_excess_field_initializer_is_analysed_even_though_the_field_is_discard
     ),
   ])
 }
+
+test fn the_same_plain_product_without_the_field_carries_nothing_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    blocking_total_row(source: plain_product_clean_source, k: 0),
+    field_not_found_row(source: plain_product_clean_source, field: "__payload_arm_excess_field_probe", k: 0),
+    unchanged_except_row(
+      source_plus: plain_product_with_sentinel_source,
+      source_base: plain_product_clean_source,
+      diagnostic_class: "FieldNotFound",
+      subject_name: "__payload_arm_excess_field_probe"
+    ),
+  ])
+}
