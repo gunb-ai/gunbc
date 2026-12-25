@@ -287,3 +287,44 @@ test fn an_operation_input_field_is_not_indexed_at_the_operation_holds() -> Bool
     !indexes(index: index, path: std.algebra.Cons { head: ^m, tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "S"), tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "Op"), tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "x"), tail: std.algebra.Empty } } } })
   })
 }
+
+data full_clean_service_source: String = "module m\nservice S {\n  config {\n    endpoint: \"http://x\"\n  }\n  operation Op {\n    input { x: Int }\n  }\n}\n"
+
+data full_repeated_config_key_source: String = "module m\nservice S {\n  config {\n    endpoint: \"http://x\"\n    endpoint: \"http://y\"\n  }\n  operation Op {}\n}\n"
+
+data full_repeated_input_field_source: String = "module m\nservice S {\n  operation Op {\n    input { x: Int\n      x: String }\n  }\n}\n"
+
+fn full_of_text(text: String) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^service_lowering_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } => full_of_stream(tokens: stream)
+  }
+}
+
+test fn a_repeated_operation_name_refuses_located_in_the_full_lane_RED() -> Bool {
+  match full_of_text(text: repeated_operation_source) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_service_operation_repeated
+  }
+}
+
+test fn a_clean_service_is_admitted_in_the_full_lane_holds() -> Bool {
+  match full_of_text(text: full_clean_service_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+  }
+}
+
+test fn a_repeated_config_key_admits_in_the_full_lane_RED() -> Bool {
+  match full_of_text(text: full_repeated_config_key_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+  }
+}
+
+test fn a_repeated_input_field_name_admits_in_the_full_lane_RED() -> Bool {
+  match full_of_text(text: full_repeated_input_field_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+  }
+}
