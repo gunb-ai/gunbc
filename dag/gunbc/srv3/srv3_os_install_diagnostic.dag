@@ -1267,12 +1267,7 @@ fn diagnose_srv3_install_post_boot(
                         }
                       }
                     }
-                  std.optional.Absent =>
-                    if srv3_install_pre_boot_ready_to_boot(observation: observation) {
-                      ReadyToBoot
-                    } else {
-                      BootOverrideConsumedNoInstallEvidence
-                    }
+                  std.optional.Absent => Inconclusive
                 }
               SolGrubSeen => BootOverrideConsumedNoInstallEvidence
               SolInstallerSeen => BootOverrideConsumedNoInstallEvidence
@@ -1613,17 +1608,17 @@ fn install_serve_session_active(observation: Srv3InstallDebugObservation) -> Boo
 fn parse_elapsed_boot_once_ms_observation(stdout: String) -> std.measure.Millisecond? {
   let parts = split(s: stdout, delimiter: "surface=elapsed boot_once_ms=")
   match parts.length() <= 1 {
-    true => Absent
+    true => std.optional.Absent
     false => {
       match parts.skip(n: 1).first() {
-        Absent => Absent
-        Present { value: tail } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: tail } =>
           match split(s: tail, delimiter: "\n").first() {
-            Absent => Absent
-            Present { value: token } =>
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: token } =>
               match parse_int(s: token) {
                 std.optional.Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) { std.optional.Present { value: k } => std.optional.Present { value: std.measure.millisecond(count: k) } std.optional.Absent => std.optional.Absent }
-                Absent => Absent
+                std.optional.Absent => std.optional.Absent
               }
           }
       }
