@@ -483,6 +483,7 @@ fn the_carried_callee_edges_arrive_for_every_bodied_declaration_on_both_routes()
         .collect();
     let (assembled, _demands, carried) = v1_compiler::cli_run::finish_resolved_graph_assembly(
         slots.into_iter(),
+        graph.modules.iter().cloned(),
         frontend.source_indices.clone(),
     )
     .expect("the two-module assembly assembles");
@@ -551,4 +552,76 @@ fn two_declarations_with_one_name_are_refused_on_the_compile_route_and_the_entry
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_replaced_name_declared_twice_is_refused_at_both_authored_places_on_both_routes() {
+    // `v2.lens.module_graph.running_program_source_closure` is one of the two names the
+    // realization rows REPLACE in its declaring module (`compiler_realization_rows`,
+    // `src/v1/04_infer.dag`): `compiler_realized_synthesized_items` drops every authored item
+    // under a replaced name and puts one synthesized (or withheld-carrier) item in its place.
+    // So the typed module the assembly assembles carries ONE item where the source carries two.
+    // The compile route censuses the authored nodes and refuses; an assembly that censused the
+    // typed modules never sees the duplicate at all. Both now census the authored input, and the
+    // refusal names both authored places -- one diagnostic per authored declaration, each with
+    // its own span.
+    let fixtures = [(
+        "v2/lens/module_graph.dag",
+        "running_program_source_closure",
+        [2usize, 3],
+        "module v2.lens.module_graph\nfn running_program_source_closure() -> List<String> { [\"a\"] }\nfn running_program_source_closure() -> List<String> { [\"b\"] }\n",
+    )];
+    for (path, name, lines, module_text) in fixtures {
+        let resolved = compile_to_resolved(Rc::new(im::vector![source(path, module_text)]));
+        let places: Vec<String> = resolved
+            .diagnostics
+            .iter()
+            .filter_map(|node| match node.diagnostic.as_ref() {
+                v1_compiler::v1_std_core::CompilerDiagnostic::DuplicateDeclaration {
+                    name: dup,
+                    span,
+                    ..
+                } if dup == name => Some(format!("{}:{}", span.file, span.start)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            places.len(),
+            2,
+            "the compile route refuses both authored declarations of '{name}': {places:?}"
+        );
+        assert_ne!(
+            places[0], places[1],
+            "the two refusals carry two different authored places"
+        );
+
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("gunbc-dup-replaced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, module_text).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let entry = file.to_string_lossy().into_owned();
+        let refusal = v1_compiler::cli_run::resolve_entry_graph(&[root], &entry)
+            .err()
+            .unwrap_or_else(|| {
+                panic!("the entry route accepted two declarations of the replaced name '{name}'")
+            });
+        assert!(
+            refusal.contains(&format!("duplicate declaration '{name}'")),
+            "the entry route refuses the duplicate of the replaced name '{name}': {refusal}"
+        );
+        let file_name = path.rsplit('/').next().unwrap();
+        let named = lines
+            .iter()
+            .filter(|line| refusal.contains(&format!("{file_name}:{line}:")))
+            .count();
+        assert_eq!(
+            named, 2,
+            "the entry-route refusal names both authored places of '{name}': {refusal}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

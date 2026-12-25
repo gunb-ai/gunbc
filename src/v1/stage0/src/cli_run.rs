@@ -9465,8 +9465,22 @@ pub type CarriedCalleeEdgesByModule = Rc<
 // in every slot, and incompleteness diagnostics follow the last module. The third
 // result is the map this call fed to `expand_transitive_services`, keyed by the
 // authored module name the pass looks each module up under.
+//
+// THE DUPLICATE CENSUS RUNS ON THE AUTHORED MODULE NODES, NOT ON THE TYPED ONES.
+// `typecheck_module` rebuilds each module node from its realized items, and realization
+// REPLACES authored declarations: `v2.lens.module_graph.running_program_source_closure`
+// and `keyed_import_facts` are synthesized (or withheld into a refusal carrier) in their
+// declaring module, and a successful derived-equality or coproduct-nullary synthesis
+// replaces the name it mints (`compiler_realized_synthesized_items`, `src/v1/04_infer.dag`).
+// A name declared twice
+// behind one of those replacements is gone from the typed view -- one synthesized item
+// where the source has two -- so a census fed the typed modules would call it clean while
+// the compile route, which censuses `graph.modules`' authored nodes
+// (`src/v1/04_infer.dag`, `typecheck`), refuses it. Both routes now census the same input:
+// the caller hands in the resolved modules of its own closure, in resolver order.
 pub fn finish_resolved_graph_assembly(
     slots: impl ExactSizeIterator<Item = TypedSlot>,
+    authored_modules: impl IntoIterator<Item = Rc<v1_compiler_resolve::ResolvedModule>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Result<
     (
@@ -9513,9 +9527,9 @@ pub fn finish_resolved_graph_assembly(
     let duplicate_started = std::time::Instant::now();
     let duplicates = v1_compiler_infer::census_duplicate_provider_diagnostics(
         Rc::new(
-            modules
-                .iter()
-                .map(|typed| typed.module.clone())
+            authored_modules
+                .into_iter()
+                .map(|resolved| resolved.module.clone())
                 .collect::<im::Vector<_>>(),
         ),
         source_indices.clone(),
@@ -9722,7 +9736,7 @@ fn try_reconcile_all_cache_hits(
         let result = entry.expect("every slot filled by the dependency-order pass above");
         (empty.clone(), result)
     });
-    finish_resolved_graph_assembly(slots, source_indices)
+    finish_resolved_graph_assembly(slots, closure_modules.iter().cloned(), source_indices)
         .map(|(graph, demands, _)| Some((graph, demands)))
 }
 
@@ -10444,7 +10458,7 @@ fn reconcile_with_typed_cache(
             )
         })
     });
-    finish_resolved_graph_assembly(slots, source_indices)
+    finish_resolved_graph_assembly(slots, closure_modules.iter().cloned(), source_indices)
         .map(|(graph, demands, _)| (graph, demands))
 }
 
