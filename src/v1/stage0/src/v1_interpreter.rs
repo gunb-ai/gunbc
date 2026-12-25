@@ -7629,6 +7629,56 @@ pub(crate) fn declared_arm_of(
     }
 }
 
+/// The arm of `owner_module` `owner_type` that a reserved transport property denotes. The
+/// property is evaluated, and its value judged by [`declared_arm_of`]. A bare arm written where
+/// its owner is not imported (`method: GET` in a module that names no
+/// `extdeps.ietf.http_semantics`) is an unbound name to the evaluator; the property's declared
+/// type is what resolves it, exactly as an expected type resolves a bare arm: the name is admitted
+/// only when the owner's declaration, found by [`wire_type_declaration`], declares a unit arm of
+/// that name. Any other evaluation failure is returned unchanged.
+pub(crate) fn declared_property_arm(
+    node: &Rc<Node>,
+    owner_module: &str,
+    owner_type: &str,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Result<(String, Rc<Vec<(Symbol, Value)>>), String>> {
+    match eval_expr(node, env, ctx) {
+        Ok(value) => Ok(declared_arm_of(&value, owner_module, owner_type, ctx)),
+        Err(InterpError::NoSuchVariable { name })
+            if matches!(*node.expr_data, ExprData::ExprVar { .. })
+                && !name.contains('.')
+                && authored_name_at(ctx.si(), node.clone()) == name =>
+        {
+            let owner = format!("{owner_module}.{owner_type}");
+            match wire_type_declaration(ctx, &owner) {
+                WireTypeDeclaration::Found { item, .. } => {
+                    let declares_unit_arm = item.connective == crate::v1_std_core::Connective::Disj
+                        && item.children.iter().any(|arm| {
+                            arm.children.is_empty()
+                                && authored_name_at(ctx.si(), arm.clone()) == name
+                        });
+                    if declares_unit_arm {
+                        Ok(Ok((name, Rc::new(vec![]))))
+                    } else {
+                        Ok(Err(format!(
+                            "expected a variant of {owner}, found '{name}', which it does not declare"
+                        )))
+                    }
+                }
+                WireTypeDeclaration::Ambiguous { modules, .. } => Ok(Err(format!(
+                    "expected a variant of {owner}, which {} each declare",
+                    modules.join(", ")
+                ))),
+                WireTypeDeclaration::NotFound { .. } => Ok(Err(format!(
+                    "expected a variant of {owner}, which no loaded module declares"
+                ))),
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
 /// every claim that scope serves.
 ///
@@ -23283,12 +23333,17 @@ fn dispatch_rest(
         si.clone(),
     ) {
         Some(m_node) => {
-            let value = eval_expr(&m_node, param_env, ctx)?;
-            declared_arm_of(&value, "extdeps.ietf.http_semantics", "HttpMethod", ctx)
-                .map_err(|reason| InterpError::TypeError {
-                    msg: format!("transport rest method on {}: {}", op_node.name, reason),
-                })?
-                .0
+            declared_property_arm(
+                &m_node,
+                "extdeps.ietf.http_semantics",
+                "HttpMethod",
+                param_env,
+                ctx,
+            )?
+            .map_err(|reason| InterpError::TypeError {
+                msg: format!("transport rest method on {}: {}", op_node.name, reason),
+            })?
+            .0
         }
         None => "GET".to_string(),
     };
@@ -23376,8 +23431,7 @@ fn dispatch_rest(
     ) {
         None => "Json".to_string(),
         Some(node) => {
-            let value = eval_expr(&node, param_env, ctx)?;
-            match declared_arm_of(&value, "std.serialization", "WireFormat", ctx) {
+            match declared_property_arm(&node, "std.serialization", "WireFormat", param_env, ctx)? {
                 Ok((arm, _)) => arm,
                 Err(reason) => {
                     return Err(InterpError::TypeError {
@@ -23402,11 +23456,16 @@ fn dispatch_rest(
     if let Some(tls_node) =
         find_property(transport.properties.clone(), "tls".to_string(), si.clone())
     {
-        let value = eval_expr(&tls_node, param_env, ctx)?;
-        let (posture, _) = declared_arm_of(&value, "extdeps.transports.rest", "TlsPosture", ctx)
-            .map_err(|reason| InterpError::TypeError {
-                msg: format!("rest transport tls on {}: {}", op_node.name, reason),
-            })?;
+        let (posture, _) = declared_property_arm(
+            &tls_node,
+            "extdeps.transports.rest",
+            "TlsPosture",
+            param_env,
+            ctx,
+        )?
+        .map_err(|reason| InterpError::TypeError {
+            msg: format!("rest transport tls on {}: {}", op_node.name, reason),
+        })?;
         if let Err(msg) = rest_tls_posture_interp_disposition(&posture) {
             return Err(InterpError::TypeError { msg });
         }
@@ -23665,9 +23724,10 @@ pub fn resolve_auth(
                 // its declaration: a qualified `std.types.Bearer` and a bare `Bearer` are one arm.
                 // An arm this transport does not realize refuses rather than sending a Bearer
                 // header the declaration did not ask for.
-                let scheme = eval_expr(&val_node, param_env, ctx)
-                    .map_err(|e| format!("{e:?}"))
-                    .and_then(|value| declared_arm_of(&value, "std.types", "AuthScheme", ctx));
+                let scheme =
+                    declared_property_arm(&val_node, "std.types", "AuthScheme", param_env, ctx)
+                        .map_err(|e| format!("{e}"))
+                        .and_then(|arm| arm);
                 match scheme {
                     Ok((arm, _)) if arm == "Bearer" => {
                         header_name = "Authorization".to_string();
