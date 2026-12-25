@@ -5708,26 +5708,29 @@ fn roster_type_free_other_position_refusal(sites: std.algebra.FreeMonoid<v2.comp
 }
 
 fn roster_root_type_binder(normalized_root: v2.std.node.Node, parse_root: v2.std.node.Node, call: String) -> std.optional.Optional<String> {
-  std.algebra.fold_list(xs: v2.compiler.lexical_scope.module_root_bindings(root: normalized_root), empty: std.optional.Absent, cons: fn(acc, b) {
+  match std.algebra.fold_list(xs: v2.compiler.lexical_scope.module_root_bindings(root: normalized_root), empty: std.optional.Absent, cons: fn(acc, b) {
     match acc {
       std.optional.Present { value: _ } => acc
       std.optional.Absent =>
         if v2.std.node.symbol_lexeme(sym: b.name) != call {
           std.optional.Absent
         } else {
-          std.optional.Present { value: roster_root_binder_word(declaration: b.declaration, parse_root: parse_root, call: call) }
+          std.optional.Present { value: roster_root_binder_word(declaration: b.declaration) }
         }
     }
-  })
+  }) {
+    std.optional.Present { value: binder } => std.optional.Present { value: binder }
+    std.optional.Absent => if roster_parse_has_resource_decl(parse_root: parse_root, call: call) { std.optional.Present { value: "resource" } } else { std.optional.Absent }
+  }
 }
 
-fn roster_root_binder_word(declaration: v2.std.node.Node, parse_root: v2.std.node.Node, call: String) -> String {
+fn roster_root_binder_word(declaration: v2.std.node.Node) -> String {
   match v2.std.type_binder.type_decl_view(target: declaration) {
     v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => "alias"
     v2.std.type_binder.PlainTypeDecl { member: _ } => "root-type"
     v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => "root-type"
     v2.std.type_binder.OpaqueTypeDecl { binders: _ } => "root-type"
-    v2.std.type_binder.NotATypeDecl => if roster_parse_has_resource_decl(parse_root: parse_root, call: call) { "resource" } else { "root-declaration" }
+    v2.std.type_binder.NotATypeDecl => "root-declaration"
   }
 }
 
@@ -5736,9 +5739,9 @@ fn roster_parse_has_resource_decl(parse_root: v2.std.node.Node, call: String) ->
     if acc {
       acc
     } else {
-      match v2.compiler.body_lowering_fold.body_lower_resource_decl_declared_kind_optional(shell: n) {
-        std.optional.Present { value: v2.compiler.body_lowering_fold.DeclaredResource { name: name } } => v2.std.node.symbol_lexeme(sym: name) == call
-        _ => false
+      match v2.compiler.body_lowering_fold.body_lower_resource_read(shell: n) {
+        v2.std.diagnostic.Accepted { value: r, diagnostics: _ } => v2.std.node.symbol_lexeme(sym: r.name) == call
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     }
   })
