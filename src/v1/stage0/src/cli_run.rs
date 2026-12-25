@@ -15853,15 +15853,31 @@ mod node_frontier_plumbing_controls {
             !base.is_empty(),
             "the live roster must parse to a non-empty population, else this control is vacuous"
         );
-        let (open, _) = super::dag_data_decl_span(&content, "frozen_path_deferrals")
-            .expect("the live freeze authority declares data frozen_path_deferrals");
-        let planted = format!(
-            "{}\n  FrozenPathDeferral {{ entry: \
-             \"src/v2/test/claim/long/relocated_matrix_test.dag\", functions: \
-             [\"relocated_matrix_holds\"] }},{}",
-            &content[..=open],
-            &content[open + 1..]
+        let decl_lines: Vec<usize> = content
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| {
+                line.starts_with("data frozen_path_deferrals:") && line.ends_with("= [")
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if decl_lines.len() != 1 {
+            panic!(
+                "the freeze authority must declare data frozen_path_deferrals on exactly one line \
+                 ending in \"= [\", found {}",
+                decl_lines.len()
+            );
+        }
+        let mut lines: Vec<&str> = content.lines().collect();
+        lines.insert(
+            decl_lines[0] + 1,
+            "  FrozenPathDeferral { entry: \"src/v2/test/claim/long/relocated_matrix_test.dag\", \
+             functions: [\"relocated_matrix_holds\"] },",
         );
+        let mut planted = lines.join("\n");
+        if content.ends_with('\n') {
+            planted.push('\n');
+        }
         assert_ne!(
             planted, content,
             "the plant must actually change the source"
@@ -18354,61 +18370,6 @@ const NON_FOLD_RESIDUE_AUTHORITY_REL: &str = "dag/gunbc/non_fold_residue.dag";
 const NON_FOLD_RESIDUE_FRONTIER_DATA_NAME: &str = "non_fold_residue_frontier";
 
 #[cfg(test)]
-pub(crate) fn dag_data_decl_span(source: &str, name: &str) -> Option<(usize, usize)> {
-    let needle = format!("data {name}");
-    let mut from = 0usize;
-    while let Some(rel) = source[from..].find(&needle) {
-        let head = from + rel;
-        let at_line_start = head == 0 || source[..head].ends_with('\n');
-        let after = head + needle.len();
-        let rest = source[after..].trim_start();
-        if at_line_start && rest.starts_with(':') {
-            let Some(open_rel) = rest.find('[') else {
-                return None;
-            };
-            let open = after + (source[after..].len() - rest.len()) + open_rel;
-            let mut depth = 0usize;
-            let mut in_string = false;
-            let mut escaped = false;
-            let mut at = open;
-            while let Some(ch) = source[at..].chars().next() {
-                if in_string {
-                    if escaped {
-                        escaped = false;
-                    } else if ch == '\\' {
-                        escaped = true;
-                    } else if ch == '"' {
-                        in_string = false;
-                    }
-                } else if ch == '"' {
-                    in_string = true;
-                } else if ch == '[' {
-                    depth += 1;
-                } else if ch == ']' {
-                    let Some(next) = depth.checked_sub(1) else {
-                        return None;
-                    };
-                    depth = next;
-                    if depth == 0 {
-                        return Some((open, at));
-                    }
-                }
-                at += ch.len_utf8();
-            }
-            return None;
-        }
-        from = after;
-    }
-    None
-}
-
-#[cfg(test)]
-pub(crate) fn dag_data_decl_body<'a>(source: &'a str, name: &str) -> Option<&'a str> {
-    let (open, close) = dag_data_decl_span(source, name)?;
-    Some(&source[open + 1..close])
-}
-
-#[cfg(test)]
 mod nfr_tests {
     use super::*;
 
@@ -18466,6 +18427,42 @@ mod nfr_tests {
             ],
             "the reader must emit the (path, reason ident, dissolution ident) triples the identity join prints"
         );
+    }
+
+    #[test]
+    fn nfr_frontier_reader_accepts_only_the_two_authored_path_subject_spellings() {
+        let source = |spelling: &str| {
+            format!(
+                "module a\n\n\
+                 data non_fold_residue_frontier: List<FrontierRow> = [\n\
+                   FrontierRow {{ subject: {spelling} {{ path: \"f\" }}, reason: shared_reason, \
+                   dissolution: shared_dissolve }}\n\
+                 ]\n"
+            )
+        };
+        for spelling in ["PathSubject", "std.roster_frontier.PathSubject"] {
+            let triples =
+                super::non_fold_residue_triples_from_module_source_with("a.dag", &source(spelling))
+                    .unwrap_or_else(|message| {
+                        panic!(
+                    "{spelling} is a spelling the live corpus writes and must be read: {message}"
+                )
+                    });
+            assert_eq!(
+                triples.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(),
+                vec!["a.dag::f"],
+                "{spelling} must read as one frontier row"
+            );
+        }
+        for spelling in ["NotPathSubject", "other.module.PathSubject"] {
+            let message =
+                super::non_fold_residue_units_from_module_source_with("a.dag", &source(spelling))
+                    .expect_err("only the two authored spellings may be read as a PathSubject row");
+            assert!(
+                message.contains("is not PathSubject"),
+                "the refusal must name the constructor it rejected: {message}"
+            );
+        }
     }
 
     #[test]

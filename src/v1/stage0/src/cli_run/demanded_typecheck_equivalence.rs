@@ -1303,9 +1303,14 @@ fn scan_by_name_literals(text: &str) -> std::collections::BTreeSet<String> {
 fn declared_key_row_names() -> std::collections::BTreeSet<String> {
     let text = std::fs::read_to_string(corpus_root().join("dag/gunbc/http_ingress.dag"))
         .expect("the declaring .dag file must exist");
-    let body = super::dag_data_decl_body(&text, "http_ingress_host_read_folds")
-        .expect("the declared key row must exist in the .dag");
-    scan_by_name_literals(body)
+    let names = super::string_list_data_from_module_source(
+        "dag/gunbc/http_ingress.dag",
+        &text,
+        "http_ingress_host_read_folds",
+        false,
+    )
+    .expect("the declared key row must exist in the .dag");
+    names.into_iter().collect()
 }
 
 /// The serve entry must realize the row itself, its reader fold, and every fold the row LISTS --
@@ -2103,13 +2108,14 @@ fn scoped_equality_realizes_coproducts_named_only_by_their_variants() {
 fn witness_frame_host_reads_row() -> std::collections::BTreeSet<String> {
     let text = std::fs::read_to_string(corpus_root().join("src/v2/std/witness_evaluation.dag"))
         .expect("the frame module must exist");
-    let body = super::dag_data_decl_body(&text, "witness_frame_host_reads")
-        .expect("the frame module must declare its host reads");
-    body.split('"')
-        .skip(1)
-        .step_by(2)
-        .map(str::to_string)
-        .collect()
+    let reads = super::string_list_data_from_module_source(
+        "src/v2/std/witness_evaluation.dag",
+        &text,
+        "witness_frame_host_reads",
+        false,
+    )
+    .expect("the frame module must declare its host reads");
+    reads.into_iter().collect()
 }
 
 /// The host's call sites and the declared row are one set: a host read the row does not list is a
