@@ -269,7 +269,10 @@ fn direct_emission_refuses_a_call_with_missing_admission_evidence() {
     let handed = graph_with_handed_evidence(&graph, CallAdmissionEvidence::NoAdmissionEvidence);
     let result = emit_graph(&handed);
     assert!(
-        emit_refused_for(&result, "call-admission evidence failed its emission check"),
+        emit_refused_for(
+            &result,
+            "stored admission evidence disagrees with the pass's judgement"
+        ),
         "the emission entry must refuse missing evidence with zero files: {:?}",
         result.diagnostics
     );
@@ -290,7 +293,10 @@ fn direct_emission_refuses_corrupted_admission_evidence() {
     );
     let result = emit_graph(&handed);
     assert!(
-        emit_refused_for(&result, "call-admission evidence failed its emission check"),
+        emit_refused_for(
+            &result,
+            "stored admission evidence disagrees with the pass's judgement"
+        ),
         "the emission entry must refuse corrupted evidence with zero files: {:?}",
         result.diagnostics
     );
@@ -306,7 +312,7 @@ fn direct_emission_refuses_an_orphaned_refused_row() {
     let handed = graph_with_handed_evidence(&graph, CallAdmissionEvidence::Refused);
     let result = emit_graph(&handed);
     assert!(
-        emit_refused_for(&result, "refused call-admission evidence reached emission"),
+        emit_refused_for(&result, "Refused admission evidence reached emission"),
         "the emission entry must refuse an orphaned Refused row with zero files: {:?}",
         result.diagnostics
     );
@@ -457,7 +463,7 @@ fn the_typed_cache_route_refuses_before_any_cached_run() {
     let index = build_multi_entry_index(&roots(&dir));
     let sources = closure(&dir, &caller_red_source());
     match resolved_graph_from_sources_cold_and_cached_for_test(&index, sources) {
-        CachedRouteOutcome::Refused { cold_message } => {
+        Ok(CachedRouteOutcome::Refused { cold_message }) => {
             assert!(
                 cold_message.contains("CallerResourceNotEstablished"),
                 "the refusal must name the blocking class: {cold_message}"
@@ -467,8 +473,11 @@ fn the_typed_cache_route_refuses_before_any_cached_run() {
                 "the refusal must name the callee whose resource was not established: {cold_message}"
             );
         }
-        CachedRouteOutcome::Admitted { .. } => {
+        Ok(CachedRouteOutcome::Admitted { .. }) => {
             panic!("a refused program must never reach the admitted cached route")
+        }
+        Err(failure) => {
+            panic!("a refused program must surface as Refused with its cold text, not as a resolve failure: {failure}")
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -484,12 +493,12 @@ fn the_typed_cache_route_admits_and_the_second_run_is_served_from_the_typed_cach
     let index = build_multi_entry_index(&roots(&dir));
     let sources = closure(&dir, &caller_green_source());
     match resolved_graph_from_sources_cold_and_cached_for_test(&index, sources) {
-        CachedRouteOutcome::Admitted {
+        Ok(CachedRouteOutcome::Admitted {
             cold_diagnostics,
             cached_diagnostics,
             hits_after_cold,
             hits_after_cached,
-        } => {
+        }) => {
             let cold_breaches = count_class(&cold_diagnostics, |d| {
                 matches!(d, CompilerDiagnostic::CallerResourceNotEstablished { .. })
                     || matches!(
@@ -523,8 +532,11 @@ fn the_typed_cache_route_admits_and_the_second_run_is_served_from_the_typed_cach
                 "the cached run must be served from the typed cache"
             );
         }
-        CachedRouteOutcome::Refused { cold_message } => {
+        Ok(CachedRouteOutcome::Refused { cold_message }) => {
             panic!("the green fixture must reach the admitted cached route: {cold_message}")
+        }
+        Err(failure) => {
+            panic!("the green fixture must resolve cleanly, not fail the typed resolve: {failure}")
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -1163,4 +1175,91 @@ fn the_emission_gate_refuses_a_corrupted_binding_name_with_the_right_identity() 
 
 fn is_admission_refused(d: &CompilerDiagnostic) -> bool {
     matches!(d, CompilerDiagnostic::CallerResourceAdmissionRefused { .. })
+}
+
+/// A genuine refusal whose blocking diagnostic was stripped upstream still stops emission:
+/// the gate accepts only POSITIVE evidence, so a stored `Refused` is a breach whatever a fresh
+/// judgement says. Shown red by a gate that merely compared stored against a fresh judgement:
+/// with the caller stripped, both sides say `Refused`, agreement held, and the call emitted.
+#[test]
+fn the_emission_gate_refuses_a_genuine_refusal_with_its_diagnostic_stripped() {
+    let dir = scratch_dir("gate-stripped-refusal");
+    let (graph, source_indices) = compile_green(&dir);
+    let stripped_registry = {
+        let mut registry: im::HashMap<String, Rc<ItemInfo>> = graph.item_registry.as_ref().clone();
+        let key = caller_identity_key();
+        let caller_info = registry
+            .get(&key)
+            .unwrap_or_else(|| panic!("{} must be in the analysed registry", key))
+            .clone();
+        registry.insert(
+            key,
+            Rc::new(ItemInfo {
+                resource_requirements: Rc::new(im::Vector::new()),
+                ..caller_info.as_ref().clone()
+            }),
+        );
+        Rc::new(registry)
+    };
+    let passed = call_admission_pass_modules(
+        graph.modules.clone(),
+        stripped_registry.clone(),
+        source_indices.clone(),
+    );
+    assert_eq!(
+        count_class(passed.diagnostics.as_ref(), is_not_established),
+        1,
+        "the pass must first refuse this call genuinely, with its diagnostic"
+    );
+    // The graph as it would reach emission with the blocking diagnostic taken away.
+    let typed = Rc::new(ResolvedGraph {
+        modules: passed.modules.clone(),
+        item_registry: stripped_registry.clone(),
+        item_leaf_owner_modules: graph.item_leaf_owner_modules.clone(),
+        diagnostics: Rc::new(im::Vector::new()),
+    });
+    let breaches = admission_evidence_diagnostics(typed);
+    assert_eq!(
+        count_class(breaches.as_ref(), is_invariant_breach),
+        1,
+        "a stored Refused is a breach at emission even when a fresh judgement agrees with it"
+    );
+    let names_refusal = breaches.iter().any(|d| {
+        format!("{:?}", d.diagnostic).contains("Refused admission evidence reached emission")
+    });
+    assert!(
+        names_refusal,
+        "the breach must name the stored refusal: {breaches:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One gate, inside the emitter itself: `emit_rust_selected` called directly, with no
+/// `compile.dag` wrapper in front of it, still refuses a binding list of the right count
+/// whose name and identity are wrong. Shown red by the previous placement, where the gate
+/// stood only in `compile.dag` and this call reached the emitter unchecked.
+#[test]
+fn emit_rust_selected_itself_refuses_a_wrong_binding_of_the_right_count() {
+    let dir = scratch_dir("emit-selected-corrupt");
+    let (graph, _source_indices) = compile_green(&dir);
+    let corrupted = CallAdmissionEvidence::Admitted {
+        bindings: Rc::new(im::vector![Rc::new(EstablishedResourceBinding {
+            binding_name: "not_the_established_one".to_string(),
+            resource_decl: None,
+        })]),
+    };
+    let handed = graph_with_handed_evidence(&graph, corrupted);
+    let result = v1_compiler::v1_compiler_emit_rust::emit_rust_selected(
+        handed.clone(),
+        None,
+        Rc::new(v1_compiler::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule),
+        Rc::new(im::Vector::new()),
+        Rc::new(v1_compiler::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly),
+    );
+    assert!(
+        emit_refused_for(&result, "stored admission evidence disagrees with the pass's judgement"),
+        "the emitter's own gate must refuse a wrong binding of the right count with zero files: {:?}",
+        result.diagnostics
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

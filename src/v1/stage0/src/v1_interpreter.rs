@@ -7174,10 +7174,12 @@ impl DemandShareReach<'_> {
                 _ => return Some("a method with no algebra semantics".into()),
             },
             ExprData::ExprVar { binding_kind } => match binding_kind.as_deref() {
-                Some(VarBindingKind::FunctionValueBinding {
-                    admission: crate::v1_std_core::CallAdmissionEvidence::Refused,
-                    ..
-                }) => {
+                Some(VarBindingKind::FunctionValueBinding { admission, .. })
+                    if matches!(
+                        admission.as_ref(),
+                        crate::v1_std_core::CallAdmissionEvidence::Refused
+                    ) =>
+                {
                     return Some(
                         "a call-admission refusal recorded by the inference pass on this function value"
                             .into(),

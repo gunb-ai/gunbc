@@ -2983,8 +2983,44 @@ fn admission_evidence_check_node(
         Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: a } } => admission_evidence_breach(t: t, admission: a, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name)
         std.optional.Absent => []
         std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => []
-        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: _ } } => []
-        _ => []
+        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } =>
+          match t {
+            v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+              match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+                std.optional.Present { value: info } =>
+                  if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+                    [v1.std.core.make_error_node(
+                      diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(owner, ".", decl), reason: "the lookup route carried a source declaration that requires resources to emission; the lookup carries no admission evidence", span: n.span },
+                      module_name: module_name
+                    )]
+                  } else { [] }
+                std.optional.Absent => [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(owner, ".", decl), reason: "the lookup route carried a declaration absent from the analyzed registry to emission", span: n.span },
+                  module_name: module_name
+                )]
+              }
+            v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } =>
+              let callee_label = concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
+              match map_get(registry, v1.std.core.callable_identity(id: pid)) {
+                std.optional.Present { value: info } =>
+                  if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+                    [v1.std.core.make_error_node(
+                      diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: callee_label, reason: "the lookup route carried an effectful projected primitive to emission; the lookup carries no admission evidence", span: n.span },
+                      module_name: module_name
+                    )]
+                  } else { [] }
+                std.optional.Absent => [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: callee_label, reason: "the lookup route carried a projected primitive of a declaration absent from the analyzed registry to emission", span: n.span },
+                  module_name: module_name
+                )]
+              }
+            v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: std.optional.Absent } => []
+            v1.std.core.LocallyBoundCall { name: _ } => []
+            v1.std.core.CallableTargetUndetermined => [v1.std.core.make_error_node(
+              diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: "", reason: "the lookup route carried an undetermined target to emission", span: n.span },
+              module_name: module_name
+            )]
+          }
       }
       concat(walked, self_diag)
     v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: stored } } } =>
@@ -2993,12 +3029,23 @@ fn admission_evidence_check_node(
         true => v1.std.core.Refused
         false => judged.admission
       }
-      match v1.compiler.infer.admission_evidence_eq(left: judged_admission, right: stored) {
-        true => walked
-        false => concat(walked, [v1.std.core.make_error_node(
-          diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(declared.owner_module_path, ".", declared.decl_name), reason: "a projection's stored admission evidence disagrees with the pass's judgement at emission", span: n.span },
+      let projection_stored_refused = match stored {
+        v1.std.core.Refused => true
+        v1.std.core.NoAdmissionEvidence => false
+        v1.std.core.Admitted { bindings: _ } => false
+      }
+      match projection_stored_refused {
+        true => concat(walked, [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(declared.owner_module_path, ".", declared.decl_name), reason: "a projection carrying Refused admission evidence reached emission; a genuine refusal blocks at inference and never emits", span: n.span },
           module_name: module_name
         )])
+        false => match v1.compiler.infer.admission_evidence_eq(left: judged_admission, right: stored) {
+          true => walked
+          false => concat(walked, [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: concat(declared.owner_module_path, ".", declared.decl_name), reason: "a projection's stored admission evidence disagrees with the pass's judgement at emission", span: n.span },
+            module_name: module_name
+          )])
+        }
       }
     v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.UnresolvedValueName } } =>
       concat(walked, [v1.std.core.make_error_node(
@@ -3025,6 +3072,17 @@ fn admission_evidence_breach(
     v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Absent } => p
     v1.std.core.LocallyBoundCall { name: bound } => bound
     v1.std.core.CallableTargetUndetermined => ""
+  }
+  let stored_refused = match admission {
+    v1.std.core.Refused => true
+    v1.std.core.NoAdmissionEvidence => false
+    v1.std.core.Admitted { bindings: _ } => false
+  }
+  if stored_refused {
+    return [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.CallerResourceEmissionInvariantBreached { caller: caller_identity, callee: callee_label, reason: "a call carrying Refused admission evidence reached emission; a genuine refusal blocks at inference and never emits, whatever a fresh judgement says", span: span },
+      module_name: module_name
+    )]
   }
   match v1.compiler.infer.admission_evidence_eq(left: judged.admission, right: admission) {
     true => []
@@ -3192,6 +3250,10 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.value_refs.type_summaries, source_indices: ctx.closure_source_indices)
   if shared_consistency_diags |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
+  }
+  let admission_diags = admission_evidence_diagnostics(typed: typed)
+  if admission_diags |> count > 0 {
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: admission_diags, emitted_edges: [], rust_crates: [] }
   }
   let test_projections = ctx.test_projections
   let module_emissions = typed.modules

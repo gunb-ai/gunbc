@@ -1283,6 +1283,115 @@ fn call_admission_projection_judge(
   }
 }
 
+type DefaultCallScan {
+  has_call: Bool
+  effectful: List<String>
+}
+
+fn admission_default_scan_merge(left: DefaultCallScan, right: DefaultCallScan) -> DefaultCallScan {
+  DefaultCallScan {
+    has_call: left.has_call || right.has_call,
+    effectful: concat(left.effectful, right.effectful)
+  }
+}
+
+fn admission_default_scan_target(t: v1.std.core.CallTargetIdentity, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> DefaultCallScan {
+  match t {
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+      let callee_label = concat(owner, ".", decl)
+      match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+        std.optional.Present { value: info } =>
+          if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+            DefaultCallScan { has_call: true, effectful: [callee_label] }
+          } else {
+            DefaultCallScan { has_call: true, effectful: [] }
+          }
+        std.optional.Absent => DefaultCallScan { has_call: true, effectful: [callee_label] }
+      }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } =>
+      let callee_label = concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
+      match map_get(registry, v1.std.core.callable_identity(id: pid)) {
+        std.optional.Present { value: info } =>
+          if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+            DefaultCallScan { has_call: true, effectful: [callee_label] }
+          } else {
+            DefaultCallScan { has_call: true, effectful: [] }
+          }
+        std.optional.Absent => DefaultCallScan { has_call: true, effectful: [callee_label] }
+      }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: std.optional.Absent } => DefaultCallScan { has_call: true, effectful: [] }
+    v1.std.core.LocallyBoundCall { name: _ } => DefaultCallScan { has_call: true, effectful: [] }
+    v1.std.core.CallableTargetUndetermined => DefaultCallScan { has_call: true, effectful: ["the call target is undetermined"] }
+  }
+}
+
+fn admission_default_call_scan(n: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> DefaultCallScan {
+  let sub_nodes = concat(concat(concat(n.children, n.params), n.properties), match n.body {
+    std.optional.Present { value: b } => [b]
+    std.optional.Absent => []
+  })
+  let sub_result = sub_nodes |> fold(init: DefaultCallScan { has_call: false, effectful: [] }, f: (acc, c) => admission_default_scan_merge(left: acc, right: admission_default_call_scan(n: c, registry: registry)))
+  let self_result = match n.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        std.optional.Absent => DefaultCallScan { has_call: true, effectful: ["the call was not inferred"] }
+        std.optional.Present { value: v1.std.core.PlainCallSemantics { target: t, admission: _ } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: _ } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => DefaultCallScan { has_call: true, effectful: [] }
+      }
+    _ => DefaultCallScan { has_call: false, effectful: [] }
+  }
+  admission_default_scan_merge(left: self_result, right: sub_result)
+}
+
+fn admission_generic_param_names(n: v1.std.core.Node, scope: InferScope) -> List<String> {
+  n.params |> filter(p => param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices)) |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
+}
+
+fn admission_type_node_mentions(n: v1.std.core.Node, names: List<String>, depth: Int) -> Bool {
+  if depth >= 8 {
+    false
+  } else {
+    let here = names |> any(g => v1.std.core.authored_name_at(source_indices: empty_map(), node: n) == g)
+    here
+      || (n.children |> any(c => admission_type_node_mentions(n: c, names: names, depth: depth + 1)))
+      || (n.params |> any(p => admission_type_node_mentions(n: v1.std.core.param_node_type_expr(n: p), names: names, depth: depth + 1)))
+  }
+}
+
+fn admission_param_default_diags(
+  p: v1.std.core.Node,
+  scope: InferScope,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>,
+  caller_identity: String,
+  generic_names: List<String>
+) -> List<v1.std.core.ErrorNode> {
+  match v1.std.core.param_node_default_value(n: p) {
+    std.optional.Absent => []
+    std.optional.Present { value: dv } =>
+      let scan = admission_default_call_scan(n: dv, registry: registry)
+      let pname = v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)
+      let generic_uninferred = param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices)
+        || ((generic_names |> count) > 0 && admission_type_node_mentions(n: v1.std.core.param_node_type_expr(n: p), names: generic_names, depth: 0))
+        || direct_call_formal_has_unbound_type_variable(n: v1.std.core.param_node_type_expr(n: p))
+      let effectful_diags = match generic_uninferred {
+        true => []
+        false => scan.effectful |> map(e => v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: e, reason: concat(concat("the parameter default of ", pname), " contains a call that requires resources or whose purity cannot be proven; a default is judged at its declaration and emitted into every caller"), span: p.span },
+          module_name: scope.module_name
+        ))
+      }
+      let generic_diags = if generic_uninferred && scan.has_call {
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: pname, reason: "a default whose declared type carries an unbound type variable is not inferred; a call in such a default is refused", span: p.span },
+          module_name: scope.module_name
+        )]
+      } else { [] }
+      concat(effectful_diags, generic_diags)
+  }
+}
+
 fn call_admission_visit(
   n: v1.std.core.Node,
   scope: InferScope,
@@ -1298,13 +1407,14 @@ fn call_admission_visit(
   let params = visited_params |> map(r => r.node)
   let properties = visited_properties |> map(r => r.node)
   let children = visited_children |> map(r => r.node)
-  let child_diags = concat(concat(concat(concat(concat(
+  let param_default_diags = n.params |> flat_map(p => admission_param_default_diags(p: p, scope: scope, registry: registry, caller_identity: caller_identity, generic_names: admission_generic_param_names(n: n, scope: scope)))
+  let child_diags = concat(param_default_diags, concat(concat(concat(concat(concat(
       visited_params |> flat_map(r => r.diagnostics),
       visited_properties |> flat_map(r => r.diagnostics)),
       visited_children |> flat_map(r => r.diagnostics)),
       visited_body.diagnostics),
       visited_annotation.diagnostics),
-      visited_transport.diagnostics)
+      visited_transport.diagnostics))
   let visited_all = concat(concat(visited_params, visited_properties), visited_children)
   let children_changed = (visited_all |> any(r => r.changed)) || visited_body.changed || visited_annotation.changed || visited_transport.changed
   let rebuild_self = match children_changed {
@@ -1328,8 +1438,49 @@ fn call_admission_visit(
           }
         std.optional.Absent => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
         std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
-        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: _ } } => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
-        _ => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } =>
+          match t {
+            v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+              let callee_label = concat(owner, ".", decl)
+              match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+                std.optional.Present { value: info } =>
+                  if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+                    AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+                      diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_label, reason: "the lookup route resolved a source declaration that requires resources; the lookup carries no admission evidence, so the call is refused", span: n.span },
+                      module_name: scope.module_name
+                    )]), changed: children_changed }
+                  } else {
+                    AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+                  }
+                std.optional.Absent => AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_label, reason: "the lookup route resolved a declaration absent from the analyzed registry; absence is not a proof of purity", span: n.span },
+                  module_name: scope.module_name
+                )]), changed: children_changed }
+              }
+            v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } =>
+              let callee_label = concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
+              match map_get(registry, v1.std.core.callable_identity(id: pid)) {
+                std.optional.Present { value: info } =>
+                  if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+                    AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+                      diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_label, reason: "the lookup route projects a source declaration that requires resources; the lookup carries no admission evidence, so the projection is refused", span: n.span },
+                      module_name: scope.module_name
+                    )]), changed: children_changed }
+                  } else {
+                    AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+                  }
+                std.optional.Absent => AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_label, reason: "the lookup route projects a declaration absent from the analyzed registry; absence is not a proof of purity", span: n.span },
+                  module_name: scope.module_name
+                )]), changed: children_changed }
+              }
+            v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: std.optional.Absent } => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+            v1.std.core.LocallyBoundCall { name: _ } => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+            v1.std.core.CallableTargetUndetermined => AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+              diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: "", reason: "the lookup route carries an undetermined target, so its effectfulness cannot be proven", span: n.span },
+              module_name: scope.module_name
+            )]), changed: children_changed }
+          }
       }
     v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: stored } } } =>
       let judged = call_admission_projection_judge(declared: declared, registry: registry)
@@ -1349,10 +1500,33 @@ fn call_admission_visit(
         false => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: params, properties: properties, body: visited_body.node, type_annotation: visited_annotation.node, transport: visited_transport.node, expr_data: v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: judged_admission } } }), diagnostics: concat(child_diags, judged_diagnostics), changed: true }
       }
     v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.UnresolvedValueName } } =>
-      AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
-        diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: n.name, reason: "the value name resolves neither in the analyzed registry nor in the census; absence is not a proof of purity", span: n.span },
-        module_name: scope.module_name
-      )]), changed: children_changed }
+      match map_get(v1.compiler.infer_items.leaf_owner_modules_from_registry(registry: registry), n.name) {
+        std.optional.Present { value: v1.std.core.SingleOwner { module: owner } } =>
+          let declared = v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: n.name }
+          let judged = call_admission_projection_judge(declared: declared, registry: registry)
+          let judged_admission = match judged.refused {
+            true => v1.std.core.Refused
+            false => judged.admission
+          }
+          let judged_diagnostics = judged.diagnostics |> map(d => v1.std.core.ErrorNode {
+            diagnostic: match d.diagnostic {
+              v1.std.core.CallerResourceAdmissionRefused { caller: _, callee: callee, reason: reason, span: _ } => v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee, reason: reason, span: n.span }
+              _ => d.diagnostic
+            },
+            module_name: scope.module_name
+          })
+          AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: params, properties: properties, body: visited_body.node, type_annotation: visited_annotation.node, transport: visited_transport.node, expr_data: v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: judged_admission } } }), diagnostics: concat(child_diags, judged_diagnostics), changed: true }
+        std.optional.Present { value: v1.std.core.LeafAmbiguous } =>
+          AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: n.name, reason: "the value name is owned by more than one module and is not locally bound; a function value is admitted only for one proven declaration, never for an ambiguous leaf", span: n.span },
+            module_name: scope.module_name
+          )]), changed: children_changed }
+        std.optional.Absent =>
+          AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: n.name, reason: "the value name resolves neither in the analyzed registry nor in the census; absence is not a proof of purity", span: n.span },
+            module_name: scope.module_name
+          )]), changed: children_changed }
+      }
     _ => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
   }
 }

@@ -8502,6 +8502,7 @@ pub enum CachedRouteOutcome {
     },
 }
 
+#[cfg(any(test, feature = "interp_test_witness"))]
 pub fn resolved_graph_from_sources_cold_and_cached_for_test(
     index: &MultiEntryIndex,
     sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
