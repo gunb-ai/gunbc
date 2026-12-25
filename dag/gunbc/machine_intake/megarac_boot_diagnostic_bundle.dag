@@ -2158,21 +2158,23 @@ type MembersSeen { seen: std.types.List<String>, duplicate: String? }
 
 type MemberBody { link: std.types.NonEmptyStr, body: String }
 
-fn member_link_mismatch(m: MemberBody) -> String? {
+fn member_link_mismatch(m: MemberBody, position: Nat, count: Nat) -> String? {
   match extdeps.bmc.redfish_memory_inventory.redfish_resource_odata_id(body: m.body) {
-    std.goal_assessment.ObservationRefused { cause: c } => std.optional.Present { value: concat("member at ", m.link as String, ": ", c as String) }
+    std.goal_assessment.ObservationRefused { cause: _ } => std.optional.Present { value: concat(concat(concat("member ", std.string.to_string(n: position)), concat(" of ", std.string.to_string(n: count))), ": its resource identity could not be read") }
     std.goal_assessment.ObservationEstablished { observed: returned } =>
-      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat("link ", m.link as String, " returned the resource ", returned as String) } }
+      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat(concat(concat("member ", std.string.to_string(n: position)), concat(" of ", std.string.to_string(n: count))), ": it answered as another resource") } }
   }
 }
 
+type MemberMismatchScan { found: String?, index: Nat }
+
 fn first_member_mismatch(bodies: std.types.List<MemberBody>) -> String? {
-  fold(bodies, init: none, f: fn(acc, b) {
-    match acc {
-      std.optional.Present { value: _ } => acc
-      std.optional.Absent => member_link_mismatch(m: b)
-    }
+  let count = std.list.length(xs: bodies)
+  let scan = fold(bodies, init: MemberMismatchScan { found: none, index: 0 }, f: (acc, b) => match acc.found {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => MemberMismatchScan { found: member_link_mismatch(m: b, position: acc.index + 1, count: count), index: acc.index + 1 }
   })
+  scan.found
 }
 
 fn memory_member_ids(ms: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember>) -> std.types.List<String> {
