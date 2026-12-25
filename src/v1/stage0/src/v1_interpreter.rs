@@ -5480,12 +5480,12 @@ fn typed() -> Int {{ annotated(seed: 7) }}
                 ExecutionMode::Hermetic,
             );
             let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
-            assert!(matches!(run("without_cast"), Ok(Value::Str(s)) if s.as_str() == "abc"));
+            assert!(matches!(run("without_cast"), Ok(Value::Str(ref s)) if s.as_str() == "abc"));
             assert!(
                 matches!(run("typed"), Err(InterpError::TypeError { msg }) if msg == "cannot cast String to T")
             );
             if parameter == "T" {
-                assert!(matches!(run("with_cast"), Ok(Value::Str(s)) if s.as_str() == "abc"));
+                assert!(matches!(run("with_cast"), Ok(Value::Str(ref s)) if s.as_str() == "abc"));
             } else {
                 assert!(
                     matches!(run("with_cast"), Err(InterpError::TypeError { msg }) if msg == "cannot cast U (runtime carrier String) to T")
