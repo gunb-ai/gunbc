@@ -4263,12 +4263,7 @@ fn parse_compiler_identity(
     rustc_identity: &str,
 ) -> Result<String, String> {
     let sources = parse_compiler_sources(workspace, source_roots, PARSE_COMPILER_ENTRY)?;
-    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key_observed(
-        &emitted.root,
-        rustc_identity,
-    )
-    .map_err(|e| format!("V2-NATIVE REFUSAL cause=IdentityUnknown: {e}"))?;
-    parse_compiler_identity_digest(&sources, emitted, &toolchain)
+    parse_compiler_identity_digest(&sources, emitted, rustc_identity)
 }
 
 /// Hash the sources and their emitted Rust, then what those modules are built with, the build
@@ -4276,7 +4271,7 @@ fn parse_compiler_identity(
 fn parse_compiler_identity_digest(
     sources: &std::collections::BTreeMap<String, Vec<u8>>,
     emitted: &super::EmittedWorkspace,
-    toolchain: &str,
+    rustc_identity: &str,
 ) -> Result<String, String> {
     use sha2::Digest;
     let unknown = |cause: String| format!("V2-NATIVE REFUSAL cause=IdentityUnknown: {cause}");
@@ -4312,6 +4307,11 @@ fn parse_compiler_identity_digest(
         "build_configuration",
         build_configuration.as_bytes(),
     );
+    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key_observed(
+        &emitted.root,
+        rustc_identity,
+    )
+    .map_err(unknown)?;
     feed_identity_file(&mut hasher, "toolchain", toolchain.as_bytes());
     Ok(format!("{:x}", hasher.finalize()))
 }
@@ -5435,6 +5435,7 @@ mod tests {
     const IDENTITY_FIXTURE_RUNTIME: &str = "src/v1/v2-emitted-runtime";
     const IDENTITY_FIXTURE_WORKSPACE: &str = "[package]\nname = \"fx\"\nedition = \"2021\"\n[dependencies]\nim = \"15.1\"\nv2-emitted-u0 = { path = \"src/v1/v2-emitted-u0\" }\n\n[workspace]\nresolver = \"2\"\nmembers = [\n    \"src/v1/v2-emitted-u0\",\n]\n";
     const IDENTITY_FIXTURE_MEMBER: &str = "[package]\nname = \"v2-emitted-u\"\nedition = \"2021\"\n[dependencies]\nim = \"15.1\"\nv2-emitted-runtime = { path = \"../v2-emitted-runtime\" }\n";
+    const IDENTITY_FIXTURE_ROOT: &str = "#![recursion_limit = \"256\"]\npub use v2_emitted_runtime::*;\n#[rustfmt::skip]\n#[path = \"../../stage0/src/fx_a.rs\"]\npub mod fx_a;\n";
     const IDENTITY_FIXTURE_LOCK: &str = "version = 4\n\n[[package]]\nname = \"im\"\nversion = \"15.1.0\"\nsource = \"registry+x\"\nchecksum = \"aa\"\n\n[[package]]\nname = \"v2-emitted-u1\"\nversion = \"0.1.0\"\n";
 
     fn identity_fixture_emission(root: &Path, modules: &[&str]) -> super::super::EmittedWorkspace {
@@ -5452,6 +5453,10 @@ mod tests {
             files.push((
                 format!("src/v1/v2-emitted-u{i}/Cargo.toml"),
                 IDENTITY_FIXTURE_MEMBER,
+            ));
+            files.push((
+                format!("src/v1/v2-emitted-u{i}/src/lib.rs"),
+                IDENTITY_FIXTURE_ROOT,
             ));
         }
         files.push((
@@ -5586,21 +5591,36 @@ mod tests {
             [("dag/fx/a.dag".to_string(), b"module fx.a\n".to_vec())].into();
         let emitted = identity_fixture_emission(&base.join("fresh/crate"), &["fx_a", "fx_b"]);
         let digest = |e: &super::super::EmittedWorkspace| {
-            parse_compiler_identity_digest(&sources, e, "rustc 1; cargo 1")
+            parse_compiler_identity_digest(&sources, e, "rustc 1")
         };
         let identity = digest(&emitted).unwrap();
         let elsewhere = identity_fixture_emission(&base.join("served/crate"), &["fx_a", "fx_b"]);
         assert_eq!(digest(&elsewhere).unwrap(), identity);
-        for toolchain in ["rustc 2; cargo 1", "rustc 1; cargo 2"] {
-            let moved = parse_compiler_identity_digest(&sources, &emitted, toolchain).unwrap();
-            assert_ne!(moved, identity, "{toolchain}");
+        let other_rustc = parse_compiler_identity_digest(&sources, &emitted, "rustc 2").unwrap();
+        assert_ne!(other_rustc, identity);
+        let other_cargo = base.join("cargo");
+        write_identity_file(&base, "cargo", "#!/bin/sh\necho cargo 0.0.0\n");
+        std::fs::set_permissions(
+            &other_cargo,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let ambient = std::env::var_os("CARGO");
+        std::env::set_var("CARGO", &other_cargo);
+        let under_other_cargo = digest(&emitted);
+        match ambient {
+            Some(cargo) => std::env::set_var("CARGO", cargo),
+            None => std::env::remove_var("CARGO"),
         }
+        assert_ne!(under_other_cargo.unwrap(), identity);
 
         let root = &emitted.root;
         let runtime_manifest = format!("{IDENTITY_FIXTURE_RUNTIME}/Cargo.toml");
         let runtime_root = format!("{IDENTITY_FIXTURE_RUNTIME}/src/lib.rs");
         let member = "src/v1/v2-emitted-u0/Cargo.toml";
         let other_member = "src/v1/v2-emitted-u1/Cargo.toml";
+        let member_root = "src/v1/v2-emitted-u0/src/lib.rs";
+        let other_root = "src/v1/v2-emitted-u1/src/lib.rs";
         for (rel, from, to, moves) in [
             ("src/v1/stage0/src/fx_a.rs", "fn f", "fn g", true),
             ("src/v1/stage0/src/fx_b.rs", "fn f", "fn g", false),
@@ -5660,8 +5680,31 @@ mod tests {
                 other_member,
                 "[dependencies]",
                 "[features]\nx = []\n[dependencies]",
+                true,
+            ),
+            (
+                other_member,
+                "[dependencies]",
+                "[dependencies]\nim = { version = \"15.1\", features = [\"serde\"] }",
+                true,
+            ),
+            (
+                other_member,
+                "name = \"v2-emitted-u\"",
+                "name = \"v2-emitted-u8\"",
                 false,
             ),
+            (member_root, "256", "128", true),
+            (member_root, "pub use v2", "pub use other::*;\npub use v2", true),
+            (member_root, "../../stage0/src/fx_a.rs", "fx_a.rs", true),
+            (
+                member_root,
+                "#[rustfmt::skip]",
+                "#[rustfmt::skip]\n#[path = \"../../stage0/src/fx_z.rs\"]\npub mod fx_z;\n#[rustfmt::skip]",
+                false,
+            ),
+            (member_root, "pub use v2", "pub use v2_emitted_u1::*;\npub use v2", false),
+            (other_root, "256", "128", false),
             ("Cargo.lock", "\"aa\"", "\"bb\"", true),
             ("Cargo.lock", "v2-emitted-u1", "v2-emitted-u2", false),
         ] {
@@ -5670,10 +5713,35 @@ mod tests {
             write_identity_file(root, rel, &was.replace(from, to));
             assert_eq!(digest(&emitted).unwrap() != identity, moves, "{rel}: {to}");
             std::fs::remove_file(root.join(rel)).unwrap();
-            let unread = rel == other_member || rel.ends_with("fx_b.rs");
+            let unread = rel == other_root || rel.ends_with("fx_b.rs");
             assert_eq!(digest(&emitted).is_err(), !unread, "{rel} absent");
             write_identity_file(root, rel, &was);
         }
+        let mut scripted =
+            identity_fixture_emission(&base.join("scripted/crate"), &["fx_a", "fx_b"]);
+        for (rel, refused) in [
+            ("src/v1/v2-emitted-u1/build.rs", false),
+            ("src/v1/v2-emitted-u0/build.rs", true),
+        ] {
+            write_identity_file(&scripted.root, rel, "fn main() {}\n");
+            scripted.files.push(rel.to_string());
+            assert_eq!(digest(&scripted).is_err(), refused, "{rel}");
+        }
+
+        let both: std::collections::BTreeMap<String, Vec<u8>> = ["a", "b"]
+            .map(|m| (format!("dag/fx/{m}.dag"), Vec::new()))
+            .into();
+        let of_both = || parse_compiler_identity_digest(&both, &emitted, "rustc 1").unwrap();
+        let special = |rel: &str| {
+            let was = std::fs::read_to_string(root.join(rel)).unwrap();
+            let now = was.replace("2021", "2018");
+            write_identity_file(root, rel, &now);
+            let identity = of_both();
+            write_identity_file(root, rel, &was);
+            identity
+        };
+        assert_ne!(special(member), special(other_member), "swapped manifests");
+
         assert_eq!(digest(&emitted).unwrap(), identity);
         write_identity_file(
             &base.join("fresh"),
