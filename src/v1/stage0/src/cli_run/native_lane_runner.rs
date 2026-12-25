@@ -1760,8 +1760,15 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "a name")?),
         "FileRefusalAtDeclaration" => {
             let value = field("declaration")?;
-            if !value.is_object() {
-                return Err(format!("{variant} field declaration is not a qualified name"));
+            let parts = value.as_array().ok_or_else(|| {
+                format!("{variant} field declaration is not a qualified name: {value}")
+            })?;
+            for part in parts {
+                if !part.is_string() {
+                    return Err(format!(
+                        "{variant} field declaration carries a part that is not a name: {value}"
+                    ));
+                }
             }
             format!("<declaration {value}>")
         }
@@ -6226,13 +6233,55 @@ mod tests {
 
     #[test]
     fn file_refusal_at_text_refuses_a_declaration_that_is_not_a_qualified_name() {
-        let at = serde_json::json!({
+        let number = serde_json::json!({
             "_variant": "FileRefusalAtDeclaration",
             "declaration": 5
         });
-        assert!(file_refusal_at_text(&at)
+        assert!(file_refusal_at_text(&number)
             .unwrap_err()
             .contains("field declaration is not a qualified name"));
+        let record = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": {}
+        });
+        assert!(file_refusal_at_text(&record)
+            .unwrap_err()
+            .contains("field declaration is not a qualified name"));
+        let unnamed = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": [5]
+        });
+        assert!(file_refusal_at_text(&unnamed)
+            .unwrap_err()
+            .contains("carries a part that is not a name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_a_declaration_by_its_parts() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": ["T", "A"]
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the qualified name"),
+            "<declaration [\"T\",\"A\"]>"
+        );
+        let missing = serde_json::json!({ "_variant": "FileRefusalAtDeclaration" });
+        assert!(file_refusal_at_text(&missing)
+            .unwrap_err()
+            .contains("carries no declaration"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_an_empty_qualified_name() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": []
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("the empty list is writable as std.algebra.Empty"),
+            "<declaration []>"
+        );
     }
 
     /// ACCEPTED FILES' ADVISORIES ARE DECODED BY IDENTITY AND COUNTED. Two accepted files, one
