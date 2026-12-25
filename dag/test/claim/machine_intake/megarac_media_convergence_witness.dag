@@ -292,7 +292,7 @@ test fn a_withheld_stale_power_off_is_its_own_record_and_the_gate_refuses_it() -
       gunbc.machine_intake.megarac_boot_media_attach.MediaGateReady { evidence: _ } => false
     })
     && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_boot_media_gate(record: withheld(cause: (gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSessionNotReleased { detail: "probe 000" }))) {
-      gunbc.machine_intake.megarac_boot_media_attach.MediaGateWithheld { reason: r } => std.algebra.string_contains(s: r as String, pattern: "session was NOT released")
+      gunbc.machine_intake.megarac_boot_media_attach.MediaGateWithheld { reason: r } => (r as String) == "media attach: withheld before any attach session or media write: the read-only look's session was not confirmed released: probe 000"
       gunbc.machine_intake.megarac_boot_media_attach.MediaGateReady { evidence: _ } => false
     })
     && std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_media_attach_text(record: withheld(cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSecretFileLeft)), pattern: "WITHHELD before any attach session or media write")

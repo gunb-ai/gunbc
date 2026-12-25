@@ -363,7 +363,7 @@ type StalePowerOffWithheldCause
 
 fn stale_power_off_withheld_cause_text(cause: StalePowerOffWithheldCause) -> String {
   match cause {
-    LookSessionNotReleased { detail: d } => concat("the read-only look's session was NOT released, still allocated on the controller: ", d)
+    LookSessionNotReleased { detail: d } => concat("the read-only look's session was not confirmed released: ", d)
     LookSecretFileLeft => "the read-only look's CSRF header file was LEFT ON THE RUNNER (its removal did not complete; the session token may remain on disk)"
   }
 }
@@ -562,9 +562,9 @@ fn own_session_end_text(end: gunbc.machine_intake.megarac_media_attach.OwnSessio
 fn session_release_text(standing: gunbc.machine_intake.megarac_media_attach.SessionRelease) -> String {
   match standing {
     gunbc.machine_intake.megarac_media_attach.SessionReleased => "released"
-    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => "never opened"
-    gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: d } => concat("NOT released, still allocated on the controller: ", d as String)
-    gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: d } => concat("NOT released, still allocated on the controller: ", d)
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => "not released: no release was attempted"
+    gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: d } => concat("not confirmed released: ", d as String)
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: d } => concat("not confirmed released: ", d)
   }
 }
 

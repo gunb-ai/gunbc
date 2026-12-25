@@ -966,21 +966,37 @@ test fn a_no_offer_delivery_refuses_success_and_not_applicable_keeps_it_at_the_r
     && (match kept { std.process.ExitFailure { code: _, reason: _ } => false std.process.ExitSuccess => true })
 }
 
-fn login_receipt(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacAttachOutcome, session_release: gunbc.machine_intake.megarac_media_attach.SessionRelease) -> String {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_media_attach_text(record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachAttempted {
-    attempt: "1",
-    medium_image_name: "census.iso",
-    medium_image_sha256: "aa",
-    power: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: false },
-    stale_power_off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: "fixture" },
-    result: gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: outcome, session_release: session_release, baseline: none, secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved },
-  })
+fn login_result(success: Bool, exit_code: Int, body: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult? {
+  match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: success, exit_code: exit_code, body: body) {
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRequestFailed { exit_code: c } => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_failed_result(exit_code: c) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionAnsweredWithoutToken => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_result(secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token: _ } => std.optional.Absent
+  }
+}
+
+fn login_receipt(success: Bool, exit_code: Int, body: String) -> String {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.login_result(success: success, exit_code: exit_code, body: body) {
+    std.optional.Absent => "opened with a token"
+    std.optional.Present { value: r } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_media_attach_text(record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachAttempted {
+      attempt: "1",
+      medium_image_name: "census.iso",
+      medium_image_sha256: "aa",
+      power: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: false },
+      stale_power_off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: "fixture" },
+      result: r,
+    })
+  }
 }
 
 test fn the_receipt_of_a_failed_login_holds_the_exit_code_and_the_fixed_sentence() -> Bool {
-  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.login_receipt(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: 22 }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted) == "attempt 1 medium 'census.iso' sha256 aa; no power-off: fixture; power before the session: off; session never opened; CSRF header file removed; WITHHELD: the login request failed: curl exit 22; the controller's answer is not shown"
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.login_receipt(success: false, exit_code: 22, body: "{ \"CSRFToken\": \"LOGIN-ANSWER-MARKER-4b7e\" }") == "attempt 1 medium 'census.iso' sha256 aa; no power-off: fixture; power before the session: off; session not released: no release was attempted; CSRF header file removed; WITHHELD: the login request failed: curl exit 22; the answer is not shown, and whether a session was opened isn't known"
+    && test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.login_receipt(success: false, exit_code: 28, body: "") == "attempt 1 medium 'census.iso' sha256 aa; no power-off: fixture; power before the session: off; session not released: no release was attempted; CSRF header file removed; WITHHELD: the login request failed: curl exit 28; the answer is not shown, and whether a session was opened isn't known"
 }
 
 test fn the_receipt_of_a_login_without_a_readable_token_holds_the_fixed_sentence() -> Bool {
-  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.login_receipt(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable, session_release: gunbc.machine_intake.megarac_media_attach.megarac_sentinel_csrf_release_refusal) == "attempt 1 medium 'census.iso' sha256 aa; no power-off: fixture; power before the session: off; session NOT released, still allocated on the controller: the session probe around CloseSession used a sentinel X-CSRFTOKEN because the token was unreadable; a refusal here does not prove the cookie is gone; CSRF header file removed; WITHHELD: the session was opened, but no CSRFToken could be read from the answer; the answer is not shown, and a session may be left open on the controller"
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.login_receipt(success: true, exit_code: 0, body: "LOGIN-ANSWER-MARKER-4b7e") == "attempt 1 medium 'census.iso' sha256 aa; no power-off: fixture; power before the session: off; session not confirmed released: the session probe around CloseSession used a sentinel X-CSRFTOKEN because the token was unreadable; a refusal here does not prove the cookie is gone; CSRF header file removed; WITHHELD: the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller"
+}
+
+test fn a_login_with_a_readable_token_has_no_login_failure_to_report() -> Bool {
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.login_receipt(success: true, exit_code: 0, body: "{ \"CSRFToken\": \"t-1\" }") == "opened with a token"
 }
