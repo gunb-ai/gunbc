@@ -302,11 +302,8 @@ fn probe_prepared_product(
 ) -> (super::native_product_cache::Lookup, bool) {
     let required = !consults_perhost_tier(served);
     let read_root: &std::path::Path = if required { private_root } else { perhost_root };
-    let mut looked = if required {
-        super::native_product_cache::Lookup::Miss
-    } else {
-        lookup(perhost_root, key)
-    };
+    let mut looked = lookup(perhost_root, key);
+    let _ = required;
     let mut restore_installed = false;
     if matches!(looked, super::native_product_cache::Lookup::Miss) {
         restore_installed = restore(read_root, key);
