@@ -148,6 +148,31 @@ impl ParsedSource {
         super::entry_resolve::located_module(&self.result, &self.lines)
     }
 
+    pub(super) fn with_items(
+        &self,
+        items: im::Vector<Rc<crate::v1_std_core::Node>>,
+    ) -> Result<Rc<Self>, String> {
+        let tree = Rc::new(crate::v1_std_core::Node {
+            children: Rc::new(items),
+            ..(*self.tree()?).clone()
+        });
+        Ok(Rc::new(Self {
+            source: self.source.clone(),
+            result: Rc::new(compile::ParseResult {
+                module: Some(tree.clone()),
+                error: self.result.error.clone(),
+            }),
+            module: self.module.as_ref().map(|input| {
+                Rc::new(compile::ModuleOccurrenceInput {
+                    module: tree,
+                    occurrence_transport: input.occurrence_transport.clone(),
+                })
+            }),
+            lines: self.lines.clone(),
+            references: Default::default(),
+        }))
+    }
+
     pub(super) fn references(
         &self,
         module: &str,
@@ -231,6 +256,7 @@ impl BatchFrontend {
         row
     }
 
+    #[cfg(test)]
     pub(super) fn compile(
         &mut self,
         sources: &[Rc<SourceFile>],
@@ -240,7 +266,16 @@ impl BatchFrontend {
         for source in sources {
             self.parse(source);
         }
-        let rows = sources.iter().map(|s| &self.files[&s.path]);
+        self.compile_acquired(sources, options, &self.files)
+    }
+
+    pub(super) fn compile_acquired(
+        &self,
+        sources: &[Rc<SourceFile>],
+        options: Rc<CompilePipelineOptions>,
+        syntax: &ParsedSources,
+    ) -> Rc<ResolvedPipelineResult> {
+        let rows = sources.iter().map(|s| &syntax[&s.path]);
         let parsed = compile::FrontendAccum {
             parse_results: Rc::new(rows.clone().map(|r| r.result.clone()).collect()),
             module_inputs: Rc::new(rows.clone().filter_map(|r| r.module.clone()).collect()),
@@ -272,6 +307,7 @@ pub(crate) fn compile_to_provider_fixed_point(
     compile_to_provider_fixed_point_with(
         sources,
         |sources| compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect())),
+        |_| Ok(None),
         pool,
         closure_of,
         // Emit-check and the hermetic fixture hold their whole pool, so their closure step never
@@ -301,6 +337,9 @@ pub(crate) type OutsideIndexRebuild<'a> =
 pub(crate) fn compile_to_provider_fixed_point_with(
     sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
     mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
+    mut extend_scoped: impl FnMut(
+        &ProviderDemands,
+    ) -> Result<Option<Vec<Rc<SourceFile>>>, ResolveFailure>,
     pool: &dyn Fn(&str) -> PoolAnswer,
     closure_of: &dyn Fn(
         &str,
@@ -330,6 +369,10 @@ pub(crate) fn compile_to_provider_fixed_point_with(
             Some(graph) => graph,
             None => return Ok((sources, resolved)),
         };
+        if let Some(extended) = extend_scoped(&resolved.provider_demands)? {
+            sources = extended;
+            continue;
+        }
         let refused = |diagnostics: Rc<im::Vector<Rc<ErrorNode>>>| {
             let mut all = (*resolved.diagnostics).clone();
             all.extend(diagnostics.iter().cloned());
