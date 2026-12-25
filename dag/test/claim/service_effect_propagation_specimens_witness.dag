@@ -348,7 +348,11 @@ test fn a_helper_declaring_the_same_resource_gains_no_second_requirement() -> Bo
     callees(module: "specimen.leaf", name: "f1", edges: []),
   ]
   let r = run_rows(rows: rows, items: items, passes: 10)
-  is_complete(r) && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock"]
+  let reached = reached_names_in(analysis: r, module: "specimen.top", name: "f0")
+  is_complete(r)
+    && declared_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock"]
+    && reached |> count == 2
+    && std.algebra.count_where(xs: reached, predicate: n => n == "specimen.Clock") == 2
 }
 
 test fn an_effect_free_chain_stays_complete_with_no_effects() -> Bool {
@@ -649,4 +653,135 @@ test fn a_value_reference_keeps_the_service_and_resource_facts_a_body_already_pr
     && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock"]
     && reached_service_names_in(analysis: r, module: "specimen.top", name: "f0") == ["S"]
     && undetermined_causes_in(analysis: r, module: "specimen.top", name: "f0") == ["function_referenced_as_value:callback", "method_without_semantics:trim"]
+}
+
+fn service_reference_edge(name: String) -> v1.compiler.infer_service.CalleeEdge {
+  v1.compiler.infer_service.ServiceReferenceCallee { name: name, call_site: call_site_marker() }
+}
+
+fn function_value_edge() -> v1.compiler.infer_service.CalleeEdge {
+  v1.compiler.infer_service.FunctionValueCallee { call_site: call_site_marker() }
+}
+
+test fn a_service_referenced_as_value_marks_the_row_and_its_callers_undetermined() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.left", name: "f1", services: [], resources: []),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [service_reference_edge(name: "Probe")]),
+    callees(module: "specimen.left", name: "f1", edges: [resolved_edge(module: "specimen.top", name: "f0")]),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && undetermined_causes_in(analysis: r, module: "specimen.top", name: "f0") == ["service_referenced_as_value:Probe"]
+    && undetermined_causes_in(analysis: r, module: "specimen.left", name: "f1") == ["service_referenced_as_value:Probe"]
+    && reached_effect_keys_in(analysis: r, module: "specimen.top", name: "f0") == ["u:specimen.top.f0:service_referenced_as_value:Probe"]
+    && service_names_in(analysis: r, module: "specimen.top", name: "f0") == []
+    && service_names_in(analysis: r, module: "specimen.left", name: "f1") == []
+    && causes_of(items: items, rows: rows) |> count == 0
+}
+
+test fn two_services_with_one_dotted_spelling_in_different_modules_stay_two_entries() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.left", name: "f1", services: ["specimen.Probe"], resources: []),
+    row(module: "specimen.right", name: "f2", services: ["specimen.Probe"], resources: []),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.left", name: "f1"), resolved_edge(module: "specimen.right", name: "f2")]),
+    callees(module: "specimen.left", name: "f1", edges: []),
+    callees(module: "specimen.right", name: "f2", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && reached_effect_keys_in(analysis: r, module: "specimen.top", name: "f0") == ["s:m:specimen.left:specimen.Probe", "s:m:specimen.right:specimen.Probe"]
+    && reached_service_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Probe", "specimen.Probe"]
+    && service_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Probe"]
+}
+
+test fn two_resources_with_one_dotted_spelling_and_no_declaration_ref_stay_two_entries() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.left", name: "f1", services: [], resources: [requirement(binding: "clk", resource: "specimen.Clock")]),
+    row(module: "specimen.right", name: "f2", services: [], resources: [requirement(binding: "clk", resource: "specimen.Clock")]),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.left", name: "f1"), resolved_edge(module: "specimen.right", name: "f2")]),
+    callees(module: "specimen.left", name: "f1", edges: []),
+    callees(module: "specimen.right", name: "f2", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && reached_effect_keys_in(analysis: r, module: "specimen.top", name: "f0") == ["m:specimen.left:specimen.Clock", "m:specimen.right:specimen.Clock"]
+    && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock", "specimen.Clock"]
+}
+
+fn cycle_rows() -> std.types.List<v1.compiler.infer_items.ItemInfo> {
+  [
+    row(module: "specimen.rec", name: "a", services: [], resources: []),
+    row(module: "specimen.rec", name: "b", services: [], resources: []),
+  ]
+}
+
+fn cycle_items(reverse: Bool) -> std.types.List<v1.compiler.infer_service.ItemCallees> {
+  let a = callees(module: "specimen.rec", name: "a", edges: [resolved_edge(module: "specimen.rec", name: "b"), function_value_edge()])
+  let b = callees(module: "specimen.rec", name: "b", edges: [resolved_edge(module: "specimen.rec", name: "a")])
+  if reverse { [b, a] } else { [a, b] }
+}
+
+test fn a_recursive_cycle_seeded_only_by_an_undetermined_call_closes_in_declaration_order() -> Bool {
+  let r = run_rows(rows: cycle_rows(), items: cycle_items(reverse: false), passes: 10)
+  is_complete(r)
+    && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "a") == ["function_value_call"]
+    && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "b") == ["function_value_call"]
+}
+
+test fn a_recursive_cycle_seeded_only_by_an_undetermined_call_closes_in_the_opposite_order() -> Bool {
+  let r = run_rows(rows: cycle_rows(), items: cycle_items(reverse: true), passes: 10)
+  is_complete(r)
+    && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "a") == ["function_value_call"]
+    && undetermined_causes_in(analysis: r, module: "specimen.rec", name: "b") == ["function_value_call"]
+}
+
+fn specimen_node(expr_data: v1.std.core.ExprData, children: std.types.List<v1.std.core.Node>, name: String, body: v1.std.core.Node?) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: v1.std.core.no_span(), ident_span: v1.std.core.no_span(), children: children, connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: body, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: expr_data }
+}
+
+fn service_value_var(name: String) -> v1.std.core.Node {
+  specimen_node(expr_data: v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.ServiceValueBinding } }, children: [], name: name, body: none)
+}
+
+fn service_call_node(service_name: String, receiver: v1.std.core.Node) -> v1.std.core.Node {
+  specimen_node(expr_data: v1.std.core.ExprMethodCall { method_semantics: Present { value: v1.std.core.ServiceMethodSemantics { service_name: service_name, op_params: [] } } }, children: [receiver], name: "Ping", body: none)
+}
+
+fn declaration_of(body: v1.std.core.Node) -> v1.std.core.Node {
+  specimen_node(expr_data: v1.std.core.NoExprData, children: [body], name: "decl", body: Present { value: body })
+}
+
+test fn the_receiver_of_a_service_method_call_is_attributed_to_the_service_and_not_as_a_reference() -> Bool {
+  let direct = v1.compiler.infer_service.collect_declaration_effect_sources(item: declaration_of(body: service_call_node(service_name: "Probe", receiver: service_value_var(name: "specimen.Probe"))), source_indices: empty_map())
+  let no_edge = direct.edges |> count == 0
+  let emission_field_unchanged = direct.body_services == ["specimen.Probe"]
+  let both_spellings_reached = direct.effect_services |> count == 2
+    && direct.effect_services |> any(s => s == "Probe")
+    && direct.effect_services |> any(s => s == "specimen.Probe")
+  let no_default = direct.default_services == []
+  no_edge && emission_field_unchanged && both_spellings_reached && no_default
+}
+
+test fn a_service_value_reference_outside_a_service_receiver_is_an_edge() -> Bool {
+  let ref_only = v1.compiler.infer_service.collect_declaration_effect_sources(item: declaration_of(body: service_value_var(name: "specimen.Probe")), source_indices: empty_map())
+  let one_edge = ref_only.edges |> count == 1
+  let no_service = ref_only.effect_services == []
+  let edge_is_a_reference = match ref_only.edges |> first {
+    Present { value: marked } =>
+      match marked.edge {
+        v1.compiler.infer_service.ServiceReferenceCallee { name: n, call_site: _ } => n == "specimen.Probe" && !marked.from_default
+        _ => false
+      }
+    Absent => false
+  }
+  one_edge && no_service && edge_is_a_reference
 }

@@ -88,16 +88,10 @@ impl ReachedEffect {
 }
 
 pub fn reached_service_key(service_name: String, owner_module: String) -> String {
-    if crate::v1_std_core::qualified_last_segment(service_name.clone())
-        != service_name.clone()
-    {
-        v1_rt::concat("s:n:".to_string(), service_name.clone())
-    } else {
-        v1_rt::concat(
-            v1_rt::concat(v1_rt::concat("s:m:".to_string(), owner_module.clone()), ":".to_string()),
-            service_name.clone(),
-        )
-    }
+    v1_rt::concat(
+        v1_rt::concat(v1_rt::concat("s:m:".to_string(), owner_module.clone()), ":".to_string()),
+        service_name.clone(),
+    )
 }
 
 pub fn reached_effect_key(effect: Rc<ReachedEffect>) -> String {
@@ -218,21 +212,10 @@ pub fn reached_resource_key(requirement: Rc<ResourceRequirement>, owner_module: 
             ),
             d.decl_name.clone(),
         ),
-        std::option::Option::None => {
-            if (crate::v1_std_core::qualified_last_segment(requirement.resource.name.clone())
-                != requirement.resource.name.clone())
-            {
-                v1_rt::concat("n:".to_string(), requirement.resource.name.clone())
-            } else {
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("m:".to_string(), owner_module.clone()),
-                        ":".to_string(),
-                    ),
-                    requirement.resource.name.clone(),
-                )
-            }
-        }
+        std::option::Option::None => v1_rt::concat(
+            v1_rt::concat(v1_rt::concat("m:".to_string(), owner_module.clone()), ":".to_string()),
+            requirement.resource.name.clone(),
+        ),
     }
 }
 

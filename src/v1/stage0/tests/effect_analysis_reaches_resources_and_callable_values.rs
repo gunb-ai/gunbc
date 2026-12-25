@@ -138,7 +138,7 @@ fn a_parameter_default_effect_reaches_the_purity_row_not_service_names() {
     assert_eq!(
         reached_keys_of("setsw.defhelper", "helper"),
         vec![
-            "s:n:setsw.Probe".to_string(),
+            "s:m:setsw.defhelper:setsw.Probe".to_string(),
             "d:std.resources.Clock".to_string()
         ],
         "the purity reach carries BOTH effects the helper reaches only through parameter defaults"
@@ -152,7 +152,7 @@ fn a_parameter_default_effect_reaches_the_purity_row_not_service_names() {
     assert_eq!(
         reached_keys_of("setsw.deftop", "top"),
         vec![
-            "s:n:setsw.Probe".to_string(),
+            "s:m:setsw.defhelper:setsw.Probe".to_string(),
             "d:std.resources.Clock".to_string()
         ],
         "the caller inherits the whole reach from the helper's defaults even though it passes both arguments"
@@ -255,7 +255,65 @@ fn a_function_passed_as_a_value_marks_the_row_undetermined_whereas_a_pure_lambda
     );
     assert_eq!(
         reached_keys_of("setsw.valtop", "calls_service"),
-        vec!["s:n:setsw.Probe".to_string()],
+        vec!["s:m:setsw.valtop:setsw.Probe".to_string()],
         "the semantics authority feeds the purity reach; the two agree on a plain service method call"
+    );
+}
+
+#[test]
+fn a_service_named_as_a_value_marks_the_row_and_its_caller_undetermined() {
+    // DemandShareReach::node in v1_interpreter.rs refuses `a service referenced as a value`
+    // (VarBindingKind::ServiceValueBinding, produced by the qualified service spine projection in
+    // v1.compiler.infer): it cannot say what the receiver will be asked to do. The walk now
+    // records that fact on the row instead of dropping the reference. service_names stays empty,
+    // so no emission decision follows from a service merely named.
+    let sources: Rc<im::Vector<Rc<SourceFile>>> = Rc::new(im::vector![
+        source(
+            "setsw/svcdecl.dag",
+            "module setsw.svcdecl\nservice setsw.Probe {\n  operation Ping {\n    input { tag: String }\n    output { line: String from \"stdout\" }\n    readonly\n    transport shell { argv: [\"echo\", \"{tag}\"] }\n    exit {\n      0 => Unit\n    }\n  }\n}\n",
+        ),
+        source(
+            "setsw/svctop.dag",
+            "module setsw.svctop\nimport setsw.svcdecl { setsw.Probe }\nfn takes(svc: setsw.Probe, tag: String) -> String { tag }\nfn ref_it(tag: String) -> String { takes(svc: setsw.Probe, tag: tag) }\nfn top(tag: String) -> String { ref_it(tag: tag) }\n",
+        ),
+    ]);
+    let resolved = compile_to_resolved(sources);
+    let graph = resolved
+        .graph
+        .clone()
+        .expect("the two-module closure resolves");
+    let reached_keys_of = |module: &str, decl: &str| -> Vec<String> {
+        row_in(&graph.item_registry, module, decl)
+            .reached_effects
+            .iter()
+            .map(|entry| entry.key().clone())
+            .collect()
+    };
+    let services_of = |module: &str, decl: &str| -> Vec<String> {
+        row_in(&graph.item_registry, module, decl)
+            .service_names
+            .iter()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        reached_keys_of("setsw.svctop", "ref_it"),
+        vec!["u:setsw.svctop.ref_it:service_referenced_as_value:setsw.Probe".to_string()],
+        "the enclosing function records the service it names as an argument"
+    );
+    assert_eq!(
+        reached_keys_of("setsw.svctop", "top"),
+        vec!["u:setsw.svctop.ref_it:service_referenced_as_value:setsw.Probe".to_string()],
+        "the caller inherits it, so the undetermined reach never reads as pure above the reference"
+    );
+    assert_eq!(
+        reached_keys_of("setsw.svctop", "takes"),
+        Vec::<String>::new(),
+        "a service-TYPED parameter is a binding, not a reference to a service value: nothing to record"
+    );
+    assert_eq!(
+        services_of("setsw.svctop", "ref_it"),
+        Vec::<String>::new(),
+        "a service named as a value never enters the emission field"
     );
 }

@@ -31,21 +31,12 @@ type ReachedEffect
 fn reached_resource_key(requirement: ResourceRequirement, owner_module: String) -> String {
   match requirement.resource.declaration {
     Present { value: d } => concat("d:", d.module_path as String, ".", d.decl_name as String)
-    Absent =>
-      if v1.std.core.qualified_last_segment(name: requirement.resource.name) != requirement.resource.name {
-        concat("n:", requirement.resource.name)
-      } else {
-        concat("m:", owner_module, ":", requirement.resource.name)
-      }
+    Absent => concat("m:", owner_module, ":", requirement.resource.name)
   }
 }
 
 fn reached_service_key(service_name: String, owner_module: String) -> String {
-  if v1.std.core.qualified_last_segment(name: service_name) != service_name {
-    concat("s:n:", service_name)
-  } else {
-    concat("s:m:", owner_module, ":", service_name)
-  }
+  concat("s:m:", owner_module, ":", service_name)
 }
 
 fn reached_effect_key(effect: ReachedEffect) -> String {

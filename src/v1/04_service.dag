@@ -54,6 +54,7 @@ type CalleeEdge
   | LocalBindingCallee { name: String, call_site: std.types.SourceSpan }
   | UnresolvedCallee { spelling: String, call_site: std.types.SourceSpan }
   | ValueReferenceCallee { name: String, call_site: std.types.SourceSpan }
+  | ServiceReferenceCallee { name: String, call_site: std.types.SourceSpan }
   | PlainMethodCallee { name: String, call_site: std.types.SourceSpan }
 
 type MarkedCalleeEdge {
@@ -186,8 +187,24 @@ fn callee_edge_dedup_key(edge: CalleeEdge) -> CalleeEdgeDedup {
     FunctionValueCallee { call_site: _ } => Tracked { key: "v:" }
     LocalBindingCallee { name: n, call_site: _ } => Tracked { key: concat("l:", n) }
     ValueReferenceCallee { name: n, call_site: _ } => Tracked { key: concat("r:", n) }
+    ServiceReferenceCallee { name: n, call_site: _ } => Tracked { key: concat("s:", n) }
     PlainMethodCallee { name: n, call_site: _ } => Tracked { key: concat("m:", n) }
     PrimitiveCallee => NotTracked
+  }
+}
+
+fn service_receiver_is_value_reference(texpr: v1.std.core.Node) -> Bool {
+  match texpr.expr_data {
+    v1.std.core.ExprMethodCall { method_semantics: ms } =>
+      match ms {
+        Present { value: v1.std.core.ServiceMethodSemantics { service_name: _, op_params: _ } } =>
+          match v1.std.core.method_receiver(texpr: texpr).expr_data {
+            v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.ServiceValueBinding } } => true
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
   }
 }
 
@@ -216,6 +233,8 @@ fn collect_declaration_effect_sources_into(texpr: v1.std.core.Node, acc: EffectS
       match bk {
         Present { value: v1.std.core.FunctionValueBinding } =>
           push_callee_edge(acc: acc, edge: ValueReferenceCallee { name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span }, from_default: from_default)
+        Present { value: v1.std.core.ServiceValueBinding } =>
+          push_callee_edge(acc: acc, edge: ServiceReferenceCallee { name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: source_indices), call_site: texpr.span }, from_default: from_default)
         _ => acc
       }
     _ => acc
@@ -229,7 +248,8 @@ fn collect_declaration_effect_sources_into(texpr: v1.std.core.Node, acc: EffectS
       )
     _ => after_services
   }
-  texpr.children |> fold(init: after_edges, f: (a, child) =>
+  let kids = if service_receiver_is_value_reference(texpr: texpr) { texpr.children |> std.algebra.skip(n: 1) } else { texpr.children }
+  kids |> fold(init: after_edges, f: (a, child) =>
     collect_declaration_effect_sources_into(texpr: child, acc: a, from_default: from_default, source_indices: source_indices)
   )
 }
@@ -335,6 +355,10 @@ fn fold_callee_effects(called: List<MarkedCalleeEdge>, owner: v1.std.core.Declar
         services: a.services,
         effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("function_referenced_as_value:", n), call_site: call_site))
       }
+      ServiceReferenceCallee { name: n, call_site: call_site } => CalleeEffectAccum {
+        services: a.services,
+        effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("service_referenced_as_value:", n), call_site: call_site))
+      }
       PlainMethodCallee { name: n, call_site: call_site } => CalleeEffectAccum {
         services: a.services,
         effects: list_push(a.effects, v1.compiler.infer_items.undetermined_effect_of(owner_module: owner.owner_module_path, decl_name: owner.decl_name, cause: concat("method_without_semantics:", n), call_site: call_site))
@@ -419,6 +443,7 @@ fn unresolved_callee_edges(module_callees: List<ModuleCallees>) -> List<EffectIn
           FunctionValueCallee { call_site: _ } => []
           LocalBindingCallee { name: _, call_site: _ } => []
           ValueReferenceCallee { name: _, call_site: _ } => []
+          ServiceReferenceCallee { name: _, call_site: _ } => []
           PlainMethodCallee { name: _, call_site: _ } => []
         }
       )
@@ -446,6 +471,7 @@ fn unjoinable_callee_edges(module_callees: List<ModuleCallees>, registry: Map<St
                 PrimitiveCallee => []
                 UnresolvedCallee { spelling: _, call_site: _ } => []
                 ValueReferenceCallee { name: _, call_site: _ } => []
+                ServiceReferenceCallee { name: _, call_site: _ } => []
                 PlainMethodCallee { name: _, call_site: _ } => []
               }
             )

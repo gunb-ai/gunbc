@@ -240,6 +240,27 @@ pub struct DeclarationEffectSources {
     pub edges: Rc<Vec<Rc<MarkedCalleeEdge>>>,
 }
 
+pub fn service_receiver_is_value_reference(texpr: Rc<crate::v1_std_core::Node>) -> bool {
+    match (*texpr.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprMethodCall { method_semantics, .. } => {
+            match method_semantics.as_deref().cloned() {
+                Some(crate::v1_std_core::MethodSemantics::ServiceMethodSemantics { .. }) => {
+                    let receiver = crate::v1_std_core::method_receiver(texpr.clone());
+                    match (*receiver.expr_data.clone()).clone() {
+                        crate::v1_std_core::ExprData::ExprVar { binding_kind, .. } => matches!(
+                            binding_kind.as_deref(),
+                            Some(crate::v1_std_core::VarBindingKind::ServiceValueBinding)
+                        ),
+                        _ => false,
+                    }
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 pub fn collect_declaration_effect_sources_into(
     texpr: Rc<Node>,
     acc: Rc<EffectSourceAccum>,
@@ -309,6 +330,19 @@ pub fn collect_declaration_effect_sources_into(
                             from_default.clone(),
                         )
                     }
+                    Some(crate::v1_std_core::VarBindingKind::ServiceValueBinding) => {
+                        push_callee_edge(
+                            acc.clone(),
+                            Rc::new(CalleeEdge::ServiceReferenceCallee {
+                                name: crate::v1_std_core::expr_var_name_at(
+                                    texpr.clone(),
+                                    source_indices.clone(),
+                                ),
+                                call_site: texpr.span.clone(),
+                            }),
+                            from_default.clone(),
+                        )
+                    }
                     _ => acc.clone(),
                 }
             }
@@ -328,7 +362,13 @@ pub fn collect_declaration_effect_sources_into(
             ),
             _ => after_services.clone(),
         };
-        texpr.children.clone().iter().cloned().fold(
+        let kids: Rc<Vec<Rc<crate::v1_std_core::Node>>> =
+            if service_receiver_is_value_reference(texpr.clone()) {
+                Rc::new(v1_rt::list_skip(&texpr.children.clone(), 1))
+            } else {
+                texpr.children.clone()
+            };
+        kids.iter().cloned().fold(
             after_edges.clone(),
             |a: Rc<EffectSourceAccum>, child: Rc<crate::v1_std_core::Node>| {
                 collect_declaration_effect_sources_into(
@@ -407,6 +447,10 @@ pub enum CalleeEdge {
         name: String,
         call_site: Rc<crate::std_types::SourceSpan>,
     },
+    ServiceReferenceCallee {
+        name: String,
+        call_site: Rc<crate::std_types::SourceSpan>,
+    },
     PlainMethodCallee {
         name: String,
         call_site: Rc<crate::std_types::SourceSpan>,
@@ -429,6 +473,9 @@ impl CalleeEdge {
                 call_site: __val, ..
             } => __val.clone(),
             CalleeEdge::ValueReferenceCallee {
+                call_site: __val, ..
+            } => __val.clone(),
+            CalleeEdge::ServiceReferenceCallee {
                 call_site: __val, ..
             } => __val.clone(),
             CalleeEdge::PlainMethodCallee {
@@ -527,6 +574,11 @@ pub fn callee_edge_dedup_key(edge: Rc<CalleeEdge>) -> Rc<CalleeEdgeDedup> {
         crate::v1_compiler_infer_service::CalleeEdge::ValueReferenceCallee { name: n, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
                 key: v1_rt::concat("r:".to_string(), n.clone()),
+            })
+        }
+        crate::v1_compiler_infer_service::CalleeEdge::ServiceReferenceCallee { name: n, .. } => {
+            Rc::new(CalleeEdgeDedup::Tracked {
+                key: v1_rt::concat("s:".to_string(), n.clone()),
             })
         }
         crate::v1_compiler_infer_service::CalleeEdge::PlainMethodCallee { name: n, .. } => {
@@ -699,6 +751,23 @@ pub fn fold_callee_effects(
                         owner.decl_name.clone(),
                         v1_rt::concat(
                             "function_referenced_as_value:".to_string(),
+                            n.clone(),
+                        ),
+                        call_site.clone(),
+                    ),
+                ),
+            }),
+            crate::v1_compiler_infer_service::CalleeEdge::ServiceReferenceCallee {
+                name: n, call_site, ..
+            } => Rc::new(CalleeEffectAccum {
+                services: a.services.clone(),
+                effects: v1_rt::rc_list_push(
+                    a.effects.clone(),
+                    crate::v1_compiler_infer_items::undetermined_effect_of(
+                        owner.owner_module_path.clone(),
+                        owner.decl_name.clone(),
+                        v1_rt::concat(
+                            "service_referenced_as_value:".to_string(),
                             n.clone(),
                         ),
                         call_site.clone(),
@@ -962,6 +1031,7 @@ pub fn unresolved_callee_edges(
     crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::ValueReferenceCallee { .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::ServiceReferenceCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::PlainMethodCallee { .. } => Rc::new(vec![]),
 }).iter().cloned()); } __result })).iter().cloned()); } __result })).iter().cloned());
         }
@@ -1002,6 +1072,7 @@ pub fn unjoinable_callee_edges(
     crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::ValueReferenceCallee { .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::ServiceReferenceCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::PlainMethodCallee { .. } => Rc::new(vec![]),
 }).iter().cloned()); } __result })
     },
