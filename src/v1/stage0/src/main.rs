@@ -638,19 +638,12 @@ const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 /// Whether the environment spells the local route: `GUNBC_TEST_ROUTE=local`, with the
 /// surrounding space not part of the word.
 ///
-/// Its own body because two readers ask the same question: the route below, and the emitted
-/// host body, which hands the answer to `gunbc.test_route` as `env_spells_local`.
 fn test_route_env_spells_local(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(TEST_ROUTE_ENV).as_deref().map(str::trim) == Some("local")
 }
 
 /// Whether one `--source-root` names a corpus root a remote-build serving host reads.
 ///
-/// The spelling is normalised FIRST, because `layout_root_is_governed` is an exact membership
-/// test over `LAYOUT_GOVERNED_ROOTS`: without it "./src/v2/" answers not-governed and a
-/// request that names the default pair refuses. The emitted host body hands the answer to
-/// `gunbc.test_route` as that root's `governed` field, and the refusal below names the root as
-/// normalised here.
 fn test_route_root_normalized(candidate: &str) -> String {
     candidate
         .trim_start_matches("./")
@@ -658,10 +651,6 @@ fn test_route_root_normalized(candidate: &str) -> String {
         .to_string()
 }
 
-/// Whether one `--source-root` names a corpus root a serving host reads, asked of the
-/// normalised spelling. Both halves are the host's: the emitted body hands the answer to
-/// `gunbc.test_route` as that root's `governed` field, and the refusal names roots as
-/// `test_route_root_normalized` spells them.
 fn test_route_root_is_governed(candidate: &str) -> bool {
     layout_root_is_governed(&test_route_root_normalized(candidate))
 }
@@ -979,9 +968,6 @@ fn compile_route_unpinned(
 mod test_route_host_readings_tests {
     use super::*;
 
-    /// H1. The environment spells the local route only when the word is `local`, and the
-    /// surrounding space is not part of the word: `" local "` is the scripted spelling, while
-    /// `remote`, a blank and the absent variable all leave the request to the route's other arms.
     #[test]
     fn the_route_env_spells_local_only_when_trimmed() {
         let at = |value: &'static str| {
@@ -1000,9 +986,6 @@ mod test_route_host_readings_tests {
         );
     }
 
-    /// H2. A served unit needs a NON-BLANK `GUNBC_WORKSPACE_ROOT` (the served claim run is
-    /// itself a `gunbc test`, and forwarding it again would loop), and CI needs the word
-    /// `true`: `"false"`, `"TRUE"` and the absent variable are not CI.
     #[test]
     fn a_served_unit_needs_a_nonblank_root_and_ci_the_word_true() {
         let one = |name: &'static str, value: &'static str| {
@@ -1034,10 +1017,6 @@ mod test_route_host_readings_tests {
         );
     }
 
-    /// H3. The governed answer reads the root, not the spelling: `layout_root_is_governed`
-    /// matches exactly, so `./dag/` answers governed only because the host strips `./` and the
-    /// trailing `/` first. The un-governed half matters as much: a request naming `src/v1`
-    /// refuses, and a spelling that failed to normalise would hide that.
     #[test]
     fn the_root_spelling_is_normalised_before_the_governed_answer() {
         for name in ["dag", "./dag", "./dag/", "dag/"] {
@@ -1058,9 +1037,6 @@ mod test_route_host_readings_tests {
                 "{name} is not a root a serving host reads"
             );
         }
-        // The spelling a refusal will carry, pinned beside the answer it produces: the emitted
-        // body hands THIS string to the module as the root's name, so an un-normalised name in
-        // a refusal is a fault here and not in the module.
         for (spelled, named) in [
             ("dag", "dag"),
             ("./dag", "dag"),
@@ -1089,39 +1065,19 @@ mod test_route_host_readings_tests {
 mod test_route_emitted_entry_tests {
     use super::*;
 
-    /// Set in the child only, so `cargo test` on its own never spawns itself: the children
-    /// return without running unless the parent asked for them by name (`--exact`).
     const CHILD: &str = "GUNBC_TEST_ROUTE_EMITTED_CHILD";
 
-    /// How long a child may take before the row calls it a hang. A refusal costs the client's
-    /// startup and nothing else, so anything past this is a route that went past its refusal
-    /// into work.
     const CHILD_LIMIT_SECS: u64 = 60;
 
-    /// Run one child through the emitted entry and bring back what it ended with: the status it
-    /// exited with and everything it printed on stderr (`Verdict::apply` prints there).
-    ///
-    /// A row whose route is wrong does not refuse: it RUNS, and one of these operands names a
-    /// heavy build. So the row cannot be trusted to come back on its own, and two things keep
-    /// that from costing the checkout anything. The child is KILLED if it does not end within
-    /// `CHILD_LIMIT_SECS`, and the row goes red saying it did not end. And the child runs in its
-    /// OWN EMPTY DIRECTORY with its own `CARGO_TARGET_DIR`, so a build that started anyway could
-    /// neither read nor write the checkout's own target folder, and the receipt the remote client
-    /// writes for a wrongly-remote route lands there too.
-    ///
-    /// THE CHILD CANNOT MAKE A SERVICE CALL. With no identity file named and no `HOME` to fall
-    /// back on, the remote client refuses locally (`IdentityUnconfigured`) before it can reach a
-    /// host, so a route that wrongly chose Remote answers with that refusal where the row expects
-    /// another text. `GUNBC_TEST_ROUTE`, `GUNBC_WORKSPACE_ROOT` and `GITHUB_ACTIONS` are cleared
-    /// too: the environment must not answer the place for a request under test.
     fn spawned(test_name: &str, named: &[(&str, &str)]) -> (i32, String) {
-        use std::io::Read;
         let dir = std::env::temp_dir().join(format!(
             "gunbc-emitted-entry-{}-{}",
             std::process::id(),
             test_name.rsplit("::").next().unwrap_or(test_name)
         ));
         std::fs::create_dir_all(&dir).expect("the child gets a directory of its own");
+        let err_path = dir.join("stderr.log");
+        let err_file = std::fs::File::create(&err_path).expect("the child's stderr file");
         let mut command = std::process::Command::new(std::env::current_exe().expect("test exe"));
         command
             .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
@@ -1133,8 +1089,8 @@ mod test_route_emitted_entry_tests {
             .env_remove("GUNBC_WORKSPACE_ROOT")
             .env_remove("GITHUB_ACTIONS")
             .env_remove(TEST_ROUTE_ENV)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::from(err_file));
         for (name, value) in named {
             command.env(name, *value);
         }
@@ -1146,8 +1102,6 @@ mod test_route_emitted_entry_tests {
                 Ok(None) => {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     if started.elapsed() >= std::time::Duration::from_secs(CHILD_LIMIT_SECS) {
-                        // `start_kill` is not used: the seed's own child control goes through
-                        // libc, and the row must not depend on a helper's availability.
                         unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGKILL) };
                         let _ = child.wait();
                         panic!(
@@ -1159,20 +1113,14 @@ mod test_route_emitted_entry_tests {
                 Err(why) => panic!("the emitted-entry child could not be waited on: {why}"),
             }
         };
-        let mut printed = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            stderr
-                .read_to_string(&mut printed)
-                .expect("the child's stderr is readable");
-        }
+        let printed = std::fs::read_to_string(&err_path).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
         (status.code().unwrap_or(-1), printed)
     }
 
-    /// The one call every child makes: the emitted body, with what clap would have handed it.
-    /// Nothing here is host-side intelligence -- the body is the place the readings happen.
     fn run_entry(
         operands: &[&str],
+        hermetic: bool,
         dry_run: bool,
         source_roots: &[&str],
         host: Option<String>,
@@ -1181,7 +1129,7 @@ mod test_route_emitted_entry_tests {
         gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(
             &RetainedCliHost { dry_run },
             operands.iter().map(|name| name.to_string()).collect(),
-            true,
+            hermetic,
             false,
             false,
             None,
@@ -1192,9 +1140,6 @@ mod test_route_emitted_entry_tests {
         )
     }
 
-    /// A declared label asked to run HERE. By default such a label runs remotely, so the
-    /// `--local` the row passes is what brings it to the path that must refuse: no local-provider
-    /// entry admits a declared row.
     #[test]
     fn child_a_declared_label_asked_to_run_here() {
         if std::env::var(CHILD).is_err() {
@@ -1203,17 +1148,13 @@ mod test_route_emitted_entry_tests {
         run_entry(
             &["//gunbc/instruments:clippy"],
             false,
+            false,
             &["dag", "src/v2"],
             None,
             true,
         )
     }
 
-    /// A declared label beside an instrument that is not one. The declared half runs remotely and
-    /// the other runs here, which is a mixed batch. Read the other way -- the declared answer lost
-    /// -- both halves would be local, the route would answer Local, and the child would be in the
-    /// producer kernel instead of refusing, which is what the time limit and the private directory
-    /// are there for.
     #[test]
     fn child_a_declared_label_with_an_undeclared_instrument() {
         if std::env::var(CHILD).is_err() {
@@ -1268,10 +1209,6 @@ mod test_route_emitted_entry_tests {
         )
     }
 
-    /// A declared label asked to run here is refused by the producer hand-off, at exit 2, naming
-    /// the label, its row, the missing local entry and the piece that owes it. Such a label runs
-    /// remotely by default, so the row asks for it with `--local`: that is the only path on which
-    /// the seed meets a declared row locally.
     #[test]
     fn the_emitted_entry_refuses_a_declared_label_asked_to_run_here() {
         let (status, printed) = spawned(
@@ -1293,12 +1230,6 @@ mod test_route_emitted_entry_tests {
         }
     }
 
-    /// The declared answer is handed in PER OPERAND, and one proof is the shape of a mixed batch:
-    /// the declared label is the remote half and the undeclared instrument is named as the local
-    /// one. The wrong answers are both closed: lose the answer and neither operand is remote, so
-    /// the child answers Local and reaches the producer kernel rather than this text (and the
-    /// clock, and its own directory); mark both remote and the child answers the inert remote
-    /// client's refusal instead of naming anyone.
     #[test]
     fn the_emitted_entry_counts_a_declared_label_as_the_remote_half_of_a_mixed_batch() {
         let (status, printed) = spawned(
@@ -1322,10 +1253,6 @@ mod test_route_emitted_entry_tests {
         );
     }
 
-    /// The instrument is NOT a declared label, so it runs here while the claim runs remotely,
-    /// and the mixed refusal names it among the local ones. A declared answer wrongly handed in
-    /// for it would make the whole batch remote: no mixed refusal, and the inert client's
-    /// refusal in its place.
     #[test]
     fn the_emitted_entry_hands_the_declared_answer_per_operand_not_for_the_batch() {
         let (status, printed) = spawned(
@@ -1345,11 +1272,6 @@ mod test_route_emitted_entry_tests {
         }
     }
 
-    /// One root pair read through the emitted entry, both ways: `./dag/` is the governed pair
-    /// spelled with a leading `./` and a trailing `/`, so the request passes the root question
-    /// and answers with the dry-run refusal; a root no serving host reads answers with the
-    /// unserved refusal that names IT and not the governed one. The two texts differ exactly on
-    /// the governed answer the body hands in, normalised.
     #[test]
     fn the_emitted_entry_hands_the_governed_answer_for_a_normalised_root() {
         let cases: [(&str, &[&str], &str); 2] = [

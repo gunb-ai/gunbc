@@ -17879,9 +17879,6 @@ fn test_producer_kernel_options_path(method: String) -> String {
   }
 }
 
-/// The route the emitted body asks, by the MODULE's path: the decision lives in
-/// `gunbc.test_route`, and the body reaches for the module's entry and its own arms, so the
-/// seed keeps no second route enum to keep in step with the first.
 fn test_producer_route_call(method: String) -> String {
   if method == "invoke_bound_target_producer" {
     "super::gunbc_test_route::test_route"
@@ -17926,21 +17923,12 @@ fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomma
   if slot == "@host.dry_run" {
     "        cli_host.dry_run,\n"
   } else if slot == "@route_operands" {
-    // An operand is a record: its text as the row spelled it, and the declared-label answer the
-    // host reads from the instrument registry. The module never reaches for the registry; the
-    // claim question is the module's own, read from the text.
-    concat("        &operands\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteOperand {\n                text: name.clone(),\n                declared_operation_label: v1_compiler::cli_run::target_invocation_host::operand_is_declared_operation_label(name),\n            })\n, collect_route_list(element: "TestRouteOperand"))
+    concat("        &operands\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteOperand {\n                text: name.clone(),\n                declared_operation_label: v1_compiler::cli_run::target_invocation_host::operand_is_declared_operation_label(name),\n            })\n", collect_route_list(element: "TestRouteOperand"))
   } else if slot == "@route_source_roots" {
-    // A corpus root is a record too: named as the host normalises it (a refusal names roots that
-    // way) and governed by the host's answer, which is an exact membership test only after that
-    // normalisation.
-    concat("        &source_roots\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteSourceRoot {\n                name: super::test_route_root_normalized(name),\n                governed: super::test_route_root_is_governed(name),\n            })\n, collect_route_list(element: "TestRouteSourceRoot"))
+    concat("        &source_roots\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteSourceRoot {\n                name: super::test_route_root_normalized(name),\n                governed: super::test_route_root_is_governed(name),\n            })\n", collect_route_list(element: "TestRouteSourceRoot"))
   } else if slot == "@env_spells_local" {
-    // The word this host's environment spells for the local route, read by the host's own body.
     "        super::test_route_env_spells_local(&|name| std::env::var(name).ok()),\n"
   } else if slot == "@env_places_here" {
-    // The served unit and CI, the same question the compile route asks, answered before the
-    // module is entered: the module takes the fact, not the environment.
     "        super::runs_here_by_environment(&|name| std::env::var(name).ok()),\n"
   } else {
     let ty = cli_dispatch_field_type(sub: sub, field: slot)
@@ -17953,9 +17941,6 @@ fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomma
   }
 }
 
-/// The one way the emitted body closes a `map` into the list type a mirrored module takes: a
-/// mirrored `std.types.List<T>` is `im::Vector<T>` whatever alias the calling file has for `Vec`,
-/// so the type is named rather than inherited.
 fn collect_route_list(element: String) -> String {
   "            .collect::<::im::Vector<super::gunbc_test_route::" + element + ">>(),\n"
 }
