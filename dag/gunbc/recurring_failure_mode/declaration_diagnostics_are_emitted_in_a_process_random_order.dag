@@ -1,0 +1,25 @@
+module gunbc.recurring_failure_mode.declaration_diagnostics_are_emitted_in_a_process_random_order
+
+
+data declaration_diagnostics_are_emitted_in_a_process_random_order: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "declaration_diagnostics_are_emitted_in_a_process_random_order" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "the stage that resolves a module's type declarations takes its candidates in an order the source declares, so the rows it produces have one order for one program",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: two compiles of one unchanged program by one binary report the same diagnostics of its type declarations in different orders. resolve_env_bindings (src/v1/04_infer.dag) takes its candidates from map_values over env.bindings, a map keyed by intern id; the emitted runtime realizes that map as im::HashMap with its default RandomState hasher (src/v1/stage0/src/v1_rt.rs), which is seeded per process, and topo_resolve_types keeps the order it is given.",
+    "OBSERVED at compiler dfae4ff1aa9: a module of eight record types, each with one field of an undeclared type, compiled eight times, gave the same eight unresolved-type errors in eight different orders. CONTROL, same binary: a module whose errors all lie in function bodies (unknown callee and missing field, twelve functions) gave one order in six compiles.",
+    "HARM: a consumer that judges a POSITION in the list, not its members, can change its verdict with nothing changed. gunbc.instruments.multi_module_compile_fixture row_primary_blocking_class reads the first blocking row; an equality of two ordered row lists fails between two honest runs; an author sees the same errors shuffled at each start.",
+    "SCOPE: rows of type declarations only; rows from function bodies kept their order. Read at the same revision: of the claims that use row_primary_blocking_class none has a fixture in which type declarations raise two blocking classes, so no claim is known to flip today.",
+    "RECOGNITION RULE: use row_primary_blocking_class only where the fixture has one blocking class, otherwise count by class; compare two diagnostic lists as multisets. ADJACENT, NOT THIS CLASS: host_ordered_collection_reaches_an_emitted_artifact is about emitted bytes, portable_value_map_order_is_process_random about the interpreter's portable values.",
+    "RUNG: found at MITIGATABLE, the members are right and only their order is not. CEILING: STRUCTURALLY GUARANTEED, the declaration order is a fact of the source. NEXT TRIGGER: the rung field. Found by wise-deer-728 while comparing cached with fresh compiles.",
+  ],
+  evidence: [],
+}
