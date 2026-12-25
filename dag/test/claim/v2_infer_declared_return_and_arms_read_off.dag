@@ -4,49 +4,64 @@ type V2roOutcome
   = V2roAccepted
   | V2roRefusedAt { stage: v2.std.node.Symbol, reason: v2.std.node.Symbol }
 
-data v2ro_peer_text: String = "module k.a\n\ntype Sum = A { v: Int } | B\n\ntype Rec { v: Int }\n\ntype Out<T> = Ok { value: T } | Bad { r: Rec }\n\nfn make_record() -> Rec { Rec { v: 1 } }\n\nfn make_sum() -> Sum { A { v: 1 } }\n\nfn make_ok(n: Int) -> Out<Int> { Ok { value: n } }\n"
+data v2ro_peer_text: String = "module k.a\n\ntype Sum = A { v: Int } | B\n\ntype Rec { v: Int }\n\ntype Out<T> = Ok { value: T } | Bad { r: Rec }\n\nfn make_record() -> Rec { Rec { v: 1 } }\n\nfn make_sum() -> Sum { A { v: 1 } }\n\nfn make_ok(n: Int) -> Out<Int> { Ok { value: n } }\n\nfn take_sum(s: Sum) -> Int { 1 }\n"
 
-data v2ro_peer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
-  kind: v2.std.artifact.SourceFile,
-  id: ^v2ro_peer_artifact,
-  file_path: "src/v2/pilot/v2ro_peer.dag"
+data v2ro_peer_lean_text: String = "module k.a\n\ntype Rec { v: Int }\n"
+
+data v2ro_plain_consumer_text: String = "module k.b\n\nfn probe() -> Int { 1 }\n"
+
+fn v2ro_witness(carried: String, id: v2.std.node.Symbol, file_path: String, unit: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: carried, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: file_path },
+    compilation_unit: unit,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
 }
 
-data v2ro_consumer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
-  kind: v2.std.artifact.SourceFile,
-  id: ^v2ro_consumer_artifact,
-  file_path: "src/v2/pilot/v2ro_consumer.dag"
-}
-
-fn v2ro_assemble(consumer: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
-  v2.compiler.program_assembly.assemble_program_from_ingest(
+fn v2ro_outcome(peer: String, consumer: String, dotted: String) -> V2roOutcome {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: std.algebra.Cons {
-      head: v2.compiler.source_authority.DagSourceReadWitness {
-        source: extdeps.communication.medium.Medium { carried: v2ro_peer_text, fidelity: extdeps.communication.medium.Lossless },
-        artifact: v2ro_peer_artifact,
-        compilation_unit: ^v2ro_peer_cu,
-        source_root: v2.std.cross_tree.import_model.V2Tree
-      },
+      head: v2ro_witness(carried: peer, id: ^v2ro_peer_artifact, file_path: "src/v2/pilot/v2ro_peer.dag", unit: ^v2ro_peer_cu),
       tail: std.algebra.Cons {
-        head: v2.compiler.source_authority.DagSourceReadWitness {
-          source: extdeps.communication.medium.Medium { carried: consumer, fidelity: extdeps.communication.medium.Lossless },
-          artifact: v2ro_consumer_artifact,
-          compilation_unit: ^v2ro_consumer_cu,
-          source_root: v2.std.cross_tree.import_model.V2Tree
-        },
+        head: v2ro_witness(carried: consumer, id: ^v2ro_consumer_artifact, file_path: "src/v2/pilot/v2ro_consumer.dag", unit: ^v2ro_consumer_cu),
         tail: std.algebra.Empty
       }
     },
     admission: v2.compiler.name_resolve.Admission {
-      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^probe, tail: std.algebra.Empty } },
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted) },
       imports: std.algebra.Empty
     },
     lm: v2.extdeps.languages.dag.dag_language_model()
-  )
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      V2roRefusedAt { stage: ^v2ro_stage_assemble, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          V2roRefusedAt { stage: ^v2ro_stage_infer, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+        v2.std.diagnostic.Accepted { value: obligated, diagnostics: _ } =>
+          match v2.compiler.refinement_discharge.discharge_refinement_obligations(t: obligated) {
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
+              V2roRefusedAt { stage: ^v2ro_stage_discharge, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => V2roAccepted
+          }
+      }
+  }
 }
 
-fn v2ro_outcome(consumer: String) -> V2roOutcome {
-  match v2ro_assemble(consumer: consumer) {
+fn v2ro_peer_only_outcome(peer: String, dotted: String) -> V2roOutcome {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2ro_witness(carried: peer, id: ^v2ro_peer_artifact, file_path: "src/v2/pilot/v2ro_peer.dag", unit: ^v2ro_peer_cu),
+      tail: std.algebra.Empty
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted) },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  ) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       V2roRefusedAt { stage: ^v2ro_stage_assemble, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
@@ -84,110 +99,122 @@ fn v2ro_refused_with(o: V2roOutcome, reason: v2.std.node.Symbol) -> Bool {
   }
 }
 
-fn v2ro_a() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { k.a.make_record() }\n")
+fn v2ro_sum_match(arm_a: String, arm_b: String) -> String {
+  concat(concat(concat("module k.b\n\nfn probe() -> k.a.Sum { match true { true => ", arm_a), ", false => "), concat(arm_b, " } }\n"))
 }
 
-fn v2ro_b() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { match true { true => k.a.make_sum(), false => k.a.make_record() } }\n")
+fn v2ro_out_match(arm_a: String, arm_b: String) -> String {
+  concat(concat(concat("module k.b\n\nfn probe() -> k.a.Out<Int> { match true { true => ", arm_a), ", false => "), concat(arm_b, " } }\n"))
 }
 
-fn v2ro_b2() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { match true { true => k.a.make_record(), false => k.a.make_sum() } }\n")
+fn v2ro_sum_if(arm_a: String, arm_b: String) -> String {
+  concat(concat(concat("module k.b\n\nfn probe() -> k.a.Sum { if true { ", arm_a), " } else { "), concat(arm_b, " } }\n"))
 }
 
-fn v2ro_c() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { if true { k.a.make_sum() } else { k.a.make_record() } }\n")
+fn v2ro_let_sum_match(arm_a: String, arm_b: String) -> String {
+  concat(concat(concat("module k.b\n\nfn probe() -> Int {\n  let x = match true { true => ", arm_a), ", false => "), concat(arm_b, " }\n  k.a.take_sum(x)\n}\n"))
 }
 
-fn v2ro_e() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Out<Int> { match true { true => k.a.make_ok(1), false => k.a.make_record() } }\n")
+fn v2ro_let_sum_if(arm_a: String, arm_b: String) -> String {
+  concat(concat(concat("module k.b\n\nfn probe() -> Int {\n  let x = if true { ", arm_a), " } else { "), concat(arm_b, " }\n  k.a.take_sum(x)\n}\n"))
 }
 
-fn v2ro_e2() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Out<Int> { match true { true => k.a.make_record(), false => k.a.make_ok(1) } }\n")
+test fn peer_alone_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_peer_only_outcome(peer: v2ro_peer_text, dotted: "k.a"))
 }
 
-fn v2ro_d() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { match true { true => k.a.make_sum(), false => k.a.make_sum() } }\n")
+test fn p0_plain_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_plain_consumer_text, dotted: "k.b"))
 }
 
-fn v2ro_d2() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Out<Int> { match true { true => k.a.make_ok(1), false => k.a.make_ok(2) } }\n")
-}
-
-fn v2ro_d3() -> V2roOutcome {
-  v2ro_outcome(consumer: "module k.b\n\nfn probe() -> k.a.Sum { if true { k.a.make_sum() } else { k.a.make_sum() } }\n")
+test fn p1_lean_peer_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_outcome(peer: v2ro_peer_lean_text, consumer: v2ro_plain_consumer_text, dotted: "k.b"))
 }
 
 test fn d_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_d())
+  v2ro_is_accepted(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_match(arm_a: "k.a.make_sum()", arm_b: "k.a.make_sum()"), dotted: "k.b"))
 }
 
 test fn d2_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_d2())
+  v2ro_is_accepted(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_out_match(arm_a: "k.a.make_ok(1)", arm_b: "k.a.make_ok(2)"), dotted: "k.b"))
 }
 
 test fn d3_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_d3())
-}
-
-test fn a_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_a())
+  v2ro_is_accepted(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_if(arm_a: "k.a.make_sum()", arm_b: "k.a.make_sum()"), dotted: "k.b"))
 }
 
 test fn a_refused_at_infer() -> Bool {
-  v2ro_refused_at(o: v2ro_a(), stage: ^v2ro_stage_infer)
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: "module k.b\n\nfn probe() -> k.a.Sum { k.a.make_record() }\n", dotted: "k.b"), stage: ^v2ro_stage_infer)
 }
 
-test fn b_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_b())
+test fn a_says_arrow_body_does_not_inhabit_declared_return() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: "module k.b\n\nfn probe() -> k.a.Sum { k.a.make_record() }\n", dotted: "k.b"), reason: ^arrow_body_does_not_inhabit_declared_return)
 }
 
 test fn b_refused_at_infer() -> Bool {
-  v2ro_refused_at(o: v2ro_b(), stage: ^v2ro_stage_infer)
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_match(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), stage: ^v2ro_stage_infer)
 }
 
-test fn b_match_arm_type_mismatch_said() -> Bool {
-  v2ro_refused_with(o: v2ro_b(), reason: ^infer_match_arm_type_mismatch)
-}
-
-test fn b2_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_b2())
+test fn b_says_arrow_body_does_not_inhabit_declared_return() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_match(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), reason: ^arrow_body_does_not_inhabit_declared_return)
 }
 
 test fn b2_refused_at_infer() -> Bool {
-  v2ro_refused_at(o: v2ro_b2(), stage: ^v2ro_stage_infer)
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_match(arm_a: "k.a.make_record()", arm_b: "k.a.make_sum()"), dotted: "k.b"), stage: ^v2ro_stage_infer)
 }
 
-test fn c_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_c())
+test fn b2_says_arrow_body_does_not_inhabit_declared_return() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_match(arm_a: "k.a.make_record()", arm_b: "k.a.make_sum()"), dotted: "k.b"), reason: ^arrow_body_does_not_inhabit_declared_return)
 }
 
 test fn c_refused_at_infer() -> Bool {
-  v2ro_refused_at(o: v2ro_c(), stage: ^v2ro_stage_infer)
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_if(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), stage: ^v2ro_stage_infer)
 }
 
-test fn c_arms_declare_conflicting_types_said() -> Bool {
-  v2ro_refused_with(o: v2ro_c(), reason: ^infer_arms_declare_conflicting_types)
-}
-
-test fn e_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_e())
+test fn c_says_arms_declare_conflicting_types() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_sum_if(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), reason: ^infer_arms_declare_conflicting_types)
 }
 
 test fn e_refused_at_infer() -> Bool {
-  v2ro_refused_at(o: v2ro_e(), stage: ^v2ro_stage_infer)
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_out_match(arm_a: "k.a.make_ok(1)", arm_b: "k.a.make_record()"), dotted: "k.b"), stage: ^v2ro_stage_infer)
 }
 
-test fn e2_accepted_through_infer() -> Bool {
-  v2ro_is_accepted(o: v2ro_e2())
+test fn e_says_arrow_body_does_not_inhabit_declared_return() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_out_match(arm_a: "k.a.make_ok(1)", arm_b: "k.a.make_record()"), dotted: "k.b"), reason: ^arrow_body_does_not_inhabit_declared_return)
 }
 
 test fn e2_refused_at_infer() -> Bool {
-  v2ro_refused_at(o: v2ro_e2(), stage: ^v2ro_stage_infer)
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_out_match(arm_a: "k.a.make_record()", arm_b: "k.a.make_ok(1)"), dotted: "k.b"), stage: ^v2ro_stage_infer)
 }
 
-test fn e2_match_arm_type_mismatch_said() -> Bool {
-  v2ro_refused_with(o: v2ro_e2(), reason: ^infer_match_arm_type_mismatch)
+test fn e2_says_arrow_body_does_not_inhabit_declared_return() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_out_match(arm_a: "k.a.make_record()", arm_b: "k.a.make_ok(1)"), dotted: "k.b"), reason: ^arrow_body_does_not_inhabit_declared_return)
+}
+
+test fn m1_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_let_sum_match(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), stage: ^v2ro_stage_infer)
+}
+
+test fn m1_says_match_arm_type_mismatch() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_let_sum_match(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), reason: ^infer_match_arm_type_mismatch)
+}
+
+test fn m2_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_let_sum_match(arm_a: "k.a.make_record()", arm_b: "k.a.make_sum()"), dotted: "k.b"), stage: ^v2ro_stage_infer)
+}
+
+test fn m2_says_match_arm_type_mismatch() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_let_sum_match(arm_a: "k.a.make_record()", arm_b: "k.a.make_sum()"), dotted: "k.b"), reason: ^infer_match_arm_type_mismatch)
+}
+
+test fn m3_accepted_through_infer() -> Bool {
+  v2ro_is_accepted(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_let_sum_match(arm_a: "k.a.make_sum()", arm_b: "k.a.make_sum()"), dotted: "k.b"))
+}
+
+test fn m4_refused_at_infer() -> Bool {
+  v2ro_refused_at(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_let_sum_if(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), stage: ^v2ro_stage_infer)
+}
+
+test fn m4_says_arms_declare_conflicting_types() -> Bool {
+  v2ro_refused_with(o: v2ro_outcome(peer: v2ro_peer_text, consumer: v2ro_let_sum_if(arm_a: "k.a.make_sum()", arm_b: "k.a.make_record()"), dotted: "k.b"), reason: ^infer_arms_declare_conflicting_types)
 }
