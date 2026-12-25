@@ -14495,7 +14495,7 @@ fn interpreter_service_matches(item: v1.std.core.Node, service: String, source_i
 fn acquisition_runtime_root(owner: String, module_node: v1.std.core.Node, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   (item.module_item_kind == v1.std.core.ModuleItemDataValue || item.module_item_kind == v1.std.core.ModuleItemService) &&
     fold(runtime_key_readers, init: false, f: (found, reader) => found || match reader {
-      WireContractShape { name: _ } => realization_wire_contract_read_row(item: item, source_indices: source_indices)
+      WireContractShape { name: _ } => realization_wire_contract_read_row(item: item, owner_module_path: owner, census: build_symbol_index_census_nodes(module_nodes: [module_node], source_indices: source_indices), source_indices: source_indices)
       DeclaredKeyRow { name: _, reader_module: m, row_name: n } => item.module_item_kind == v1.std.core.ModuleItemDataValue && m == owner && n == item.name
       RestCarrier { name: _ } => false
       OperationReference { name: _ } => false
@@ -14547,8 +14547,8 @@ fn equality_read_for_declaration(item: v1.std.core.Node, source_indices: Map<Str
   }
 }
 
-fn acquisition_contract_read(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
-  if !realization_wire_contract_read_row(item: item, source_indices: source_indices) { [] }
+fn acquisition_contract_read(item: v1.std.core.Node, owner_module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+  if !realization_wire_contract_read_row(item: item, owner_module_path: owner_module_path, census: census, source_indices: source_indices) { [] }
   else {
     match item.body {
       Absent => []
@@ -14589,7 +14589,7 @@ fn acquisition_module_reads(owner: String, items: List<v1.std.core.Node>, callee
 
 fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, module_node: v1.std.core.Node, free_positions: List<Int>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
   flat_map(runtime_key_readers, reader => match reader {
-    WireContractShape { name: _ } => acquisition_contract_read(item: item, source_indices: source_indices)
+    WireContractShape { name: _ } => acquisition_contract_read(item: item, owner_module_path: owner, census: build_symbol_index_census_nodes(module_nodes: [module_node], source_indices: source_indices), source_indices: source_indices)
     DeclaredKeyRow { name: _, reader_module: m, row_name: n } =>
       if owner == m && item.name == n && item.module_item_kind == v1.std.core.ModuleItemDataValue {
         runtime_key_declared_row_keys(row: item) |> map(key => ReadBinding { spelling: key })
@@ -14692,7 +14692,7 @@ fn runtime_key_reader_row_edges(module_node: v1.std.core.Node, item: v1.std.core
   fold(runtime_key_readers, init: [], f: (acc, r) =>
     match r {
       WireContractShape { name: _ } =>
-        concat(acc, realization_wire_contract_row_edges(item: item, source_indices: source_indices))
+        concat(acc, realization_wire_contract_row_edges(item: item, owner_module_path: v1.std.core.authored_name_at(source_indices: source_indices, node: module_node), census: build_symbol_index_census_nodes(module_nodes: [module_node], source_indices: source_indices), source_indices: source_indices))
       DeclaredKeyRow { name: name, reader_module: _, row_name: row_name } =>
         if item.module_item_kind == v1.std.core.ModuleItemDataValue && item.name == row_name {
           fold(runtime_key_declared_row_keys(row: item), init: acc, f: (a, key) => list_push(acc: a, item: RealizationEdge { reader: name, name: key, span: item.span }))
@@ -14751,40 +14751,34 @@ fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
      })
 }
 
-fn realization_wire_contract_read_row(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  if item.module_item_kind != v1.std.core.ModuleItemDataValue {
-    false
-  } else if item.name == "wire_contract" {
-    true
-  } else {
-    match item.type_annotation {
-      Present { value: ta } =>
-        realization_last_segment(
-          name: v1.std.core.authored_name_at(source_indices: source_indices, node: ta),
-          pos: 0,
-          length: string_length(s: v1.std.core.authored_name_at(source_indices: source_indices, node: ta)))
-          == "CoproductWireContract"
-        && match item.body {
-             Present { value: body } =>
-               realization_record_field_value(record: body, field_name: "coproduct", source_indices: source_indices) != none
-               && realization_record_field_value(record: body, field_name: "encoding", source_indices: source_indices) != none
-             Absent => false
-           }
-      Absent => false
-    }
+fn realization_wire_contract_read_row(item: v1.std.core.Node, owner_module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match v1.compiler.infer_types.declared_wire_contract_target_early(item: item, owner_module_path: owner_module_path, census: census, source_indices: source_indices) {
+    v1.compiler.infer_types.WireRowRejected { reason: _ } => false
+    _ => true
+  }
+}
+
+fn realization_module_wire_encoding_read_row(item: v1.std.core.Node, owner_module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match v1.compiler.infer_types.declared_module_wire_encoding_row_early(item: item, owner_module_path: owner_module_path, census: census, source_indices: source_indices) {
+    v1.compiler.infer_types.WireRowRejected { reason: _ } => false
+    _ => true
   }
 }
 
 fn realization_wire_contract_read_names(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  let census = build_symbol_index_census(modules: modules, source_indices: source_indices)
   fold(modules, init: [], f: (acc, m) =>
+    let owner = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
     fold(v1.std.core.module_items(n: m.module), init: acc, f: (a, item) =>
-      if !realization_wire_contract_read_row(item: item, source_indices: source_indices) { a }
-      else if v1.std.core.authored_name_at(source_indices: source_indices, node: item) == "wire_contract" {
+      if realization_module_wire_encoding_read_row(item: item, owner_module_path: owner, census: census, source_indices: source_indices) {
         fold(realization_wire_contract_alias_chain(modules: modules, current: m, start: item, source_indices: source_indices),
           init: list_push(acc: a, item: v1.std.core.authored_name_at(source_indices: source_indices, node: item)),
           f: (acc2, nm) => list_push(acc: acc2, item: nm))
       }
-      else { list_push(acc: a, item: v1.std.core.authored_name_at(source_indices: source_indices, node: item)) }))
+      else if realization_wire_contract_read_row(item: item, owner_module_path: owner, census: census, source_indices: source_indices) {
+        list_push(acc: a, item: v1.std.core.authored_name_at(source_indices: source_indices, node: item))
+      }
+      else { a }))
 }
 
 fn realization_wire_contract_alias_chain(modules: List<v1.compiler.resolve.ResolvedModule>, current: v1.compiler.resolve.ResolvedModule, start: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
@@ -14863,8 +14857,8 @@ fn realization_import_source_module(modules: List<v1.compiler.resolve.ResolvedMo
   }
 }
 
-fn realization_wire_contract_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
-  if !realization_wire_contract_read_row(item: item, source_indices: source_indices) { [] }
+fn realization_wire_contract_row_edges(item: v1.std.core.Node, owner_module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
+  if !realization_wire_contract_read_row(item: item, owner_module_path: owner_module_path, census: census, source_indices: source_indices) { [] }
   else {
     match realization_wire_contract_row_target(item: item, source_indices: source_indices) {
       Absent => []
