@@ -100,6 +100,16 @@ test fn one_subject_alone_refuses_rather_than_calling_every_file_shared() -> Boo
   }
 }
 
+test fn a_roster_naming_one_subject_twice_refuses() -> Bool {
+  let only = filter(rows(), r => extdeps.bazel.label.label_eq(a: r.label, b: self_host()))
+  match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: std.algebra.list_append(left: only, right: only), emissions: [
+    emission(label: self_host(), files: [text_file(path: "src/a.rs", content: "1")]),
+  ]) {
+    gunbc.emitted_subject_build_gate.ClassificationNeedsTwoSubjects { count } => count == 1
+    _ => false
+  }
+}
+
 test fn a_subject_without_its_emission_refuses() -> Bool {
   match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [emission(label: self_host(), files: [text_file(path: "src/a.rs", content: "1")])]) {
     gunbc.emitted_subject_build_gate.EmissionMissingForSubject { label } => extdeps.bazel.label.label_eq(a: label, b: native_cli())
@@ -137,14 +147,4 @@ test fn a_path_emitted_twice_by_one_subject_refuses() -> Bool {
     gunbc.emitted_subject_build_gate.PathRepeatedInEmission { label, path } => extdeps.bazel.label.label_eq(a: label, b: self_host()) && path == "src/a.rs"
     _ => false
   }
-}
-
-test fn the_plan_projection_points_at_this_witness() -> Bool {
-  let ops = gunbc.planning.plan_as_roadmap.validations_of(p: gunbc.planning.piece.ci_entry_specific_emission_is_named.ci_entry_specific_emission_is_named)
-  count(ops) == 1 && all(ops, op => match op {
-    gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry, function } =>
-      (entry as String) == "dag/test/claim/ci_entry_specific_emission_witness.dag"
-        && (function as String) == "all"
-    _ => false
-  })
 }

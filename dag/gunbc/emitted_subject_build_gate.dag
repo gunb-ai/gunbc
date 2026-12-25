@@ -53,7 +53,7 @@ type EmittedFileClassification
 
 type EmittedPathIndex {
   contents: std.types.Map<String, String>
-  repeated: std.types.List<String>
+  repeated: std.optional.Optional<String>
 }
 
 type IndexedSubjectEmission {
@@ -63,9 +63,12 @@ type IndexedSubjectEmission {
 }
 
 fn emitted_path_index(files: std.types.List<std.types.RenderedTextFile>) -> EmittedPathIndex {
-  fold(files, init: EmittedPathIndex { contents: std.algebra.empty_map(), repeated: [] }, f: fn(acc, file) {
+  fold(files, init: EmittedPathIndex { contents: std.algebra.empty_map(), repeated: std.optional.Absent }, f: fn(acc, file) {
     match std.algebra.map_lookup(m: acc.contents, key: file.path) {
-      std.optional.Present { value: _ } => EmittedPathIndex { contents: acc.contents, repeated: std.algebra.list_append(left: acc.repeated, right: [file.path]) }
+      std.optional.Present { value: _ } => match acc.repeated {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => EmittedPathIndex { contents: acc.contents, repeated: std.optional.Present { value: file.path } }
+      }
       std.optional.Absent => EmittedPathIndex { contents: std.algebra.map_insert(m: acc.contents, key: file.path, value: file.content), repeated: acc.repeated }
     }
   })
@@ -102,11 +105,16 @@ fn classified_subject_emission(subject: IndexedSubjectEmission, subjects: std.ty
 }
 
 fn indexed_emissions_classified(indexed: std.types.List<IndexedSubjectEmission>) -> EmittedFileClassification {
-  match first(filter(indexed, s => count(s.index.repeated) > 0)) {
-    std.optional.Present { value: s } => match first(s.index.repeated) {
-      std.optional.Present { value: path } => PathRepeatedInEmission { label: s.label, path: path }
-      std.optional.Absent => EmittedFilesClassified { subjects: [] }
+  match fold(indexed, init: std.optional.Absent, f: fn(acc, s) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => match s.index.repeated {
+        std.optional.Present { value: path } => std.optional.Present { value: PathRepeatedInEmission { label: s.label, path: path } }
+        std.optional.Absent => std.optional.Absent
+      }
     }
+  }) {
+    std.optional.Present { value: refusal } => refusal
     std.optional.Absent => EmittedFilesClassified { subjects: std.algebra.list_map(xs: indexed, f: fn(s) { classified_subject_emission(subject: s, subjects: indexed) }) }
   }
 }
@@ -115,18 +123,15 @@ fn classify_emitted_files(rows: std.types.List<EmittedSubjectBuildRow>, emission
   let missing = filter(rows, r => count(emissions_of_label(emissions: emissions, label: r.label)) == 0)
   let repeated = filter(rows, r => count(emissions_of_label(emissions: emissions, label: r.label)) > 1)
   let undeclared = filter(emissions, e => !any(rows, r => extdeps.bazel.label.label_eq(a: r.label, b: e.label)))
-  if count(rows) < 2 { ClassificationNeedsTwoSubjects { count: count(rows) } }
-  else {
-    match first(missing) {
-      std.optional.Present { value: r } => EmissionMissingForSubject { label: r.label }
-      std.optional.Absent => match first(repeated) {
-        std.optional.Present { value: r } => EmissionRepeatedForSubject { label: r.label }
-        std.optional.Absent => match first(undeclared) {
-          std.optional.Present { value: e } => EmissionForUndeclaredSubject { label: e.label }
-          std.optional.Absent => indexed_emissions_classified(indexed: std.algebra.list_map(xs: emissions, f: fn(e) {
-            IndexedSubjectEmission { label: e.label, files: e.files, index: emitted_path_index(files: e.files) }
-          }))
-        }
+  match first(missing) {
+    std.optional.Present { value: r } => EmissionMissingForSubject { label: r.label }
+    std.optional.Absent => match first(repeated) {
+      std.optional.Present { value: r } => EmissionRepeatedForSubject { label: r.label }
+      std.optional.Absent => match first(undeclared) {
+        std.optional.Present { value: e } => EmissionForUndeclaredSubject { label: e.label }
+        std.optional.Absent => if count(emissions) < 2 { ClassificationNeedsTwoSubjects { count: count(emissions) } } else { indexed_emissions_classified(indexed: std.algebra.list_map(xs: emissions, f: fn(e) {
+          IndexedSubjectEmission { label: e.label, files: e.files, index: emitted_path_index(files: e.files) }
+        })) }
       }
     }
   }
