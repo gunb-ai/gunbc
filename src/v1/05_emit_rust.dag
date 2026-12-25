@@ -16221,10 +16221,10 @@ fn emit_rest_call(op_name: String, transport: v1.std.core.Node, registry: Map<St
   if has_config_auth && has_basic_auth {
     "compile_error!(\"rest transport declares both config-level auth and auth_basic - one auth authority per operation (gunbc.design_argument::single_authority)\");"
   } else {
-  let client_init = emit_rest_client_init(transport: transport, source_indices: source_indices)
+  let client_init = emit_rest_client_init(transport: transport, source_indices: source_indices, env: env)
   let url_line = emit_rest_url_line(transport: transport, op_name: op_name, base: emit_rest_url_base(endpoint_answer: endpoint_answer), source_indices: source_indices)
-  let http_method = emit_rest_http_method(transport: transport, source_indices: source_indices)
-  let auth_line = emit_rest_auth_line(transport: transport, service_item: service_item, http_method: http_method, source_indices: source_indices)
+  let http_method = emit_rest_http_method(transport: transport, source_indices: source_indices, env: env)
+  let auth_line = emit_rest_auth_line(transport: transport, service_item: service_item, http_method: http_method, source_indices: source_indices, env: env)
   let basic_auth_line = emit_rest_basic_auth_line(transport: transport, source_indices: source_indices)
   let query_line = emit_rest_query_line(transport: transport, source_indices: source_indices)
   let body_line = emit_rest_body_line(transport: transport, source_indices: source_indices)
@@ -16243,15 +16243,108 @@ fn emit_rest_call(op_name: String, transport: v1.std.core.Node, registry: Map<St
   }
 }
 
-fn emit_rest_client_init(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  match v1.std.core.transport_tls_posture(t: transport, source_indices: source_indices) {
-    Present { value: p } =>
-      if p == "InsecureAcceptAnyCert" {
-        "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").danger_accept_invalid_certs(true).build()?;"
-      } else if p == "VerifyPeer" {
-        "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
+data rest_http_method_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.ietf.http_semantics", decl_name: "HttpMethod")
+
+data rest_tls_posture_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.transports.rest", decl_name: "TlsPosture")
+
+data rest_wire_format_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.serialization", decl_name: "WireFormat")
+
+data rest_auth_scheme_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.types", decl_name: "AuthScheme")
+
+type RestDeclaredArm
+  = RestArmOfDeclaration { arm: String }
+  | RestArmRefused { reason: String }
+
+fn rest_declared_arm(value: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> RestDeclaredArm {
+  let expected = concat("a variant of ", std.decl_ref.declaration_ref_display_key(ref: owner))
+  match value.inferred {
+    Present { value: v1.std.core.Resolved { node: owner_node } } =>
+      match v1.compiler.infer_env.declaration_reading_of_type_node(rt: owner_node, source_indices: source_indices, env: env) {
+        v1.compiler.infer_env.TypeNodeNamesDeclaration { declaration: resolved } =>
+          if std.decl_ref.declaration_ref_eq(a: resolved, b: owner) {
+            let arm = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: value))
+            match v1.std.core.find_child_named(n: owner_node, name: arm, source_indices: source_indices) {
+              Present { value: _ } => RestArmOfDeclaration { arm: arm }
+              Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found '", concat(arm, "', which it does not declare")))) }
+            }
+          } else {
+            RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a value of ", std.decl_ref.declaration_ref_display_key(ref: resolved)))) }
+          }
+        v1.compiler.infer_env.TypeNodeUnidentified { cause: cause } =>
+          if rest_value_is_unbound_bare_name(value: value, source_indices: source_indices) {
+            rest_bare_arm_of_owner(value: value, owner: owner, expected: expected, source_indices: source_indices, env: env)
+          } else {
+            RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a value whose type names no declaration: ", rest_type_node_unidentified_text(cause: cause)))) }
+          }
+      }
+    _ =>
+      if rest_value_is_unbound_bare_name(value: value, source_indices: source_indices) {
+        rest_bare_arm_of_owner(value: value, owner: owner, expected: expected, source_indices: source_indices, env: env)
       } else {
-        concat("compile_error!(\"rest transport tls: unrecognized posture '", p, "'\");")
+        RestArmRefused { reason: concat("expected ", concat(expected, ", found a value whose type is not resolved")) }
+      }
+  }
+}
+
+fn rest_value_is_unbound_bare_name(value: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let unqualified = v1.compiler.infer_env.qualified_all_but_last(name: v1.std.core.authored_name_at(source_indices: source_indices, node: value)) == ""
+  match value.expr_data {
+    v1.std.core.ExprVar { binding_kind: Absent } => unqualified
+    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => unqualified
+    _ => false
+  }
+}
+
+fn rest_bare_arm_of_owner(value: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, expected: String, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> RestDeclaredArm {
+  let arm = v1.std.core.authored_name_at(source_indices: source_indices, node: value)
+  match v1.compiler.infer_env.declaration_node_of_ref(d: owner, env: env) {
+    Present { value: owner_decl } =>
+      match value.expr_data {
+        v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
+          match v1.std.core.find_child_named(n: owner_decl, name: arm, source_indices: source_indices) {
+            Present { value: declared_arm } =>
+              if owner_decl.connective == v1.std.core.Disj && (declared_arm.children |> count) > 0 && (declared_arm.children |> count) == (value.children |> count) {
+                RestArmOfDeclaration { arm: arm }
+              } else {
+                RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a call of '", concat(arm, "' whose arguments do not bind its declared fields one each")))) }
+              }
+            Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a call of '", concat(arm, "', which it does not declare")))) }
+          }
+        _ =>
+          match v1.compiler.infer_env.variant_arm_type_projection(env: env, owner: owner_decl, name: arm) {
+            Present { value: _ } => RestArmOfDeclaration { arm: arm }
+            Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found '", concat(arm, "', which it does not declare as a unit arm")))) }
+          }
+      }
+    Absent => RestArmRefused { reason: concat("expected ", concat(expected, ", which no module in this closure declares")) }
+  }
+}
+
+fn rest_type_node_unidentified_text(cause: v1.compiler.infer_env.TypeNodeUnidentifiedCause) -> String {
+  match cause {
+    v1.compiler.infer_env.TypeNodeAuthoredNameEmpty => "its type node carries no name"
+    v1.compiler.infer_env.TypeNodeNameDeclaredNowhere { name: n } => concat("no module declares ", n)
+    v1.compiler.infer_env.TypeNodeSpanDeclaresNothing { name: n } => concat("the span of ", concat(n, " declares nothing"))
+    v1.compiler.infer_env.TypeNodeCarriesNoSpan { name: n } => concat(n, " carries no span")
+    v1.compiler.infer_env.TypeNodeQualifierMatchesNoDeclarer { qualified: q } => concat("no declarer matches the qualifier of ", q)
+  }
+}
+
+fn rest_arm_refused_compile_error(property: String, reason: String) -> String {
+  concat("compile_error!(\"rest transport ", concat(property, concat(": ", concat(v1.compiler.emit_core_support.escape_string_literal_body(s: reason), "\");"))))
+}
+
+fn emit_rest_client_init(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
+  match v1.std.core.transport_tls(t: transport, source_indices: source_indices) {
+    Present { value: tls } =>
+      match rest_declared_arm(value: tls, owner: rest_tls_posture_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: p } =>
+          if p == "InsecureAcceptAnyCert" {
+            "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").danger_accept_invalid_certs(true).build()?;"
+          } else {
+            "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
+          }
+        RestArmRefused { reason: r } => rest_arm_refused_compile_error(property: "tls", reason: r)
       }
     Absent => "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
   }
@@ -16278,16 +16371,13 @@ fn emit_rest_basic_auth_line(transport: v1.std.core.Node, source_indices: Map<St
   }
 }
 
-fn emit_rest_http_method(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+fn emit_rest_http_method(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   match v1.std.core.transport_method(t: transport, source_indices: source_indices) {
-    Present { value: m } => match m.inferred {
-      Present { value: v1.std.core.Resolved { node: _ } } =>
-        let method_name = v1.std.core.expr_var_name_at(texpr: m, source_indices: source_indices)
-        std.unicode.scalar.ascii_lowercase(s: method_name)
-      _ =>
-
-        concat("compile_error!(\"transport method type not resolved\")")
-    }
+    Present { value: m } =>
+      match rest_declared_arm(value: m, owner: rest_http_method_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: method_name } => std.unicode.scalar.ascii_lowercase(s: method_name)
+        RestArmRefused { reason: r } => concat("compile_error!(\"rest transport method: ", concat(v1.compiler.emit_core_support.escape_string_literal_body(s: r), "\")"))
+      }
     Absent => "compile_error!(\"transport method not specified\")"
   }
 }
@@ -16340,7 +16430,7 @@ fn emit_rest_url_line(transport: v1.std.core.Node, op_name: String, base: String
   }
 }
 
-fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.Node, http_method: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.Node, http_method: String, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   let auth_scheme = v1.std.core.service_config_auth(n: service_item, source_indices: source_indices)
   let auth_input = v1.std.core.service_config_auth_input(n: service_item, source_indices: source_indices)
   match auth_scheme {
@@ -16354,21 +16444,25 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
           Absent => "compile_error!(\"service config has auth but no auth_input or auth_source\")"
         }
       }
-      match auth.expr_data {
-        v1.std.core.ExprVar { binding_kind: _ } =>
-          concat("let request = client.", http_method, "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ", token_param, "));")
-        v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-          let header_name = match auth.children |> first {
-            Present { value: arg_node } => match v1.std.core.arg_value(n: arg_node).expr_data {
-              v1.std.core.ExprLiteral { value: LitStr { value: s } } => s
-              _ => v1.compiler.emit.emit_simple_expr(expr: v1.std.core.arg_value(n: arg_node), target: v1.compiler.artifact.Rust, source_indices: source_indices)
+      match rest_declared_arm(value: auth, owner: rest_auth_scheme_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: scheme } =>
+          if scheme == "Bearer" {
+            concat("let request = client.", http_method, "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ", token_param, "));")
+          } else if scheme == "Header" {
+            match auth.children |> first {
+              Present { value: arg_node } =>
+                let header_name = match v1.std.core.arg_value(n: arg_node).expr_data {
+                  v1.std.core.ExprLiteral { value: LitStr { value: s } } => s
+                  _ => v1.compiler.emit.emit_simple_expr(expr: v1.std.core.arg_value(n: arg_node), target: v1.compiler.artifact.Rust, source_indices: source_indices)
+                }
+                concat("let request = client.", http_method, "(&url)\n    .header(\"", header_name, "\", ", token_param, ");")
+              Absent => concat("compile_error!(\"rest transport auth: scheme Header carries no header name\"); let request = client.", http_method, "(&url);")
             }
-            Absent => "x-api-key"
+          } else {
+            concat("compile_error!(\"rest transport auth: scheme ", concat(scheme, concat(" is not realized by the rest transport\"); let request = client.", concat(http_method, "(&url);"))))
           }
-          concat("let request = client.", http_method, "(&url)\n    .header(\"", header_name, "\", ", token_param, ");")
-        _ =>
-
-          concat("compile_error!(\"unrecognized auth scheme expression shape\"); let request = client.", http_method, "(&url);")
+        RestArmRefused { reason: r } =>
+          concat("compile_error!(\"rest transport auth: ", concat(v1.compiler.emit_core_support.escape_string_literal_body(s: r), concat("\"); let request = client.", concat(http_method, "(&url);"))))
       }
     }
     Absent => {
@@ -16625,15 +16719,15 @@ fn emit_from_key_extraction(op_node: v1.std.core.Node, source_indices: Map<Strin
   }
 }
 
-fn emit_plain_response_body(op_node: v1.std.core.Node, transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  let is_text = match v1.std.core.transport_response_format(t: transport, source_indices: source_indices) {
-    Present { value: fmt } => v1.std.core.authored_name_at(source_indices: source_indices, node: fmt) == "Text"
-    Absent => false
-  }
-  if is_text {
-    "Ok(__rest_text.clone())"
-  } else {
-    "let result = serde_json::from_str(&__rest_text)?;\nOk(result)"
+fn emit_plain_response_body(op_node: v1.std.core.Node, transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
+  let json_body = "let result = serde_json::from_str(&__rest_text)?;\nOk(result)"
+  match v1.std.core.transport_response_format(t: transport, source_indices: source_indices) {
+    Present { value: fmt } =>
+      match rest_declared_arm(value: fmt, owner: rest_wire_format_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: a } => if a == "Text" { "Ok(__rest_text.clone())" } else { json_body }
+        RestArmRefused { reason: r } => rest_arm_refused_compile_error(property: "response_format", reason: r)
+      }
+    Absent => json_body
   }
 }
 
@@ -16677,7 +16771,7 @@ fn emit_rust_rest_result_lowering(op_node: v1.std.core.Node, transport: v1.std.c
   let decode = if has_from_key_fields(op_node: op_node, source_indices: source_indices) {
     emit_from_key_extraction(op_node: op_node, source_indices: source_indices, shared_types: shared_types, env: env)
   } else {
-    emit_plain_response_body(op_node: op_node, transport: transport, source_indices: source_indices)
+    emit_plain_response_body(op_node: op_node, transport: transport, source_indices: source_indices, env: env)
   }
   concat(
     "let response = match request.send().await {\n",
