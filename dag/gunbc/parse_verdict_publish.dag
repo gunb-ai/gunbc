@@ -27,10 +27,17 @@ fn materialization_publish_if() -> String {
   extdeps.github.expressions.serialize_expression(expression: materialization_scope_guard(scope: materialization_publish_scope()))
 }
 
-fn materialization_audit_publish_guard() -> extdeps.github.expressions.Expression {
+fn materialization_audit_schedule_guard() -> extdeps.github.expressions.Expression {
   extdeps.github.expressions.LogicalAnd {
     left: extdeps.github.expressions.Equals { left: github_context_value(name: "event_name"), right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_schedule } },
     right: extdeps.github.expressions.Equals { left: github_context_value(name: "ref"), right: extdeps.github.expressions.StringLiteral { value: materialization_default_branch_ref } }
+  }
+}
+
+fn materialization_audit_publish_guard() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalOr {
+    left: materialization_audit_schedule_guard(),
+    right: materialization_scope_guard(scope: materialization_publish_scope())
   }
 }
 
@@ -42,7 +49,7 @@ fn materialization_gha_cache_key_prefix(family: String) -> String {
   join(["gunbc-materialization-", family, "-"], "")
 }
 
-data parse_verdict_publish_step_name: String = "Walk parse-population on default-branch push"
+data parse_verdict_publish_step_name: String = "Walk parse-population and publish its receipts"
 data parse_verdict_walk_step_id: String = "parse_population_walk"
 fn parse_verdict_save_step_name() -> String {
   join(["Save ", gunbc.parse_verdict_schema.parse_verdict_request_family, " receipts to Actions cache"], "")
