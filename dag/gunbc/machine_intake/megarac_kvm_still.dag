@@ -541,7 +541,9 @@ fn kvm_live_standing(journal: KvmJournalRead, subject: KvmObserverSubject, proce
 fn kvm_observer_standing_now(start: KvmObserverStart) -> KvmObserverStanding {
   match start {
     KvmObserverStarted { dir: d, subject: sub, standing: _, checked_at: _ } =>
-      kvm_live_standing(journal: kvm_journal_read_at(dir: d as String), subject: sub, process: gunbc.owned_process.owned_process_standing(pid_path: concat(d as String, "/observer.pid")))
+      let journal = gunbc.machine_intake.megarac_kvm_still.kvm_journal_read_at(dir: d as String)
+      let process = gunbc.owned_process.owned_process_standing(pid_path: concat(d as String, "/observer.pid"))
+      gunbc.machine_intake.megarac_kvm_still.kvm_live_standing(journal: journal, subject: sub, process: process)
     KvmObserverNotStarted { reason: _ } => KvmObserverPending
   }
 }

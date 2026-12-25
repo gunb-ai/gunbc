@@ -90,10 +90,12 @@ type RehomePairVerdict
   | RehomePairRefused { reason: RehomeRefusal }
 
 fn rehome_pair_verdict(row: RehomeRow, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RehomePairVerdict {
+  let from = v2.compiler.module_file_read.home_module_read(home: row.from_home, prepared: prepared, lex: lex)
+  let to = v2.compiler.module_file_read.home_module_read(home: row.to_home, prepared: prepared, lex: lex)
   rehome_pair_verdict_over(
     row: row,
-    from: v2.compiler.module_file_read.home_module_read(home: row.from_home, prepared: prepared, lex: lex),
-    to: v2.compiler.module_file_read.home_module_read(home: row.to_home, prepared: prepared, lex: lex)
+    from: from,
+    to: to
   )
 }
 

@@ -1052,11 +1052,13 @@ fn altrad8ud_identity_bind_inputs(unit: product.host_identity.HostIdentity) -> I
 }
 
 fn converge_arrival_unit_prefix(run: gunbc.fleet.convergence_fold.ConvergenceRunId, row: gunbc.machine_intake.arrival_unit_captures.ArrivalUnitCaptureRow, prior_life: gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld) -> ArrivalPrefixVerdict uses fs: std.resources.Filesystem {
+  let manager_read = gunbc.machine_intake.arrival_unit_captures.read_unit_manager_capture(row: row)
+  let identity_inputs = gunbc.machine_intake.arrival_converge.unit_identity_bind_inputs(row: row)
   converge_arrival_prefix(
     run: run,
     subject: gunbc.machine_intake.arrival_unit_captures.arrival_step_subject(row: row),
-    read: gunbc.machine_intake.arrival_unit_captures.read_unit_manager_capture(row: row),
-    inputs: unit_identity_bind_inputs(row: row),
+    read: manager_read,
+    inputs: identity_inputs,
     prior_life: DryWorld { platform: row.platform, world: prior_life },
     locked: none,
   )
@@ -1071,11 +1073,13 @@ fn converge_mtjade1_arrival_through_bmc_secure(run: gunbc.fleet.convergence_fold
 }
 
 fn converge_arrival_unit_through_bmc_secure(run: gunbc.fleet.convergence_fold.ConvergenceRunId, row: gunbc.machine_intake.arrival_unit_captures.ArrivalUnitCaptureRow, prior_life: gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld, bmc: BmcSecureInputs) -> ArrivalPrefixVerdict uses fs: std.resources.Filesystem {
+  let manager_read = gunbc.machine_intake.arrival_unit_captures.read_unit_manager_capture(row: row)
+  let identity_inputs = gunbc.machine_intake.arrival_converge.unit_identity_bind_inputs(row: row)
   converge_arrival_through_bmc_secure(
     run: run,
     subject: gunbc.machine_intake.arrival_unit_captures.arrival_step_subject(row: row),
-    read: gunbc.machine_intake.arrival_unit_captures.read_unit_manager_capture(row: row),
-    inputs: unit_identity_bind_inputs(row: row),
+    read: manager_read,
+    inputs: identity_inputs,
     prior_life: DryWorld { platform: row.platform, world: prior_life },
     bmc: bmc,
     locked: none,

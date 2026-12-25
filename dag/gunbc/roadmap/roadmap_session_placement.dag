@@ -956,11 +956,14 @@ fn session_placement_observe_at(stores: SessionPlacementStores, host: String, no
     Present { value: unit } => {
   let record_name = session_placement_record_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)
   let release_name = session_placement_release_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)
+  let slot = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: unit)
+  let record = gunbc.roadmap.roadmap_session_placement.session_placement_file(dir: stores.records_dir, name: record_name)
+  let released = gunbc.roadmap.roadmap_session_placement.session_placement_file(dir: stores.records_dir, name: release_name)
   session_placement_observation_of(
     node_id: node_id, attempt_key: attempt_key, host: host, ordinal: ordinal,
-    slot: gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: unit),
-    record_path: join([stores.records_dir, "/", record_name], ""), record: session_placement_file(dir: stores.records_dir, name: record_name),
-    release_path: join([stores.records_dir, "/", release_name], ""), released: session_placement_file(dir: stores.records_dir, name: release_name),
+    slot: slot,
+    record_path: join([stores.records_dir, "/", record_name], ""), record: record,
+    release_path: join([stores.records_dir, "/", release_name], ""), released: released,
   )
     }
   }

@@ -1024,11 +1024,13 @@ test fn w_bmc_secure_apply_with_the_mtjade1_standing_grant_converges_over_the_dr
   match mtjade1_dry_applied_bmc(subject: mtjade1_intake_subject()) {
     Absent => false
     Present { value: apply } =>
+      let manager_read = gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read()
+      let identity_inputs = gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs()
       match gunbc.machine_intake.arrival_converge.converge_arrival_through_bmc_secure(
         run: run_a,
         subject: mtjade1_key,
-        read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
-        inputs: gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs(),
+        read: manager_read,
+        inputs: identity_inputs,
         prior_life: (gunbc.machine_intake.arrival_converge.DryWorld { platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: test.claim.machine_intake.machine_intake_prior_life_boundary_witness.prior_life_minimal_dry_world() }),
         bmc: mtjade1_bmc_inputs(
           reading: apply.application.plan.diverged,
@@ -1466,7 +1468,9 @@ test fn w_access_discover_refuses_a_read_bound_to_another_unit() -> Bool {
 }
 
 test fn w_a_refused_access_leaves_identity_bind_not_reached_blocked_by_it() -> Bool {
-  match gunbc.machine_intake.arrival_converge.converge_arrival_prefix(run: run_a, subject: "mtjade2" as gunbc.fleet.convergence_fold.StepSubjectKey, read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(), inputs: gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs(), prior_life: (gunbc.machine_intake.arrival_converge.DryWorld { platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: test.claim.machine_intake.machine_intake_prior_life_boundary_witness.prior_life_minimal_dry_world() }), locked: none) {
+  let manager_read = gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read()
+  let identity_inputs = gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs()
+  match gunbc.machine_intake.arrival_converge.converge_arrival_prefix(run: run_a, subject: "mtjade2" as gunbc.fleet.convergence_fold.StepSubjectKey, read: manager_read, inputs: identity_inputs, prior_life: (gunbc.machine_intake.arrival_converge.DryWorld { platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: test.claim.machine_intake.machine_intake_prior_life_boundary_witness.prior_life_minimal_dry_world() }), locked: none) {
     gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: v } => match v {
       gunbc.fleet.convergence_fold.RunStopped { ledger: l, at: at } =>
         std.decl_ref.declaration_ref_eq(a: at.step_identity, b: gunbc.machine_intake.arrival_converge.access_discover_step_ref)
@@ -1558,11 +1562,13 @@ test fn w_a_held_mtjade1_does_not_converge_through_bmc_secure_apply() -> Bool {
   match mtjade1_dry_applied_bmc(subject: mtjade1_intake_subject()) {
     Absent => false
     Present { value: apply } =>
+      let manager_read = gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read()
+      let identity_inputs = gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs()
       match gunbc.machine_intake.arrival_converge.converge_arrival_through_bmc_secure(
         run: run_a,
         subject: mtjade1_key,
-        read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
-        inputs: gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs(),
+        read: manager_read,
+        inputs: identity_inputs,
         prior_life: (gunbc.machine_intake.arrival_converge.DryWorld { platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: test.claim.machine_intake.machine_intake_prior_life_boundary_witness.prior_life_minimal_dry_world() }),
         bmc: mtjade1_bmc_inputs_released_by(
           reading: apply.application.plan.diverged,
@@ -1930,12 +1936,14 @@ test fn w_a_non_forcing_build_cannot_take_the_forced_first_rotation_row() -> Boo
       ) {
         Absent => false
         Present { value: leg } =>
+          let manager_read = gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read()
+          let identity_inputs = gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs()
           match forced_fold(
             run: run_a,
             subject: mtjade1_key,
             pending: forced_pending_for(run: run_a, subject: mtjade1_key, forced: leg.sequence.transition.leg.write.forced),
-            read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
-            bind: gunbc.machine_intake.arrival_converge.mtjade1_identity_bind_inputs(),
+            read: manager_read,
+            bind: identity_inputs,
             world: test.claim.machine_intake.machine_intake_prior_life_boundary_witness.prior_life_minimal_dry_world(),
             transition: leg.sequence.transition,
             write: leg.sequence.transition.leg.write,

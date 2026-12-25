@@ -158,9 +158,12 @@ fn console(path: String, retained_prefix: std.types.NonEmptyStr, census_sol_refe
         std.optional.Absent => ConsoleUnread { path: path as std.types.NonEmptyStr, detail: concat("stat -c %s could not size the capture: ", std.algebra.trim(st.size_text)) }
         std.optional.Present { value: size } => match console_size_guard(path: path, size: size) {
           std.optional.Present { value: over_bound } => over_bound
-          std.optional.Absent => console_reading(path: path, size: size,
-            capture: file_capture_contents(path: path),
-            reference: file_capture_contents(path: census_sol_reference_path as String),
+          std.optional.Absent =>
+            let capture = gunbc.host.boot_console_observation.file_capture_contents(path: path)
+            let reference = gunbc.host.boot_console_observation.file_capture_contents(path: census_sol_reference_path as String)
+            console_reading(path: path, size: size,
+            capture: capture,
+            reference: reference,
             retained_prefix: retained_prefix, census_sol_reference_path: census_sol_reference_path,
             reference_firmware_scope: reference_firmware_scope,
             reference_configuration_scope: reference_configuration_scope)

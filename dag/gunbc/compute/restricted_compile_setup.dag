@@ -928,6 +928,12 @@ fn restricted_compile_kernel_approval(running: String?, approved: String?) -> Re
   }
 }
 
+fn restricted_compile_kernel_approval_read() -> gunbc.compute.restricted_compile_setup.RestrictedCompileKernelApproval {
+  let running = gunbc.compute.restricted_compile_setup.restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String)
+  let approved = gunbc.compute.restricted_compile_setup.restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release())
+  gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: running, approved: approved)
+}
+
 fn restricted_compile_kernel_finding(approval: RestrictedCompileKernelApproval) -> RestrictedCompileFinding {
   let subject = "kernel release"
   match approval {
@@ -1014,7 +1020,7 @@ fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_b
             restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
           ), concat([
             restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
-            restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
+            restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval_read()),
             restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: restricted_compile_unit_enablement(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)),
             restricted_compile_slice_memory_finding(expected: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_slice_memory_max(uid: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host as product.host_identity.HostIdentity).user.uid)),
             restricted_compile_status_recorder_finding(ran: rcs_run(argv: gunbc.compute.restricted_compile_units.restricted_compile_status_recorder_probe())),

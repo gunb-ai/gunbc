@@ -1611,10 +1611,13 @@ fn compute_list(path: String) -> ComputeListing {
 }
 
 fn compute_grant_exceeded_count(store: GrantExceededStore, class: gunbc.compute.work_class_grant.WorkClass) -> GrantExceededCount {
+  let root = gunbc.compute.work_provider_local.compute_list(path: store.root as String)
+  let parent = gunbc.compute.work_provider_local.compute_list(path: gunbc.compute.work_provider_local.grant_exceeded_parent(store: store))
+  let class_dir = gunbc.compute.work_provider_local.compute_list(path: gunbc.compute.work_provider_local.grant_exceeded_class_dir(store: store, class: class))
   grant_exceeded_count_decide(
-    root: compute_list(path: store.root as String),
-    parent: compute_list(path: grant_exceeded_parent(store: store)),
-    class_dir: compute_list(path: grant_exceeded_class_dir(store: store, class: class)),
+    root: root,
+    parent: parent,
+    class_dir: class_dir,
     class: class,
   )
 }
