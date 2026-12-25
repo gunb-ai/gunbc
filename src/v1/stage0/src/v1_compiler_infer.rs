@@ -61,6 +61,7 @@ use crate::std_induction::SubValueRelation::*;
 pub use crate::std_induction::{InductiveField, RecursionShape, SubValueRelation};
 use crate::std_interface_summary::ExportKind::*;
 pub use crate::std_interface_summary::{ExportEntry, ExportKind};
+pub use crate::std_kernel_spelling::KernelSpelling;
 use crate::std_literal_elaboration::GroundedDeclaredForm::*;
 use crate::std_literal_elaboration::GroundedFieldDeclaration::*;
 use crate::std_literal_elaboration::LiteralSourceKind::*;
@@ -4748,7 +4749,7 @@ pub fn kernel_value_declared_type_mismatch(
         actual,
         type_env,
         source_indices,
-        "".to_string(),
+        std::option::Option::None,
         0,
     )
 }
@@ -4757,151 +4758,428 @@ pub fn is_minted_caret_symbol(n: Rc<Node>) -> bool {
     (n.clone() == crate::v1_std_core::symbol_type())
 }
 
-pub fn kernel_value_declared_type_mismatch_bounded(
-    mut __tco_loop_formal: Rc<Node>,
-    mut __tco_loop_actual: Rc<Node>,
-    mut __tco_loop_type_env: Rc<TypeEnv>,
-    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    mut __tco_loop_formal_name_override: String,
-    mut __tco_loop_depth: i64,
+pub fn machine_compose_declaration() -> Rc<DeclarationRef> {
+    crate::std_decl_ref::decl_ref("std.machine_constraints".to_string(), "Compose".to_string())
+}
+
+pub fn kernel_spelling_of_declaration(
+    declaration: Rc<DeclarationRef>,
+) -> Option<Rc<KernelSpelling>> {
+    match Rc::new({
+        let mut __result = Vec::new();
+        for row in crate::std_kernel_spelling::kernel_spelling_rows()
+            .iter()
+            .cloned()
+        {
+            if ((Rc::new({
+                let mut __result = Vec::new();
+                for home in row.declarations.clone().iter().cloned() {
+                    if crate::std_decl_ref::declaration_ref_eq(home.clone(), declaration.clone()) {
+                        __result.push(home);
+                    }
+                }
+                __result
+            })
+            .len() as i64)
+                > 0)
+            {
+                __result.push(row);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+    {
+        Some(row) => Some(row.clone()),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn declared_refinement_route_reaches(
+    source_kernel: String,
+    target: Rc<DeclarationRef>,
 ) -> bool {
     {
-        loop {
-            #[allow(unused_mut)]
-            let mut formal = __tco_loop_formal;
-            #[allow(unused_mut)]
-            let mut actual = __tco_loop_actual;
-            #[allow(unused_mut)]
-            let mut type_env = __tco_loop_type_env;
-            #[allow(unused_mut)]
-            let mut source_indices = __tco_loop_source_indices;
-            #[allow(unused_mut)]
-            let mut formal_name_override = __tco_loop_formal_name_override;
-            #[allow(unused_mut)]
-            let mut depth = __tco_loop_depth;
-            let formal_carries_optional = ((formal.return_cardinality.clone()
+        let mut __found = false;
+        for rule in crate::std_coercion::refinement_cast_rules().iter().cloned() {
+            if ((rule.from_type.clone() == source_kernel.clone())
+                && crate::std_decl_ref::declaration_ref_eq(
+                    rule.to_declaration.clone(),
+                    target.clone(),
+                ))
+            {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
+pub fn minted_symbol_flows_at_kernel(kernel: String) -> bool {
+    ((kernel.clone() == "String".to_string()) || (kernel.clone() == "Symbol".to_string()))
+}
+
+pub fn kernel_name_of_value(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    type_env: Rc<TypeEnv>,
+) -> String {
+    match crate::v1_compiler_infer_env::kernel_settled_name(n.clone(), source_indices, type_env, 16)
+    {
+        Some(kernel) => kernel.clone(),
+        std::option::Option::None => {
+            if is_minted_caret_symbol(n.clone()) {
+                "Symbol".to_string()
+            } else {
+                "".to_string()
+            }
+        }
+    }
+}
+
+pub fn actual_is_kernel_value(
+    actual_base: Rc<Node>,
+    actual_kernel: String,
+    actual_is_container: bool,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    (((actual_kernel.clone() != "".to_string()) || actual_is_container.clone())
+        || crate::v1_compiler_infer_types::node_is_element_collection(actual_base, source_indices))
+}
+
+pub fn actual_is_declared_container(
+    actual_base: Rc<Node>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match crate::v1_compiler_infer_env::settled_type(
+        actual_base,
+        source_indices.clone(),
+        type_env.clone(),
+        16,
+    ) {
+        std::option::Option::None => false,
+        Some(settled) => declared_container_declaration(
+            settled.head.clone(),
+            type_env.clone(),
+            source_indices.clone(),
+        ),
+    }
+}
+
+pub fn declared_container_declaration(
+    declaration: Rc<DeclarationRef>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    ((Rc::new({
+        let mut __result = Vec::new();
+        for row in Rc::new({
+            let mut __result = Vec::new();
+            for row in crate::std_kernel_spelling::kernel_spelling_rows()
+                .iter()
+                .cloned()
+            {
+                if crate::std_types::is_container_type(row.spelling.clone()) {
+                    __result.push(row);
+                }
+            }
+            __result
+        })
+        .iter()
+        .cloned()
+        {
+            if ((Rc::new({
+                let mut __result = Vec::new();
+                for home in row.declarations.clone().iter().cloned() {
+                    if declarations_share_settled_head(
+                        declaration.clone(),
+                        home.clone(),
+                        type_env.clone(),
+                        source_indices.clone(),
+                    ) {
+                        __result.push(home);
+                    }
+                }
+                __result
+            })
+            .len() as i64)
+                > 0)
+            {
+                __result.push(row);
+            }
+        }
+        __result
+    })
+    .len() as i64)
+        > 0)
+}
+
+pub fn declarations_share_settled_head(
+    candidate: Rc<DeclarationRef>,
+    other: Rc<DeclarationRef>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match crate::v1_compiler_infer_env::settled_head_of_declaration(
+        candidate.clone(),
+        source_indices.clone(),
+        type_env.clone(),
+        16,
+    ) {
+        std::option::Option::None => {
+            crate::std_decl_ref::declaration_ref_eq(candidate.clone(), other.clone())
+        }
+        Some(left) => match crate::v1_compiler_infer_env::settled_head_of_declaration(
+            other.clone(),
+            source_indices.clone(),
+            type_env.clone(),
+            16,
+        ) {
+            std::option::Option::None => {
+                crate::std_decl_ref::declaration_ref_eq(left.clone(), other.clone())
+            }
+            Some(right) => crate::std_decl_ref::declaration_ref_eq(left.clone(), right.clone()),
+        },
+    }
+}
+
+pub fn kernel_value_declared_type_mismatch_bounded(
+    formal: Rc<Node>,
+    actual: Rc<Node>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    formal_declaration: Option<Rc<DeclarationRef>>,
+    depth: i64,
+) -> bool {
+    if (((formal.connective.clone() == Connective::Arrow)
+        || (actual.connective.clone() == Connective::Arrow))
+        || (depth.clone() >= 16))
+    {
+        false
+    } else {
+        {
+            let formal_base = peel_where_refinement_base(formal.clone(), type_env.clone());
+            let actual_base = if (formal.return_cardinality.clone()
                 == crate::v1_std_core::Cardinality::CardOptional)
-                || (crate::v1_std_core::qualified_last_segment(
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), formal.clone()),
-                ) == "Optional".to_string()));
-            let actual_base = if formal_carries_optional.clone() {
+            {
                 actual.clone()
             } else {
                 peel_where_refinement_base(actual.clone(), type_env.clone())
             };
-            if ((formal.connective.clone() == Connective::Arrow)
-                || (actual.connective.clone() == Connective::Arrow))
+            let actual_kernel = kernel_name_of_value(
+                actual_base.clone(),
+                source_indices.clone(),
+                type_env.clone(),
+            );
+            let actual_is_container = actual_is_declared_container(
+                actual_base.clone(),
+                type_env.clone(),
+                source_indices.clone(),
+            );
+            if ((actual_is_kernel_value(
+                actual_base.clone(),
+                actual_kernel.clone(),
+                actual_is_container,
+                source_indices.clone(),
+            ) == false)
+                || (actual_kernel.clone() == "Unit".to_string()))
             {
-                break false;
+                false
             } else {
-                let formal_base = peel_where_refinement_base(formal.clone(), type_env.clone());
-                let actual_name = crate::v1_std_core::authored_name_at(
+                match crate::v1_compiler_infer_env::kernel_settled_name(
+                    formal_base.clone(),
                     source_indices.clone(),
+                    type_env.clone(),
+                    16,
+                ) {
+                    Some(kernel) => {
+                        kernel_value_at_kernel_name_mismatch(actual_kernel.clone(), kernel.clone())
+                    }
+                    std::option::Option::None => kernel_value_at_declared_head(
+                        formal_base.clone(),
+                        actual_base.clone(),
+                        actual_kernel.clone(),
+                        formal_declaration,
+                        type_env.clone(),
+                        source_indices.clone(),
+                        depth.clone(),
+                    ),
+                }
+            }
+        }
+    }
+}
+
+pub fn kernel_value_at_declared_head(
+    formal_base: Rc<Node>,
+    actual_base: Rc<Node>,
+    actual_kernel: String,
+    formal_declaration: Option<Rc<DeclarationRef>>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    depth: i64,
+) -> bool {
+    match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(formal_base.clone(), source_indices.clone(), type_env.clone())).clone() {
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: head, .. } => match formal_declaration.clone() {
+    Some(passed) => if crate::std_decl_ref::declaration_ref_eq(passed.clone(), head.clone()) {
+        false
+    } else {
+        declared_head_question(formal_base.clone(), head.clone(), actual_base.clone(), actual_kernel.clone(), type_env.clone(), source_indices.clone(), depth.clone())
+    },
+    std::option::Option::None => declared_head_question(formal_base.clone(), head.clone(), actual_base.clone(), actual_kernel.clone(), type_env.clone(), source_indices.clone(), depth.clone()),
+},
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: kernel, .. } => kernel_value_at_kernel_name_mismatch(actual_kernel.clone(), kernel.clone()),
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: id, .. } => false,
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { authored, resolved, .. } => false,
+}
+}
+
+pub fn kernel_value_at_kernel_name_mismatch(actual_kernel: String, kernel: String) -> bool {
+    (((actual_kernel.clone() != kernel.clone())
+        && ((actual_kernel.clone() != "Symbol".to_string())
+            || (minted_symbol_flows_at_kernel(kernel.clone()) == false)))
+        && (crate::std_coercion::dag_can_cast(actual_kernel.clone(), kernel.clone()) == false))
+}
+
+pub fn declared_head_question(
+    formal_base: Rc<Node>,
+    head: Rc<DeclarationRef>,
+    actual_base: Rc<Node>,
+    actual_kernel: String,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    depth: i64,
+) -> bool {
+    {
+        let settled_of_formal = match crate::v1_compiler_infer_env::settled_type(
+            formal_base.clone(),
+            source_indices.clone(),
+            type_env.clone(),
+            16,
+        ) {
+            Some(settled) => Some(settled.clone()),
+            std::option::Option::None => std::option::Option::None,
+        };
+        let settled_head = match settled_of_formal.clone() {
+            Some(settled) => settled.head.clone(),
+            std::option::Option::None => head.clone(),
+        };
+        if crate::std_decl_ref::declaration_ref_eq(
+            settled_head.clone(),
+            machine_compose_declaration(),
+        ) {
+            match settled_of_formal.clone() {
+                std::option::Option::None => false,
+                Some(settled) => match settled.args.clone().first().cloned() {
+                    std::option::Option::None => false,
+                    Some(first_argument) => kernel_value_declared_type_mismatch_bounded(
+                        first_argument.clone(),
+                        actual_base.clone(),
+                        type_env.clone(),
+                        source_indices.clone(),
+                        Some(settled_head.clone()),
+                        v1_rt::int_add(depth.clone(), 1),
+                    ),
+                },
+            }
+        } else {
+            if declared_container_head_agrees_with_actual(
+                settled_head.clone(),
+                actual_base.clone(),
+                type_env.clone(),
+                source_indices.clone(),
+            ) {
+                false
+            } else {
+                if applied_formal_and_actual_are_the_same_type(
+                    formal_base.clone(),
                     actual_base.clone(),
-                );
-                if (((crate::std_types::is_kernel_type(actual_name.clone()) == false)
-                    && (is_minted_caret_symbol(actual_base.clone()) == false))
-                    || (actual_name.clone() == "Unit".to_string()))
-                {
-                    break false;
+                    type_env.clone(),
+                    source_indices.clone(),
+                ) {
+                    false
                 } else {
-                    let formal_name = if (formal_name_override.clone() == "".to_string()) {
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            formal_base.clone(),
-                        )
-                    } else {
-                        formal_name_override.clone()
-                    };
-                    let symbol_at_text = ((is_minted_caret_symbol(actual.clone())
-                        || is_minted_caret_symbol(actual_base.clone()))
-                        && (crate::v1_std_core::qualified_last_segment(formal_name.clone())
-                            == "String".to_string()));
-                    if ((((formal_name.clone() == "".to_string()) || symbol_at_text.clone())
-                        || (crate::v1_std_core::qualified_last_segment(formal_name.clone())
-                            == crate::v1_std_core::qualified_last_segment(actual_name.clone())))
-                        || crate::std_coercion::dag_can_cast(
-                            actual_name.clone(),
-                            formal_name.clone(),
-                        ))
-                    {
-                        break false;
-                    } else {
-                        if (crate::v1_compiler_infer_types::structural_carrier_template_name(
-                            formal_base.clone(),
-                            source_indices.clone(),
-                        ) == crate::v1_compiler_infer_types::structural_carrier_template_name(
-                            actual_base.clone(),
-                            source_indices.clone(),
-                        )) {
-                            break false;
-                        } else {
-                            if crate::std_types::is_kernel_type(formal_name.clone()) {
-                                break true;
-                            } else {
-                                match formal_declared_structure(
-                                    formal_base.clone(),
-                                    formal_name.clone(),
-                                    type_env.clone(),
-                                ) {
-                                    Some(decl) => {
-                                        let decl_is_refinement_over_actual =
-                                            (((decl.connective.clone() == Connective::Conj)
-                                                && ((decl.children.clone().len() as i64) == 1))
-                                                && ((decl.type_annotation.clone()
-                                                    != std::option::Option::None)
-                                                    || match decl.children.clone().first().cloned()
-                                                    {
-                                                        Some(refinement_child) => {
-                                                            (crate::v1_std_core::authored_name_at(
-                                                                source_indices.clone(),
-                                                                refinement_child.clone(),
-                                                            ) == actual_name.clone())
-                                                        }
-                                                        std::option::Option::None => false,
-                                                    }));
-                                        if (((decl.connective.clone() == Connective::Conj)
-                                            || (decl.connective.clone() == Connective::Disj))
-                                            && ((decl.children.clone().len() as i64) > 0))
-                                        {
-                                            break (decl_is_refinement_over_actual.clone()
-                                                == false);
-                                        } else {
-                                            if (((depth.clone() >= 16)
-                                                || (decl.name.clone() == "".to_string()))
-                                                || (crate::v1_std_core::qualified_last_segment(
-                                                    decl.name.clone(),
-                                                )
-                                                    == crate::v1_std_core::qualified_last_segment(
-                                                        formal_name.clone(),
-                                                    )))
-                                            {
-                                                break false;
-                                            } else {
-                                                {
-                                                    let __tco_0 = decl.clone();
-                                                    let __tco_1 = actual;
-                                                    let __tco_2 = type_env;
-                                                    let __tco_3 = source_indices;
-                                                    let __tco_4 = decl.name.clone();
-                                                    let __tco_5 = v1_rt::int_add(depth, 1);
-                                                    __tco_loop_formal = __tco_0;
-                                                    __tco_loop_actual = __tco_1;
-                                                    __tco_loop_type_env = __tco_2;
-                                                    __tco_loop_source_indices = __tco_3;
-                                                    __tco_loop_formal_name_override = __tco_4;
-                                                    __tco_loop_depth = __tco_5;
-                                                    continue;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    std::option::Option::None => {
-                                        break false;
-                                    }
-                                }
-                            }
+                    declared_identity_refuses_kernel_value(
+                        settled_head.clone(),
+                        actual_base.clone(),
+                        actual_kernel,
+                        type_env.clone(),
+                        source_indices.clone(),
+                        depth.clone(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+pub fn declared_identity_refuses_kernel_value(
+    settled_head: Rc<DeclarationRef>,
+    actual_base: Rc<Node>,
+    actual_kernel: String,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    depth: i64,
+) -> bool {
+    match kernel_spelling_of_declaration(settled_head.clone()) {
+        Some(spelling) => {
+            kernel_value_at_kernel_name_mismatch(actual_kernel.clone(), spelling.spelling.clone())
+        }
+        std::option::Option::None => {
+            if declared_refinement_route_reaches(actual_kernel.clone(), settled_head.clone()) {
+                false
+            } else {
+                opened_declaration_refuses_kernel_value(
+                    settled_head.clone(),
+                    actual_base,
+                    type_env,
+                    source_indices,
+                    depth,
+                )
+            }
+        }
+    }
+}
+
+pub fn opened_declaration_refuses_kernel_value(
+    head: Rc<DeclarationRef>,
+    actual_base: Rc<Node>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    depth: i64,
+) -> bool {
+    match crate::v1_compiler_infer_env::declaration_node_of_ref(head.clone(), type_env.clone()) {
+        std::option::Option::None => false,
+        Some(item) => {
+            if is_where_refinement_type(item.clone()) {
+                kernel_value_declared_type_mismatch_bounded(
+                    item.clone(),
+                    actual_base,
+                    type_env.clone(),
+                    source_indices,
+                    Some(head.clone()),
+                    v1_rt::int_add(depth.clone(), 1),
+                )
+            } else {
+                if (((item.connective.clone() == Connective::Conj)
+                    || (item.connective.clone() == Connective::Disj))
+                    && ((item.children.clone().len() as i64) > 0))
+                {
+                    true
+                } else {
+                    if (item.connective.clone() == Connective::NoConnective) {
+                        match crate::v1_compiler_infer_env::alias_rhs_of_declaration(
+                            head.clone(),
+                            type_env.clone(),
+                        ) {
+                            Some(rhs) => false,
+                            std::option::Option::None => true,
                         }
+                    } else {
+                        false
                     }
                 }
             }
@@ -4909,16 +5187,64 @@ pub fn kernel_value_declared_type_mismatch_bounded(
     }
 }
 
-pub fn formal_declared_structure(
-    formal_base: Rc<Node>,
-    formal_name: String,
+pub fn declared_container_head_agrees_with_actual(
+    settled_head: Rc<DeclarationRef>,
+    actual_base: Rc<Node>,
     type_env: Rc<TypeEnv>,
-) -> Option<Rc<Node>> {
-    match resolved_structure_of(formal_base, 0) {
-        Some(structure) => Some(structure.clone()),
-        std::option::Option::None => {
-            crate::v1_compiler_infer_env::lookup_type_by_name(type_env, formal_name)
-        }
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    (declared_container_declaration(settled_head, type_env.clone(), source_indices.clone())
+        && (actual_is_declared_container(
+            actual_base.clone(),
+            type_env.clone(),
+            source_indices.clone(),
+        ) || crate::v1_compiler_infer_types::node_is_element_collection(
+            actual_base.clone(),
+            source_indices.clone(),
+        )))
+}
+
+pub fn applied_formal_and_actual_are_the_same_type(
+    formal_base: Rc<Node>,
+    actual_base: Rc<Node>,
+    type_env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match crate::v1_compiler_infer_env::settled_type(
+        formal_base,
+        source_indices.clone(),
+        type_env.clone(),
+        16,
+    ) {
+        std::option::Option::None => false,
+        Some(formal_settled) => match crate::v1_compiler_infer_env::settled_type(
+            actual_base,
+            source_indices.clone(),
+            type_env.clone(),
+            16,
+        ) {
+            std::option::Option::None => false,
+            Some(actual_settled) => {
+                ((declarations_share_settled_head(
+                    formal_settled.head.clone(),
+                    actual_settled.head.clone(),
+                    type_env.clone(),
+                    source_indices.clone(),
+                ) && ((formal_settled.args.clone().len() as i64)
+                    == (actual_settled.args.clone().len() as i64)))
+                    && crate::v1_compiler_infer_env::settled_args_agree(
+                        formal_settled.args.clone(),
+                        actual_settled.args.clone(),
+                        |a, b| {
+                            crate::v1_compiler_infer_types::applied_argument_types_identical(
+                                crate::v1_compiler_infer_types::child_type_node(a),
+                                crate::v1_compiler_infer_types::child_type_node(b),
+                                source_indices.clone(),
+                            )
+                        },
+                    ))
+            }
+        },
     }
 }
 
