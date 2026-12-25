@@ -327,3 +327,228 @@ fn a_service_named_as_a_value_marks_the_row_and_its_caller_undetermined() {
         "a service named as a value never enters the emission field"
     );
 }
+
+type CarriedEdges = im::HashMap<
+    String,
+    Rc<
+        im::HashMap<
+            String,
+            Rc<im::Vector<Rc<v1_compiler::v1_compiler_infer_service::MarkedCalleeEdge>>>,
+        >,
+    >,
+>;
+
+fn carried_edge_entry(carried: &CarriedEdges, module: &str, decl: &str) -> Vec<String> {
+    let inner = carried
+        .get(module)
+        .unwrap_or_else(|| panic!("no carried entry for module '{module}'"));
+    let key = format!("{module}.{decl}");
+    inner
+        .get(&key)
+        .unwrap_or_else(|| panic!("no carried entry for '{key}'"))
+        .iter()
+        .map(|marked| {
+            use v1_compiler::v1_compiler_infer_service::CalleeEdge;
+            match &*marked.edge {
+                CalleeEdge::ResolvedCallee { identity, .. } => {
+                    format!("{}.{}", identity.owner_module_path, identity.decl_name)
+                }
+                CalleeEdge::PrimitiveCallee => "primitive".to_string(),
+                CalleeEdge::FunctionValueCallee { .. } => "function_value".to_string(),
+                CalleeEdge::LocalBindingCallee { name, .. } => format!("binding:{name}"),
+                CalleeEdge::UnresolvedCallee { spelling, .. } => format!("unresolved:{spelling}"),
+                CalleeEdge::ValueReferenceCallee { name, .. } => format!("value:{name}"),
+                CalleeEdge::ServiceReferenceCallee { name, .. } => format!("service:{name}"),
+                CalleeEdge::PlainMethodCallee { name, .. } => format!("method:{name}"),
+            }
+        })
+        .collect()
+}
+
+fn carried_body_bearing_items(
+    carried: &CarriedEdges,
+    modules: &im::Vector<Rc<v1_compiler::v1_compiler_infer_items::TypedModule>>,
+    source_indices: &Rc<im::HashMap<String, Rc<v1_compiler::v1_std_core::NewlineIndex>>>,
+) -> Vec<String> {
+    let mut missing = Vec::new();
+    for typed in modules {
+        let module_name = v1_compiler::v1_std_core::authored_name_at(
+            source_indices.clone(),
+            typed.module.clone(),
+        );
+        for item in typed.items.iter() {
+            if item.body.is_none() {
+                continue;
+            }
+            let decl_name =
+                v1_compiler::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
+            let key = v1_compiler::v1_std_core::callable_identity(Rc::new(
+                v1_compiler::v1_std_core::DeclaredCallableIdentity {
+                    owner_module_path: module_name.clone(),
+                    decl_name: decl_name.clone(),
+                },
+            ));
+            let carried_here = carried
+                .get(&module_name)
+                .map(|inner| inner.contains_key(&key))
+                .unwrap_or(false);
+            if !carried_here {
+                missing.push(key);
+            }
+        }
+    }
+    missing
+}
+
+#[test]
+fn the_carried_callee_edges_arrive_for_every_bodied_declaration_on_both_routes() {
+    let sources: Rc<im::Vector<Rc<SourceFile>>> = Rc::new(im::vector![
+        source(
+            "pc/carrier1.dag",
+            "module pc.carrier1\nfn constant() -> String { \"c\" }\nfn inner(x: String) -> String { x }\nfn wrap(x: String) -> String { inner(x: x) }\n",
+        ),
+        source(
+            "pc/carrier2.dag",
+            "module pc.carrier2\nfn other() -> String { \"o\" }\n",
+        ),
+    ]);
+    let frontend = v1_compiler::v1_compiler_compile::front_end_sources(sources.clone());
+    let graph = frontend
+        .graph
+        .clone()
+        .expect("the two-module closure parses");
+    let pass = v1_compiler::v1_compiler_infer::typecheck_scoped(
+        graph.clone(),
+        frontend.source_indices.clone(),
+        frontend.intern_table.clone(),
+        Rc::new(v1_compiler::v1_compiler_infer::DeclarationScope::EveryDeclaration),
+        false,
+        Rc::new(im::Vector::new()),
+        Rc::new(im::Vector::new()),
+    );
+    assert!(
+        carried_body_bearing_items(
+            &pass.callee_edges_by_module,
+            &pass.graph.modules,
+            &frontend.source_indices
+        )
+        .is_empty(),
+        "the compile route carries an entry for every body-bearing declaration"
+    );
+    assert!(
+        carried_edge_entry(&pass.callee_edges_by_module, "pc.carrier1", "constant").is_empty(),
+        "a body with no callee still carries its entry, empty"
+    );
+    assert_eq!(
+        carried_edge_entry(&pass.callee_edges_by_module, "pc.carrier1", "wrap"),
+        vec!["pc.carrier1.inner".to_string()],
+        "the carried entry is the edge the pass walks"
+    );
+
+    let intern =
+        v1_compiler::v1_compiler_infer::seed_kernel_intern_table(frontend.intern_table.clone());
+    let symbol_index = v1_compiler::v1_compiler_infer::build_symbol_index_census(
+        graph.modules.clone(),
+        frontend.source_indices.clone(),
+    );
+    let global_variant_base = v1_compiler::v1_compiler_infer::build_global_bare_variant_locals(
+        symbol_index.global_bare.clone(),
+        frontend.source_indices.clone(),
+    );
+    let slots: Vec<v1_compiler::cli_run::TypedSlot> = graph
+        .modules
+        .iter()
+        .cloned()
+        .map(|resolved| {
+            (
+                Rc::new(im::Vector::new()),
+                v1_compiler::v1_compiler_infer::typecheck_module(
+                    resolved,
+                    Rc::new(im::HashMap::<
+                        String,
+                        Rc<v1_compiler::v1_compiler_infer_items::TypedModule>,
+                    >::new()),
+                    Rc::new(im::HashMap::<
+                        String,
+                        Rc<v1_compiler::v1_compiler_infer::VariantExportSurface>,
+                    >::new()),
+                    frontend.source_indices.clone(),
+                    intern.clone(),
+                    symbol_index.clone(),
+                    global_variant_base.clone(),
+                    Rc::new(im::HashMap::<String, bool>::new()),
+                ),
+            )
+        })
+        .collect();
+    let (assembled, _demands, carried) = v1_compiler::cli_run::finish_resolved_graph_assembly(
+        slots.into_iter(),
+        frontend.source_indices.clone(),
+    )
+    .expect("the two-module assembly assembles");
+    assert!(
+        carried_body_bearing_items(&carried, &assembled.modules, &frontend.source_indices)
+            .is_empty(),
+        "the assembly route carries an entry for every body-bearing declaration"
+    );
+    assert!(
+        carried_edge_entry(&carried, "pc.carrier1", "constant").is_empty(),
+        "the assembly route carries the zero-edge body's entry, empty"
+    );
+    assert_eq!(
+        carried_edge_entry(&carried, "pc.carrier1", "wrap"),
+        vec!["pc.carrier1.inner".to_string()],
+        "the assembly route's carried entry is the same edge the pass walks"
+    );
+}
+
+#[test]
+fn two_declarations_with_one_name_are_refused_on_the_compile_route_and_the_entry_route() {
+    let duplicate_module = |module: &str, first: &str, second: &str| {
+        format!(
+            "module {module}\nfn apply(x: String) -> String {{ {first} }}\nfn apply(x: String) -> String {{ {second} }}\n"
+        )
+    };
+    let duplicate_text = |first: &str, second: &str| {
+        let resolved = compile_to_resolved(Rc::new(im::vector![source(
+            "pc/dup.dag",
+            &duplicate_module("pc.dup", first, second),
+        )]));
+        resolved
+            .diagnostics
+            .iter()
+            .map(|node| v1_compiler::v1_std_core::diagnostic_to_message(node.diagnostic.clone()))
+            .filter(|message| message.contains("duplicate declaration"))
+            .collect::<Vec<String>>()
+    };
+    for (first, second) in [("\"c\"", "x"), ("x", "\"c\"")] {
+        let messages = duplicate_text(first, second);
+        assert!(
+            !messages.is_empty(),
+            "the compile route refuses the second 'apply' in both orders: {messages:?}"
+        );
+    }
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("gunbc-dup-decl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("pc")).unwrap();
+    std::fs::write(dir.join("pc/a.dag"), duplicate_module("pc.a", "\"c\"", "x")).unwrap();
+    std::fs::write(dir.join("pc/b.dag"), duplicate_module("pc.b", "x", "\"c\"")).unwrap();
+    let root = dir.to_string_lossy().into_owned();
+    let roots = [root.clone()];
+    for name in ["pc/a.dag", "pc/b.dag"] {
+        let entry = format!("{root}/{name}");
+        let refusal = v1_compiler::cli_run::resolve_entry_graph(&roots, &entry)
+            .err()
+            .unwrap_or_else(|| {
+                panic!("the entry route accepted the duplicate declaration in {name}")
+            });
+        assert!(
+            refusal.contains("duplicate declaration 'apply'"),
+            "the entry route refuses the second 'apply' in {name}: {refusal}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

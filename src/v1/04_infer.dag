@@ -19509,6 +19509,7 @@ fn generated_provider_unavailable_diagnostics(step: std.generated_provider.Provi
 type TypecheckPass {
   graph: v1.compiler.infer_items.TypedGraph
   provider_demands: List<std.generated_provider.GeneratedProviderDemand>
+  callee_edges_by_module: Map<String, Map<String, List<v1.compiler.infer_service.MarkedCalleeEdge>>>
 }
 
 type ReconciledPass {
@@ -19643,7 +19644,8 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
       item_registry: analysed_registry,
       diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
     },
-    provider_demands: std.generated_provider.group_provider_demands(demands: flat_map(demand_chunks, c => c))
+    provider_demands: std.generated_provider.group_provider_demands(demands: flat_map(demand_chunks, c => c)),
+    callee_edges_by_module: state.callee_edges_by_module
   }
   let more = match scope {
     EveryDeclaration => []

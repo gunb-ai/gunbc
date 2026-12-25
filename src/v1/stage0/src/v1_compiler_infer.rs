@@ -45248,6 +45248,12 @@ pub fn generated_provider_unavailable_diagnostics(
 pub struct TypecheckPass {
     pub graph: Rc<crate::v1_compiler_infer_items::TypedGraph>,
     pub provider_demands: Rc<Vec<Rc<crate::std_generated_provider::GeneratedProviderDemand>>>,
+    pub callee_edges_by_module: Rc<
+        HashMap<
+            String,
+            Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::MarkedCalleeEdge>>>>>,
+        >,
+    >,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -45634,6 +45640,7 @@ pub fn typecheck_with_provider_roots(
                     }
                     __result
                 })),
+                callee_edges_by_module: state.callee_edges_by_module.clone(),
             });
             let more = match (*scope.clone()).clone() {
                 crate::v1_compiler_infer::DeclarationScope::EveryDeclaration => Rc::new(vec![]),
