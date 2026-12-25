@@ -530,10 +530,9 @@ type DashboardHeldEntryRead
   | HeldEntryUnreadable { detail: String }
 
 fn dashboard_all_digits(text: String) -> Bool {
-  if std.host_text.string_length(text: text as std.host_text.HostText) as Int == 0 {
-    false
-  } else {
-    fold(
+  match std.host_text.chars(text: text as std.host_text.HostText).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => fold(
       xs: std.host_text.chars(text: text as std.host_text.HostText),
       init: true,
       f: (acc, c) => acc && std.host_text.code_point(c: c as String) >= 48 && std.host_text.code_point(c: c as String) <= 57,
@@ -633,7 +632,7 @@ fn dashboard_held_entry_of_read(
 }
 
 type DashboardPairHold
-  = ReceiptMovedAside { slot: String, displaced_slot_entry: DashboardSlotEntryRelease, held: DashboardHeldEntry }
+  = ReceiptMovedAside { slot: String, displaced_slot_entry: DashboardSlotEntryRelease, held: std.optional.Optional<DashboardHeldEntry> }
   | NoReceiptAtDestination
   | HoldRefused { detail: String }
 
@@ -670,7 +669,7 @@ fn dashboard_binary_install_renamed(binary: DashboardBinaryAside, installed: Das
   match binary {
     BinaryBackupMade { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before } => match installed {
       EntryAdmitted { identity: established } => BinaryMovedAside { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before, installed: established }
-      EntryIdentityUnreadable { detail: _ } => BinaryMoveBlocked { detail: concat("the renamed entry at the install path could not be established without following links: ", detail) }
+      EntryIdentityUnreadable { detail: why } => BinaryMoveBlocked { detail: concat("the renamed entry at the install path could not be established without following links: ", why) }
     }
     other => other
   }
@@ -919,6 +918,7 @@ fn dashboard_hold_previous_pair_receipt(
           }
         }
       }
+      }
     }
   }
 }
@@ -994,7 +994,7 @@ fn dashboard_restore_previous_after_refused_install(
     BinaryMovedAside { previous: previous } => previous
     _ => ""
   }
-  let carried_backup = match binary {
+  let carried_backup: std.optional.Optional<DashboardEntryIdentity> = match binary {
     BinaryMovedAside { backup: backup } => std.optional.Present { value: backup }
     _ => std.optional.Absent
   }
@@ -1002,11 +1002,11 @@ fn dashboard_restore_previous_after_refused_install(
     BinaryMovedAside { backup_digest: backup_digest } => backup_digest
     _ => ""
   }
-  let carried_installed_identity = match binary {
+  let carried_installed_identity: std.optional.Optional<DashboardEntryIdentity> = match binary {
     BinaryMovedAside { installed: installed } => std.optional.Present { value: installed }
     _ => std.optional.Absent
   }
-  let held_entry = match held {
+  let held_entry: std.optional.Optional<DashboardHeldEntry> = match held {
     ReceiptMovedAside { held: std.optional.Present { value: entry } } => std.optional.Present { value: entry }
     _ => std.optional.Absent
   }
@@ -1026,7 +1026,7 @@ fn dashboard_restore_previous_after_refused_install(
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
-  let carried_written_identity = match published {
+  let carried_written_identity: std.optional.Optional<DashboardEntryIdentity> = match published {
     WroteReceiptAtLocus { written: written } => std.optional.Present { value: written }
     NothingWrittenAtLocus => std.optional.Absent
   }
@@ -1114,10 +1114,13 @@ fn dashboard_restore_previous_after_refused_install(
       std.optional.Present { value: _ } => true
       std.optional.Absent => false
     })
-  let entry_names_carried = match (held_entry, admitted_record) {
-    (std.optional.Present { value: entry }, std.optional.Present { value: record }) =>
-      entry.declared_revision == (record.source_revision as String) && entry.artifact_digest == (record.artifact_digest as String)
-    _ => false
+  let entry_names_carried = match held_entry {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } => match admitted_record {
+      std.optional.Present { value: record } =>
+        entry.declared_revision == (record.source_revision as String) && entry.artifact_digest == (record.artifact_digest as String)
+      std.optional.Absent => false
+    }
   }
   let restore_attempted = slot != "" && !locus_ownership_lost && cleared.success && admitted && entry_names_carried && binary_is_ours
   let linked = if restore_attempted {
