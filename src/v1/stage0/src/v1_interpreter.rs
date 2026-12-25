@@ -17093,9 +17093,61 @@ impl WirePlace {
     /// the keys), else its declaration's.
     fn owner(&self, ctx: &InterpContext) -> Option<Rc<Node>> {
         match self {
-            WirePlace::Declared { shape, .. } if !shape.children.is_empty() => Some(shape.clone()),
+            WirePlace::Declared { shape, .. } if !shape.children.is_empty() => Some(
+                self.applied_declaration(shape, ctx)
+                    .unwrap_or(shape.clone()),
+            ),
             _ => self.declaration(ctx).map(|(_, _, item)| item),
         }
+    }
+
+    /// The declaration of a generic type written with its arguments, those put in for its
+    /// parameters: the children of such a reference are the arguments, neither fields nor an
+    /// alias's target.
+    fn applied_declaration(&self, shape: &Rc<Node>, ctx: &InterpContext) -> Option<Rc<Node>> {
+        if shape.connective != Connective::NoConnective || wire_container(shape, ctx).is_some() {
+            return None;
+        }
+        let (_, _, item) = self.declaration(ctx)?;
+        if Rc::ptr_eq(&item, shape)
+            || item.params.is_empty()
+            || item.params.len() != shape.children.len()
+        {
+            return None;
+        }
+        let mut arguments = HashMap::new();
+        for (param, argument) in item.params.iter().zip(shape.children.iter()) {
+            let name = crate::v1_std_core::generic_param_name_at(param.clone(), ctx.si());
+            arguments.insert(name, argument.clone());
+        }
+        let arguments = Rc::new(arguments);
+        let filled = |ty: &Rc<Node>| {
+            crate::v1_compiler_infer::substitute_generics(ty.clone(), arguments.clone(), ctx.si())
+        };
+        // A field's type is what it resolved to; the field itself is no reference to fill in.
+        let field = |f: &Rc<Node>| match f.inferred.as_deref() {
+            Some(InferredNode::Resolved { node }) => {
+                crate::v1_compiler_infer_env::node_with_inferred_carried(
+                    f.clone(),
+                    Some(Rc::new(InferredNode::Resolved { node: filled(node) })),
+                )
+            }
+            _ => f.clone(),
+        };
+        let with_fields = |n: &Rc<Node>| {
+            crate::v1_compiler_infer_env::node_with_children_carried(
+                n.clone(),
+                Rc::new(n.children.iter().map(&field).collect()),
+            )
+        };
+        Some(match item.connective {
+            Connective::Conj => with_fields(&item),
+            Connective::Disj => crate::v1_compiler_infer_env::node_with_children_carried(
+                item.clone(),
+                Rc::new(item.children.iter().map(with_fields).collect()),
+            ),
+            _ => filled(&item),
+        })
     }
 
     fn member(
@@ -24262,7 +24314,21 @@ fn rest_declared_field_uninhabited_members(
 ) {
     match field.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => {
-            rest_declared_type_uninhabited_members(node, value, path, ctx, out)
+            // A field declared `T?` holds its value wrapped once decoded; the T is what is judged.
+            let presented = match value {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } if rest_output_child_is_optional(field)
+                    && ctx.sym_eq(*type_name, "Optional")
+                    && ctx.sym_eq(*variant_name, "Present") =>
+                {
+                    fields.first().map_or(value, |(_, inner)| inner)
+                }
+                _ => value,
+            };
+            rest_declared_type_uninhabited_members(node, presented, path, ctx, out)
         }
         // Unresolved: the decoder itself decodes it body-shaped, so nothing is declared about its
         // members and this authority has nothing to hold the body to.
@@ -24333,8 +24399,18 @@ fn rest_declared_type_uninhabited_members(
             }
             return;
         }
+        if container == Some("Map") {
+            // The key is the reply's own text, so the path does not carry it.
+            if let (Value::Map(entries), Some(entry)) = (value, ty.children.last()) {
+                for (_, item) in entries.iter() {
+                    let at = format!("{path}[*]");
+                    rest_declared_type_uninhabited_members(entry, item, &at, ctx, out);
+                }
+            }
+            return;
+        }
         if container.is_some() || ty.connective != Connective::Conj || ty.children.is_empty() {
-            // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
+            // Set, scalar, opaque type: no members are declared, so none can be missing.
             return;
         }
         if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
@@ -24961,7 +25037,7 @@ fn decode_json_by_declared_type(
             (serde_json::Value::Object(members), Some(value_type)) if ty.children.len() == 2 => {
                 let mut entries: HamtMap<CanonKey, Value> = HamtMap::new();
                 for (key, member) in members {
-                    let at = format!("{}[{}]", path, key);
+                    let at = format!("{path}[*]");
                     let decoded = decode_json_by_declared_type(member, value_type, &at, ctx)?;
                     if let Some(key) = CanonKey::new(str_value(key)) {
                         entries.insert(key, decoded);

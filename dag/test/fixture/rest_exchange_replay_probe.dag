@@ -43,6 +43,15 @@ type WireIssuerAlias4 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias3
 
 type WireIssuerAlias5 = test.fixture.rest_exchange_replay_probe.WireIssuerAlias4
 
+type WireBox<T> {
+  item: T
+  rest: std.types.List<T>?
+}
+
+type WireBoxedState {
+  wrapped: test.fixture.rest_exchange_replay_probe.WireBox<test.fixture.rest_exchange_replay_probe.WireIssuerState>
+}
+
 service test.RestReplay {
   config { endpoint: "https://rest-replay.invalid" }
 
@@ -201,6 +210,20 @@ service test.RestReplay {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => test.fixture.rest_exchange_replay_probe_homonym.List }
+  }
+
+  operation IssuersById {
+    output { by_id: std.types.Map<String, test.fixture.rest_exchange_replay_probe.WireIssuer> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireIssuer }
+  }
+
+  operation BoxedState {
+    output { boxed: test.fixture.rest_exchange_replay_probe.WireBoxedState }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => test.fixture.rest_exchange_replay_probe.WireBoxedState }
   }
 
   operation PoolOperation {

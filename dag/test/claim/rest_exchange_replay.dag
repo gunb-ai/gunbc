@@ -762,3 +762,74 @@ test fn an_own_record_named_like_a_container_is_read_and_its_missing_member_refu
   issuer_named_list(body: "{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}") == "READ u a"
     && string_contains(s: issuer_named_list(body: "{\"issuerUri\":\"u\",\"state\":\"active\"}"), pattern: "issuer.audience")
 }
+
+fn issuers_by_id(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "IssuersById", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.IssuersById() {
+      extdeps.transports.rest.RestAnswered { answer } => match map_get(answer.by_id, "marker-in-key") { Present { value: issuer } => issuer_read(issuer_uri: issuer.issuer_uri, state: issuer.audience) Absent => "NO ENTRY" }
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn boxed_state(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "BoxedState", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.BoxedState() {
+      extdeps.transports.rest.RestAnswered { answer } => match answer.boxed.wrapped.item { test.fixture.rest_exchange_replay_probe.IssuerActive => "READ active" test.fixture.rest_exchange_replay_probe.IssuerDeleted => "READ deleted" }
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+fn account_policy(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: issuer_frame(operation: "AccountPolicy", body: body), subject: fn(_scope) {
+    match test.fixture.rest_exchange_replay_probe.test.RestReplay.AccountPolicy() {
+      extdeps.transports.rest.RestAnswered { answer } => match answer.bindings { Present { value: bindings } => concat("READ ", join(bindings |> map(b => b.role), ",")) Absent => "READ no bindings" }
+      extdeps.transports.rest.RestRefused { refusal } => issuer_refusal(refusal: refusal)
+    }
+  }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "FRAME REFUSED"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "INTERRUPTED"
+  }
+}
+
+test fn a_map_entry_is_read_by_its_declared_type() -> Bool {
+  issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"active\"}}}") == "READ u a"
+}
+
+test fn a_refusal_inside_a_map_does_not_show_the_key() -> Bool {
+  string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"nope\"}}}"), pattern: "REFUSED") && string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"nope\"}}}"), pattern: "by_id") && string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"nope\"}}}"), pattern: "state") && !string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"nope\"}}}"), pattern: "marker") && !string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":\"a\",\"state\":\"nope\"}}}"), pattern: "nope")
+}
+
+test fn a_missing_or_null_member_of_a_map_entry_refuses() -> Bool {
+  string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"state\":\"active\"}}}"), pattern: "REFUSED") && string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"state\":\"active\"}}}"), pattern: "by_id") && string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"state\":\"active\"}}}"), pattern: "audience") && !string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"state\":\"active\"}}}"), pattern: "marker")
+    && string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":null,\"state\":\"active\"}}}"), pattern: "REFUSED") && string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":null,\"state\":\"active\"}}}"), pattern: "audience") && !string_contains(s: issuers_by_id(body: "{\"by_id\":{\"marker-in-key\":{\"issuerUri\":\"u\",\"audience\":null,\"state\":\"active\"}}}"), pattern: "marker")
+}
+
+test fn a_missing_member_inside_a_present_optional_list_refuses() -> Bool {
+  string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"]}],\"etag\":\"e1\",\"version\":3}"), pattern: "REFUSED") && string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"]}],\"etag\":\"e1\",\"version\":3}"), pattern: "bindings[0].role")
+    && account_policy(body: "{\"bindings\":[{\"role\":\"r\",\"members\":[\"live\"]}],\"etag\":\"e1\"}") == "READ r"
+    && account_policy(body: "{\"etag\":\"e1\"}") == "READ no bindings"
+}
+
+test fn a_generic_record_as_a_member_is_read_with_its_argument() -> Bool {
+  boxed_state(body: "{\"boxed\":{\"wrapped\":{\"item\":\"deleted\"}}}") == "READ deleted"
+    && string_contains(s: boxed_state(body: "{\"boxed\":{\"wrapped\":{}}}"), pattern: "REFUSED") && string_contains(s: boxed_state(body: "{\"boxed\":{\"wrapped\":{}}}"), pattern: "boxed.wrapped.item")
+    && string_contains(s: boxed_state(body: "{\"boxed\":{\"wrapped\":{\"item\":\"nope\"}}}"), pattern: "REFUSED") && string_contains(s: boxed_state(body: "{\"boxed\":{\"wrapped\":{\"item\":\"nope\"}}}"), pattern: "boxed.wrapped.item") && !string_contains(s: boxed_state(body: "{\"boxed\":{\"wrapped\":{\"item\":\"nope\"}}}"), pattern: "nope")
+    && boxed_state(body: "{\"boxed\":{\"wrapped\":{\"item\":\"deleted\",\"rest\":[\"active\"]}}}") == "READ deleted"
+    && string_contains(s: boxed_state(body: "{\"boxed\":{\"wrapped\":{\"item\":\"deleted\",\"rest\":[\"active\",\"nope\"]}}}"), pattern: "boxed.wrapped.rest[1]")
+}
+
+test fn a_refusal_inside_a_list_does_not_show_a_key_of_the_reply() -> Bool {
+  string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"],\"marker-in-key\":\"marker-in-value\"}],\"etag\":\"e1\"}"), pattern: "bindings[0].role")
+    && !string_contains(s: account_policy(body: "{\"bindings\":[{\"members\":[\"live\"],\"marker-in-key\":\"marker-in-value\"}],\"etag\":\"e1\"}"), pattern: "marker")
+}
