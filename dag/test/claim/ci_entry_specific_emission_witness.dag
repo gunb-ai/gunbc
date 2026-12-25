@@ -1,0 +1,203 @@
+module test.claim.ci_entry_specific_emission_witness
+
+
+fn self_host() -> extdeps.bazel.label.Label { gunbc.instrument_targets.self_host_label() }
+
+fn native_cli() -> extdeps.bazel.label.Label { gunbc.instrument_targets.v2_native_cli_label() }
+
+fn text_file(path: String, content: String) -> v1.std.core.TextFile {
+  v1.std.core.TextFile { path: path as std.types.FilePath, content: content }
+}
+
+fn emission(label: extdeps.bazel.label.Label, files: std.types.List<v1.std.core.TextFile>) -> gunbc.emitted_subject_build_gate.EmittedSubjectEmission {
+  gunbc.emitted_subject_build_gate.EmittedSubjectEmission { label: label, files: files }
+}
+
+fn rows() -> std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow> {
+  gunbc.emitted_subject_build_gate.emitted_subject_build_rows()
+}
+
+fn class_of(result: gunbc.emitted_subject_build_gate.EmittedFileClassification, label: extdeps.bazel.label.Label, path: String) -> std.types.List<gunbc.emitted_subject_build_gate.EmittedFileClass> {
+  match result {
+    gunbc.emitted_subject_build_gate.EmittedFilesClassified { subjects } =>
+      flat_map(filter(subjects, s => extdeps.bazel.label.label_eq(a: s.label, b: label)), s =>
+        map(filter(s.files, f => f.path == path), f => f.class))
+    _ => []
+  }
+}
+
+fn is_shared(classes: std.types.List<gunbc.emitted_subject_build_gate.EmittedFileClass>) -> Bool {
+  count(classes) == 1 && all(classes, c => match c {
+    gunbc.emitted_subject_build_gate.SharedByEverySubject => true
+    _ => false
+  })
+}
+
+fn is_not_emitted_by(classes: std.types.List<gunbc.emitted_subject_build_gate.EmittedFileClass>, other: extdeps.bazel.label.Label) -> Bool {
+  count(classes) == 1 && all(classes, c => match c {
+    gunbc.emitted_subject_build_gate.EntrySpecific { cause: gunbc.emitted_subject_build_gate.NotEmittedBySubject { label } } => extdeps.bazel.label.label_eq(a: label, b: other)
+    _ => false
+  })
+}
+
+fn is_emitted_differently_by(classes: std.types.List<gunbc.emitted_subject_build_gate.EmittedFileClass>, other: extdeps.bazel.label.Label) -> Bool {
+  count(classes) == 1 && all(classes, c => match c {
+    gunbc.emitted_subject_build_gate.EntrySpecific { cause: gunbc.emitted_subject_build_gate.EmittedDifferentlyBySubject { label } } => extdeps.bazel.label.label_eq(a: label, b: other)
+    _ => false
+  })
+}
+
+test fn the_subjects_are_the_two_compiler_entries() -> Bool {
+  count(rows()) == 2
+    && any(rows(), r => extdeps.bazel.label.label_eq(a: r.label, b: self_host()))
+    && any(rows(), r => extdeps.bazel.label.label_eq(a: r.label, b: native_cli()))
+}
+
+test fn a_file_both_entries_emit_with_the_same_bytes_is_shared() -> Bool {
+  let result = gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [
+    emission(label: self_host(), files: [text_file(path: "src/fx_shared.rs", content: "pub fn shared() {}\n")]),
+    emission(label: native_cli(), files: [text_file(path: "src/fx_shared.rs", content: "pub fn shared() {}\n")]),
+  ])
+  is_shared(classes: class_of(result: result, label: self_host(), path: "src/fx_shared.rs"))
+    && is_shared(classes: class_of(result: result, label: native_cli(), path: "src/fx_shared.rs"))
+}
+
+test fn a_file_both_entries_emit_with_different_bytes_is_entry_specific() -> Bool {
+  let result = gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [
+    emission(label: self_host(), files: [text_file(path: "src/fx_shared.rs", content: "#[derive(Debug, Clone, PartialEq, Eq, std::hash::Hash)]\npub struct Key;\n")]),
+    emission(label: native_cli(), files: [text_file(path: "src/fx_shared.rs", content: "#[derive(Debug, Clone, PartialEq)]\npub struct Key;\n")]),
+  ])
+  is_emitted_differently_by(classes: class_of(result: result, label: self_host(), path: "src/fx_shared.rs"), other: native_cli())
+    && is_emitted_differently_by(classes: class_of(result: result, label: native_cli(), path: "src/fx_shared.rs"), other: self_host())
+}
+
+test fn a_file_only_one_entry_emits_is_entry_specific() -> Bool {
+  let result = gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [
+    emission(label: self_host(), files: [text_file(path: "src/fx_shared.rs", content: "a"), text_file(path: "src/fx_self_host_only.rs", content: "b")]),
+    emission(label: native_cli(), files: [text_file(path: "src/fx_shared.rs", content: "a")]),
+  ])
+  is_not_emitted_by(classes: class_of(result: result, label: self_host(), path: "src/fx_self_host_only.rs"), other: native_cli())
+    && is_shared(classes: class_of(result: result, label: native_cli(), path: "src/fx_shared.rs"))
+    && count(class_of(result: result, label: native_cli(), path: "src/fx_self_host_only.rs")) == 0
+}
+
+test fn every_emitted_file_is_classed_once() -> Bool {
+  let left = [text_file(path: "src/a.rs", content: "1"), text_file(path: "src/b.rs", content: "2"), text_file(path: "src/c.rs", content: "3")]
+  let right = [text_file(path: "src/a.rs", content: "1"), text_file(path: "src/b.rs", content: "x")]
+  match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [emission(label: self_host(), files: left), emission(label: native_cli(), files: right)]) {
+    gunbc.emitted_subject_build_gate.EmittedFilesClassified { subjects } =>
+      count(subjects) == 2
+        && all(subjects, s => if extdeps.bazel.label.label_eq(a: s.label, b: self_host()) { count(s.files) == 3 } else { count(s.files) == 2 })
+    _ => false
+  }
+}
+
+test fn one_subject_alone_refuses_rather_than_calling_every_file_shared() -> Bool {
+  let only = filter(rows(), r => extdeps.bazel.label.label_eq(a: r.label, b: self_host()))
+  match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: only, emissions: [emission(label: self_host(), files: [text_file(path: "src/a.rs", content: "1")])]) {
+    gunbc.emitted_subject_build_gate.ClassificationNeedsTwoSubjects { count } => count == 1
+    _ => false
+  }
+}
+
+test fn a_subject_without_its_emission_refuses() -> Bool {
+  match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [emission(label: self_host(), files: [text_file(path: "src/a.rs", content: "1")])]) {
+    gunbc.emitted_subject_build_gate.EmissionMissingForSubject { label } => extdeps.bazel.label.label_eq(a: label, b: native_cli())
+    _ => false
+  }
+}
+
+test fn a_subject_emitted_twice_refuses() -> Bool {
+  match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [
+    emission(label: self_host(), files: [text_file(path: "src/a.rs", content: "1")]),
+    emission(label: native_cli(), files: [text_file(path: "src/a.rs", content: "1")]),
+    emission(label: native_cli(), files: [text_file(path: "src/a.rs", content: "2")]),
+  ]) {
+    gunbc.emitted_subject_build_gate.EmissionRepeatedForSubject { label } => extdeps.bazel.label.label_eq(a: label, b: native_cli())
+    _ => false
+  }
+}
+
+test fn an_emission_for_an_undeclared_subject_refuses() -> Bool {
+  match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [
+    emission(label: self_host(), files: [text_file(path: "src/a.rs", content: "1")]),
+    emission(label: native_cli(), files: [text_file(path: "src/a.rs", content: "1")]),
+    emission(label: gunbc.instrument_targets.v2_native_frontier_label(), files: [text_file(path: "src/a.rs", content: "1")]),
+  ]) {
+    gunbc.emitted_subject_build_gate.EmissionForUndeclaredSubject { label } => extdeps.bazel.label.label_eq(a: label, b: gunbc.instrument_targets.v2_native_frontier_label())
+    _ => false
+  }
+}
+
+test fn a_path_emitted_twice_by_one_subject_refuses() -> Bool {
+  match gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [
+    emission(label: self_host(), files: [text_file(path: "src/a.rs", content: "1"), text_file(path: "src/a.rs", content: "2")]),
+    emission(label: native_cli(), files: [text_file(path: "src/a.rs", content: "1")]),
+  ]) {
+    gunbc.emitted_subject_build_gate.PathRepeatedInEmission { label, path } => extdeps.bazel.label.label_eq(a: label, b: self_host()) && path == "src/a.rs"
+    _ => false
+  }
+}
+
+fn source_path(basename: String) -> String {
+  concat(v1.compiler.emit_rust.rust_source_root(), basename, v1.compiler.emit_rust.rust_source_ext())
+}
+
+fn entry_files(main: String, own_module: String) -> std.types.List<v1.std.core.TextFile> {
+  [
+    text_file(path: v1.compiler.emitted_workspace.emitted_workspace_entry_path(), content: main),
+    text_file(path: source_path(basename: "fx_shared"), content: "pub fn shared() -> i64 { 1 }\n"),
+    text_file(path: source_path(basename: own_module), content: concat("pub fn ", own_module, "() -> i64 { crate::fx_shared::shared() }\n")),
+    text_file(path: source_path(basename: "v1_rt"), content: "pub fn rt() {}\n"),
+  ]
+}
+
+fn entry_edges(own_module: String) -> std.types.List<gunbc.rust_emitted_edge.EmittedEdge> {
+  concat(
+    flat_map(["fx_shared", own_module], m => gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: m)),
+    [
+      gunbc.rust_emitted_edge.declared_import_edge(from: own_module, to_module: "fx_shared"),
+      gunbc.rust_emitted_edge.semantic_source_reference_edge(from: own_module, to_module: "fx_shared"),
+    ]
+  )
+}
+
+fn realized_files(main: String, own_module: String) -> std.types.List<v1.std.core.TextFile> {
+  match v1.compiler.emitted_workspace.emitted_workspace_realization_of(
+    files: entry_files(main: main, own_module: own_module),
+    edges: entry_edges(own_module: own_module),
+    rust_crate: gunbc.rust_emitted_crate.EmittedRustCrate {
+      crate_name: "fx",
+      demand: gunbc.rust_emitted_crate.EmittedCrateDependencyDemand { renders_clap_cli: false, renders_async_services: false }
+    },
+    bin_name: "fx"
+  ) {
+    v1.compiler.emitted_workspace.EmittedWorkspaceRealizedOk { workspace } => workspace.files
+    v1.compiler.emitted_workspace.EmittedWorkspaceRealizationRefused { cause: _ } => []
+  }
+}
+
+fn placed_module_path(basename: String) -> String {
+  concat(v1.compiler.emitted_workspace.emitted_workspace_module_dir, "/", basename, v1.compiler.emit_rust.rust_source_ext())
+}
+
+test fn two_realized_workspaces_class_their_shared_module_shared_and_their_entry_and_population_entry_specific() -> Bool {
+  let left = realized_files(main: "fn main() { fx::fx_left::fx_left(); }\n", own_module: "fx_left")
+  let right = realized_files(main: "fn main() { fx::fx_right::fx_right(); }\n", own_module: "fx_right")
+  let result = gunbc.emitted_subject_build_gate.classify_emitted_files(rows: rows(), emissions: [emission(label: self_host(), files: left), emission(label: native_cli(), files: right)])
+  count(left) > 0 && count(right) > 0
+    && is_shared(classes: class_of(result: result, label: self_host(), path: placed_module_path(basename: "fx_shared")))
+    && is_not_emitted_by(classes: class_of(result: result, label: self_host(), path: placed_module_path(basename: "fx_left")), other: native_cli())
+    && is_emitted_differently_by(classes: class_of(result: result, label: self_host(), path: v1.compiler.emitted_workspace.emitted_workspace_entry_path()), other: native_cli())
+    && is_emitted_differently_by(classes: class_of(result: result, label: self_host(), path: v1.compiler.emit_rust.emitted_population_manifest_path()), other: native_cli())
+}
+
+test fn the_plan_projection_points_at_this_witness() -> Bool {
+  let ops = gunbc.planning.plan_as_roadmap.validations_of(p: gunbc.planning.piece.ci_entry_specific_emission_is_named.ci_entry_specific_emission_is_named)
+  count(ops) == 1 && all(ops, op => match op {
+    gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry, function } =>
+      (entry as String) == "dag/test/claim/ci_entry_specific_emission_witness.dag"
+        && (function as String) == "all"
+    _ => false
+  })
+}

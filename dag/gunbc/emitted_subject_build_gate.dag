@@ -20,6 +20,118 @@ fn emitted_subject_build_label_text(row: EmittedSubjectBuildRow) -> String {
   extdeps.bazel.label.render_label(l: row.label)
 }
 
+type EmittedSubjectEmission {
+  label: extdeps.bazel.label.Label
+  files: std.types.List<v1.std.core.TextFile>
+}
+
+type EntrySpecificCause
+  = NotEmittedBySubject { label: extdeps.bazel.label.Label }
+  | EmittedDifferentlyBySubject { label: extdeps.bazel.label.Label }
+
+type EmittedFileClass
+  = SharedByEverySubject
+  | EntrySpecific { cause: EntrySpecificCause }
+
+type ClassifiedEmittedFile {
+  path: String
+  class: EmittedFileClass
+}
+
+type ClassifiedSubjectEmission {
+  label: extdeps.bazel.label.Label
+  files: std.types.List<ClassifiedEmittedFile>
+}
+
+type EmittedFileClassification
+  = EmittedFilesClassified { subjects: std.types.List<ClassifiedSubjectEmission> }
+  | ClassificationNeedsTwoSubjects { count: Int }
+  | EmissionMissingForSubject { label: extdeps.bazel.label.Label }
+  | EmissionRepeatedForSubject { label: extdeps.bazel.label.Label }
+  | EmissionForUndeclaredSubject { label: extdeps.bazel.label.Label }
+  | PathRepeatedInEmission { label: extdeps.bazel.label.Label, path: String }
+
+type EmittedPathIndex {
+  contents: std.types.Map<String, String>
+  repeated: std.types.List<String>
+}
+
+type IndexedSubjectEmission {
+  label: extdeps.bazel.label.Label
+  files: std.types.List<v1.std.core.TextFile>
+  index: EmittedPathIndex
+}
+
+fn emitted_path_index(files: std.types.List<v1.std.core.TextFile>) -> EmittedPathIndex {
+  fold(files, init: EmittedPathIndex { contents: std.algebra.empty_map(), repeated: [] }, f: fn(acc, file) {
+    match std.algebra.map_lookup(m: acc.contents, key: file.path as String) {
+      std.optional.Present { value: _ } => EmittedPathIndex { contents: acc.contents, repeated: std.algebra.list_append(left: acc.repeated, right: [file.path as String]) }
+      std.optional.Absent => EmittedPathIndex { contents: std.algebra.map_insert(m: acc.contents, key: file.path as String, value: file.content), repeated: acc.repeated }
+    }
+  })
+}
+
+fn emissions_of_label(emissions: std.types.List<EmittedSubjectEmission>, label: extdeps.bazel.label.Label) -> std.types.List<EmittedSubjectEmission> {
+  filter(emissions, e => extdeps.bazel.label.label_eq(a: e.label, b: label))
+}
+
+fn emitted_file_class(path: String, content: String, label: extdeps.bazel.label.Label, subjects: std.types.List<IndexedSubjectEmission>) -> EmittedFileClass {
+  fold(subjects, init: SharedByEverySubject, f: fn(acc, other) {
+    match acc {
+      EntrySpecific { cause: _ } => acc
+      SharedByEverySubject =>
+        if extdeps.bazel.label.label_eq(a: other.label, b: label) { acc }
+        else {
+          match std.algebra.map_lookup(m: other.index.contents, key: path) {
+            std.optional.Absent => EntrySpecific { cause: NotEmittedBySubject { label: other.label } }
+            std.optional.Present { value: theirs } =>
+              if theirs == content { acc } else { EntrySpecific { cause: EmittedDifferentlyBySubject { label: other.label } } }
+          }
+        }
+    }
+  })
+}
+
+fn classified_subject_emission(subject: IndexedSubjectEmission, subjects: std.types.List<IndexedSubjectEmission>) -> ClassifiedSubjectEmission {
+  ClassifiedSubjectEmission {
+    label: subject.label,
+    files: std.algebra.list_map(xs: subject.files, f: fn(file) {
+      ClassifiedEmittedFile { path: file.path as String, class: emitted_file_class(path: file.path as String, content: file.content, label: subject.label, subjects: subjects) }
+    }),
+  }
+}
+
+fn indexed_emissions_classified(indexed: std.types.List<IndexedSubjectEmission>) -> EmittedFileClassification {
+  match first(filter(indexed, s => count(s.index.repeated) > 0)) {
+    std.optional.Present { value: s } => match first(s.index.repeated) {
+      std.optional.Present { value: path } => PathRepeatedInEmission { label: s.label, path: path }
+      std.optional.Absent => EmittedFilesClassified { subjects: [] }
+    }
+    std.optional.Absent => EmittedFilesClassified { subjects: std.algebra.list_map(xs: indexed, f: fn(s) { classified_subject_emission(subject: s, subjects: indexed) }) }
+  }
+}
+
+fn classify_emitted_files(rows: std.types.List<EmittedSubjectBuildRow>, emissions: std.types.List<EmittedSubjectEmission>) -> EmittedFileClassification {
+  let missing = filter(rows, r => count(emissions_of_label(emissions: emissions, label: r.label)) == 0)
+  let repeated = filter(rows, r => count(emissions_of_label(emissions: emissions, label: r.label)) > 1)
+  let undeclared = filter(emissions, e => !any(rows, r => extdeps.bazel.label.label_eq(a: r.label, b: e.label)))
+  if count(rows) < 2 { ClassificationNeedsTwoSubjects { count: count(rows) } }
+  else {
+    match first(missing) {
+      std.optional.Present { value: r } => EmissionMissingForSubject { label: r.label }
+      std.optional.Absent => match first(repeated) {
+        std.optional.Present { value: r } => EmissionRepeatedForSubject { label: r.label }
+        std.optional.Absent => match first(undeclared) {
+          std.optional.Present { value: e } => EmissionForUndeclaredSubject { label: e.label }
+          std.optional.Absent => indexed_emissions_classified(indexed: std.algebra.list_map(xs: emissions, f: fn(e) {
+            IndexedSubjectEmission { label: e.label, files: e.files, index: emitted_path_index(files: e.files) }
+          }))
+        }
+      }
+    }
+  }
+}
+
 data native_fault_experiment_env_name: String = "GUNBC_NATIVE_FAULT_EXPERIMENT"
 data native_fault_experiment_skip_value: String = "skip_pull_request"
 data native_fault_experiment_run_value: String = "run"
