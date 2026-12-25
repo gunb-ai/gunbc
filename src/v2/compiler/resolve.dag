@@ -153,7 +153,7 @@ fn resolved_tree_unavailable_provider(tree: ResolvedTree, path: v2.std.qualified
 }
 
 fn resolved_declarations_of(root: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
-  v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: root, record_declarations: std.algebra.Empty, resource_declarations: std.algebra.Empty)
+  v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: root, record_declarations: std.algebra.Empty, resource_declarations: std.algebra.Empty, fn_declarations: std.algebra.Empty)
 }
 
 fn resolved_tree_constructing_module_of(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
@@ -386,7 +386,8 @@ fn resolved_declarations_over(closure: v2.std.symbol_index.SymbolIndex, subject:
     index: closure,
     root: subject,
     record_declarations: std.algebra.Empty,
-    resource_declarations: std.algebra.Empty
+    resource_declarations: std.algebra.Empty,
+    fn_declarations: std.algebra.Empty
   )
 }
 
@@ -768,7 +769,7 @@ fn build_program_namespace(tree: v2.compiler.normalized_tree.NormalizedTree, lm:
   Namespace {
     bindings: bindings,
     canonical_symbols: lm.canonical_symbols,
-    symbol_index: v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: tree.root, record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: tree), resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: tree)),
+    symbol_index: v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: tree.root, record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: tree), resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: tree), fn_declarations: v2.compiler.normalized_tree.normalized_tree_fn_declarations(t: tree)),
     module_qn: declared_in,
     test_code: v2.std.declaration_marker.test_code_index_add_module(
       index: v2.std.declaration_marker.test_code_index_empty(),

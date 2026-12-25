@@ -141,6 +141,19 @@ fn normalized_tree_resource_declarations(t: NormalizedTree) -> std.algebra.FreeM
   v2.compiler.body_lowering_fold.declared_resource_names(kinds: t.type_declaration_kinds)
 }
 
+fn normalized_tree_fn_declarations(t: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  match t.member_declarations {
+    MemberDeclarationsNotRead => std.algebra.Empty
+    MemberDeclarationsRead { members: members } =>
+      fold(members, init: std.algebra.Empty, f: fn(acc, m) {
+        match m.kind {
+          v2.std.member_declaration_kind.DeclaredFnMember => std.algebra.list_snoc_item(xs: acc, item: m.name)
+          v2.std.member_declaration_kind.DeclaredDataMember => acc
+        }
+      })
+  }
+}
+
 fn no_resource_declarations() -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
   std.algebra.Empty
 }
@@ -183,7 +196,8 @@ fn census_tree_binding_source(t: CensusTree) -> v2.std.namespace_alias.ModuleBin
     root: t.root,
     import_bindings: t.import_bindings,
     record_declarations: t.record_declarations,
-    resource_declarations: t.resource_declarations
+    resource_declarations: t.resource_declarations,
+    fn_declarations: std.algebra.Empty
   }
 }
 
@@ -208,7 +222,8 @@ fn normalized_tree_roots_to_binding_sources(
           root: tree.root,
           import_bindings: tree.import_bindings,
           record_declarations: normalized_tree_record_declarations(t: tree),
-          resource_declarations: normalized_tree_resource_declarations(t: tree)
+          resource_declarations: normalized_tree_resource_declarations(t: tree),
+          fn_declarations: normalized_tree_fn_declarations(t: tree)
         }
       )
     }
