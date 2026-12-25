@@ -635,6 +635,26 @@ enum TestRoute {
 /// Set to `local` to run every `gunbc test` here (the scripted spelling of `--local`).
 const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 
+/// Whether the environment spells the local route: `GUNBC_TEST_ROUTE=local`, with the
+/// surrounding space not part of the word.
+///
+/// Its own body because two readers ask the same question: the route below, and the emitted
+/// host body, which hands the answer to `gunbc.test_route` as `env_spells_local`.
+fn test_route_env_spells_local(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env(TEST_ROUTE_ENV).as_deref().map(str::trim) == Some("local")
+}
+
+/// Whether one `--source-root` names a corpus root a remote-build serving host reads.
+///
+/// The spelling is normalised FIRST, because `layout_root_is_governed` is an exact membership
+/// test over `LAYOUT_GOVERNED_ROOTS`: without it "./src/v2/" answers not-governed and a
+/// request that names the default pair refuses. The emitted host body hands the answer to
+/// `gunbc.test_route` as that root's `governed` field, and the refusal below names the root as
+/// normalised here.
+fn test_route_root_is_governed(candidate: &str) -> bool {
+    layout_root_is_governed(candidate.trim_start_matches("./").trim_end_matches('/'))
+}
+
 /// The route a request takes, read from the request and the environment only.
 ///
 /// Local when: `--local`; `--wet`/`--record`/`--fixture-store` (they read this host);
@@ -699,7 +719,7 @@ fn test_route_unpinned(
     if local || wet || record || fixture_store.is_some() {
         return TestRoute::Local;
     }
-    if env(TEST_ROUTE_ENV).as_deref().map(str::trim) == Some("local") {
+    if test_route_env_spells_local(env) {
         return TestRoute::Local;
     }
     if runs_here_by_environment(env) {
@@ -731,7 +751,7 @@ fn test_route_unpinned(
     let unserved: Vec<&str> = source_roots
         .iter()
         .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
-        .filter(|r| !layout_root_is_governed(*r))
+        .filter(|r| !test_route_root_is_governed(*r))
         .collect();
     if !unserved.is_empty() {
         return TestRoute::Refused(format!(
@@ -939,6 +959,353 @@ fn compile_route_unpinned(
     }
     CompileRoute::Remote {
         entry: entry.to_string(),
+    }
+}
+
+/// The four readings the seed keeps for the route: what the emitted body asks this host, each
+/// judged where it lives rather than through a route that is going away.
+#[cfg(test)]
+mod test_route_host_readings_tests {
+    use super::*;
+
+    /// H1. The environment spells the local route only when the word is `local`, and the
+    /// surrounding space is not part of the word: `" local "` is the scripted spelling, while
+    /// `remote`, a blank and the absent variable all leave the request to the route's other arms.
+    #[test]
+    fn the_route_env_spells_local_only_when_trimmed() {
+        let at = |value: &'static str| {
+            let env = |name: &str| (name == TEST_ROUTE_ENV).then(|| value.to_string());
+            test_route_env_spells_local(&env)
+        };
+        assert!(at("local"), "the plain spelling");
+        assert!(at(" local "), "the scripted spelling keeps its space");
+        assert!(!at("remote"), "the other word is not the local route");
+        assert!(!at("   "), "a blank is not a spelling");
+        assert!(!at("Local"), "the word is read as spelled");
+        let absent = |_name: &str| None;
+        assert!(
+            !test_route_env_spells_local(&absent),
+            "no variable, no local route"
+        );
+    }
+
+    /// H2. A served unit needs a NON-BLANK `GUNBC_WORKSPACE_ROOT` (the served claim run is
+    /// itself a `gunbc test`, and forwarding it again would loop), and CI needs the word
+    /// `true`: `"false"`, `"TRUE"` and the absent variable are not CI.
+    #[test]
+    fn a_served_unit_needs_a_nonblank_root_and_ci_the_word_true() {
+        let one = |name: &'static str, value: &'static str| {
+            let env = |key: &str| (key == name).then(|| value.to_string());
+            runs_here_by_environment(&env)
+        };
+        assert!(
+            one("GUNBC_WORKSPACE_ROOT", "/srv/unit"),
+            "a served unit runs here"
+        );
+        assert!(
+            !one("GUNBC_WORKSPACE_ROOT", " "),
+            "a blank root is not a served unit"
+        );
+        assert!(!one("GUNBC_WORKSPACE_ROOT", ""), "nor an empty one");
+        assert!(
+            one("GITHUB_ACTIONS", "true"),
+            "CI runs in its own slot envelope"
+        );
+        assert!(
+            !one("GITHUB_ACTIONS", "false"),
+            "CI says so in one word only"
+        );
+        assert!(!one("GITHUB_ACTIONS", "TRUE"), "and reads it as spelled");
+        let absent = |_name: &str| None;
+        assert!(
+            !runs_here_by_environment(&absent),
+            "no environment, no place here"
+        );
+    }
+
+    /// H3. The governed answer reads the root, not the spelling: `layout_root_is_governed`
+    /// matches exactly, so `./dag/` answers governed only because the host strips `./` and the
+    /// trailing `/` first. The un-governed half matters as much: a request naming `src/v1`
+    /// refuses, and a spelling that failed to normalise would hide that.
+    #[test]
+    fn the_root_spelling_is_normalised_before_the_governed_answer() {
+        for name in ["dag", "./dag", "./dag/", "dag/"] {
+            assert!(
+                test_route_root_is_governed(name),
+                "{name} is the governed dag root"
+            );
+        }
+        for name in ["src/v2", "./src/v2/", "src/v2//"] {
+            assert!(
+                test_route_root_is_governed(name),
+                "{name} is the governed source root"
+            );
+        }
+        for name in ["src/v1", "./src/v1/", "dag2", "", "./dag/../src/v1", "/dag"] {
+            assert!(
+                !test_route_root_is_governed(name),
+                "{name} is not a root a serving host reads"
+            );
+        }
+    }
+}
+
+/// H4, moved where the work moved. The declared-label answer and the normalised governed answer
+/// used to be read inside `test_route` in this file; the emitted host body reads them now, so
+/// what must be tested is the EMITTED ENTRY itself: that it puts the declared answer in the
+/// operand's field and the normalised answer in the root's field. The entry ends the process
+/// (it answers through `Verdict::apply`), so each row runs it in a child and reads the refusal
+/// the child printed.
+///
+/// The rows discriminate by what the child REFUSES with, never by a word the body could print
+/// either way: a declared answer lost on the way in would turn the clippy batch into an
+/// all-remote request and the undeclared instrument out of the mixed refusal, and in both cases
+/// the child would answer with the inert remote client's own refusal instead (see `spawn`),
+/// which no row accepts.
+#[cfg(test)]
+mod test_route_emitted_entry_tests {
+    use super::*;
+
+    /// Set in the child only, so `cargo test` on its own never spawns itself: the children
+    /// return without running unless the parent asked for them by name (`--exact`).
+    const CHILD: &str = "GUNBC_TEST_ROUTE_EMITTED_CHILD";
+
+    /// Run one child through the emitted entry and bring back what it ended with: the status it
+    /// exited with and everything it printed on stderr (`Verdict::apply` prints there).
+    ///
+    /// THE CHILD CANNOT MAKE A SERVICE CALL. With no identity file named and no `HOME` to fall
+    /// back on, the remote client refuses locally (`IdentityUnconfigured`) before it can reach a
+    /// host, so a route that wrongly chose Remote answers with that refusal where the row
+    /// expects another text. `GUNBC_TEST_ROUTE`, `GUNBC_WORKSPACE_ROOT` and `GITHUB_ACTIONS` are
+    /// cleared too: the environment must not answer the place for a request under test.
+    /// How long a child may take before the row calls it a hang. A refusal costs the client's
+    /// startup and nothing else, so anything past this is a route that went past its refusal
+    /// into work.
+    const CHILD_LIMIT_SECS: u64 = 60;
+
+    /// Run one child through the emitted entry and bring back what it ended with: the status it
+    /// exited with and everything it printed on stderr (`Verdict::apply` prints there).
+    ///
+    /// A row whose route is wrong does not refuse: it RUNS, and one of these operands names a
+    /// heavy build. So the row cannot be trusted to come back on its own, and two things keep
+    /// that from costing the checkout anything. The child is KILLED if it does not end within
+    /// `CHILD_LIMIT_SECS`, and the row goes red saying it did not end. And the child runs in its
+    /// OWN EMPTY DIRECTORY with its own `CARGO_TARGET_DIR`, so a build that started anyway could
+    /// neither read nor write the checkout's own target folder, and the receipt the remote client
+    /// writes for a wrongly-remote route lands there too.
+    ///
+    /// THE CHILD CANNOT MAKE A SERVICE CALL. With no identity file named and no `HOME` to fall
+    /// back on, the remote client refuses locally (`IdentityUnconfigured`) before it can reach a
+    /// host, so a route that wrongly chose Remote answers with that refusal where the row expects
+    /// another text. `GUNBC_TEST_ROUTE`, `GUNBC_WORKSPACE_ROOT` and `GITHUB_ACTIONS` are cleared
+    /// too: the environment must not answer the place for a request under test.
+    fn spawned(test_name: &str, named: &[(&str, &str)]) -> (i32, String) {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-emitted-entry-{}-{}",
+            std::process::id(),
+            test_name.rsplit("::").next().unwrap_or(test_name)
+        ));
+        std::fs::create_dir_all(&dir).expect("the child gets a directory of its own");
+        let mut command = std::process::Command::new(std::env::current_exe().expect("test exe"));
+        command
+            .args(["--exact", child, "--nocapture", "--test-threads=1"])
+            .current_dir(&dir)
+            .env(CHILD, "1")
+            .env("CARGO_TARGET_DIR", dir.join("target"))
+            .env_remove("GUNBC_REMOTE_BUILD_IDENTITY_FILE")
+            .env_remove("HOME")
+            .env_remove("GUNBC_WORKSPACE_ROOT")
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove(TEST_ROUTE_ENV)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        for (name, value) in named {
+            command.env(name, *value);
+        }
+        let mut child = command.spawn().expect("the emitted-entry child starts");
+        let started = std::time::Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    if started.elapsed() >= std::time::Duration::from_secs(CHILD_LIMIT_SECS) {
+                        // `start_kill` is not used: the seed's own child control goes through
+                        // libc, and the row must not depend on a helper's availability.
+                        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGKILL) };
+                        let _ = child.wait();
+                        panic!(
+                            "the emitted-entry child {test_name} did not end within {CHILD_LIMIT_SECS} s: \
+                             its route went past a refusal into work"
+                        );
+                    }
+                }
+                Err(why) => panic!("the emitted-entry child could not be waited on: {why}"),
+            }
+        };
+        let mut printed = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            stderr
+                .read_to_string(&mut printed)
+                .expect("the child's stderr is readable");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        (status.code().unwrap_or(-1), printed)
+    }
+
+    /// The one call every child makes: the emitted body, with what clap would have handed it.
+    /// Nothing here is host-side intelligence -- the body is the place the readings happen.
+    fn run_entry(
+        operands: &[&str],
+        dry_run: bool,
+        source_roots: &[&str],
+        host: Option<String>,
+    ) -> ! {
+        gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(
+            &RetainedCliHost { dry_run },
+            operands.iter().map(|name| name.to_string()).collect(),
+            true,
+            false,
+            false,
+            None,
+            source_roots.iter().map(|name| name.to_string()).collect(),
+            false,
+            false,
+            host,
+        )
+    }
+
+    #[test]
+    fn child_a_declared_label_alone() {
+        if std::env::var(CHILD).is_err() {
+            return;
+        }
+        run_entry(
+            &["//gunbc/instruments:clippy"],
+            false,
+            &["dag", "src/v2"],
+            None,
+        )
+    }
+
+    #[test]
+    fn child_an_undeclared_instrument_with_a_claim() {
+        if std::env::var(CHILD).is_err() {
+            return;
+        }
+        run_entry(
+            &[
+                "//gunbc/instruments:self-host",
+                "//test/claim/compute/declared_operation_witness:all",
+            ],
+            false,
+            &["dag", "src/v2"],
+            None,
+        )
+    }
+
+    #[test]
+    fn child_a_claim_with_roots() {
+        if std::env::var(CHILD).is_err() {
+            return;
+        }
+        let named: Vec<String> = std::env::var("GUNBC_TEST_ROUTE_CHILD_ROOTS")
+            .unwrap_or_default()
+            .split('\u{1f}')
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect();
+        run_entry(
+            &["//test/claim/compute/declared_operation_witness:all"],
+            true,
+            &named.iter().map(String::as_str).collect::<Vec<_>>(),
+            None,
+        )
+    }
+
+    /// The clippy row reaches this host (its only realization is a declared operation), and here
+    /// no local-provider entry admits a declared row: exit 2, the label and its row named, and
+    /// the piece that owes the local entry. An all-remote reading would never print this.
+    #[test]
+    fn the_emitted_entry_runs_a_declared_label_here_and_names_the_missing_local_entry() {
+        let (status, printed) = spawned(
+            "test_route_emitted_entry_tests::child_a_declared_label_alone",
+            &[],
+        );
+        assert_eq!(status, 2, "{printed}");
+        for want in [
+            "//gunbc/instruments:clippy",
+            "`clippy`",
+            "no local-provider entry admits a declared row",
+            "gunbc.planning.piece.declared_operation_runs_through_the_local_provider",
+            "nothing ran",
+        ] {
+            assert!(
+                printed.contains(want),
+                "the child did not print {want}: {printed}"
+            );
+        }
+    }
+
+    /// The instrument is NOT a declared label, so it runs here while the claim runs remotely,
+    /// and the mixed refusal names it among the local ones. A declared answer wrongly handed in
+    /// for it would make the whole batch remote: no mixed refusal, and the inert client's
+    /// refusal in its place.
+    #[test]
+    fn the_emitted_entry_hands_the_declared_answer_per_operand_not_for_the_batch() {
+        let (status, printed) = spawned(
+            "test_route_emitted_entry_tests::child_an_undeclared_instrument_with_a_claim",
+            &[],
+        );
+        assert_eq!(status, 2, "{printed}");
+        for want in [
+            "mixes targets that run remotely",
+            "//gunbc/instruments:self-host",
+            "run them as two commands, or pass --local",
+        ] {
+            assert!(
+                printed.contains(want),
+                "the child did not print {want}: {printed}"
+            );
+        }
+    }
+
+    /// One root pair read through the emitted entry, both ways: `./dag/` is the governed pair
+    /// spelled with a leading `./` and a trailing `/`, so the request passes the root question
+    /// and answers with the dry-run refusal; a root no serving host reads answers with the
+    /// unserved refusal that names IT and not the governed one. The two texts differ exactly on
+    /// the governed answer the body hands in, normalised.
+    #[test]
+    fn the_emitted_entry_hands_the_governed_answer_for_a_normalised_root() {
+        let cases: [(&str, &[&str], &str); 2] = [
+            (
+                "accepted",
+                &["./dag/", "src/v2"],
+                "--dry-run mocks all service calls",
+            ),
+            (
+                "unserved",
+                &["./dag/", "src/v1"],
+                "and this request names src/v1; drop it",
+            ),
+        ];
+        for (name, roots, want) in cases {
+            let joined = roots.join("\u{1f}");
+            let (status, printed) = spawned(
+                "test_route_emitted_entry_tests::child_a_claim_with_roots",
+                &[("GUNBC_TEST_ROUTE_CHILD_ROOTS", joined.as_str())],
+            );
+            assert_eq!(status, 2, "{name}: {printed}");
+            assert!(
+                printed.contains(want),
+                "{name}: the child did not print {want}: {printed}"
+            );
+            assert!(
+                !printed.contains("./dag/"),
+                "{name}: the refusal named the root as spelled, not as normalised: {printed}"
+            );
+        }
     }
 }
 
