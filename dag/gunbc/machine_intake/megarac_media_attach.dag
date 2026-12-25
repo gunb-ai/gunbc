@@ -368,7 +368,9 @@ fn megarac_session_presence(get_succeeded: Bool, get_body: String) -> SessionPre
   }
 }
 
-data megarac_sentinel_csrf_release_refusal: SessionRelease = SessionReleaseRefused { detail: "the session probe around CloseSession used a sentinel X-CSRFTOKEN because the token was unreadable; a refusal here does not prove the cookie is gone" }
+data megarac_sentinel_close_text: std.types.NonEmptyStr = "CloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone"
+
+data megarac_sentinel_csrf_release_refusal: gunbc.machine_intake.megarac_media_attach.SessionRelease = gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: gunbc.machine_intake.megarac_media_attach.megarac_sentinel_close_text }
 
 fn megarac_session_release_by_reobservation(
   before: SessionPresence,
@@ -447,7 +449,8 @@ type MegaRacSessionOpening
   | MegaRacSessionRequestFailed { exit_code: Int }
 
 fn megarac_session_failed_text(exit_code: Int) -> std.types.NonEmptyStr {
-  join(["the login request failed: curl exit ", to_string(exit_code), "; the answer is not shown, and whether a session was opened isn't known"], "") as std.types.NonEmptyStr
+  let ended = if exit_code == -1 { "it ended without an exit code" } else { concat("curl exit ", to_string(exit_code)) }
+  join(["the login request failed: ", ended, "; the answer is not shown, and whether a session was opened isn't known"], "") as std.types.NonEmptyStr
 }
 
 data megarac_session_token_unreadable_text: std.types.NonEmptyStr = "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller"
@@ -481,8 +484,8 @@ fn megarac_session_token_unreadable_result(secret_file: gunbc.machine_intake.meg
   }
 }
 
-fn megarac_close_never_ran(cause: std.types.NonEmptyStr) -> SessionRelease {
-  SessionCloseNeverRan { detail: concat("the CSRF header file could not be staged, so CloseSession never ran: ", cause as String) as std.types.NonEmptyStr }
+fn megarac_close_never_ran(cause: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_media_attach.SessionRelease {
+  gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: concat("the CSRF header file could not be staged, so CloseSession never ran: ", cause as String) as std.types.NonEmptyStr }
 }
 
 fn megarac_attach_remote_image(
