@@ -24824,7 +24824,10 @@ pub fn infer_record_lit_structural(
             Rc::new(vec![])
         };
         let construction_fields =
-            if ((roster_label.clone() == "".to_string()) || presence_name_is_ambiguous.clone()) {
+            if (((roster_label.clone() == "".to_string())
+                || presence_name_is_ambiguous.clone())
+                || (presence_variant_owner.clone() != std::option::Option::None))
+            {
                 std::option::Option::None
             } else {
                 if (((presence_fields.clone().len() as i64) > 0)
