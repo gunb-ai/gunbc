@@ -1870,20 +1870,27 @@ fn resolve_local_coproduct_wire_policy(coproduct_name: String, arm_names: List<S
   }
 }
 
-fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
+fn declared_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
   let arm_names = item.children |> map(child => v1.std.core.authored_name_at(source_indices: source_indices, node: child))
   let payload_arm_names = item.children |> filter(child => child.children |> count != 0) |> map(child => v1.std.core.authored_name_at(source_indices: source_indices, node: child))
   match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, wire: wire, source_indices: source_indices) {
-    Present { value: local_policy } => local_policy
+    Present { value: local_policy } => Present { value: local_policy }
     Absent =>
       if payload_arm_names |> count == 0 {
         match wire.module_encoding {
-          Present { value: encoding } => wire_policy_for_declared_encoding(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, encoding: encoding)
-          Absent => rust_tagged_object_policy()
+          Present { value: encoding } => Present { value: wire_policy_for_declared_encoding(coproduct_name: coproduct_name, arm_names: arm_names, payload_arm_names: payload_arm_names, encoding: encoding) }
+          Absent => none
         }
       } else {
-        rust_tagged_object_policy()
+        none
       }
+  }
+}
+
+fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
+  match declared_coproduct_wire_policy(coproduct_name: coproduct_name, item: item, wire: wire, source_indices: source_indices) {
+    Present { value: declared_policy } => declared_policy
+    Absent => rust_tagged_object_policy()
   }
 }
 
@@ -1920,6 +1927,10 @@ fn emission_wire_context_for_module(declaring_module: String, module_nodes: List
 
 fn coproduct_wire_policy_for_declaration(coproduct_name: String, coproduct: v1.std.core.Node, declaring_module: String, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
   resolve_emission_coproduct_wire_policy(coproduct_name: coproduct_name, item: coproduct, wire: emission_wire_context_for_module(declaring_module: declaring_module, module_nodes: module_nodes, source_indices: source_indices), source_indices: source_indices)
+}
+
+fn declared_coproduct_wire_policy_for_declaration(coproduct_name: String, coproduct: v1.std.core.Node, declaring_module: String, module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
+  declared_coproduct_wire_policy(coproduct_name: coproduct_name, item: coproduct, wire: emission_wire_context_for_module(declaring_module: declaring_module, module_nodes: module_nodes, source_indices: source_indices), source_indices: source_indices)
 }
 
 fn emit_coproduct_wire_contract_target_validation(row: v1.compiler.infer_types.DeclaredWireContractRow, declaring_module: String, local_coproduct_names: List<String>) -> String {
