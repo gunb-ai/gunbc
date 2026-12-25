@@ -118,6 +118,10 @@ fn reference_sites_in_children(
       }
     _ => false
   }
+  let parent_is_any_transform = match node.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => true
+    _ => false
+  }
   let parent_is_cast_transform = match node.kind {
     v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
       fold(node.children, init: false, f: fn(found, edge) {
@@ -143,7 +147,7 @@ fn reference_sites_in_children(
           seen: v2.compiler.lexical_scope.child_value_scope(frame: frame, edge: edge, ordinal: walk.ordinal, positional_ordinal: walk.positional_ordinal)
         ),
         operator_slot: reference_site_positional_slot(parent_synthetic: parent_is_synthetic_transform, edge: edge, positional_ordinal: walk.positional_ordinal),
-        cast_slot: reference_site_positional_slot(parent_synthetic: parent_is_cast_transform, edge: edge, positional_ordinal: walk.positional_ordinal),
+        cast_slot: reference_site_positional_slot(parent_synthetic: parent_is_any_transform, edge: edge, positional_ordinal: walk.positional_ordinal),
         edge: edge
       )
       },
@@ -218,6 +222,8 @@ fn reference_sites_in_node(
           } else if v2.extdeps.languages.dag.dag_node_is_float_literal_atom(node: node) {
             acc
           } else if v2.extdeps.languages.dag.dag_node_is_string_literal_atom(node: node) {
+            acc
+          } else if v2.extdeps.languages.dag.dag_node_is_kw_true_atom(node: node) || v2.extdeps.languages.dag.dag_node_is_kw_false_atom(node: node) {
             acc
           } else if operator_slot && (v2.compiler.body_lowering_fold.body_lower_is_binary_operator_token(id: sym) || v2.compiler.body_lowering_fold.body_lower_is_prefix_operator_token(id: sym)) {
             acc
