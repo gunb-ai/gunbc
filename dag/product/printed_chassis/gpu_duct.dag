@@ -649,12 +649,12 @@ fn duct_readme(mount: DuctCardMount, extent: DuctExtent) -> String {
 
 type PlaneOnEndHeadReach
   = HeadReach { reach: std.measure.Micrometer }
-  | PlugHeadUnmeasured { gap: std.types.NonEmptyStr, head_gap: product.printed_chassis.chassis_clearances.ChassisGap }
+  | PlugHeadUnmeasured { head_gap: product.printed_chassis.chassis_clearances.ChassisGap }
 
 fn plane_on_end_plug_head_reach(head_gap: product.printed_chassis.chassis_clearances.ChassisGap) -> PlaneOnEndHeadReach {
   match product.printed_chassis.chassis_clearances.plugged_head_reach_for_gap(head_gap: head_gap) {
     std.optional.Present { value: r } => HeadReach { reach: r }
-    std.optional.Absent => PlugHeadUnmeasured { gap: product.printed_chassis.chassis_clearances.gap_name(g: head_gap), head_gap: head_gap }
+    std.optional.Absent => PlugHeadUnmeasured { head_gap: head_gap }
   }
 }
 
