@@ -444,14 +444,25 @@ fn cpo_declarer_member() -> std.optional.Optional<v2.compiler.source_root_eval.N
   cpo_first_member(groups: groups, fatal_reason: ^cpo_provider_refused)
 }
 
-fn cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberRefusal) -> v2.compiler.module_acquisition.CensusBlock {
+fn cpo_member_file() -> std.optional.Optional<v2.compiler.source_authority.ModuleFileRef> {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: "v2.cl.member") {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => std.optional.optional_present(value: file)
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => std.optional.optional_absent()
+  }
+}
+
+fn cpo_member_block_declaring(refusal: v2.compiler.module_acquisition.CensusMemberRefusal, declared: String) -> v2.compiler.module_acquisition.CensusBlock {
   v2.compiler.module_acquisition.CensusMemberBlock {
     module: "v2.cl.member",
     refusal: refusal,
-    content: "module v2.cl.member",
+    content: concat("module ", declared),
     host_directory: "src/v2/cl",
     requesters: []
   }
+}
+
+fn cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberRefusal) -> v2.compiler.module_acquisition.CensusBlock {
+  cpo_member_block_declaring(refusal: refusal, declared: "v2.cl.member")
 }
 
 test fn a_cascaded_import_target_member_names_the_refused_targets_file_holds() -> Bool {
@@ -474,44 +485,43 @@ test fn a_cascaded_declarer_member_names_this_files_node_line_holds() -> Bool {
 }
 
 test fn a_member_with_unreadable_sites_answers_whole_file_and_keeps_its_file_holds() -> Bool {
-  cpo_outcome_answers(
-    outcome: cpo_front_end_outcome(
-      rows: v2.compiler.source_root_eval.census_obligation_rows_from_member_block(
-        block: cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberSitesUnreadable {
-          file: v2.compiler.source_authority.ModuleFileRef {
-            tree: v2.std.cross_tree.import_model.V2Tree {},
-            relative_path: "src/v2/cl/member.dag"
-          }
-        })
+  match cpo_member_file() {
+    std.optional.Absent => false
+    std.optional.Present { value: file } =>
+      cpo_outcome_answers(
+        outcome: cpo_front_end_outcome(
+          rows: v2.compiler.source_root_eval.census_obligation_rows_from_member_block(
+            block: cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberSitesUnreadable {
+              file: file
+            })
+          )
+        ),
+        reason: ^census_member_sites_unreadable,
+        file: file
       )
-    ),
-    reason: ^census_member_sites_unreadable,
-    file: v2.compiler.source_authority.ModuleFileRef {
-      tree: v2.std.cross_tree.import_model.V2Tree {},
-      relative_path: "src/v2/cl/member.dag"
-    }
-  )
+  }
 }
 
 test fn a_member_whose_identity_disagrees_answers_whole_file_and_keeps_its_file_holds() -> Bool {
-  cpo_outcome_answers(
-    outcome: cpo_front_end_outcome(
-      rows: v2.compiler.source_root_eval.census_obligation_rows_from_member_block(
-        block: cpo_member_block(refusal: v2.compiler.module_acquisition.CensusMemberIdentityDisagrees {
-          file: v2.compiler.source_authority.ModuleFileRef {
-            tree: v2.std.cross_tree.import_model.V2Tree {},
-            relative_path: "src/v2/cl/member.dag"
-          },
-          declared: "v2.cl.other"
-        })
+  match cpo_member_file() {
+    std.optional.Absent => false
+    std.optional.Present { value: file } =>
+      cpo_outcome_answers(
+        outcome: cpo_front_end_outcome(
+          rows: v2.compiler.source_root_eval.census_obligation_rows_from_member_block(
+            block: cpo_member_block_declaring(
+              refusal: v2.compiler.module_acquisition.CensusMemberIdentityDisagrees {
+                file: file,
+                declared: "v2.cl.other"
+              },
+              declared: "v2.cl.other"
+            )
+          )
+        ),
+        reason: ^census_member_identity_disagrees,
+        file: file
       )
-    ),
-    reason: ^census_member_identity_disagrees,
-    file: v2.compiler.source_authority.ModuleFileRef {
-      tree: v2.std.cross_tree.import_model.V2Tree {},
-      relative_path: "src/v2/cl/member.dag"
-    }
-  )
+  }
 }
 
 fn cpo_advised_member() -> std.optional.Optional<v2.compiler.source_root_eval.NativeCensusCauseMember> {
