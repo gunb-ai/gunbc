@@ -514,6 +514,21 @@ test fn an_unrecognized_response_format_refuses_rather_than_defaulting_to_json()
   }
 }
 
+test fn a_response_format_of_another_module_refuses() -> Bool {
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(
+      operation: "FormatOfAnotherModule",
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: "plain" } }
+    )]),
+    subject: fn(_scope) { test.fixture.rest_exchange_replay_probe.test.RestReplay.FormatOfAnotherModule() }
+  )
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value } => false
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => contains(v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic), "response_format must be a std.serialization WireFormat variant")
+    WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
 fn verified_flag_frame(body: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
   replay_frame(fixtures: [
     fixture_for(operation: "VerifiedFlag", observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }),
