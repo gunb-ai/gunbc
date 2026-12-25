@@ -1176,6 +1176,7 @@ mod test_route_emitted_entry_tests {
         dry_run: bool,
         source_roots: &[&str],
         host: Option<String>,
+        local: bool,
     ) -> ! {
         gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(
             &RetainedCliHost { dry_run },
@@ -1186,13 +1187,16 @@ mod test_route_emitted_entry_tests {
             None,
             source_roots.iter().map(|name| name.to_string()).collect(),
             false,
-            false,
+            local,
             host,
         )
     }
 
+    /// A declared label asked to run HERE. By default such a label runs remotely, so the
+    /// `--local` the row passes is what brings it to the path that must refuse: no local-provider
+    /// entry admits a declared row.
     #[test]
-    fn child_a_declared_label_alone() {
+    fn child_a_declared_label_asked_to_run_here() {
         if std::env::var(CHILD).is_err() {
             return;
         }
@@ -1201,6 +1205,29 @@ mod test_route_emitted_entry_tests {
             false,
             &["dag", "src/v2"],
             None,
+            true,
+        )
+    }
+
+    /// A declared label beside an instrument that is not one. The declared half runs remotely and
+    /// the other runs here, which is a mixed batch. Read the other way -- the declared answer lost
+    /// -- both halves would be local, the route would answer Local, and the child would be in the
+    /// producer kernel instead of refusing, which is what the time limit and the private directory
+    /// are there for.
+    #[test]
+    fn child_a_declared_label_with_an_undeclared_instrument() {
+        if std::env::var(CHILD).is_err() {
+            return;
+        }
+        run_entry(
+            &[
+                "//gunbc/instruments:clippy",
+                "//gunbc/instruments:self-host",
+            ],
+            false,
+            &["dag", "src/v2"],
+            None,
+            false,
         )
     }
 
@@ -1217,6 +1244,7 @@ mod test_route_emitted_entry_tests {
             false,
             &["dag", "src/v2"],
             None,
+            false,
         )
     }
 
@@ -1236,16 +1264,18 @@ mod test_route_emitted_entry_tests {
             true,
             &named.iter().map(String::as_str).collect::<Vec<_>>(),
             None,
+            false,
         )
     }
 
-    /// The clippy row reaches this host (its only realization is a declared operation), and here
-    /// no local-provider entry admits a declared row: exit 2, the label and its row named, and
-    /// the piece that owes the local entry. An all-remote reading would never print this.
+    /// A declared label asked to run here is refused by the producer hand-off, at exit 2, naming
+    /// the label, its row, the missing local entry and the piece that owes it. Such a label runs
+    /// remotely by default, so the row asks for it with `--local`: that is the only path on which
+    /// the seed meets a declared row locally.
     #[test]
-    fn the_emitted_entry_runs_a_declared_label_here_and_names_the_missing_local_entry() {
+    fn the_emitted_entry_refuses_a_declared_label_asked_to_run_here() {
         let (status, printed) = spawned(
-            "test_route_emitted_entry_tests::child_a_declared_label_alone",
+            "test_route_emitted_entry_tests::child_a_declared_label_asked_to_run_here",
             &[],
         );
         assert_eq!(status, 2, "{printed}");
@@ -1261,6 +1291,35 @@ mod test_route_emitted_entry_tests {
                 "the child did not print {want}: {printed}"
             );
         }
+    }
+
+    /// The declared answer is handed in PER OPERAND, and one proof is the shape of a mixed batch:
+    /// the declared label is the remote half and the undeclared instrument is named as the local
+    /// one. The wrong answers are both closed: lose the answer and neither operand is remote, so
+    /// the child answers Local and reaches the producer kernel rather than this text (and the
+    /// clock, and its own directory); mark both remote and the child answers the inert remote
+    /// client's refusal instead of naming anyone.
+    #[test]
+    fn the_emitted_entry_counts_a_declared_label_as_the_remote_half_of_a_mixed_batch() {
+        let (status, printed) = spawned(
+            "test_route_emitted_entry_tests::child_a_declared_label_with_an_undeclared_instrument",
+            &[],
+        );
+        assert_eq!(status, 2, "{printed}");
+        for want in [
+            "mixes targets that run remotely",
+            "//gunbc/instruments:self-host",
+            "run them as two commands, or pass --local",
+        ] {
+            assert!(
+                printed.contains(want),
+                "the child did not print {want}: {printed}"
+            );
+        }
+        assert!(
+            !printed.contains("identity-unconfigured"),
+            "the child went remote instead of refusing the mixed batch: {printed}"
+        );
     }
 
     /// The instrument is NOT a declared label, so it runs here while the claim runs remotely,
