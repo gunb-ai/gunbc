@@ -81,6 +81,17 @@ fn same_name_label(s: SameName) -> String {
   }
 }
 
+type IssueStateShape {
+  state: extdeps.github.issues.IssueState
+}
+
+fn issue_state_label(s: extdeps.github.issues.IssueState) -> String {
+  match s {
+    extdeps.github.issues.Open => "open"
+    extdeps.github.issues.Closed => "closed"
+  }
+}
+
 service test.DeclaredWireProbe {
   config { endpoint: "https://declared-wire.invalid" }
 
@@ -127,6 +138,15 @@ service test.DeclaredWireProbe {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => SameNameShape }
+  }
+
+  operation ReadIssueState {
+    output {
+      state: extdeps.github.issues.IssueState
+    }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => IssueStateShape }
   }
 
   operation ReadForeignSameName {

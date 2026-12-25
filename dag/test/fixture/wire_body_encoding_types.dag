@@ -1,0 +1,103 @@
+module test.fixture.wire_body_encoding_types
+
+
+type WireRuleParameters {
+  strict: Bool
+  grouping_strategy: String?
+}
+
+type WireIamCondition {
+  title: String
+  expression: String
+  description: String?
+}
+
+type WireGcpBinding {
+  role: String
+  members: std.types.List<String>
+  condition: WireIamCondition?
+}
+
+type WireGcpPolicy {
+  bindings: std.types.List<WireGcpBinding>
+  etag: String
+  version: Int
+}
+
+type WireDenyRule {
+  denied_principals: std.types.List<String> from "deniedPrincipals"
+}
+
+type WireDenyPolicyRule {
+  deny_rule: WireDenyRule from "denyRule"
+}
+
+type TestResult {
+  ok: Bool from "passed"
+}
+
+fn w_wire_body_encoding_types_anchor() -> Bool { true }
+
+fn w_full_path_deny_rule() -> WireDenyPolicyRule {
+  test.fixture.wire_body_encoding_types.WireDenyPolicyRule {
+    deny_rule: test.fixture.wire_body_encoding_types.WireDenyRule { denied_principals: ["principal"] }
+  }
+}
+
+fn w_context_typed_deny_rule() -> WireDenyPolicyRule {
+  { deny_rule: { denied_principals: ["principal"] } }
+}
+
+fn w_rule_parameters() -> WireRuleParameters {
+  WireRuleParameters { strict: true, grouping_strategy: none }
+}
+
+fn w_gcp_policy() -> WireGcpPolicy {
+  WireGcpPolicy {
+    bindings: [WireGcpBinding { role: "r", members: ["m"], condition: none }],
+    etag: "E",
+    version: 1
+  }
+}
+
+fn w_fixture_test_result() -> TestResult {
+  TestResult { ok: true }
+}
+
+type FetchedOidc {
+  issuer_uri: String from "issuerUri"
+  name: String
+}
+
+type FetchedAnswer {
+  oidc: FetchedOidc
+}
+
+type FetchOidcWrong {
+  issuer_uri: String from "wrongIssuer"
+}
+
+type Fetch {
+  oidc: FetchOidcWrong from "oidcRenamed"
+}
+
+service test.WireBodyProbe {
+  config { endpoint: "https://wire-body.invalid" }
+
+  operation Fetch {
+    output {
+      oidc: FetchedOidc
+    }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+  }
+}
+
+fn w_fetch_anchor() -> Bool { true }
+
+fn w_fetch_answer() -> String {
+  match test.WireBodyProbe.Fetch() {
+    extdeps.transports.rest.RestAnswered { answer } => "answered"
+    extdeps.transports.rest.RestRefused { refusal: _ } => "refused"
+  }
+}

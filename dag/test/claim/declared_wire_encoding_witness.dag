@@ -137,7 +137,7 @@ test fn an_unusable_encoding_refuses_at_the_contract_and_never_falls_back() -> B
 
 test fn a_foreign_coproduct_of_the_same_name_does_not_inherit_the_row() -> Bool {
   let cause = foreign_same_name_refusal_cause(body: "{\"which\":\"ALPHA\"}")
-  string_contains(s: cause, pattern: "the wire form is an object tagged under")
+  string_contains(s: cause, pattern: "wire spelling is undeclared")
 }
 
 test fn the_same_named_coproduct_of_the_own_module_does_inherit_the_row() -> Bool {
@@ -156,13 +156,38 @@ test fn the_same_named_coproduct_of_the_own_module_does_inherit_the_row() -> Boo
   }
 }
 
-test fn an_uncontracted_coproduct_reads_the_form_the_emitted_code_accepts() -> Bool {
+fn uncontracted_refusal_cause(body: String) -> String {
   match v2.std.witness_evaluation.evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(operation: "ReadUncontracted", body: "{\"which\":{\"_variant\":\"Alpha\"}}")]),
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadUncontracted", body: body)]),
     subject: fn(_scope) {
       match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadUncontracted() {
+        extdeps.transports.rest.RestAnswered { answer: _ } => "answered"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause } } => cause
+        extdeps.transports.rest.RestRefused { refusal: _ } => "other-refusal"
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "witness-refused"
+    WitnessInterrupted { at: _, route: _, state: _ } => "witness-interrupted"
+  }
+}
+
+test fn a_coproduct_that_declares_no_wire_spelling_refuses_whatever_the_shape() -> Bool {
+  let as_string = uncontracted_refusal_cause(body: "{\"which\":\"Alpha\"}")
+  let as_default_object = uncontracted_refusal_cause(body: "{\"which\":{\"_variant\":\"Alpha\"}}")
+  string_contains(s: as_string, pattern: "wire spelling is undeclared")
+    && string_contains(s: as_default_object, pattern: "wire spelling is undeclared")
+}
+
+data workflow_issue_state_twin: gunbc.workflow.types.IssueState = gunbc.workflow.types.Open
+
+test fn the_declared_owner_of_a_response_field_decides_which_twin_the_row_belongs_to() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadIssueState", body: "{\"state\":\"open\"}")]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadIssueState() {
         extdeps.transports.rest.RestAnswered { answer } =>
-          test.fixture.declared_wire_encoding_probe.uncontracted_label(u: answer.which) == "alpha"
+          test.fixture.declared_wire_encoding_probe.issue_state_label(s: answer.state) == "open"
         extdeps.transports.rest.RestRefused { refusal: _ } => false
       }
     }) {

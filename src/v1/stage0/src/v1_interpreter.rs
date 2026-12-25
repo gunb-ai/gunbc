@@ -16674,9 +16674,20 @@ fn eval_record_lit(
         }
     }
 
+    let mut fields: Vec<(Symbol, Value)> = Vec::new();
+    for child in node.children.iter() {
+        let fname = field_init_node_name_at(child.clone(), ctx.si());
+        let fval = eval_expr(&field_init_node_value(child.clone()), env, ctx)?;
+        fields.push((ctx.sym(&fname), fval));
+    }
+    fields.sort_unstable_by_key(|(k, _)| k.0);
+
     // A context-typed brace literal carries no written type name, yet its wire form is still
     // decided by its declaration. The inferred type supplies the module-qualified name, so the
-    // encoder never has a bare leaf to guess an owner from.
+    // encoder never has a bare leaf to guess an owner from. (The root piece "a value carries its
+    // declaration's identity from the moment it is built" widens this to every literal; until it
+    // lands, this is the only place a record value learns its owner, and it changes the printed
+    // form and the portable digest of context-typed literals only.)
     let type_name = if type_name.is_empty() {
         match node.inferred.as_deref() {
             Some(InferredNode::Resolved { node: ty, .. }) => declared_type_wire_name(ctx, ty),
@@ -16685,14 +16696,6 @@ fn eval_record_lit(
     } else {
         type_name
     };
-
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in node.children.iter() {
-        let fname = field_init_node_name_at(child.clone(), ctx.si());
-        let fval = eval_expr(&field_init_node_value(child.clone()), env, ctx)?;
-        fields.push((ctx.sym(&fname), fval));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
 
     if let Some(pe) = parent_enum {
         Ok(Value::Variant {
@@ -16738,6 +16741,16 @@ pub(crate) fn record_field_wire_key(
     type_name: &str,
     field: &str,
 ) -> Result<String, String> {
+    if type_name.is_empty() {
+        // The value claims NO type: an anonymous operation output, or a value a host built without a
+        // declaration. There is no owner to look up and none to guess, so the authored field names
+        // go out -- refusing here would break every program that hands on or prints such a result,
+        // renamed fields or not. That is the gap the root piece
+        // `a-value-carries-the-declaration-it-was-built-from` (#18761) closes by giving the value its
+        // declaration at construction. A name that DOES claim a type and resolves to no declaration
+        // is the other case, and it refuses below.
+        return Ok(field.to_string());
+    }
     match wire_type_declaration(ctx, type_name) {
         WireTypeDeclaration::Found { item, .. } => {
             let si = ctx.si();
@@ -16748,8 +16761,9 @@ pub(crate) fn record_field_wire_key(
                 .and_then(|f| extract_from_key(f, ctx));
             Ok(declared.unwrap_or_else(|| field.to_string()))
         }
-        WireTypeDeclaration::Ambiguous { leaf } => Err(format!(
-            "the record type `{leaf}` is declared by more than one module in this closure; the wire key of field `{field}` is undeclared until the module is named"
+        WireTypeDeclaration::Ambiguous { leaf, modules } => Err(format!(
+            "the record type `{leaf}` is declared by more than one module in this closure ({}); the wire key of field `{field}` is undeclared until the module is named",
+            modules.join(", ")
         )),
         WireTypeDeclaration::NotFound { written } => Err(format!(
             "no declaration of the record type `{written}` is loaded, so the wire key of field `{field}` is undeclared"
@@ -24137,8 +24151,15 @@ fn map_response_to_value_json(
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
+    // The answer's record is labelled with its DECLARED output type, not with the operation's name.
+    // The encoder asks a record's declaration for each field's `from` key, and an operation name is
+    // not a type: an operation `Fetch` beside an unrelated `type Fetch` with renamed fields would
+    // take that type's keys silently. When the output type is anonymous there is no declaration to
+    // name and the label stays empty: the encoder then sends the authored names, the gap the root
+    // piece `a-value-carries-the-declaration-it-was-built-from` (#18761) closes.
+    let answer_label = declared_type_wire_name(ctx, &return_type);
     Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
+        type_name: ctx.sym(&answer_label),
         fields: Rc::new(fields),
     })
 }
@@ -24189,12 +24210,6 @@ pub enum RestResponseDecodeCause {
     /// than one row names the coproduct. Refused AT THE CONTRACT: the default form is never
     /// substituted for a declaration that says otherwise (gunbc.design_argument::fail_closed).
     ContractUnusable { message: String },
-    /// The member arrived in a shape the coproduct's wire form is not: a string where the form is
-    /// the tagged object, or an object where the form is a string. Both names are declared-side.
-    NotTheDeclaredWireForm {
-        expected: String,
-        json_kind: &'static str,
-    },
     /// The contract's naming policy has no realization here.
     UnsupportedNaming { naming: String },
     /// The JSON value is not a string.
@@ -24333,10 +24348,6 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         // DECLARED, not presented: the message is minted from the contract row and the coproduct's
         // own arms, never from the body.
         RestResponseDecodeCause::ContractUnusable { message } => message.clone(),
-        RestResponseDecodeCause::NotTheDeclaredWireForm { expected, json_kind } => format!(
-            "the member is a {} where the wire form is {}",
-            json_kind, expected
-        ),
         RestResponseDecodeCause::UnsupportedNaming { naming } => format!("the contract's naming policy {} has no realization here", naming),
         RestResponseDecodeCause::NotAString { json_kind } => format!("the member is a {} where a string was declared", json_kind),
         RestResponseDecodeCause::UnknownSpelling { .. } => "the presented string names no arm of the declared coproduct".to_string(),
@@ -24388,11 +24399,6 @@ impl fmt::Display for RestResponseDecodeRefusal {
             RestResponseDecodeCause::ContractUnusable { message } => {
                 write!(f, "the declared wire contract cannot be applied: {}", message)
             }
-            RestResponseDecodeCause::NotTheDeclaredWireForm { expected, json_kind } => write!(
-                f,
-                "the member is a {} where the wire form is {}",
-                json_kind, expected
-            ),
             RestResponseDecodeCause::UnsupportedNaming { naming } => {
                 write!(f, "naming policy {} has no interpreter realization", naming)
             }
@@ -24429,7 +24435,7 @@ impl fmt::Display for RestResponseDecodeRefusal {
 #[derive(Debug)]
 pub(crate) enum WireTypeDeclaration {
     Found { module: String, item: Rc<Node> },
-    Ambiguous { leaf: String },
+    Ambiguous { leaf: String, modules: Vec<String> },
     NotFound { written: String },
 }
 
@@ -24506,6 +24512,7 @@ pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireT
         },
         _ => WireTypeDeclaration::Ambiguous {
             leaf: leaf.to_string(),
+            modules: entries.iter().map(|(module, _)| module.clone()).collect(),
         },
     }
 }
@@ -24524,6 +24531,28 @@ pub(crate) fn wire_coproduct_policy(
     let module_nodes: im::Vector<Rc<Node>> =
         ctx.modules.iter().map(|tm| tm.module.clone()).collect();
     coproduct_wire_policy_for_declaration(
+        coproduct_name.to_string(),
+        Rc::clone(coproduct),
+        declaring_module.to_string(),
+        Rc::new(module_nodes),
+        ctx.si(),
+    )
+}
+
+/// The policy ONLY when a contract declares one — the row naming this coproduct, or its declaring
+/// module's `wire_contract`. `None` means the coproduct declares no wire spelling at all, which the
+/// reader refuses rather than guessing: no service answers with the default `{"_variant": ...}`
+/// object, so accepting it would hide a missing row (the rule `rest_exchange_replay` pins).
+pub(crate) fn wire_declared_coproduct_policy(
+    ctx: &InterpContext,
+    declaring_module: &str,
+    coproduct_name: &str,
+    coproduct: &Rc<Node>,
+) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
+    use crate::v1_compiler_emit_rust::declared_coproduct_wire_policy_for_declaration;
+    let module_nodes: im::Vector<Rc<Node>> =
+        ctx.modules.iter().map(|tm| tm.module.clone()).collect();
+    declared_coproduct_wire_policy_for_declaration(
         coproduct_name.to_string(),
         Rc::clone(coproduct),
         declaring_module.to_string(),
@@ -24706,7 +24735,23 @@ fn decode_json_by_declared_type(
                     fields.insert(ck, decoded);
                 }
             }
-            return Ok(map_value(fields));
+            // A nested record of a DECLARED type keeps its declaration. Stored as an anonymous map
+            // it lost the owner, so a program that reads an answer and sends it on re-encoded every
+            // renamed field under its AUTHORED name: gunbc.auth.dedicated_federation_provision
+            // forwarded a WifOidcWire and sent `issuer_uri` where the declaration says `issuerUri`.
+            let label = declared_type_wire_name(ctx, ty);
+            let mut pairs: Vec<(Symbol, Value)> = fields
+                .iter()
+                .filter_map(|(k, v)| match k.value_ref() {
+                    Value::Str(text) => Some((ctx.sym(text), v.clone())),
+                    _ => None,
+                })
+                .collect();
+            pairs.sort_unstable_by_key(|(k, _)| k.0);
+            return Ok(Value::Record {
+                type_name: ctx.sym(&label),
+                fields: Rc::new(pairs),
+            });
         }
     }
     Ok(json_to_value(json, ctx))
@@ -24720,6 +24765,15 @@ fn decode_json_by_declared_type(
 /// which is how main authors them) matched nothing and every declared coproduct refused.
 /// A contract that cannot be applied refuses at the contract, naming it; it never falls back to the
 /// default form (gunbc.design_argument::fail_closed).
+/// READ a nullary coproduct member under the encoding its DECLARATION declares — the same
+/// `RustEnumWireSerde` the emitter writes into the generated enum's serde attributes, so a declared
+/// `StringVariant` answers as a JSON string spelled by the declared naming. Before this the reader
+/// compared the encoding and naming nodes by their SHORT names, so a row written the way main
+/// authors them (`std.serialization.StringVariant`, which is every row in this repository) matched
+/// nothing and every declared coproduct refused. A coproduct that declares no wire spelling at all
+/// still refuses, whatever the shape of the answer: no service answers with the default
+/// `{"_variant": ...}` object, so accepting it would hide a missing row. A contract that cannot be
+/// applied refuses AT THE CONTRACT (gunbc.design_argument::fail_closed).
 fn decode_nullary_coproduct(
     json: &serde_json::Value,
     ty: &Rc<Node>,
@@ -24727,84 +24781,50 @@ fn decode_nullary_coproduct(
     path: &str,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    use crate::v1_compiler_emit_rust::{
-        data_path_wire_variant_tag, policy_is_string_variant, policy_serde_tag_field,
-    };
+    use crate::v1_compiler_emit_rust::{data_path_wire_variant_tag, policy_is_string_variant};
     let refuse = |cause| RestResponseDecodeRefusal {
         field_path: path.to_string(),
         coproduct: name.to_string(),
         cause,
-    };
-    let arm_of = |arm_name: &str| Value::Variant {
-        type_name: ctx.sym(name),
-        variant_name: ctx.sym(arm_name),
-        fields: Rc::new(vec![]),
     };
     let Some(module_path) =
         crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
     else {
         return Err(refuse(RestResponseDecodeCause::DeclarationUnresolved));
     };
-    let policy = wire_coproduct_policy(ctx, &module_path, name, ty);
+    let Some(policy) = wire_declared_coproduct_policy(ctx, &module_path, name, ty) else {
+        return Err(refuse(RestResponseDecodeCause::NoWireContract));
+    };
     if let Some(message) = policy.error_message.clone() {
         return Err(refuse(RestResponseDecodeCause::ContractUnusable {
             message,
         }));
     }
-    let arm_names: std::vec::Vec<String> = ty
-        .children
-        .iter()
-        .map(|arm| authored_name_at(ctx.si(), arm.clone()))
-        .collect();
-    if policy_is_string_variant(policy.clone()) {
-        let serde_json::Value::String(spelling) = json else {
-            return Err(refuse(RestResponseDecodeCause::NotTheDeclaredWireForm {
-                expected: "a string spelled by the declared naming".to_string(),
-                json_kind: json_kind(json),
-            }));
-        };
-        for arm_name in arm_names {
-            if data_path_wire_variant_tag(arm_name.clone(), policy.clone())
-                == Some(spelling.clone())
-            {
-                return Ok(arm_of(&arm_name));
-            }
-        }
-        return Err(refuse(RestResponseDecodeCause::UnknownSpelling {
-            spelling: spelling.clone(),
+    if !policy_is_string_variant(policy.clone()) {
+        return Err(refuse(RestResponseDecodeCause::UnsupportedEncoding {
+            encoding: policy.enum_attr.clone(),
         }));
     }
-    if let Some(tag_field) = policy_serde_tag_field(policy.clone()) {
-        let serde_json::Value::Object(object) = json else {
-            return Err(refuse(RestResponseDecodeCause::NotTheDeclaredWireForm {
-                expected: format!("an object tagged under `{tag_field}`"),
-                json_kind: json_kind(json),
-            }));
-        };
-        let spelling = object.get(&tag_field).and_then(|v| v.as_str());
-        let Some(spelling) = spelling else {
-            return Err(refuse(RestResponseDecodeCause::UnknownSpelling {
-                spelling: format!("<no `{tag_field}` member>"),
-            }));
-        };
-        for arm_name in arm_names {
-            if data_path_wire_variant_tag(arm_name.clone(), policy.clone())
-                == Some(spelling.to_string())
-            {
-                return Ok(arm_of(&arm_name));
-            }
-        }
-        return Err(refuse(RestResponseDecodeCause::UnknownSpelling {
-            spelling: spelling.to_string(),
+    let serde_json::Value::String(spelling) = json else {
+        return Err(refuse(RestResponseDecodeCause::NotAString {
+            json_kind: json_kind(json),
         }));
+    };
+    for arm in ty.children.iter() {
+        let arm_name = authored_name_at(ctx.si(), arm.clone());
+        if data_path_wire_variant_tag(arm_name.clone(), policy.clone()) == Some(spelling.clone()) {
+            return Ok(Value::Variant {
+                type_name: ctx.sym(name),
+                variant_name: ctx.sym(&arm_name),
+                fields: Rc::new(vec![]),
+            });
+        }
     }
-    Err(refuse(RestResponseDecodeCause::ContractUnusable {
-        message: format!(
-            "the declared encoding `{}` is one this reader gives no behaviour to",
-            policy.enum_attr
-        ),
+    Err(refuse(RestResponseDecodeCause::UnknownSpelling {
+        spelling: spelling.clone(),
     }))
 }
+
 /// THE DEPTH A JSON ENCODING MAY REACH, DERIVED FROM THE READER RATHER THAN RESTATED. Every serde_json
 /// text reader in this build parses with the crate's default recursion limit (no `unbounded_depth`
 /// feature is enabled), and serde_json exports that limit as no symbol -- so it is PROBED, once, as the
@@ -35595,6 +35615,114 @@ mod hash_memo_expiry_tests {
         assert!(
             later_scanned <= 8 * attempts,
             "small requests pay O(1) amortized scan per attempt: {later_scanned} for {attempts}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod forwarded_answer_wire_key_tests {
+    use super::*;
+
+    fn probe_ctx() -> InterpContext {
+        let root = crate::cli_run::workspace_root();
+        let roots = vec![
+            root.join("dag").display().to_string(),
+            root.join("src/v2").display().to_string(),
+        ];
+        let entry = root
+            .join("dag/test/fixture/wire_body_encoding_types.dag")
+            .display()
+            .to_string();
+        let (_graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &[
+                "w_wire_body_encoding_types_anchor",
+                "w_fetch_anchor",
+                "w_fetch_answer",
+            ],
+            ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("the forwarded-answer fixture resolves and typechecks");
+        ctx
+    }
+
+    fn operation_node(ctx: &InterpContext, name: &str) -> Rc<Node> {
+        use crate::v1_compiler_infer_items::ItemKind;
+        for tm in ctx.modules.iter() {
+            for item in tm.items.iter() {
+                if crate::v1_compiler_infer_items::item_kind(Rc::clone(item))
+                    != ItemKind::ServiceItem
+                {
+                    continue;
+                }
+                for child in item.children.iter() {
+                    if authored_name_at(ctx.si(), child.clone()) == name {
+                        return child.clone();
+                    }
+                }
+            }
+        }
+        panic!("the fixture declares no operation `{name}`");
+    }
+
+    // A PROGRAM READS AN ANSWER AND SENDS IT ON. Two things had to hold for the forwarded body to
+    // carry the declared keys: the answer's record had to be labelled with its DECLARED output type
+    // (it was labelled with the operation's name, and the fixture declares an unrelated `type Fetch`
+    // whose `oidc` field is renamed to `oidcRenamed` -- the wrong owner, silently), and a nested
+    // record of a declared type had to keep that declaration (it was stored as an anonymous map, so
+    // `issuer_uri` went back out where the declaration says `issuerUri` -- the shape
+    // gunbc.auth.dedicated_federation_provision forwards). Decoded through the real response route,
+    // no network: `decide_rest_exchange` is what an observed answer goes through.
+    #[test]
+    fn a_forwarded_answer_keeps_the_keys_its_declared_types_rename() {
+        let ctx = probe_ctx();
+        let op = operation_node(&ctx, "Fetch");
+        let value = decide_rest_exchange(
+            RestExchangeObservationHost::Response {
+                status: 200,
+                body: RestBodyObservationHost::Read(
+                    r#"{"oidc":{"issuerUri":"https://issuer.example","name":"n"}}"#.to_string(),
+                ),
+            },
+            &op,
+            "Json",
+            &ctx,
+        );
+        let answer = match &value {
+            Value::Variant {
+                variant_name,
+                fields,
+                ..
+            } if *variant_name == ctx.sym("RestAnswered") => {
+                match &fields.first().expect("RestAnswered carries the answer").1 {
+                    Value::Record { type_name, .. } => {
+                        // The answer is no longer labelled with the operation's name. Its output type
+                        // is the anonymous record the `output { ... }` block declares, so there is no
+                        // declaration to name -- and that is the point: the unrelated `type Fetch`
+                        // (whose `oidc` field is renamed to `oidcRenamed`) can no longer supply keys.
+                        assert_ne!(
+                            ctx.resolve(*type_name),
+                            "Fetch",
+                            "the answer must not be labelled with the operation's name"
+                        );
+                        &fields.first().expect("RestAnswered carries the answer").1
+                    }
+                    other => panic!("the answer is a record, got {other:?}"),
+                }
+            }
+            other => panic!("the exchange answered, got {other:?}"),
+        };
+        let json = crate::cli_run::value_to_wire_json(answer, &ctx).expect("forward the answer");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "oidc": { "issuerUri": "https://issuer.example", "name": "n" }
+            }),
+            "the nested record keeps the keys its own declaration renames, and the operation name's \
+             type contributes nothing: `oidc`, not `oidcRenamed`; `issuerUri`, not `issuer_uri`"
         );
     }
 }

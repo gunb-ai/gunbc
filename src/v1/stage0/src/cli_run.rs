@@ -1123,6 +1123,39 @@ mod wire_body_encoding_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
     }
 
+    // A record field's wire key is the `from` key of its DECLARATION, so a serialized record needs
+    // its type declared in the loaded closure. These shapes live in
+    // dag/test/fixture/wire_body_encoding_types.dag and are loaded through the one execution route
+    // (`load_entry_for_functions`), the same route `gunbc run` takes.
+    fn fixture_ctx() -> InterpContext {
+        let root = crate::cli_run::workspace_root();
+        let roots = vec![
+            root.join("dag").display().to_string(),
+            root.join("src/v2").display().to_string(),
+        ];
+        let entry = root
+            .join("dag/test/fixture/wire_body_encoding_types.dag")
+            .display()
+            .to_string();
+        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &[
+                "w_wire_body_encoding_types_anchor",
+                "w_full_path_deny_rule",
+                "w_context_typed_deny_rule",
+                "w_rule_parameters",
+                "w_gcp_policy",
+                "w_fixture_test_result",
+            ],
+            ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("the wire-body fixture resolves and typechecks");
+        ctx
+    }
+
     // WHAT A REST BODY DOES WITH AN ABSENT OPTIONAL FIELD, ESTABLISHED BY EXECUTION RATHER THAN BY
     // READING THE FUNCTION. `extdeps.github.rulesets` decodes one `parameters` key whose object
     // differs per rule type as the union of the readable shapes, so a required_status_checks rule
@@ -1135,9 +1168,9 @@ mod wire_body_encoding_tests {
     // dropped every field would pass the absence assertion.
     #[test]
     fn wire_body_omits_absent_optional_record_fields() {
-        let ctx = empty_ctx();
+        let ctx = fixture_ctx();
         let absent = v1_interpreter::Value::Record {
-            type_name: ctx.sym("RuleParameters"),
+            type_name: ctx.sym("WireRuleParameters"),
             fields: Rc::new(vec![
                 (ctx.sym("strict"), v1_interpreter::Value::Bool(false)),
                 (ctx.sym("grouping_strategy"), v1_interpreter::Value::Null),
@@ -1153,7 +1186,7 @@ mod wire_body_encoding_tests {
         assert_eq!(obj.len(), 1, "only the present field is sent: {json}");
 
         let present = v1_interpreter::Value::Record {
-            type_name: ctx.sym("RuleParameters"),
+            type_name: ctx.sym("WireRuleParameters"),
             fields: Rc::new(vec![
                 (ctx.sym("strict"), v1_interpreter::Value::Bool(false)),
                 (
@@ -1181,7 +1214,7 @@ mod wire_body_encoding_tests {
     // because the encoder emitted std Optional's internal `{"_variant":"Present","value":...}`.
     #[test]
     fn wire_body_encodes_optional_as_its_payload_or_omits_it() {
-        let ctx = empty_ctx();
+        let ctx = fixture_ctx();
         let s = |t: &str| v1_interpreter::str_value(t.to_string());
         let variant = |v: &str, fields: Vec<(v1_interpreter::Symbol, v1_interpreter::Value)>| {
             v1_interpreter::Value::Variant {
@@ -1192,7 +1225,7 @@ mod wire_body_encoding_tests {
         };
         let binding = |role: &str, member: &str, condition: v1_interpreter::Value| {
             v1_interpreter::Value::Record {
-                type_name: ctx.sym("GcpBinding"),
+                type_name: ctx.sym("WireGcpBinding"),
                 fields: Rc::new(vec![
                     (ctx.sym("role"), s(role)),
                     (
@@ -1204,7 +1237,7 @@ mod wire_body_encoding_tests {
             }
         };
         let expr = v1_interpreter::Value::Record {
-            type_name: ctx.sym("IamCondition"),
+            type_name: ctx.sym("WireIamCondition"),
             fields: Rc::new(vec![
                 (ctx.sym("title"), s("expires")),
                 (
@@ -1215,7 +1248,7 @@ mod wire_body_encoding_tests {
             ]),
         };
         let policy = v1_interpreter::Value::Record {
-            type_name: ctx.sym("GcpPolicy"),
+            type_name: ctx.sym("WireGcpPolicy"),
             fields: Rc::new(vec![
                 (
                     ctx.sym("bindings"),
@@ -1258,6 +1291,115 @@ mod wire_body_encoding_tests {
                 "version": 3
             })
         );
+    }
+
+    // THE DECLARATION MUST BE THERE, NOT ASSUMED. A record value whose type declaration is not in
+    // the loaded closure has no wire spelling to look up. The encoder refuses and names the type,
+    // instead of sending the authored field names and hoping the type declares no `from` key --
+    // the silent fallback this piece closes (gunbc.design_argument::fail_closed).
+    #[test]
+    fn a_record_whose_declaration_is_not_in_the_closure_refuses_naming_the_type() {
+        let ctx = empty_ctx();
+        let value = v1_interpreter::Value::Record {
+            type_name: ctx.sym("WireGcpPolicy"),
+            fields: Rc::new(vec![(
+                ctx.sym("etag"),
+                v1_interpreter::str_value("E".to_string()),
+            )]),
+        };
+        let err = super::value_to_wire_json(&value, &ctx)
+            .expect_err("an undeclared record type must not be serialized by guesswork");
+        assert!(
+            err.contains("WireGcpPolicy"),
+            "the refusal names the type: {err}"
+        );
+        assert!(err.contains("no declaration"), "and says why: {err}");
+    }
+
+    // THE FULL PATH IS NOT THE WIRE KEY. `gunbc.auth.gcp_iam_bootstrap` builds
+    // `extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { ... }` and posts it to GCP; the written name
+    // is a path, so the pre-fix look-up found no declaration and sent the authored snake_case field
+    // names instead of the declared `denyRule` / `deniedPrincipals`.
+    #[test]
+    fn a_full_path_record_literal_sends_the_keys_its_declaration_renames() {
+        let ctx = fixture_ctx();
+        let value = crate::cli_run::run_named_function(&ctx, "w_full_path_deny_rule", &[])
+            .expect("the fixture function runs");
+        let json = super::value_to_wire_json(&value, &ctx).expect("serialize the deny rule");
+        assert_eq!(
+            json,
+            serde_json::json!({ "denyRule": { "deniedPrincipals": ["principal"] } }),
+            "the declared keys, not the authored names"
+        );
+    }
+
+    // The same value with NO written type name reaches the same declaration: the literal's inferred
+    // type supplies the owner, so the encoder never guesses from a bare leaf.
+    #[test]
+    fn a_record_literal_with_no_written_name_sends_the_same_declared_keys() {
+        let ctx = fixture_ctx();
+        let value = crate::cli_run::run_named_function(&ctx, "w_context_typed_deny_rule", &[])
+            .expect("the fixture function runs");
+        let json = super::value_to_wire_json(&value, &ctx).expect("serialize the deny rule");
+        assert_eq!(
+            json,
+            serde_json::json!({ "denyRule": { "deniedPrincipals": ["principal"] } }),
+            "the declared keys, not the authored names"
+        );
+    }
+
+    // TWO DECLARATIONS, ONE LEAF: the fixture declares `TestResult` beside std.types.TestResult
+    // (lively-ram-40's case). Picking either would send one type's keys for the other's, silently;
+    // the refusal names both owners. Naming the module picks it.
+    #[test]
+    fn a_bare_record_name_declared_by_two_modules_refuses_and_names_both() {
+        let ctx = fixture_ctx();
+        let value = v1_interpreter::Value::Record {
+            type_name: ctx.sym("TestResult"),
+            fields: Rc::new(vec![(ctx.sym("ok"), v1_interpreter::Value::Bool(true))]),
+        };
+        let err = super::value_to_wire_json(&value, &ctx)
+            .expect_err("two declarations of one leaf decide no wire key");
+        assert!(
+            err.contains("std.types"),
+            "the refusal names std's owner: {err}"
+        );
+        assert!(
+            err.contains("test.fixture.wire_body_encoding_types"),
+            "and the fixture's: {err}"
+        );
+    }
+
+    // THE OTHER SIDE OF THE SAME RULE. An operation whose output type is anonymous labels its answer
+    // with nothing, and a host-built value may too: there is no declaration to look up and no owner
+    // to guess, so the authored names go out. Refusing there would break every program that hands on
+    // or prints such a result (the accepted case); a name that CLAIMS a type and has no declaration
+    // still refuses, as the test above pins.
+    #[test]
+    fn a_record_with_no_type_label_at_all_keeps_the_authored_keys() {
+        let ctx = fixture_ctx();
+        let value = v1_interpreter::Value::Record {
+            type_name: ctx.sym(""),
+            fields: Rc::new(vec![(
+                ctx.sym("issuer_uri"),
+                v1_interpreter::str_value("https://x".to_string()),
+            )]),
+        };
+        let json =
+            super::value_to_wire_json(&value, &ctx).expect("an unlabelled record is encodable");
+        assert_eq!(json, serde_json::json!({ "issuer_uri": "https://x" }));
+    }
+
+    #[test]
+    fn a_qualified_record_name_takes_the_declaration_it_names() {
+        let ctx = fixture_ctx();
+        let value = v1_interpreter::Value::Record {
+            type_name: ctx.sym("std.types.TestResult"),
+            fields: Rc::new(vec![(ctx.sym("ok"), v1_interpreter::Value::Bool(true))]),
+        };
+        let json = super::value_to_wire_json(&value, &ctx)
+            .expect("std.types.TestResult declares no renamed field");
+        assert_eq!(json, serde_json::json!({ "ok": true }));
     }
 }
 
@@ -19992,8 +20134,9 @@ pub fn wire_coproduct_policy_for_value(
             let leaf = type_name.rsplit('.').next().unwrap_or(type_name);
             Ok(v1_interpreter::wire_coproduct_policy(ctx, &module, leaf, &item))
         }
-        v1_interpreter::WireTypeDeclaration::Ambiguous { leaf } => Err(format!(
-            "the coproduct `{leaf}` is declared by more than one module in this closure; its declared wire encoding cannot be applied until the module is named"
+        v1_interpreter::WireTypeDeclaration::Ambiguous { leaf, modules } => Err(format!(
+            "the coproduct `{leaf}` is declared by more than one module in this closure ({}); its declared wire encoding cannot be applied until the module is named",
+            modules.join(", ")
         )),
         v1_interpreter::WireTypeDeclaration::NotFound { written } => Err(format!(
             "no declaration of `{written}` is loaded, so its declared wire encoding cannot be applied"
