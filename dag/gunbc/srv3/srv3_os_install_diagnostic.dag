@@ -7,9 +7,9 @@ data gunbc_srv3_os_install_diagnostic_scope_disposition: std.disposition.Disposi
 
 data srv3_os_install_diagnostic_runbook_section: std.types.NonEmptyStr = "docs/runbooks/srv3-os-install-actuate.md#install-debug-diagnostic-fold"
 
-data srv3_install_hang_no_installer_progress_ms: std.types.Milliseconds = 900000
+data srv3_install_hang_no_installer_progress_ms: std.measure.Millisecond = std.measure.millisecond(count: 900000)
 
-data srv3_install_hang_no_router_lease_ms: std.types.Milliseconds = 4500000
+data srv3_install_hang_no_router_lease_ms: std.measure.Millisecond = std.measure.millisecond(count: 4500000)
 
 type OsInstallHangStallCause
   = HangStallWithinBudget
@@ -158,7 +158,7 @@ type BmcVirtualMediaVerdict
 
 type SolConsoleContentObservation {
   bytes_captured: std.measure.ByteSize
-  duration_ms: std.types.Milliseconds
+  duration_ms: std.measure.Millisecond
   contains_grub: Bool
   contains_subiquity: Bool
   contains_autoinstall: Bool
@@ -206,7 +206,7 @@ type OsInstallActuationObservations {
   sol_console: SolConsoleContentObservation
   router_lease_table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable
   kvm: KvmObservation
-  elapsed_since_boot_once_ms: std.types.Milliseconds
+  elapsed_since_boot_once_ms: std.measure.Millisecond
 }
 
 type InstallDiagnosticVerdict
@@ -258,7 +258,7 @@ type Srv3InstallDebugObservation {
   sol: SolConsoleContentObservation?
   router_lease_table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable?
   kvm: KvmObservation?
-  elapsed_since_boot_once_ms: std.types.Milliseconds?
+  elapsed_since_boot_once_ms: std.measure.Millisecond?
 }
 
 type Srv3InstallDiagnostic
@@ -568,7 +568,7 @@ fn diagnose_when_serve_ready(
     BootOverrideDisabledAfterAttempt =>
       match virtual_media {
         VirtualMediaMountedExpectedIso =>
-          if observations.elapsed_since_boot_once_ms == 0 {
+          if std.measure.millisecond_count(m: observations.elapsed_since_boot_once_ms) == 0 {
             ReadyToBootVerdict
           } else {
             diagnose_when_not_pre_boot_ready(
@@ -652,7 +652,7 @@ fn diagnose_when_not_pre_boot_ready(
   router: RouterLeaseDiagnosticVerdict,
 ) -> InstallDiagnosticVerdict {
   if sol_has_autoinstall_evidence(verdict: sol) {
-    if observations.elapsed_since_boot_once_ms < srv3_install_hang_no_router_lease_ms {
+    if !std.measure.measure_le(a: srv3_install_hang_no_router_lease_ms, b: observations.elapsed_since_boot_once_ms) {
       AutoinstallRunning
     } else {
       diagnose_install_hung_or_idle(
@@ -688,7 +688,7 @@ fn diagnose_install_hung_or_idle(
   router: RouterLeaseDiagnosticVerdict,
 ) -> InstallDiagnosticVerdict {
   if sol_has_installer_evidence(verdict: sol) {
-    if observations.elapsed_since_boot_once_ms >= srv3_install_hang_no_installer_progress_ms {
+    if std.measure.measure_le(a: srv3_install_hang_no_installer_progress_ms, b: observations.elapsed_since_boot_once_ms) {
       if router_lacks_os_installed_lease(router: router) {
         InstallerHungVerdict
       } else {
@@ -719,10 +719,10 @@ fn diagnose_boot_override_consumed_or_weak(
         match sol {
           SolFirmwareMenu => BootOverrideConsumedNoInstall
           SolSilent =>
-            if observations.elapsed_since_boot_once_ms >= srv3_install_hang_no_router_lease_ms {
+            if std.measure.measure_le(a: srv3_install_hang_no_router_lease_ms, b: observations.elapsed_since_boot_once_ms) {
               InstallerHungVerdict
             } else {
-              if observations.sol_console.duration_ms >= srv3_install_hang_no_installer_progress_ms {
+              if std.measure.measure_le(a: srv3_install_hang_no_installer_progress_ms, b: observations.sol_console.duration_ms) {
                 InconclusiveVerdict
               } else {
                 BootOverrideConsumedNoInstall
@@ -987,7 +987,7 @@ fn sol_console_from_optional(sol: SolConsoleContentObservation?) -> SolConsoleCo
     Absent =>
       SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(0),
-        duration_ms: 0,
+        duration_ms: std.measure.millisecond(count: 0),
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -1002,13 +1002,6 @@ fn router_table_from_optional(table: extdeps.router.verizon_cr1000a.Cr1000aDhcpL
   match table {
     Present { value: v } => v
     Absent => gunbc.network_identity_subsumption.srv3_pre_install_lease_table
-  }
-}
-
-fn elapsed_ms_from_optional(elapsed: std.types.Milliseconds?) -> std.types.Milliseconds {
-  match elapsed {
-    Present { value: v } => v
-    Absent => 0
   }
 }
 
@@ -1031,7 +1024,7 @@ fn diagnose_srv3_install(
   let sol = classify_sol_console(obs: sol_obs)
   let router_table = router_table_from_optional(table: observation.router_lease_table)
   let router = classify_router_lease_table(table: router_table, fleet_slot: intent.target_host)
-  let elapsed = elapsed_ms_from_optional(elapsed: observation.elapsed_since_boot_once_ms)
+  let elapsed = observation.elapsed_since_boot_once_ms
 
   match router {
     Srv3OsLeasePresent => OsInstalled
@@ -1048,7 +1041,7 @@ fn diagnose_srv3_install_when_router_not_installed(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: std.types.Milliseconds,
+  elapsed: std.measure.Millisecond?,
 ) -> Srv3InstallDiagnostic {
   match observation.actuator_serve {
     ServeUnknown =>
@@ -1078,7 +1071,7 @@ fn diagnose_srv3_install_when_serve_observed(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: std.types.Milliseconds,
+  elapsed: std.measure.Millisecond?,
 ) -> Srv3InstallDiagnostic {
   match observation.bmc_websocket {
     WebsocketUnavailable => BmcWebsocketUnavailable
@@ -1128,7 +1121,7 @@ fn srv3_install_pre_boot_ready_to_boot(
   } else {
     match observation.elapsed_since_boot_once_ms {
       Absent => true
-      Present { value: elapsed } => elapsed == 0
+      Present { value: elapsed } => std.measure.millisecond_count(m: elapsed) == 0
     }
   }
 }
@@ -1138,7 +1131,7 @@ fn diagnose_srv3_install_when_serve_ready(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: std.types.Milliseconds,
+  elapsed: std.measure.Millisecond?,
 ) -> Srv3InstallDiagnostic {
   match redfish {
     BootOverrideCdOnceArmed => InstallerProbablyRunning
@@ -1222,21 +1215,29 @@ fn diagnose_srv3_install_post_boot(
   redfish: RedfishSystemBootVerdict,
   sol: SolConsoleDiagnosticVerdict,
   router: RouterLeaseDiagnosticVerdict,
-  elapsed: std.types.Milliseconds,
+  elapsed: std.measure.Millisecond?,
 ) -> Srv3InstallDiagnostic {
   if sol_has_autoinstall_evidence(verdict: sol) {
-    if elapsed < srv3_install_hang_no_router_lease_ms {
-      InstallerProbablyRunning
-    } else {
-      InstallerHung
+    match elapsed {
+      std.optional.Present { value: e } =>
+        if !std.measure.measure_le(a: srv3_install_hang_no_router_lease_ms, b: e) {
+          InstallerProbablyRunning
+        } else {
+          InstallerHung
+        }
+      std.optional.Absent => Inconclusive
     }
   } else {
     if sol_has_installer_evidence(verdict: sol) {
-      if elapsed >= srv3_install_hang_no_installer_progress_ms
-        && router_lacks_os_installed_lease(router: router) {
-        InstallerHung
-      } else {
-        InstallerProbablyRunning
+      match elapsed {
+        std.optional.Present { value: e } =>
+          if std.measure.measure_le(a: srv3_install_hang_no_installer_progress_ms, b: e)
+            && router_lacks_os_installed_lease(router: router) {
+            InstallerHung
+          } else {
+            InstallerProbablyRunning
+          }
+        std.optional.Absent => Inconclusive
       }
     } else {
       match redfish {
@@ -1245,24 +1246,33 @@ fn diagnose_srv3_install_post_boot(
             match sol {
               SolFirmwareMenu => BootOverrideConsumedNoInstallEvidence
               SolSilent =>
-                if elapsed >= srv3_install_hang_no_router_lease_ms {
-                  InstallerHung
-                } else {
-                  if srv3_install_pre_boot_ready_to_boot(observation: observation) {
-                    ReadyToBoot
-                  } else {
-                    if install_serve_session_active(observation: observation)
-                      && redfish_boot_override_is_disabled_none(obs: observation.redfish_boot) {
-                      BootOverrideConsumedNoInstallEvidence
+                match elapsed {
+                  std.optional.Present { value: e } =>
+                    if std.measure.measure_le(a: srv3_install_hang_no_router_lease_ms, b: e) {
+                      InstallerHung
                     } else {
-                      if elapsed == 0
-                        && redfish_boot_override_is_disabled_none(obs: observation.redfish_boot) {
-                        BootOverrideNotArmed
+                      if srv3_install_pre_boot_ready_to_boot(observation: observation) {
+                        ReadyToBoot
                       } else {
-                        BootOverrideConsumedNoInstallEvidence
+                        if install_serve_session_active(observation: observation)
+                          && redfish_boot_override_is_disabled_none(obs: observation.redfish_boot) {
+                          BootOverrideConsumedNoInstallEvidence
+                        } else {
+                          if std.measure.millisecond_count(m: e) == 0
+                            && redfish_boot_override_is_disabled_none(obs: observation.redfish_boot) {
+                            BootOverrideNotArmed
+                          } else {
+                            BootOverrideConsumedNoInstallEvidence
+                          }
+                        }
                       }
                     }
-                  }
+                  std.optional.Absent =>
+                    if srv3_install_pre_boot_ready_to_boot(observation: observation) {
+                      ReadyToBoot
+                    } else {
+                      BootOverrideConsumedNoInstallEvidence
+                    }
                 }
               SolGrubSeen => BootOverrideConsumedNoInstallEvidence
               SolInstallerSeen => BootOverrideConsumedNoInstallEvidence
@@ -1531,7 +1541,7 @@ fn parse_sol_console_observation(stdout: String) -> SolConsoleContentObservation
   if string_contains(s: stdout, pattern: "surface=sol status=silent") {
     SolConsoleContentObservation {
       bytes_captured: std.measure.byte_size(0),
-      duration_ms: 0,
+      duration_ms: std.measure.millisecond(count: 0),
       contains_grub: false,
       contains_subiquity: false,
       contains_autoinstall: false,
@@ -1542,7 +1552,7 @@ fn parse_sol_console_observation(stdout: String) -> SolConsoleContentObservation
   } else {
     SolConsoleContentObservation {
       bytes_captured: std.measure.byte_size(1),
-      duration_ms: 0,
+      duration_ms: std.measure.millisecond(count: 0),
       contains_grub: string_contains(s: stdout, pattern: "marker=grub"),
       contains_subiquity: string_contains(s: stdout, pattern: "marker=subiquity"),
       contains_autoinstall: string_contains(s: stdout, pattern: "marker=autoinstall"),
@@ -1600,7 +1610,7 @@ fn install_serve_session_active(observation: Srv3InstallDebugObservation) -> Boo
   }
 }
 
-fn parse_elapsed_boot_once_ms_observation(stdout: String) -> std.types.Milliseconds? {
+fn parse_elapsed_boot_once_ms_observation(stdout: String) -> std.measure.Millisecond? {
   let parts = split(s: stdout, delimiter: "surface=elapsed boot_once_ms=")
   match parts.length() <= 1 {
     true => Absent
@@ -1612,7 +1622,7 @@ fn parse_elapsed_boot_once_ms_observation(stdout: String) -> std.types.Milliseco
             Absent => Absent
             Present { value: token } =>
               match parse_int(s: token) {
-                Present { value: n } => Present { value: n }
+                Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) { Present { value: k } => Present { value: std.measure.millisecond(count: k) } Absent => Absent }
                 Absent => Absent
               }
           }

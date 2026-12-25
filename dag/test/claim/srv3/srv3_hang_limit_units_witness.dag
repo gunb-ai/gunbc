@@ -1,0 +1,102 @@
+module test.claim.srv3.srv3_hang_limit_units_witness
+
+
+
+test fn installer_hang_boundary_moves_with_the_router_lease_limit_by_one_millisecond() -> Bool {
+  let limit = gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms
+  let at_limit = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
+    intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
+    observations: test.claim.srv3.srv3_os_install_diagnostic_witness.base_observations(
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
+      elapsed_ms: limit,
+      sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
+        duration_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms,
+        contains_grub: false,
+        contains_subiquity: false,
+        contains_autoinstall: false,
+        contains_firmware_menu: false,
+        contains_error: false,
+        capture_available: true,
+      },
+      router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
+    ),
+  )
+  let one_short = gunbc.srv3.srv3_os_install_diagnostic.diagnose_os_install_actuation(
+    intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
+    observations: test.claim.srv3.srv3_os_install_diagnostic_witness.base_observations(
+      serve_process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+      serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+      iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
+      elapsed_ms: std.measure.millisecond(count: 4499999),
+      sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
+        duration_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_installer_progress_ms,
+        contains_grub: false,
+        contains_subiquity: false,
+        contains_autoinstall: false,
+        contains_firmware_menu: false,
+        contains_error: false,
+        capture_available: true,
+      },
+      router_table: gunbc.network_identity_subsumption.srv3_pre_install_lease_table,
+    ),
+  )
+  limit == std.measure.millisecond(count: 4500000)
+    && at_limit == gunbc.srv3.srv3_os_install_diagnostic.InstallerHungVerdict
+    && one_short == gunbc.srv3.srv3_os_install_diagnostic.InconclusiveVerdict
+}
+
+test fn negative_elapsed_boot_once_is_unreadable_never_zero() -> Bool {
+  match gunbc.srv3.srv3_os_install_diagnostic.parse_elapsed_boot_once_ms_observation(
+    stdout: "surface=elapsed boot_once_ms=-5\ntrailer",
+  ) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn missing_elapsed_boot_once_stands_time_based_verdicts_out_instead_of_answering_zero() -> Bool {
+  match gunbc.srv3.srv3_os_install_diagnostic.diagnose_srv3_install(
+    intent: test.claim.srv3.srv3_os_install_diagnostic_witness.srv3_diagnostic_intent_fixture,
+    observation: gunbc.srv3.srv3_os_install_diagnostic.Srv3InstallDebugObservation {
+      actuator_serve: gunbc.srv3.srv3_os_install_diagnostic.ServeObserved {
+        process: gunbc.srv3.srv3_os_install_diagnostic.ServeProcessesPresent,
+        port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
+        session: gunbc.srv3.srv3_os_install_diagnostic.TokenPresent,
+        iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
+      },
+      bmc_websocket: gunbc.srv3.srv3_os_install_diagnostic.WebsocketUpgradeAccepted,
+      redfish_boot: gunbc.srv3.srv3_os_install_diagnostic.RedfishBootObservation {
+        power_state: extdeps.bmc.types.On,
+        boot_override_enabled: extdeps.bmc.types.BootOverrideDisabled,
+        boot_override_target: extdeps.bmc.types.BootTargetNone,
+        boot_progress: gunbc.srv3.srv3_os_install_diagnostic.BootProgressNone,
+      },
+      virtual_media_session: gunbc.srv3.srv3_os_install_diagnostic.VirtualMediaSessionUnknown,
+      sol: std.optional.Present { value: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
+        bytes_captured: std.measure.byte_size(0),
+        duration_ms: std.measure.millisecond(count: 0),
+        contains_grub: false,
+        contains_subiquity: false,
+        contains_autoinstall: true,
+        contains_firmware_menu: false,
+        contains_error: false,
+        capture_available: true,
+      } },
+      router_lease_table: std.optional.Present { value: gunbc.network_identity_subsumption.srv3_pre_install_lease_table },
+      kvm: std.optional.Absent,
+      elapsed_since_boot_once_ms: std.optional.Absent,
+    },
+  ) {
+    gunbc.srv3.srv3_os_install_diagnostic.Inconclusive => true
+    gunbc.srv3.srv3_os_install_diagnostic.InstallerProbablyRunning => false
+    gunbc.srv3.srv3_os_install_diagnostic.InstallerHung => false
+    _ => false
+  }
+}
+

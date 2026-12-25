@@ -9,7 +9,7 @@ fn base_observations(
   serve_port: gunbc.srv3.srv3_os_install_diagnostic.NbdServePortObservation,
   iso: gunbc.srv3.srv3_os_install_diagnostic.IsoServeReadinessObservation,
   redfish_boot_enabled: extdeps.bmc.types.RedfishBootSourceOverrideEnabled,
-  elapsed_ms: std.types.Milliseconds,
+  elapsed_ms: std.measure.Millisecond,
   sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation,
   router_table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable,
 ) -> gunbc.srv3.srv3_os_install_diagnostic.OsInstallActuationObservations {
@@ -46,10 +46,10 @@ fn serve_ready_sol_silent_pre_boot_observations() -> gunbc.srv3.srv3_os_install_
     serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
     iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
     redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
-    elapsed_ms: 0,
+    elapsed_ms: std.measure.millisecond(count: 0),
     sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
       bytes_captured: std.measure.byte_size(0),
-      duration_ms: 0,
+      duration_ms: std.measure.millisecond(count: 0),
       contains_grub: false,
       contains_subiquity: false,
       contains_autoinstall: false,
@@ -81,10 +81,10 @@ test fn serve_absent_is_not_ready_to_boot() -> Bool {
       serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortAbsent,
       iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
       redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
-      elapsed_ms: 0,
+      elapsed_ms: std.measure.millisecond(count: 0),
       sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(0),
-        duration_ms: 0,
+        duration_ms: std.measure.millisecond(count: 0),
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -120,10 +120,10 @@ test fn boot_override_consumed_without_install_evidence() -> Bool {
       serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
       iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
       redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
-      elapsed_ms: 120000,
+      elapsed_ms: std.measure.millisecond(count: 120000),
       sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(0),
-        duration_ms: 120000,
+        duration_ms: std.measure.millisecond(count: 120000),
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -176,7 +176,7 @@ test fn router_srv3_dynamic_lease_is_os_installed() -> Bool {
       },
       sol_console: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(4096),
-        duration_ms: 600000,
+        duration_ms: std.measure.millisecond(count: 600000),
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -218,7 +218,7 @@ test fn kvm_frozen_alone_does_not_dominate_router_success() -> Bool {
       },
       sol_console: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(0),
-        duration_ms: 0,
+        duration_ms: std.measure.millisecond(count: 0),
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -231,7 +231,7 @@ test fn kvm_frozen_alone_does_not_dominate_router_success() -> Bool {
         video_state: gunbc.srv3.srv3_os_install_diagnostic.KvmFirmwareMenu,
         keyboard_accepted: false,
       },
-      elapsed_since_boot_once_ms: 0,
+      elapsed_since_boot_once_ms: std.measure.millisecond(count: 0),
     },
   )
   verdict == gunbc.srv3.srv3_os_install_diagnostic.OsInstalledVerdict
@@ -294,7 +294,7 @@ test fn boot_once_armed_is_boot_attempt_in_progress() -> Bool {
       },
       sol_console: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(0),
-        duration_ms: 0,
+        duration_ms: std.measure.millisecond(count: 0),
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: false,
@@ -307,7 +307,7 @@ test fn boot_once_armed_is_boot_attempt_in_progress() -> Bool {
         video_state: gunbc.srv3.srv3_os_install_diagnostic.KvmUnknown,
         keyboard_accepted: true,
       },
-      elapsed_since_boot_once_ms: 60000,
+      elapsed_since_boot_once_ms: std.measure.millisecond(count: 60000),
     },
   )
   verdict == gunbc.srv3.srv3_os_install_diagnostic.BootAttemptInProgress
@@ -321,10 +321,10 @@ test fn autoinstall_running_fixture() -> Bool {
       serve_port: gunbc.srv3.srv3_os_install_diagnostic.ServePortListening { port: extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port, owner_matches_expected: true },
       iso: gunbc.srv3.srv3_os_install_diagnostic.IsoPresent { observed_sha256: "abababababababababababababababababababababababababababababababab" },
       redfish_boot_enabled: extdeps.bmc.types.BootOverrideDisabled,
-      elapsed_ms: 1800000,
+      elapsed_ms: std.measure.millisecond(count: 1800000),
       sol: gunbc.srv3.srv3_os_install_diagnostic.SolConsoleContentObservation {
         bytes_captured: std.measure.byte_size(8192),
-        duration_ms: 1800000,
+        duration_ms: std.measure.millisecond(count: 1800000),
         contains_grub: false,
         contains_subiquity: false,
         contains_autoinstall: true,
@@ -352,3 +352,6 @@ test fn a_remote_bmc_probe_alone_needs_the_serve_observation() -> Bool {
     _ => false
   }
 }
+
+
+
