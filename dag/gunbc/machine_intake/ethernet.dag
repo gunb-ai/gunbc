@@ -1,30 +1,19 @@
 module gunbc.machine_intake.ethernet
 
-import std.measure { Minute }
-import std.types { Bool, FilePath, List, NonEmptyStr, String }
-import extdeps.standards.nic_attachment { NicAttachmentClass }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address_eq }
-import extdeps.network.mac { Eui48Address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import extdeps.bmc.ipmi_channel { IpmiChannelNumber }
-import std.decl_ref { DeclarationRef }
-import std.optional { Absent, Present }
-import gunbc.machine_intake.subject { UnitKey }
 
 type EthernetAttachment
   = BaseboardOnboard
-  | NicClass { class: NicAttachmentClass }
-  | AttachmentUnobserved { discriminator: NonEmptyStr }
+  | NicClass { class: extdeps.standards.nic_attachment.NicAttachmentClass }
+  | AttachmentUnobserved { discriminator: std.types.NonEmptyStr }
 
 type EthernetPortUnit
-  = PortOnUnit { key: UnitKey }
-  | PortUnitUnobserved { discriminator: NonEmptyStr }
+  = PortOnUnit { key: gunbc.machine_intake.subject.UnitKey }
+  | PortUnitUnobserved { discriminator: std.types.NonEmptyStr }
 
 type PhysicalEthernetPort {
   unit: EthernetPortUnit
-  panel_label: NonEmptyStr
-  connector_label: NonEmptyStr
+  panel_label: std.types.NonEmptyStr
+  connector_label: std.types.NonEmptyStr
   attachment: EthernetAttachment
 }
 
@@ -37,7 +26,7 @@ type ObservedEthernetFunction
 
 type EthernetFunction
   = FunctionObserved { function: ObservedEthernetFunction }
-  | FunctionUnobserved { discriminator: NonEmptyStr }
+  | FunctionUnobserved { discriminator: std.types.NonEmptyStr }
 
 type EthernetFunctionBinding {
   port: PhysicalEthernetPort
@@ -45,13 +34,13 @@ type EthernetFunctionBinding {
 }
 
 type EthernetLinkAddress
-  = ConfiguredLink { configured: Eui48Address }
-  | PermanentAndConfigured { permanent: Eui48Address, configured: Eui48Address }
+  = ConfiguredLink { configured: extdeps.network.mac.Eui48Address }
+  | PermanentAndConfigured { permanent: extdeps.network.mac.Eui48Address, configured: extdeps.network.mac.Eui48Address }
 
 type ReadingMoment
-  = ReadAt { instant: Rfc3339Timestamp }
-  | ReadAtMinute { date: Iso8601CivilDate, since_midnight: Minute }
-  | ReadBefore { bound: Iso8601CivilDate, bound_stated_by: DeclarationRef }
+  = ReadAt { instant: extdeps.time.rfc3339.Rfc3339Timestamp }
+  | ReadAtMinute { date: extdeps.units.iso8601_calendar.Iso8601CivilDate, since_midnight: std.measure.Minute }
+  | ReadBefore { bound: extdeps.units.iso8601_calendar.Iso8601CivilDate, bound_stated_by: std.decl_ref.DeclarationRef }
 
 type IpmiLanPrintField =
   | IpmiMacAddressField
@@ -66,35 +55,35 @@ type HostInterfaceListingCommand
   | NetworkctlStatus
 
 type ReadingInstrument
-  = IpmiLanPrint { channel: IpmiChannelNumber, output_field: IpmiLanPrintField }
-  | BootpPacketCapture { fields: List<BootpCapturedField> }
-  | HostInterfaceListing { commands: List<HostInterfaceListingCommand> }
+  = IpmiLanPrint { channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber, output_field: IpmiLanPrintField }
+  | BootpPacketCapture { fields: std.types.List<BootpCapturedField> }
+  | HostInterfaceListing { commands: std.types.List<HostInterfaceListingCommand> }
 
 type ReadingCredentialStanding
   = BootstrapFactoryCredentialUnrotated
-  | CredentialStandingUnobserved { discriminator: NonEmptyStr }
+  | CredentialStandingUnobserved { discriminator: std.types.NonEmptyStr }
 
 type ReadingChannel
-  = OutOfBandController { controller_address: Ipv4Address, credential: ReadingCredentialStanding }
-  | InBandSegmentSniff { sniffer_address: Ipv4Address? }
-  | InBandHostShell { host_address: Ipv4Address, account: NonEmptyStr }
+  = OutOfBandController { controller_address: extdeps.network.ipv4.Ipv4Address, credential: ReadingCredentialStanding }
+  | InBandSegmentSniff { sniffer_address: extdeps.network.ipv4.Ipv4Address? }
+  | InBandHostShell { host_address: extdeps.network.ipv4.Ipv4Address, account: std.types.NonEmptyStr }
   | OperatorAtController
 
 type ReadingArtifact
-  = WorkspaceCaptureFile { path: FilePath, field: NonEmptyStr }
-  | ModelRow { row: DeclarationRef }
+  = WorkspaceCaptureFile { path: std.types.FilePath, field: std.types.NonEmptyStr }
+  | ModelRow { row: std.decl_ref.DeclarationRef }
 
 type InterfaceReadingProvenance {
   instrument: ReadingInstrument
   channel: ReadingChannel
   artifact: ReadingArtifact
   moment: ReadingMoment
-  reading: NonEmptyStr
+  reading: std.types.NonEmptyStr
 }
 
 type ObservedEthernetLan {
   binding: EthernetFunctionBinding
-  network_address: Ipv4Address?
+  network_address: extdeps.network.ipv4.Ipv4Address?
   link: EthernetLinkAddress
   provenance: InterfaceReadingProvenance
 }
@@ -102,23 +91,23 @@ type ObservedEthernetLan {
 type PortUnitIdentityStanding
   = ObservedSameUnit
   | ObservedDistinctUnits
-  | PortUnitIdentityUnobserved { discriminator: NonEmptyStr }
+  | PortUnitIdentityUnobserved { discriminator: std.types.NonEmptyStr }
 
 type ConnectorIdentityStanding
   = SameConnector
   | DistinctConnectors
-  | ConnectorIdentityUnobserved { discriminator: NonEmptyStr }
+  | ConnectorIdentityUnobserved { discriminator: std.types.NonEmptyStr }
 
 type FunctionIdentityStanding
   = ObservedSameFunction
   | ObservedDistinctFunctions
-  | FunctionIdentityUnobserved { discriminator: NonEmptyStr }
+  | FunctionIdentityUnobserved { discriminator: std.types.NonEmptyStr }
 
 type ConnectorFunctionStanding
   = ObservedMultipleFunctions
   | ObservedSingleFunction
   | FunctionsOnDistinctConnectors
-  | ConnectorFunctionUnobserved { discriminator: NonEmptyStr }
+  | ConnectorFunctionUnobserved { discriminator: std.types.NonEmptyStr }
 
 fn ethernet_port_unit_identity(a: EthernetPortUnit, b: EthernetPortUnit) -> PortUnitIdentityStanding {
   match a {
@@ -205,20 +194,20 @@ fn ethernet_port_may_carry_multiple_functions(
 type LanAddressStanding
   = LanAddressesDistinct
   | LanAddressesSame
-  | LanAddressUnobserved { discriminator: NonEmptyStr }
+  | LanAddressUnobserved { discriminator: std.types.NonEmptyStr }
 
 fn observed_lans_have_distinct_addresses(a: ObservedEthernetLan, b: ObservedEthernetLan) -> LanAddressStanding {
   match a.network_address {
-    Present { value: left } => match b.network_address {
-      Present { value: right } =>
-        if ipv4_address_eq(a: left, b: right) { LanAddressesSame } else { LanAddressesDistinct }
-      Absent => LanAddressUnobserved { discriminator: "the second lan carries no network address; absence is not distinctness" }
+    std.optional.Present { value: left } => match b.network_address {
+      std.optional.Present { value: right } =>
+        if extdeps.network.ipv4.ipv4_address_eq(a: left, b: right) { LanAddressesSame } else { LanAddressesDistinct }
+      std.optional.Absent => LanAddressUnobserved { discriminator: "the second lan carries no network address; absence is not distinctness" }
     }
-    Absent => LanAddressUnobserved { discriminator: "the first lan carries no network address; absence is not distinctness" }
+    std.optional.Absent => LanAddressUnobserved { discriminator: "the first lan carries no network address; absence is not distinctness" }
   }
 }
 
-fn lan_configured_address(lan: ObservedEthernetLan) -> Eui48Address {
+fn lan_configured_address(lan: ObservedEthernetLan) -> extdeps.network.mac.Eui48Address {
   match lan.link {
     ConfiguredLink { configured: c } => c
     PermanentAndConfigured { permanent: _, configured: c } => c

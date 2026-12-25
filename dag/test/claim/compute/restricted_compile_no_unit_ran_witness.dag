@@ -1,46 +1,26 @@
 module test.claim.compute.restricted_compile_no_unit_ran_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import gunbc.compute.restricted_request_attempt { RestrictedRequestAttemptHeld }
-import gunbc.compute.remote_build_serve_front_door {
-  RemoteBuildBuildService, BuildServiceListening, BuildServiceOff, remote_build_build_service_of, remote_build_door_open_attempt_listening,
-  remote_build_door_admission_listening, remote_build_restricted_probe_answer, RemoteBuildDoorAdmission, DoorAdmitted,
-  RemoteBuildDoorAttempt, DoorAttemptTaken, DoorAttemptNotTaken, DoorBuildServiceOff, remote_build_door_refusal_turn,
-  RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild,
-}
-import gunbc.compute.restricted_compile_serve {
-  RestrictedCompileTransfer, TransferNeverLaunched, TransferNeverConnected, TransferReturned, restricted_compile_transfer_of,
-  RestrictedCompileBuildEnd, RestrictedCompileBuildOver, RestrictedCompileBuildNeverRan, RestrictedCompileBuildRunning, RestrictedCompileBuildUnconfirmed,
-  restricted_compile_build_end_decide, restricted_compile_build_end_wait, restricted_compile_build_end_releases,
-}
-import gunbc.compute.work_provider_local { ComputeExecOk }
-import gunbc.compute.work_request { BuildServiceUnreachable, work_refusal_detail, work_refusal_kind_word }
-import gunbc.compute.remote_build { remote_build_ending_of_refusal }
-import gunbc.compute.remote_build_wire { ServeHostCannotServe, ServeReady }
-import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipalAdmitted }
 
-fn w_taken() -> RemoteBuildDoorAttempt {
-  DoorAttemptTaken { attempt: RestrictedRequestAttemptHeld { key: "0000000000000000000000000000000000000000000000000000000000000000" as NonEmptyStr, ordinal: 1 } }
+fn w_taken() -> gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAttempt {
+  gunbc.compute.remote_build_serve_front_door.DoorAttemptTaken { attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld { key: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr, ordinal: 1 } }
 }
 
-fn w_is_taken(a: RemoteBuildDoorAttempt) -> Bool {
-  match a { DoorAttemptTaken { attempt: _ } => true  DoorAttemptNotTaken { refusal: _ } => false }
+fn w_is_taken(a: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAttempt) -> Bool {
+  match a { gunbc.compute.remote_build_serve_front_door.DoorAttemptTaken { attempt: _ } => true  gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal: _ } => false }
 }
 
-fn w_refused_off(a: RemoteBuildDoorAttempt) -> Bool {
+fn w_refused_off(a: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAttempt) -> Bool {
   match a {
-    DoorAttemptTaken { attempt: _ } => false
-    DoorAttemptNotTaken { refusal } =>
+    gunbc.compute.remote_build_serve_front_door.DoorAttemptTaken { attempt: _ } => false
+    gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal } =>
       match refusal {
-        DoorBuildServiceOff { unit: _, state: _ } =>
-          match remote_build_door_refusal_turn(refusal: refusal) {
-            FrontDoorAnswer { ending, detail } =>
-              (match ending { ServeHostCannotServe => true  _ => false })
-                && string_contains(s: detail, pattern: "build service is off")
-                && string_contains(s: detail, pattern: "no seat is taken")
-            FrontDoorHandOffToChild { hand_off: _, attempt: _ } => false
+        gunbc.compute.remote_build_serve_front_door.DoorBuildServiceOff { unit: _, state: _ } =>
+          match gunbc.compute.remote_build_serve_front_door.remote_build_door_refusal_turn(refusal: refusal) {
+            gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } =>
+              (match ending { gunbc.compute.remote_build_wire.ServeHostCannotServe => true  _ => false })
+                && std.algebra.string_contains(s: detail, pattern: "build service is off")
+                && std.algebra.string_contains(s: detail, pattern: "no seat is taken")
+            gunbc.compute.remote_build_serve_front_door.FrontDoorHandOffToChild { hand_off: _, attempt: _ } => false
           }
         _ => false
       }
@@ -48,69 +28,69 @@ fn w_refused_off(a: RemoteBuildDoorAttempt) -> Bool {
 }
 
 test fn the_door_refuses_without_taking_a_seat_while_the_build_service_is_off() -> Bool {
-  let off = remote_build_build_service_of(active: false, state: "inactive\n")
-  w_refused_off(a: remote_build_door_open_attempt_listening(service: off, open: _ => w_taken()))
-    && w_refused_off(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: false, state: "failed"), open: _ => w_taken()))
-    && w_refused_off(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: true, state: "activating"), open: _ => w_taken()))
-    && w_is_taken(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: true, state: "active\n"), open: _ => w_taken()))
+  let off = gunbc.compute.remote_build_serve_front_door.remote_build_build_service_of(active: false, state: "inactive\n")
+  w_refused_off(a: gunbc.compute.remote_build_serve_front_door.remote_build_door_open_attempt_listening(service: off, open: _ => w_taken()))
+    && w_refused_off(a: gunbc.compute.remote_build_serve_front_door.remote_build_door_open_attempt_listening(service: gunbc.compute.remote_build_serve_front_door.remote_build_build_service_of(active: false, state: "failed"), open: _ => w_taken()))
+    && w_refused_off(a: gunbc.compute.remote_build_serve_front_door.remote_build_door_open_attempt_listening(service: gunbc.compute.remote_build_serve_front_door.remote_build_build_service_of(active: true, state: "activating"), open: _ => w_taken()))
+    && w_is_taken(a: gunbc.compute.remote_build_serve_front_door.remote_build_door_open_attempt_listening(service: gunbc.compute.remote_build_serve_front_door.remote_build_build_service_of(active: true, state: "active\n"), open: _ => w_taken()))
 }
 
-fn w_probe(service: RemoteBuildBuildService) -> String {
-  match remote_build_restricted_probe_answer(host: "srv3", principal: RemoteBuildServePrincipalAdmitted, key: none,
-    ask_admission: (_, _) => remote_build_door_admission_listening(service: service, admit: _ => DoorAdmitted { held: 0, seats: 5 })) {
-    FrontDoorAnswer { ending, detail } => match ending {
-      ServeReady => concat("ready ", detail)
-      ServeHostCannotServe => concat("cannot-serve ", detail)
+fn w_probe(service: gunbc.compute.remote_build_serve_front_door.RemoteBuildBuildService) -> String {
+  match gunbc.compute.remote_build_serve_front_door.remote_build_restricted_probe_answer(host: "srv3", principal: gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipalAdmitted, key: none,
+    ask_admission: (_, _) => gunbc.compute.remote_build_serve_front_door.remote_build_door_admission_listening(service: service, admit: _ => (gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 0, seats: 5 }))) {
+    gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } => match ending {
+      gunbc.compute.remote_build_wire.ServeReady => concat("ready ", detail)
+      gunbc.compute.remote_build_wire.ServeHostCannotServe => concat("cannot-serve ", detail)
       _ => "another-ending"
     }
-    FrontDoorHandOffToChild { hand_off: _, attempt: _ } => "handed-off"
+    gunbc.compute.remote_build_serve_front_door.FrontDoorHandOffToChild { hand_off: _, attempt: _ } => "handed-off"
   }
 }
 
 test fn the_probe_answers_cannot_serve_while_the_build_service_is_off() -> Bool {
-  let off = w_probe(service: remote_build_build_service_of(active: false, state: "inactive\n"))
-  let starting = w_probe(service: remote_build_build_service_of(active: true, state: "activating"))
-  let on = w_probe(service: remote_build_build_service_of(active: true, state: "active\n"))
-  starts_with(s: off, prefix: "cannot-serve ") && string_contains(s: off, pattern: "build service is off (gunbc-compile.socket is inactive)")
-    && string_contains(s: off, pattern: "no seat is taken") && !string_contains(s: off, pattern: "seats")
+  let off = w_probe(service: gunbc.compute.remote_build_serve_front_door.remote_build_build_service_of(active: false, state: "inactive\n"))
+  let starting = w_probe(service: gunbc.compute.remote_build_serve_front_door.remote_build_build_service_of(active: true, state: "activating"))
+  let on = w_probe(service: gunbc.compute.remote_build_serve_front_door.remote_build_build_service_of(active: true, state: "active\n"))
+  starts_with(s: off, prefix: "cannot-serve ") && std.algebra.string_contains(s: off, pattern: "build service is off (gunbc-compile.socket is inactive)")
+    && std.algebra.string_contains(s: off, pattern: "no seat is taken") && !std.algebra.string_contains(s: off, pattern: "seats")
     && starts_with(s: starting, prefix: "cannot-serve ")
-    && starts_with(s: on, prefix: "ready ") && string_contains(s: on, pattern: "the front door is ready on srv3") && string_contains(s: on, pattern: "seats 0 5")
+    && starts_with(s: on, prefix: "ready ") && std.algebra.string_contains(s: on, pattern: "the front door is ready on srv3") && std.algebra.string_contains(s: on, pattern: "seats 0 5")
 }
 
-fn w_never_connected(t: RestrictedCompileTransfer) -> Bool {
-  match t { TransferNeverConnected { exit_code } => exit_code == 1  _ => false }
+fn w_never_connected(t: gunbc.compute.restricted_compile_serve.RestrictedCompileTransfer) -> Bool {
+  match t { gunbc.compute.restricted_compile_serve.TransferNeverConnected { exit_code } => exit_code == 1  _ => false }
 }
 
-fn w_returned(t: RestrictedCompileTransfer) -> Bool {
-  match t { TransferReturned => true  _ => false }
+fn w_returned(t: gunbc.compute.restricted_compile_serve.RestrictedCompileTransfer) -> Bool {
+  match t { gunbc.compute.restricted_compile_serve.TransferReturned => true  _ => false }
 }
 
-fn w_never_ran(e: RestrictedCompileBuildEnd) -> Bool {
-  match e { RestrictedCompileBuildNeverRan { reason: _ } => true  _ => false }
+fn w_never_ran(e: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd) -> Bool {
+  match e { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildNeverRan { reason: _ } => true  _ => false }
 }
 
 data w_unit: String = "gunbc-compile@3-4242-2000.service"
 
-fn w_decided(t: RestrictedCompileTransfer) -> RestrictedCompileBuildEnd {
-  restricted_compile_build_end_decide(transfer: t, unit: Present { value: w_unit as NonEmptyStr }, instances: ComputeExecOk { stdout: concat(w_unit, " loaded active running"), stderr: "" }, unit_events: none)
+fn w_decided(t: gunbc.compute.restricted_compile_serve.RestrictedCompileTransfer) -> gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd {
+  gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: t, unit: std.optional.Present { value: w_unit as std.types.NonEmptyStr }, instances: gunbc.compute.compute_exec.ComputeExecOk { stdout: concat(w_unit, " loaded active running"), stderr: "" }, unit_events: none)
 }
 
 test fn a_transfer_that_never_reached_the_build_service_releases_its_seat_at_once() -> Bool {
-  w_never_connected(t: restricted_compile_transfer_of(exit_code: 1, answer_size: Present { value: 0 }))
-    && w_returned(t: restricted_compile_transfer_of(exit_code: 0, answer_size: Present { value: 0 }))
-    && w_returned(t: restricted_compile_transfer_of(exit_code: 1, answer_size: Present { value: 5 }))
-    && w_returned(t: restricted_compile_transfer_of(exit_code: 143, answer_size: Present { value: 0 }))
-    && w_returned(t: restricted_compile_transfer_of(exit_code: 1, answer_size: none))
-    && w_never_ran(e: w_decided(t: TransferNeverConnected { exit_code: 1 }))
-    && w_never_ran(e: w_decided(t: TransferNeverLaunched))
-    && !w_never_ran(e: w_decided(t: TransferReturned))
-    && w_never_ran(e: restricted_compile_build_end_wait(observe: _ => w_decided(t: TransferNeverConnected { exit_code: 1 }), pause: _ => true, round: 0, remaining: 5))
-    && restricted_compile_build_end_releases(end: w_decided(t: TransferNeverConnected { exit_code: 1 }))
-    && restricted_compile_build_end_releases(end: w_decided(t: TransferNeverLaunched))
-    && restricted_compile_build_end_releases(end: RestrictedCompileBuildOver)
-    && !restricted_compile_build_end_releases(end: w_decided(t: TransferReturned))
-    && !restricted_compile_build_end_releases(end: RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" })
-    && work_refusal_kind_word(r: BuildServiceUnreachable { exit_code: 1 }) == "build-service-unreachable"
-    && string_contains(s: work_refusal_detail(r: BuildServiceUnreachable { exit_code: 1 }), pattern: "no build unit ran")
-    && (match remote_build_ending_of_refusal(cause: BuildServiceUnreachable { exit_code: 1 }) { ServeHostCannotServe => true  _ => false })
+  w_never_connected(t: gunbc.compute.restricted_compile_serve.restricted_compile_transfer_of(exit_code: 1, answer_size: std.optional.Present { value: 0 }))
+    && w_returned(t: gunbc.compute.restricted_compile_serve.restricted_compile_transfer_of(exit_code: 0, answer_size: std.optional.Present { value: 0 }))
+    && w_returned(t: gunbc.compute.restricted_compile_serve.restricted_compile_transfer_of(exit_code: 1, answer_size: std.optional.Present { value: 5 }))
+    && w_returned(t: gunbc.compute.restricted_compile_serve.restricted_compile_transfer_of(exit_code: 143, answer_size: std.optional.Present { value: 0 }))
+    && w_returned(t: gunbc.compute.restricted_compile_serve.restricted_compile_transfer_of(exit_code: 1, answer_size: none))
+    && w_never_ran(e: w_decided(t: gunbc.compute.restricted_compile_serve.TransferNeverConnected { exit_code: 1 }))
+    && w_never_ran(e: w_decided(t: gunbc.compute.restricted_compile_serve.TransferNeverLaunched))
+    && !w_never_ran(e: w_decided(t: gunbc.compute.restricted_compile_serve.TransferReturned))
+    && w_never_ran(e: gunbc.compute.restricted_compile_serve.restricted_compile_build_end_wait(observe: _ => w_decided(t: gunbc.compute.restricted_compile_serve.TransferNeverConnected { exit_code: 1 }), pause: _ => true, round: 0, remaining: 5))
+    && gunbc.compute.restricted_compile_serve.restricted_compile_build_end_releases(end: w_decided(t: gunbc.compute.restricted_compile_serve.TransferNeverConnected { exit_code: 1 }))
+    && gunbc.compute.restricted_compile_serve.restricted_compile_build_end_releases(end: w_decided(t: gunbc.compute.restricted_compile_serve.TransferNeverLaunched))
+    && gunbc.compute.restricted_compile_serve.restricted_compile_build_end_releases(end: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildOver)
+    && !gunbc.compute.restricted_compile_serve.restricted_compile_build_end_releases(end: w_decided(t: gunbc.compute.restricted_compile_serve.TransferReturned))
+    && !gunbc.compute.restricted_compile_serve.restricted_compile_build_end_releases(end: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" })
+    && gunbc.compute.work_request.work_refusal_kind_word(r: gunbc.compute.work_request.BuildServiceUnreachable { exit_code: 1 }) == "build-service-unreachable"
+    && std.algebra.string_contains(s: gunbc.compute.work_request.work_refusal_detail(r: gunbc.compute.work_request.BuildServiceUnreachable { exit_code: 1 }), pattern: "no build unit ran")
+    && (match gunbc.compute.remote_build_serve.remote_build_ending_of_refusal(cause: (gunbc.compute.work_request.BuildServiceUnreachable { exit_code: 1 })) { gunbc.compute.remote_build_wire.ServeHostCannotServe => true  _ => false })
 }

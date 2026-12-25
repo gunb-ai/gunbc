@@ -1,96 +1,62 @@
 module v2.compiler.wrap_decision
 
-import std.types { List }
-import v2.std.compilers.target_model {
-  TargetModel,
-  TargetOwnershipUseSite,
-  WrapByReference,
-  WrapByValue,
-  WrapDecision,
-  WrapDecisionGate,
-  WrapGateDecided,
-  WrapGateInapplicable,
-  wrap_decision_lookup_in_catalog_node,
-  target_value_semantics_carriers_from_node
-}
-import std.algebra { Empty }
 
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node { Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Node, Positional, Symbol, Transform, TypeNode, Value, Authored, StructuralLabel }
 
 type WrapDecisionBundleChildLookup
   = WrapDecisionBundleChildMissing
-  | WrapDecisionBundleChildFound { value: Node }
+  | WrapDecisionBundleChildFound { value: v2.std.node.Node }
   | WrapDecisionBundleChildDuplicate
   | WrapDecisionBundleChildInvalidEdge
 
 fn wrap_decision_bundle_child_lookup_step(
   acc: WrapDecisionBundleChildLookup,
-  e: Edge,
-  edge_name: Symbol
+  e: v2.std.node.Edge,
+  edge_name: v2.std.node.Symbol
 ) -> WrapDecisionBundleChildLookup {
   match acc {
     WrapDecisionBundleChildInvalidEdge => acc
     WrapDecisionBundleChildDuplicate => acc
     WrapDecisionBundleChildMissing =>
       match e.label {
-        Authored { name: n } =>
+        v2.std.node.Authored { name: n } =>
           if n == edge_name {
             WrapDecisionBundleChildFound { value: e.target }
           } else {
             acc
           }
-        StructuralLabel { label: _ } => WrapDecisionBundleChildInvalidEdge
-        Positional => WrapDecisionBundleChildInvalidEdge
+        v2.std.node.StructuralLabel { label: _ } => WrapDecisionBundleChildInvalidEdge
+        v2.std.node.Positional => WrapDecisionBundleChildInvalidEdge
       }
     WrapDecisionBundleChildFound { value: _ } =>
       match e.label {
-        Authored { name: n } =>
+        v2.std.node.Authored { name: n } =>
           if n == edge_name {
             WrapDecisionBundleChildDuplicate
           } else {
             acc
           }
-        StructuralLabel { label: _ } => WrapDecisionBundleChildInvalidEdge
-        Positional => WrapDecisionBundleChildInvalidEdge
+        v2.std.node.StructuralLabel { label: _ } => WrapDecisionBundleChildInvalidEdge
+        v2.std.node.Positional => WrapDecisionBundleChildInvalidEdge
       }
   }
 }
 
-fn wrap_decision_bundle_malformed_refusal(bundle: Node) -> Outcome<Optional<Node>> {
-  outcome_rejected(
-    Diagnostic {
+fn wrap_decision_bundle_malformed_refusal(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  v2.std.diagnostic.outcome_rejected(
+    v2.std.diagnostic.Diagnostic {
       reason: ^wrap_decision_bundle_malformed,
-      at: node_locus(node: bundle),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.node_locus(node: bundle),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
 fn wrap_decision_bundle_optional_child(
-  target: TargetModel,
-  edge_name: Symbol
-) -> Outcome<Optional<Node>> {
+  target: v2.std.compilers.target_model.TargetModel,
+  edge_name: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
   match target.bundle.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         target.bundle.children,
         init: WrapDecisionBundleChildMissing,
@@ -103,117 +69,117 @@ fn wrap_decision_bundle_optional_child(
         }
       ) {
         WrapDecisionBundleChildFound { value: child } =>
-          outcome_accepted(optional_present(value: child))
+          v2.std.diagnostic.outcome_accepted(std.optional.optional_present(value: child))
         WrapDecisionBundleChildMissing =>
-          outcome_accepted(optional_absent())
+          v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
         WrapDecisionBundleChildDuplicate =>
-          outcome_rejected(
-            Diagnostic {
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.diagnostic.Diagnostic {
               reason: ^wrap_decision_bundle_duplicate_edge,
-              at: node_locus(node: target.bundle),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: target.bundle),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }
           )
         WrapDecisionBundleChildInvalidEdge =>
-          outcome_rejected(
-            Diagnostic {
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.diagnostic.Diagnostic {
               reason: ^wrap_decision_bundle_malformed,
-              at: node_locus(node: target.bundle),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: target.bundle),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             }
           )
       }
-    TypeNode { connective: Atom { identity: _ } } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    TypeNode { connective: Disj } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    TypeNode { connective: Arrow } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    TypeNode { connective: Instantiation } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    ComputationNode { behavior: Value } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    ComputationNode { behavior: Transform } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    ComputationNode { behavior: Branch } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    ComputationNode { behavior: Loop } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    ComputationNode { behavior: Bind } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
-    ComputationNode { behavior: Match } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => wrap_decision_bundle_malformed_refusal(bundle: target.bundle)
   }
 }
 
 fn wrap_decision_bundle_edge_present(
-  target: TargetModel,
-  edge_name: Symbol
-) -> Outcome<Bool> {
+  target: v2.std.compilers.target_model.TargetModel,
+  edge_name: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<Bool> {
   match wrap_decision_bundle_optional_child(target: target, edge_name: edge_name) {
-    Accepted { value: optional_child, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: optional_child, diagnostics: _ } =>
       match optional_child {
-        Absent => outcome_accepted(false)
-        Present { value: _ } => outcome_accepted(true)
+        std.optional.Absent => v2.std.diagnostic.outcome_accepted(false)
+        std.optional.Present { value: _ } => v2.std.diagnostic.outcome_accepted(true)
       }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-fn wrap_decision_sg_rc_bundle_partial_diagnostic(source_carrier: Node) -> Diagnostic {
-  Diagnostic {
+fn wrap_decision_sg_rc_bundle_partial_diagnostic(source_carrier: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^wrap_decision_sg_rc_bundle_partial,
-    at: node_locus(node: source_carrier),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: source_carrier),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 
-fn wrap_decision_position_disagreement_diagnostic(source_carrier: Node) -> Diagnostic {
-  Diagnostic {
+fn wrap_decision_position_disagreement_diagnostic(source_carrier: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^wrap_decision_position_disagreement,
-    at: node_locus(node: source_carrier),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: source_carrier),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn wrap_decision_gates_agree(
-  producer: WrapDecisionGate,
-  consumer: WrapDecisionGate
+  producer: v2.std.compilers.target_model.WrapDecisionGate,
+  consumer: v2.std.compilers.target_model.WrapDecisionGate
 ) -> Bool {
   match producer {
-    WrapGateInapplicable =>
+    v2.std.compilers.target_model.WrapGateInapplicable =>
       match consumer {
-        WrapGateInapplicable => true
-        WrapGateDecided { decision: _ } => false
+        v2.std.compilers.target_model.WrapGateInapplicable => true
+        v2.std.compilers.target_model.WrapGateDecided { decision: _ } => false
       }
-    WrapGateDecided { decision: p } =>
+    v2.std.compilers.target_model.WrapGateDecided { decision: p } =>
       match consumer {
-        WrapGateInapplicable => false
-        WrapGateDecided { decision: c } => wrap_decisions_equal(a: p, c: c)
+        v2.std.compilers.target_model.WrapGateInapplicable => false
+        v2.std.compilers.target_model.WrapGateDecided { decision: c } => wrap_decisions_equal(a: p, c: c)
       }
   }
 }
 
-fn wrap_decisions_equal(a: WrapDecision, c: WrapDecision) -> Bool {
+fn wrap_decisions_equal(a: v2.std.compilers.target_model.WrapDecision, c: v2.std.compilers.target_model.WrapDecision) -> Bool {
   match a {
-    WrapByValue =>
+    v2.std.compilers.target_model.WrapByValue =>
       match c {
-        WrapByValue => true
-        WrapByReference { layer: _ } => false
+        v2.std.compilers.target_model.WrapByValue => true
+        v2.std.compilers.target_model.WrapByReference { layer: _ } => false
       }
-    WrapByReference { layer: al } =>
+    v2.std.compilers.target_model.WrapByReference { layer: al } =>
       match c {
-        WrapByValue => false
-        WrapByReference { layer: cl } => al == cl
+        v2.std.compilers.target_model.WrapByValue => false
+        v2.std.compilers.target_model.WrapByReference { layer: cl } => al == cl
       }
   }
 }
 
 fn wrap_decision_flow_gate(
-  target: TargetModel,
-  source_carrier: Node,
-  producer_site: TargetOwnershipUseSite,
-  consumer_site: TargetOwnershipUseSite
-) -> Outcome<WrapDecisionGate> {
-  bind_outcome(
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  producer_site: v2.std.compilers.target_model.TargetOwnershipUseSite,
+  consumer_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.WrapDecisionGate> {
+  v2.std.diagnostic.bind_outcome(
     o: wrap_decision_gate(
       target: target,
       source_carrier: source_carrier,
       use_site: producer_site
     ),
     f: fn(producer_gate) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: wrap_decision_gate(
           target: target,
           source_carrier: source_carrier,
@@ -224,9 +190,9 @@ fn wrap_decision_flow_gate(
             producer: producer_gate,
             consumer: consumer_gate
           ) {
-            outcome_accepted(producer_gate)
+            v2.std.diagnostic.outcome_accepted(producer_gate)
           } else {
-            outcome_rejected(
+            v2.std.diagnostic.outcome_rejected(
               wrap_decision_position_disagreement_diagnostic(
                 source_carrier: source_carrier
               )
@@ -239,28 +205,28 @@ fn wrap_decision_flow_gate(
 }
 
 fn wrap_decision_sg_rc_bundle_apply_disposition(
-  target: TargetModel,
-  source_carrier: Node
-) -> Outcome<Bool> {
-  bind_outcome(
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<Bool> {
+  v2.std.diagnostic.bind_outcome(
     o: wrap_decision_bundle_edge_present(
       target: target,
       edge_name: ^target_model_edge_use_site_ownership_realizations
     ),
     f: fn(has_catalog) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: wrap_decision_bundle_edge_present(
           target: target,
           edge_name: ^target_model_edge_reference_layer_tokens
         ),
         f: fn(has_tokens) {
           if has_catalog == false && has_tokens == false {
-            outcome_accepted(false)
+            v2.std.diagnostic.outcome_accepted(false)
           } else {
             if has_catalog && has_tokens {
-              outcome_accepted(true)
+              v2.std.diagnostic.outcome_accepted(true)
             } else {
-              outcome_rejected(
+              v2.std.diagnostic.outcome_rejected(
                 wrap_decision_sg_rc_bundle_partial_diagnostic(
                   source_carrier: source_carrier
                 )
@@ -274,52 +240,52 @@ fn wrap_decision_sg_rc_bundle_apply_disposition(
 }
 
 fn wrap_decision_gate(
-  target: TargetModel,
-  source_carrier: Node,
-  use_site: TargetOwnershipUseSite
-) -> Outcome<WrapDecisionGate> {
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.WrapDecisionGate> {
   match wrap_decision_sg_rc_bundle_apply_disposition(
     target: target,
     source_carrier: source_carrier
   ) {
-    Accepted { value: false, diagnostics: _ } =>
-      outcome_accepted(WrapGateInapplicable)
-    Accepted { value: true, diagnostics: _ } =>
-      bind_outcome(
+    v2.std.diagnostic.Accepted { value: false, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.WrapGateInapplicable)
+    v2.std.diagnostic.Accepted { value: true, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
         o: wrap_decision_bundle_optional_child(
           target: target,
           edge_name: ^target_model_edge_use_site_ownership_realizations
         ),
         f: fn(optional_catalog) {
           match optional_catalog {
-            Absent =>
-              outcome_rejected(
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
                 wrap_decision_sg_rc_bundle_partial_diagnostic(
                   source_carrier: source_carrier
                 )
               )
-            Present { value: catalog_node } =>
-              bind_outcome(
+            std.optional.Present { value: catalog_node } =>
+              v2.std.diagnostic.bind_outcome(
                 o: wrap_decision_bundle_optional_child(
                   target: target,
                   edge_name: ^target_model_edge_value_semantics_carriers
                 ),
                 f: fn(optional_carriers) {
                   let value_semantics_carriers = match optional_carriers {
-                    Absent => Empty
-                    Present { value: node } =>
-                      target_value_semantics_carriers_from_node(node: node)
+                    std.optional.Absent => std.algebra.Empty
+                    std.optional.Present { value: node } =>
+                      v2.std.compilers.target_model.target_value_semantics_carriers_from_node(node: node)
                   }
-                  bind_outcome(
-                    o: wrap_decision_lookup_in_catalog_node(
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.std.compilers.target_model.wrap_decision_lookup_in_catalog_node(
                       catalog: catalog_node,
                       value_semantics_carriers: value_semantics_carriers,
                       source_carrier: source_carrier,
                       use_site: use_site
                     ),
                     f: fn(decision) {
-                      outcome_accepted(
-                        WrapGateDecided { decision: decision }
+                      v2.std.diagnostic.outcome_accepted(
+                        v2.std.compilers.target_model.WrapGateDecided { decision: decision }
                       )
                     }
                   )
@@ -328,6 +294,6 @@ fn wrap_decision_gate(
           }
         }
       )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }

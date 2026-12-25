@@ -1,12 +1,9 @@
 module std.occurrence_binding
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.algebra { FreeMonoid, Empty, Cons, list_reverse }
-import std.types { String }
 
 type ContainmentPath<N> {
-  ancestors: FreeMonoid<N>
+  ancestors: std.algebra.FreeMonoid<N>
   terminal: N
 }
 
@@ -26,7 +23,7 @@ type OccurrenceBinding<N> {
 type AmbiguousBindingCandidates<N> {
   first: BindingCandidate<N>
   second: BindingCandidate<N>
-  rest: FreeMonoid<BindingCandidate<N>>
+  rest: std.algebra.FreeMonoid<BindingCandidate<N>>
 }
 
 type OccurrenceBindingResult<N>
@@ -45,12 +42,12 @@ type OccurrenceBindingFoldState<N>
   | OccurrenceBindingFoldMany {
       first: BindingCandidate<N>
       second: BindingCandidate<N>
-      rest_reversed: FreeMonoid<BindingCandidate<N>>
+      rest_reversed: std.algebra.FreeMonoid<BindingCandidate<N>>
     }
 
 fn occurrence_binding_from_candidates<N>(
   occurrence: BindingOccurrence<N>,
-  candidates: FreeMonoid<BindingCandidate<N>>
+  candidates: std.algebra.FreeMonoid<BindingCandidate<N>>
 ) -> OccurrenceBindingResult<N> {
   let state = fold(
     candidates,
@@ -64,7 +61,7 @@ fn occurrence_binding_from_candidates<N>(
         OccurrenceBindingFoldMany {
           first: first,
           second: candidate,
-          rest_reversed: Empty,
+          rest_reversed: std.algebra.Empty,
         }
       OccurrenceBindingFoldMany {
         first: first,
@@ -74,7 +71,7 @@ fn occurrence_binding_from_candidates<N>(
         OccurrenceBindingFoldMany {
           first: first,
           second: second,
-          rest_reversed: Cons {
+          rest_reversed: std.algebra.Cons {
             head: candidate,
             tail: rest_reversed,
           },
@@ -103,10 +100,10 @@ fn occurrence_binding_from_candidates<N>(
         candidates: AmbiguousBindingCandidates {
           first: first,
           second: second,
-          rest: list_reverse(xs: rest_reversed),
+          rest: std.algebra.list_reverse(xs: rest_reversed),
         },
       }
   }
 }
 
-data occurrence_binding_staged_adoption_dissolve_on: DissolutionCondition = unbound_dissolution(description: "DISSOLVE-ON: both production resolver paths consume OccurrenceBindingResult by execution — v1 emits declaration-backed occurrence bindings, and v2 emits the same result and derives DependencyView BindsTo from OccurrenceBound — then delete this staged-adoption scaffold note and this dissolution row.")
+data occurrence_binding_staged_adoption_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DISSOLVE-ON: both production resolver paths consume OccurrenceBindingResult by execution — v1 emits declaration-backed occurrence bindings, and v2 emits the same result and derives DependencyView BindsTo from OccurrenceBound — then delete this staged-adoption scaffold note and this dissolution row.")

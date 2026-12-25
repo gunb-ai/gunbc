@@ -1,103 +1,47 @@
 module gunbc.github_effect_perform
 
-import std.types { String, NonEmptyStr, Int, List, Secret, EpochSecs, CommitSha, secret_of_text }
-import std.resources { Network }
-import std.decl_ref { decl_ref }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.clock {
-  clock_unix_millis_read, ClockUnixMillisObserved, ClockUnixMillisRefused, epoch_secs_of_millis,
-}
-import extdeps.auth.jws {
-  JwsRs256, jws_signing_input, jws_compact_serialization, JwsSerialized, JwsSignatureNotOctets,
-  JwsEncoded, JwsEncodeNotOctets,
-  JwsSigningKeyRef, HostKeyFile, JwsSigned, JwsSignRefused,
-}
-import gunbc.jws_signer_realize { jws_sign }
-import extdeps.auth.jwt { JwtCompactSerialization }
-import extdeps.github.org_admin_auth { github_app_jwt_claims_json }
-import extdeps.github.effect { GitHubOrganizationRef }
-import extdeps.github.actions_jit_runner {
-  JitRunnerConfigRequest,
-  JitConfigCreatedBody, jit_config_mint_outcome, jit_config_created_status, jit_runner_label_wire,
-}
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused,
-  RestMutationExchange, classify_rest_refusal, RestExchangeRefusal,
-  RestExchangeStatusRefused,
-}
-import gunbc.fleet.org_actions_inspection { RunnerGroupListDecode, read_runner_groups }
-import extdeps.github.app
-import extdeps.github.actions_jit_runner
-import extdeps.github.actions_self_hosted_runners
-import extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire, OrganizationRunnerDeletedBody }
-import extdeps.github.workflows
-import extdeps.github.workflows { WorkflowDispatchReceipt }
-import extdeps.github.workflow_runs
-import extdeps.github.git_database
-import extdeps.github.git_database { GitRefWire, GitRefDeletedBody }
-import extdeps.github.org_actions
-import extdeps.github.org_actions { OrgRunnerGroupWire }
-import extdeps.github.workflow_runs { WorkflowRun, WorkflowRunList, WorkflowJobRunList, GitHubWorkflowRunId, github_workflow_run_id_wire_text }
-import extdeps.github.actions { github_event_name_merge_group }
-import gunbc.auth.github_apps { DeclaredGitHubApp, gunbai_ci_declared, gunbai_ci_app_pem_secret }
-import extdeps.github.app { GitHubAppInstallationId }
-import gunbc.runner.runner_jit_perform {
-  JitMintDispatch, JitMintDispatchAuthorized, JitMintDispatchRefused,
-  JitCredentialDelivery, JitCredentialNotDispatched, receive_jit_mint,
-}
-import std.optional { Absent, Present }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemDelete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized, filesystem_delete }
-import extdeps.cloud.gcp.secret_manager
-import extdeps.cloud.gcp.secret_manager { decode_sm_access_version_secret_wire, SmAccessVersionSecretDecoded, SmAccessVersionSecretDecodeRefused, SmAccessVersionSecretNotText }
-import extdeps.cloud.gcp.error_info { gcp_safe_error_codes }
-import extdeps.transports.rest { RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import extdeps.github.app { GitHubInstallationTokenPermissions, github_installation_token_permissions }
-import extdeps.github.effect { contents_write, pull_requests_write }
-import gunbc.auth.github_apps { gunbai_bot_declared, gunbai_bot_declared_installation_id, gunbai_bot_host_signing_key }
-import gunbc.repository { gunbc_repository }
-import std.integer { int_to_decimal_string }
 
-data jit_mint_lifecycle_controller_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "NAMED CONSUMER: the per-attempt lifecycle controller (gunbc.runner.runner_microvm VmmUnderLifecycleController) calling gunbc.github_effect_perform perform_organization_jit_mint and gunbc.runner.runner_attempt_launch stage_bootstrap_device on a host. TRIGGER: one attempt on srv1 mints through it with the controller-custodied App key, stages exactly one device, and a runner registers under the attempt's unit name, with a receipt. SUFFICIENT FOR deleting this row. NOT satisfied by a witness over supplied RestResults, nor by an import of these functions." as NonEmptyStr)
+data jit_mint_lifecycle_controller_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "NAMED CONSUMER: the per-attempt lifecycle controller (gunbc.runner.runner_microvm VmmUnderLifecycleController) calling gunbc.github_effect_perform perform_organization_jit_mint and gunbc.runner.runner_attempt_launch stage_bootstrap_device on a host. TRIGGER: one attempt on srv1 mints through it with the controller-custodied App key, stages exactly one device, and a runner registers under the attempt's unit name, with a receipt. SUFFICIENT FOR deleting this row. NOT satisfied by a witness over supplied RestResults, nor by an import of these functions." as std.types.NonEmptyStr)
 
-data lifecycle_controller_app_key: JwsSigningKeyRef = HostKeyFile {
+data lifecycle_controller_app_key: extdeps.auth.jws.JwsSigningKeyRef = extdeps.auth.jws.HostKeyFile {
   path: "/etc/gunbc/microvm-controller/app.pem",
 }
 
-data service_slot_app_key: JwsSigningKeyRef = HostKeyFile {
+data service_slot_app_key: extdeps.auth.jws.JwsSigningKeyRef = extdeps.auth.jws.HostKeyFile {
   path: "/run/gunbc-service-slot/app.pem",
 }
 
-data lifecycle_controller_app: DeclaredGitHubApp = gunbai_ci_declared
+data lifecycle_controller_app: gunbc.auth.github_apps.DeclaredGitHubApp = gunbc.auth.github_apps.gunbai_ci_declared
 
 type JitMintStep
   = InstallationAccessTokenStep
   | GenerateJitConfigStep
 
 type JitMintPerformance
-  = JitMintReceived { delivery: JitCredentialDelivery }
-  | JitMintAppKeyNotCustodied { app: DeclaredGitHubApp }
+  = JitMintReceived { delivery: gunbc.runner.runner_jit_perform.JitCredentialDelivery }
+  | JitMintAppKeyNotCustodied { app: gunbc.auth.github_apps.DeclaredGitHubApp }
   | JitMintClockUnread { detail: String }
   | JitMintAppJwtUnsigned { detail: String }
-  | JitMintStepNotSucceeded { step: JitMintStep, performance: RestExchangeRefusal }
-  | JitMintTokenForAnotherInstallation { app: DeclaredGitHubApp, installation: GitHubAppInstallationId }
+  | JitMintStepNotSucceeded { step: JitMintStep, performance: extdeps.transports.rest.RestExchangeRefusal }
+  | JitMintTokenForAnotherInstallation { app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId }
 
-fn app_jwt_for(dispatch_app_id: Int, key: JwsSigningKeyRef, now_epoch_secs: EpochSecs) -> JitMintAppJwt {
-  match jws_signing_input(
-    alg: JwsRs256,
+fn app_jwt_for(dispatch_app_id: Int, key: extdeps.auth.jws.JwsSigningKeyRef, now_epoch_secs: std.types.EpochSecs) -> JitMintAppJwt {
+  match extdeps.auth.jws.jws_signing_input(
+    alg: extdeps.auth.jws.JwsRs256,
     kid: none,
-    payload_json: github_app_jwt_claims_json(app_id: dispatch_app_id, now_epoch_secs: now_epoch_secs),
+    payload_json: extdeps.github.org_admin_auth.github_app_jwt_claims_json(app_id: dispatch_app_id, now_epoch_secs: now_epoch_secs),
   ) {
-    JwsEncodeNotOctets { observed: o } =>
+    extdeps.auth.jws.JwsEncodeNotOctets { observed: o } =>
       AppJwtUnsigned { detail: concat("the signing input carried a member outside octet range: ", to_string(o)) }
-    JwsEncoded { text: jws_signing_text } => {
-      let signing_input = jws_signing_text as NonEmptyStr
-      match jws_sign(alg: JwsRs256, signing_input: signing_input, key: key) {
-        JwsSignRefused { detail: d } => AppJwtUnsigned { detail: d }
-        JwsSigned { signature: sig } =>
-          match jws_compact_serialization(signing_input: signing_input, signature: sig) {
-            JwsSignatureNotOctets { observed: o } =>
+    extdeps.auth.jws.JwsEncoded { text: jws_signing_text } => {
+      let signing_input = jws_signing_text as std.types.NonEmptyStr
+      match gunbc.jws_signer_realize.jws_sign(alg: extdeps.auth.jws.JwsRs256, signing_input: signing_input, key: key) {
+        extdeps.auth.jws.JwsSignRefused { detail: d } => AppJwtUnsigned { detail: d }
+        extdeps.auth.jws.JwsSigned { signature: sig } =>
+          match extdeps.auth.jws.jws_compact_serialization(signing_input: signing_input, signature: sig) {
+            extdeps.auth.jws.JwsSignatureNotOctets { observed: o } =>
               AppJwtUnsigned { detail: concat("the signer returned a member outside octet range: ", to_string(o)) }
-            JwsSerialized { jwt: jwt } => AppJwtSigned { jwt: jwt }
+            extdeps.auth.jws.JwsSerialized { jwt: jwt } => AppJwtSigned { jwt: jwt }
           }
       }
     }
@@ -105,36 +49,36 @@ fn app_jwt_for(dispatch_app_id: Int, key: JwsSigningKeyRef, now_epoch_secs: Epoc
 }
 
 type JitMintAppJwt
-  = AppJwtSigned { jwt: JwtCompactSerialization }
+  = AppJwtSigned { jwt: extdeps.auth.jwt.JwtCompactSerialization }
   | AppJwtUnsigned { detail: String }
 
 fn jit_mint_performance_of_generate(
-  dispatch: JitMintDispatch,
-  outcome: RestResult<JitConfigCreatedBody>,
+  dispatch: gunbc.runner.runner_jit_perform.JitMintDispatch,
+  outcome: extdeps.transports.rest.RestResult<extdeps.github.actions_jit_runner.JitConfigCreatedBody>,
 ) -> JitMintPerformance admit_callers: [
-  decl_ref(module_path: "gunbc.github_effect_perform", decl_name: "perform_organization_jit_mint"),
-  decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_generate_step_delivers_refuses_or_reports_ambiguity_by_what_github_answered"),
+  std.decl_ref.decl_ref(module_path: "gunbc.github_effect_perform", decl_name: "perform_organization_jit_mint"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "witness_generate_step_delivers_refuses_or_reports_ambiguity_by_what_github_answered"),
 ] {
   match outcome {
-    RestAnswered { answer: created } =>
+    extdeps.transports.rest.RestAnswered { answer: created } =>
       JitMintReceived {
-        delivery: receive_jit_mint(
+        delivery: gunbc.runner.runner_jit_perform.receive_jit_mint(
           dispatch: dispatch,
-          outcome: jit_config_mint_outcome(
-            status: jit_config_created_status,
+          outcome: extdeps.github.actions_jit_runner.jit_config_mint_outcome(
+            status: extdeps.github.actions_jit_runner.jit_config_created_status,
             encoded: created.encoded_jit_config,
             runner_id: created.runner.id,
             error_body: "",
           ),
         ),
       }
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status: s, body: b } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status: s, body: b } =>
           JitMintReceived {
-            delivery: receive_jit_mint(
+            delivery: gunbc.runner.runner_jit_perform.receive_jit_mint(
               dispatch: dispatch,
-              outcome: jit_config_mint_outcome(status: s, encoded: "", runner_id: 0, error_body: b),
+              outcome: extdeps.github.actions_jit_runner.jit_config_mint_outcome(status: s, encoded: "", runner_id: 0, error_body: b),
             ),
           }
         other => JitMintStepNotSucceeded { step: GenerateJitConfigStep, performance: other }
@@ -143,8 +87,8 @@ fn jit_mint_performance_of_generate(
 }
 
 type ControllerInstallationToken sole_constructor {
-  app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  installation: extdeps.github.app.GitHubAppInstallationId
   token: Secret
 }
 
@@ -152,25 +96,25 @@ type ControllerTokenMint
   = ControllerTokenMinted { token: ControllerInstallationToken }
   | ControllerTokenNotMinted { performance: JitMintPerformance }
 
-fn mint_controller_installation_token(installation: GitHubAppInstallationId, key: JwsSigningKeyRef) -> ControllerTokenMint uses net: Network {
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } => ControllerTokenNotMinted { performance: JitMintClockUnread { detail: d } }
-    ClockUnixMillisObserved { millis: ms } =>
-      match app_jwt_for(dispatch_app_id: lifecycle_controller_app.app_id.value, key: key, now_epoch_secs: epoch_secs_of_millis(millis: ms)) {
+fn mint_controller_installation_token(installation: extdeps.github.app.GitHubAppInstallationId, key: extdeps.auth.jws.JwsSigningKeyRef) -> ControllerTokenMint uses net: std.resources.Network {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } => ControllerTokenNotMinted { performance: JitMintClockUnread { detail: d } }
+    extdeps.clock.ClockUnixMillisObserved { millis: ms } =>
+      match app_jwt_for(dispatch_app_id: lifecycle_controller_app.app_id.value, key: key, now_epoch_secs: extdeps.clock.epoch_secs_of_millis(millis: ms)) {
         AppJwtUnsigned { detail: d } => ControllerTokenNotMinted { performance: JitMintAppJwtUnsigned { detail: d } }
         AppJwtSigned { jwt: jwt } =>
-          match github.AppInstallationAccessTokens.Create(
-            app_jwt: secret_of_text(jwt as String),
+          match extdeps.github.app.github.AppInstallationAccessTokens.Create(
+            app_jwt: std.types.secret_of_text(jwt as String),
             installation_id: installation.value,
           ) {
-            RestAnswered { answer } => ControllerTokenMinted { token: ControllerInstallationToken {
+            extdeps.transports.rest.RestAnswered { answer } => ControllerTokenMinted { token: ControllerInstallationToken {
               app: lifecycle_controller_app,
               installation: installation,
               token: answer.token,
             } }
-            RestRefused { refusal } => ControllerTokenNotMinted { performance: JitMintStepNotSucceeded {
+            extdeps.transports.rest.RestRefused { refusal } => ControllerTokenNotMinted { performance: JitMintStepNotSucceeded {
               step: InstallationAccessTokenStep,
-              performance: classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }),
+              performance: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestMutationExchange { refusal: refusal }),
             } }
           }
       }
@@ -180,17 +124,17 @@ fn mint_controller_installation_token(installation: GitHubAppInstallationId, key
 type JitMintGenerateGate
   = JitMintDecidedBeforeGenerate { performance: JitMintPerformance }
   | JitMintProceedsToGenerate {
-      app: DeclaredGitHubApp
-      installation: GitHubAppInstallationId
-      organization: GitHubOrganizationRef
-      request: JitRunnerConfigRequest
+      app: gunbc.auth.github_apps.DeclaredGitHubApp
+      installation: extdeps.github.app.GitHubAppInstallationId
+      organization: extdeps.github.effect.GitHubOrganizationRef
+      request: extdeps.github.actions_jit_runner.JitRunnerConfigRequest
     }
 
-fn jit_mint_generate_gate(dispatch: JitMintDispatch) -> JitMintGenerateGate {
+fn jit_mint_generate_gate(dispatch: gunbc.runner.runner_jit_perform.JitMintDispatch) -> JitMintGenerateGate {
   match dispatch {
-    JitMintDispatchRefused { refusal: r } =>
-      JitMintDecidedBeforeGenerate { performance: JitMintReceived { delivery: JitCredentialNotDispatched { refusal: r } } }
-    JitMintDispatchAuthorized { dispatch: d } =>
+    gunbc.runner.runner_jit_perform.JitMintDispatchRefused { refusal: r } =>
+      JitMintDecidedBeforeGenerate { performance: JitMintReceived { delivery: gunbc.runner.runner_jit_perform.JitCredentialNotDispatched { refusal: r } } }
+    gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized { dispatch: d } =>
       if d.app != lifecycle_controller_app {
         JitMintDecidedBeforeGenerate { performance: JitMintAppKeyNotCustodied { app: d.app } }
       } else {
@@ -199,7 +143,7 @@ fn jit_mint_generate_gate(dispatch: JitMintDispatch) -> JitMintGenerateGate {
   }
 }
 
-fn perform_organization_jit_mint(dispatch: JitMintDispatch, token: ControllerInstallationToken) -> JitMintPerformance uses net: Network {
+fn perform_organization_jit_mint(dispatch: gunbc.runner.runner_jit_perform.JitMintDispatch, token: ControllerInstallationToken) -> JitMintPerformance uses net: std.resources.Network {
   match jit_mint_generate_gate(dispatch: dispatch) {
     JitMintDecidedBeforeGenerate { performance: p } => p
     JitMintProceedsToGenerate { app: app, installation: installation, organization: organization, request: request } =>
@@ -208,73 +152,73 @@ fn perform_organization_jit_mint(dispatch: JitMintDispatch, token: ControllerIns
       } else {
         jit_mint_performance_of_generate(
           dispatch: dispatch,
-          outcome: match github.ActionsJitRunners.GenerateOrganizationJitConfig(
+          outcome: match extdeps.github.actions_jit_runner.github.ActionsJitRunners.GenerateOrganizationJitConfig(
             installation_token: token.token,
             org: organization.login,
             name: request.name.value,
             runner_group_id: request.runner_group_id.value,
-            labels: map(request.labels, l => jit_runner_label_wire(l: l)),
+            labels: map(request.labels, l => extdeps.github.actions_jit_runner.jit_runner_label_wire(l: l)),
             work_folder: request.work_folder.value,
           ) {
-            RestAnswered { answer } => RestAnswered { answer: answer.result }
-            RestRefused { refusal } => RestRefused { refusal: refusal }
+            extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+            extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
           },
         )
       }
   }
 }
 
-fn read_runner_groups_with(token: ControllerInstallationToken, organization: NonEmptyStr) -> RunnerGroupListDecode uses net: Network {
-  read_runner_groups(token: token.token, organization: organization)
+fn read_runner_groups_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr) -> gunbc.fleet.org_actions_inspection.RunnerGroupListDecode uses net: std.resources.Network {
+  gunbc.fleet.org_actions_inspection.read_runner_groups(token: token.token, organization: organization)
 }
 
 type OrganizationRunnerListRead sole_constructor {
-  organization: NonEmptyStr
-  name: NonEmptyStr
-  app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
-  listing: RestResult<OrganizationRunnerListWire>
+  organization: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  installation: extdeps.github.app.GitHubAppInstallationId
+  listing: extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire>
 }
 
-fn list_runners_by_name_with(token: ControllerInstallationToken, organization: NonEmptyStr, name: NonEmptyStr) -> OrganizationRunnerListRead
-  uses net: Network
+fn list_runners_by_name_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr, name: std.types.NonEmptyStr) -> OrganizationRunnerListRead
+  uses net: std.resources.Network
 {
-  let listed = github.ActionsSelfHostedRunners.ListOrganizationRunnersByName(installation_token: token.token, org: organization, name: name)
+  let listed = extdeps.github.actions_self_hosted_runners.github.ActionsSelfHostedRunners.ListOrganizationRunnersByName(installation_token: token.token, org: organization, name: name)
   OrganizationRunnerListRead {
     organization: organization,
     name: name,
     app: token.app,
     installation: token.installation,
     listing: match listed {
-      RestAnswered { answer } => RestAnswered { answer: answer.result }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   }
 }
 
-fn delete_runner_with(token: ControllerInstallationToken, organization: NonEmptyStr, runner_id: Int) -> RestResult<OrganizationRunnerDeletedBody>
-  uses net: Network
+fn delete_runner_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr, runner_id: Int) -> extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerDeletedBody>
+  uses net: std.resources.Network
 {
-  let deleted = github.ActionsSelfHostedRunners.DeleteOrganizationRunner(installation_token: token.token, org: organization, runner_id: runner_id)
+  let deleted = extdeps.github.actions_self_hosted_runners.github.ActionsSelfHostedRunners.DeleteOrganizationRunner(installation_token: token.token, org: organization, runner_id: runner_id)
   match deleted {
-    RestAnswered { answer } => RestAnswered { answer: answer.result }
-    RestRefused { refusal } => RestRefused { refusal: refusal }
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   }
 }
 
 type WorkflowDispatchAnswer sole_constructor {
-  dispatch: RestResult<WorkflowDispatchReceipt>
+  dispatch: extdeps.transports.rest.RestResult<extdeps.github.workflows.WorkflowDispatchReceipt>
 }
 
 fn dispatch_workflow_with(
   token: ControllerInstallationToken,
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  workflow_id: NonEmptyStr,
-  git_ref: NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  workflow_id: std.types.NonEmptyStr,
+  git_ref: std.types.NonEmptyStr,
   inputs: Map<String, String>,
-) -> WorkflowDispatchAnswer uses net: Network {
-  let answered = github.Workflows.CreateDispatch(
+) -> WorkflowDispatchAnswer uses net: std.resources.Network {
+  let answered = extdeps.github.workflows.github.Workflows.CreateDispatch(
     auth_token: token.token,
     owner: owner as String,
     repo: repo as String,
@@ -284,211 +228,211 @@ fn dispatch_workflow_with(
   )
   WorkflowDispatchAnswer {
     dispatch: match answered {
-      RestAnswered { answer } => RestAnswered { answer: answer.result }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   }
 }
 
 type WorkflowRunRead sole_constructor {
-  run: RestResult<WorkflowRun>
+  run: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun>
 }
 
-fn read_run_with(token: ControllerInstallationToken, owner: NonEmptyStr, repo: NonEmptyStr, run_id: GitHubWorkflowRunId) -> WorkflowRunRead uses net: Network {
-  let read = github.WorkflowRuns.GetRun(auth_token: token.token, owner: owner as String, repo: repo as String, run_id: github_workflow_run_id_wire_text(id: run_id))
+fn read_run_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> WorkflowRunRead uses net: std.resources.Network {
+  let read = extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token.token, owner: owner as String, repo: repo as String, run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run_id))
   WorkflowRunRead {
     run: match read {
-      RestAnswered { answer } => RestAnswered { answer: answer.run }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.run }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   }
 }
 
 type MergeGroupRunsRead sole_constructor {
-  runs: RestResult<WorkflowRunList>
+  runs: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRunList>
 }
 
-fn read_merge_group_runs_with(token: ControllerInstallationToken, owner: NonEmptyStr, repo: NonEmptyStr, revision: CommitSha) -> MergeGroupRunsRead uses net: Network {
-  let read = github.WorkflowRuns.ListForRef(auth_token: token.token, owner: owner as String, repo: repo as String, head_sha: revision, event: github_event_name_merge_group)
+fn read_merge_group_runs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, revision: std.types.CommitSha) -> MergeGroupRunsRead uses net: std.resources.Network {
+  let read = extdeps.github.workflow_runs.github.WorkflowRuns.ListForRef(auth_token: token.token, owner: owner as String, repo: repo as String, head_sha: revision, event: extdeps.github.actions.github_event_name_merge_group)
   MergeGroupRunsRead {
     runs: match read {
-      RestAnswered { answer } => RestAnswered { answer: answer.runs }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.runs }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   }
 }
 
 type WorkflowAttemptJobsRead sole_constructor {
-  jobs: RestResult<WorkflowJobRunList>
+  jobs: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowJobRunList>
 }
 
-fn read_attempt_jobs_with(token: ControllerInstallationToken, owner: NonEmptyStr, repo: NonEmptyStr, run_id: GitHubWorkflowRunId, attempt: Int) -> WorkflowAttemptJobsRead uses net: Network {
-  let read = github.WorkflowRuns.ListAttemptJobs(auth_token: token.token, owner: owner as String, repo: repo as String, run_id: github_workflow_run_id_wire_text(id: run_id), attempt_number: attempt)
+fn read_attempt_jobs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int) -> WorkflowAttemptJobsRead uses net: std.resources.Network {
+  let read = extdeps.github.workflow_runs.github.WorkflowRuns.ListAttemptJobs(auth_token: token.token, owner: owner as String, repo: repo as String, run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run_id), attempt_number: attempt)
   WorkflowAttemptJobsRead {
     jobs: match read {
-      RestAnswered { answer } => RestAnswered { answer: answer.result }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   }
 }
 
 type WorkflowJobLogRead sole_constructor {
   job_id: Int
-  log: RestResult<String>
+  log: extdeps.transports.rest.RestResult<String>
 }
 
-fn read_job_log_with(token: ControllerInstallationToken, owner: NonEmptyStr, repo: NonEmptyStr, job_id: Int) -> WorkflowJobLogRead uses net: Network {
-  let read = github.WorkflowRuns.DownloadJobLogsForWorkflowRun(auth_token: token.token, owner: owner as String, repo: repo as String, job_id: int_to_decimal_string(value: job_id))
+fn read_job_log_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, job_id: Int) -> WorkflowJobLogRead uses net: std.resources.Network {
+  let read = extdeps.github.workflow_runs.github.WorkflowRuns.DownloadJobLogsForWorkflowRun(auth_token: token.token, owner: owner as String, repo: repo as String, job_id: std.integer.int_to_decimal_string(value: job_id))
   WorkflowJobLogRead {
     job_id: job_id,
     log: match read {
-      RestAnswered { answer } => RestAnswered { answer: answer.log }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.log }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   }
 }
 
 type GitRefRead sole_constructor {
-  reference: RestResult<GitRefWire>
+  reference: extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire>
 }
 
-fn read_git_ref_with(token: ControllerInstallationToken, owner: NonEmptyStr, repo: NonEmptyStr, ref: NonEmptyStr) -> GitRefRead uses net: Network {
-  let read = github.GitDatabase.GetRef(auth_token: token.token, owner: owner as String, repo: repo as String, ref: ref as String)
+fn read_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, ref: std.types.NonEmptyStr) -> GitRefRead uses net: std.resources.Network {
+  let read = extdeps.github.git_database.github.GitDatabase.GetRef(auth_token: token.token, owner: owner as String, repo: repo as String, ref: ref as String)
   GitRefRead {
     reference: match read {
-      RestAnswered { answer } => RestAnswered { answer: answer.reference }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.reference }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   }
 }
 
-fn create_git_ref_with(token: ControllerInstallationToken, owner: NonEmptyStr, repo: NonEmptyStr, full_ref: NonEmptyStr, sha: String) -> RestResult<GitRefWire> uses net: Network {
-  match github.GitDatabase.CreateRef(auth_token: token.token, owner: owner as String, repo: repo as String, full_ref: full_ref as String, sha: sha) {
-    RestAnswered { answer } => RestAnswered { answer: answer.reference }
-    RestRefused { refusal } => RestRefused { refusal: refusal }
+fn create_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, full_ref: std.types.NonEmptyStr, sha: String) -> extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefWire> uses net: std.resources.Network {
+  match extdeps.github.git_database.github.GitDatabase.CreateRef(auth_token: token.token, owner: owner as String, repo: repo as String, full_ref: full_ref as String, sha: sha) {
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.reference }
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   }
 }
 
-fn delete_git_ref_with(token: ControllerInstallationToken, owner: NonEmptyStr, repo: NonEmptyStr, ref: NonEmptyStr) -> RestResult<GitRefDeletedBody> uses net: Network {
-  match github.GitDatabase.DeleteRef(auth_token: token.token, owner: owner as String, repo: repo as String, ref: ref as String) {
-    RestAnswered { answer } => RestAnswered { answer: answer.result }
-    RestRefused { refusal } => RestRefused { refusal: refusal }
+fn delete_git_ref_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, ref: std.types.NonEmptyStr) -> extdeps.transports.rest.RestResult<extdeps.github.git_database.GitRefDeletedBody> uses net: std.resources.Network {
+  match extdeps.github.git_database.github.GitDatabase.DeleteRef(auth_token: token.token, owner: owner as String, repo: repo as String, ref: ref as String) {
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   }
 }
 
-fn update_runner_group_workflows_with(token: ControllerInstallationToken, organization: NonEmptyStr, runner_group_id: Int, selected_workflows: List<String>) -> RestResult<OrgRunnerGroupWire> uses net: Network {
-  match github.OrgRunnerGroupsRest.UpdateOrganizationRunnerGroupWorkflows(
+fn update_runner_group_workflows_with(token: ControllerInstallationToken, organization: std.types.NonEmptyStr, runner_group_id: Int, selected_workflows: std.types.List<String>) -> extdeps.transports.rest.RestResult<extdeps.github.org_actions.OrgRunnerGroupWire> uses net: std.resources.Network {
+  match extdeps.github.org_actions.github.OrgRunnerGroupsRest.UpdateOrganizationRunnerGroupWorkflows(
     installation_token: token.token, org: organization, runner_group_id: runner_group_id, selected_workflows: selected_workflows,
   ) {
-    RestAnswered { answer } => RestAnswered { answer: answer.result }
-    RestRefused { refusal } => RestRefused { refusal: refusal }
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   }
 }
 
 type ControllerKeyStaging
-  = ControllerKeyStaged { key: JwsSigningKeyRef }
+  = ControllerKeyStaged { key: extdeps.auth.jws.JwsSigningKeyRef }
   | ControllerKeyNotStaged { cause: String }
 
-fn controller_key_delete_observation(d: FilesystemDelete) -> String {
+fn controller_key_delete_observation(d: extdeps.filesystem.filesystem_io.FilesystemDelete) -> String {
   match d {
-    FilesystemDeleted { path: _ } => "a file was removed"
-    FilesystemDeleteTargetAbsent { path: _ } => "the path was absent"
-    FilesystemDeleteRefused { path: _, kind: _, error: why } => concat("removal was refused: ", why)
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error: why } => concat("removal failed with an unrecognized kind: ", why)
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => "a file was removed"
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => "the path was absent"
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: why } => concat("removal was refused: ", why)
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: why } => concat("removal failed with an unrecognized kind: ", why)
   }
 }
 
-fn controller_key_write_refusal(write_error: String, before: FilesystemDelete, after: FilesystemDelete) -> String {
+fn controller_key_write_refusal(write_error: String, before: extdeps.filesystem.filesystem_io.FilesystemDelete, after: extdeps.filesystem.filesystem_io.FilesystemDelete) -> String {
   match after {
-    FilesystemDeleted { path: _ } => concat("ControllerAppKeyUnstaged: the key write refused (", concat(write_error, concat("); pre-clear: ", concat(controller_key_delete_observation(d: before), "; cleanup: a file was removed"))))
-    FilesystemDeleteTargetAbsent { path: _ } => concat("ControllerAppKeyUnstaged: the key write refused (", concat(write_error, concat("); pre-clear: ", concat(controller_key_delete_observation(d: before), "; cleanup: the path was absent"))))
-    FilesystemDeleteRefused { path: _, kind: _, error: _ } => controller_key_residue_cause(write_error: write_error, before: before, cleanup: controller_key_delete_observation(d: after))
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error: _ } => controller_key_residue_cause(write_error: write_error, before: before, cleanup: controller_key_delete_observation(d: after))
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => concat("ControllerAppKeyUnstaged: the key write refused (", concat(write_error, concat("); pre-clear: ", concat(controller_key_delete_observation(d: before), "; cleanup: a file was removed"))))
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => concat("ControllerAppKeyUnstaged: the key write refused (", concat(write_error, concat("); pre-clear: ", concat(controller_key_delete_observation(d: before), "; cleanup: the path was absent"))))
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: _ } => controller_key_residue_cause(write_error: write_error, before: before, cleanup: controller_key_delete_observation(d: after))
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: _ } => controller_key_residue_cause(write_error: write_error, before: before, cleanup: controller_key_delete_observation(d: after))
   }
 }
 
-fn controller_key_residue_cause(write_error: String, before: FilesystemDelete, cleanup: String) -> String {
+fn controller_key_residue_cause(write_error: String, before: extdeps.filesystem.filesystem_io.FilesystemDelete, cleanup: String) -> String {
   concat("ControllerAppKeyResidueUnconfirmed: the key write refused (", concat(write_error, concat("); pre-clear: ", concat(controller_key_delete_observation(d: before), concat("; cleanup: ", concat(cleanup, "; a file may remain at the path and requires cleanup"))))))
 }
 
-data lost_boot_key_staging_partial_write_frontier: DissolutionCondition = unbound_dissolution(description: "NAMED CONSUMER: stage_key_file, called by stage_controller_app_key on the lost-boot sweep route. POPULATION: a Filesystem.WriteOwnerOnly that creates the O_EXCL file and then fails mid-write, leaving a partial 0600 file. NOT ESTABLISHED: that the cleanup Filesystem.Delete call runs after such a failure (dropping it is invisible to every control: the supplied-outcome tests fix only the cause text per observation, and the real-filesystem control reaches only a missing parent and an unremovable existing path). TRIGGER: a filesystem fault-injection capability in extdeps.filesystem that fails a write after its create, so the partial-file state is authorable." as NonEmptyStr)
+data lost_boot_key_staging_partial_write_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "NAMED CONSUMER: stage_key_file, called by stage_controller_app_key on the lost-boot sweep route. POPULATION: a Filesystem.WriteOwnerOnly that creates the O_EXCL file and then fails mid-write, leaving a partial 0600 file. NOT ESTABLISHED: that the cleanup Filesystem.Delete call runs after such a failure (dropping it is invisible to every control: the supplied-outcome tests fix only the cause text per observation, and the real-filesystem control reaches only a missing parent and an unremovable existing path). TRIGGER: a filesystem fault-injection capability in extdeps.filesystem that fails a write after its create, so the partial-file state is authorable." as std.types.NonEmptyStr)
 
-fn stage_key_file(key: Secret, key_path: NonEmptyStr) -> ControllerKeyStaging admit_callers: [
-  decl_ref(module_path: "gunbc.github_effect_perform", decl_name: "stage_controller_app_key"),
-  decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "a_real_filesystem_write_refusal_names_what_became_of_the_path"),
+fn stage_key_file(key: Secret, key_path: std.types.NonEmptyStr) -> ControllerKeyStaging admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.github_effect_perform", decl_name: "stage_controller_app_key"),
+  std.decl_ref.decl_ref(module_path: "test.claim.github_effect_perform_witness", decl_name: "a_real_filesystem_write_refusal_names_what_became_of_the_path"),
 ] {
-    let before = Filesystem.Delete(path: key_path)
-    let written = Filesystem.WriteOwnerOnly(path: key_path, content: key as String)
+    let before = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: key_path)
+    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: key_path, content: key as String)
     if written.success {
-      ControllerKeyStaged { key: HostKeyFile { path: key_path } }
+      ControllerKeyStaged { key: extdeps.auth.jws.HostKeyFile { path: key_path } }
     } else {
-      let after = Filesystem.Delete(path: key_path)
+      let after = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: key_path)
       ControllerKeyNotStaged { cause: controller_key_write_refusal(
         write_error: written.error,
-        before: filesystem_delete(path: key_path as String, success: before.success, error: before.error, error_kind: before.error_kind),
-        after: filesystem_delete(path: key_path as String, success: after.success, error: after.error, error_kind: after.error_kind),
+        before: extdeps.filesystem.filesystem_io.filesystem_delete(path: key_path as String, success: before.success, error: before.error, error_kind: before.error_kind),
+        after: extdeps.filesystem.filesystem_io.filesystem_delete(path: key_path as String, success: after.success, error: after.error, error_kind: after.error_kind),
       ) }
     }
 }
 
-fn stage_controller_app_key(wif_access_token: Secret, key_path: NonEmptyStr) -> ControllerKeyStaging uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "sweep_under_staged_key"),
-  decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "dry_run_under_staged_key"),
-  decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_keyed"),
-  decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_revision_observed"),
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_under_staged_key"),
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet_under_staged_key"),
-  decl_ref(module_path: "gunbc.fleet.runner_connectivity_observe_wet", decl_name: "observe_under_staged_key"),
+fn stage_controller_app_key(wif_access_token: Secret, key_path: std.types.NonEmptyStr) -> ControllerKeyStaging uses net: std.resources.Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "sweep_under_staged_key"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lost_boot_sweep_run", decl_name: "dry_run_under_staged_key"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_keyed"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_revision_observed"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_dry_run_under_staged_key"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_wet_under_staged_key"),
+  std.decl_ref.decl_ref(module_path: "gunbc.fleet.runner_connectivity_observe_wet", decl_name: "observe_under_staged_key"),
 ] {
-  match gcp.SecretManager.AccessVersion(
+  match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AccessVersion(
     access_token: wif_access_token,
-    project_id: gunbai_ci_app_pem_secret.project,
-    secret: gunbai_ci_app_pem_secret.secret,
-    version: gunbai_ci_app_pem_secret.version,
+    project_id: gunbc.auth.github_apps.gunbai_ci_app_pem_secret.project,
+    secret: gunbc.auth.github_apps.gunbai_ci_app_pem_secret.secret,
+    version: gunbc.auth.github_apps.gunbai_ci_app_pem_secret.version,
   ) {
-    RestRefused { refusal } => ControllerKeyNotStaged { cause: concat("ControllerAppKeyUnreadable: ", publisher_refusal_text(refusal: refusal)) }
-    RestAnswered { answer } =>
-      match decode_sm_access_version_secret_wire(data_b64: answer.data_b64) {
-        SmAccessVersionSecretDecodeRefused { cause: _ } =>
+    extdeps.transports.rest.RestRefused { refusal } => ControllerKeyNotStaged { cause: concat("ControllerAppKeyUnreadable: ", publisher_refusal_text(refusal: refusal)) }
+    extdeps.transports.rest.RestAnswered { answer } =>
+      match extdeps.cloud.gcp.secret_manager.decode_sm_access_version_secret_wire(data_b64: answer.data_b64) {
+        extdeps.cloud.gcp.secret_manager.SmAccessVersionSecretDecodeRefused { cause: _ } =>
           ControllerKeyNotStaged { cause: "ControllerAppKeyUnreadable: the Secret Manager payload did not decode" }
-        SmAccessVersionSecretNotText =>
+        extdeps.cloud.gcp.secret_manager.SmAccessVersionSecretNotText =>
           ControllerKeyNotStaged { cause: "ControllerAppKeyUnreadable: the Secret Manager payload is bytes that are not UTF-8 text" }
-        SmAccessVersionSecretDecoded { credential: key } => {
+        extdeps.cloud.gcp.secret_manager.SmAccessVersionSecretDecoded { credential: key } => {
           stage_key_file(key: key, key_path: key_path)
         }
       }
   }
 }
 
-fn remove_staged_controller_key(key_path: NonEmptyStr) -> String? {
-  let removed = Filesystem.Delete(path: key_path)
-  if removed.success { Absent } else { Present { value: concat("ControllerAppKeyNotRemoved: ", removed.error) } }
+fn remove_staged_controller_key(key_path: std.types.NonEmptyStr) -> String? {
+  let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: key_path)
+  if removed.success { std.optional.Absent } else { std.optional.Present { value: concat("ControllerAppKeyNotRemoved: ", removed.error) } }
 }
 
 type PublisherTokenMint
   = PublisherTokenMinted { token: Secret }
   | PublisherTokenNotMinted { cause: String }
 
-fn publisher_refusal_text(refusal: RestRefusal) -> String {
+fn publisher_refusal_text(refusal: extdeps.transports.rest.RestRefusal) -> String {
   match refusal {
-    RestStatusRefused { status, body } => join(["HTTP ", to_string(status as Int), gcp_safe_error_codes(body: body)], "")
-    RestTransportRefused { cause: _ } => "transport refused (cause withheld on a credential path)"
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestStatusRefused { status, body } => join(["HTTP ", to_string(status as Int), extdeps.cloud.gcp.error_info.gcp_safe_error_codes(body: body)], "")
+    extdeps.transports.rest.RestTransportRefused { cause: _ } => "transport refused (cause withheld on a credential path)"
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       cause as String
     }
-    RestBodyUndecodable { status, cause: _ } => join(["HTTP ", to_string(status as Int), " undecodable (cause withheld on a credential path)"], "")
+    extdeps.transports.rest.RestBodyUndecodable { status, cause: _ } => join(["HTTP ", to_string(status as Int), " undecodable (cause withheld on a credential path)"], "")
   }
 }
 
-fn sign_publisher_app_jwt(key_path: NonEmptyStr) -> JitMintAppJwt {
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } => AppJwtUnsigned { detail: concat("clock unread: ", d) }
-    ClockUnixMillisObserved { millis: ms } =>
+fn sign_publisher_app_jwt(key_path: std.types.NonEmptyStr) -> JitMintAppJwt {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } => AppJwtUnsigned { detail: concat("clock unread: ", d) }
+    extdeps.clock.ClockUnixMillisObserved { millis: ms } =>
       app_jwt_for(
-        dispatch_app_id: gunbai_bot_declared.app_id.value,
-        key: HostKeyFile { path: key_path },
-        now_epoch_secs: epoch_secs_of_millis(millis: ms),
+        dispatch_app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id.value,
+        key: extdeps.auth.jws.HostKeyFile { path: key_path },
+        now_epoch_secs: extdeps.clock.epoch_secs_of_millis(millis: ms),
       )
   }
 }
@@ -497,25 +441,25 @@ type PublisherJwtStaged
   = PublisherJwtReady { jwt: Secret }
   | PublisherJwtNotReady { cause: String }
 
-fn publisher_installation_token_refused(refusal: RestRefusal) -> PublisherTokenMint {
+fn publisher_installation_token_refused(refusal: extdeps.transports.rest.RestRefusal) -> PublisherTokenMint {
   PublisherTokenNotMinted { cause: concat("HealPublisherInstallationTokenRefused: ", publisher_refusal_text(refusal: refusal)) }
 }
 
 type PublisherJwtSigningSource
-  = HostCustodiedPublisherKey { key: JwsSigningKeyRef }
+  = HostCustodiedPublisherKey { key: extdeps.auth.jws.JwsSigningKeyRef }
 
-data publication_helper_installation_token_permissions: GitHubInstallationTokenPermissions = github_installation_token_permissions(perms: [contents_write, pull_requests_write])
+data publication_helper_installation_token_permissions: extdeps.github.app.GitHubInstallationTokenPermissions = extdeps.github.app.github_installation_token_permissions(perms: [extdeps.github.effect.contents_write, extdeps.github.effect.pull_requests_write])
 
 fn publisher_jwt_from_signed(signed: JitMintAppJwt) -> PublisherJwtStaged {
   match signed {
     AppJwtUnsigned { detail: d } => PublisherJwtNotReady { cause: concat("HealPublisherAppJwtUnsigned: ", d) }
-    AppJwtSigned { jwt: jwt } => PublisherJwtReady { jwt: secret_of_text(jwt as String) }
+    AppJwtSigned { jwt: jwt } => PublisherJwtReady { jwt: std.types.secret_of_text(jwt as String) }
   }
 }
 
-fn publisher_jwt_from_host_key(key: JwsSigningKeyRef) -> PublisherJwtStaged {
+fn publisher_jwt_from_host_key(key: extdeps.auth.jws.JwsSigningKeyRef) -> PublisherJwtStaged {
   match key {
-    HostKeyFile { path: key_path } => publisher_jwt_from_signed(signed: sign_publisher_app_jwt(key_path: key_path))
+    extdeps.auth.jws.HostKeyFile { path: key_path } => publisher_jwt_from_signed(signed: sign_publisher_app_jwt(key_path: key_path))
   }
 }
 
@@ -525,26 +469,26 @@ fn publisher_app_jwt_from_source(source: PublisherJwtSigningSource) -> Publisher
   }
 }
 
-fn mint_publisher_installation_token_from_source(source: PublisherJwtSigningSource, repository_name: String, permissions: GitHubInstallationTokenPermissions) -> PublisherTokenMint uses net: Network {
+fn mint_publisher_installation_token_from_source(source: PublisherJwtSigningSource, repository_name: String, permissions: extdeps.github.app.GitHubInstallationTokenPermissions) -> PublisherTokenMint uses net: std.resources.Network {
   match publisher_app_jwt_from_source(source: source) {
     PublisherJwtNotReady { cause: c } => PublisherTokenNotMinted { cause: c }
     PublisherJwtReady { jwt: jwt } =>
-      match github.AppInstallationAccessTokens.CreateScoped(
+      match extdeps.github.app.github.AppInstallationAccessTokens.CreateScoped(
         app_jwt: jwt,
-        installation_id: gunbai_bot_declared_installation_id.value,
+        installation_id: gunbc.auth.github_apps.gunbai_bot_declared_installation_id.value,
         repositories: [repository_name],
         permissions: permissions,
       ) {
-        RestAnswered { answer } => PublisherTokenMinted { token: answer.token }
-        RestRefused { refusal } => publisher_installation_token_refused(refusal: refusal)
+        extdeps.transports.rest.RestAnswered { answer } => PublisherTokenMinted { token: answer.token }
+        extdeps.transports.rest.RestRefused { refusal } => publisher_installation_token_refused(refusal: refusal)
       }
   }
 }
 
-fn mint_publication_helper_installation_token() -> PublisherTokenMint uses net: Network {
+fn mint_publication_helper_installation_token() -> PublisherTokenMint uses net: std.resources.Network {
   mint_publisher_installation_token_from_source(
-    source: HostCustodiedPublisherKey { key: gunbai_bot_host_signing_key },
-    repository_name: gunbc_repository.name,
+    source: HostCustodiedPublisherKey { key: gunbc.auth.github_apps.gunbai_bot_host_signing_key },
+    repository_name: gunbc.repository.gunbc_repository.name,
     permissions: publication_helper_installation_token_permissions,
   )
 }

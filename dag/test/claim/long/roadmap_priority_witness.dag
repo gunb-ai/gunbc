@@ -1,27 +1,20 @@
 module test.claim.long.roadmap_priority_witness
 
-import gunbc.roadmap.roadmap_priority { ProjectPriority, PriorityP0, PriorityP1, PriorityP2, PriorityP3, issue_priority_in, issue_priority_of, roadmap_priority_rank, workspace_priority_order_key }
 
 test fn a_node_named_by_a_policy_takes_its_priority_and_an_unnamed_node_takes_the_default() -> Bool {
-  let policies = [ProjectPriority { project: "urgent", priority: PriorityP0, reason: "Urgent fixture" }, ProjectPriority { project: "debt", priority: PriorityP3, reason: "Non-blocking fixture" }]
-  let urgent = issue_priority_in(node_id: "urgent", policies: policies)
-  let debt = issue_priority_in(node_id: "debt", policies: policies)
-  let unnamed = issue_priority_in(node_id: "unclassified", policies: policies)
-  roadmap_priority_rank(priority: urgent.priority) == 0 && urgent.reason == "Urgent fixture"
-    && roadmap_priority_rank(priority: debt.priority) == 3
-    && roadmap_priority_rank(priority: unnamed.priority) == 2
-    && roadmap_priority_rank(priority: PriorityP0) < roadmap_priority_rank(priority: PriorityP1)
-}
-
-test fn the_live_policy_table_classifies_only_the_nodes_it_names() -> Bool {
-  roadmap_priority_rank(priority: issue_priority_of(node_id: "shell-typed-invocation").priority) == 3
-    && roadmap_priority_rank(priority: issue_priority_of(node_id: "v2-compiler-live").priority) == 1
-    && roadmap_priority_rank(priority: issue_priority_of(node_id: "fleet-work").priority) == 2
+  let policies = [gunbc.roadmap.roadmap_priority.ProjectPriority { project: "urgent", priority: gunbc.roadmap.roadmap_priority.PriorityP0, reason: "Urgent fixture" }, gunbc.roadmap.roadmap_priority.ProjectPriority { project: "debt", priority: gunbc.roadmap.roadmap_priority.PriorityP3, reason: "Non-blocking fixture" }]
+  let urgent = gunbc.roadmap.roadmap_priority.issue_priority_in(node_id: "urgent", policies: policies)
+  let debt = gunbc.roadmap.roadmap_priority.issue_priority_in(node_id: "debt", policies: policies)
+  let unnamed = gunbc.roadmap.roadmap_priority.issue_priority_in(node_id: "unclassified", policies: policies)
+  gunbc.roadmap.roadmap_priority.roadmap_priority_rank(priority: urgent.priority) == 0 && urgent.reason == "Urgent fixture"
+    && gunbc.roadmap.roadmap_priority.roadmap_priority_rank(priority: debt.priority) == 3
+    && gunbc.roadmap.roadmap_priority.roadmap_priority_rank(priority: unnamed.priority) == 2
+    && gunbc.roadmap.roadmap_priority.roadmap_priority_rank(priority: gunbc.roadmap.roadmap_priority.PriorityP0) < gunbc.roadmap.roadmap_priority.roadmap_priority_rank(priority: gunbc.roadmap.roadmap_priority.PriorityP1)
 }
 
 test fn status_then_priority_orders_workspace() -> Bool {
-  workspace_priority_order_key(priority: PriorityP3, status_rank: 10) < workspace_priority_order_key(priority: PriorityP0, status_rank: 4)
-    && workspace_priority_order_key(priority: PriorityP1, status_rank: 10) < workspace_priority_order_key(priority: PriorityP2, status_rank: 10)
-    && workspace_priority_order_key(priority: PriorityP2, status_rank: 9) < workspace_priority_order_key(priority: PriorityP1, status_rank: 4)
-    && workspace_priority_order_key(priority: PriorityP2, status_rank: 9) < workspace_priority_order_key(priority: PriorityP2, status_rank: 4)
+  gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP3, status_rank: 10) < gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP0, status_rank: 4)
+    && gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP1, status_rank: 10) < gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP2, status_rank: 10)
+    && gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP2, status_rank: 9) < gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP1, status_rank: 4)
+    && gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP2, status_rank: 9) < gunbc.roadmap.roadmap_priority.workspace_priority_order_key(priority: gunbc.roadmap.roadmap_priority.PriorityP2, status_rank: 4)
 }

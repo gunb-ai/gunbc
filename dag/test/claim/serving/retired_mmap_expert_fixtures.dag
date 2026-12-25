@@ -1,209 +1,190 @@
 module test.claim.serving.retired_mmap_expert_fixtures
 
-import std.types { String, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.measure { byte_size, token_count, millisecond, kibibyte, kibibyte_to_byte_size, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size }
-import extdeps.external_authority { TranscribedUncited }
-import gunbc.host.host_memory_carrier { HostUsableRamConservativeLowerBound, HostFixedOverheadAllowance }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
-import gunbc.serving.serving_host_memory {
-  ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread,
-  ServingEngineMemory, ConversationSnapshotCost, serving_reading_bytes_or_zero,
-}
-import gunbc.serving.serving_layout {
-  ServingDevice, ServingDeviceGroup, ServingResourceGrant, ServingSharedArtifact, ServingArtifactRung,
-  ArtifactHeldEvictable, ArtifactHeldPinned, ServingBackendProfile, RetainedInHostRam,
-  ServingLayoutResult, ServingLiveUnqualified, serving_layout_derive, serving_layout_with_qualification,
-  serving_context_ceiling_requirement, srv3_card_0, srv4_card_0,
-}
-import gunbc.serving.serving_capacity_anchor { ServingWarmSwap, engine_warm_swap }
-import gunbc.serving.serving_replica_profile { ServingReplicaProfile, srv3_qwen4_card_profile, srv4_qwen4_card_profile }
 
-data fx_srv4_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 800)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "srv4 Strata 406c9de18cef conversation-cache park lines, state/*.log, read 2026-10-30" as NonEmptyStr,
-  observed_up_to: token_count(count: 203349),
+data fx_srv4_snapshot_cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost = gunbc.serving.serving_host_memory.ConversationSnapshotCost {
+  fixed: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 800)),
+  per_token: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 10)),
+  provenance: "srv4 Strata 406c9de18cef conversation-cache park lines, state/*.log, read 2026-10-30" as std.types.NonEmptyStr,
+  observed_up_to: std.measure.token_count(count: 203349),
 }
 
-data fx_srv3_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 1240)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "srv3 Strata ~/strata-pool/engine.log conversation-cache park lines (snapshot_bytes), 22,002 parks, read 2026-11-08" as NonEmptyStr,
-  observed_up_to: token_count(count: 228921),
+data fx_srv3_snapshot_cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost = gunbc.serving.serving_host_memory.ConversationSnapshotCost {
+  fixed: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 1240)),
+  per_token: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 10)),
+  provenance: "srv3 Strata ~/strata-pool/engine.log conversation-cache park lines (snapshot_bytes), 22,002 parks, read 2026-11-08" as std.types.NonEmptyStr,
+  observed_up_to: std.measure.token_count(count: 228921),
 }
 
-data fx_srv3_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: "srv3-strata" as NonEmptyStr,
-  memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), installed by bold-wren-111 2026-11-09 ~22:10Z alongside --mmap-experts (the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap); the service cgroup is now the tight edge, and the strata.slice MemoryHigh 110 GiB the guard reported 2026-11-08 sits above it" as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), read 2026-11-09; gunbc.serving.serving_reservation srv3 charges this to the runner" as NonEmptyStr },
-  swap_cap: ServingMemoryAssumed { bytes: byte_size(count: 0), reason: "the fleet's no-swap convention for serving slices: srv4's gunbc-srv4-daily.slice was read to MemorySwapMax=0 (2026-10-30) and h11's engines carry only 2 GiB, so srv3's strata.slice is budgeted at no swap. UNREAD on srv3 -- read obligation: systemctl show strata-pool.service -p MemorySwapMax; the figure is taken as 0 until that read lands. This row is srv3's swap limit's ONLY home; fx_srv3_mmap_grant reads it rather than writing its own value (review 92498, single authority)" as NonEmptyStr },
-  base: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 8297)), reason: "derived from the cgroup memory.stat anon total ~8.7 GB read by bold-wren-111 2026-11-09 ~22:10Z under --mmap-experts at the 96 GiB cap -- but taken under LIVE --batch 8 load with long conversations retained, whereas base means loaded-and-idle with nothing retained, so it is an upper estimate; read obligation: the engine's anon (memory.stat anon / VmRSS anon) on strata-pool.service with the batch warmed and nothing retained" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 65536)), provenance: "srv3 Strata /metrics conversation_cache_mib 65536, read through the srv1 router's upstream 2026-10-30, and confirmed by the 2026-11-08 ssh read of strata-pool.service (conversation cache 64 GiB in 24 slots)" as NonEmptyStr },
-  conversation_slots: Present { value: 24 },
+data fx_srv3_engine_memory: gunbc.serving.serving_host_memory.ServingEngineMemory = gunbc.serving.serving_host_memory.ServingEngineMemory {
+  name: "srv3-strata" as std.types.NonEmptyStr,
+  memory_cap: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), installed by bold-wren-111 2026-11-09 ~22:10Z alongside --mmap-experts (the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap); the service cgroup is now the tight edge, and the strata.slice MemoryHigh 110 GiB the guard reported 2026-11-08 sits above it" as std.types.NonEmptyStr },
+  memory_max: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/strata-pool.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), read 2026-11-09; gunbc.serving.serving_reservation srv3 charges this to the runner" as std.types.NonEmptyStr },
+  swap_cap: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.byte_size(count: 0), reason: "the fleet's no-swap convention for serving slices: srv4's gunbc-srv4-daily.slice was read to MemorySwapMax=0 (2026-10-30) and h11's engines carry only 2 GiB, so srv3's strata.slice is budgeted at no swap. UNREAD on srv3 -- read obligation: systemctl show strata-pool.service -p MemorySwapMax; the figure is taken as 0 until that read lands. This row is srv3's swap limit's ONLY home; fx_srv3_mmap_grant reads it rather than writing its own value (review 92498, single authority)" as std.types.NonEmptyStr },
+  base: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 8297)), reason: "derived from the cgroup memory.stat anon total ~8.7 GB read by bold-wren-111 2026-11-09 ~22:10Z under --mmap-experts at the 96 GiB cap -- but taken under LIVE --batch 8 load with long conversations retained, whereas base means loaded-and-idle with nothing retained, so it is an upper estimate; read obligation: the engine's anon (memory.stat anon / VmRSS anon) on strata-pool.service with the batch warmed and nothing retained" as std.types.NonEmptyStr },
+  conversation_cache: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 65536)), provenance: "srv3 Strata /metrics conversation_cache_mib 65536, read through the srv1 router's upstream 2026-10-30, and confirmed by the 2026-11-08 ssh read of strata-pool.service (conversation cache 64 GiB in 24 slots)" as std.types.NonEmptyStr },
+  conversation_slots: std.optional.Present { value: 24 },
 }
 
-data fx_srv4_engine_memory: ServingEngineMemory = ServingEngineMemory {
-  name: "gunbc-srv4-daily-engine" as NonEmptyStr,
-  memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), the operator's hand raise of 2026-11-24 ~21:33Z over the 2026-11-09 56G/64G, which had starved the conversation cache beside the mapped expert tier (see this row's comment); matches srv3's long-standing 96G/112G and sits at the slice's own MemoryHigh (gunbc-srv4-daily.slice, 96G/120G). The engine's own memory guard reports the same limit from the cgroup" as NonEmptyStr },
-  memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), the 2026-11-24 raise of the 2026-11-09 64G; gunbc.serving.serving_reservation srv4 charges this to the runner" as NonEmptyStr },
-  swap_cap: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "systemctl show gunbc-srv4-daily.slice MemorySwapMax=0, 2026-10-30; the 2026-11-09 drop-in caps memory only, so no swap remains" as NonEmptyStr },
-  base: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 6451)), provenance: "VmRSS 19.5 GB after load under --mmap-experts = anon 2.5 GiB + file 13.2 GiB + shmem 3.8 GiB; the base is the anon and shmem the engine owns (6451 MiB), the file part is the expert artifact's host-RAM rung (2026-11-09 00:18Z)" as NonEmptyStr },
-  conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 16384)), provenance: "engine.json --conversation-cache-mib 16384, read 2026-11-09 with the mmap change (it was 32768 MiB on 2026-10-30); 3.8 GiB of shmem was resident in it at the read" as NonEmptyStr },
-  conversation_slots: Present { value: 8 },
+data fx_srv4_engine_memory: gunbc.serving.serving_host_memory.ServingEngineMemory = gunbc.serving.serving_host_memory.ServingEngineMemory {
+  name: "gunbc-srv4-daily-engine" as std.types.NonEmptyStr,
+  memory_cap: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 96)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryHigh=96G (MemoryMax=112G), the operator's hand raise of 2026-11-24 ~21:33Z over the 2026-11-09 56G/64G, which had starved the conversation cache beside the mapped expert tier (see this row's comment); matches srv3's long-standing 96G/112G and sits at the slice's own MemoryHigh (gunbc-srv4-daily.slice, 96G/120G). The engine's own memory guard reports the same limit from the cgroup" as std.types.NonEmptyStr },
+  memory_max: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 112)), provenance: "drop-in /etc/systemd/system/gunbc-srv4-daily-engine.service.d/60-expert-l1-cap.conf MemoryMax=112G (the hard ceiling above MemoryHigh=96G), the 2026-11-24 raise of the 2026-11-09 64G; gunbc.serving.serving_reservation srv4 charges this to the runner" as std.types.NonEmptyStr },
+  swap_cap: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "systemctl show gunbc-srv4-daily.slice MemorySwapMax=0, 2026-10-30; the 2026-11-09 drop-in caps memory only, so no swap remains" as std.types.NonEmptyStr },
+  base: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 6451)), provenance: "VmRSS 19.5 GB after load under --mmap-experts = anon 2.5 GiB + file 13.2 GiB + shmem 3.8 GiB; the base is the anon and shmem the engine owns (6451 MiB), the file part is the expert artifact's host-RAM rung (2026-11-09 00:18Z)" as std.types.NonEmptyStr },
+  conversation_cache: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 16384)), provenance: "engine.json --conversation-cache-mib 16384, read 2026-11-09 with the mmap change (it was 32768 MiB on 2026-10-30); 3.8 GiB of shmem was resident in it at the read" as std.types.NonEmptyStr },
+  conversation_slots: std.optional.Present { value: 8 },
 }
 
-fn fx_rtx_2000_ada_device(name: String, vram: ServingMemoryReading) -> ServingDevice {
-  ServingDevice {
-    device: name as NonEmptyStr,
-    board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog"),
+fn fx_rtx_2000_ada_device(name: String, vram: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_layout.ServingDevice {
+  gunbc.serving.serving_layout.ServingDevice {
+    device: name as std.types.NonEmptyStr,
+    board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog"),
     vram: vram,
   }
 }
 
-fn fx_srv4_rtx_2000_ada_device(bus: String) -> ServingDevice {
-  fx_rtx_2000_ada_device(name: "rtx2000ada-" + bus, vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 16380)), provenance: "srv4 nvidia-smi memory.total 16380 MiB, both RTX 2000 Ada GPUs, read 2026-10-30" as NonEmptyStr })
+fn fx_srv4_rtx_2000_ada_device(bus: String) -> gunbc.serving.serving_layout.ServingDevice {
+  fx_rtx_2000_ada_device(name: "rtx2000ada-" + bus, vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 16380)), provenance: "srv4 nvidia-smi memory.total 16380 MiB, both RTX 2000 Ada GPUs, read 2026-10-30" as std.types.NonEmptyStr })
 }
 
-data fx_srv4_mmap_grant: ServingResourceGrant = ServingResourceGrant {
-  host: operator_host_srv4,
-  usable_ram: HostUsableRamConservativeLowerBound { bytes: serving_reading_bytes_or_zero(r: fx_srv4_engine_memory.memory_cap), basis: "the MemoryHigh of the daily engine unit's cgroup (its drop-in, raised in place 2026-11-09 after the previous cap starved the expert working set); measured under it: warm decode in the mid-20s tok/s with about a gigabyte read per request and MemoryCurrent just under the limit. gunbc.serving.serving_host_memory fx_srv4_engine_memory.memory_cap is that reading" as NonEmptyStr },
-  overhead: HostFixedOverheadAllowance { bytes: byte_size(count: 0), reason: "the grant is the engine service's own cgroup cap: the TLS front, journald and the CI runners live outside it, so nothing else is reserved inside it" as NonEmptyStr },
+data fx_srv4_mmap_grant: gunbc.serving.serving_layout.ServingResourceGrant = gunbc.serving.serving_layout.ServingResourceGrant {
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: fx_srv4_engine_memory.memory_cap), basis: "the MemoryHigh of the daily engine unit's cgroup (its drop-in, raised in place 2026-11-09 after the previous cap starved the expert working set); measured under it: warm decode in the mid-20s tok/s with about a gigabyte read per request and MemoryCurrent just under the limit. gunbc.serving.serving_host_memory fx_srv4_engine_memory.memory_cap is that reading" as std.types.NonEmptyStr },
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant is the engine service's own cgroup cap: the TLS front, journald and the CI runners live outside it, so nothing else is reserved inside it" as std.types.NonEmptyStr },
   shared: [fx_srv4_mmap_expert_artifact],
   swap_bound: fx_srv4_engine_memory.swap_cap,
   charging: [
-    "the routed experts are the ENGINE's cgroup's own page cache: --mmap-experts maps the GGUF shards in place (no experts.bin), so their pages are charged to the engine that touches them and are reclaimed first under the cap — unlike h11, where strata-expert-lock holds them and the engines are charged nothing" as NonEmptyStr,
-    "one copy per host, charged once: srv4 runs ONE engine across both cards, so the artifact is that engine's mapping and there is no second copy to charge (bold-wren-111, 2026-11-09)" as NonEmptyStr,
-    "base and expert tier are charged SEPARATELY and must stay that way: the base is the engine's own anon and shmem (2.5 + 3.8 GiB), the 13.2 GiB of file-backed RSS is the expert rung. Charging base 52 GiB (the 2026-10-30 memory.current, when the experts were private anon inside the engine) on top of a mapped expert tier would bill the same bytes twice" as NonEmptyStr,
-  ] as List<NonEmptyStr>,
+    "the routed experts are the ENGINE's cgroup's own page cache: --mmap-experts maps the GGUF shards in place (no experts.bin), so their pages are charged to the engine that touches them and are reclaimed first under the cap — unlike h11, where strata-expert-lock holds them and the engines are charged nothing" as std.types.NonEmptyStr,
+    "one copy per host, charged once: srv4 runs ONE engine across both cards, so the artifact is that engine's mapping and there is no second copy to charge (bold-wren-111, 2026-11-09)" as std.types.NonEmptyStr,
+    "base and expert tier are charged SEPARATELY and must stay that way: the base is the engine's own anon and shmem (2.5 + 3.8 GiB), the 13.2 GiB of file-backed RSS is the expert rung. Charging base 52 GiB (the 2026-10-30 memory.current, when the experts were private anon inside the engine) on top of a mapped expert tier would bill the same bytes twice" as std.types.NonEmptyStr,
+  ] as std.types.List<std.types.NonEmptyStr>,
   devices: [fx_srv4_rtx_2000_ada_device(bus: "0000-01"), fx_srv4_rtx_2000_ada_device(bus: "0004-01")],
 }
 
-data fx_srv4_mmap_expert_artifact: ServingSharedArtifact = ServingSharedArtifact {
-  name: "Qwen3.8-Flash-Next iq3_s routed-expert GGUF, mmap'd by the engine under its cgroup cap" as NonEmptyStr,
-  bytes: mebibyte_to_byte_size(m: mebibyte(count: 47964)),
-  owner: "the engine's own mmap (--mmap-experts; the GGUF shards in place, no experts.bin), held as the engine cgroup's page cache under the cap fx_srv4_engine_memory.memory_cap reads -- that row is the cap's only home (review 92380)" as NonEmptyStr,
-  device: Present { value: ServingArtifactRung {
-    holds: ArtifactHeldPinned { mechanism: "Strata's on-card expert cache holds its resident experts on the card for the life of the engine; the per-card elastic bound fx_srv4_layer_split_profile.device_min_elastic_vram is what caps how much of the card it may take -- a device rung reserves host RAM for nothing, so it carries no host-RAM floor (review 92466)" as NonEmptyStr },
-    bytes: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 23450)), provenance: "engine.log prefill plan '22.9 GiB in the GPU caches', 2026-11-09" as NonEmptyStr },
-    realizes: "Strata's expert caches on both cards, filled by the routing-aware prefetcher ahead of the walk" as NonEmptyStr,
+data fx_srv4_mmap_expert_artifact: gunbc.serving.serving_layout.ServingSharedArtifact = gunbc.serving.serving_layout.ServingSharedArtifact {
+  name: "Qwen3.8-Flash-Next iq3_s routed-expert GGUF, mmap'd by the engine under its cgroup cap" as std.types.NonEmptyStr,
+  bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)),
+  owner: "the engine's own mmap (--mmap-experts; the GGUF shards in place, no experts.bin), held as the engine cgroup's page cache under the cap fx_srv4_engine_memory.memory_cap reads -- that row is the cap's only home (review 92380)" as std.types.NonEmptyStr,
+  device: std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung {
+    holds: gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: "Strata's on-card expert cache holds its resident experts on the card for the life of the engine; the per-card elastic bound fx_srv4_layer_split_profile.device_min_elastic_vram is what caps how much of the card it may take -- a device rung reserves host RAM for nothing, so it carries no host-RAM floor (review 92466)" as std.types.NonEmptyStr },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 23450)), provenance: "engine.log prefill plan '22.9 GiB in the GPU caches', 2026-11-09" as std.types.NonEmptyStr },
+    realizes: "Strata's expert caches on both cards, filled by the routing-aware prefetcher ahead of the walk" as std.types.NonEmptyStr,
   } },
-  host_ram: Present { value: ServingArtifactRung {
-    holds: ArtifactHeldEvictable { bound_by: "the engine service's cgroup cap that fx_srv4_engine_memory.memory_cap reads (its MemoryHigh, from the drop-in 60-expert-l1-cap.conf raised 56G/64G -> 96G/112G by the operator on 2026-11-24 ~21:33Z, host file sha256 eb2b16e57eea76f2dd534c0bbb7aa016024462ad580cfb3836a1e8fad8bf581b read 22:03-22:05Z); MemoryMax is the hard edge above it, held on the host's unit file" as NonEmptyStr, floor: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), provenance: "the per-request expert working set, ~22 GB, read from the engine's 'file tier I/O this request' lines at 500-token requests (2026-11-09 01:10Z): at a 40 GiB cap the cache held only ~19 GB and cold decode fell to 5.1 tok/s on 41.5 GB of drive reads, which is the failure this floor exists to prevent" as NonEmptyStr }, occupies: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 47964)), provenance: "the WHOLE mapped GGUF, 46.84 GiB (the same figure srv3's artifact row carries for this model's shards, from srv4's engine prefill plan '46.8 GiB experts'), is what this cgroup pays for while the engine runs: --mmap-experts maps every shard, and the 22.9 GiB the on-card caches hold is UPLOADED THROUGH these pages, so being on the card does not take a page out of the cgroup's file charge. Corroborated, never deduced from: the service's own MemoryCurrent read 46.5 GiB at the 56 GiB cap (bold-wren-111 2026-11-09 ~01:10Z, beside a base of 6451 MiB), and the operator's ad-hoc 2026-11-24 read that the mmap'd GGUF page cache (~55 GB) is charged to this cgroup -- the figure that starved the conversation cache at that cap. READ OBLIGATION: attribute this cgroup's memory.stat file counter to mapped expert-file pages (/proc/<engine>/smaps_rollup or a per-VMA breakdown) and replace this bound with the attributed occupancy -- which may land BELOW this figure but never above it, because a page cache cannot exceed the file it caches" as NonEmptyStr } },
-    bytes: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 24576)), provenance: "the 24.0 GiB of shards not resident on the cards — the same figure as the disk rung, because this rung is the page cache OF that tier (engine prefill plan, 2026-11-09)" as NonEmptyStr },
-    realizes: "the page cache under the engine's cgroup cap: it grows into what the cap leaves free, and cold experts are evicted and re-read from the disk rung — 1.26 / 0.81 / 1.35 GB read per warm request at the 56 GiB cap" as NonEmptyStr,
+  host_ram: std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung {
+    holds: gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: "the engine service's cgroup cap that fx_srv4_engine_memory.memory_cap reads (its MemoryHigh, from the drop-in 60-expert-l1-cap.conf raised 56G/64G -> 96G/112G by the operator on 2026-11-24 ~21:33Z, host file sha256 eb2b16e57eea76f2dd534c0bbb7aa016024462ad580cfb3836a1e8fad8bf581b read 22:03-22:05Z); MemoryMax is the hard edge above it, held on the host's unit file" as std.types.NonEmptyStr, floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 22)), provenance: "the per-request expert working set, ~22 GB, read from the engine's 'file tier I/O this request' lines at 500-token requests (2026-11-09 01:10Z): at a 40 GiB cap the cache held only ~19 GB and cold decode fell to 5.1 tok/s on 41.5 GB of drive reads, which is the failure this floor exists to prevent" as std.types.NonEmptyStr }, occupies: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)), provenance: "the WHOLE mapped GGUF, 46.84 GiB (the same figure srv3's artifact row carries for this model's shards, from srv4's engine prefill plan '46.8 GiB experts'), is what this cgroup pays for while the engine runs: --mmap-experts maps every shard, and the 22.9 GiB the on-card caches hold is UPLOADED THROUGH these pages, so being on the card does not take a page out of the cgroup's file charge. Corroborated, never deduced from: the service's own MemoryCurrent read 46.5 GiB at the 56 GiB cap (bold-wren-111 2026-11-09 ~01:10Z, beside a base of 6451 MiB), and the operator's ad-hoc 2026-11-24 read that the mmap'd GGUF page cache (~55 GB) is charged to this cgroup -- the figure that starved the conversation cache at that cap. READ OBLIGATION: attribute this cgroup's memory.stat file counter to mapped expert-file pages (/proc/<engine>/smaps_rollup or a per-VMA breakdown) and replace this bound with the attributed occupancy -- which may land BELOW this figure but never above it, because a page cache cannot exceed the file it caches" as std.types.NonEmptyStr } },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 24576)), provenance: "the 24.0 GiB of shards not resident on the cards — the same figure as the disk rung, because this rung is the page cache OF that tier (engine prefill plan, 2026-11-09)" as std.types.NonEmptyStr },
+    realizes: "the page cache under the engine's cgroup cap: it grows into what the cap leaves free, and cold experts are evicted and re-read from the disk rung — 1.26 / 0.81 / 1.35 GB read per warm request at the 56 GiB cap" as std.types.NonEmptyStr,
   } },
-  disk: Present { value: ServingArtifactRung {
-    holds: ArtifactHeldPinned { mechanism: "the GGUF shards on srv4's NVMe, in place: the copy every rung above is a copy of" as NonEmptyStr },
-    bytes: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 24576)), provenance: "engine.log prefill plan 'file tier 24.0 GiB', 2026-11-09 — the shard bytes not resident in the GPU caches (46.8 - 22.9)" as NonEmptyStr },
-    realizes: "Strata's file tier with io prefetch (8 I/O threads) and routing-aware prefetch, on a drive measured at 2.50 GB/s; an expert miss is a re-read, never a loss" as NonEmptyStr,
+  disk: std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung {
+    holds: gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: "the GGUF shards on srv4's NVMe, in place: the copy every rung above is a copy of" as std.types.NonEmptyStr },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 24576)), provenance: "engine.log prefill plan 'file tier 24.0 GiB', 2026-11-09 — the shard bytes not resident in the GPU caches (46.8 - 22.9)" as std.types.NonEmptyStr },
+    realizes: "Strata's file tier with io prefetch (8 I/O threads) and routing-aware prefetch, on a drive measured at 2.50 GB/s; an expert miss is a re-read, never a loss" as std.types.NonEmptyStr,
   } },
 }
 
-data fx_srv4_layer_split_groups: List<ServingDeviceGroup> = [
-  ServingDeviceGroup { name: "gunbc-srv4-daily-engine" as NonEmptyStr, devices: ["rtx2000ada-0000-01", "rtx2000ada-0004-01"] },
+data fx_srv4_layer_split_groups: std.types.List<gunbc.serving.serving_layout.ServingDeviceGroup> = [
+  gunbc.serving.serving_layout.ServingDeviceGroup { name: "gunbc-srv4-daily-engine" as std.types.NonEmptyStr, devices: ["rtx2000ada-0000-01", "rtx2000ada-0004-01"] },
 ]
 
-data fx_srv4_layer_split_profile: ServingBackendProfile = ServingBackendProfile {
-  backend: "strata 406c9de18cef qwen3.8-flash-next-iq3_s, layer split 24" as NonEmptyStr,
-  device_fixed_vram: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 4529)), provenance: "srv4 nvidia-smi memory.used 15216 MiB on CUDA1 less its expert cache 10687 MiB (/metrics expert_cache_mib 23300 less expert_cache_primary_mib 12613), 2026-10-30" as NonEmptyStr },
-  device_min_elastic_vram: ServingMemoryAssumed { bytes: gibibyte_to_byte_size(g: gibibyte(count: 2)), reason: "least expert cache srv4's engine is run with: a 2 GiB assumption until a run below it is read" as NonEmptyStr },
+data fx_srv4_layer_split_profile: gunbc.serving.serving_layout.ServingBackendProfile = gunbc.serving.serving_layout.ServingBackendProfile {
+  backend: "strata 406c9de18cef qwen3.8-flash-next-iq3_s, layer split 24" as std.types.NonEmptyStr,
+  device_fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 4529)), provenance: "srv4 nvidia-smi memory.used 15216 MiB on CUDA1 less its expert cache 10687 MiB (/metrics expert_cache_mib 23300 less expert_cache_primary_mib 12613), 2026-10-30" as std.types.NonEmptyStr },
+  device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 2)), reason: "least expert cache srv4's engine is run with: a 2 GiB assumption until a run below it is read" as std.types.NonEmptyStr },
   replica_base_ram: fx_srv4_engine_memory.base,
   active_slots: 1,
-  active_slot_ram: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 512)), reason: "RAM a request needs above srv4's base, including snapshot capture and restore peaks: a 512 MiB assumption until memory.peak is read through real turns" as NonEmptyStr },
-  retention: RetainedInHostRam { cost: fx_srv4_snapshot_cost },
-  park_free_floor: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 2560)), provenance: "srv4 Strata /metrics conversation_cache_min_free_mib 2560, 2026-10-30" as NonEmptyStr },
+  active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)), reason: "RAM a request needs above srv4's base, including snapshot capture and restore peaks: a 512 MiB assumption until memory.peak is read through real turns" as std.types.NonEmptyStr },
+  retention: gunbc.serving.serving_layout.RetainedInHostRam { cost: fx_srv4_snapshot_cost },
+  park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2560)), provenance: "srv4 Strata /metrics conversation_cache_min_free_mib 2560, 2026-10-30" as std.types.NonEmptyStr },
   max_devices_with_retention: 2,
-  max_context: token_count(count: 229376),
+  max_context: std.measure.token_count(count: 229376),
 }
 
-data fx_srv4_mmap_layout: ServingLayoutResult = serving_layout_with_qualification(
-  result: serving_layout_derive(g: fx_srv4_mmap_grant, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement),
-  q: ServingLiveUnqualified { obligation: "srv4 has been read at its cap only through 500-token test requests (24.5/25.1/29.1 tok/s warm, 1.26/0.81/1.35 GB of drive reads each, MemoryCurrent 46.5 GB); what is still unread is THIS configuration at the CEILING. bold-wren-111's batch 1/2/4 run at 100k+ context is the measurement that settles the batch input and this receipt, along with memory.peak with the experts mapped and the expert rung's resident low-water through real turns - read them at the ceiling and bind the receipt to this configuration's identity. Every figure here is a CANDIDATE, not a fleet recommendation: srv4's DIMM A1 is degraded (UE 262,144). And no speed ratio between the mmap realization and the private-arena one may be quoted: no same-prompt baseline under the arena exists." as NonEmptyStr },
+data fx_srv4_mmap_layout: gunbc.serving.serving_layout.ServingLayoutResult = gunbc.serving.serving_layout.serving_layout_with_qualification(
+  result: gunbc.serving.serving_layout.serving_layout_derive(g: fx_srv4_mmap_grant, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement),
+  q: gunbc.serving.serving_layout.ServingLiveUnqualified { obligation: "srv4 has been read at its cap only through 500-token test requests (24.5/25.1/29.1 tok/s warm, 1.26/0.81/1.35 GB of drive reads each, MemoryCurrent 46.5 GB); what is still unread is THIS configuration at the CEILING. bold-wren-111's batch 1/2/4 run at 100k+ context is the measurement that settles the batch input and this receipt, along with memory.peak with the experts mapped and the expert rung's resident low-water through real turns - read them at the ceiling and bind the receipt to this configuration's identity. Every figure here is a CANDIDATE, not a fleet recommendation: srv4's DIMM A1 is degraded (UE 262,144). And no speed ratio between the mmap realization and the private-arena one may be quoted: no same-prompt baseline under the arena exists." as std.types.NonEmptyStr },
 )
 
-fn fx_srv3_rtx_2000_ada_device(slot: String) -> ServingDevice {
-  fx_rtx_2000_ada_device(name: "rtx2000ada-" + slot, vram: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 16380)), reason: "the same RTX 2000 Ada board srv4 reads at 16380 MiB total (nvidia-smi memory.total, 2026-10-30); srv3's own memory.total replaces it" as NonEmptyStr })
+fn fx_srv3_rtx_2000_ada_device(slot: String) -> gunbc.serving.serving_layout.ServingDevice {
+  fx_rtx_2000_ada_device(name: "rtx2000ada-" + slot, vram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 16380)), reason: "the same RTX 2000 Ada board srv4 reads at 16380 MiB total (nvidia-smi memory.total, 2026-10-30); srv3's own memory.total replaces it" as std.types.NonEmptyStr })
 }
 
-data fx_srv3_mmap_grant: ServingResourceGrant = ServingResourceGrant {
-  host: operator_host_srv3,
-  usable_ram: HostUsableRamConservativeLowerBound { bytes: serving_reading_bytes_or_zero(r: fx_srv3_engine_memory.memory_cap), basis: "the MemoryHigh of the engine service's cgroup (its drop-in 60-expert-l1-cap.conf, installed by bold-wren-111 2026-11-09 alongside --mmap-experts); above it the kernel throttles and reclaims, so it is the RAM L1 bound the expert page cache is charged under, and MemoryMax is the hard edge above it. Measured under it: MemoryCurrent ~79-81 GiB, of which memory.stat reads ~8.7 GB anon (under live --batch 8 load, not idle) and ~72.5 GB file (the cgroup's whole file-backed set -- shmem/tmpfs included, not all expert pages). gunbc.serving.serving_host_memory fx_srv3_engine_memory.memory_cap is that reading" as NonEmptyStr },
-  overhead: HostFixedOverheadAllowance { bytes: byte_size(count: 0), reason: "the grant is the engine's own cgroup limit: the pool's other processes, sshd and the CI runners live outside it, so nothing else is reserved inside it" as NonEmptyStr },
+data fx_srv3_mmap_grant: gunbc.serving.serving_layout.ServingResourceGrant = gunbc.serving.serving_layout.ServingResourceGrant {
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: fx_srv3_engine_memory.memory_cap), basis: "the MemoryHigh of the engine service's cgroup (its drop-in 60-expert-l1-cap.conf, installed by bold-wren-111 2026-11-09 alongside --mmap-experts); above it the kernel throttles and reclaims, so it is the RAM L1 bound the expert page cache is charged under, and MemoryMax is the hard edge above it. Measured under it: MemoryCurrent ~79-81 GiB, of which memory.stat reads ~8.7 GB anon (under live --batch 8 load, not idle) and ~72.5 GB file (the cgroup's whole file-backed set -- shmem/tmpfs included, not all expert pages). gunbc.serving.serving_host_memory fx_srv3_engine_memory.memory_cap is that reading" as std.types.NonEmptyStr },
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant is the engine's own cgroup limit: the pool's other processes, sshd and the CI runners live outside it, so nothing else is reserved inside it" as std.types.NonEmptyStr },
   shared: [fx_srv3_mmap_expert_artifact],
   swap_bound: fx_srv3_engine_memory.swap_cap,
   charging: [
-    "the routed experts are the ENGINE's cgroup's own page cache: --mmap-experts maps the GGUF shards in place (no experts.bin; the engine log reads 'experts via mmap (--mmap-experts; the GGUF shards in place, no experts.bin)'), so their pages are charged to the engine that touches them and are reclaimed first under the service MemoryHigh — the same mechanism srv4 runs, and the reason the host-RAM rung is evictable and reserved only to its floor (bold-wren-111, 2026-11-09 ~22:10Z; the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap)" as NonEmptyStr,
-    "one copy per host, charged once: srv3 runs ONE engine across both cards, so the artifact is that engine's mapping and there is no second copy to charge (bold-wren-111, 2026-11-09); its bytes live once, in the artifact's disk rung, held hot in the engine cgroup's page cache" as NonEmptyStr,
-    "base and expert tier are charged SEPARATELY and must stay that way: the base is the engine's own anon (fx_srv3_engine_memory.base, an estimate derived from the live --batch-8 anon total), distinct from the mapped expert file pages the host-RAM rung models. Charging an UNSPLIT base (the engine's whole resident set, experts included -- the withdrawn ~116 GiB that held the 46.84 GiB arena pinned) on top of the mapped expert tier would bill the same bytes twice; fx_srv3_engine_memory.base is the split figure, and the artifact's host-RAM rung carries its own attribution obligation (the cgroup file counter is not all experts)" as NonEmptyStr,
-    "the slice's swap limit is budgeted under the fleet no-swap convention (Assumed 0, review 92384): srv4's identical slice reads MemorySwapMax=0 and h11 grants 2 GiB; srv3's own is UNREAD -- the figure is labelled an assumption, never a reading, and carries its read obligation (systemctl show strata-pool.service -p MemorySwapMax)" as NonEmptyStr,
-  ] as List<NonEmptyStr>,
+    "the routed experts are the ENGINE's cgroup's own page cache: --mmap-experts maps the GGUF shards in place (no experts.bin; the engine log reads 'experts via mmap (--mmap-experts; the GGUF shards in place, no experts.bin)'), so their pages are charged to the engine that touches them and are reclaimed first under the service MemoryHigh — the same mechanism srv4 runs, and the reason the host-RAM rung is evictable and reserved only to its floor (bold-wren-111, 2026-11-09 ~22:10Z; the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap)" as std.types.NonEmptyStr,
+    "one copy per host, charged once: srv3 runs ONE engine across both cards, so the artifact is that engine's mapping and there is no second copy to charge (bold-wren-111, 2026-11-09); its bytes live once, in the artifact's disk rung, held hot in the engine cgroup's page cache" as std.types.NonEmptyStr,
+    "base and expert tier are charged SEPARATELY and must stay that way: the base is the engine's own anon (fx_srv3_engine_memory.base, an estimate derived from the live --batch-8 anon total), distinct from the mapped expert file pages the host-RAM rung models. Charging an UNSPLIT base (the engine's whole resident set, experts included -- the withdrawn ~116 GiB that held the 46.84 GiB arena pinned) on top of the mapped expert tier would bill the same bytes twice; fx_srv3_engine_memory.base is the split figure, and the artifact's host-RAM rung carries its own attribution obligation (the cgroup file counter is not all experts)" as std.types.NonEmptyStr,
+    "the slice's swap limit is budgeted under the fleet no-swap convention (Assumed 0, review 92384): srv4's identical slice reads MemorySwapMax=0 and h11 grants 2 GiB; srv3's own is UNREAD -- the figure is labelled an assumption, never a reading, and carries its read obligation (systemctl show strata-pool.service -p MemorySwapMax)" as std.types.NonEmptyStr,
+  ] as std.types.List<std.types.NonEmptyStr>,
   devices: [fx_srv3_rtx_2000_ada_device(slot: "cuda0"), fx_srv3_rtx_2000_ada_device(slot: "cuda1")],
 }
 
-data fx_srv3_mmap_expert_artifact: ServingSharedArtifact = ServingSharedArtifact {
-  name: "Qwen3.8-Flash-Next iq3_s routed-expert GGUF, mmap'd by the engine under its service cap" as NonEmptyStr,
-  bytes: mebibyte_to_byte_size(m: mebibyte(count: 47964)),
-  owner: "the engine's own mmap (--mmap-experts; the GGUF shards in place, no experts.bin), held as the engine cgroup's page cache under the cap fx_srv3_engine_memory.memory_cap reads -- that row is the cap's only home (review 92380)" as NonEmptyStr,
-  device: Present { value: ServingArtifactRung {
-    holds: ArtifactHeldPinned { mechanism: "Strata's on-card expert cache holds its resident experts on the card for the life of the engine; the per-card elastic bound fx_srv3_layer_split_profile.device_min_elastic_vram is what caps how much of the card it may take -- a device rung reserves host RAM for nothing, so it carries no host-RAM floor (review 92466)" as NonEmptyStr },
-    bytes: ServingMemoryUnread { reason: "srv3's per-card expert cache has not been read since the mmap change; it held ~7,822 experts against srv4's ~12,054 on 2026-11-08, so it is smaller than srv4's 22.9 GiB and by how much is unread. Under --mmap-experts the card cache still fills from the mapped shards; a /metrics expert_cache_mib read on strata-pool.service replaces it" as NonEmptyStr },
-    realizes: "Strata's expert caches on both cards, filled by the routing-aware prefetcher ahead of the walk; what they cannot hold is served from the page cache below" as NonEmptyStr,
+data fx_srv3_mmap_expert_artifact: gunbc.serving.serving_layout.ServingSharedArtifact = gunbc.serving.serving_layout.ServingSharedArtifact {
+  name: "Qwen3.8-Flash-Next iq3_s routed-expert GGUF, mmap'd by the engine under its service cap" as std.types.NonEmptyStr,
+  bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)),
+  owner: "the engine's own mmap (--mmap-experts; the GGUF shards in place, no experts.bin), held as the engine cgroup's page cache under the cap fx_srv3_engine_memory.memory_cap reads -- that row is the cap's only home (review 92380)" as std.types.NonEmptyStr,
+  device: std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung {
+    holds: gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: "Strata's on-card expert cache holds its resident experts on the card for the life of the engine; the per-card elastic bound fx_srv3_layer_split_profile.device_min_elastic_vram is what caps how much of the card it may take -- a device rung reserves host RAM for nothing, so it carries no host-RAM floor (review 92466)" as std.types.NonEmptyStr },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "srv3's per-card expert cache has not been read since the mmap change; it held ~7,822 experts against srv4's ~12,054 on 2026-11-08, so it is smaller than srv4's 22.9 GiB and by how much is unread. Under --mmap-experts the card cache still fills from the mapped shards; a /metrics expert_cache_mib read on strata-pool.service replaces it" as std.types.NonEmptyStr },
+    realizes: "Strata's expert caches on both cards, filled by the routing-aware prefetcher ahead of the walk; what they cannot hold is served from the page cache below" as std.types.NonEmptyStr,
   } },
-  host_ram: Present { value: ServingArtifactRung {
-    holds: ArtifactHeldEvictable { bound_by: "the engine service's cgroup cap that fx_srv3_engine_memory.memory_cap reads (its MemoryHigh, from the drop-in 60-expert-l1-cap.conf installed 2026-11-09); MemoryMax is the hard edge above it, unread by this model and held on the host's unit file" as NonEmptyStr, floor: ServingMemoryAssumed { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), reason: "srv3's per-request expert working set has not been read; 22 GiB is srv4's READ working set on the same model and 24:24 split, taken as srv3's floor pending a read of strata-pool.service's 'file tier I/O this request' lines at 500-token requests under the cap. Corroborated: after the first cold request read ~58 GB, warm requests read only KBs to tens of MB of OS storage at the 96 GiB cap, so the working set is held" as NonEmptyStr }, occupies: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 47964)), reason: "srv3 maps the same model's shards (--mmap-experts, no experts.bin) and the disk rung below states their size as an assumption of its own (47,964 MiB, srv4's read figure for the same model, pending srv3's own du); the mapped tier's occupancy is bounded by that file, so the budget leaves THAT much of the service cap for it. NOT srv3's cgroup memory.stat file counter (~72.5 decimal GB, bold-wren-111 2026-11-09 ~22:10Z): that counter is the cgroup's whole file-backed set -- shmem (the conversation cache), tmpfs and other file cache included -- and exceeds the shard, so it is historical evidence that the tier is large, never this figure. READ OBLIGATION: srv3's own du on the shards under /home/ubuntu/strata-test, and an attribution of that file counter to mapped expert pages (/proc/<engine>/smaps_rollup or a per-VMA breakdown)" as NonEmptyStr } },
-    bytes: ServingMemoryUnread { reason: "srv3's resident mapped-expert page count is unread: the only figure for the expert tier is the cgroup memory.stat FILE counter (~72.5 decimal GB at the 96 GiB cap, bold-wren-111 2026-11-09 ~22:10Z, corroborated by MemoryCurrent ~79-81 GiB = base + that whole counter), but that counter is the cgroup's WHOLE file-backed working set -- shmem (conversation cache), tmpfs and other file cache included -- and exceeds the 46.84 GiB shard it caches, so it is kept only as historical evidence, NOT as this rung's size. READ OBLIGATION: attribute the file counter to mapped expert-file pages vs shmem vs tmpfs vs other file cache (/proc/<engine>/smaps_rollup or a per-VMA breakdown); the attributed figure must be <= the disk rung's size" as NonEmptyStr },
-    realizes: "the engine cgroup's page cache under the service cap: it grows into what the cap leaves free, and cold experts are evicted and re-read from the disk rung -- KBs to tens of MB read per warm request once the working set is resident, after a first cold request that read ~58 GB" as NonEmptyStr,
+  host_ram: std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung {
+    holds: gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: "the engine service's cgroup cap that fx_srv3_engine_memory.memory_cap reads (its MemoryHigh, from the drop-in 60-expert-l1-cap.conf installed 2026-11-09); MemoryMax is the hard edge above it, unread by this model and held on the host's unit file" as std.types.NonEmptyStr, floor: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 22)), reason: "srv3's per-request expert working set has not been read; 22 GiB is srv4's READ working set on the same model and 24:24 split, taken as srv3's floor pending a read of strata-pool.service's 'file tier I/O this request' lines at 500-token requests under the cap. Corroborated: after the first cold request read ~58 GB, warm requests read only KBs to tens of MB of OS storage at the 96 GiB cap, so the working set is held" as std.types.NonEmptyStr }, occupies: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)), reason: "srv3 maps the same model's shards (--mmap-experts, no experts.bin) and the disk rung below states their size as an assumption of its own (47,964 MiB, srv4's read figure for the same model, pending srv3's own du); the mapped tier's occupancy is bounded by that file, so the budget leaves THAT much of the service cap for it. NOT srv3's cgroup memory.stat file counter (~72.5 decimal GB, bold-wren-111 2026-11-09 ~22:10Z): that counter is the cgroup's whole file-backed set -- shmem (the conversation cache), tmpfs and other file cache included -- and exceeds the shard, so it is historical evidence that the tier is large, never this figure. READ OBLIGATION: srv3's own du on the shards under /home/ubuntu/strata-test, and an attribution of that file counter to mapped expert pages (/proc/<engine>/smaps_rollup or a per-VMA breakdown)" as std.types.NonEmptyStr } },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "srv3's resident mapped-expert page count is unread: the only figure for the expert tier is the cgroup memory.stat FILE counter (~72.5 decimal GB at the 96 GiB cap, bold-wren-111 2026-11-09 ~22:10Z, corroborated by MemoryCurrent ~79-81 GiB = base + that whole counter), but that counter is the cgroup's WHOLE file-backed working set -- shmem (conversation cache), tmpfs and other file cache included -- and exceeds the 46.84 GiB shard it caches, so it is kept only as historical evidence, NOT as this rung's size. READ OBLIGATION: attribute the file counter to mapped expert-file pages vs shmem vs tmpfs vs other file cache (/proc/<engine>/smaps_rollup or a per-VMA breakdown); the attributed figure must be <= the disk rung's size" as std.types.NonEmptyStr },
+    realizes: "the engine cgroup's page cache under the service cap: it grows into what the cap leaves free, and cold experts are evicted and re-read from the disk rung -- KBs to tens of MB read per warm request once the working set is resident, after a first cold request that read ~58 GB" as std.types.NonEmptyStr,
   } },
-  disk: Present { value: ServingArtifactRung {
-    holds: ArtifactHeldPinned { mechanism: "the GGUF shards under /home/ubuntu/strata-test, in place: the copy every rung above is a copy of (--mmap-experts, no experts.bin)" as NonEmptyStr },
-    bytes: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 47964)), reason: "srv3's own shard sizes have not been du'd; this is the SAME-MODEL 46.8 GiB expert file srv4's engine plans against (fx_srv4_mmap_expert_artifact: '46.8 GiB experts', and its artifact total reads 46 GiB), taken as srv3's shard size until a du replaces it -- NOT derived from srv3's cgroup memory.stat file counter, which is the cgroup's WHOLE file-backed set (shmem/conversation cache/tmpfs included) and overstates the shard by ~22 GiB, so it measures the page cache, not the file. READ OBLIGATION: du on the shards under /home/ubuntu/strata-test" as NonEmptyStr },
-    realizes: "the backing store: re-readable, so an expert miss is never a loss. srv3's drive has not been timed (srv4's reads 2.50 GB/s)" as NonEmptyStr,
+  disk: std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung {
+    holds: gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: "the GGUF shards under /home/ubuntu/strata-test, in place: the copy every rung above is a copy of (--mmap-experts, no experts.bin)" as std.types.NonEmptyStr },
+    bytes: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)), reason: "srv3's own shard sizes have not been du'd; this is the SAME-MODEL 46.8 GiB expert file srv4's engine plans against (fx_srv4_mmap_expert_artifact: '46.8 GiB experts', and its artifact total reads 46 GiB), taken as srv3's shard size until a du replaces it -- NOT derived from srv3's cgroup memory.stat file counter, which is the cgroup's WHOLE file-backed set (shmem/conversation cache/tmpfs included) and overstates the shard by ~22 GiB, so it measures the page cache, not the file. READ OBLIGATION: du on the shards under /home/ubuntu/strata-test" as std.types.NonEmptyStr },
+    realizes: "the backing store: re-readable, so an expert miss is never a loss. srv3's drive has not been timed (srv4's reads 2.50 GB/s)" as std.types.NonEmptyStr,
   } },
 }
 
-data fx_srv3_layer_split_groups: List<ServingDeviceGroup> = [
-  ServingDeviceGroup { name: "strata-pool" as NonEmptyStr, devices: ["rtx2000ada-cuda0", "rtx2000ada-cuda1"] },
+data fx_srv3_layer_split_groups: std.types.List<gunbc.serving.serving_layout.ServingDeviceGroup> = [
+  gunbc.serving.serving_layout.ServingDeviceGroup { name: "strata-pool" as std.types.NonEmptyStr, devices: ["rtx2000ada-cuda0", "rtx2000ada-cuda1"] },
 ]
 
-data fx_srv3_layer_split_profile: ServingBackendProfile = ServingBackendProfile {
-  backend: "strata qwen3.8-flash-next-iq3_s, layer split 24, --batch 8 on strata-pool.service (the binary's --version is unread; the fleet's srv3 image row records strata-main master@7045b8d0)" as NonEmptyStr,
-  device_fixed_vram: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 4529)), reason: "srv3's per-card fixed VRAM is unread; 4529 MiB is the larger of srv4's two cards measured beside its expert caches (nvidia-smi 15216 MiB less 10687 MiB of cache, 2026-10-30) on the same board, model and 24/24 split. nvidia-smi and /metrics on srv3 replace it" as NonEmptyStr },
-  device_min_elastic_vram: ServingMemoryAssumed { bytes: gibibyte_to_byte_size(g: gibibyte(count: 2)), reason: "srv3's least expert cache is unread; 2 GiB is what srv4's engine is run with, and srv3's own live read shows only ~0.4 GiB free on CUDA0 — the elastic cache is running near its floor, so a run below srv4's 2 GiB is expected. /metrics expert_cache_primary_mib on srv3 replaces it" as NonEmptyStr },
+data fx_srv3_layer_split_profile: gunbc.serving.serving_layout.ServingBackendProfile = gunbc.serving.serving_layout.ServingBackendProfile {
+  backend: "strata qwen3.8-flash-next-iq3_s, layer split 24, --batch 8 on strata-pool.service (the binary's --version is unread; the fleet's srv3 image row records strata-main master@7045b8d0)" as std.types.NonEmptyStr,
+  device_fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 4529)), reason: "srv3's per-card fixed VRAM is unread; 4529 MiB is the larger of srv4's two cards measured beside its expert caches (nvidia-smi 15216 MiB less 10687 MiB of cache, 2026-10-30) on the same board, model and 24/24 split. nvidia-smi and /metrics on srv3 replace it" as std.types.NonEmptyStr },
+  device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 2)), reason: "srv3's least expert cache is unread; 2 GiB is what srv4's engine is run with, and srv3's own live read shows only ~0.4 GiB free on CUDA0 — the elastic cache is running near its floor, so a run below srv4's 2 GiB is expected. /metrics expert_cache_primary_mib on srv3 replaces it" as std.types.NonEmptyStr },
   replica_base_ram: fx_srv3_engine_memory.base,
   active_slots: 8,
-  active_slot_ram: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 512)), reason: "RAM a request needs above srv3's base, including snapshot capture and restore peaks: 512 MiB is what srv4's profile assumes; srv3's memory.peak through real turns at the ceiling replaces it" as NonEmptyStr },
-  retention: RetainedInHostRam { cost: fx_srv3_snapshot_cost },
-  park_free_floor: ServingMemoryAssumed { bytes: mebibyte_to_byte_size(m: mebibyte(count: 2560)), reason: "srv3's conversation_cache_min_free_mib is unread (its /metrics has never been read); 2560 MiB is srv4's read floor on the same engine family, same release line (2026-10-30)" as NonEmptyStr },
+  active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)), reason: "RAM a request needs above srv3's base, including snapshot capture and restore peaks: 512 MiB is what srv4's profile assumes; srv3's memory.peak through real turns at the ceiling replaces it" as std.types.NonEmptyStr },
+  retention: gunbc.serving.serving_layout.RetainedInHostRam { cost: fx_srv3_snapshot_cost },
+  park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2560)), reason: "srv3's conversation_cache_min_free_mib is unread (its /metrics has never been read); 2560 MiB is srv4's read floor on the same engine family, same release line (2026-10-30)" as std.types.NonEmptyStr },
   max_devices_with_retention: 2,
-  max_context: token_count(count: 229376),
+  max_context: std.measure.token_count(count: 229376),
 }
 
-data fx_srv3_mmap_layout: ServingLayoutResult = serving_layout_with_qualification(
-  result: serving_layout_derive(g: fx_srv3_mmap_grant, groups: fx_srv3_layer_split_groups, b: fx_srv3_layer_split_profile, r: serving_context_ceiling_requirement),
-  q: ServingLiveUnqualified { obligation: "srv3 has never been laid out through a live receipt, so nothing in this configuration has been run through it end to end: read memory.current and memory.peak on strata-pool.service through real turns at the ceiling (its active-slot RAM and per-card fixed VRAM are still assumptions), read its binary's --version and its slice's MemorySwapMax, and read whether ITS build answers slot save/restore with 501 under --batch 8 the way srv4's does. THE REALIZATION IS DONE: the 2026-11-09 hand change moved srv3 onto --mmap-experts under the service cap its memory row reports (bold-wren-111, the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap), which turned this artifact into srv4's evictable shape; what remains is to read srv4's and srv3's decode under the cap and the still-unread figures above, not to move srv3 again." as NonEmptyStr },
+data fx_srv3_mmap_layout: gunbc.serving.serving_layout.ServingLayoutResult = gunbc.serving.serving_layout.serving_layout_with_qualification(
+  result: gunbc.serving.serving_layout.serving_layout_derive(g: fx_srv3_mmap_grant, groups: fx_srv3_layer_split_groups, b: fx_srv3_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement),
+  q: gunbc.serving.serving_layout.ServingLiveUnqualified { obligation: "srv3 has never been laid out through a live receipt, so nothing in this configuration has been run through it end to end: read memory.current and memory.peak on strata-pool.service through real turns at the ceiling (its active-slot RAM and per-card fixed VRAM are still assumptions), read its binary's --version and its slice's MemorySwapMax, and read whether ITS build answers slot save/restore with 501 under --batch 8 the way srv4's does. THE REALIZATION IS DONE: the 2026-11-09 hand change moved srv3 onto --mmap-experts under the service cap its memory row reports (bold-wren-111, the operator's 'sounds good', gunbc.design_ruling::srv3_experts_mmap_under_service_cap), which turned this artifact into srv4's evictable shape; what remains is to read srv4's and srv3's decode under the cap and the still-unread figures above, not to move srv3 again." as std.types.NonEmptyStr },
 )
 
-fn fx_profile_carrying(p: ServingReplicaProfile, ladder: List<ServingWarmSwap>, artifact: ServingSharedArtifact, engine: ServingEngineMemory) -> ServingReplicaProfile {
-  ServingReplicaProfile {
+fn fx_profile_carrying(p: gunbc.serving.serving_replica_profile.ServingReplicaProfile, ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>, artifact: gunbc.serving.serving_layout.ServingSharedArtifact, engine: gunbc.serving.serving_host_memory.ServingEngineMemory) -> gunbc.serving.serving_replica_profile.ServingReplicaProfile {
+  gunbc.serving.serving_replica_profile.ServingReplicaProfile {
     id: p.id, host: p.host, engine_kind: p.engine_kind, gpu_kv_pool: p.gpu_kv_pool, model: p.model, gpu: p.gpu,
     parallelism: p.parallelism, context_window: p.context_window, figures: p.figures,
-    warm_ladder: ladder, grant: p.grant, engine_memory: Present { value: engine }, expert_artifact: Present { value: artifact },
+    warm_ladder: ladder, grant: p.grant, engine_memory: std.optional.Present { value: engine }, expert_artifact: std.optional.Present { value: artifact },
     monthly_cost: p.monthly_cost, monthly_cost_standing: p.monthly_cost_standing,
   }
 }
 
-data fx_srv4_mmap_profile: ServingReplicaProfile = fx_profile_carrying(
-  p: srv4_qwen4_card_profile(row: srv4_card_0),
-  ladder: [engine_warm_swap(e: fx_srv4_engine_memory, cost: fx_srv4_snapshot_cost, restore: millisecond(count: 300), standing: TranscribedUncited { read_obligation: "fixture: the retired srv4 engine's restore time" as NonEmptyStr })],
+data fx_srv4_mmap_profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile = fx_profile_carrying(
+  p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0),
+  ladder: [gunbc.serving.serving_capacity_anchor.engine_warm_swap(e: fx_srv4_engine_memory, cost: fx_srv4_snapshot_cost, restore: std.measure.millisecond(count: 300), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: the retired srv4 engine's restore time" as std.types.NonEmptyStr })],
   artifact: fx_srv4_mmap_expert_artifact,
   engine: fx_srv4_engine_memory,
 )
 
-data fx_srv3_mmap_profile: ServingReplicaProfile = fx_profile_carrying(
-  p: srv3_qwen4_card_profile(row: srv3_card_0),
-  ladder: [engine_warm_swap(e: fx_srv3_engine_memory, cost: fx_srv3_snapshot_cost, restore: millisecond(count: 300), standing: TranscribedUncited { read_obligation: "fixture: the retired srv3 engine's restore time" as NonEmptyStr })],
+data fx_srv3_mmap_profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile = fx_profile_carrying(
+  p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0),
+  ladder: [gunbc.serving.serving_capacity_anchor.engine_warm_swap(e: fx_srv3_engine_memory, cost: fx_srv3_snapshot_cost, restore: std.measure.millisecond(count: 300), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: the retired srv3 engine's restore time" as std.types.NonEmptyStr })],
   artifact: fx_srv3_mmap_expert_artifact,
   engine: fx_srv3_engine_memory,
 )

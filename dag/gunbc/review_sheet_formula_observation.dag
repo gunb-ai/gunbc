@@ -1,46 +1,9 @@
 module gunbc.review_sheet_formula_observation
 
-import std.optional { Absent, Present }
-import std.types { NonEmptyStr, String, List, Bool, Int }
-import std.resources { Network }
-import std.decl_ref { decl_ref }
-import extdeps.google.sheets {
-  ValueRange,
-  SheetsValueRenderOption,
-  RenderFormula,
-  A1SheetTitleRefusal,
-  a1_range_title_decode,
-  a1_sheet_title_refusal_text,
-  A1TitleQualified,
-  A1TitleWholeSheet,
-  A1TitleUnqualified,
-  A1TitleRefused,
-}
-import gunbc.review_sheet_sheets {
-  SheetA1Range,
-  SheetRequestCause,
-  sheet_request_cause_text,
-  WholeTabRequestAdmission,
-  WholeTabRequestEncoded,
-  WholeTabRequestRejected,
-  admit_whole_tab_request,
-}
-import gunbc.review_sheet_values_actuator {
-  ValuesReadOutcome,
-  ValuesRead,
-  ValuesUnreadable,
-  RowMajorReading,
-  RowsRead,
-  RowsNotRowMajor,
-  RowMajorRefusal,
-  row_major_refusal_text,
-  value_range_row_major,
-  read_values_rendered,
-}
 
 type FormulaWholeTabObservation sole_constructor {
-  spreadsheet_id: NonEmptyStr
-  tab: NonEmptyStr
+  spreadsheet_id: std.types.NonEmptyStr
+  tab: std.types.NonEmptyStr
 }
 
 type OccupiedCell {
@@ -53,7 +16,7 @@ type RowScan
   = RowScanClear
   | RowScanFound { found: OccupiedCell }
 
-fn first_occupied_in_row(cells: List<String>, sheet_row: Int) -> RowScan {
+fn first_occupied_in_row(cells: std.types.List<String>, sheet_row: Int) -> RowScan {
   let found =
     cells
       |> enumerate
@@ -61,12 +24,12 @@ fn first_occupied_in_row(cells: List<String>, sheet_row: Int) -> RowScan {
       |> map(p => OccupiedCell { sheet_row: sheet_row, column_index: p.first, raw: p.second })
       |> first
   match found {
-    Present { value: c } => RowScanFound { found: c }
-    Absent => RowScanClear
+    std.optional.Present { value: c } => RowScanFound { found: c }
+    std.optional.Absent => RowScanClear
   }
 }
 
-fn first_occupied_cell(rows: List<List<String>>) -> RowScan {
+fn first_occupied_cell(rows: std.types.List<std.types.List<String>>) -> RowScan {
   rows
     |> enumerate
     |> fold(init: RowScanClear, f: (acc, p) =>
@@ -85,59 +48,59 @@ fn occupied_cell_text(cell: OccupiedCell) -> String {
 }
 
 type FormulaWholeTabRefusal
-  = FormulaRequestRejected { cause: SheetRequestCause }
-  | FormulaReadUnreadable { cause: NonEmptyStr }
+  = FormulaRequestRejected { cause: gunbc.review_sheet_sheets.SheetRequestCause }
+  | FormulaReadUnreadable { cause: std.types.NonEmptyStr }
   | FormulaReadRangeUnqualified { range: String }
-  | FormulaReadRangeRefused { range: String, refusal: A1SheetTitleRefusal }
-  | FormulaReadTabMismatch { requested: NonEmptyStr, returned: NonEmptyStr }
-  | FormulaReadNotRowMajor { cause: RowMajorRefusal }
+  | FormulaReadRangeRefused { range: String, refusal: extdeps.google.sheets.A1SheetTitleRefusal }
+  | FormulaReadTabMismatch { requested: std.types.NonEmptyStr, returned: std.types.NonEmptyStr }
+  | FormulaReadNotRowMajor { cause: gunbc.review_sheet_values_actuator.RowMajorRefusal }
 
 fn formula_whole_tab_refusal_text(refusal: FormulaWholeTabRefusal) -> String {
   match refusal {
-    FormulaRequestRejected { cause: c } => sheet_request_cause_text(cause: c)
+    FormulaRequestRejected { cause: c } => gunbc.review_sheet_sheets.sheet_request_cause_text(cause: c)
     FormulaReadUnreadable { cause: c } => concat("FORMULA values.get failed: ", c as String)
     FormulaReadRangeUnqualified { range: r } =>
       concat("FORMULA values.get returned a range naming no tab: ", r)
     FormulaReadRangeRefused { range: r, refusal: f } =>
-      concat(a1_sheet_title_refusal_text(refusal: f), concat(": ", r))
+      concat(extdeps.google.sheets.a1_sheet_title_refusal_text(refusal: f), concat(": ", r))
     FormulaReadTabMismatch { requested: q, returned: g } =>
       concat(
         "FORMULA values.get returned tab ",
         concat(g as String, concat(" for requested tab ", q as String)),
       )
-    FormulaReadNotRowMajor { cause: c } => row_major_refusal_text(cause: c) as String
+    FormulaReadNotRowMajor { cause: c } => gunbc.review_sheet_values_actuator.row_major_refusal_text(cause: c) as String
   }
 }
 
 type FormulaWholeTabReading
   = FormulaWholeTabEmpty { observation: FormulaWholeTabObservation }
-  | FormulaWholeTabOccupied { spreadsheet_id: NonEmptyStr, tab: NonEmptyStr, first: OccupiedCell }
+  | FormulaWholeTabOccupied { spreadsheet_id: std.types.NonEmptyStr, tab: std.types.NonEmptyStr, first: OccupiedCell }
   | FormulaWholeTabRefused { refusal: FormulaWholeTabRefusal }
 
 type FormulaGridAdmission
-  = FormulaGridEmpty { tab: NonEmptyStr }
-  | FormulaGridOccupied { tab: NonEmptyStr, first: OccupiedCell }
+  = FormulaGridEmpty { tab: std.types.NonEmptyStr }
+  | FormulaGridOccupied { tab: std.types.NonEmptyStr, first: OccupiedCell }
   | FormulaGridRefused { refusal: FormulaWholeTabRefusal }
 
 type ReturnedTab
-  = ReturnedTabNamed { tab: NonEmptyStr }
+  = ReturnedTabNamed { tab: std.types.NonEmptyStr }
   | ReturnedTabUnnamed { refusal: FormulaWholeTabRefusal }
 
 fn returned_tab(range: String) -> ReturnedTab {
-  match a1_range_title_decode(range: range) {
-    A1TitleQualified { title: t, cells: _ } => ReturnedTabNamed { tab: t }
-    A1TitleWholeSheet { title: t } => ReturnedTabNamed { tab: t }
-    A1TitleUnqualified { text: _ } =>
+  match extdeps.google.sheets.a1_range_title_decode(range: range) {
+    extdeps.google.sheets.A1TitleQualified { title: t, cells: _ } => ReturnedTabNamed { tab: t }
+    extdeps.google.sheets.A1TitleWholeSheet { title: t } => ReturnedTabNamed { tab: t }
+    extdeps.google.sheets.A1TitleUnqualified { text: _ } =>
       ReturnedTabUnnamed { refusal: FormulaReadRangeUnqualified { range: range } }
-    A1TitleRefused { refusal: f } =>
+    extdeps.google.sheets.A1TitleRefused { refusal: f } =>
       ReturnedTabUnnamed { refusal: FormulaReadRangeRefused { range: range, refusal: f } }
   }
 }
 
-fn formula_grid_admit(requested: SheetA1Range, read: ValuesReadOutcome) -> FormulaGridAdmission {
+fn formula_grid_admit(requested: gunbc.review_sheet_sheets.SheetA1Range, read: gunbc.review_sheet_values_actuator.ValuesReadOutcome) -> FormulaGridAdmission {
   match read {
-    ValuesUnreadable { cause: c } => FormulaGridRefused { refusal: FormulaReadUnreadable { cause: c } }
-    ValuesRead { range: got } =>
+    gunbc.review_sheet_values_actuator.ValuesUnreadable { cause: c } => FormulaGridRefused { refusal: FormulaReadUnreadable { cause: c } }
+    gunbc.review_sheet_values_actuator.ValuesRead { range: got } =>
       match returned_tab(range: got.range) {
         ReturnedTabUnnamed { refusal: r } => FormulaGridRefused { refusal: r }
         ReturnedTabNamed { tab: t } =>
@@ -146,10 +109,10 @@ fn formula_grid_admit(requested: SheetA1Range, read: ValuesReadOutcome) -> Formu
               refusal: FormulaReadTabMismatch { requested: requested.tab, returned: t }
             }
           } else {
-            match value_range_row_major(r: got) {
-              RowsNotRowMajor { cause: c } =>
+            match gunbc.review_sheet_values_actuator.value_range_row_major(r: got) {
+              gunbc.review_sheet_values_actuator.RowsNotRowMajor { cause: c } =>
                 FormulaGridRefused { refusal: FormulaReadNotRowMajor { cause: c } }
-              RowsRead { rows: rows } =>
+              gunbc.review_sheet_values_actuator.RowsRead { rows: rows } =>
                 match first_occupied_cell(rows: rows) {
                   RowScanFound { found: c } => FormulaGridOccupied { tab: t, first: c }
                   RowScanClear => FormulaGridEmpty { tab: t }
@@ -160,16 +123,16 @@ fn formula_grid_admit(requested: SheetA1Range, read: ValuesReadOutcome) -> Formu
   }
 }
 
-fn formula_whole_tab_render_option() -> SheetsValueRenderOption {
-  RenderFormula
+fn formula_whole_tab_render_option() -> extdeps.google.sheets.SheetsValueRenderOption {
+  extdeps.google.sheets.RenderFormula
 }
 
 fn formula_reading_from_admission(
-  spreadsheet_id: NonEmptyStr,
+  spreadsheet_id: std.types.NonEmptyStr,
   admission: FormulaGridAdmission,
 ) -> FormulaWholeTabReading admit_callers: [
-  decl_ref(module_path: "gunbc.review_sheet_formula_observation", decl_name: "observe_formula_whole_tab"),
-  decl_ref(module_path: "test.claim.review_sheet_header_init_witness", decl_name: "an_occupied_admission_never_becomes_the_carrier")
+  std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_formula_observation", decl_name: "observe_formula_whole_tab"),
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_header_init_witness", decl_name: "an_occupied_admission_never_becomes_the_carrier")
 ] {
   match admission {
     FormulaGridRefused { refusal: r } => FormulaWholeTabRefused { refusal: r }
@@ -183,18 +146,18 @@ fn formula_reading_from_admission(
 }
 
 fn observe_formula_whole_tab(
-  spreadsheet_id: NonEmptyStr,
-  requested: SheetA1Range,
-) -> FormulaWholeTabReading uses net: Network {
-  match admit_whole_tab_request(requested: requested) {
-    WholeTabRequestRejected { cause: c } =>
+  spreadsheet_id: std.types.NonEmptyStr,
+  requested: gunbc.review_sheet_sheets.SheetA1Range,
+) -> FormulaWholeTabReading uses net: std.resources.Network {
+  match gunbc.review_sheet_sheets.admit_whole_tab_request(requested: requested) {
+    gunbc.review_sheet_sheets.WholeTabRequestRejected { cause: c } =>
       FormulaWholeTabRefused { refusal: FormulaRequestRejected { cause: c } }
-    WholeTabRequestEncoded { wire: a1 } =>
+    gunbc.review_sheet_sheets.WholeTabRequestEncoded { wire: a1 } =>
       formula_reading_from_admission(
         spreadsheet_id: spreadsheet_id,
         admission: formula_grid_admit(
           requested: requested,
-          read: read_values_rendered(
+          read: gunbc.review_sheet_values_actuator.read_values_rendered(
             spreadsheet_id: spreadsheet_id,
             a1: a1,
             render: formula_whole_tab_render_option(),

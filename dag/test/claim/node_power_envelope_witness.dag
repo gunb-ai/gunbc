@@ -1,682 +1,541 @@
 module test.claim.node_power_envelope_witness
 
-import std.types { Bool, Int, NonEmptyStr }
-import std.nat { Nat }
-import std.measure {
-  nanosecond,
-  ByteSize,
-  Bandwidth,
-  bandwidth_count,
-  byte_size,
-  byte_size_count,
-  megatransfers_per_second,
-  celsius,
-  megatransfers_per_second_count,
-  milliampere,
-  millivolt,
-  milliwatt,
-  milliwatt_count,
-  gibibyte,
-  gibibyte_to_byte_size,
-  permille,
-  watt,
-  watt_count,
-}
-import extdeps.vendor.sk_hynix { sk_hynix }
-import extdeps.vendor.amd { amd }
-import extdeps.memory.jedec { ddr4_generation_catalog, ddr4_normal_refresh_band, ddr4_extended_refresh_band, Ddr4RefreshBand }
-import extdeps.cited_field { NeedsReading, FromCitedFigure, RowField }
-import product.breakout_leg_programming { fs_nvidia_eth_leg_coding_standing }
-import extdeps.memory.types {
-  DramModuleCatalogRow,
-  Registered,
-  Unbuffered,
-  bit_width,
-  dram_generation_ddr4,
-  dram_generation_ddr5,
-  dram_module_is_realizable,
-  dram_module_required_die_density,
-  MonolithicDie,
-  DramClassPowerBound,
-  DramModuleClass,
-  DramCurrentProfile,
-  DramPartCurrentEvidence,
-}
-import product.dimm_class_power_bound { ddr4_class_power_bounds, dimm_class_bound_standing }
-import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_max_m12830_usage_power, altra_q8030_catalog }
-import extdeps.cpu.ampere_altra_memory_controller {
-  altra_memory_max_data_rate,
-}
-import extdeps.cpu.ampere_altra_platform_hw_design.platform { OneDimmPerChannel, TwoDimmsPerChannel }
-import extdeps.ocp.mt_jade.platform {
-  mt_jade_dimm_speed_at_two_dpc,
-}
-import gunbc.memory_provisioning {
-  FullChannel,
-  PopulationOption,
-  asrock_altrad8ud_1l2t_geometry,
-  mt_collins_per_socket_geometry,
-}
-import std.optional { Absent, Present }
-import extdeps.external_authority { CitedFigureStanding, ExternalAuthority, CitedToAuthority, ObservedByReceipt, TranscribedUncited }
-import extdeps.uri { Uri, File }
-import extdeps.power.eighty_plus { Gold }
-import product.node_power_envelope {
-  ChannelClockAdmitted,
-  ChannelClockUnresolved,
-  RankSpecificRateMissing,
-  RankSpecificRateUncited,
-  DerivationReadsHigh,
-  EnvelopeAgrees,
-  MemoryBandwidthDerived,
-  MemoryBandwidthUnresolved,
-  MemoryElectricalContext,
-  TwoDpcRateCeiling,
-  TwoDpcRateCeilingTable,
-  altra_two_dpc_ceilings,
-  cited_channel_clock,
-  NodeElectricalInputs,
-  AmbiguousClassBound,
-  CpuUsageEvidenceForeign,
-  CpuUsageEvidenceForeignToCpu,
-  NodePsuAdequacyDerived,
-  NodePsuAdequacyUndecidable,
-  UncitedPartEvidenceAndNoClassBound,
-  PsuAdequate,
-  PsuUndersized,
-  WallPowerDerived,
-  WallPowerMeasured,
-  derived_wall_power,
-  envelope_divergence,
-  memory_bandwidth,
-  DerivedWallPowerReading,
-  DerivedWallPowerRefused,
-  MemoryModuleUnread,
-  NodeDrawDerived,
-  NodeDrawRefused,
-  PopulationModuleRead,
-  PopulationModuleUnread,
-  PsuUndecidable,
-  CpuDesignWorstCase,
-  CpuPartialUtilisation,
-  CpuPowerUnresolved,
-  CpuRatedUsageWorkload,
-  CpuPowerDerived,
-  CpuPowerRefused,
-  CpuPowerScaledToClock,
-  DimmLoad,
-  DramCaseTemperature,
-  refresh_band_for,
-  RefreshBandSelected,
-  refresh_band_from_rows,
-  band_multiplier,
-  RefreshBandNotRead,
-  RefreshBandBeyondSpecification,
-  TemperatureBeyondExtendedBand,
-  RefreshBandLimitUnestablished,
-  RefreshBandLimitObservedOnly,
-  DimmPowerEvidence,
-  DimmPowerFromClassBound,
-  DimmPowerFromPartCurrents,
-  DimmPowerRefused,
-  DimmTraffic,
-  DimmActivation,
-  ActivationEstablished,
-  ActivationNotEstablished,
-  ActivationDutyUnestablished,
-  ActivationDutyOutOfRange,
-  UnsupportedDramGeneration,
-  dimm_power_over_bands,
-  MemoryPowerUnresolved,
-  NoPartEvidenceAndNoClassBound,
-  TrafficExceedsModulePeak,
-  cpu_power,
-  dimm_power,
-  memory_power,
-  MemoryPowerDerived,
-  MemoryPowerRefused,
-  node_draw,
-  node_memory_capacity,
-  populated_dimms_per_channel,
-  psu_adequacy,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data stick_32g: ByteSize = byte_size(count: 34359738368)
+data stick_32g: std.measure.ByteSize = std.measure.byte_size(count: 34359738368)
 
-data mod_2rx4_32g: DramModuleCatalogRow = DramModuleCatalogRow {
+data mod_2rx4_32g: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: "GENERIC-32G-2RX4-3200",
-  manufacturer: sk_hynix,
-  generation: dram_generation_ddr4,
+  manufacturer: extdeps.vendor.sk_hynix.sk_hynix,
+  generation: extdeps.memory.types.dram_generation_ddr4,
   capacity_bytes: stick_32g,
   data_rate_mts: 3200,
   ecc: true,
-  buffering: Registered,
-  die_stacking: MonolithicDie,
-  chip_width: bit_width(count: 4),
+  buffering: extdeps.memory.types.Registered,
+  die_stacking: extdeps.memory.types.MonolithicDie,
+  chip_width: std.measure.bit_width(count: 4),
   rank_count: 2,
 }
 
-data mod_1rx4_16g: DramModuleCatalogRow = DramModuleCatalogRow {
+data mod_1rx4_16g: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: "HMA82GR7AFR4N-VK",
-  manufacturer: sk_hynix,
-  generation: dram_generation_ddr4,
-  capacity_bytes: byte_size(count: 17179869184),
+  manufacturer: extdeps.vendor.sk_hynix.sk_hynix,
+  generation: extdeps.memory.types.dram_generation_ddr4,
+  capacity_bytes: std.measure.byte_size(count: 17179869184),
   data_rate_mts: 2666,
   ecc: true,
-  buffering: Registered,
-  die_stacking: MonolithicDie,
-  chip_width: bit_width(count: 4),
+  buffering: extdeps.memory.types.Registered,
+  die_stacking: extdeps.memory.types.MonolithicDie,
+  chip_width: std.measure.bit_width(count: 4),
   rank_count: 1,
 }
 
-data mod_1rx8_32g_impossible: DramModuleCatalogRow = DramModuleCatalogRow {
+data mod_1rx8_32g_impossible: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: "FAKE-32G-1RX8-3200",
-  manufacturer: sk_hynix,
-  generation: dram_generation_ddr4,
+  manufacturer: extdeps.vendor.sk_hynix.sk_hynix,
+  generation: extdeps.memory.types.dram_generation_ddr4,
   capacity_bytes: stick_32g,
   data_rate_mts: 3200,
   ecc: true,
-  buffering: Registered,
-  die_stacking: MonolithicDie,
-  chip_width: bit_width(count: 8),
+  buffering: extdeps.memory.types.Registered,
+  die_stacking: extdeps.memory.types.MonolithicDie,
+  chip_width: std.measure.bit_width(count: 8),
   rank_count: 1,
 }
 
-data altrad8ud_context: MemoryElectricalContext = MemoryElectricalContext {
-  geometry: asrock_altrad8ud_1l2t_geometry,
-  max_data_rate: altra_memory_max_data_rate,
-  two_dpc_ceilings: altra_two_dpc_ceilings,
+data altrad8ud_context: product.node_power_envelope.MemoryElectricalContext = product.node_power_envelope.MemoryElectricalContext {
+  geometry: gunbc.memory_provisioning.asrock_altrad8ud_1l2t_geometry,
+  max_data_rate: extdeps.cpu.ampere_altra_memory_controller.altra_memory_max_data_rate,
+  two_dpc_ceilings: product.node_power_envelope.altra_two_dpc_ceilings,
 }
 
-data mt_collins_context: MemoryElectricalContext = MemoryElectricalContext {
-  geometry: mt_collins_per_socket_geometry,
-  max_data_rate: altra_memory_max_data_rate,
-  two_dpc_ceilings: altra_two_dpc_ceilings,
+data mt_collins_context: product.node_power_envelope.MemoryElectricalContext = product.node_power_envelope.MemoryElectricalContext {
+  geometry: gunbc.memory_provisioning.mt_collins_per_socket_geometry,
+  max_data_rate: extdeps.cpu.ampere_altra_memory_controller.altra_memory_max_data_rate,
+  two_dpc_ceilings: product.node_power_envelope.altra_two_dpc_ceilings,
 }
 
-data fixture_admitted_two_dpc_ceilings: TwoDpcRateCeilingTable = TwoDpcRateCeilingTable {
+data fixture_admitted_two_dpc_ceilings: product.node_power_envelope.TwoDpcRateCeilingTable = product.node_power_envelope.TwoDpcRateCeilingTable {
   rows: [
-    TwoDpcRateCeiling { min_rank_count: 2, ceiling: megatransfers_per_second(count: 4000) },
-    TwoDpcRateCeiling { min_rank_count: 4, ceiling: megatransfers_per_second(count: 2500) },
+    product.node_power_envelope.TwoDpcRateCeiling { min_rank_count: 2, ceiling: std.measure.megatransfers_per_second(count: 4000) },
+    product.node_power_envelope.TwoDpcRateCeiling { min_rank_count: 4, ceiling: std.measure.megatransfers_per_second(count: 2500) },
   ],
-  evidence: CitedToAuthority {
-    authority: ExternalAuthority {
-      uri: Uri {
-        scheme: File,
+  evidence: extdeps.external_authority.CitedToAuthority {
+    authority: extdeps.external_authority.ExternalAuthority {
+      uri: extdeps.uri.Uri {
+        scheme: extdeps.uri.File,
         locator: "dag/test/claim/node_power_envelope_witness.dag#fixture_admitted_two_dpc_ceilings",
       },
     },
   },
 }
 
-data fixture_admitted_two_dpc_context: MemoryElectricalContext = MemoryElectricalContext {
-  geometry: mt_collins_per_socket_geometry,
-  max_data_rate: altra_memory_max_data_rate,
+data fixture_admitted_two_dpc_context: product.node_power_envelope.MemoryElectricalContext = product.node_power_envelope.MemoryElectricalContext {
+  geometry: gunbc.memory_provisioning.mt_collins_per_socket_geometry,
+  max_data_rate: extdeps.cpu.ampere_altra_memory_controller.altra_memory_max_data_rate,
   two_dpc_ceilings: fixture_admitted_two_dpc_ceilings,
 }
 
-data fixture_uncited_two_dpc_context: MemoryElectricalContext = MemoryElectricalContext {
-  geometry: mt_collins_per_socket_geometry,
-  max_data_rate: altra_memory_max_data_rate,
-  two_dpc_ceilings: TwoDpcRateCeilingTable {
+data fixture_uncited_two_dpc_context: product.node_power_envelope.MemoryElectricalContext = product.node_power_envelope.MemoryElectricalContext {
+  geometry: gunbc.memory_provisioning.mt_collins_per_socket_geometry,
+  max_data_rate: extdeps.cpu.ampere_altra_memory_controller.altra_memory_max_data_rate,
+  two_dpc_ceilings: product.node_power_envelope.TwoDpcRateCeilingTable {
     rows: fixture_admitted_two_dpc_ceilings.rows,
-    evidence: TranscribedUncited {
-      read_obligation: "fixture rank rows lack an operating-rate authority" as NonEmptyStr,
+    evidence: extdeps.external_authority.TranscribedUncited {
+      read_obligation: "fixture rank rows lack an operating-rate authority" as std.types.NonEmptyStr,
     },
   },
 }
 
-data sixteen_module_population: PopulationOption = PopulationOption {
+data sixteen_module_population: gunbc.memory_provisioning.PopulationOption = gunbc.memory_provisioning.PopulationOption {
   module: mod_2rx4_32g,
   dimm_count: 16,
-  coverage: FullChannel { topology: TwoDimmsPerChannel },
-  total_bytes: byte_size(count: 549755813888),
-  margin_bytes: byte_size(count: 0),
+  coverage: gunbc.memory_provisioning.FullChannel { topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel },
+  total_bytes: std.measure.byte_size(count: 549755813888),
+  margin_bytes: std.measure.byte_size(count: 0),
 }
 
-data sixteen_module_1rx4_population: PopulationOption = PopulationOption {
+data sixteen_module_1rx4_population: gunbc.memory_provisioning.PopulationOption = gunbc.memory_provisioning.PopulationOption {
   module: mod_1rx4_16g,
   dimm_count: 8,
-  coverage: FullChannel { topology: OneDimmPerChannel },
-  total_bytes: byte_size(count: 137438953472),
-  margin_bytes: byte_size(count: 0),
+  coverage: gunbc.memory_provisioning.FullChannel { topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel },
+  total_bytes: std.measure.byte_size(count: 137438953472),
+  margin_bytes: std.measure.byte_size(count: 0),
 }
 
-data eight_module_population: PopulationOption = PopulationOption {
+data eight_module_population: gunbc.memory_provisioning.PopulationOption = gunbc.memory_provisioning.PopulationOption {
   module: mod_2rx4_32g,
   dimm_count: 8,
-  coverage: FullChannel { topology: OneDimmPerChannel },
-  total_bytes: byte_size(count: 274877906944),
-  margin_bytes: byte_size(count: 0),
+  coverage: gunbc.memory_provisioning.FullChannel { topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel },
+  total_bytes: std.measure.byte_size(count: 274877906944),
+  margin_bytes: std.measure.byte_size(count: 0),
 }
 
-fn node_wall(inputs: NodeElectricalInputs) -> Int {
-  match node_draw(inputs: inputs) {
-    NodeDrawDerived { dc_load: _, wall_draw: w, standings: _ } => watt_count(w: w)
-    NodeDrawRefused { cause: _ } => 0 - 1
+fn node_wall(inputs: product.node_power_envelope.NodeElectricalInputs) -> Int {
+  match product.node_power_envelope.node_draw(inputs: inputs) {
+    product.node_power_envelope.NodeDrawDerived { dc_load: _, wall_draw: w, standings: _ } => std.measure.watt_count(w: w)
+    product.node_power_envelope.NodeDrawRefused { cause: _ } => 0 - 1
   }
 }
 
-data idle_normal_load: DimmLoad = DimmLoad {
-  traffic: DimmTraffic { read: Bandwidth { count: 0 }, write: Bandwidth { count: 0 }, activation: ActivationEstablished { duty: permille(count: 0), standing: fixture_profile_standing } },
-  case_temperature: DramCaseTemperature { tcase: celsius(count: 60) },
+data idle_normal_load: product.node_power_envelope.DimmLoad = product.node_power_envelope.DimmLoad {
+  traffic: product.node_power_envelope.DimmTraffic { read: std.measure.Bandwidth { count: 0 }, write: std.measure.Bandwidth { count: 0 }, activation: product.node_power_envelope.ActivationEstablished { duty: std.measure.permille(count: 0), standing: fixture_profile_standing } },
+  case_temperature: product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 60) },
 }
 
-data class_bound_only_evidence: DimmPowerEvidence = DimmPowerEvidence {
+data class_bound_only_evidence: product.node_power_envelope.DimmPowerEvidence = product.node_power_envelope.DimmPowerEvidence {
   parts: [],
-  class_bounds: ddr4_class_power_bounds,
+  class_bounds: product.dimm_class_power_bound.ddr4_class_power_bounds,
 }
 
-data q8030_node: NodeElectricalInputs = NodeElectricalInputs {
+data q8030_node: product.node_power_envelope.NodeElectricalInputs = product.node_power_envelope.NodeElectricalInputs {
   label: "altrad8ud-q8030",
   sockets: 1,
-  cpu: altra_q8030_catalog,
+  cpu: extdeps.cpu.ampere.altra_q8030_catalog,
   context: altrad8ud_context,
-  memory: PopulationModuleRead { population: eight_module_population },
+  memory: product.node_power_envelope.PopulationModuleRead { population: eight_module_population },
   dimm_load: idle_normal_load,
   dimm_evidence: class_bound_only_evidence,
-  cpu_load: CpuDesignWorstCase,
-  cpu_power_cap: Absent,
-  board_idle_draw: watt(count: 30),
-  psu_rated_output: watt(count: 550),
-  psu_efficiency: Gold,
+  cpu_load: product.node_power_envelope.CpuDesignWorstCase,
+  cpu_power_cap: std.optional.Absent,
+  board_idle_draw: std.measure.watt(count: 30),
+  psu_rated_output: std.measure.watt(count: 550),
+  psu_efficiency: extdeps.power.eighty_plus.Gold,
 }
 
-fn two_dpc_clock_is_unresolved(rank_count: Nat) -> Bool {
-  match cited_channel_clock(
+fn two_dpc_clock_is_unresolved(rank_count: std.nat.Nat) -> Bool {
+  match product.node_power_envelope.cited_channel_clock(
     context: mt_collins_context,
     dimms_per_channel: 2,
     rank_count: rank_count,
   ) {
-    ChannelClockUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
+    product.node_power_envelope.ChannelClockUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
       d == 2
         && r == rank_count
-        && megatransfers_per_second_count(r: m) == 3200
+        && std.measure.megatransfers_per_second_count(r: m) == 3200
         && match c {
-          RankSpecificRateMissing => true
-          RankSpecificRateUncited { read_obligation: _ } => false
+          product.node_power_envelope.RankSpecificRateMissing => true
+          product.node_power_envelope.RankSpecificRateUncited { read_obligation: _ } => false
         }
-    ChannelClockAdmitted { rate: _ } => false
+    product.node_power_envelope.ChannelClockAdmitted { rate: _ } => false
   }
 }
 
 test fn one_dpc_admits_the_platform_capability() -> Bool {
-  match cited_channel_clock(
+  match product.node_power_envelope.cited_channel_clock(
     context: mt_collins_context,
     dimms_per_channel: 1,
     rank_count: 2,
   ) {
-    ChannelClockAdmitted { rate: r } => megatransfers_per_second_count(r: r) == 3200
-    ChannelClockUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
+    product.node_power_envelope.ChannelClockAdmitted { rate: r } => std.measure.megatransfers_per_second_count(r: r) == 3200
+    product.node_power_envelope.ChannelClockUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
   }
 }
 
 test fn emptying_rank_specific_ceiling_rows_does_not_admit_an_effective_rate() -> Bool {
-  count(altra_two_dpc_ceilings.rows) == 0
+  count(product.node_power_envelope.altra_two_dpc_ceilings.rows) == 0
     && two_dpc_clock_is_unresolved(rank_count: 1)
     && two_dpc_clock_is_unresolved(rank_count: 2)
     && two_dpc_clock_is_unresolved(rank_count: 4)
-    && match memory_bandwidth(context: mt_collins_context, population: sixteen_module_population) {
-      MemoryBandwidthUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
+    && match product.node_power_envelope.memory_bandwidth(context: mt_collins_context, population: sixteen_module_population) {
+      product.node_power_envelope.MemoryBandwidthUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
         d == 2
           && r == 2
-          && megatransfers_per_second_count(r: m) == 3200
+          && std.measure.megatransfers_per_second_count(r: m) == 3200
           && match c {
-            RankSpecificRateMissing => true
-            RankSpecificRateUncited { read_obligation: _ } => false
+            product.node_power_envelope.RankSpecificRateMissing => true
+            product.node_power_envelope.RankSpecificRateUncited { read_obligation: _ } => false
           }
-      MemoryBandwidthDerived { bandwidth: _ } => false
+      product.node_power_envelope.MemoryBandwidthDerived { bandwidth: _ } => false
     }
 }
 
 test fn a_rank_specific_ceiling_row_admits_the_capped_effective_rate() -> Bool {
-  match cited_channel_clock(
+  match product.node_power_envelope.cited_channel_clock(
     context: fixture_admitted_two_dpc_context,
     dimms_per_channel: 2,
     rank_count: 1,
   ) {
-    ChannelClockUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
+    product.node_power_envelope.ChannelClockUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
       d == 2
         && r == 1
-        && megatransfers_per_second_count(r: m) == 3200
+        && std.measure.megatransfers_per_second_count(r: m) == 3200
         && match c {
-          RankSpecificRateMissing => true
-          RankSpecificRateUncited { read_obligation: _ } => false
+          product.node_power_envelope.RankSpecificRateMissing => true
+          product.node_power_envelope.RankSpecificRateUncited { read_obligation: _ } => false
         }
-    ChannelClockAdmitted { rate: _ } => false
+    product.node_power_envelope.ChannelClockAdmitted { rate: _ } => false
   }
-    && match cited_channel_clock(
+    && match product.node_power_envelope.cited_channel_clock(
       context: fixture_admitted_two_dpc_context,
       dimms_per_channel: 2,
       rank_count: 2,
     ) {
-      ChannelClockAdmitted { rate: r } => megatransfers_per_second_count(r: r) == 3200
-      ChannelClockUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
+      product.node_power_envelope.ChannelClockAdmitted { rate: r } => std.measure.megatransfers_per_second_count(r: r) == 3200
+      product.node_power_envelope.ChannelClockUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
     }
-    && match cited_channel_clock(
+    && match product.node_power_envelope.cited_channel_clock(
       context: fixture_admitted_two_dpc_context,
       dimms_per_channel: 2,
       rank_count: 4,
     ) {
-      ChannelClockAdmitted { rate: r } => megatransfers_per_second_count(r: r) == 2500
-      ChannelClockUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
+      product.node_power_envelope.ChannelClockAdmitted { rate: r } => std.measure.megatransfers_per_second_count(r: r) == 2500
+      product.node_power_envelope.ChannelClockUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
     }
 }
 
 test fn uncited_rank_specific_rows_do_not_admit_an_effective_rate() -> Bool {
-  match cited_channel_clock(
+  match product.node_power_envelope.cited_channel_clock(
     context: fixture_uncited_two_dpc_context,
     dimms_per_channel: 2,
     rank_count: 2,
   ) {
-    ChannelClockAdmitted { rate: _ } => false
-    ChannelClockUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
-      d == 2 && r == 2 && megatransfers_per_second_count(r: m) == 3200
+    product.node_power_envelope.ChannelClockAdmitted { rate: _ } => false
+    product.node_power_envelope.ChannelClockUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
+      d == 2 && r == 2 && std.measure.megatransfers_per_second_count(r: m) == 3200
         && match c {
-          RankSpecificRateMissing => false
-          RankSpecificRateUncited { read_obligation: obligation } =>
+          product.node_power_envelope.RankSpecificRateMissing => false
+          product.node_power_envelope.RankSpecificRateUncited { read_obligation: obligation } =>
             obligation == "fixture rank rows lack an operating-rate authority"
         }
   }
-    && match memory_bandwidth(
+    && match product.node_power_envelope.memory_bandwidth(
       context: fixture_uncited_two_dpc_context,
       population: sixteen_module_population,
     ) {
-      MemoryBandwidthDerived { bandwidth: _ } => false
-      MemoryBandwidthUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
-        d == 2 && r == 2 && megatransfers_per_second_count(r: m) == 3200
+      product.node_power_envelope.MemoryBandwidthDerived { bandwidth: _ } => false
+      product.node_power_envelope.MemoryBandwidthUnresolved { dimms_per_channel: d, rank_count: r, platform_max: m, cause: c } =>
+        d == 2 && r == 2 && std.measure.megatransfers_per_second_count(r: m) == 3200
           && match c {
-            RankSpecificRateMissing => false
-            RankSpecificRateUncited { read_obligation: obligation } =>
+            product.node_power_envelope.RankSpecificRateMissing => false
+            product.node_power_envelope.RankSpecificRateUncited { read_obligation: obligation } =>
               obligation == "fixture rank rows lack an operating-rate authority"
           }
     }
 }
 
 test fn the_two_dpc_ceilings_are_empty_because_ampere_publishes_no_rank_derate() -> Bool {
-  count(altra_two_dpc_ceilings.rows) == 0
-    && match altra_two_dpc_ceilings.evidence {
-      CitedToAuthority { authority: _ } => false
-      TranscribedUncited { read_obligation: _ } => true
-      ObservedByReceipt { observed: _ } => false
+  count(product.node_power_envelope.altra_two_dpc_ceilings.rows) == 0
+    && match product.node_power_envelope.altra_two_dpc_ceilings.evidence {
+      extdeps.external_authority.CitedToAuthority { authority: _ } => false
+      extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
+      extdeps.external_authority.ObservedByReceipt { observed: _ } => false
     }
-    && megatransfers_per_second_count(r: altra_memory_max_data_rate) == 3200
-    && megatransfers_per_second_count(r: mt_jade_dimm_speed_at_two_dpc) == 3200
+    && std.measure.megatransfers_per_second_count(r: extdeps.cpu.ampere_altra_memory_controller.altra_memory_max_data_rate) == 3200
+    && std.measure.megatransfers_per_second_count(r: extdeps.ocp.mt_jade.platform.mt_jade_dimm_speed_at_two_dpc) == 3200
 }
 
 test fn the_populated_depth_is_read_from_the_population() -> Bool {
-  populated_dimms_per_channel(population: sixteen_module_population) == 2
-    && populated_dimms_per_channel(population: eight_module_population) == 1
+  product.node_power_envelope.populated_dimms_per_channel(population: sixteen_module_population) == 2
+    && product.node_power_envelope.populated_dimms_per_channel(population: eight_module_population) == 1
 }
 
 test fn psu_sizing_is_computed_from_the_cited_tdp() -> Bool {
-  (match memory_power(population: eight_module_population, evidence: class_bound_only_evidence, load: idle_normal_load) {
-    MemoryPowerDerived { power: p, grounds: _ } => watt_count(w: p) == 64
-    MemoryPowerRefused { cause: _ } => false
+  (match product.node_power_envelope.memory_power(population: eight_module_population, evidence: class_bound_only_evidence, load: idle_normal_load) {
+    product.node_power_envelope.MemoryPowerDerived { power: p, grounds: _ } => std.measure.watt_count(w: p) == 64
+    product.node_power_envelope.MemoryPowerRefused { cause: _ } => false
   })
     && node_wall(inputs: q8030_node) == 283
-    && match psu_adequacy(inputs: q8030_node) {
-      NodePsuAdequacyDerived { verdict: v, standings: _ } =>
+    && match product.node_power_envelope.psu_adequacy(inputs: q8030_node) {
+      product.node_power_envelope.NodePsuAdequacyDerived { verdict: v, standings: _ } =>
         match v {
-          PsuAdequate { dc_load: dc, rated: _, headroom: h } => watt_count(w: dc) == 255 && watt_count(w: h) == 295
-          PsuUndersized { dc_load: _, rated: _, shortfall: _ } => false
-          PsuUndecidable { cause: _ } => false
+          product.node_power_envelope.PsuAdequate { dc_load: dc, rated: _, headroom: h } => std.measure.watt_count(w: dc) == 255 && std.measure.watt_count(w: h) == 295
+          product.node_power_envelope.PsuUndersized { dc_load: _, rated: _, shortfall: _ } => false
+          product.node_power_envelope.PsuUndecidable { cause: _ } => false
         }
-      NodePsuAdequacyUndecidable { cause: _ } => false
+      product.node_power_envelope.NodePsuAdequacyUndecidable { cause: _ } => false
     }
 }
 
 test fn an_undersized_supply_reports_its_shortfall() -> Bool {
-  let small = NodeElectricalInputs {
+  let small = product.node_power_envelope.NodeElectricalInputs {
     label: "altrad8ud-q8030-undersized",
     sockets: 1,
-    cpu: altra_q8030_catalog,
+    cpu: extdeps.cpu.ampere.altra_q8030_catalog,
     context: altrad8ud_context,
-    memory: PopulationModuleRead { population: eight_module_population },
+    memory: product.node_power_envelope.PopulationModuleRead { population: eight_module_population },
     dimm_load: idle_normal_load,
   dimm_evidence: class_bound_only_evidence,
-  cpu_load: CpuDesignWorstCase,
-  cpu_power_cap: Absent,
-    board_idle_draw: watt(count: 30),
-    psu_rated_output: watt(count: 250),
-    psu_efficiency: Gold,
+  cpu_load: product.node_power_envelope.CpuDesignWorstCase,
+  cpu_power_cap: std.optional.Absent,
+    board_idle_draw: std.measure.watt(count: 30),
+    psu_rated_output: std.measure.watt(count: 250),
+    psu_efficiency: extdeps.power.eighty_plus.Gold,
   }
-  match psu_adequacy(inputs: small) {
-    NodePsuAdequacyDerived { verdict: v, standings: _ } =>
+  match product.node_power_envelope.psu_adequacy(inputs: small) {
+    product.node_power_envelope.NodePsuAdequacyDerived { verdict: v, standings: _ } =>
       match v {
-        PsuUndersized { dc_load: dc, rated: r, shortfall: s } =>
-          watt_count(w: dc) == 255 && watt_count(w: r) == 250 && watt_count(w: s) == 5
-        PsuAdequate { dc_load: _, rated: _, headroom: _ } => false
-        PsuUndecidable { cause: _ } => false
+        product.node_power_envelope.PsuUndersized { dc_load: dc, rated: r, shortfall: s } =>
+          std.measure.watt_count(w: dc) == 255 && std.measure.watt_count(w: r) == 250 && std.measure.watt_count(w: s) == 5
+        product.node_power_envelope.PsuAdequate { dc_load: _, rated: _, headroom: _ } => false
+        product.node_power_envelope.PsuUndecidable { cause: _ } => false
       }
-    NodePsuAdequacyUndecidable { cause: _ } => false
+    product.node_power_envelope.NodePsuAdequacyUndecidable { cause: _ } => false
   }
 }
 
 test fn memory_bandwidth_is_derived_from_the_populated_topology() -> Bool {
-  match memory_bandwidth(context: altrad8ud_context, population: eight_module_population) {
-    MemoryBandwidthDerived { bandwidth: b } => bandwidth_count(b: b) == 204800000000
-    MemoryBandwidthUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
+  match product.node_power_envelope.memory_bandwidth(context: altrad8ud_context, population: eight_module_population) {
+    product.node_power_envelope.MemoryBandwidthDerived { bandwidth: b } => std.measure.bandwidth_count(b: b) == 204800000000
+    product.node_power_envelope.MemoryBandwidthUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
   }
 }
 
 test fn a_single_rank_population_does_not_reach_the_rated_bus() -> Bool {
-  match memory_bandwidth(context: altrad8ud_context, population: sixteen_module_1rx4_population) {
-    MemoryBandwidthUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
-    MemoryBandwidthDerived { bandwidth: single } =>
-      match memory_bandwidth(context: altrad8ud_context, population: eight_module_population) {
-        MemoryBandwidthUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
-        MemoryBandwidthDerived { bandwidth: dual } =>
-          bandwidth_count(b: single) < bandwidth_count(b: dual)
+  match product.node_power_envelope.memory_bandwidth(context: altrad8ud_context, population: sixteen_module_1rx4_population) {
+    product.node_power_envelope.MemoryBandwidthUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
+    product.node_power_envelope.MemoryBandwidthDerived { bandwidth: single } =>
+      match product.node_power_envelope.memory_bandwidth(context: altrad8ud_context, population: eight_module_population) {
+        product.node_power_envelope.MemoryBandwidthUnresolved { dimms_per_channel: _, rank_count: _, platform_max: _, cause: _ } => false
+        product.node_power_envelope.MemoryBandwidthDerived { bandwidth: dual } =>
+          std.measure.bandwidth_count(b: single) < std.measure.bandwidth_count(b: dual)
       }
   }
 }
 
 test fn realizability_rejects_an_impossible_sku() -> Bool {
-  dram_module_is_realizable(module: mod_2rx4_32g, jedec: ddr4_generation_catalog)
-    && !dram_module_is_realizable(module: mod_1rx8_32g_impossible, jedec: ddr4_generation_catalog)
+  extdeps.memory.types.dram_module_is_realizable(module: mod_2rx4_32g, jedec: extdeps.memory.jedec.ddr4_generation_catalog)
+    && !extdeps.memory.types.dram_module_is_realizable(module: mod_1rx8_32g_impossible, jedec: extdeps.memory.jedec.ddr4_generation_catalog)
 }
 
 test fn a_real_part_computes_a_real_die_density() -> Bool {
-  byte_size_count(b: dram_module_required_die_density(module: mod_1rx4_16g)) == 1073741824
+  std.measure.byte_size_count(b: extdeps.memory.types.dram_module_required_die_density(module: mod_1rx4_16g)) == 1073741824
 }
 
 test fn a_measurement_beside_the_derivation_reports_the_divergence() -> Bool {
-  let derived = match derived_wall_power(inputs: q8030_node) {
-    DerivedWallPowerReading { reading: r } => r
-    DerivedWallPowerRefused { cause: _ } => WallPowerMeasured { watts: watt(count: 0), host: "unreachable" as NonEmptyStr, observed_at: 0 }
+  let derived = match product.node_power_envelope.derived_wall_power(inputs: q8030_node) {
+    product.node_power_envelope.DerivedWallPowerReading { reading: r } => r
+    product.node_power_envelope.DerivedWallPowerRefused { cause: _ } => product.node_power_envelope.WallPowerMeasured { watts: std.measure.watt(count: 0), host: "unreachable" as std.types.NonEmptyStr, observed_at: 0 }
   }
-  let measured_low = WallPowerMeasured {
-    watts: watt(count: 250),
-    host: "srv1" as NonEmptyStr,
+  let measured_low = product.node_power_envelope.WallPowerMeasured {
+    watts: std.measure.watt(count: 250),
+    host: "srv1" as std.types.NonEmptyStr,
     observed_at: 1786600000000,
   }
-  let measured_equal = WallPowerMeasured {
-    watts: watt(count: 283),
-    host: "srv1" as NonEmptyStr,
+  let measured_equal = product.node_power_envelope.WallPowerMeasured {
+    watts: std.measure.watt(count: 283),
+    host: "srv1" as std.types.NonEmptyStr,
     observed_at: 1786600000000,
   }
-  match envelope_divergence(derived: derived, measured: measured_low) {
-    DerivationReadsHigh { derived: d, measured: m, excess: e } =>
-      watt_count(w: d) == 283 && watt_count(w: m) == 250 && watt_count(w: e) == 33
+  match product.node_power_envelope.envelope_divergence(derived: derived, measured: measured_low) {
+    product.node_power_envelope.DerivationReadsHigh { derived: d, measured: m, excess: e } =>
+      std.measure.watt_count(w: d) == 283 && std.measure.watt_count(w: m) == 250 && std.measure.watt_count(w: e) == 33
     _ => false
   }
-    && match envelope_divergence(derived: derived, measured: measured_equal) {
-      EnvelopeAgrees { watts: w } => watt_count(w: w) == 283
+    && match product.node_power_envelope.envelope_divergence(derived: derived, measured: measured_equal) {
+      product.node_power_envelope.EnvelopeAgrees { watts: w } => std.measure.watt_count(w: w) == 283
       _ => false
     }
 }
 
-data sixty_four_gib_stick: ByteSize = byte_size(count: 68719476736)
+data sixty_four_gib_stick: std.measure.ByteSize = std.measure.byte_size(count: 68719476736)
 
-data pending_altrad8ud_m12830_node: NodeElectricalInputs = NodeElectricalInputs {
+data pending_altrad8ud_m12830_node: product.node_power_envelope.NodeElectricalInputs = product.node_power_envelope.NodeElectricalInputs {
   label: "altrad8ud-m12830-8x64",
   sockets: 1,
-  cpu: altra_max_m12830_catalog,
+  cpu: extdeps.cpu.ampere.altra_max_m12830_catalog,
   context: altrad8ud_context,
-  memory: PopulationModuleUnread {
+  memory: product.node_power_envelope.PopulationModuleUnread {
     stick_capacity: sixty_four_gib_stick,
     dimm_count: 8,
     read_obligation: "read the part number off an arriving 64 GiB RDIMM and cite its catalog row: rank count and DRAM device width decide the chip count per rank, and a 64 GiB DDR4 module may be 2Rx4, 4Rx4 or stacked-die",
   },
   dimm_load: idle_normal_load,
   dimm_evidence: class_bound_only_evidence,
-  cpu_load: CpuDesignWorstCase,
-  cpu_power_cap: Absent,
-  board_idle_draw: watt(count: 30),
-  psu_rated_output: watt(count: 550),
-  psu_efficiency: Gold,
+  cpu_load: product.node_power_envelope.CpuDesignWorstCase,
+  cpu_power_cap: std.optional.Absent,
+  board_idle_draw: std.measure.watt(count: 30),
+  psu_rated_output: std.measure.watt(count: 550),
+  psu_efficiency: extdeps.power.eighty_plus.Gold,
 }
 
 test fn the_pending_configuration_refuses_its_draw_and_names_the_read() -> Bool {
-  match node_draw(inputs: pending_altrad8ud_m12830_node) {
-    NodeDrawRefused { cause: c } =>
+  match product.node_power_envelope.node_draw(inputs: pending_altrad8ud_m12830_node) {
+    product.node_power_envelope.NodeDrawRefused { cause: c } =>
       match c {
-        MemoryModuleUnread { stick_capacity: cap, dimm_count: n, read_obligation: _ } =>
-          byte_size_count(b: cap) == 68719476736 && n == 8
-        MemoryPowerUnresolved { cause: _ } => false
-        CpuPowerUnresolved { utilisation: _, read_obligation: _ } => false
-        CpuUsageEvidenceForeignToCpu { cpu_model: _, usage_model: _ } => false
+        product.node_power_envelope.MemoryModuleUnread { stick_capacity: cap, dimm_count: n, read_obligation: _ } =>
+          std.measure.byte_size_count(b: cap) == 68719476736 && n == 8
+        product.node_power_envelope.MemoryPowerUnresolved { cause: _ } => false
+        product.node_power_envelope.CpuPowerUnresolved { utilisation: _, read_obligation: _ } => false
+        product.node_power_envelope.CpuUsageEvidenceForeignToCpu { cpu_model: _, usage_model: _ } => false
       }
-    NodeDrawDerived { dc_load: _, wall_draw: _, standings: _ } => false
+    product.node_power_envelope.NodeDrawDerived { dc_load: _, wall_draw: _, standings: _ } => false
   }
 }
 
 test fn the_pending_configuration_leaves_the_supply_undecidable() -> Bool {
-  match psu_adequacy(inputs: pending_altrad8ud_m12830_node) {
-    NodePsuAdequacyUndecidable { cause: _ } => true
-    NodePsuAdequacyDerived { verdict: _, standings: _ } => false
+  match product.node_power_envelope.psu_adequacy(inputs: pending_altrad8ud_m12830_node) {
+    product.node_power_envelope.NodePsuAdequacyUndecidable { cause: _ } => true
+    product.node_power_envelope.NodePsuAdequacyDerived { verdict: _, standings: _ } => false
   }
 }
 
 test fn the_pending_configuration_still_answers_its_capacity() -> Bool {
-  byte_size_count(b: node_memory_capacity(inputs: pending_altrad8ud_m12830_node)) == 549755813888
+  std.measure.byte_size_count(b: product.node_power_envelope.node_memory_capacity(inputs: pending_altrad8ud_m12830_node)) == 549755813888
 }
 
-data rdimm_64g_2rx4: DramModuleCatalogRow = DramModuleCatalogRow {
+data rdimm_64g_2rx4: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: "GENERIC-64G-2RX4-3200",
-  manufacturer: sk_hynix,
-  generation: dram_generation_ddr4,
+  manufacturer: extdeps.vendor.sk_hynix.sk_hynix,
+  generation: extdeps.memory.types.dram_generation_ddr4,
   capacity_bytes: sixty_four_gib_stick,
   data_rate_mts: 3200,
   ecc: true,
-  buffering: Registered,
-  die_stacking: MonolithicDie,
-  chip_width: bit_width(count: 4),
+  buffering: extdeps.memory.types.Registered,
+  die_stacking: extdeps.memory.types.MonolithicDie,
+  chip_width: std.measure.bit_width(count: 4),
   rank_count: 2,
 }
 
-data eight_by_64_population: PopulationOption = PopulationOption {
+data eight_by_64_population: gunbc.memory_provisioning.PopulationOption = gunbc.memory_provisioning.PopulationOption {
   module: rdimm_64g_2rx4,
   dimm_count: 8,
-  coverage: FullChannel { topology: OneDimmPerChannel },
-  total_bytes: byte_size(count: 549755813888),
-  margin_bytes: byte_size(count: 0),
+  coverage: gunbc.memory_provisioning.FullChannel { topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel },
+  total_bytes: std.measure.byte_size(count: 549755813888),
+  margin_bytes: std.measure.byte_size(count: 0),
 }
 
-data qualified_altrad8ud_m12830_node: NodeElectricalInputs = NodeElectricalInputs {
+data qualified_altrad8ud_m12830_node: product.node_power_envelope.NodeElectricalInputs = product.node_power_envelope.NodeElectricalInputs {
   label: "altrad8ud-m12830-8x64-qualified",
   sockets: 1,
-  cpu: altra_max_m12830_catalog,
+  cpu: extdeps.cpu.ampere.altra_max_m12830_catalog,
   context: altrad8ud_context,
-  memory: PopulationModuleRead { population: eight_by_64_population },
+  memory: product.node_power_envelope.PopulationModuleRead { population: eight_by_64_population },
   dimm_load: idle_normal_load,
   dimm_evidence: class_bound_only_evidence,
-  cpu_load: CpuDesignWorstCase,
-  cpu_power_cap: Absent,
-  board_idle_draw: watt(count: 30),
-  psu_rated_output: watt(count: 550),
-  psu_efficiency: Gold,
+  cpu_load: product.node_power_envelope.CpuDesignWorstCase,
+  cpu_power_cap: std.optional.Absent,
+  board_idle_draw: std.measure.watt(count: 30),
+  psu_rated_output: std.measure.watt(count: 550),
+  psu_efficiency: extdeps.power.eighty_plus.Gold,
 }
 
 test fn the_same_node_derives_its_draw_once_the_part_is_read() -> Bool {
-  match node_draw(inputs: qualified_altrad8ud_m12830_node) {
-    NodeDrawDerived { dc_load: dc, wall_draw: w, standings: _ } => watt_count(w: dc) == 360 && watt_count(w: w) == 400
-    NodeDrawRefused { cause: _ } => false
+  match product.node_power_envelope.node_draw(inputs: qualified_altrad8ud_m12830_node) {
+    product.node_power_envelope.NodeDrawDerived { dc_load: dc, wall_draw: w, standings: _ } => std.measure.watt_count(w: dc) == 360 && std.measure.watt_count(w: w) == 400
+    product.node_power_envelope.NodeDrawRefused { cause: _ } => false
   }
 }
 
 
-data fixture_profile_standing: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: File,
+data fixture_profile_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.File,
       locator: "dag/test/claim/node_power_envelope_witness.dag#fixture_part_evidence",
     },
   },
 }
 
-data fixture_uncited_profile_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "fixture current profile standing in for an uncited transcription" as NonEmptyStr,
+data fixture_uncited_profile_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "fixture current profile standing in for an uncited transcription" as std.types.NonEmptyStr,
 }
 
-data fixture_part_evidence: DramPartCurrentEvidence = DramPartCurrentEvidence {
+data fixture_part_evidence: extdeps.memory.types.DramPartCurrentEvidence = extdeps.memory.types.DramPartCurrentEvidence {
   subject: mod_2rx4_32g,
-  profile: DramCurrentProfile {
-    supply: millivolt(count: 1200),
-    idd0: milliampere(count: 50),
-    idd3n: milliampere(count: 40),
-    idd4r: milliampere(count: 150),
-    idd4w: milliampere(count: 140),
-    idd5b: milliampere(count: 250),
-    refresh_duty: permille(count: 40),
-    buffer_overhead: milliwatt(count: 500),
+  profile: extdeps.memory.types.DramCurrentProfile {
+    supply: std.measure.millivolt(count: 1200),
+    idd0: std.measure.milliampere(count: 50),
+    idd3n: std.measure.milliampere(count: 40),
+    idd4r: std.measure.milliampere(count: 150),
+    idd4w: std.measure.milliampere(count: 140),
+    idd5b: std.measure.milliampere(count: 250),
+    refresh_duty: std.measure.permille(count: 40),
+    buffer_overhead: std.measure.milliwatt(count: 500),
   },
   standing: fixture_profile_standing,
 }
 
-data fixture_uncited_part_evidence: DramPartCurrentEvidence = DramPartCurrentEvidence {
+data fixture_uncited_part_evidence: extdeps.memory.types.DramPartCurrentEvidence = extdeps.memory.types.DramPartCurrentEvidence {
   subject: fixture_part_evidence.subject,
   profile: fixture_part_evidence.profile,
   standing: fixture_uncited_profile_standing,
 }
 
-data fixture_uncited_part_only_evidence: DimmPowerEvidence = DimmPowerEvidence {
+data fixture_uncited_part_only_evidence: product.node_power_envelope.DimmPowerEvidence = product.node_power_envelope.DimmPowerEvidence {
   parts: [fixture_uncited_part_evidence],
   class_bounds: [],
 }
 
-data fixture_uncited_part_with_class_bound_evidence: DimmPowerEvidence = DimmPowerEvidence {
+data fixture_uncited_part_with_class_bound_evidence: product.node_power_envelope.DimmPowerEvidence = product.node_power_envelope.DimmPowerEvidence {
   parts: [fixture_uncited_part_evidence],
-  class_bounds: ddr4_class_power_bounds,
+  class_bounds: product.dimm_class_power_bound.ddr4_class_power_bounds,
 }
 
-fn tied_bound(normal: Int) -> DramClassPowerBound {
-  DramClassPowerBound {
-    generation: dram_generation_ddr4,
-    class: DramModuleClass { buffering: Registered, stacking: MonolithicDie },
-    max_capacity: gibibyte_to_byte_size(g: gibibyte(count: 32)),
-    normal_milliwatts: milliwatt(count: normal),
-    extended_milliwatts: milliwatt(count: normal + 1500),
-    standing: dimm_class_bound_standing,
+fn tied_bound(normal: Int) -> extdeps.memory.types.DramClassPowerBound {
+  extdeps.memory.types.DramClassPowerBound {
+    generation: extdeps.memory.types.dram_generation_ddr4,
+    class: extdeps.memory.types.DramModuleClass { buffering: extdeps.memory.types.Registered, stacking: extdeps.memory.types.MonolithicDie },
+    max_capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)),
+    normal_milliwatts: std.measure.milliwatt(count: normal),
+    extended_milliwatts: std.measure.milliwatt(count: normal + 1500),
+    standing: product.dimm_class_power_bound.dimm_class_bound_standing,
   }
 }
 
-data tied_bounds_evidence: DimmPowerEvidence = DimmPowerEvidence {
+data tied_bounds_evidence: product.node_power_envelope.DimmPowerEvidence = product.node_power_envelope.DimmPowerEvidence {
   parts: [],
   class_bounds: [tied_bound(normal: 8000), tied_bound(normal: 9000)],
 }
 
-data fixture_part_only_evidence: DimmPowerEvidence = DimmPowerEvidence {
+data fixture_part_only_evidence: product.node_power_envelope.DimmPowerEvidence = product.node_power_envelope.DimmPowerEvidence {
   parts: [fixture_part_evidence],
   class_bounds: [],
 }
 
-fn load_at(temp: Int, read: Int, write: Int) -> DimmLoad {
-  DimmLoad {
-    traffic: DimmTraffic { read: Bandwidth { count: read }, write: Bandwidth { count: write }, activation: ActivationEstablished { duty: permille(count: 300), standing: fixture_profile_standing } },
-    case_temperature: DramCaseTemperature { tcase: celsius(count: temp) },
+fn load_at(temp: Int, read: Int, write: Int) -> product.node_power_envelope.DimmLoad {
+  product.node_power_envelope.DimmLoad {
+    traffic: product.node_power_envelope.DimmTraffic { read: std.measure.Bandwidth { count: read }, write: std.measure.Bandwidth { count: write }, activation: product.node_power_envelope.ActivationEstablished { duty: std.measure.permille(count: 300), standing: fixture_profile_standing } },
+    case_temperature: product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: temp) },
   }
 }
 
-fn part_milliwatts(evidence: DimmPowerEvidence, load: DimmLoad) -> Int {
-  match dimm_power(module: mod_2rx4_32g, evidence: evidence, load: load) {
-    DimmPowerFromPartCurrents { power: p, grounds: _ } => milliwatt_count(w: p)
-    DimmPowerFromClassBound { power: _, grounds: _ } => 0 - 1
-    DimmPowerRefused { cause: _ } => 0 - 2
+fn part_milliwatts(evidence: product.node_power_envelope.DimmPowerEvidence, load: product.node_power_envelope.DimmLoad) -> Int {
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: evidence, load: load) {
+    product.node_power_envelope.DimmPowerFromPartCurrents { power: p, grounds: _ } => std.measure.milliwatt_count(w: p)
+    product.node_power_envelope.DimmPowerFromClassBound { power: _, grounds: _ } => 0 - 1
+    product.node_power_envelope.DimmPowerRefused { cause: _ } => 0 - 2
   }
 }
 
@@ -692,173 +551,173 @@ test fn dimm_power_rises_with_traffic_at_equal_temperature() -> Bool {
 }
 
 test fn traffic_beyond_the_module_peak_refuses() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 30000000000, write: 30000000000)) {
-    DimmPowerRefused { cause: TrafficExceedsModulePeak { demanded: _, peak: _ } } => true
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 30000000000, write: 30000000000)) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.TrafficExceedsModulePeak { demanded: _, peak: _ } } => true
     _ => false
   }
 }
 
-data unbuffered_unknown_module: DramModuleCatalogRow = DramModuleCatalogRow {
+data unbuffered_unknown_module: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: "UNKNOWN-UDIMM",
-  manufacturer: sk_hynix,
-  generation: dram_generation_ddr4,
+  manufacturer: extdeps.vendor.sk_hynix.sk_hynix,
+  generation: extdeps.memory.types.dram_generation_ddr4,
   capacity_bytes: stick_32g,
   data_rate_mts: 3200,
   ecc: false,
-  buffering: Unbuffered,
-  die_stacking: MonolithicDie,
-  chip_width: bit_width(count: 8),
+  buffering: extdeps.memory.types.Unbuffered,
+  die_stacking: extdeps.memory.types.MonolithicDie,
+  chip_width: std.measure.bit_width(count: 8),
   rank_count: 2,
 }
 
 test fn an_unknown_dimm_with_no_class_bound_refuses() -> Bool {
-  match dimm_power(module: unbuffered_unknown_module, evidence: class_bound_only_evidence, load: idle_normal_load) {
-    DimmPowerRefused { cause: NoPartEvidenceAndNoClassBound { part_number: _ } } => true
+  match product.node_power_envelope.dimm_power(module: unbuffered_unknown_module, evidence: class_bound_only_evidence, load: idle_normal_load) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.NoPartEvidenceAndNoClassBound { part_number: _ } } => true
     _ => false
   }
 }
 
 test fn cited_part_evidence_takes_precedence_and_class_bound_covers_its_absence() -> Bool {
-  (match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: idle_normal_load) {
-    DimmPowerFromPartCurrents { power: _, grounds: _ } => true
+  (match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: idle_normal_load) {
+    product.node_power_envelope.DimmPowerFromPartCurrents { power: _, grounds: _ } => true
     _ => false
   })
-    && (match dimm_power(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: idle_normal_load) {
-      DimmPowerFromClassBound { power: p, grounds: _ } => milliwatt_count(w: p) == 8000
+    && (match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: idle_normal_load) {
+      product.node_power_envelope.DimmPowerFromClassBound { power: p, grounds: _ } => std.measure.milliwatt_count(w: p) == 8000
       _ => false
     })
 }
 
 test fn the_class_bound_refuses_beyond_its_temperature_ceiling() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 100, read: 0, write: 0)) {
-    DimmPowerRefused { cause: RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 100, read: 0, write: 0)) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
     _ => false
   }
 }
 
 test fn the_part_current_path_refuses_beyond_the_extended_band_too() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0)) {
-    DimmPowerRefused { cause: RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0)) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
     _ => false
   }
 }
 
 test fn the_band_edges_come_from_the_canonical_rows() -> Bool {
-  let at85 = match refresh_band_for(case_temperature: DramCaseTemperature { tcase: celsius(count: 85) }) {
-    RefreshBandSelected { band: b } => band_multiplier(band: b) == 1
+  let at85 = match product.node_power_envelope.refresh_band_for(case_temperature: (product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 85) })) {
+    product.node_power_envelope.RefreshBandSelected { band: b } => product.node_power_envelope.band_multiplier(band: b) == 1
     _ => false
   }
-  let at86 = match refresh_band_for(case_temperature: DramCaseTemperature { tcase: celsius(count: 86) }) {
-    RefreshBandSelected { band: b } => band_multiplier(band: b) == 2
+  let at86 = match product.node_power_envelope.refresh_band_for(case_temperature: (product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 86) })) {
+    product.node_power_envelope.RefreshBandSelected { band: b } => product.node_power_envelope.band_multiplier(band: b) == 2
     _ => false
   }
-  let at95 = match refresh_band_for(case_temperature: DramCaseTemperature { tcase: celsius(count: 95) }) {
-    RefreshBandSelected { band: b } => band_multiplier(band: b) == 2
+  let at95 = match product.node_power_envelope.refresh_band_for(case_temperature: (product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 95) })) {
+    product.node_power_envelope.RefreshBandSelected { band: b } => product.node_power_envelope.band_multiplier(band: b) == 2
     _ => false
   }
-  let at96 = match refresh_band_for(case_temperature: DramCaseTemperature { tcase: celsius(count: 96) }) {
-    RefreshBandBeyondSpecification { tcase: _, extended_standing: _ } => true
+  let at96 = match product.node_power_envelope.refresh_band_for(case_temperature: (product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 96) })) {
+    product.node_power_envelope.RefreshBandBeyondSpecification { tcase: _, extended_standing: _ } => true
     _ => false
   }
   at85 && at86 && at95 && at96
 }
 
 test fn a_cited_profile_under_an_uncited_band_is_reported_uncited() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 0, write: 0)) {
-    DimmPowerFromPartCurrents { power: _, grounds: g } => !uncited_standing(g: g.profile_or_class) && uncited_standing(g: g.normal_band) && g.extended_band == Absent
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 60, read: 0, write: 0)) {
+    product.node_power_envelope.DimmPowerFromPartCurrents { power: _, grounds: g } => !uncited_standing(g: g.profile_or_class) && uncited_standing(g: g.normal_band) && g.extended_band == std.optional.Absent
     _ => false
   }
 }
 
-fn cpu_watts(load: CpuLoad, cap: Watt?) -> Int {
-  match cpu_power(cpu: altra_max_m12830_catalog, load: load, cap: cap) {
-    CpuPowerDerived { watts: w, standing: _ } => watt_count(w: w)
-    CpuPowerRefused { utilisation: _, read_obligation: _ } => 0 - 1
-    CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => 0 - 2
-    CpuPowerScaledToClock { bound: _, expected: _, ceiling: _, anchor_standing: _, law_standing: _ } => 0 - 3
+fn cpu_watts(load: CpuLoad, cap: std.measure.Watt?) -> Int {
+  match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog, load: load, cap: cap) {
+    product.node_power_envelope.CpuPowerDerived { watts: w, standing: _ } => std.measure.watt_count(w: w)
+    product.node_power_envelope.CpuPowerRefused { utilisation: _, read_obligation: _ } => 0 - 1
+    product.node_power_envelope.CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => 0 - 2
+    product.node_power_envelope.CpuPowerScaledToClock { bound: _, expected: _, ceiling: _, anchor_standing: _, law_standing: _ } => 0 - 3
   }
 }
 
 test fn cpu_design_power_is_250_and_usage_power_is_183() -> Bool {
-  cpu_watts(load: CpuDesignWorstCase, cap: Absent) == 250
-    && cpu_watts(load: CpuRatedUsageWorkload { usage: altra_max_m12830_usage_power }, cap: Absent) == 183
+  cpu_watts(load: product.node_power_envelope.CpuDesignWorstCase, cap: std.optional.Absent) == 250
+    && cpu_watts(load: product.node_power_envelope.CpuRatedUsageWorkload { usage: extdeps.cpu.ampere.altra_max_m12830_usage_power }, cap: std.optional.Absent) == 183
 }
 
 test fn a_power_cap_bounds_cpu_power_and_partial_utilisation_refuses() -> Bool {
-  cpu_watts(load: CpuDesignWorstCase, cap: Present { value: watt(count: 200) }) == 200
-    && cpu_watts(load: CpuPartialUtilisation { utilisation: permille(count: 500) }, cap: Absent) == 0 - 1
+  cpu_watts(load: product.node_power_envelope.CpuDesignWorstCase, cap: std.optional.Present { value: std.measure.watt(count: 200) }) == 200
+    && cpu_watts(load: product.node_power_envelope.CpuPartialUtilisation { utilisation: std.measure.permille(count: 500) }, cap: std.optional.Absent) == 0 - 1
 }
 
-fn uncited_standing(g: CitedFigureStanding) -> Bool {
+fn uncited_standing(g: extdeps.external_authority.CitedFigureStanding) -> Bool {
   match g {
-    TranscribedUncited { read_obligation: _ } => true
-    CitedToAuthority { authority: _ } => false
-    ObservedByReceipt { observed: _ } => false
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
+    extdeps.external_authority.CitedToAuthority { authority: _ } => false
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => false
   }
 }
 
 test fn the_node_draw_carries_every_term_standing_as_a_bet() -> Bool {
-  match node_draw(inputs: q8030_node) {
-    NodeDrawDerived { dc_load: _, wall_draw: _, standings: s } =>
+  match product.node_power_envelope.node_draw(inputs: q8030_node) {
+    product.node_power_envelope.NodeDrawDerived { dc_load: _, wall_draw: _, standings: s } =>
       uncited_standing(g: s.cpu) && uncited_standing(g: s.memory.profile_or_class) && uncited_standing(g: s.memory.normal_band) && uncited_standing(g: s.board_idle) && uncited_standing(g: s.psu_efficiency)
-    NodeDrawRefused { cause: _ } => false
+    product.node_power_envelope.NodeDrawRefused { cause: _ } => false
   }
 }
 
 test fn psu_adequacy_and_wall_power_carry_the_standings_to_the_consumer() -> Bool {
-  (match psu_adequacy(inputs: q8030_node) {
-    NodePsuAdequacyDerived { verdict: _, standings: s } => uncited_standing(g: s.cpu) && uncited_standing(g: s.board_idle)
-    NodePsuAdequacyUndecidable { cause: _ } => false
+  (match product.node_power_envelope.psu_adequacy(inputs: q8030_node) {
+    product.node_power_envelope.NodePsuAdequacyDerived { verdict: _, standings: s } => uncited_standing(g: s.cpu) && uncited_standing(g: s.board_idle)
+    product.node_power_envelope.NodePsuAdequacyUndecidable { cause: _ } => false
   })
-    && (match derived_wall_power(inputs: q8030_node) {
-      DerivedWallPowerReading { reading: r } =>
+    && (match product.node_power_envelope.derived_wall_power(inputs: q8030_node) {
+      product.node_power_envelope.DerivedWallPowerReading { reading: r } =>
         match r {
-          WallPowerDerived { watts: _, standings: s } => uncited_standing(g: s.cpu) && uncited_standing(g: s.psu_efficiency)
-          WallPowerMeasured { watts: _, host: _, observed_at: _ } => false
+          product.node_power_envelope.WallPowerDerived { watts: _, standings: s } => uncited_standing(g: s.cpu) && uncited_standing(g: s.psu_efficiency)
+          product.node_power_envelope.WallPowerMeasured { watts: _, host: _, observed_at: _ } => false
         }
-      DerivedWallPowerRefused { cause: _ } => false
+      product.node_power_envelope.DerivedWallPowerRefused { cause: _ } => false
     })
 }
 
 test fn uncited_part_evidence_cannot_lower_the_class_bound() -> Bool {
-  (match dimm_power(module: mod_2rx4_32g, evidence: fixture_uncited_part_with_class_bound_evidence, load: idle_normal_load) {
-    DimmPowerFromClassBound { power: p, grounds: _ } => milliwatt_count(w: p) == 8000
+  (match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_uncited_part_with_class_bound_evidence, load: idle_normal_load) {
+    product.node_power_envelope.DimmPowerFromClassBound { power: p, grounds: _ } => std.measure.milliwatt_count(w: p) == 8000
     _ => false
   })
-    && (match dimm_power(module: mod_2rx4_32g, evidence: fixture_uncited_part_only_evidence, load: idle_normal_load) {
-      DimmPowerRefused { cause: UncitedPartEvidenceAndNoClassBound { part_number: _, read_obligation: _ } } => true
+    && (match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_uncited_part_only_evidence, load: idle_normal_load) {
+      product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.UncitedPartEvidenceAndNoClassBound { part_number: _, read_obligation: _ } } => true
       _ => false
     })
 }
 
 test fn tied_tightest_class_bounds_refuse_as_ambiguous() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: tied_bounds_evidence, load: idle_normal_load) {
-    DimmPowerRefused { cause: AmbiguousClassBound { part_number: _, candidate_count: n } } => n == 2
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: tied_bounds_evidence, load: idle_normal_load) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.AmbiguousClassBound { part_number: _, candidate_count: n } } => n == 2
     _ => false
   }
 }
 
 test fn cpu_usage_power_for_a_foreign_cpu_refuses() -> Bool {
-  (match cpu_power(cpu: altra_q8030_catalog, load: CpuRatedUsageWorkload { usage: altra_max_m12830_usage_power }, cap: Absent) {
-    CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => true
+  (match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.ampere.altra_q8030_catalog, load: (product.node_power_envelope.CpuRatedUsageWorkload { usage: extdeps.cpu.ampere.altra_max_m12830_usage_power }), cap: std.optional.Absent) {
+    product.node_power_envelope.CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => true
     _ => false
   })
-    && (match cpu_power(cpu: altra_max_m12830_catalog, load: CpuRatedUsageWorkload { usage: altra_max_m12830_usage_power }, cap: Absent) {
-      CpuPowerDerived { watts: w, standing: g } => watt_count(w: w) == 183 && uncited_standing(g: g)
+    && (match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog, load: (product.node_power_envelope.CpuRatedUsageWorkload { usage: extdeps.cpu.ampere.altra_max_m12830_usage_power }), cap: std.optional.Absent) {
+      product.node_power_envelope.CpuPowerDerived { watts: w, standing: g } => std.measure.watt_count(w: w) == 183 && uncited_standing(g: g)
       _ => false
     })
 }
 
 test fn class_bound_path_also_refuses_traffic_beyond_peak() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 60, read: 30000000000, write: 30000000000)) {
-    DimmPowerRefused { cause: TrafficExceedsModulePeak { demanded: _, peak: _ } } => true
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 60, read: 30000000000, write: 30000000000)) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.TrafficExceedsModulePeak { demanded: _, peak: _ } } => true
     _ => false
   }
 }
 
-data foreign_vendor_same_part_module: DramModuleCatalogRow = DramModuleCatalogRow {
+data foreign_vendor_same_part_module: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: mod_2rx4_32g.part_number,
-  manufacturer: amd,
+  manufacturer: extdeps.vendor.amd.amd,
   generation: mod_2rx4_32g.generation,
   capacity_bytes: mod_2rx4_32g.capacity_bytes,
   data_rate_mts: mod_2rx4_32g.data_rate_mts,
@@ -870,46 +729,46 @@ data foreign_vendor_same_part_module: DramModuleCatalogRow = DramModuleCatalogRo
 }
 
 test fn evidence_for_one_vendor_does_not_match_another_vendors_same_part_number() -> Bool {
-  (match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: idle_normal_load) {
-    DimmPowerFromPartCurrents { power: _, grounds: _ } => true
+  (match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: idle_normal_load) {
+    product.node_power_envelope.DimmPowerFromPartCurrents { power: _, grounds: _ } => true
     _ => false
   })
-    && (match dimm_power(module: foreign_vendor_same_part_module, evidence: fixture_part_only_evidence, load: idle_normal_load) {
-      DimmPowerRefused { cause: NoPartEvidenceAndNoClassBound { part_number: _ } } => true
+    && (match product.node_power_envelope.dimm_power(module: foreign_vendor_same_part_module, evidence: fixture_part_only_evidence, load: idle_normal_load) {
+      product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.NoPartEvidenceAndNoClassBound { part_number: _ } } => true
       _ => false
     })
 }
 
 test fn an_unestablished_activation_duty_refuses_the_part_current_reading() -> Bool {
-  match dimm_power(
+  match product.node_power_envelope.dimm_power(
     module: mod_2rx4_32g,
     evidence: fixture_part_only_evidence,
-    load: DimmLoad {
-      traffic: DimmTraffic {
-        read: Bandwidth { count: 0 },
-        write: Bandwidth { count: 0 },
-        activation: ActivationNotEstablished { read_obligation: "an ACT/PRE counter observation or a cited activation bound" as NonEmptyStr },
-      },
-      case_temperature: DramCaseTemperature { tcase: celsius(count: 40) },
-    },
+    load: (product.node_power_envelope.DimmLoad {
+      traffic: (product.node_power_envelope.DimmTraffic {
+        read: (std.measure.Bandwidth { count: 0 }),
+        write: (std.measure.Bandwidth { count: 0 }),
+        activation: (product.node_power_envelope.ActivationNotEstablished { read_obligation: "an ACT/PRE counter observation or a cited activation bound" as std.types.NonEmptyStr }),
+      }),
+      case_temperature: (product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 40) }),
+    }),
   ) {
-    DimmPowerRefused { cause: ActivationDutyUnestablished { read_obligation: _ } } => true
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.ActivationDutyUnestablished { read_obligation: _ } } => true
     _ => false
   }
 }
 
-fn load_with_duty(duty: Int, standing: CitedFigureStanding) -> DimmLoad {
-  DimmLoad {
-    traffic: DimmTraffic { read: Bandwidth { count: 0 }, write: Bandwidth { count: 0 }, activation: ActivationEstablished { duty: permille(count: duty), standing: standing } },
-    case_temperature: DramCaseTemperature { tcase: celsius(count: 40) },
+fn load_with_duty(duty: Int, standing: extdeps.external_authority.CitedFigureStanding) -> product.node_power_envelope.DimmLoad {
+  product.node_power_envelope.DimmLoad {
+    traffic: product.node_power_envelope.DimmTraffic { read: std.measure.Bandwidth { count: 0 }, write: std.measure.Bandwidth { count: 0 }, activation: product.node_power_envelope.ActivationEstablished { duty: std.measure.permille(count: duty), standing: standing } },
+    case_temperature: product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 40) },
   }
 }
 
-fn duty_verdict(duty: Int, standing: CitedFigureStanding) -> Int {
-  match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_with_duty(duty: duty, standing: standing)) {
-    DimmPowerFromPartCurrents { power: _, grounds: _ } => 1
-    DimmPowerRefused { cause: ActivationDutyOutOfRange { duty: _ } } => 2
-    DimmPowerRefused { cause: ActivationDutyUnestablished { read_obligation: _ } } => 3
+fn duty_verdict(duty: Int, standing: extdeps.external_authority.CitedFigureStanding) -> Int {
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_with_duty(duty: duty, standing: standing)) {
+    product.node_power_envelope.DimmPowerFromPartCurrents { power: _, grounds: _ } => 1
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.ActivationDutyOutOfRange { duty: _ } } => 2
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.ActivationDutyUnestablished { read_obligation: _ } } => 3
     _ => 0
   }
 }
@@ -921,101 +780,101 @@ test fn the_activation_duty_is_bounded_to_zero_through_one_thousand() -> Bool {
     && duty_verdict(duty: 500, standing: fixture_uncited_profile_standing) == 3
 }
 
-data mod_2rx4_32g_ddr5: DramModuleCatalogRow = DramModuleCatalogRow {
+data mod_2rx4_32g_ddr5: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: mod_2rx4_32g.part_number,
   manufacturer: mod_2rx4_32g.manufacturer,
-  generation: dram_generation_ddr5,
+  generation: extdeps.memory.types.dram_generation_ddr5,
   capacity_bytes: stick_32g,
   data_rate_mts: 3200,
   ecc: true,
-  buffering: Registered,
-  die_stacking: MonolithicDie,
-  chip_width: bit_width(count: 4),
+  buffering: extdeps.memory.types.Registered,
+  die_stacking: extdeps.memory.types.MonolithicDie,
+  chip_width: std.measure.bit_width(count: 4),
   rank_count: 2,
 }
 
 test fn a_ddr5_module_refuses_before_any_ddr4_band_is_selected() -> Bool {
-  match dimm_power_over_bands(module: mod_2rx4_32g_ddr5, evidence: fixture_part_only_evidence, load: idle_normal_load, normal_row: NeedsReading { read_obligation: "unread" as NonEmptyStr }, extended_row: ddr4_extended_refresh_band) {
-    DimmPowerRefused { cause: UnsupportedDramGeneration { part_number: _ } } => true
+  match product.node_power_envelope.dimm_power_over_bands(module: mod_2rx4_32g_ddr5, evidence: fixture_part_only_evidence, load: idle_normal_load, normal_row: (extdeps.cited_field.NeedsReading { read_obligation: "unread" as std.types.NonEmptyStr }), extended_row: extdeps.memory.jedec.ddr4_extended_refresh_band) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.UnsupportedDramGeneration { part_number: _ } } => true
     _ => false
   }
 }
 
 test fn an_unread_normal_band_is_not_hidden_by_a_cited_extended_band() -> Bool {
-  match dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 90, read: 0, write: 0), normal_row: NeedsReading { read_obligation: "normal row unread" as NonEmptyStr }, extended_row: ddr4_extended_refresh_band) {
-    DimmPowerRefused { cause: RefreshBandUnread { read_obligation: _ } } => true
+  match product.node_power_envelope.dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 90, read: 0, write: 0), normal_row: (extdeps.cited_field.NeedsReading { read_obligation: "normal row unread" as std.types.NonEmptyStr }), extended_row: extdeps.memory.jedec.ddr4_extended_refresh_band) {
+    product.node_power_envelope.DimmPowerRefused { cause: RefreshBandUnread { read_obligation: _ } } => true
     _ => false
   }
 }
 
 test fn two_distinct_uncited_obligations_survive_together() -> Bool {
-  match dimm_power_over_bands(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 40, read: 0, write: 0), normal_row: ddr4_normal_refresh_band, extended_row: ddr4_extended_refresh_band) {
-    DimmPowerFromClassBound { power: _, grounds: g } =>
-      uncited_standing(g: g.profile_or_class) && uncited_standing(g: g.normal_band) && g.activation == Absent
+  match product.node_power_envelope.dimm_power_over_bands(module: mod_2rx4_32g, evidence: class_bound_only_evidence, load: load_at(temp: 40, read: 0, write: 0), normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: extdeps.memory.jedec.ddr4_extended_refresh_band) {
+    product.node_power_envelope.DimmPowerFromClassBound { power: _, grounds: g } =>
+      uncited_standing(g: g.profile_or_class) && uncited_standing(g: g.normal_band) && g.activation == std.optional.Absent
         && g.profile_or_class != g.normal_band
     _ => false
   }
 }
 
 test fn the_extended_multiplier_carries_the_normal_bands_standing_too() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 90, read: 0, write: 0)) {
-    DimmPowerFromPartCurrents { power: _, grounds: g } =>
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 90, read: 0, write: 0)) {
+    product.node_power_envelope.DimmPowerFromPartCurrents { power: _, grounds: g } =>
       uncited_standing(g: g.normal_band) && (match g.extended_band {
-        Present { value: e } => uncited_standing(g: e)
-        Absent => false
+        std.optional.Present { value: e } => uncited_standing(g: e)
+        std.optional.Absent => false
       })
     _ => false
   }
 }
 
 test fn an_observed_activation_standing_reaches_the_result() -> Bool {
-  match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_with_duty(duty: 300, standing: fs_nvidia_eth_leg_coding_standing())) {
-    DimmPowerFromPartCurrents { power: _, grounds: g } =>
-      g.activation == Present { value: fs_nvidia_eth_leg_coding_standing() } && g.activation != Present { value: fixture_profile_standing }
+  match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_with_duty(duty: 300, standing: product.breakout_leg_programming.fs_nvidia_eth_leg_coding_standing())) {
+    product.node_power_envelope.DimmPowerFromPartCurrents { power: _, grounds: g } =>
+      g.activation == std.optional.Present { value: product.breakout_leg_programming.fs_nvidia_eth_leg_coding_standing() } && g.activation != std.optional.Present { value: fixture_profile_standing }
     _ => false
   }
 }
 
-data fixture_cited_extended_row: RowField<Ddr4RefreshBand> = FromCitedFigure {
-  value: Ddr4RefreshBand { upper_tcase: celsius(count: 95), refresh_interval: nanosecond(count: 3900) },
+data fixture_cited_extended_row: extdeps.cited_field.RowField<extdeps.memory.jedec.Ddr4RefreshBand> = extdeps.cited_field.FromCitedFigure {
+  value: extdeps.memory.jedec.Ddr4RefreshBand { upper_tcase: std.measure.celsius(count: 95), refresh_interval: std.measure.nanosecond(count: 3900) },
   standing: fixture_profile_standing,
 }
 
 test fn the_standing_of_the_extended_edge_decides_what_beyond_it_means() -> Bool {
-  (match dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: ddr4_normal_refresh_band, extended_row: fixture_cited_extended_row) {
-    DimmPowerRefused { cause: TemperatureBeyondExtendedBand { tcase: _, extended_band_authority: _ } } => true
+  (match product.node_power_envelope.dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: fixture_cited_extended_row) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.TemperatureBeyondExtendedBand { tcase: _, extended_band_authority: _ } } => true
     _ => false
   })
-    && (match dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: ddr4_normal_refresh_band, extended_row: ddr4_extended_refresh_band) {
-      DimmPowerRefused { cause: RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
+    && (match product.node_power_envelope.dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: extdeps.memory.jedec.ddr4_extended_refresh_band) {
+      product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.RefreshBandLimitUnestablished { tcase: _, read_obligation: _ } } => true
       _ => false
     })
 }
 
 test fn the_extended_row_is_required_only_above_the_normal_edge() -> Bool {
-  (match refresh_band_from_rows(case_temperature: DramCaseTemperature { tcase: celsius(count: 40) }, normal_row: ddr4_normal_refresh_band, extended_row: NeedsReading { read_obligation: "extended unread" as NonEmptyStr }) {
-    RefreshBandSelected { band: b } => band_multiplier(band: b) == 1
+  (match product.node_power_envelope.refresh_band_from_rows(case_temperature: (product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 40) }), normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: (extdeps.cited_field.NeedsReading { read_obligation: "extended unread" as std.types.NonEmptyStr })) {
+    product.node_power_envelope.RefreshBandSelected { band: b } => product.node_power_envelope.band_multiplier(band: b) == 1
     _ => false
   })
-    && (match refresh_band_from_rows(case_temperature: DramCaseTemperature { tcase: celsius(count: 90) }, normal_row: ddr4_normal_refresh_band, extended_row: NeedsReading { read_obligation: "extended unread" as NonEmptyStr }) {
-      RefreshBandNotRead { read_obligation: _ } => true
+    && (match product.node_power_envelope.refresh_band_from_rows(case_temperature: (product.node_power_envelope.DramCaseTemperature { tcase: std.measure.celsius(count: 90) }), normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: (extdeps.cited_field.NeedsReading { read_obligation: "extended unread" as std.types.NonEmptyStr })) {
+      product.node_power_envelope.RefreshBandNotRead { read_obligation: _ } => true
       _ => false
     })
 }
 
-data fixture_observed_extended_row: RowField<Ddr4RefreshBand> = FromCitedFigure {
-  value: Ddr4RefreshBand { upper_tcase: celsius(count: 95), refresh_interval: nanosecond(count: 3900) },
-  standing: fs_nvidia_eth_leg_coding_standing(),
+data fixture_observed_extended_row: extdeps.cited_field.RowField<extdeps.memory.jedec.Ddr4RefreshBand> = extdeps.cited_field.FromCitedFigure {
+  value: extdeps.memory.jedec.Ddr4RefreshBand { upper_tcase: std.measure.celsius(count: 95), refresh_interval: std.measure.nanosecond(count: 3900) },
+  standing: product.breakout_leg_programming.fs_nvidia_eth_leg_coding_standing(),
 }
 
 test fn an_observed_extended_edge_never_produces_the_spec_wall() -> Bool {
-  match dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: ddr4_normal_refresh_band, extended_row: fixture_observed_extended_row) {
-    DimmPowerRefused { cause: RefreshBandLimitObservedOnly { tcase: _, observed: _ } } => true
+  match product.node_power_envelope.dimm_power_over_bands(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_at(temp: 100, read: 0, write: 0), normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: fixture_observed_extended_row) {
+    product.node_power_envelope.DimmPowerRefused { cause: product.node_power_envelope.RefreshBandLimitObservedOnly { tcase: _, observed: _ } } => true
     _ => false
   }
 }
 
-data zero_peak_module: DramModuleCatalogRow = DramModuleCatalogRow {
+data zero_peak_module: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types.DramModuleCatalogRow {
   part_number: mod_2rx4_32g.part_number,
   manufacturer: mod_2rx4_32g.manufacturer,
   generation: mod_2rx4_32g.generation,
@@ -1029,12 +888,12 @@ data zero_peak_module: DramModuleCatalogRow = DramModuleCatalogRow {
 }
 
 test fn a_zero_peak_bandwidth_module_refuses_instead_of_defaulting() -> Bool {
-  (match dimm_power(module: zero_peak_module, evidence: fixture_part_only_evidence, load: load_with_duty(duty: 100, standing: fixture_profile_standing)) {
-    DimmPowerRefused { cause: ModulePeakBandwidthZero { part_number: _ } } => true
+  (match product.node_power_envelope.dimm_power(module: zero_peak_module, evidence: fixture_part_only_evidence, load: load_with_duty(duty: 100, standing: fixture_profile_standing)) {
+    product.node_power_envelope.DimmPowerRefused { cause: ModulePeakBandwidthZero { part_number: _ } } => true
     _ => false
   })
-    && (match dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_with_duty(duty: 100, standing: fixture_profile_standing)) {
-      DimmPowerFromPartCurrents { power: _, grounds: _ } => true
+    && (match product.node_power_envelope.dimm_power(module: mod_2rx4_32g, evidence: fixture_part_only_evidence, load: load_with_duty(duty: 100, standing: fixture_profile_standing)) {
+      product.node_power_envelope.DimmPowerFromPartCurrents { power: _, grounds: _ } => true
       _ => false
     })
 }

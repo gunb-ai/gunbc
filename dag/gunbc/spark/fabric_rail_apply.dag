@@ -1,40 +1,15 @@
 module gunbc.spark.fabric_rail_apply
 
-import std.types { String, Bool, List, NonEmptyStr, Secret, PathSegment }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import product.host_identity { HostIdentity }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { shell_quote }
-import extdeps.network.ipv4 { render_ipv4_address }
-import gunbc.auth.private_secret_file {
-  with_private_secret_file,
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import gunbc.clock_read { clock_now_probed_at, probed_at_word }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  FleetOpenSshTrustPolicy, fleet_ssh_attempt_identity, materialize_fleet_known_hosts_anchor,
-  fleet_openssh_trust_policy_of, known_hosts_materialization_receipt,
-}
-import gunbc.spark.grant_privileged_operation { read_bootstrap_credential, BootstrapCredentialReady, BootstrapCredentialNotMaterialized }
-import gunbc.spark.host_privileged_apply {
-  SparkPairHostApplyPlan, SparkPairHostApplyOutcome, spark_pair_privileged_leg, spark_pair_host_apply_outcome_line, spark_pair_host_applied,
-}
-import gunbc.spark.fabric_rail_desired { FabricRailDesired, fabric_rail_desired, fabric_rail_netplan_path, fabric_rail_connection_name }
-import extdeps.netplan.netplan { NetplanDocumentRendered, NetplanDocumentRefused, netplan_document_rendering_wire }
-import gunbc.spark.fabric_reach { ReachManagementLan }
 
 data fabric_rail_apply_receipt_path: String = "target/fabric-rail-apply-receipt.txt"
 data fabric_rail_apply_attempt_raw: String = "fabric-rail-apply"
 
-fn fabric_rail_host_script(d: FabricRailDesired, netplan_text: String) -> String {
+fn fabric_rail_host_script(d: gunbc.spark.fabric_rail_desired.FabricRailDesired, netplan_text: String) -> String {
   join([
     "set -e\n",
     "install -d -m 755 /etc/netplan\n",
-    "printf '%s' ", shell_quote(arg: netplan_text), " > ", fabric_rail_netplan_path(), "\n",
-    "chmod 600 ", fabric_rail_netplan_path(), "\n",
+    "printf '%s' ", extdeps.exec.command.shell_quote(arg: netplan_text), " > ", gunbc.spark.fabric_rail_desired.fabric_rail_netplan_path(), "\n",
+    "chmod 600 ", gunbc.spark.fabric_rail_desired.fabric_rail_netplan_path(), "\n",
     "netplan generate\n",
     "netplan apply\n",
     "sleep 3\n",
@@ -42,82 +17,82 @@ fn fabric_rail_host_script(d: FabricRailDesired, netplan_text: String) -> String
   ], "")
 }
 
-fn fabric_rail_host_plan(d: FabricRailDesired, netplan_text: String) -> SparkPairHostApplyPlan {
-  SparkPairHostApplyPlan { host: d.host, unit_name: fabric_rail_connection_name, script: fabric_rail_host_script(d: d, netplan_text: netplan_text) }
+fn fabric_rail_host_plan(d: gunbc.spark.fabric_rail_desired.FabricRailDesired, netplan_text: String) -> gunbc.spark.host_privileged_apply.SparkPairHostApplyPlan {
+  gunbc.spark.host_privileged_apply.SparkPairHostApplyPlan { host: d.host, unit_name: gunbc.spark.fabric_rail_desired.fabric_rail_connection_name, script: fabric_rail_host_script(d: d, netplan_text: netplan_text) }
 }
 
 type FabricRailPlans
-  = FabricRailPlansReady { plans: List<SparkPairHostApplyPlan> }
+  = FabricRailPlansReady { plans: std.types.List<gunbc.spark.host_privileged_apply.SparkPairHostApplyPlan> }
   | FabricRailPlansRefused { cause: String }
 
 fn fabric_rail_apply_plans() -> FabricRailPlans {
-  fold(fabric_rail_desired, init: FabricRailPlansReady { plans: [] }, f: (acc, d) =>
+  fold(gunbc.spark.fabric_rail_desired.fabric_rail_desired, init: FabricRailPlansReady { plans: [] }, f: (acc, d) =>
     match acc {
       FabricRailPlansRefused { cause: _ } => acc
       FabricRailPlansReady { plans: ps } =>
         match d.netplan {
-          NetplanDocumentRendered { text: t } => FabricRailPlansReady { plans: concat(ps, [fabric_rail_host_plan(d: d, netplan_text: t)]) }
-          NetplanDocumentRefused { path: _, reason: _ } => FabricRailPlansRefused { cause: join([d.host as String, ": ", netplan_document_rendering_wire(r: d.netplan)], "") }
+          extdeps.netplan.netplan.NetplanDocumentRendered { text: t } => FabricRailPlansReady { plans: concat(ps, [fabric_rail_host_plan(d: d, netplan_text: t)]) }
+          extdeps.netplan.netplan.NetplanDocumentRefused { path: _, reason: _ } => FabricRailPlansRefused { cause: join([d.host as String, ": ", extdeps.netplan.netplan.netplan_document_rendering_wire(r: d.netplan)], "") }
         }
     })
 }
 
-fn fabric_rail_receipt_body(at: String, outcomes: List<SparkPairHostApplyOutcome>) -> String {
+fn fabric_rail_receipt_body(at: String, outcomes: std.types.List<gunbc.spark.host_privileged_apply.SparkPairHostApplyOutcome>) -> String {
   join([
     "fabric rail apply at=", at, "\n",
-    join(map(outcomes, o => join([spark_pair_host_apply_outcome_line(o: o), "\n"], "")), ""),
+    join(map(outcomes, o => join([gunbc.spark.host_privileged_apply.spark_pair_host_apply_outcome_line(o: o), "\n"], "")), ""),
   ], "")
 }
 
-fn fabric_rail_all_applied(outcomes: List<SparkPairHostApplyOutcome>) -> Bool {
-  all(outcomes, o => spark_pair_host_applied(o: o))
+fn fabric_rail_all_applied(outcomes: std.types.List<gunbc.spark.host_privileged_apply.SparkPairHostApplyOutcome>) -> Bool {
+  all(outcomes, o => gunbc.spark.host_privileged_apply.spark_pair_host_applied(o: o))
 }
 
-fn fabric_rail_apply_legs(trust: FleetOpenSshTrustPolicy, plans: List<SparkPairHostApplyPlan>, administrator: Secret, file: NonEmptyStr) -> List<SparkPairHostApplyOutcome> {
-  map(plans, p => spark_pair_privileged_leg(trust: trust, path: ReachManagementLan, plan: p, admin_credential: administrator, admin_credential_file: file))
+fn fabric_rail_apply_legs(trust: gunbc.fleet.fleet_known_hosts_anchor.FleetOpenSshTrustPolicy, plans: std.types.List<gunbc.spark.host_privileged_apply.SparkPairHostApplyPlan>, administrator: Secret, file: std.types.NonEmptyStr) -> std.types.List<gunbc.spark.host_privileged_apply.SparkPairHostApplyOutcome> {
+  map(plans, p => gunbc.spark.host_privileged_apply.spark_pair_privileged_leg(trust: trust, path: gunbc.spark.fabric_reach.ReachManagementLan, plan: p, admin_credential: administrator, admin_credential_file: file))
 }
 
-fn fabric_rail_apply_wet() -> ProcessExit
+fn fabric_rail_apply_wet() -> std.process.ProcessExit
 {
-  let now = clock_now_probed_at()
+  let now = gunbc.clock_read.clock_now_probed_at()
   match fabric_rail_apply_plans() {
-    FabricRailPlansRefused { cause: c } => exit_failure(reason: join(["fabric_rail_apply: ", c], ""))
+    FabricRailPlansRefused { cause: c } => std.process.exit_failure(reason: join(["fabric_rail_apply: ", c], ""))
     FabricRailPlansReady { plans: plans } => fabric_rail_apply_planned(now: now, plans: plans)
   }
 }
 
-fn fabric_rail_apply_planned(now: NonEmptyStr?, plans: List<SparkPairHostApplyPlan>) -> ProcessExit
+fn fabric_rail_apply_planned(now: std.types.NonEmptyStr?, plans: std.types.List<gunbc.spark.host_privileged_apply.SparkPairHostApplyPlan>) -> std.process.ProcessExit
 {
   if length(plans) == 0 {
-    exit_failure(reason: "fabric_rail_apply: no host is observed on the fabric")
+    std.process.exit_failure(reason: "fabric_rail_apply: no host is observed on the fabric")
   } else {
-    match read_bootstrap_credential() {
-      BootstrapCredentialNotMaterialized { cause: c } => exit_failure(reason: c as String)
-      BootstrapCredentialReady { secret: administrator } =>
-        match fleet_ssh_attempt_identity(raw: fabric_rail_apply_attempt_raw) {
-          Absent => exit_failure(reason: "attempt identity is not a safe path segment")
+    match gunbc.spark.grant_privileged_operation.read_bootstrap_credential() {
+      gunbc.spark.grant_privileged_operation.BootstrapCredentialNotMaterialized { cause: c } => std.process.exit_failure(reason: c as String)
+      gunbc.spark.grant_privileged_operation.BootstrapCredentialReady { secret: administrator } =>
+        match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: fabric_rail_apply_attempt_raw) {
+          Absent => std.process.exit_failure(reason: "attempt identity is not a safe path segment")
           Present { value: attempt } => {
-            let materialization = materialize_fleet_known_hosts_anchor(attempt: attempt)
-            match fleet_openssh_trust_policy_of(outcome: materialization) {
-              Absent => exit_failure(reason: join(["trust could not be established, so no leg ran: ", known_hosts_materialization_receipt(outcome: materialization)], ""))
+            let materialization = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_known_hosts_anchor(attempt: attempt)
+            match gunbc.fleet.fleet_known_hosts_anchor.fleet_openssh_trust_policy_of(outcome: materialization) {
+              Absent => std.process.exit_failure(reason: join(["trust could not be established, so no leg ran: ", gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: materialization)], ""))
               Present { value: trust } =>
-                match with_private_secret_file(
-                  file_name: "gunbc-fabric-rail-apply-admin-password" as PathSegment,
+                match gunbc.auth.private_secret_file.with_private_secret_file(
+                  file_name: "gunbc-fabric-rail-apply-admin-password" as std.types.PathSegment,
                   content: administrator as Secret,
                   use: fn(file) { fabric_rail_apply_legs(trust: trust, plans: plans, administrator: administrator as Secret, file: file) },
                 ) {
-                  PrivateSecretFileNotEntered { cause: c } => exit_failure(reason: c as String)
-                  PrivateSecretFileNotEnteredResidueRemains { cause: c } => exit_failure(reason: c as String)
-                  PrivateSecretFileCompletedResidueRemains { value: _ } => exit_failure(reason: "the credential file could not be removed after the bracket body ran, so the secret may remain on disk and requires cleanup; the rail legs ran and their receipt was not written")
-                  PrivateSecretFileCompleted { value: outcomes } => {
-                    let body = fabric_rail_receipt_body(at: probed_at_word(reading: now) as String, outcomes: outcomes)
-                    let wr = Filesystem.Write(path: fabric_rail_apply_receipt_path, content: body)
+                  gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } => std.process.exit_failure(reason: c as String)
+                  gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } => std.process.exit_failure(reason: c as String)
+                  gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: _ } => std.process.exit_failure(reason: "the credential file could not be removed after the bracket body ran, so the secret may remain on disk and requires cleanup; the rail legs ran and their receipt was not written")
+                  gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: outcomes } => {
+                    let body = fabric_rail_receipt_body(at: gunbc.clock_read.probed_at_word(reading: now) as String, outcomes: outcomes)
+                    let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fabric_rail_apply_receipt_path, content: body)
                     if !wr.success {
-                      exit_failure(reason: join(["fabric rail receipt write failed: ", wr.error], ""))
+                      std.process.exit_failure(reason: join(["fabric rail receipt write failed: ", wr.error], ""))
                     } else if fabric_rail_all_applied(outcomes: outcomes) {
-                      ExitSuccess
+                      std.process.ExitSuccess
                     } else {
-                      exit_failure(reason: join(["fabric rail apply did not converge:\n", body], ""))
+                      std.process.exit_failure(reason: join(["fabric rail apply did not converge:\n", body], ""))
                     }
                   }
                 }

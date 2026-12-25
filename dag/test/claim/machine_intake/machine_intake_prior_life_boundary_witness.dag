@@ -1,134 +1,86 @@
 module test.claim.machine_intake.machine_intake_prior_life_boundary_witness
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.content_hash { content_hash_equal }
-import std.measure { positive_millisecond, PositiveMeasureSuccessor }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { length, string_contains }
-import std.dissolution { dissolution_description }
-import extdeps.bmc.redfish_telemetry {
-  RedfishLogEntry, RedfishLogService, RedfishTelemetryPoint, RedfishTemperatureCelsius, RedfishReadingValue, RedfishHealthOk, RedfishStateEnabled,
-}
-import extdeps.bmc.redfish_virtual_media {
-  RedfishVirtualMediaObservation, RedfishVirtualMediaLocator, UnderManager, MediaCd, MediaDvd, ConnectedViaNotConnected, ConnectedViaUri, redfish_virtual_media_resource_path,
-}
-import gunbc.bmc_model {
-  BmcWorld, BmcSelRecord, BmcPowerOn, BmcRecordSurfaces, bmc_world, bmc_with_record_surfaces, bmc_record_surfaces_unmodeled,
-}
-import gunbc.clock_read { ObserverClockObserved, ObserverClockUnreadable, observer_clock_modeled }
-import gunbc.machine_intake.subject { MachineIntakeSubject, IntakeAttemptId, UnitKey, AssemblyManifest, FirmwareManifest, qualification_subject_of }
-import gunbc.fleet.convergence_fold {
-  StepInstanceKey, ConvergenceRunId, StepSubjectKey, step_instance_key,
-  LegCompletedWithin, LegDeadlineElapsed, LegFinishedBeforeItStarted, LegCompletionUnobserved,
-  leg_budget, effect_leg_deadline, complete_effect_leg,
-}
-import test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness { srv13_forced_write_transition }
-import gunbc.machine_intake.bmc_credential_policy { FactoryLoginForcesPasswordChange }
-import gunbc.machine_intake.prior_life_boundary { ForcedWritePreservesArchiveInference, PriorLifeForcedWriteContext, prior_life_forced_write_context, forced_write_preserves_archive_inference }
-import gunbc.machine_intake.bmc_rotation_route { RedfishAccountPasswordWrite }
-import std.scoped_authorization { AttemptIdentity }
-import std.types { EpochMs }
-import gunbc.machine_intake.prior_life_boundary {
-  DryPriorLifeWorld, DryArchiveStore, DryArchiveStoreKeepsWrites, DryArchiveStoreLosesWrites, DryArchiveStoreCorruptsWrites,
-  PriorLifePolicy, UnclearedBoundaryAdmitted, UnclearedBoundaryNotAdmitted, CarrierCaptured, CarrierGap, CarrierSurfaceUnmodeled, PowerStatePayload,
-  PriorLifeCarrier, PriorLifeBmcClock, PriorLifeSensorSnapshot,
-  PriorLifeAssessRefusal, RequiredCarrierNotArchivable, UnclearedBoundaryNotAdmittedByPolicy,
-  PriorLifeArchiveEstablished, PriorLifeArchiveRefused, PriorLifeArchiveIncomplete,
-  PriorLifePolicyAbsent, PriorLifeAssessmentRefused,
-  ArchiveWriteLegNotCompleted, ArchiveWrittenButNotReadBack, ArchiveReadBackDiffersFromWrite,
-  ArchiveAlreadyHeld, ArchiveWritten, LogsArchivedWithBaselineCursor,
-  DryPriorLifeStep, PriorLifeArchiveOutcome,
-  classify_prior_life_policy, dry_archive_prior_life, prior_life_carriers_all, prior_life_carrier_eq,
-  mt_collins_platform_ref, mt_jade_platform_ref,
-  prior_life_receipt_application, prior_life_receipt_boundary, prior_life_receipt_archive, prior_life_receipt_realization, prior_life_realization_display,
-  prior_life_archive_digest, prior_life_archive_body, baseline_cursor_sel_final_record, baseline_cursor_archive, baseline_cursor_log_services,
-  dry_archive_prior_life_across_forced_write, PriorLifeForcedWriteContext,
-  EntriesPresentNoneBeforeWrite, NoPriorLifeEntries,
-  PriorLifeArchiveIndeterminateAcrossForcedWrite, PriorLifeArchive,
-  ConfirmFactoryFresh,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data run_p: gunbc.fleet.convergence_fold.ConvergenceRunId = "o1c2-witness-run-p" as gunbc.fleet.convergence_fold.ConvergenceRunId
+
+data unit_p: gunbc.fleet.convergence_fold.StepSubjectKey = "dry-unit" as gunbc.fleet.convergence_fold.StepSubjectKey
+
+fn key_p() -> gunbc.fleet.convergence_fold.StepInstanceKey {
+  gunbc.fleet.convergence_fold.step_instance_key(run: run_p, step: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"), subject: unit_p)
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data run_p: ConvergenceRunId = "o1c2-witness-run-p" as ConvergenceRunId
-
-data unit_p: StepSubjectKey = "dry-unit" as StepSubjectKey
-
-fn key_p() -> StepInstanceKey {
-  step_instance_key(run: run_p, step: decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "prior_life_boundary"), subject: unit_p)
+fn identity_p() -> gunbc.fleet.convergence_fold.StepInstanceKey {
+  gunbc.fleet.convergence_fold.step_instance_key(run: run_p, step: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "identity_bind_provisional"), subject: unit_p)
 }
 
-fn identity_p() -> StepInstanceKey {
-  step_instance_key(run: run_p, step: decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "identity_bind_provisional"), subject: unit_p)
-}
-
-fn subject_p() -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: "DRY-BOARD-0001" }, assembly: AssemblyManifest { chassis_part_number: "dry-chassis", components: [] }, firmware: FirmwareManifest { entries: [], configuration_digests: [] }),
-    attempt_id: "o1c2-witness-run-p" as IntakeAttemptId,
+fn subject_p() -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "DRY-BOARD-0001" }, assembly: gunbc.machine_intake.subject.AssemblyManifest { chassis_part_number: "dry-chassis", components: [] }, firmware: gunbc.machine_intake.subject.FirmwareManifest { entries: [], configuration_digests: [] }),
+    attempt_id: "o1c2-witness-run-p" as gunbc.machine_intake.subject.IntakeAttemptId,
   }
 }
 
-data sel_records: List<BmcSelRecord> = [
-  BmcSelRecord { id_hex: "1", date: "01/01/2026", time: "00:00:01", sensor: "Power Unit", event: "AC lost", state: "Asserted" },
-  BmcSelRecord { id_hex: "2", date: "01/01/2026", time: "00:00:09", sensor: "System Event", event: "Timestamp Clock Sync", state: "Asserted" },
+data sel_records: std.types.List<gunbc.bmc_model.BmcSelRecord> = [
+  gunbc.bmc_model.BmcSelRecord { id_hex: "1", date: "01/01/2026", time: "00:00:01", sensor: "Power Unit", event: "AC lost", state: "Asserted" },
+  gunbc.bmc_model.BmcSelRecord { id_hex: "2", date: "01/01/2026", time: "00:00:09", sensor: "System Event", event: "Timestamp Clock Sync", state: "Asserted" },
 ]
 
-data all_surfaces: BmcRecordSurfaces = BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
+data all_surfaces: gunbc.bmc_model.BmcRecordSurfaces = gunbc.bmc_model.BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
   manager_date_time: Present { value: "2026-10-05T12:00:00+00:00" },
-  log_services: Present { value: [RedfishLogService { id: "EventLog", entries: [RedfishLogEntry { id: 1, severity: "OK", message: "service started" }, RedfishLogEntry { id: 2, severity: "Warning", message: "fan below threshold" }] }] },
-  account_events: Present { value: [RedfishLogEntry { id: 7, severity: "OK", message: "session opened" }] },
-  virtual_media: Present { value: [RedfishVirtualMediaObservation { locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "bmc" }, media_id: "CD1" }, media_types: [MediaCd], connected_via: ConnectedViaNotConnected, inserted: false, image: none }] },
-  sensors: Present { value: [RedfishTelemetryPoint { name: "CPU0 Temp", kind: RedfishTemperatureCelsius, reading: RedfishReadingValue { whole: 41 }, health: RedfishHealthOk, state: RedfishStateEnabled }] },
+  log_services: Present { value: [extdeps.bmc.redfish_telemetry.RedfishLogService { id: "EventLog", entries: [extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 1, severity: "OK", message: "service started" }, extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 2, severity: "Warning", message: "fan below threshold" }] }] },
+  account_events: Present { value: [extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 7, severity: "OK", message: "session opened" }] },
+  virtual_media: Present { value: [extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "bmc" }, media_id: "CD1" }, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }] },
+  sensors: Present { value: [extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint { name: "CPU0 Temp", kind: extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius, reading: extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole: 41 }, health: extdeps.bmc.redfish_telemetry.RedfishHealthOk, state: extdeps.bmc.redfish_telemetry.RedfishStateEnabled }] },
   ipmi_sdr: none,
 }
 
-fn world_all_surfaces() -> BmcWorld {
-  bmc_with_record_surfaces(world: sel_world(), surfaces: all_surfaces)
+fn world_all_surfaces() -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_record_surfaces(world: sel_world(), surfaces: all_surfaces)
 }
 
-fn sel_world() -> BmcWorld {
-  let w = bmc_world(power: BmcPowerOn)
-  BmcWorld {
+fn sel_world() -> gunbc.bmc_model.BmcWorld {
+  let w = gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn)
+  gunbc.bmc_model.BmcWorld {
     power: w.power, pending: w.pending, fired: w.fired, boot_override: w.boot_override, sel: sel_records,
     sol_session_open: w.sol_session_open, cycle_off_interval: w.cycle_off_interval,
     host_booted_at: w.host_booted_at, booted_via_override: w.booted_via_override, sol_drop_after_boot: w.sol_drop_after_boot,
-    web: w.web, ipmi_users: w.ipmi_users, ipmi_user_access: w.ipmi_user_access, record_surfaces: bmc_record_surfaces_unmodeled, redfish_accounts: w.redfish_accounts,
+    web: w.web, ipmi_users: w.ipmi_users, ipmi_user_access: w.ipmi_user_access, record_surfaces: gunbc.bmc_model.bmc_record_surfaces_unmodeled, redfish_accounts: w.redfish_accounts,
   }
 }
 
-data empty_store: DryArchiveStore = DryArchiveStore { objects: [], behaviour: DryArchiveStoreKeepsWrites }
+data empty_store: gunbc.machine_intake.prior_life_boundary.DryArchiveStore = gunbc.machine_intake.prior_life_boundary.DryArchiveStore { objects: [], behaviour: gunbc.machine_intake.prior_life_boundary.DryArchiveStoreKeepsWrites }
 
-data t_read_p: EpochMs = 1791158400000
+data t_read_p: std.types.EpochMs = 1791158400000
 
-data t_returned_p: EpochMs = 1791158402000
+data t_returned_p: std.types.EpochMs = 1791158402000
 
-data t_returned_late_p: EpochMs = 1791158445000
+data t_returned_late_p: std.types.EpochMs = 1791158445000
 
-fn dry_world_at(bmc: BmcWorld, store: DryArchiveStore, read_at: EpochMs, returned_at: EpochMs) -> DryPriorLifeWorld {
-  DryPriorLifeWorld { bmc: bmc, store: store, read_at_millis: read_at, write_returned_at_millis: returned_at }
+fn dry_world_at(bmc: gunbc.bmc_model.BmcWorld, store: gunbc.machine_intake.prior_life_boundary.DryArchiveStore, read_at: std.types.EpochMs, returned_at: std.types.EpochMs) -> gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld {
+  gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld { bmc: bmc, store: store, read_at_millis: read_at, write_returned_at_millis: returned_at }
 }
 
-data t_pre_capture_returned_p: EpochMs = 1791158302000
-data t_after_write_returned_p: EpochMs = 1791158462000
+data t_pre_capture_returned_p: std.types.EpochMs = 1791158302000
+data t_after_write_returned_p: std.types.EpochMs = 1791158462000
 
-data t_pre_capture_p: EpochMs = 1791158300000
-data t_write_began_p: EpochMs = 1791158360000
-data t_write_finished_p: EpochMs = 1791158365000
-data t_write_applied_p: EpochMs = 1791158362000
+data t_pre_capture_p: std.types.EpochMs = 1791158300000
+data t_write_began_p: std.types.EpochMs = 1791158360000
+data t_write_finished_p: std.types.EpochMs = 1791158365000
+data t_write_applied_p: std.types.EpochMs = 1791158362000
 
-data t_after_write_p: EpochMs = 1791158460000
+data t_after_write_p: std.types.EpochMs = 1791158460000
 
-fn dry_world(bmc: BmcWorld, store: DryArchiveStore) -> DryPriorLifeWorld {
-  DryPriorLifeWorld { bmc: bmc, store: store, read_at_millis: t_read_p, write_returned_at_millis: t_returned_p }
+fn dry_world(bmc: gunbc.bmc_model.BmcWorld, store: gunbc.machine_intake.prior_life_boundary.DryArchiveStore) -> gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld {
+  gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld { bmc: bmc, store: store, read_at_millis: t_read_p, write_returned_at_millis: t_returned_p }
 }
 
-data one_sel_record: List<BmcSelRecord> = [
-  BmcSelRecord { id_hex: "1", date: "01/01/2026", time: "00:00:01", sensor: "Power Unit", event: "AC lost", state: "Asserted" },
+data one_sel_record: std.types.List<gunbc.bmc_model.BmcSelRecord> = [
+  gunbc.bmc_model.BmcSelRecord { id_hex: "1", date: "01/01/2026", time: "00:00:01", sensor: "Power Unit", event: "AC lost", state: "Asserted" },
 ]
 
-data empty_surfaces: BmcRecordSurfaces = BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
+data empty_surfaces: gunbc.bmc_model.BmcRecordSurfaces = gunbc.bmc_model.BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
   manager_date_time: Present { value: "2026-10-05T12:00:00+00:00" },
   log_services: Present { value: [] },
   account_events: Present { value: [] },
@@ -137,9 +89,9 @@ data empty_surfaces: BmcRecordSurfaces = BmcRecordSurfaces { mc_info: none, sol_
   ipmi_sdr: none,
 }
 
-fn prior_life_minimal_dry_world() -> DryPriorLifeWorld {
-  let w = bmc_world(power: BmcPowerOn)
-  let with_sel = BmcWorld {
+fn prior_life_minimal_dry_world() -> gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld {
+  let w = gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn)
+  let with_sel = gunbc.bmc_model.BmcWorld {
     power: w.power, pending: w.pending, fired: w.fired, boot_override: w.boot_override, sel: one_sel_record,
     sol_session_open: w.sol_session_open, cycle_off_interval: w.cycle_off_interval,
     host_booted_at: w.host_booted_at, booted_via_override: w.booted_via_override, sol_drop_after_boot: w.sol_drop_after_boot,
@@ -148,48 +100,48 @@ fn prior_life_minimal_dry_world() -> DryPriorLifeWorld {
   dry_world(bmc: with_sel, store: empty_store)
 }
 
-fn prior_life_full_dry_world() -> DryPriorLifeWorld {
+fn prior_life_full_dry_world() -> gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld {
   dry_world(bmc: world_all_surfaces(), store: empty_store)
 }
 
-fn outcome_label(o: PriorLifeArchiveOutcome) -> String {
+fn outcome_label(o: gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveOutcome) -> String {
   match o {
-    PriorLifeArchiveEstablished { receipt: _ } => "established"
-    PriorLifeArchiveRefused { cause: _ } => "refused"
-    PriorLifeArchiveIncomplete { cause: c } =>
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: _ } => "established"
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveRefused { cause: _ } => "refused"
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveIncomplete { cause: c } =>
       match c {
-        ArchiveWriteLegNotCompleted { write: _, completion: k } =>
+        gunbc.machine_intake.prior_life_boundary.ArchiveWriteLegNotCompleted { write: _, completion: k } =>
           match k {
-            LegDeadlineElapsed { deadline: _, finished: _ } => "incomplete:deadline-elapsed"
-            LegFinishedBeforeItStarted { deadline: _, finished: _ } => "incomplete:finished-before-start"
-            LegCompletionUnobserved { deadline: _, detail: _ } => "incomplete:unobserved"
-            LegCompletedWithin { completed: _ } => "incomplete:within?"
+            gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => "incomplete:deadline-elapsed"
+            gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => "incomplete:finished-before-start"
+            gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => "incomplete:unobserved"
+            gunbc.fleet.convergence_fold.LegCompletedWithin { completed: _ } => "incomplete:within?"
           }
-        ArchiveWrittenButNotReadBack { write: _, digest: _ } => "incomplete:not-read-back"
-        ArchiveReadBackDiffersFromWrite { write: _, digest: _, read: _ } => "incomplete:read-back-differs"
+        gunbc.machine_intake.prior_life_boundary.ArchiveWrittenButNotReadBack { write: _, digest: _ } => "incomplete:not-read-back"
+        gunbc.machine_intake.prior_life_boundary.ArchiveReadBackDiffersFromWrite { write: _, digest: _, read: _ } => "incomplete:read-back-differs"
       }
-    PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: _ } => "indeterminate-across-forced-write"
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: _ } => "indeterminate-across-forced-write"
   }
 }
 
 test fn w_only_the_sel_final_record_with_the_other_carriers_absent_is_not_established() -> Bool {
-  let refused = match dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: sel_world(), store: empty_store), forced_inference: none).outcome {
-    PriorLifeArchiveRefused { cause: c } =>
+  let refused = match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: sel_world(), store: empty_store), forced_inference: none).outcome {
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveRefused { cause: c } =>
       match c {
-        PriorLifeAssessmentRefused { cause: a } =>
+        gunbc.machine_intake.prior_life_boundary.PriorLifeAssessmentRefused { cause: a } =>
           match a {
-            RequiredCarrierNotArchivable { carrier: k, cause: _ } => prior_life_carrier_eq(a: k, b: PriorLifeBmcClock)
-            UnclearedBoundaryNotAdmittedByPolicy { platform: _ } => false
+            gunbc.machine_intake.prior_life_boundary.RequiredCarrierNotArchivable { carrier: k, cause: _ } => gunbc.machine_intake.prior_life_boundary.prior_life_carrier_eq(a: k, b: gunbc.machine_intake.prior_life_boundary.PriorLifeBmcClock)
+            gunbc.machine_intake.prior_life_boundary.UnclearedBoundaryNotAdmittedByPolicy { platform: _ } => false
           }
         _ => false
       }
     _ => false
   }
-  refused && outcome_label(o: dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none).outcome) == "established"
+  refused && outcome_label(o: gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none).outcome) == "established"
 }
 
 test fn w_one_unmodeled_carrier_is_a_typed_gap_that_refuses() -> Bool {
-  let no_sensors = BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
+  let no_sensors = gunbc.bmc_model.BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
     manager_date_time: all_surfaces.manager_date_time,
     log_services: all_surfaces.log_services,
     account_events: all_surfaces.account_events,
@@ -197,13 +149,13 @@ test fn w_one_unmodeled_carrier_is_a_typed_gap_that_refuses() -> Bool {
     sensors: none,
     ipmi_sdr: none,
   }
-  match dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_collins_platform_ref, world: dry_world(bmc: bmc_with_record_surfaces(world: sel_world(), surfaces: no_sensors), store: empty_store), forced_inference: none).outcome {
-    PriorLifeArchiveRefused { cause: c } =>
+  match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_collins_platform_ref, world: dry_world(bmc: gunbc.bmc_model.bmc_with_record_surfaces(world: sel_world(), surfaces: no_sensors), store: empty_store), forced_inference: none).outcome {
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveRefused { cause: c } =>
       match c {
-        PriorLifeAssessmentRefused { cause: a } =>
+        gunbc.machine_intake.prior_life_boundary.PriorLifeAssessmentRefused { cause: a } =>
           match a {
-            RequiredCarrierNotArchivable { carrier: k, cause: _ } => (match k { PriorLifeSensorSnapshot => true  _ => false })
-            UnclearedBoundaryNotAdmittedByPolicy { platform: _ } => false
+            gunbc.machine_intake.prior_life_boundary.RequiredCarrierNotArchivable { carrier: k, cause: _ } => (match k { gunbc.machine_intake.prior_life_boundary.PriorLifeSensorSnapshot => true  _ => false })
+            gunbc.machine_intake.prior_life_boundary.UnclearedBoundaryNotAdmittedByPolicy { platform: _ } => false
           }
         _ => false
       }
@@ -212,65 +164,65 @@ test fn w_one_unmodeled_carrier_is_a_typed_gap_that_refuses() -> Bool {
 }
 
 test fn w_a_policy_refusal_writes_nothing() -> Bool {
-  let full_captures = map(prior_life_carriers_all, c => CarrierCaptured { carrier: c, payload: PowerStatePayload { power: BmcPowerOn } })
-  let not_admitting = PriorLifePolicy { platform: mt_jade_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryNotAdmitted }
-  let admitting = PriorLifePolicy { platform: mt_jade_platform_ref, required: prior_life_carriers_all, uncleared_boundary: UnclearedBoundaryAdmitted }
-  let mitchell = decl_ref(module_path: "extdeps.ocp.mt_mitchell.subject", decl_name: "MtMitchellSpecificationRevision")
-  let step = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mitchell, world: prior_life_full_dry_world(), forced_inference: none)
-  (match classify_prior_life_policy(policy: not_admitting, captures: full_captures) { Present { value: r } => (match r { UnclearedBoundaryNotAdmittedByPolicy { platform: _ } => true  _ => false })  Absent => false })
-    && (match classify_prior_life_policy(policy: admitting, captures: full_captures) { Present { value: _ } => false  Absent => true })
-    && (match step.outcome { PriorLifeArchiveRefused { cause: c } => (match c { PriorLifePolicyAbsent { platform: p } => declaration_ref_eq(a: p, b: mitchell)  _ => false })  _ => false })
-    && length(xs: step.store.objects) == 0
+  let full_captures = map(gunbc.machine_intake.prior_life_boundary.prior_life_carriers_all, c => gunbc.machine_intake.prior_life_boundary.CarrierCaptured { carrier: c, payload: gunbc.machine_intake.prior_life_boundary.PowerStatePayload { power: gunbc.bmc_model.BmcPowerOn } })
+  let not_admitting = gunbc.machine_intake.prior_life_boundary.PriorLifePolicy { platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, required: gunbc.machine_intake.prior_life_boundary.prior_life_carriers_all, uncleared_boundary: gunbc.machine_intake.prior_life_boundary.UnclearedBoundaryNotAdmitted }
+  let admitting = gunbc.machine_intake.prior_life_boundary.PriorLifePolicy { platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, required: gunbc.machine_intake.prior_life_boundary.prior_life_carriers_all, uncleared_boundary: gunbc.machine_intake.prior_life_boundary.UnclearedBoundaryAdmitted }
+  let mitchell = std.decl_ref.decl_ref(module_path: "extdeps.ocp.mt_mitchell.subject", decl_name: "MtMitchellSpecificationRevision")
+  let step = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mitchell, world: prior_life_full_dry_world(), forced_inference: none)
+  (match gunbc.machine_intake.prior_life_boundary.classify_prior_life_policy(policy: not_admitting, captures: full_captures) { Present { value: r } => (match r { gunbc.machine_intake.prior_life_boundary.UnclearedBoundaryNotAdmittedByPolicy { platform: _ } => true  _ => false })  Absent => false })
+    && (match gunbc.machine_intake.prior_life_boundary.classify_prior_life_policy(policy: admitting, captures: full_captures) { Present { value: _ } => false  Absent => true })
+    && (match step.outcome { gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveRefused { cause: c } => (match c { gunbc.machine_intake.prior_life_boundary.PriorLifePolicyAbsent { platform: p } => std.decl_ref.declaration_ref_eq(a: p, b: mitchell)  _ => false })  _ => false })
+    && std.algebra.length(xs: step.store.objects) == 0
 }
 
 
 test fn w_an_archive_already_held_is_a_noop_and_is_not_written_twice() -> Bool {
-  let first = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none)
-  let second = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: first.store), forced_inference: none)
-  (match first.outcome { PriorLifeArchiveEstablished { receipt: r } => (match prior_life_receipt_application(r: r) { ArchiveWritten { write: _, within: _ } => true  ArchiveAlreadyHeld => false })  _ => false })
-    && (match second.outcome { PriorLifeArchiveEstablished { receipt: r } => (match prior_life_receipt_application(r: r) { ArchiveAlreadyHeld => true  ArchiveWritten { write: _, within: _ } => false })  _ => false })
-    && length(xs: first.store.objects) == 1
-    && length(xs: second.store.objects) == 1
+  let first = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none)
+  let second = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: first.store), forced_inference: none)
+  (match first.outcome { gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: r) { gunbc.machine_intake.prior_life_boundary.ArchiveWritten { write: _, within: _ } => true  gunbc.machine_intake.prior_life_boundary.ArchiveAlreadyHeld => false })  _ => false })
+    && (match second.outcome { gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: r) { gunbc.machine_intake.prior_life_boundary.ArchiveAlreadyHeld => true  gunbc.machine_intake.prior_life_boundary.ArchiveWritten { write: _, within: _ } => false })  _ => false })
+    && std.algebra.length(xs: first.store.objects) == 1
+    && std.algebra.length(xs: second.store.objects) == 1
 }
 
 test fn w_a_lost_corrupted_or_late_write_is_incomplete_not_refused() -> Bool {
-  let losing = DryArchiveStore { objects: [], behaviour: DryArchiveStoreLosesWrites }
-  let corrupting = DryArchiveStore { objects: [], behaviour: DryArchiveStoreCorruptsWrites }
-  outcome_label(o: dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: losing), forced_inference: none).outcome) == "incomplete:not-read-back"
-    && outcome_label(o: dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: corrupting), forced_inference: none).outcome) == "incomplete:read-back-differs"
-    && outcome_label(o: dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: DryPriorLifeWorld { bmc: world_all_surfaces(), store: empty_store, read_at_millis: t_read_p, write_returned_at_millis: t_returned_late_p }, forced_inference: none).outcome) == "incomplete:deadline-elapsed"
-    && outcome_label(o: dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none).outcome) == "established"
+  let losing = gunbc.machine_intake.prior_life_boundary.DryArchiveStore { objects: [], behaviour: gunbc.machine_intake.prior_life_boundary.DryArchiveStoreLosesWrites }
+  let corrupting = gunbc.machine_intake.prior_life_boundary.DryArchiveStore { objects: [], behaviour: gunbc.machine_intake.prior_life_boundary.DryArchiveStoreCorruptsWrites }
+  outcome_label(o: gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: losing), forced_inference: none).outcome) == "incomplete:not-read-back"
+    && outcome_label(o: gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: corrupting), forced_inference: none).outcome) == "incomplete:read-back-differs"
+    && outcome_label(o: gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld { bmc: world_all_surfaces(), store: empty_store, read_at_millis: t_read_p, write_returned_at_millis: t_returned_late_p }, forced_inference: none).outcome) == "incomplete:deadline-elapsed"
+    && outcome_label(o: gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none).outcome) == "established"
 }
 
 test fn w_a_budget_that_differs_only_in_its_duration_flips_completed_to_elapsed() -> Bool {
-  let leg = decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive")
-  let start = observer_clock_modeled(millis: 1791158400000, realization: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness schedule" as NonEmptyStr)
-  let finish = observer_clock_modeled(millis: 1791158440000, realization: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness schedule" as NonEmptyStr)
-  let short = effect_leg_deadline(budget: leg_budget(leg: leg, budget: positive_millisecond(count: PositiveMeasureSuccessor { predecessor: 29999 })), started: start)
-  let long = effect_leg_deadline(budget: leg_budget(leg: leg, budget: positive_millisecond(count: PositiveMeasureSuccessor { predecessor: 49999 })), started: start)
-  (match complete_effect_leg(deadline: short, finished: ObserverClockObserved { instant: finish }) { LegDeadlineElapsed { deadline: _, finished: _ } => true  _ => false })
-    && (match complete_effect_leg(deadline: long, finished: ObserverClockObserved { instant: finish }) { LegCompletedWithin { completed: _ } => true  _ => false })
-    && (match complete_effect_leg(deadline: effect_leg_deadline(budget: leg_budget(leg: leg, budget: positive_millisecond(count: PositiveMeasureSuccessor { predecessor: 49999 })), started: finish), finished: ObserverClockObserved { instant: start }) { LegFinishedBeforeItStarted { deadline: _, finished: _ } => true  _ => false })
-    && (match complete_effect_leg(deadline: long, finished: ObserverClockUnreadable { detail: "clock refused" }) { LegCompletionUnobserved { deadline: _, detail: _ } => true  _ => false })
+  let leg = std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive")
+  let start = gunbc.clock_read.observer_clock_modeled(millis: 1791158400000, realization: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness schedule" as std.types.NonEmptyStr)
+  let finish = gunbc.clock_read.observer_clock_modeled(millis: 1791158440000, realization: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness schedule" as std.types.NonEmptyStr)
+  let short = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: gunbc.fleet.convergence_fold.leg_budget(leg: leg, budget: std.measure.positive_millisecond(count: std.measure.PositiveMeasureSuccessor { predecessor: 29999 })), started: start)
+  let long = gunbc.fleet.convergence_fold.effect_leg_deadline(budget: gunbc.fleet.convergence_fold.leg_budget(leg: leg, budget: std.measure.positive_millisecond(count: std.measure.PositiveMeasureSuccessor { predecessor: 49999 })), started: start)
+  (match gunbc.fleet.convergence_fold.complete_effect_leg(deadline: short, finished: (gunbc.clock_read.ObserverClockObserved { instant: finish })) { gunbc.fleet.convergence_fold.LegDeadlineElapsed { deadline: _, finished: _ } => true  _ => false })
+    && (match gunbc.fleet.convergence_fold.complete_effect_leg(deadline: long, finished: (gunbc.clock_read.ObserverClockObserved { instant: finish })) { gunbc.fleet.convergence_fold.LegCompletedWithin { completed: _ } => true  _ => false })
+    && (match gunbc.fleet.convergence_fold.complete_effect_leg(deadline: gunbc.fleet.convergence_fold.effect_leg_deadline(budget: gunbc.fleet.convergence_fold.leg_budget(leg: leg, budget: std.measure.positive_millisecond(count: (std.measure.PositiveMeasureSuccessor { predecessor: 49999 }))), started: finish), finished: (gunbc.clock_read.ObserverClockObserved { instant: start })) { gunbc.fleet.convergence_fold.LegFinishedBeforeItStarted { deadline: _, finished: _ } => true  _ => false })
+    && (match gunbc.fleet.convergence_fold.complete_effect_leg(deadline: long, finished: (gunbc.clock_read.ObserverClockUnreadable { detail: "clock refused" })) { gunbc.fleet.convergence_fold.LegCompletionUnobserved { deadline: _, detail: _ } => true  _ => false })
 }
 
 test fn w_the_baseline_cursor_is_derived_from_the_archive_it_was_read_from() -> Bool {
-  match dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_collins_platform_ref, world: prior_life_full_dry_world(), forced_inference: none).outcome {
-    PriorLifeArchiveEstablished { receipt: r } =>
-      match prior_life_receipt_boundary(r: r) {
-        LogsArchivedWithBaselineCursor { cursor: c } =>
-          (match baseline_cursor_sel_final_record(c: c) { Present { value: id } => id == "2"  Absent => false })
-            && content_hash_equal(left: baseline_cursor_archive(c: c), right: prior_life_archive_digest(a: prior_life_receipt_archive(r: r)))
-            && (prior_life_realization_display(r: prior_life_receipt_realization(r: r)) as String) == "gunbc.machine_intake.prior_life_boundary dry realization over gunbc.bmc_model BmcWorld and a dry archive store"
+  match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_collins_platform_ref, world: prior_life_full_dry_world(), forced_inference: none).outcome {
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } =>
+      match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_boundary(r: r) {
+        gunbc.machine_intake.prior_life_boundary.LogsArchivedWithBaselineCursor { cursor: c } =>
+          (match gunbc.machine_intake.prior_life_boundary.baseline_cursor_sel_final_record(c: c) { Present { value: id } => id == "2"  Absent => false })
+            && std.content_hash.content_hash_equal(left: gunbc.machine_intake.prior_life_boundary.baseline_cursor_archive(c: c), right: gunbc.machine_intake.prior_life_boundary.prior_life_archive_digest(a: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r: r)))
+            && (gunbc.machine_intake.prior_life_boundary.prior_life_realization_display(r: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_realization(r: r)) as String) == "gunbc.machine_intake.prior_life_boundary dry realization over gunbc.bmc_model BmcWorld and a dry archive store"
       }
     _ => false
   }
 }
 
-fn world_with_log(entries: List<RedfishLogEntry>) -> BmcWorld {
-  bmc_with_record_surfaces(world: sel_world(), surfaces: BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
+fn world_with_log(entries: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry>) -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_record_surfaces(world: sel_world(), surfaces: gunbc.bmc_model.BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
     manager_date_time: all_surfaces.manager_date_time,
-    log_services: Present { value: [RedfishLogService { id: "EventLog", entries: entries }] },
+    log_services: Present { value: [extdeps.bmc.redfish_telemetry.RedfishLogService { id: "EventLog", entries: entries }] },
     account_events: all_surfaces.account_events,
     virtual_media: all_surfaces.virtual_media,
     sensors: all_surfaces.sensors,
@@ -278,8 +230,8 @@ fn world_with_log(entries: List<RedfishLogEntry>) -> BmcWorld {
   })
 }
 
-fn world_with_media(member: RedfishVirtualMediaObservation) -> BmcWorld {
-  bmc_with_record_surfaces(world: sel_world(), surfaces: BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
+fn world_with_media(member: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation) -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_record_surfaces(world: sel_world(), surfaces: gunbc.bmc_model.BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
     manager_date_time: all_surfaces.manager_date_time,
     log_services: all_surfaces.log_services,
     account_events: all_surfaces.account_events,
@@ -289,12 +241,12 @@ fn world_with_media(member: RedfishVirtualMediaObservation) -> BmcWorld {
   })
 }
 
-fn final_event_log_entry(o: PriorLifeArchiveOutcome) -> Int? {
+fn final_event_log_entry(o: gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveOutcome) -> Int? {
   match o {
-    PriorLifeArchiveEstablished { receipt: r } =>
-      match prior_life_receipt_boundary(r: r) {
-        LogsArchivedWithBaselineCursor { cursor: c } =>
-          match baseline_cursor_log_services(c: c) |> first() {
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } =>
+      match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_boundary(r: r) {
+        gunbc.machine_intake.prior_life_boundary.LogsArchivedWithBaselineCursor { cursor: c } =>
+          match gunbc.machine_intake.prior_life_boundary.baseline_cursor_log_services(c: c) |> first() {
             Present { value: lc } => lc.final_entry
             Absent => none
           }
@@ -303,20 +255,20 @@ fn final_event_log_entry(o: PriorLifeArchiveOutcome) -> Int? {
   }
 }
 
-fn written_not_held(o: PriorLifeArchiveOutcome) -> Bool {
+fn written_not_held(o: gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveOutcome) -> Bool {
   match o {
-    PriorLifeArchiveEstablished { receipt: r } => (match prior_life_receipt_application(r: r) { ArchiveWritten { write: _, within: _ } => true  ArchiveAlreadyHeld => false })
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: r) { gunbc.machine_intake.prior_life_boundary.ArchiveWritten { write: _, within: _ } => true  gunbc.machine_intake.prior_life_boundary.ArchiveAlreadyHeld => false })
     _ => false
   }
 }
 
-fn digests_differ(a: PriorLifeArchiveOutcome, b: PriorLifeArchiveOutcome) -> Bool {
+fn digests_differ(a: gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveOutcome, b: gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveOutcome) -> Bool {
   match a {
-    PriorLifeArchiveEstablished { receipt: ra } =>
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: ra } =>
       match b {
-        PriorLifeArchiveEstablished { receipt: rb } =>
-          content_hash_equal(left: prior_life_archive_digest(a: prior_life_receipt_archive(r: ra)), right: prior_life_archive_digest(a: prior_life_receipt_archive(r: rb))) == false
-            && ((prior_life_archive_body(a: prior_life_receipt_archive(r: ra)) as NonEmptyStr) as String) != ((prior_life_archive_body(a: prior_life_receipt_archive(r: rb)) as NonEmptyStr) as String)
+        gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: rb } =>
+          std.content_hash.content_hash_equal(left: gunbc.machine_intake.prior_life_boundary.prior_life_archive_digest(a: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r: ra)), right: gunbc.machine_intake.prior_life_boundary.prior_life_archive_digest(a: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r: rb))) == false
+            && ((gunbc.machine_intake.prior_life_boundary.prior_life_archive_body(a: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r: ra)) as std.types.NonEmptyStr) as String) != ((gunbc.machine_intake.prior_life_boundary.prior_life_archive_body(a: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r: rb)) as std.types.NonEmptyStr) as String)
         _ => false
       }
     _ => false
@@ -324,10 +276,10 @@ fn digests_differ(a: PriorLifeArchiveOutcome, b: PriorLifeArchiveOutcome) -> Boo
 }
 
 test fn w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly() -> Bool {
-  let a = [RedfishLogEntry { id: 1, severity: "OK", message: "a\n2|OK|b" }, RedfishLogEntry { id: 3, severity: "OK", message: "c" }]
-  let b = [RedfishLogEntry { id: 1, severity: "OK", message: "a" }, RedfishLogEntry { id: 2, severity: "OK", message: "b\n3|OK|c" }]
-  let first = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: a), store: empty_store), forced_inference: none)
-  let second = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: b), store: first.store), forced_inference: none)
+  let a = [extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 1, severity: "OK", message: "a\n2|OK|b" }, extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 3, severity: "OK", message: "c" }]
+  let b = [extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 1, severity: "OK", message: "a" }, extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 2, severity: "OK", message: "b\n3|OK|c" }]
+  let first = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: a), store: empty_store), forced_inference: none)
+  let second = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: b), store: first.store), forced_inference: none)
   digests_differ(a: first.outcome, b: second.outcome)
     && written_not_held(o: second.outcome)
     && final_event_log_entry(o: first.outcome) == Present { value: 3 }
@@ -335,12 +287,12 @@ test fn w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly
 }
 
 test fn w_virtual_media_connected_via_and_media_types_are_archived() -> Bool {
-  let base = RedfishVirtualMediaObservation { locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "bmc" }, media_id: "CD1" }, media_types: [MediaCd], connected_via: ConnectedViaNotConnected, inserted: false, image: none }
-  let via = RedfishVirtualMediaObservation { locator: base.locator, media_types: [MediaCd], connected_via: ConnectedViaUri, inserted: false, image: none }
-  let types = RedfishVirtualMediaObservation { locator: base.locator, media_types: [MediaCd, MediaDvd], connected_via: ConnectedViaNotConnected, inserted: false, image: none }
-  let on_base = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: base), store: empty_store), forced_inference: none)
-  let on_via = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: via), store: on_base.store), forced_inference: none)
-  let on_types = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: types), store: on_base.store), forced_inference: none)
+  let base = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "bmc" }, media_id: "CD1" }, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
+  let via = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: base.locator, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaUri, inserted: false, image: none }
+  let types = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: base.locator, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd, extdeps.bmc.redfish_virtual_media.MediaDvd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
+  let on_base = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: base), store: empty_store), forced_inference: none)
+  let on_via = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: via), store: on_base.store), forced_inference: none)
+  let on_types = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: types), store: on_base.store), forced_inference: none)
   digests_differ(a: on_base.outcome, b: on_via.outcome)
     && digests_differ(a: on_base.outcome, b: on_types.outcome)
     && written_not_held(o: on_via.outcome)
@@ -348,43 +300,43 @@ test fn w_virtual_media_connected_via_and_media_types_are_archived() -> Bool {
 }
 
 test fn w_two_locators_that_render_one_resource_path_archive_distinctly() -> Bool {
-  let a = RedfishVirtualMediaObservation { locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "a/VirtualMedia/b" }, media_id: "c" }, media_types: [MediaCd], connected_via: ConnectedViaNotConnected, inserted: false, image: none }
-  let b = RedfishVirtualMediaObservation { locator: RedfishVirtualMediaLocator { parent: UnderManager { manager_id: "a" }, media_id: "b/VirtualMedia/c" }, media_types: [MediaCd], connected_via: ConnectedViaNotConnected, inserted: false, image: none }
-  let on_a = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: empty_store), forced_inference: none)
-  let on_b = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: b), store: on_a.store), forced_inference: none)
-  let a_again = dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: on_a.store), forced_inference: none)
-  redfish_virtual_media_resource_path(locator: a.locator) == redfish_virtual_media_resource_path(locator: b.locator)
+  let a = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "a/VirtualMedia/b" }, media_id: "c" }, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
+  let b = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "a" }, media_id: "b/VirtualMedia/c" }, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
+  let on_a = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: empty_store), forced_inference: none)
+  let on_b = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: b), store: on_a.store), forced_inference: none)
+  let a_again = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: on_a.store), forced_inference: none)
+  extdeps.bmc.redfish_virtual_media.redfish_virtual_media_resource_path(locator: a.locator) == extdeps.bmc.redfish_virtual_media.redfish_virtual_media_resource_path(locator: b.locator)
     && digests_differ(a: on_a.outcome, b: on_b.outcome)
     && written_not_held(o: on_b.outcome)
-    && (match a_again.outcome { PriorLifeArchiveEstablished { receipt: r } => (match prior_life_receipt_application(r: r) { ArchiveAlreadyHeld => true  ArchiveWritten { write: _, within: _ } => false })  _ => false })
+    && (match a_again.outcome { gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: r) { gunbc.machine_intake.prior_life_boundary.ArchiveAlreadyHeld => true  gunbc.machine_intake.prior_life_boundary.ArchiveWritten { write: _, within: _ } => false })  _ => false })
 }
 
-fn pre_capture(world: DryPriorLifeWorld) -> PriorLifeArchive? {
-  match dry_archive_prior_life(
+fn pre_capture(world: gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld) -> gunbc.machine_intake.prior_life_boundary.PriorLifeArchive? {
+  match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(
     key: key_p(),
     consumed_identity: identity_p(),
     subject: subject_p(),
-    platform: mt_jade_platform_ref,
+    platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref,
     world: world,
     forced_inference: none).outcome {
-    PriorLifeArchiveEstablished { receipt: r } => Present { value: prior_life_receipt_archive(r) }
+    gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => Present { value: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r) }
     _ => none
   }
 }
 
-fn pre_capture_at(world: DryPriorLifeWorld, read_at: EpochMs, returned_at: EpochMs) -> PriorLifeArchive? {
+fn pre_capture_at(world: gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld, read_at: std.types.EpochMs, returned_at: std.types.EpochMs) -> gunbc.machine_intake.prior_life_boundary.PriorLifeArchive? {
   pre_capture(world: dry_world_at(bmc: world.bmc, store: world.store, read_at: read_at, returned_at: returned_at))
 }
 
-fn forced_ctx(pre: PriorLifeArchive?, began: EpochMs, finished: EpochMs, applied: EpochMs) -> PriorLifeForcedWriteContext? {
-  match srv13_forced_write_transition(subject: subject_p(), pre_capture: pre, began_millis: began, finished_millis: finished, applied_at_millis: applied) {
+fn forced_ctx(pre: gunbc.machine_intake.prior_life_boundary.PriorLifeArchive?, began: std.types.EpochMs, finished: std.types.EpochMs, applied: std.types.EpochMs) -> gunbc.machine_intake.prior_life_boundary.PriorLifeForcedWriteContext? {
+  match test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness.srv13_forced_write_transition(subject: subject_p(), pre_capture: pre, began_millis: began, finished_millis: finished, applied_at_millis: applied) {
     Absent => none
     Present { value: tr } => Present {
-      value: prior_life_forced_write_context(
-        inference: forced_write_preserves_archive_inference(
+      value: gunbc.machine_intake.prior_life_boundary.prior_life_forced_write_context(
+        inference: gunbc.machine_intake.prior_life_boundary.forced_write_preserves_archive_inference(
           write: tr.leg.write,
           vendor_row: tr.leg.write.forced.key,
-          vendor_behaviour: FactoryLoginForcesPasswordChange {
+          vendor_behaviour: gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange {
             requirement: tr.leg.write.forced.requirement,
             evidence: tr.leg.write.forced.policy_evidence,
           },
@@ -396,14 +348,14 @@ fn forced_ctx(pre: PriorLifeArchive?, began: EpochMs, finished: EpochMs, applied
 }
 
 fn forced_call_is_indeterminate(
-  world: DryPriorLifeWorld,
-  platform: DeclarationRef,
-  ctx: PriorLifeForcedWriteContext?,
+  world: gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld,
+  platform: std.decl_ref.DeclarationRef,
+  ctx: gunbc.machine_intake.prior_life_boundary.PriorLifeForcedWriteContext?,
 ) -> Bool {
   match ctx {
     Absent => false
     Present { value: c } =>
-      match dry_archive_prior_life_across_forced_write(
+      match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life_across_forced_write(
         key: key_p(),
         consumed_identity: identity_p(),
         subject: subject_p(),
@@ -411,15 +363,15 @@ fn forced_call_is_indeterminate(
         world: world,
         across: Present { value: c },
       ).outcome {
-        PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: _ } => true
+        gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: _ } => true
         _ => false
       }
   }
 }
 
-fn zero_entry_world() -> DryPriorLifeWorld {
-  let w = bmc_world(power: BmcPowerOn)
-  let no_entries = BmcWorld {
+fn zero_entry_world() -> gunbc.machine_intake.prior_life_boundary.DryPriorLifeWorld {
+  let w = gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn)
+  let no_entries = gunbc.bmc_model.BmcWorld {
     power: w.power, pending: w.pending, fired: w.fired, boot_override: w.boot_override, sel: [],
     sol_session_open: w.sol_session_open, cycle_off_interval: w.cycle_off_interval,
     host_booted_at: w.host_booted_at, booted_via_override: w.booted_via_override, sol_drop_after_boot: w.sol_drop_after_boot,
@@ -436,17 +388,17 @@ test fn w_a_pre_write_entry_across_the_forced_write_establishes_normally() -> Bo
       match forced_ctx(pre: Present { value: pre }, began: t_write_began_p, finished: t_write_finished_p, applied: t_write_applied_p) {
         Absent => false
         Present { value: ctx } =>
-          match dry_archive_prior_life_across_forced_write(
+          match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life_across_forced_write(
             key: key_p(),
             consumed_identity: identity_p(),
             subject: subject_p(),
-            platform: mt_jade_platform_ref,
+            platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref,
             world: prior_life_full_dry_world(),
             across: Present { value: ctx },
           ).outcome {
-            PriorLifeArchiveEstablished { receipt: r } => match r.forced_write_inference {
+            gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => match r.forced_write_inference {
               Present { value: i } => match i.write.request {
-                RedfishAccountPasswordWrite { account: acct, transport_operation: _, action_shape: _ } => (acct as String) == "root"
+                gunbc.machine_intake.bmc_rotation_route.RedfishAccountPasswordWrite { account: acct, transport_operation: _, action_shape: _ } => (acct as String) == "root"
                 _ => false
               }
               Absent => false
@@ -464,21 +416,21 @@ test fn w_zero_pre_write_entries_take_the_indeterminate_third_outcome_across_the
       match forced_ctx(pre: Present { value: pre }, began: t_write_began_p, finished: t_write_finished_p, applied: t_write_applied_p) {
         Absent => false
         Present { value: ctx } =>
-          match dry_archive_prior_life_across_forced_write(
+          match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life_across_forced_write(
             key: key_p(),
             consumed_identity: identity_p(),
             subject: subject_p(),
-            platform: mt_jade_platform_ref,
+            platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref,
             world: zero_entry_world(),
             across: Present { value: ctx },
           ).outcome {
-            PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
-              length(xs: v.options) == 2
+            gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
+              std.algebra.length(xs: v.options) == 2
                 && (match first(xs: v.options) {
-                      Present { value: d } => match d { ConfirmFactoryFresh {} => true  _ => false }
+                      Present { value: d } => match d { gunbc.machine_intake.prior_life_boundary.ConfirmFactoryFresh {} => true  _ => false }
                       Absent => false
                     })
-                && (match v.standing { NoPriorLifeEntries {} => true  _ => false })
+                && (match v.standing { gunbc.machine_intake.prior_life_boundary.NoPriorLifeEntries {} => true  _ => false })
                 && (match v.grounds { PreCaptureOrderedForThisRun {} => true  _ => false })
             _ => false
           }
@@ -493,18 +445,18 @@ test fn w_the_indeterminate_stop_carries_its_own_dissolution_trigger() -> Bool {
       match forced_ctx(pre: Present { value: pre }, began: t_write_began_p, finished: t_write_finished_p, applied: t_write_applied_p) {
         Absent => false
         Present { value: ctx } =>
-          match dry_archive_prior_life_across_forced_write(
+          match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life_across_forced_write(
             key: key_p(),
             consumed_identity: identity_p(),
             subject: subject_p(),
-            platform: mt_jade_platform_ref,
+            platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref,
             world: zero_entry_world(),
             across: Present { value: ctx },
           ).outcome {
-            PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
-              string_contains(s: dissolution_description(condition: v.decision_frontier), pattern: "ConfirmFactoryFresh")
-                && string_contains(s: dissolution_description(condition: v.decision_frontier), pattern: "QuarantineUnit")
-                && string_contains(s: dissolution_description(condition: v.decision_frontier), pattern: "NOT satisfied by any run minting either variant itself")
+            gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
+              std.algebra.string_contains(s: std.dissolution.dissolution_description(condition: v.decision_frontier), pattern: "ConfirmFactoryFresh")
+                && std.algebra.string_contains(s: std.dissolution.dissolution_description(condition: v.decision_frontier), pattern: "QuarantineUnit")
+                && std.algebra.string_contains(s: std.dissolution.dissolution_description(condition: v.decision_frontier), pattern: "NOT satisfied by any run minting either variant itself")
             _ => false
           }
       }
@@ -518,17 +470,17 @@ test fn w_entries_present_none_before_the_write_are_indeterminate_across_the_for
       match forced_ctx(pre: Present { value: pre }, began: t_write_began_p, finished: t_write_finished_p, applied: t_write_applied_p) {
         Absent => false
         Present { value: ctx } =>
-          match dry_archive_prior_life_across_forced_write(
+          match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life_across_forced_write(
             key: key_p(),
             consumed_identity: identity_p(),
             subject: subject_p(),
-            platform: mt_jade_platform_ref,
+            platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref,
             world: prior_life_full_dry_world(),
             across: Present { value: ctx },
           ).outcome {
-            PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
-              match v.standing { EntriesPresentNoneBeforeWrite { entries_seen: n } => n == 5  _ => false }
-                && length(xs: v.options) == 2
+            gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
+              match v.standing { gunbc.machine_intake.prior_life_boundary.EntriesPresentNoneBeforeWrite { entries_seen: n } => n == 5  _ => false }
+                && std.algebra.length(xs: v.options) == 2
                 && (match v.grounds { PreCaptureOrderedForThisRun {} => true  _ => false })
             _ => false
           }
@@ -543,18 +495,18 @@ test fn w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish() ->
       match forced_ctx(pre: Present { value: pre }, began: t_write_began_p, finished: t_write_finished_p, applied: t_write_applied_p) {
         Absent => false
         Present { value: ctx } =>
-          match dry_archive_prior_life_across_forced_write(
+          match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life_across_forced_write(
             key: key_p(),
             consumed_identity: identity_p(),
             subject: subject_p(),
-            platform: mt_jade_platform_ref,
+            platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref,
             world: prior_life_full_dry_world(),
             across: Present { value: ctx },
           ).outcome {
-            PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
+            gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveIndeterminateAcrossForcedWrite { verdict: v } =>
               match v.grounds { PreCaptureNotBeforeTheWrite {} => true  _ => false }
                 && (match v.standing { PreWriteEntryPresent { entry: _ } => false  _ => true })
-                && length(xs: v.options) == 2
+                && std.algebra.length(xs: v.options) == 2
             _ => false
           }
       }
@@ -562,14 +514,14 @@ test fn w_a_post_write_archive_passed_as_the_pre_capture_does_not_establish() ->
 }
 
 test fn w_a_refusal_across_the_forced_write_stays_a_refusal() -> Bool {
-  let mitchell = decl_ref(module_path: "extdeps.ocp.mt_mitchell.subject", decl_name: "MtMitchellSpecificationRevision")
+  let mitchell = std.decl_ref.decl_ref(module_path: "extdeps.ocp.mt_mitchell.subject", decl_name: "MtMitchellSpecificationRevision")
   match pre_capture_at(world: prior_life_full_dry_world(), read_at: t_pre_capture_p, returned_at: t_pre_capture_returned_p) {
     Absent => false
     Present { value: pre } =>
       match forced_ctx(pre: Present { value: pre }, began: t_write_began_p, finished: t_write_finished_p, applied: t_write_applied_p) {
         Absent => false
         Present { value: ctx } =>
-          match dry_archive_prior_life_across_forced_write(
+          match gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life_across_forced_write(
             key: key_p(),
             consumed_identity: identity_p(),
             subject: subject_p(),
@@ -577,7 +529,7 @@ test fn w_a_refusal_across_the_forced_write_stays_a_refusal() -> Bool {
             world: prior_life_full_dry_world(),
             across: Present { value: ctx },
           ).outcome {
-            PriorLifeArchiveRefused { cause: _ } => true
+            gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveRefused { cause: _ } => true
             _ => false
           }
       }

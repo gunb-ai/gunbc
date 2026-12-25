@@ -1,44 +1,40 @@
 module gunbc.rung_drop.shared_capability
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.rung_drop {
-  RungDrop, Standing, Retired, Superseded, Dissolved, TypedTerms, Enumerated, ProseTerms, rung_drop_terms,
-}
 
 type SharedCapability {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
 
   capability: String
 
-  waiter_identities: List<String>
+  waiter_identities: std.types.List<String>
 }
 
 type SharedCapabilityVerdict
   = AllWaitersStanding
   | AllWaitersRetired
-  | SplitRetirement { standing_identities: List<String>, retired_identities: List<String> }
-  | WaiterAbsent { identities: List<String> }
-  | WaiterDuplicatedOnRoster { identities: List<String> }
-  | WaiterListHasDuplicates { identities: List<String> }
+  | SplitRetirement { standing_identities: std.types.List<String>, retired_identities: std.types.List<String> }
+  | WaiterAbsent { identities: std.types.List<String> }
+  | WaiterDuplicatedOnRoster { identities: std.types.List<String> }
+  | WaiterListHasDuplicates { identities: std.types.List<String> }
   | EmptyWaiters
 
-fn identity_equals(d: RungDrop, want: String) -> Bool {
+fn identity_equals(d: gunbc.rung_drop.RungDrop, want: String) -> Bool {
   (d.identity as String) == want
 }
 
-fn waiter_rows(cap: SharedCapability, ds: List<RungDrop>) -> List<RungDrop> {
+fn waiter_rows(cap: SharedCapability, ds: std.types.List<gunbc.rung_drop.RungDrop>) -> std.types.List<gunbc.rung_drop.RungDrop> {
   filter(ds, d => length(xs: filter(cap.waiter_identities, w => identity_equals(d: d, want: w))) == 1)
 }
 
-fn waiter_occurrences_on_roster(ds: List<RungDrop>, want: String) -> Int {
+fn waiter_occurrences_on_roster(ds: std.types.List<gunbc.rung_drop.RungDrop>, want: String) -> Int {
   length(xs: filter(ds, d => identity_equals(d: d, want: want)))
 }
 
-fn waiter_list_duplicate_identities(cap: SharedCapability) -> List<String> {
+fn waiter_list_duplicate_identities(cap: SharedCapability) -> std.types.List<String> {
   filter(cap.waiter_identities, w => length(xs: filter(cap.waiter_identities, x => x == w)) > 1)
 }
 
-fn shared_capability_verdict(cap: SharedCapability, ds: List<RungDrop>) -> SharedCapabilityVerdict {
+fn shared_capability_verdict(cap: SharedCapability, ds: std.types.List<gunbc.rung_drop.RungDrop>) -> SharedCapabilityVerdict {
   if length(xs: cap.waiter_identities) == 0 {
     EmptyWaiters
   } else {
@@ -56,16 +52,16 @@ fn shared_capability_verdict(cap: SharedCapability, ds: List<RungDrop>) -> Share
         } else {
           let rows = waiter_rows(cap: cap, ds: ds)
           let standing_ids = map(filter(rows, d => match d.standing {
-            Standing { declaration: _ } => true
-            Retired { trigger_fired: _, declaration: _ } => false
-            Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => false
-            Dissolved { removal: _, declaration: _ } => false
+            gunbc.rung_drop.Standing { declaration: _ } => true
+            gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => false
+            gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => false
+            gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => false
           }), d => d.identity as String)
           let retired_ids = map(filter(rows, d => match d.standing {
-            Standing { declaration: _ } => false
-            Retired { trigger_fired: _, declaration: _ } => true
-            Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => true
-            Dissolved { removal: _, declaration: _ } => true
+            gunbc.rung_drop.Standing { declaration: _ } => false
+            gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => true
+            gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => true
+            gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => true
           }), d => d.identity as String)
           if length(xs: standing_ids) > 0 && length(xs: retired_ids) > 0 {
             SplitRetirement { standing_identities: standing_ids, retired_identities: retired_ids }
@@ -82,7 +78,7 @@ fn shared_capability_verdict(cap: SharedCapability, ds: List<RungDrop>) -> Share
   }
 }
 
-fn shared_capability_holds(cap: SharedCapability, ds: List<RungDrop>) -> Bool {
+fn shared_capability_holds(cap: SharedCapability, ds: std.types.List<gunbc.rung_drop.RungDrop>) -> Bool {
   match shared_capability_verdict(cap: cap, ds: ds) {
     AllWaitersStanding => true
     AllWaitersRetired => true
@@ -94,23 +90,23 @@ fn shared_capability_holds(cap: SharedCapability, ds: List<RungDrop>) -> Bool {
   }
 }
 
-fn every_shared_capability_holds(caps: List<SharedCapability>, ds: List<RungDrop>) -> Bool {
+fn every_shared_capability_holds(caps: std.types.List<SharedCapability>, ds: std.types.List<gunbc.rung_drop.RungDrop>) -> Bool {
   fold(caps, init: true, f: fn(acc, cap) { acc && shared_capability_holds(cap: cap, ds: ds) })
 }
 
-fn typed_waiters_cite_capability(cap: SharedCapability, ds: List<RungDrop>) -> Bool {
+fn typed_waiters_cite_capability(cap: SharedCapability, ds: std.types.List<gunbc.rung_drop.RungDrop>) -> Bool {
   fold(waiter_rows(cap: cap, ds: ds), init: true, f: fn(acc, d) {
-    acc && match rung_drop_terms(d: d) {
-      TypedTerms {
+    acc && match gunbc.rung_drop.rung_drop_terms(d: d) {
+      gunbc.rung_drop.TypedTerms {
         previous: _, temporary: _, reason: _, restoration_trigger: rt
       } => rt.contains(cap.identity as String)
-      ProseTerms { legacy: _, authored: a } => a.contains(cap.identity as String)
+      gunbc.rung_drop.ProseTerms { legacy: _, authored: a } => a.contains(cap.identity as String)
     }
   })
 }
 
 data missing_cadence_category: SharedCapability = SharedCapability {
-  identity: "missing_cadence_category" as NonEmptyStr,
+  identity: "missing_cadence_category" as std.types.NonEmptyStr,
 
   capability: "a scheduled or required-run cadence category that executes predict-only cold comparison, and offline-homed witness admission — the category that is absent, not an invocation of a phase the required run already names",
 
@@ -122,6 +118,6 @@ data missing_cadence_category: SharedCapability = SharedCapability {
   ],
 }
 
-data shared_capabilities: List<SharedCapability> = [
+data shared_capabilities: std.types.List<SharedCapability> = [
   missing_cadence_category,
 ]

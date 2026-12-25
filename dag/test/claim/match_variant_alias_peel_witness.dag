@@ -1,17 +1,7 @@
 module test.claim.match_variant_alias_peel_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  selector_located,
-  severity_blocking,
-  cmp_eq, measure_occurrences,
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data red_specimen_source: String = "module std_alias_variant_red\nimport std.types { Int, List }\nimport std.algebra { Cons, Empty, AlgebraTypeTemplate }\nfn is_collection_filter_param_types(param_types: List<AlgebraTypeTemplate>) -> Int {\n  match param_types {\n    Cons { head: _, tail: _ } => 1\n    Empty => 0\n  }\n}\n"
 
@@ -23,47 +13,47 @@ data neg_list_source: String = "module std_alias_variant_neg_list\nimport std.ty
 
 data neg_bag_source: String = "module std_alias_variant_neg_bag\nimport std.types { Int }\nimport std.algebra { Cons, Empty, FreeMonoid }\nimport std.optional { Present }\ntype Bag<T> = FreeMonoid<T>\nfn probe_wrong_variant_on_bag(values: Bag<Int>) -> Int {\n  match values {\n    Present { value: _ } => 0\n    Cons { head: _, tail: _ } => 1\n    Empty => 2\n  }\n}\n"
 
-test fn w_red_specimen_list_binder_cons_arm_peels() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(red_specimen_source)),
-    selector_located("VariantNotFound", "Cons", severity_blocking()),
-    cmp_eq(),
+test fn w_red_specimen_list_binder_cons_arm_peels() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(red_specimen_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("VariantNotFound", "Cons", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_freespelled_coproduct_cons_arm_peels() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(freespelled_source)),
-    selector_located("VariantNotFound", "Cons", severity_blocking()),
-    cmp_eq(),
+test fn w_freespelled_coproduct_cons_arm_peels() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(freespelled_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("VariantNotFound", "Cons", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_bag_binder_cons_arm_peels() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(bag_positive_source)),
-    selector_located("VariantNotFound", "Cons", severity_blocking()),
-    cmp_eq(),
+test fn w_bag_binder_cons_arm_peels() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bag_positive_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("VariantNotFound", "Cons", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_list_binder_present_variant_refused_named() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(neg_list_source)),
-    selector_located("VariantNotFound", "Present", severity_blocking()),
-    cmp_eq(),
+test fn w_list_binder_present_variant_refused_named() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(neg_list_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("VariantNotFound", "Present", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_bag_binder_present_variant_refused_named() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(neg_bag_source)),
-    selector_located("VariantNotFound", "Present", severity_blocking()),
-    cmp_eq(),
+test fn w_bag_binder_present_variant_refused_named() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(neg_bag_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("VariantNotFound", "Present", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

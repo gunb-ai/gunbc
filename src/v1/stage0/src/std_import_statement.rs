@@ -6,8 +6,6 @@ use self::ImportStripOutcome::*;
 use self::ImportStripProgress::*;
 use self::ImportStripRefusal::*;
 use self::ParsedImportStatements::*;
-pub use crate::std_algebra::{collection_join_shape, list_push};
-pub use crate::std_types::{FilePath, List, NonEmptyStr, SourceSpan};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -17,7 +15,7 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedImportStatement {
-    pub span: Rc<SourceSpan>,
+    pub span: Rc<crate::std_types::SourceSpan>,
     pub imported_module: String,
 }
 
@@ -27,10 +25,12 @@ pub enum ImportStatementParseCause {
     SourceHasNoModuleDeclaration,
     ModuleDeclarationPathMalformed,
     ImportStatementMalformed,
-    ImportParseInstrumentAnomaly { detail: NonEmptyStr },
+    ImportParseInstrumentAnomaly {
+        detail: crate::std_types::NonEmptyStr,
+    },
 }
 impl ImportStatementParseCause {
-    pub fn detail(&self) -> NonEmptyStr {
+    pub fn detail(&self) -> crate::std_types::NonEmptyStr {
         match self {
             ImportStatementParseCause::SourceHasNoModuleDeclaration => {
                 panic!("no detail on unit variant")
@@ -77,54 +77,33 @@ pub enum ParsedImportStatements {
     },
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "LexicalToken: Clone + serde::Serialize",
-    deserialize = "LexicalToken: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedImportObservation<LexicalToken: Clone> {
     pub tokens: Rc<Vec<LexicalToken>>,
     pub imports: Rc<ParsedImportStatements>,
     pub _phantom: std::marker::PhantomData<LexicalToken>,
 }
 
-impl<LexicalToken: Clone + std::fmt::Debug> std::fmt::Debug
-    for ParsedImportObservation<LexicalToken>
-{
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ParsedImportObservation")
-            .field("tokens", &self.tokens)
-            .field("imports", &self.imports)
-            .finish()
-    }
-}
-
-impl<LexicalToken: Clone + PartialEq> PartialEq for ParsedImportObservation<LexicalToken> {
-    fn eq(&self, other: &Self) -> bool {
-        self.tokens == other.tokens && self.imports == other.imports
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ImportStripRefusal {
     ImportSpanNamesAnotherFile {
-        span_file: FilePath,
-        source_file: FilePath,
+        span_file: crate::std_types::FilePath,
+        source_file: crate::std_types::FilePath,
     },
     ImportSpanOutsideSource {
-        span: Rc<SourceSpan>,
+        span: Rc<crate::std_types::SourceSpan>,
         source_length: i64,
     },
     ImportSpanIsEmpty {
-        span: Rc<SourceSpan>,
+        span: Rc<crate::std_types::SourceSpan>,
     },
     ImportSpanDoesNotDelimitAnImportStatement {
-        span: Rc<SourceSpan>,
+        span: Rc<crate::std_types::SourceSpan>,
         source_text: String,
     },
     ImportSpanDoesNotNameItsModule {
-        span: Rc<SourceSpan>,
+        span: Rc<crate::std_types::SourceSpan>,
         imported_module: String,
         source_text: String,
     },
@@ -164,7 +143,7 @@ pub enum ImportStripProgress {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ImportStripCoordinateSegment {
-    pub source_file: FilePath,
+    pub source_file: crate::std_types::FilePath,
     pub original_start: i64,
     pub original_end: i64,
     pub rewritten_start: i64,
@@ -178,7 +157,7 @@ pub fn import_statement_keyword() -> String {
 pub fn is_import_whitespace(c: String) -> bool {
     ((((c.clone() == " ".to_string()) || (c.clone() == "\t".to_string()))
         || (c.clone() == "\n".to_string()))
-        || (c.clone() == "\x0d".to_string()))
+        || (c.clone() == "\r".to_string()))
 }
 
 pub fn is_import_module_boundary(c: String) -> bool {

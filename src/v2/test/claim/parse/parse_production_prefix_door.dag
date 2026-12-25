@@ -1,66 +1,56 @@
 module v2.test.claim.parse.parse_production_prefix_door
 
-import std.types { Bool, List }
-import v2.compiler.parse { ParseArtifact, ParsePrefix, PreparedModeled, PreparedVoidGrammar, parse_production_prefix_prepared, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import std.algebra { for_all, length, list_reverse }
-import v2.std.compilers.lexing { Token, token_stream_remaining }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol, content_hash }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn tokens_of(text: String) -> List<Token> {
-  match tokenize_prepared(text: text, file: ^prefix_door_probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: ts, diagnostics: _ } => token_stream_remaining(stream: ts)
+fn tokens_of(text: String) -> std.types.List<v2.std.compilers.lexing.Token> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^prefix_door_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } => v2.std.compilers.lexing.token_stream_remaining(stream: ts)
   }
 }
 
 type DoorReading
   = DoorRefused
-  | DoorRead { tree: Node }
+  | DoorRead { tree: v2.std.node.Node }
 
-fn reading_of(outcome: Outcome<ParseArtifact>) -> DoorReading {
+fn reading_of(outcome: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>) -> DoorReading {
   match outcome {
-    Rejected { diagnostics: _ } => DoorRefused
-    Accepted { value: artifact, diagnostics: _ } => DoorRead { tree: artifact.tree }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => DoorRefused
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => DoorRead { tree: artifact.tree }
   }
 }
 
-fn prefix_reading_of(outcome: Outcome<ParsePrefix>) -> DoorReading {
+fn prefix_reading_of(outcome: v2.std.diagnostic.Outcome<v2.compiler.parse.ParsePrefix>) -> DoorReading {
   match outcome {
-    Rejected { diagnostics: _ } => DoorRefused
-    Accepted { value: prefix, diagnostics: _ } => DoorRead { tree: prefix.artifact.tree }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => DoorRefused
+    v2.std.diagnostic.Accepted { value: prefix, diagnostics: _ } => DoorRead { tree: prefix.artifact.tree }
   }
 }
 
-fn prefix_unread_at(tokens: List<Token>, production: Symbol) -> Int {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => -1
-    Accepted { value: PreparedVoidGrammar, diagnostics: _ } => -1
-    Accepted { value: PreparedModeled { modeled: modeled }, diagnostics: _ } =>
-      match parse_production_prefix_prepared(
+fn prefix_unread_at(tokens: std.types.List<v2.std.compilers.lexing.Token>, production: v2.std.node.Symbol) -> Int {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => -1
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedVoidGrammar, diagnostics: _ } => -1
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedModeled { modeled: modeled }, diagnostics: _ } =>
+      match v2.compiler.parse.parse_production_prefix_prepared(
         tokens: tokens,
         validated: modeled.validated,
         analysis: modeled.analysis,
         production_name: production
       ) {
-        Rejected { diagnostics: _ } => -1
-        Accepted { value: prefix, diagnostics: _ } => prefix.unread
+        v2.std.diagnostic.Rejected { diagnostics: _ } => -1
+        v2.std.diagnostic.Accepted { value: prefix, diagnostics: _ } => prefix.unread
       }
   }
 }
 
-fn whole_at(tokens: List<Token>, production: Symbol) -> DoorReading {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => DoorRefused
-    Accepted { value: PreparedVoidGrammar, diagnostics: _ } => DoorRefused
-    Accepted { value: PreparedModeled { modeled: modeled }, diagnostics: _ } =>
-      reading_of(outcome: parse_production_prepared(
+fn whole_at(tokens: std.types.List<v2.std.compilers.lexing.Token>, production: v2.std.node.Symbol) -> DoorReading {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => DoorRefused
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedVoidGrammar, diagnostics: _ } => DoorRefused
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedModeled { modeled: modeled }, diagnostics: _ } =>
+      reading_of(outcome: v2.compiler.parse.parse_production_prepared(
         tokens: tokens,
         validated: modeled.validated,
         analysis: modeled.analysis,
@@ -69,12 +59,12 @@ fn whole_at(tokens: List<Token>, production: Symbol) -> DoorReading {
   }
 }
 
-fn prefix_at(tokens: List<Token>, production: Symbol) -> DoorReading {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => DoorRefused
-    Accepted { value: PreparedVoidGrammar, diagnostics: _ } => DoorRefused
-    Accepted { value: PreparedModeled { modeled: modeled }, diagnostics: _ } =>
-      prefix_reading_of(outcome: parse_production_prefix_prepared(
+fn prefix_at(tokens: std.types.List<v2.std.compilers.lexing.Token>, production: v2.std.node.Symbol) -> DoorReading {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => DoorRefused
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedVoidGrammar, diagnostics: _ } => DoorRefused
+    v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedModeled { modeled: modeled }, diagnostics: _ } =>
+      prefix_reading_of(outcome: v2.compiler.parse.parse_production_prefix_prepared(
         tokens: tokens,
         validated: modeled.validated,
         analysis: modeled.analysis,
@@ -103,18 +93,18 @@ fn same_tree(a: DoorReading, b: DoorReading) -> Bool {
     DoorRead { tree: ta } =>
       match b {
         DoorRefused => false
-        DoorRead { tree: tb } => content_hash(n: ta) == content_hash(n: tb)
+        DoorRead { tree: tb } => v2.std.node.content_hash(n: ta) == v2.std.node.content_hash(n: tb)
       }
   }
 }
 
 type PrefixCase {
-  production: Symbol
+  production: v2.std.node.Symbol
   whole: String
   extended: String
 }
 
-data prefix_cases: List<PrefixCase> = [
+data prefix_cases: std.types.List<PrefixCase> = [
   PrefixCase { production: ^dag_production_module_header, whole: "module a.b\n", extended: "module a.b fn f() -> Bool { true }\n" },
   PrefixCase { production: ^dag_production_module_header, whole: "module a\n", extended: "module a\nmodule a.c\n" },
   PrefixCase { production: ^dag_production_module_header, whole: "module a.b.c", extended: "module\na.b.c\n\nfn f() -> Bool { true }\n" },
@@ -142,26 +132,26 @@ fn prefix_door_reads_the_consumed_tokens_of_the_extended_stream(case: PrefixCase
 }
 
 test fn the_whole_door_accepts_every_consumed_text_the_prefix_cases_are_built_on() -> Bool {
-  length(xs: prefix_cases) > 4 && for_all(xs: prefix_cases, predicate: fn(case) { whole_door_reads_it(case: case) })
+  std.algebra.length(xs: prefix_cases) > 4 && std.algebra.for_all(xs: prefix_cases, predicate: fn(case) { whole_door_reads_it(case: case) })
 }
 
 test fn the_prefix_door_reads_the_tree_the_whole_door_reads_wherever_the_whole_door_accepts() -> Bool {
-  for_all(xs: prefix_cases, predicate: fn(case) { prefix_door_reads_the_same_tree(case: case) })
+  std.algebra.for_all(xs: prefix_cases, predicate: fn(case) { prefix_door_reads_the_same_tree(case: case) })
 }
 
 test fn the_prefix_door_accepts_a_stream_whose_tail_the_whole_door_refuses_and_reads_the_consumed_tokens() -> Bool {
-  for_all(xs: prefix_cases, predicate: fn(case) { prefix_door_reads_the_consumed_tokens_of_the_extended_stream(case: case) })
+  std.algebra.for_all(xs: prefix_cases, predicate: fn(case) { prefix_door_reads_the_consumed_tokens_of_the_extended_stream(case: case) })
 }
 
 fn prefix_door_reports_the_tokens_it_left(case: PrefixCase) -> Bool {
   prefix_unread_at(tokens: tokens_of(text: case.whole), production: case.production) == 0
     && prefix_unread_at(tokens: tokens_of(text: case.extended), production: case.production)
-      == length(xs: tokens_of(text: case.extended)) - length(xs: tokens_of(text: case.whole))
-    && length(xs: tokens_of(text: case.extended)) > length(xs: tokens_of(text: case.whole))
+      == std.algebra.length(xs: tokens_of(text: case.extended)) - std.algebra.length(xs: tokens_of(text: case.whole))
+    && std.algebra.length(xs: tokens_of(text: case.extended)) > std.algebra.length(xs: tokens_of(text: case.whole))
 }
 
 test fn the_prefix_door_reports_the_number_of_tokens_it_left_unread() -> Bool {
-  for_all(xs: prefix_cases, predicate: fn(case) { prefix_door_reports_the_tokens_it_left(case: case) })
+  std.algebra.for_all(xs: prefix_cases, predicate: fn(case) { prefix_door_reports_the_tokens_it_left(case: case) })
 }
 
 test fn a_stream_that_does_not_begin_with_the_production_is_refused_by_both_doors() -> Bool {
@@ -178,10 +168,10 @@ test fn an_unknown_production_is_refused_by_both_doors() -> Bool {
 }
 
 test fn a_stream_whose_token_starts_do_not_increase_is_refused_by_both_doors() -> Bool {
-  length(xs: tokens_of(text: "module a.b\n")) > 3
+  std.algebra.length(xs: tokens_of(text: "module a.b\n")) > 3
     && is_read(reading: prefix_at(tokens: tokens_of(text: "module a.b\n"), production: ^dag_production_module_header))
-    && is_refused(reading: whole_at(tokens: list_reverse(xs: tokens_of(text: "module a.b\n")), production: ^dag_production_module_header))
-    && is_refused(reading: prefix_at(tokens: list_reverse(xs: tokens_of(text: "module a.b\n")), production: ^dag_production_module_header))
+    && is_refused(reading: whole_at(tokens: std.algebra.list_reverse(xs: tokens_of(text: "module a.b\n")), production: ^dag_production_module_header))
+    && is_refused(reading: prefix_at(tokens: std.algebra.list_reverse(xs: tokens_of(text: "module a.b\n")), production: ^dag_production_module_header))
 }
 
 test fn a_refusal_recorded_during_the_run_is_a_refusal_at_the_prefix_door_too() -> Bool {

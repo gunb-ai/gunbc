@@ -1,74 +1,48 @@
 module test.probe.census_app_acquisition_forged_probe
 
-import std.types { NonEmptyStr, String, Int, List }
-import std.resources { Network }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.uri { Uri, Https }
-import extdeps.github.github { GitHubUser, Organization }
-import extdeps.github.app {
-  GitHubAppId,
-  GitHubAppInstallation,
-  GitHubAppInstallationId,
-  SelectionSelected,
-  ObservedGitHubPermission,
-}
-import gunbc.github_app_acquisition {
-  CensusAppAcquisitionReceipt,
-  CensusAppAcquisitionStanding,
-  RegistrationStanding,
-  RegistrationEstablished,
-  InstallationAdmissionDisposition,
-  InstallationAdmissible,
-  census_app_installation_subject,
-  CustodyStanding,
-  CustodyAtHandoff,
-  CustodyAtHandoffOnly,
-  census_app_private_key_custody,
-  census_app_acquisition_standing,
-}
 
-data authored_owner: GitHubUser = GitHubUser { login: "gunb-ai", id: 1, type: Organization }
+data authored_owner: extdeps.github.github.GitHubUser = extdeps.github.github.GitHubUser { login: "gunb-ai", id: 1, type: extdeps.github.github.Organization }
 
-fn authored_installation(app_id: Int, installation_id: Int) -> GitHubAppInstallation {
-  GitHubAppInstallation {
-    installation_id: GitHubAppInstallationId { value: installation_id },
-    app_id: GitHubAppId { value: app_id },
-    app_slug: "gunbc-global-census" as NonEmptyStr,
-    html_url: Uri { scheme: Https, locator: "github.com/settings/installations/991" as NonEmptyStr },
+fn authored_installation(app_id: Int, installation_id: Int) -> extdeps.github.app.GitHubAppInstallation {
+  extdeps.github.app.GitHubAppInstallation {
+    installation_id: extdeps.github.app.GitHubAppInstallationId { value: installation_id },
+    app_id: extdeps.github.app.GitHubAppId { value: app_id },
+    app_slug: "gunbc-global-census" as std.types.NonEmptyStr,
+    html_url: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/settings/installations/991" as std.types.NonEmptyStr },
     account: authored_owner,
-    repository_selection: SelectionSelected,
+    repository_selection: extdeps.github.app.SelectionSelected,
     permissions: [],
     subscribed_events: [],
   }
 }
 
-fn authored_registration() -> RegistrationStanding {
-  RegistrationEstablished { app_id: GitHubAppId { value: 7 }, slug: "gunbc-global-census" as NonEmptyStr }
+fn authored_registration() -> gunbc.github_app_acquisition.RegistrationStanding {
+  gunbc.github_app_acquisition.RegistrationEstablished { app_id: extdeps.github.app.GitHubAppId { value: 7 }, slug: "gunbc-global-census" as std.types.NonEmptyStr }
 }
 
-fn authored_custody() -> CustodyStanding {
-  CustodyAtHandoffOnly {
-    custody: CustodyAtHandoff { path: ".gunbc/someone-elses-key.pem", destination: census_app_private_key_custody }
+fn authored_custody() -> gunbc.github_app_acquisition.CustodyStanding {
+  gunbc.github_app_acquisition.CustodyAtHandoffOnly {
+    custody: gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/someone-elses-key.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody }
   }
 }
 
-fn forged_receipt_over_authored_facts() -> CensusAppAcquisitionReceipt {
-  CensusAppAcquisitionReceipt {
-    app_id: GitHubAppId { value: 7 },
-    slug: "gunbc-global-census" as NonEmptyStr,
+fn forged_receipt_over_authored_facts() -> gunbc.github_app_acquisition.CensusAppAcquisitionReceipt {
+  gunbc.github_app_acquisition.CensusAppAcquisitionReceipt {
+    app_id: extdeps.github.app.GitHubAppId { value: 7 },
+    slug: "gunbc-global-census" as std.types.NonEmptyStr,
     installation: authored_installation(app_id: 7, installation_id: 991),
-    key_custody: CustodyAtHandoff { path: ".gunbc/someone-elses-key.pem", destination: census_app_private_key_custody },
+    key_custody: gunbc.github_app_acquisition.CustodyAtHandoff { path: ".gunbc/someone-elses-key.pem", destination: gunbc.github_app_acquisition.census_app_private_key_custody },
   }
 }
 
-fn mint_a_receipt_from_authored_standings() -> CensusAppAcquisitionStanding
-  uses net: Network, fs: std.resources.Filesystem
+fn mint_a_receipt_from_authored_standings() -> gunbc.github_app_acquisition.CensusAppAcquisitionStanding
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
-  census_app_acquisition_standing(
+  gunbc.github_app_acquisition.census_app_acquisition_standing(
     registration: authored_registration(),
-    installation: InstallationAdmissible {
+    installation: gunbc.github_app_acquisition.InstallationAdmissible {
       installation: authored_installation(app_id: 7, installation_id: 991),
-      subject: census_app_installation_subject(app_id: GitHubAppId { value: 7 }),
+      subject: gunbc.github_app_acquisition.census_app_installation_subject(app_id: extdeps.github.app.GitHubAppId { value: 7 }),
     },
     custody: authored_custody(),
   )

@@ -1,19 +1,17 @@
 module gunbc.runner.runner_runtime_snapshot
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
 
 type LinuxProcessPrivilege {
   uid_real: Int
   uid_effective: Int
   gid_real: Int
   gid_effective: Int
-  supplementary_groups: List<Int>
-  cap_inheritable: NonEmptyStr
-  cap_permitted: NonEmptyStr
-  cap_effective: NonEmptyStr
-  cap_bounding: NonEmptyStr
-  cap_ambient: NonEmptyStr
+  supplementary_groups: std.types.List<Int>
+  cap_inheritable: std.types.NonEmptyStr
+  cap_permitted: std.types.NonEmptyStr
+  cap_effective: std.types.NonEmptyStr
+  cap_bounding: std.types.NonEmptyStr
+  cap_ambient: std.types.NonEmptyStr
   no_new_privs: Bool
   seccomp_mode: Int
 }
@@ -21,42 +19,42 @@ type LinuxProcessPrivilege {
 type NamespaceRelation = NamespaceShared | NamespaceDistinct | NamespaceUnreadable
 
 type NamespaceObservation {
-  namespace_kind: NonEmptyStr
-  supervisor_inode: NonEmptyStr
-  observed_inode: NonEmptyStr
+  namespace_kind: std.types.NonEmptyStr
+  supervisor_inode: std.types.NonEmptyStr
+  observed_inode: std.types.NonEmptyStr
   relation: NamespaceRelation
 }
 
 type CgroupObservation
-  = CgroupPlacementRead { path: NonEmptyStr, membership_confirmed: Bool }
+  = CgroupPlacementRead { path: std.types.NonEmptyStr, membership_confirmed: Bool }
   | CgroupPlacementUnreadable { detail: String }
 
 type FileDescriptorObservation {
   number: Int
-  target: NonEmptyStr
+  target: std.types.NonEmptyStr
 }
 
 type RawProcessObservation {
-  identity: ProcessIdentity
+  identity: gunbc.build_cache.build_cache_instance.ProcessIdentity
   parent_pid: Int
-  executable_path: NonEmptyStr
-  command_name: NonEmptyStr
-  root_path: NonEmptyStr
+  executable_path: std.types.NonEmptyStr
+  command_name: std.types.NonEmptyStr
+  root_path: std.types.NonEmptyStr
   privilege: LinuxProcessPrivilege
-  namespaces: List<NamespaceObservation>
+  namespaces: std.types.List<NamespaceObservation>
   cgroup: CgroupObservation
-  file_descriptors: List<FileDescriptorObservation>
+  file_descriptors: std.types.List<FileDescriptorObservation>
 }
 
 type RuntimeSnapshot
   = RuntimeSnapshotTaken {
-      taken_at: NonEmptyStr
-      phase: NonEmptyStr
-      processes: List<RawProcessObservation>
+      taken_at: std.types.NonEmptyStr
+      phase: std.types.NonEmptyStr
+      processes: std.types.List<RawProcessObservation>
       host_tcp_listener_count: Int
       host_unix_socket_count: Int
     }
   | RuntimeSnapshotRaced { detail: String }
   | RuntimeSnapshotUnreadable { detail: String }
 
-data observer_is_declared: NonEmptyStr = "the process taking a snapshot is itself declared as RuntimeSurfaceObserver; an undeclared observer would report itself as an unexpected process forever"
+data observer_is_declared: std.types.NonEmptyStr = "the process taking a snapshot is itself declared as RuntimeSurfaceObserver; an undeclared observer would report itself as an unexpected process forever"

@@ -1,84 +1,64 @@
 module gunbc.auth.approval_request_submission
 
-import std.types { Bool, NonEmptyStr, String, HttpStatus }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.crypto.mac { MacKey, MacKeyId, MacSigning, MacVerification, MacVerified, MacTagMismatch, MacKeyUnknown, MacKeyRetired, MacSuiteMismatch, MacTagMalformed, mac_sign, mac_verify, mac_verification_reason }
-import extdeps.languages.json.emit { JsonValue, JsonString, serialize_json, json_object, json_kv, json_string }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject, parse_json_document, json_object_unique_member }
-import gunbc.secret_provision { SecretRef, fleet_secret_ref, secret_ref_pin_version }
-import gunbc.auth.approval_broker { SubmissionAdmission, SubmissionAdmitted, SubmissionRequesterNotEnrolled, SubmissionAuthorityNotPermittedForRequester, admit_submission, BrokerApproved, BrokerDenied }
-import gunbc.auth.approval_apns_publish { DevicePushTargets, ApnsSender, DeviceNotification, notify_devices, device_notification_sentence, device_notification_reached_anyone, approval_request_push_notice }
-import gunbc.auth.approval_status_wire {
-  FiledApprovalStatus, StatusNotFiled, StatusPending, StatusApproved, StatusDenied, StatusUnreadable,
-  filed_approval_status_text, submission_filed_text,
-}
-import gunbc.auth.approval_decision_store {
-  ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyringRefusal,
-  StoredApprovalRequest, stored_request_json, parse_stored_record, StoredRequestParsed, StoredDecisionParsed, StoredRecordUnreadable,
-  approval_capability_authority,
-  file_approval_request, StoreWritten, StoreSlotOccupied, StoreRefused,
-  EscalationSlot, EscalationNotFiled, EscalationPending, EscalationDecided, EscalationUnreadable, observe_escalation,
-  read_mac_keyring,
-}
 
-data approval_submission_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
-  ref: fleet_secret_ref(secret_id: "approval-submission-mac-key"),
+data approval_submission_mac_key_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(
+  ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "approval-submission-mac-key"),
   version: "1",
 )
 
-data approval_submission_mac_key_id: MacKeyId = "approval-submission-mac-key/1" as MacKeyId
+data approval_submission_mac_key_id: extdeps.crypto.mac.MacKeyId = "approval-submission-mac-key/1" as extdeps.crypto.mac.MacKeyId
 
-data approval_submission_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/approval-submission-mac-key"
+data approval_submission_mac_key_path: std.types.NonEmptyStr = "/etc/gunbc-roadmap/approval-submission-mac-key"
 
-fn read_submission_keyring() -> ApprovalKeyringRead {
-  read_mac_keyring(path: approval_submission_mac_key_path, key_id: approval_submission_mac_key_id)
+fn read_submission_keyring() -> gunbc.auth.mac_keyring.ApprovalKeyringRead {
+  gunbc.auth.mac_keyring.read_mac_keyring(path: approval_submission_mac_key_path, key_id: approval_submission_mac_key_id)
 }
 
-fn submission_message(request: StoredApprovalRequest) -> NonEmptyStr {
-  stored_request_json(r: request) as NonEmptyStr
+fn submission_message(request: gunbc.auth.approval_decision_store.StoredApprovalRequest) -> std.types.NonEmptyStr {
+  gunbc.auth.approval_decision_store.stored_request_json(r: request) as std.types.NonEmptyStr
 }
 
-fn sign_submission(key: MacKey, request: StoredApprovalRequest) -> MacSigning {
-  mac_sign(key: key, message: submission_message(request: request))
+fn sign_submission(key: extdeps.crypto.mac.MacKey, request: gunbc.auth.approval_decision_store.StoredApprovalRequest) -> extdeps.crypto.mac.MacSigning {
+  extdeps.crypto.mac.mac_sign(key: key, message: submission_message(request: request))
 }
 
-fn submission_envelope_json(request: StoredApprovalRequest, tag_hex: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "tag", value: json_string(s: tag_hex as String)),
-    json_kv(key: "request", value: JsonString { value: stored_request_json(r: request) }),
+fn submission_envelope_json(request: gunbc.auth.approval_decision_store.StoredApprovalRequest, tag_hex: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "tag", value: extdeps.languages.json.emit.json_string(s: tag_hex as String)),
+    extdeps.languages.json.emit.json_kv(key: "request", value: extdeps.languages.json.emit.JsonString { value: gunbc.auth.approval_decision_store.stored_request_json(r: request) }),
   ]))
 }
 
 type SubmissionEnvelopeParse
-  = SubmissionEnvelopeParsed { tag_hex: NonEmptyStr, request: StoredApprovalRequest }
-  | SubmissionEnvelopeUnreadable { detail: NonEmptyStr }
+  = SubmissionEnvelopeParsed { tag_hex: std.types.NonEmptyStr, request: gunbc.auth.approval_decision_store.StoredApprovalRequest }
+  | SubmissionEnvelopeUnreadable { detail: std.types.NonEmptyStr }
 
-fn json_member_string(v: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => if s == "" { none } else { Present { value: s } }
-    JsonMemberFound { value: _ } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn json_member_string(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => if s == "" { none } else { Present { value: s } }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 fn parse_submission_envelope(text: String) -> SubmissionEnvelopeParse {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => SubmissionEnvelopeUnreadable { detail: "submission is not a JSON document" }
-    JsonDocumentParsed { value: v } => match json_member_string(v: v, key: "tag") {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => SubmissionEnvelopeUnreadable { detail: "submission is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match json_member_string(v: v, key: "tag") {
       Absent => SubmissionEnvelopeUnreadable { detail: "submission lacks tag" }
       Present { value: tag } => match json_member_string(v: v, key: "request") {
         Absent => SubmissionEnvelopeUnreadable { detail: "submission lacks request" }
-        Present { value: record } => match parse_stored_record(text: record) {
-          StoredRequestParsed { request: r } =>
-            if stored_request_json(r: r) != record {
+        Present { value: record } => match gunbc.auth.approval_decision_store.parse_stored_record(text: record) {
+          gunbc.auth.approval_decision_store.StoredRequestParsed { request: r } =>
+            if gunbc.auth.approval_decision_store.stored_request_json(r: r) != record {
               SubmissionEnvelopeUnreadable { detail: "submission record is not in canonical form; the signed bytes would not be the filed bytes" }
             } else {
-              SubmissionEnvelopeParsed { tag_hex: tag as NonEmptyStr, request: r }
+              SubmissionEnvelopeParsed { tag_hex: tag as std.types.NonEmptyStr, request: r }
             }
-          StoredDecisionParsed { decision: _ } => SubmissionEnvelopeUnreadable { detail: "submission carries a decision record, not a request" }
-          StoredRecordUnreadable { detail: d } => SubmissionEnvelopeUnreadable { detail: d }
+          gunbc.auth.approval_decision_store.StoredDecisionParsed { decision: _ } => SubmissionEnvelopeUnreadable { detail: "submission carries a decision record, not a request" }
+          gunbc.auth.approval_decision_store.StoredRecordUnreadable { detail: d } => SubmissionEnvelopeUnreadable { detail: d }
         }
       }
     }
@@ -86,37 +66,37 @@ fn parse_submission_envelope(text: String) -> SubmissionEnvelopeParse {
 }
 
 type SubmissionVerdict
-  = SubmissionVerified { request: StoredApprovalRequest }
+  = SubmissionVerified { request: gunbc.auth.approval_decision_store.StoredApprovalRequest }
   | SubmissionNotAdmitted { refusal: SubmissionRefusal }
 
 type SubmissionRefusal
-  = SubmissionUnreadable { detail: NonEmptyStr }
-  | SubmissionKeyUnavailable { cause: ApprovalKeyringRefusal }
+  = SubmissionUnreadable { detail: std.types.NonEmptyStr }
+  | SubmissionKeyUnavailable { cause: gunbc.auth.mac_keyring.ApprovalKeyringRefusal }
   | SubmissionNotEnrolled { detail: String }
-  | SubmissionAuthorityRefused { requester: NonEmptyStr, authority: NonEmptyStr }
+  | SubmissionAuthorityRefused { requester: std.types.NonEmptyStr, authority: std.types.NonEmptyStr }
 
-fn admit_parsed_submission(tag_hex: NonEmptyStr, request: StoredApprovalRequest, keyring: ApprovalKeyringRead) -> SubmissionVerdict {
+fn admit_parsed_submission(tag_hex: std.types.NonEmptyStr, request: gunbc.auth.approval_decision_store.StoredApprovalRequest, keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead) -> SubmissionVerdict {
   match keyring {
-    ApprovalKeyringRefused { cause: c } => SubmissionNotAdmitted { refusal: SubmissionKeyUnavailable { cause: c } }
-    ApprovalKeyLoaded { key: key } => {
-      let verification: MacVerification = mac_verify(key: key, message: submission_message(request: request), tag_hex: tag_hex)
-      let enrolled = match verification { MacVerified { verified: v } => v.message == submission_message(request: request)  MacTagMismatch { key_id: _ } => false  MacKeyUnknown { key_id: _ } => false  MacKeyRetired { key_id: _, retired_at: _ } => false  MacSuiteMismatch { expected: _, key_suite: _ } => false  MacTagMalformed { octets_declared: _, octets_expected: _ } => false }
-      match admit_submission(requester: request.requester, authority: approval_capability_authority, requester_enrolled: enrolled, authority_permitted: approval_submission_authority_permitted) {
-        SubmissionRequesterNotEnrolled { requester: _ } => SubmissionNotAdmitted { refusal: SubmissionNotEnrolled { detail: mac_verification_reason(v: verification) } }
-        SubmissionAuthorityNotPermittedForRequester { requester: rq, authority: a } => SubmissionNotAdmitted { refusal: SubmissionAuthorityRefused { requester: rq, authority: a } }
-        SubmissionAdmitted { requester: _, authority: _ } => SubmissionVerified { request: request }
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: c } => SubmissionNotAdmitted { refusal: SubmissionKeyUnavailable { cause: c } }
+    gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: key } => {
+      let verification: extdeps.crypto.mac.MacVerification = extdeps.crypto.mac.mac_verify(key: key, message: submission_message(request: request), tag_hex: tag_hex)
+      let enrolled = match verification { extdeps.crypto.mac.MacVerified { verified: v } => v.message == submission_message(request: request)  extdeps.crypto.mac.MacTagMismatch { key_id: _ } => false  extdeps.crypto.mac.MacKeyUnknown { key_id: _ } => false  extdeps.crypto.mac.MacKeyRetired { key_id: _, retired_at: _ } => false  extdeps.crypto.mac.MacSuiteMismatch { expected: _, key_suite: _ } => false  extdeps.crypto.mac.MacTagMalformed { octets_declared: _, octets_expected: _ } => false }
+      match gunbc.auth.approval_broker.admit_submission(requester: request.requester, authority: gunbc.auth.approval_decision_store.approval_capability_authority, requester_enrolled: enrolled, authority_permitted: approval_submission_authority_permitted) {
+        gunbc.auth.approval_broker.SubmissionRequesterNotEnrolled { requester: _ } => SubmissionNotAdmitted { refusal: SubmissionNotEnrolled { detail: extdeps.crypto.mac.mac_verification_reason(v: verification) } }
+        gunbc.auth.approval_broker.SubmissionAuthorityNotPermittedForRequester { requester: rq, authority: a } => SubmissionNotAdmitted { refusal: SubmissionAuthorityRefused { requester: rq, authority: a } }
+        gunbc.auth.approval_broker.SubmissionAdmitted { requester: _, authority: _ } => SubmissionVerified { request: request }
       }
     }
   }
 }
 
 type SubmissionOutcome
-  = SubmissionFiledAndNotified { escalation_id: NonEmptyStr, devices: DeviceNotification }
-  | SubmissionFiledNotNotified { escalation_id: NonEmptyStr, devices: DeviceNotification }
-  | SubmissionAlreadyFiled { escalation_id: NonEmptyStr }
-  | SubmissionStoreRefused { detail: NonEmptyStr }
+  = SubmissionFiledAndNotified { escalation_id: std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotification }
+  | SubmissionFiledNotNotified { escalation_id: std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotification }
+  | SubmissionAlreadyFiled { escalation_id: std.types.NonEmptyStr }
+  | SubmissionStoreRefused { detail: std.types.NonEmptyStr }
   | SubmissionRefused { refusal: SubmissionRefusal }
-  | SubmissionFiledCapabilityKeyUnavailable { escalation_id: NonEmptyStr, cause: ApprovalKeyringRefusal }
+  | SubmissionFiledCapabilityKeyUnavailable { escalation_id: std.types.NonEmptyStr, cause: gunbc.auth.mac_keyring.ApprovalKeyringRefusal }
 
 fn submission_outcome_admits_poll(o: SubmissionOutcome) -> Bool {
   match o {
@@ -130,13 +110,13 @@ fn submission_outcome_admits_poll(o: SubmissionOutcome) -> Bool {
 }
 
 fn submission_outcome_http_body(o: SubmissionOutcome) -> String {
-  submission_filed_text(filed: submission_outcome_admits_poll(o: o), reason: concat("approval submission: ", submission_outcome_reason(o: o)))
+  gunbc.auth.approval_status_wire.submission_filed_text(filed: submission_outcome_admits_poll(o: o), reason: concat("approval submission: ", submission_outcome_reason(o: o)))
 }
 
 fn submission_outcome_reason(o: SubmissionOutcome) -> String {
   match o {
-    SubmissionFiledAndNotified { escalation_id: e, devices: n } => join(["filed ", e as String, " and notified; ", device_notification_sentence(n: n)], "")
-    SubmissionFiledNotNotified { escalation_id: e, devices: n } => join(["filed ", e as String, " but no device accepted the notification (a re-submission re-notifies the same request; the app also lists pending requests when opened): ", device_notification_sentence(n: n)], "")
+    SubmissionFiledAndNotified { escalation_id: e, devices: n } => join(["filed ", e as String, " and notified; ", gunbc.auth.approval_apns_publish.device_notification_sentence(n: n)], "")
+    SubmissionFiledNotNotified { escalation_id: e, devices: n } => join(["filed ", e as String, " but no device accepted the notification (a re-submission re-notifies the same request; the app also lists pending requests when opened): ", gunbc.auth.approval_apns_publish.device_notification_sentence(n: n)], "")
     SubmissionAlreadyFiled { escalation_id: e } => join(["escalation ", e as String, " is already filed"], "")
     SubmissionStoreRefused { detail: d } => join(["approval store refused the filing: ", d as String], "")
     SubmissionRefused { refusal: v } => match v {
@@ -150,16 +130,16 @@ fn submission_outcome_reason(o: SubmissionOutcome) -> String {
 }
 
 fn notify_filed(
-  capability_keyring: ApprovalKeyringRead,
-  devices: DevicePushTargets,
-  sender: ApnsSender,
-  request: StoredApprovalRequest,
+  capability_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead,
+  devices: gunbc.auth.approval_apns_publish.DevicePushTargets,
+  sender: gunbc.auth.approval_apns_publish.ApnsSender,
+  request: gunbc.auth.approval_decision_store.StoredApprovalRequest,
 ) -> SubmissionOutcome {
   match capability_keyring {
-    ApprovalKeyringRefused { cause: c } => SubmissionFiledCapabilityKeyUnavailable { escalation_id: request.escalation_id, cause: c }
-    ApprovalKeyLoaded { key: _ } => {
-      let pushed = notify_devices(targets: devices, sender: sender, notice: approval_request_push_notice(escalation_id: request.escalation_id))
-      if device_notification_reached_anyone(n: pushed) { SubmissionFiledAndNotified { escalation_id: request.escalation_id, devices: pushed } }
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: c } => SubmissionFiledCapabilityKeyUnavailable { escalation_id: request.escalation_id, cause: c }
+    gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: _ } => {
+      let pushed = gunbc.auth.approval_apns_publish.notify_devices(targets: devices, sender: sender, notice: gunbc.auth.approval_apns_publish.approval_request_push_notice(escalation_id: request.escalation_id))
+      if gunbc.auth.approval_apns_publish.device_notification_reached_anyone(n: pushed) { SubmissionFiledAndNotified { escalation_id: request.escalation_id, devices: pushed } }
       else { SubmissionFiledNotNotified { escalation_id: request.escalation_id, devices: pushed } }
     }
   }
@@ -168,45 +148,45 @@ fn notify_filed(
 type OccupiedSlotStanding
   = OccupiedRenotifiable
   | OccupiedConflict
-  | OccupiedUnreadable { detail: NonEmptyStr }
+  | OccupiedUnreadable { detail: std.types.NonEmptyStr }
 
-fn occupied_slot_standing(slot: EscalationSlot, request: StoredApprovalRequest) -> OccupiedSlotStanding {
+fn occupied_slot_standing(slot: gunbc.auth.approval_decision_store.EscalationSlot, request: gunbc.auth.approval_decision_store.StoredApprovalRequest) -> OccupiedSlotStanding {
   match slot {
-    EscalationPending { request: stored } =>
-      if stored_request_json(r: stored) == stored_request_json(r: request) { OccupiedRenotifiable } else { OccupiedConflict }
-    EscalationDecided { decision: _ } => OccupiedConflict
-    EscalationUnreadable { detail: d } => OccupiedUnreadable { detail: d }
-    EscalationNotFiled => OccupiedUnreadable { detail: "the slot was occupied at the write and absent at the read that followed" }
+    gunbc.auth.approval_decision_store.EscalationPending { request: stored } =>
+      if gunbc.auth.approval_decision_store.stored_request_json(r: stored) == gunbc.auth.approval_decision_store.stored_request_json(r: request) { OccupiedRenotifiable } else { OccupiedConflict }
+    gunbc.auth.approval_decision_store.EscalationDecided { decision: _ } => OccupiedConflict
+    gunbc.auth.approval_decision_store.EscalationUnreadable { detail: d } => OccupiedUnreadable { detail: d }
+    gunbc.auth.approval_decision_store.EscalationNotFiled => OccupiedUnreadable { detail: "the slot was occupied at the write and absent at the read that followed" }
   }
 }
 
 fn file_and_notify(
-  root: NonEmptyStr,
-  capability_keyring: ApprovalKeyringRead,
-  devices: DevicePushTargets,
-  sender: ApnsSender,
-  request: StoredApprovalRequest,
+  root: std.types.NonEmptyStr,
+  capability_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead,
+  devices: gunbc.auth.approval_apns_publish.DevicePushTargets,
+  sender: gunbc.auth.approval_apns_publish.ApnsSender,
+  request: gunbc.auth.approval_decision_store.StoredApprovalRequest,
 ) -> SubmissionOutcome {
-  match file_approval_request(root: root, request: request) {
-    StoreSlotOccupied =>
-      match occupied_slot_standing(slot: observe_escalation(root: root, escalation_id: request.escalation_id), request: request) {
+  match gunbc.auth.approval_decision_store.file_approval_request(root: root, request: request) {
+    gunbc.auth.approval_decision_store.StoreSlotOccupied =>
+      match occupied_slot_standing(slot: gunbc.auth.approval_decision_store.observe_escalation(root: root, escalation_id: request.escalation_id), request: request) {
         OccupiedRenotifiable => notify_filed(capability_keyring: capability_keyring, devices: devices, sender: sender, request: request)
         OccupiedConflict => SubmissionAlreadyFiled { escalation_id: request.escalation_id }
         OccupiedUnreadable { detail: d } => SubmissionStoreRefused { detail: d }
       }
-    StoreRefused { detail: d } => SubmissionStoreRefused { detail: d }
-    StoreWritten => notify_filed(capability_keyring: capability_keyring, devices: devices, sender: sender, request: request)
+    gunbc.auth.approval_decision_store.StoreRefused { detail: d } => SubmissionStoreRefused { detail: d }
+    gunbc.auth.approval_decision_store.StoreWritten => notify_filed(capability_keyring: capability_keyring, devices: devices, sender: sender, request: request)
   }
 }
 
 fn submit_parsed_submission(
-  root: NonEmptyStr,
-  submission_keyring: ApprovalKeyringRead,
-  capability_keyring: ApprovalKeyringRead,
-  devices: DevicePushTargets,
-  sender: ApnsSender,
-  tag_hex: NonEmptyStr,
-  request: StoredApprovalRequest,
+  root: std.types.NonEmptyStr,
+  submission_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead,
+  capability_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead,
+  devices: gunbc.auth.approval_apns_publish.DevicePushTargets,
+  sender: gunbc.auth.approval_apns_publish.ApnsSender,
+  tag_hex: std.types.NonEmptyStr,
+  request: gunbc.auth.approval_decision_store.StoredApprovalRequest,
 ) -> SubmissionOutcome {
   match admit_parsed_submission(tag_hex: tag_hex, request: request, keyring: submission_keyring) {
     SubmissionVerified { request: r } => file_and_notify(root: root, capability_keyring: capability_keyring, devices: devices, sender: sender, request: r)
@@ -215,43 +195,43 @@ fn submit_parsed_submission(
 }
 
 type EscalationStatus {
-  status: HttpStatus
+  status: std.types.HttpStatus
   body: String
 }
 
-fn filed_status_of_slot(slot: EscalationSlot) -> FiledApprovalStatus {
+fn filed_status_of_slot(slot: gunbc.auth.approval_decision_store.EscalationSlot) -> gunbc.auth.approval_status_wire.FiledApprovalStatus {
   match slot {
-    EscalationNotFiled => StatusNotFiled
-    EscalationUnreadable { detail: d } => StatusUnreadable { detail: d }
-    EscalationPending { request: r } => StatusPending { expires_at: r.expires_at }
-    EscalationDecided { decision: d } => match d {
-      BrokerApproved { escalation_id: _, revision: rev, decided_by: by, decided_at: at, obligation: o } =>
-        StatusApproved { revision: rev, decided_by: by, decided_at: at, execute_by: o.execute_by }
-      BrokerDenied { escalation_id: _, revision: rev, decided_by: by, decided_at: at, reason: why } =>
-        StatusDenied { revision: rev, decided_by: by, decided_at: at, reason: why }
+    gunbc.auth.approval_decision_store.EscalationNotFiled => gunbc.auth.approval_status_wire.StatusNotFiled
+    gunbc.auth.approval_decision_store.EscalationUnreadable { detail: d } => gunbc.auth.approval_status_wire.StatusUnreadable { detail: d }
+    gunbc.auth.approval_decision_store.EscalationPending { request: r } => gunbc.auth.approval_status_wire.StatusPending { expires_at: r.expires_at }
+    gunbc.auth.approval_decision_store.EscalationDecided { decision: d } => match d {
+      gunbc.auth.approval_broker.BrokerApproved { escalation_id: _, revision: rev, decided_by: by, decided_at: at, obligation: o } =>
+        gunbc.auth.approval_status_wire.StatusApproved { revision: rev, decided_by: by, decided_at: at, execute_by: o.execute_by }
+      gunbc.auth.approval_broker.BrokerDenied { escalation_id: _, revision: rev, decided_by: by, decided_at: at, reason: why } =>
+        gunbc.auth.approval_status_wire.StatusDenied { revision: rev, decided_by: by, decided_at: at, reason: why }
     }
   }
 }
 
-fn escalation_status_of(slot: EscalationSlot) -> EscalationStatus {
+fn escalation_status_of(slot: gunbc.auth.approval_decision_store.EscalationSlot) -> EscalationStatus {
   match slot {
-    EscalationUnreadable { detail: _ } => EscalationStatus { status: 503, body: filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
-    EscalationNotFiled => EscalationStatus { status: 200, body: filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
-    EscalationPending { request: _ } => EscalationStatus { status: 200, body: filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
-    EscalationDecided { decision: _ } => EscalationStatus { status: 200, body: filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
+    gunbc.auth.approval_decision_store.EscalationUnreadable { detail: _ } => EscalationStatus { status: 503, body: gunbc.auth.approval_status_wire.filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
+    gunbc.auth.approval_decision_store.EscalationNotFiled => EscalationStatus { status: 200, body: gunbc.auth.approval_status_wire.filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
+    gunbc.auth.approval_decision_store.EscalationPending { request: _ } => EscalationStatus { status: 200, body: gunbc.auth.approval_status_wire.filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
+    gunbc.auth.approval_decision_store.EscalationDecided { decision: _ } => EscalationStatus { status: 200, body: gunbc.auth.approval_status_wire.filed_approval_status_text(status: filed_status_of_slot(slot: slot)) }
   }
 }
 
-fn escalation_status(root: NonEmptyStr, escalation_id: NonEmptyStr) -> EscalationStatus {
-  escalation_status_of(slot: observe_escalation(root: root, escalation_id: escalation_id))
+fn escalation_status(root: std.types.NonEmptyStr, escalation_id: std.types.NonEmptyStr) -> EscalationStatus {
+  escalation_status_of(slot: gunbc.auth.approval_decision_store.observe_escalation(root: root, escalation_id: escalation_id))
 }
 
 data approval_submission_authority_permitted: Bool = true
 
-data approval_submission_authority_policy_frontier: DissolutionCondition = unbound_dissolution(
+data approval_submission_authority_policy_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "a requester -> authority policy roster (which enrolled filers may put which brokered authority in front of the operator) consumed by admit_parsed_submission in place of approval_submission_authority_permitted, with a witness whose unrostered requester answers SubmissionAuthorityRefused -- SUFFICIENT FOR the authority half of admission to refuse on the live route; triggered by the first second brokered authority or the first filer class other than the fleet-converge runner",
 )
 
-data approval_submission_client_frontier: DissolutionCondition = unbound_dissolution(
+data approval_submission_client_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "every approval-gated fleet action files through POST /approvals and GET /approvals/ plus the escalation id, then joins the grant with grant_from_approved_decision over those standing fields; SUFFICIENT FOR that HTTP client path (runners never open the 0600 store), not one host's boot and not grant_from_store; the srv3 source-declared grant dissolves into the same run.",
 )

@@ -1,149 +1,130 @@
 module v2.test.claim.manual.dependency_recompute_plan
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.change {
-  AffectedDependency,
-  AffectedSet,
-  AffectedSetProduced,
-  Change,
-  ChangeSet,
-  DependencyDependent,
-  NodeChanged,
-  RecomputePlan
-}
-import v2.std.dependency {
-  DependencyView,
-  ProjectionDependsOn,
-  VerifiedBy,
-  topological_layers
-}
-import v2.std.diagnostic { Accepted, None }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, Path, Symbol, TypeNode, NotADeclaration }
 
-data refinement_subject_node: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^refinement_subject_symbol } },
+data refinement_subject_node: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^refinement_subject_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data refinement_new_field_node: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^refinement_new_field_symbol } },
+data refinement_new_field_node: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^refinement_new_field_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data refinement_after_node: Node = Node {
-  kind: TypeNode { connective: Conj },
+data refinement_after_node: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^refinement_new_field_symbol },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^refinement_new_field_symbol },
       target: refinement_new_field_node,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data testclaim_lens_node: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^testclaim_lens_symbol } },
+data testclaim_lens_node: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^testclaim_lens_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data boundary_test_lens_node: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^boundary_test_lens_symbol } },
+data boundary_test_lens_node: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^boundary_test_lens_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data target_test_projection_node: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^target_test_projection_symbol } },
+data target_test_projection_node: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_test_projection_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data dependency_projection_subgraph: Node = Node {
-  kind: TypeNode { connective: Conj },
+data dependency_projection_subgraph: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^testclaim_lens_symbol },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^testclaim_lens_symbol },
       target: testclaim_lens_node,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     },
-    Edge {
-      label: Authored { name: ^boundary_test_lens_symbol },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^boundary_test_lens_symbol },
       target: boundary_test_lens_node,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     },
-    Edge {
-      label: Authored { name: ^target_test_projection_symbol },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^target_test_projection_symbol },
       target: target_test_projection_node,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data refinement_change_path: Path = Path {
-  steps: [Authored { name: ^refinement_change_path_symbol }]
+data refinement_change_path: v2.std.node.Path = v2.std.node.Path {
+  steps: [v2.std.node.Authored { name: ^refinement_change_path_symbol }]
 }
 
-data refinement_change: Change = Change {
-  kind: NodeChanged,
+data refinement_change: v2.std.change.Change = v2.std.change.Change {
+  kind: v2.std.change.NodeChanged,
   subject: refinement_after_node,
   at: refinement_change_path
 }
 
-data refinement_change_set: ChangeSet = ChangeSet {
+data refinement_change_set: v2.std.change.ChangeSet = v2.std.change.ChangeSet {
   changes: [refinement_change]
 }
 
-data testclaim_dependency: DependencyView = DependencyView {
+data testclaim_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: refinement_after_node,
   dependent: testclaim_lens_node,
-  kind: VerifiedBy,
+  kind: v2.std.dependency.VerifiedBy,
   usage_site: testclaim_lens_node
 }
 
-data boundary_dependency: DependencyView = DependencyView {
+data boundary_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: refinement_after_node,
   dependent: boundary_test_lens_node,
-  kind: VerifiedBy,
+  kind: v2.std.dependency.VerifiedBy,
   usage_site: boundary_test_lens_node
 }
 
-data target_projection_dependency: DependencyView = DependencyView {
+data target_projection_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: boundary_test_lens_node,
   dependent: target_test_projection_node,
-  kind: ProjectionDependsOn,
+  kind: v2.std.dependency.ProjectionDependsOn,
   usage_site: target_test_projection_node
 }
 
-data refinement_affected_set: AffectedSet = AffectedSetProduced {
+data refinement_affected_set: v2.std.change.AffectedSet = v2.std.change.AffectedSetProduced {
   changes: refinement_change_set,
   affected: [
-    AffectedDependency {
+    v2.std.change.AffectedDependency {
       change: refinement_change,
       dependency: testclaim_dependency,
-      target: DependencyDependent
+      target: v2.std.change.DependencyDependent
     },
-    AffectedDependency {
+    v2.std.change.AffectedDependency {
       change: refinement_change,
       dependency: boundary_dependency,
-      target: DependencyDependent
+      target: v2.std.change.DependencyDependent
     },
-    AffectedDependency {
+    v2.std.change.AffectedDependency {
       change: refinement_change,
       dependency: target_projection_dependency,
-      target: DependencyDependent
+      target: v2.std.change.DependencyDependent
     }
   ],
   exclusions: [],
-  restricted_to: [ProjectionDependsOn, VerifiedBy]
+  restricted_to: [v2.std.dependency.ProjectionDependsOn, v2.std.dependency.VerifiedBy]
 }
 
-data refinement_recompute_plan: RecomputePlan = RecomputePlan {
+data refinement_recompute_plan: v2.std.change.RecomputePlan = v2.std.change.RecomputePlan {
   affected: refinement_affected_set,
-  layers: topological_layers(graph_node: dependency_projection_subgraph),
-  diagnostic: Accepted { value: ^dependency_recompute_ok, diagnostics: None }
+  layers: v2.std.dependency.topological_layers(graph_node: dependency_projection_subgraph),
+  diagnostic: v2.std.diagnostic.Accepted { value: ^dependency_recompute_ok, diagnostics: v2.std.diagnostic.None }
 }

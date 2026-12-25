@@ -1,66 +1,37 @@
 module v2.workflow.floor_prepared_effect_input_ladder
 
-import std.retention {
-  AtCapacityDisposition,
-  ByteCapacity,
-  CapacityBounded,
-  CapacityLimit,
-  CapacityPolicy,
-  CapacityValue,
-  ExactLimit,
-  Retention,
-  ReleasePolicy,
-  ReleasedAtOwnerScopeExit,
-  RefuseNewStore
-}
-import std.types { List }
-import std.materialization_ladder {
-  CacheCoverage, CacheKeying, CacheProvider, ContentKeyed, CoversIdentities, DemandNature,
-  Frame, FrameDemand, FrameKind, IsolatedChildrenFrame, LadderVerdict, MemoTier,
-  PureComputation, SharedStateFrame, WorldRead, ladder_verdict_is_green, materialization_ladder,
-  verdict_is_accepted_single_recompute, verdict_is_authored_duplication
-}
-import std.measure { byte_size }
-import v2.workflow.floor_pure_producer_share {
-  floor_preparation_frame, floor_claim_frame, floor_claim_site, cross_claim_tier_retention,
-  cross_claim_share_provider,
-  CarriedInputWarmRow, PreparedEffectInput, carried_input_warm_producers,
-  floor_cross_claim_carried_input_warm_rows, floor_cross_claim_prepared_effect_inputs,
-  prepared_effect_input_acquisitions
-}
-import v2.std.text { String }
 
-fn carried_input_identities() -> List<String> {
+fn carried_input_identities() -> std.types.List<String> {
   concat(
-    prepared_effect_input_acquisitions(inputs: floor_cross_claim_prepared_effect_inputs),
-    carried_input_warm_producers(rows: floor_cross_claim_carried_input_warm_rows)
+    v2.workflow.floor_pure_producer_share.prepared_effect_input_acquisitions(inputs: v2.workflow.floor_pure_producer_share.floor_cross_claim_prepared_effect_inputs),
+    v2.workflow.floor_pure_producer_share.carried_input_warm_producers(rows: v2.workflow.floor_pure_producer_share.floor_cross_claim_carried_input_warm_rows)
   )
 }
 
-fn prepared_effect_input_provider() -> CacheProvider {
-  cross_claim_share_provider(identities: carried_input_identities())
+fn prepared_effect_input_provider() -> std.materialization_ladder.CacheProvider {
+  v2.workflow.floor_pure_producer_share.cross_claim_share_provider(identities: carried_input_identities())
 }
 
-fn acquisition_demand(acquisition: String, claim: String) -> FrameDemand {
-  FrameDemand {
+fn acquisition_demand(acquisition: String, claim: String) -> std.materialization_ladder.FrameDemand {
+  std.materialization_ladder.FrameDemand {
     identity: acquisition,
-    site: floor_claim_site(name: claim),
-    nature: WorldRead { staleness_envelope_declared: true }
+    site: v2.workflow.floor_pure_producer_share.floor_claim_site(name: claim),
+    nature: std.materialization_ladder.WorldRead { staleness_envelope_declared: true }
   }
 }
 
-fn producer_demand(producer: String, claim: String) -> FrameDemand {
-  FrameDemand {
+fn producer_demand(producer: String, claim: String) -> std.materialization_ladder.FrameDemand {
+  std.materialization_ladder.FrameDemand {
     identity: producer,
-    site: floor_claim_site(name: claim),
-    nature: PureComputation
+    site: v2.workflow.floor_pure_producer_share.floor_claim_site(name: claim),
+    nature: std.materialization_ladder.PureComputation
   }
 }
 
 fn carried_input_demands_before_the_carry(
-  rows: List<CarriedInputWarmRow>,
-  inputs: List<PreparedEffectInput>
-) -> List<FrameDemand> {
+  rows: std.types.List<v2.workflow.floor_pure_producer_share.CarriedInputWarmRow>,
+  inputs: std.types.List<v2.workflow.floor_pure_producer_share.PreparedEffectInput>
+) -> std.types.List<std.materialization_ladder.FrameDemand> {
   concat(
     fold(inputs, init: [], f: fn(acc, prepared) {
       concat(acc, [
@@ -77,26 +48,26 @@ fn carried_input_demands_before_the_carry(
   )
 }
 
-fn acquisition_demand_at_preparation(acquisition: String) -> FrameDemand {
-  FrameDemand {
+fn acquisition_demand_at_preparation(acquisition: String) -> std.materialization_ladder.FrameDemand {
+  std.materialization_ladder.FrameDemand {
     identity: acquisition,
-    site: [floor_preparation_frame()],
-    nature: WorldRead { staleness_envelope_declared: true }
+    site: [v2.workflow.floor_pure_producer_share.floor_preparation_frame()],
+    nature: std.materialization_ladder.WorldRead { staleness_envelope_declared: true }
   }
 }
 
-fn producer_demand_at_preparation(producer: String) -> FrameDemand {
-  FrameDemand {
+fn producer_demand_at_preparation(producer: String) -> std.materialization_ladder.FrameDemand {
+  std.materialization_ladder.FrameDemand {
     identity: producer,
-    site: [floor_preparation_frame()],
-    nature: PureComputation
+    site: [v2.workflow.floor_pure_producer_share.floor_preparation_frame()],
+    nature: std.materialization_ladder.PureComputation
   }
 }
 
 fn carried_input_demands_after_the_carry(
-  rows: List<CarriedInputWarmRow>,
-  inputs: List<PreparedEffectInput>
-) -> List<FrameDemand> {
+  rows: std.types.List<v2.workflow.floor_pure_producer_share.CarriedInputWarmRow>,
+  inputs: std.types.List<v2.workflow.floor_pure_producer_share.PreparedEffectInput>
+) -> std.types.List<std.materialization_ladder.FrameDemand> {
   concat(
     fold(inputs, init: [], f: fn(acc, prepared) {
       concat(acc, [acquisition_demand_at_preparation(acquisition: prepared.acquisition)])
@@ -107,22 +78,22 @@ fn carried_input_demands_after_the_carry(
   )
 }
 
-fn carried_input_verdicts_before_the_carry() -> List<LadderVerdict> {
-  materialization_ladder(
+fn carried_input_verdicts_before_the_carry() -> std.types.List<std.materialization_ladder.LadderVerdict> {
+  std.materialization_ladder.materialization_ladder(
     demands: carried_input_demands_before_the_carry(
-      rows: floor_cross_claim_carried_input_warm_rows,
-      inputs: floor_cross_claim_prepared_effect_inputs
+      rows: v2.workflow.floor_pure_producer_share.floor_cross_claim_carried_input_warm_rows,
+      inputs: v2.workflow.floor_pure_producer_share.floor_cross_claim_prepared_effect_inputs
     ),
     providers: [prepared_effect_input_provider()],
     cost_floor_exempt: []
   )
 }
 
-fn carried_input_verdicts_after_the_carry() -> List<LadderVerdict> {
-  materialization_ladder(
+fn carried_input_verdicts_after_the_carry() -> std.types.List<std.materialization_ladder.LadderVerdict> {
+  std.materialization_ladder.materialization_ladder(
     demands: carried_input_demands_after_the_carry(
-      rows: floor_cross_claim_carried_input_warm_rows,
-      inputs: floor_cross_claim_prepared_effect_inputs
+      rows: v2.workflow.floor_pure_producer_share.floor_cross_claim_carried_input_warm_rows,
+      inputs: v2.workflow.floor_pure_producer_share.floor_cross_claim_prepared_effect_inputs
     ),
     providers: [prepared_effect_input_provider()],
     cost_floor_exempt: []
@@ -133,7 +104,7 @@ fn every_carried_identity_is_authored_duplication_before_the_carry() -> Bool {
   let verdicts = carried_input_verdicts_before_the_carry()
   fold(carried_input_identities(), init: true, f: fn(acc, identity) {
     acc && any(xs: verdicts, predicate: fn(v) {
-      verdict_is_authored_duplication(v: v, identity: identity, site_count: 2)
+      std.materialization_ladder.verdict_is_authored_duplication(v: v, identity: identity, site_count: 2)
     })
   })
 }
@@ -142,13 +113,13 @@ fn every_carried_identity_is_a_single_demand_after_the_carry() -> Bool {
   let verdicts = carried_input_verdicts_after_the_carry()
   fold(carried_input_identities(), init: true, f: fn(acc, identity) {
     acc && any(xs: verdicts, predicate: fn(v) {
-      verdict_is_accepted_single_recompute(v: v, identity: identity)
+      std.materialization_ladder.verdict_is_accepted_single_recompute(v: v, identity: identity)
     })
   })
 }
 
 fn the_minimized_demand_graph_is_green() -> Bool {
   fold(carried_input_verdicts_after_the_carry(), init: true, f: fn(acc, v) {
-    acc && ladder_verdict_is_green(v: v)
+    acc && std.materialization_ladder.ladder_verdict_is_green(v: v)
   })
 }

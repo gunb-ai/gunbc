@@ -1,42 +1,36 @@
 module v2.test.claim.parse.index_suffix
 
-import v2.compiler.reference_conservation_admission { conservation_subject_of_text }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Hash, content_hash }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn normalized_hash(tag: String, text: String) -> Optional<Hash> {
-  match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
-    Accepted { value: tree, diagnostics: _ } => Present { value: content_hash(n: tree.root) }
-    Rejected { diagnostics: _ } => Absent
+fn normalized_hash(tag: String, text: String) -> std.optional.Optional<v2.std.node.Hash> {
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: v2.std.node.content_hash(n: tree.root) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
 fn parsed_ok(tag: String, text: String) -> Bool {
-  match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).parsed {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).parsed {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn arity_refused(tag: String, text: String) -> Bool {
-  match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal(d: d).reason == ^body_lowering_reason_index_suffix_arity
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^body_lowering_reason_index_suffix_arity
   }
 }
 
-fn same_tree(a: Optional<Hash>, b: Optional<Hash>) -> Bool {
+fn same_tree(a: std.optional.Optional<v2.std.node.Hash>, b: std.optional.Optional<v2.std.node.Hash>) -> Bool {
   match a {
-    Absent => false
-    Present { value: x } =>
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
       match b {
-        Absent => false
-        Present { value: y } => x == y
+        std.optional.Absent => false
+        std.optional.Present { value: y } => x == y
       }
   }
 }
@@ -56,9 +50,9 @@ data two_index_red_source: String = "module probe.index\n\nfn pick(xs: List<Int>
 data unclosed_index_red_source: String = "module probe.index\n\nfn pick(xs: List<Int>, i: Int) -> Optional<Int> {\n  xs[i\n}\n"
 data slice_red_source: String = "module probe.index\n\nfn pick(xs: List<Int>, i: Int) -> Optional<Int> {\n  xs[0..i]\n}\n"
 
-fn indexed_tree() -> Optional<Hash> { normalized_hash(tag: "indexed", text: indexed_source) }
-fn called_tree() -> Optional<Hash> { normalized_hash(tag: "called", text: called_source) }
-fn bare_tree() -> Optional<Hash> { normalized_hash(tag: "bare", text: bare_source) }
+fn indexed_tree() -> std.optional.Optional<v2.std.node.Hash> { normalized_hash(tag: "indexed", text: indexed_source) }
+fn called_tree() -> std.optional.Optional<v2.std.node.Hash> { normalized_hash(tag: "called", text: called_source) }
+fn bare_tree() -> std.optional.Optional<v2.std.node.Hash> { normalized_hash(tag: "bare", text: bare_source) }
 
 test fn an_index_suffix_lowers_to_the_element_access_call_holds() -> Bool {
   same_tree(a: normalized_hash(tag: "indexed", text: indexed_source), b: normalized_hash(tag: "called", text: called_source))
@@ -103,9 +97,9 @@ test fn a_slice_still_refuses_at_parse_holds() -> Bool {
 data next_line_list_source: String = "module probe.index\n\nfn pair(value: Int) -> List<Int> {\n  let wire = value\n  [wire, wire]\n}\n"
 
 fn normalized_ok(tag: String, text: String) -> Bool {
-  match conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_" + tag + ".dag", text: text).normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

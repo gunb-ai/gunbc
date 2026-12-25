@@ -1,39 +1,20 @@
 module v2.test.claim.parse.coproduct_variant_duplicate
 
-import v2.test.claim.parse.parse_test_block_headed_operand_class { bc_parse_at }
-import v2.compiler.body_lowering_fold { BodyLoweredTree }
-import v2.compiler.normalize { normalize_node }
-import v2.std.compilers.sugar { sugar_duplicate_variant_diagnostic }
-import v2.std.node { Atom, Authored, Disj, Edge, Node, Positional, Symbol, NotADeclaration }
-import v2.std.diagnostic {
-  Diagnostic,
-  Locus,
-  Rejected,
-  Accepted,
-  Outcome,
-  DeclarationLocus,
-  diagnostics_fatal,
-  diagnostics_fatal_reason
-}
-import std.algebra { Cons, Empty }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn cvd_lower(text: String) -> Outcome<BodyLoweredTree> {
-  match bc_parse_at(text: text, production: ^dag_production_type_decl) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: n, diagnostics: _ } => normalize_node(n: n)
+fn cvd_lower(text: String) -> v2.std.diagnostic.Outcome<v2.compiler.body_lowering_fold.BodyLoweredTree> {
+  match v2.test.claim.parse.parse_test_block_headed_operand_class.bc_parse_at(text: text, production: ^dag_production_type_decl) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => v2.compiler.normalize.normalize_node(n: n)
   }
 }
 
-fn cvd_is_decl_locus(type_name: Symbol, repeated: Symbol, at: Locus) -> Bool {
+fn cvd_is_decl_locus(type_name: v2.std.node.Symbol, repeated: v2.std.node.Symbol, at: v2.std.diagnostic.Locus) -> Bool {
   match at {
-    DeclarationLocus { declaration: path } =>
+    v2.std.diagnostic.DeclarationLocus { declaration: path } =>
       match path {
-        Cons { head: h, tail: Cons { head: r, tail: Empty } } => (h == type_name) && (r == repeated)
+        std.algebra.Cons { head: h, tail: std.algebra.Cons { head: r, tail: std.algebra.Empty } } => (h == type_name) && (r == repeated)
         _ => false
       }
     _ => false
@@ -42,65 +23,65 @@ fn cvd_is_decl_locus(type_name: Symbol, repeated: Symbol, at: Locus) -> Bool {
 
 test fn duplicate_variant_duplicate_name_is_refused_with_a_typed_located_diagnostic() -> Bool {
   match cvd_lower(text: "type T = A | A") {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      (diagnostics_fatal_reason(d: d) == ^sugar_reason_duplicate_variant_name)
-        && cvd_is_decl_locus(type_name: ^T, repeated: ^A, at: diagnostics_fatal(d: d).at)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^sugar_reason_duplicate_variant_name)
+        && cvd_is_decl_locus(type_name: ^T, repeated: ^A, at: v2.std.diagnostic.diagnostics_fatal(d: d).at)
   }
 }
 
 test fn prefix_shared_variant_names_are_accepted() -> Bool {
   match cvd_lower(text: "type T = A | AB") {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn unnamed_variant_is_refused_as_malformed_not_as_duplicate() -> Bool {
   match cvd_lower(text: "type T = { x: Int } | B") {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      (diagnostics_fatal_reason(d: d) != ^sugar_reason_duplicate_variant_name)
-        && (diagnostics_fatal_reason(d: d) == ^sugar_reason_malformed)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (v2.std.diagnostic.diagnostics_fatal_reason(d: d) != ^sugar_reason_duplicate_variant_name)
+        && (v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^sugar_reason_malformed)
   }
 }
 
-fn cvd_disj_over(edges: List<Edge>) -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn cvd_disj_over(edges: List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: TypeNode { connective: v2.std.node.Disj },
     children: edges,
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cvd_leaf(name: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: name } },
+fn cvd_leaf(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: TypeNode { connective: v2.std.node.Atom { identity: name } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cvd_diagnostic_of(edges: List<Edge>) -> Diagnostic {
-  sugar_duplicate_variant_diagnostic(
+fn cvd_diagnostic_of(edges: List<v2.std.node.Edge>) -> v2.std.diagnostic.Diagnostic {
+  v2.std.compilers.sugar.sugar_duplicate_variant_diagnostic(
     edges: edges,
     shell: cvd_disj_over(edges: edges),
-    enclosing_type_name: Present { value: ^T }
+    enclosing_type_name: std.optional.Present { value: ^T }
   )
 }
 
 test fn distinct_but_unnamed_edges_are_not_reported_as_a_duplicate_variant() -> Bool {
-  let edges: List<Edge> = [
-    Edge { label: Positional, target: cvd_leaf(name: ^A), declaration: NotADeclaration },
-    Edge { label: Positional, target: cvd_leaf(name: ^B), declaration: NotADeclaration }
+  let edges: List<v2.std.node.Edge> = [
+    v2.std.node.Edge { label: v2.std.node.Positional, target: cvd_leaf(name: ^A), declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.Positional, target: cvd_leaf(name: ^B), declaration: v2.std.node.NotADeclaration }
   ]
   cvd_diagnostic_of(edges: edges).reason == ^sugar_reason_malformed
 }
 
 test fn repeated_authored_edge_is_reported_as_a_typed_located_duplicate_variant() -> Bool {
-  let edges: List<Edge> = [
-    Edge { label: Authored { name: ^A }, target: cvd_leaf(name: ^A), declaration: NotADeclaration },
-    Edge { label: Authored { name: ^A }, target: cvd_leaf(name: ^B), declaration: NotADeclaration }
+  let edges: List<v2.std.node.Edge> = [
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^A }, target: cvd_leaf(name: ^A), declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^A }, target: cvd_leaf(name: ^B), declaration: v2.std.node.NotADeclaration }
   ]
   let d = cvd_diagnostic_of(edges: edges)
   (d.reason == ^sugar_reason_duplicate_variant_name)

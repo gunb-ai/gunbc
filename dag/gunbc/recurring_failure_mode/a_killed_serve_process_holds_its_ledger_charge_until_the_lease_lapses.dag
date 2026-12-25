@@ -1,19 +1,15 @@
 module gunbc.recurring_failure_mode.a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-data a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses" as NonEmptyStr,
+data a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: StructurallyImpossible,
-      blocker: AwaitsOneGrounding { grounding: GroundingUndeclared },
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyImpossible,
+      blocker: gunbc.rung_climb.AwaitsOneGrounding { grounding: gunbc.rung_climb.GroundingUndeclared },
       trigger_capability: "the remote-build serving path settles the attempt when its holder dies -- the serve writing its own ending on exit, and the host's supervisor settling a unit that died by signal -- so the charge's lifetime is carried by the same object that carries the bound it reserves, and the belt's ensure pass becomes a backstop for a host that was unreachable while the work ran rather than the only route back"
     }
   },
@@ -33,7 +29,7 @@ data a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses: Recu
 
     "RECOGNITION RULE, ONE QUESTION: for every resource this corpus charges to a table, name the object that ENFORCES that charge, and ask what happens to the table entry when the enforcing object disappears on its own. If nothing notices, the row is in this class -- and its size is the recovery cadence, not the timeout written next to the entry.",
 
-    "THE NAME IS NOW THE MODEL, 2026-11-29 (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29). The build pool's release law is FencedResource (gunbc.compute.host_capacity compute_build_release_law), so a killed serve's charge IS freed when its lease lapses: the fold counts it free from expires_at. The remote-build term is the RemoteBuildWall deadline plus the unit's lease margin (gunbc.compute.unit_bounds compute_unit_lease_margin), so the wedge this row found -- over two hours on srv1 -- is bounded by one build's wall. The resource enforces the same term: the unit runs under RuntimeMaxSec and systemd evicts it, so a lapsed charge never stands for a live cgroup. The trigger above is unchanged and unfired: the charge still does not end WHEN the holder dies, only at its term, so the class stays below its ceiling and the bound is the term, not zero.",
+    "THE NAME IS NOW THE MODEL, 2026-11-29 (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29). The build pool's release law is FencedResource (gunbc.compute.host_capacity compute_build_release_law), so a killed serve's charge IS freed when its lease lapses: the fold counts it free from expires_at. The remote-build term is the RemoteBuildWall deadline plus the unit's lease margin (gunbc.compute.unit_timeouts compute_unit_lease_margin), so the wedge this row found -- over two hours on srv1 -- is bounded by one build's wall. The resource enforces the same term: the unit runs under RuntimeMaxSec and systemd evicts it, so a lapsed charge never stands for a live cgroup. The trigger above is unchanged and unfired: the charge still does not end WHEN the holder dies, only at its term, so the class stays below its ceiling and the bound is the term, not zero.",
 
     "THE BOUND IS THE SEAT TERM, NOT ONE BUILD'S WALL, 2026-11-30 (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30). The remote-build term is now compute_seat_term with no request deadline -- compute_reservation_term_seconds from the seat's take plus the unit's lease margin -- so a killed serve's charge is bounded by that term, as every other build seat's is. What a killed serve now costs beyond its seat is its RESULT: the provider writes the stored outcome from the serve process when the unit returns, so a serve killed while its unit runs leaves a unit that finishes inside its term but nothing a re-send can attach to, and the re-send produces again. The trigger above is unchanged and unfired.",
   ],

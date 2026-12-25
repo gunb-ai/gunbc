@@ -1,128 +1,107 @@
 module gunbc.assimilate.bmc_wif_delegation_chain
 
-import std.types { NonEmptyStr, String, List }
-import gunbc.bmc.bmc_onboarding { bmc_admin_secret_id_of }
-import gunbc.hostname_allocation { fleet_machine_srv3 }
-import extdeps.cloud.gcp.gcp { WifPool, WifProvider, ServiceAccountEmail, wif_provider_resource }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
-import extdeps.cloud.gcp.iam { GcpBinding }
-import gunbc.auth.gcp_secret_access { SecretAccessGrant }
-import gunbc.auth.secret_access_grant {
-  DeclaredSecretGrant, GrantPrincipal, GrantPrincipalCondition,
-  Signed, Unsigned, DeclaredInModel, AppliedOutOfBand,
-  signed_grants_only, signed_grant_bindings
-}
-import gunbc.assimilate.bmc_token_federation {
-  bmc_secrets_project_id,
-  bmc_secrets_project_number,
-  bmc_assimilator_sa_email,
-  bmc_wif_pool,
-  bmc_wif_provider,
-  bmc_wif_attribute_condition,
-  bmc_token_smoke_job
-}
 
-data bmc_srv3_admin_secret_ref: SecretRef = SecretRef {
-  project: bmc_secrets_project_id,
-  secret: bmc_admin_secret_id_of(machine: fleet_machine_srv3),
+data bmc_srv3_admin_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.assimilate.bmc_token_federation.bmc_secrets_project_id,
+  secret: gunbc.bmc.bmc_onboarding.bmc_admin_secret_id_of(machine: gunbc.hostname_allocation.fleet_machine_srv3),
   version: "latest",
-  hash_state: HashPending
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending
 }
 
-data wif_canary_secret_name: NonEmptyStr = "wif-canary"
+data wif_canary_secret_name: std.types.NonEmptyStr = "wif-canary"
 
-data wif_canary_secret_ref: SecretRef = SecretRef {
-  project: bmc_secrets_project_id,
+data wif_canary_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.assimilate.bmc_token_federation.bmc_secrets_project_id,
   secret: wif_canary_secret_name,
   version: "latest",
-  hash_state: HashPending
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending
 }
 
-fn bmc_wif_designated_job_id() -> NonEmptyStr {
-  bmc_token_smoke_job().id as NonEmptyStr
+fn bmc_wif_designated_job_id() -> std.types.NonEmptyStr {
+  gunbc.assimilate.bmc_token_federation.bmc_token_smoke_job().id as std.types.NonEmptyStr
 }
 
-fn bmc_wif_grant_principal() -> GrantPrincipal {
-  GrantPrincipal {
-    service_account: bmc_assimilator_sa_email,
-    condition: GrantPrincipalCondition {
+fn bmc_wif_grant_principal() -> gunbc.auth.secret_access_grant.GrantPrincipal {
+  gunbc.auth.secret_access_grant.GrantPrincipal {
+    service_account: gunbc.assimilate.bmc_token_federation.bmc_assimilator_sa_email,
+    condition: gunbc.auth.secret_access_grant.GrantPrincipalCondition {
       workflow_or_job: bmc_wif_designated_job_id(),
-      attribute_condition: bmc_wif_attribute_condition() as NonEmptyStr
+      attribute_condition: gunbc.assimilate.bmc_token_federation.bmc_wif_attribute_condition() as std.types.NonEmptyStr
     }
   }
 }
 
-data bmc_wif_canary_grant: DeclaredSecretGrant = DeclaredSecretGrant {
-  cell: SecretAccessGrant { target: wif_canary_secret_ref, role: "roles/secretmanager.secretAccessor", condition: none },
+data bmc_wif_canary_grant: gunbc.auth.secret_access_grant.DeclaredSecretGrant = gunbc.auth.secret_access_grant.DeclaredSecretGrant {
+  cell: gunbc.auth.gcp_secret_access.SecretAccessGrant { target: wif_canary_secret_ref, role: "roles/secretmanager.secretAccessor", condition: none },
   principal: bmc_wif_grant_principal(),
   consumer: "bmc_token_smoke",
   justification: "prove the WIF chain resolves keylessly against a worthless value before any real secret is bound",
-  signoff: Signed { signed_by: "operator", note: "canary-only, no sensitive value" },
-  provenance: DeclaredInModel
+  signoff: gunbc.auth.secret_access_grant.Signed { signed_by: "operator", note: "canary-only, no sensitive value" },
+  provenance: gunbc.auth.secret_access_grant.DeclaredInModel
 }
 
-data bmc_srv3_admin_access_grant: DeclaredSecretGrant = DeclaredSecretGrant {
-  cell: SecretAccessGrant { target: bmc_srv3_admin_secret_ref, role: "roles/secretmanager.secretAccessor", condition: none },
+data bmc_srv3_admin_access_grant: gunbc.auth.secret_access_grant.DeclaredSecretGrant = gunbc.auth.secret_access_grant.DeclaredSecretGrant {
+  cell: gunbc.auth.gcp_secret_access.SecretAccessGrant { target: bmc_srv3_admin_secret_ref, role: "roles/secretmanager.secretAccessor", condition: none },
   principal: bmc_wif_grant_principal(),
   consumer: "bmc_assimilate_srv3",
   justification: "srv3 BMC admin credential readback for the assimilate/rotate flow",
-  signoff: Unsigned,
-  provenance: DeclaredInModel
+  signoff: gunbc.auth.secret_access_grant.Unsigned,
+  provenance: gunbc.auth.secret_access_grant.DeclaredInModel
 }
 
-data bmc_srv3_admin_legacy_binding: DeclaredSecretGrant = DeclaredSecretGrant {
-  cell: SecretAccessGrant { target: bmc_srv3_admin_secret_ref, role: "roles/secretmanager.secretAccessor", condition: none },
+data bmc_srv3_admin_legacy_binding: gunbc.auth.secret_access_grant.DeclaredSecretGrant = gunbc.auth.secret_access_grant.DeclaredSecretGrant {
+  cell: gunbc.auth.gcp_secret_access.SecretAccessGrant { target: bmc_srv3_admin_secret_ref, role: "roles/secretmanager.secretAccessor", condition: none },
   principal: bmc_wif_grant_principal(),
   consumer: "bmc_bootstrap_provision_srv3",
   justification: "already bound and proven live against gunbai-secrets on 2026-06-24, predates this grant model (docs/runbooks/bmc-assimilator-wif-setup.md); Signed = operator affirms keep, Unsigned = flagged pending an explicit keep-or-retire decision, neither state is applied by this codebase",
-  signoff: Unsigned,
-  provenance: AppliedOutOfBand {
+  signoff: gunbc.auth.secret_access_grant.Unsigned,
+  provenance: gunbc.auth.secret_access_grant.AppliedOutOfBand {
     applied_at: "2026-06-24",
     note: "by the secret-policy leg of gunbc.assimilate.bmc_bootstrap_provision bmc_bootstrap_provision_srv3, cut 2026-10-19 (gunbc#14360 writer census); no route in this codebase writes it now"
   }
 }
 
-data bmc_wif_all_grants: List<DeclaredSecretGrant> = [
+data bmc_wif_all_grants: std.types.List<gunbc.auth.secret_access_grant.DeclaredSecretGrant> = [
   bmc_wif_canary_grant,
   bmc_srv3_admin_access_grant
 ]
 
-data bmc_wif_legacy_grants: List<DeclaredSecretGrant> = [
+data bmc_wif_legacy_grants: std.types.List<gunbc.auth.secret_access_grant.DeclaredSecretGrant> = [
   bmc_srv3_admin_legacy_binding
 ]
 
-fn bmc_wif_signed_grants() -> List<DeclaredSecretGrant> {
-  signed_grants_only(grants: bmc_wif_all_grants)
+fn bmc_wif_signed_grants() -> std.types.List<gunbc.auth.secret_access_grant.DeclaredSecretGrant> {
+  gunbc.auth.secret_access_grant.signed_grants_only(grants: bmc_wif_all_grants)
 }
 
-fn bmc_wif_bootstrap_bindings() -> List<GcpBinding> {
-  signed_grant_bindings(grants: bmc_wif_all_grants)
+fn bmc_wif_bootstrap_bindings() -> std.types.List<extdeps.cloud.gcp.iam.GcpBinding> {
+  gunbc.auth.secret_access_grant.signed_grant_bindings(grants: bmc_wif_all_grants)
 }
 
 type CredentialDelegationStep
-  = GhaOidcIssuance { audience: NonEmptyStr, designated_job: NonEmptyStr }
-  | WifTokenExchange { pool: WifPool, provider: WifProvider, attribute_condition: NonEmptyStr }
-  | ServiceAccountImpersonation { impersonated_sa: ServiceAccountEmail, granted_roles: List<String> }
-  | SecretVersionAccess { secret_ref: SecretRef }
+  = GhaOidcIssuance { audience: std.types.NonEmptyStr, designated_job: std.types.NonEmptyStr }
+  | WifTokenExchange { pool: extdeps.cloud.gcp.gcp.WifPool, provider: extdeps.cloud.gcp.gcp.WifProvider, attribute_condition: std.types.NonEmptyStr }
+  | ServiceAccountImpersonation { impersonated_sa: extdeps.cloud.gcp.gcp.ServiceAccountEmail, granted_roles: std.types.List<String> }
+  | SecretVersionAccess { secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef }
 
 type WifDelegationChain {
-  steps: List<CredentialDelegationStep>
+  steps: std.types.List<CredentialDelegationStep>
 }
 
-fn bmc_wif_delegation_chain(secret_ref: SecretRef, granted_roles: List<String>) -> WifDelegationChain {
+fn bmc_wif_delegation_chain(secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef, granted_roles: std.types.List<String>) -> WifDelegationChain {
   WifDelegationChain {
     steps: [
       GhaOidcIssuance {
-        audience: wif_provider_resource(project_number: bmc_secrets_project_number, provider: bmc_wif_provider) as NonEmptyStr,
+        audience: extdeps.cloud.gcp.gcp.wif_provider_resource(project_number: gunbc.assimilate.bmc_token_federation.bmc_secrets_project_number, provider: gunbc.assimilate.bmc_token_federation.bmc_wif_provider) as std.types.NonEmptyStr,
         designated_job: bmc_wif_designated_job_id()
       },
       WifTokenExchange {
-        pool: bmc_wif_pool,
-        provider: bmc_wif_provider,
-        attribute_condition: bmc_wif_attribute_condition() as NonEmptyStr
+        pool: gunbc.assimilate.bmc_token_federation.bmc_wif_pool,
+        provider: gunbc.assimilate.bmc_token_federation.bmc_wif_provider,
+        attribute_condition: gunbc.assimilate.bmc_token_federation.bmc_wif_attribute_condition() as std.types.NonEmptyStr
       },
       ServiceAccountImpersonation {
-        impersonated_sa: bmc_assimilator_sa_email,
+        impersonated_sa: gunbc.assimilate.bmc_token_federation.bmc_assimilator_sa_email,
         granted_roles: granted_roles
       },
       SecretVersionAccess { secret_ref: secret_ref }
@@ -137,11 +116,11 @@ data bmc_wif_canary_delegation_chain: WifDelegationChain = bmc_wif_delegation_ch
 
 type Srv3CredentialPathOption
   = OperatorOneHourToken
-  | ActorPinnedWorkflowDispatch { allowed_actor: NonEmptyStr }
-  | DedicatedActuatorIdentity { note: NonEmptyStr }
-  | ExistingAssimilatorSaBinding { legacy_grant: DeclaredSecretGrant }
+  | ActorPinnedWorkflowDispatch { allowed_actor: std.types.NonEmptyStr }
+  | DedicatedActuatorIdentity { note: std.types.NonEmptyStr }
+  | ExistingAssimilatorSaBinding { legacy_grant: gunbc.auth.secret_access_grant.DeclaredSecretGrant }
 
-data srv3_credential_path_options: List<Srv3CredentialPathOption> = [
+data srv3_credential_path_options: std.types.List<Srv3CredentialPathOption> = [
   OperatorOneHourToken,
   ActorPinnedWorkflowDispatch { allowed_actor: "briansrls" },
   DedicatedActuatorIdentity { note: "separate SA from the CI federation SA, scoped to srv1 actuation only" },
@@ -152,7 +131,7 @@ type SecretReadCapability
   = MergeToMainAuthorViaDesignatedJobEdit
   | CodeExecOnRunnerHostDuringJobWindow
 
-data bound_secret_read_capabilities: List<SecretReadCapability> = [
+data bound_secret_read_capabilities: std.types.List<SecretReadCapability> = [
   MergeToMainAuthorViaDesignatedJobEdit,
   CodeExecOnRunnerHostDuringJobWindow
 ]

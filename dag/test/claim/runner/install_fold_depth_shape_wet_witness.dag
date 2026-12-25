@@ -1,35 +1,5 @@
 module test.claim.runner.install_fold_depth_shape_wet_witness
 
-import std.types { Bool, String, List, NonEmptyStr, Int, CommitSha, FilePath }
-import std.algebra { Cons, string_contains }
-import std.integer { int_to_decimal_string }
-import std.algebra { trim, list_init }
-import std.optional { Absent, Present }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_exact_read,
-  FilesystemExactPathRead,
-  FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable,
-  FilesystemExactPathKindUnrecognized,
-}
-import extdeps.tools.gnu_coreutils { mkdir_parents_command, rm_recursive_force_command, pwd_command }
-import extdeps.tools.findutils { find_regular_file_size_mtime_command }
-import extdeps.exec.command { ArgvCommand }
-import gunbc.host_command_binding { LocalCommandHost, HostCommandOutcome, HostCommandDone, host_command }
-import gunbc.live_deploy.release_locus { ReceiptParseAdmitted, ReceiptParseRefused, RevisionBoundAtEmission, approval_broker_release_locus_executables, release_locus_parse_receipt }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
-import std.content_hash { content_hash_validate_lower_hex_length }
-import gunbc.host.host_effect_realize {
-  tree_install_in_realm,
-  tree_install_step_name,
-  TreeInstallStaged,
-  TreeInstallConverged,
-  TreeInstallRefused,
-  ApprovalBrokerTreeInstallVerdict,
-  one_transport_route,
-  LocalShell,
-}
 
 data install_pair_small: Int = 5250
 data install_pair_large: Int = 10500
@@ -38,79 +8,79 @@ data receipt_fold_count: Int = 2
 
 data receipt_fold_revision: String = "deadbeefcafebabe000000000000000000000000"
 
-fn receipt_fold_verdict(staging_root: String, source_root: String, executables: List<String>, revision: String) -> ApprovalBrokerTreeInstallVerdict {
+fn receipt_fold_verdict(staging_root: String, source_root: String, executables: std.types.List<String>, revision: String) -> gunbc.host.host_effect_realize.ApprovalBrokerTreeInstallVerdict {
   let locus = join([staging_root, "/release"], "")
-  let realm = TreeInstallStaged { staging_root: staging_root as NonEmptyStr, archive_owner: "root" as NonEmptyStr }
-  tree_install_in_realm(
+  let realm = gunbc.host.host_effect_realize.TreeInstallStaged { staging_root: staging_root as std.types.NonEmptyStr, archive_owner: "root" as std.types.NonEmptyStr }
+  gunbc.host.host_effect_realize.tree_install_in_realm(
     realm: realm,
     spine: [staging_root],
     locus: locus,
     source_root: source_root,
-    revision: RevisionBoundAtEmission { revision: revision as CommitSha },
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision as std.types.CommitSha },
     executables: executables,
     permitted_extras: [],
-    transport: one_transport_route(transport: LocalShell),
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell),
   )
 }
 
 fn receipt_fold_read_path(staging_root: String) -> String {
-  join([staging_root, "/release/", release_locus_tree_receipt_name], "")
+  join([staging_root, "/release/", gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name], "")
 }
 
 data production_min_entries: Int = 10296
 
-fn host_ok(outcome: HostCommandOutcome) -> Bool {
+fn host_ok(outcome: gunbc.host_command_binding.HostCommandOutcome) -> Bool {
   match outcome {
-    HostCommandDone { stdout: _ } => true
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => true
     _ => false
   }
 }
 
-fn host_stdout(outcome: HostCommandOutcome) -> String {
+fn host_stdout(outcome: gunbc.host_command_binding.HostCommandOutcome) -> String {
   match outcome {
-    HostCommandDone { stdout: out } => out
+    gunbc.host_command_binding.HostCommandDone { stdout: out } => out
     _ => ""
   }
 }
 
-fn host(command: ArgvCommand) -> Bool {
-  host_ok(outcome: host_command(host: LocalCommandHost, command: command))
+fn host(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  host_ok(outcome: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: command))
 }
 
-fn host_run_stdout(command: ArgvCommand) -> String {
-  host_stdout(outcome: host_command(host: LocalCommandHost, command: command))
+fn host_run_stdout(command: extdeps.exec.command.ArgvCommand) -> String {
+  host_stdout(outcome: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: command))
 }
 
 fn write_file(path: String, content: String) -> Bool {
-  Filesystem.Write(path: path, content: content).success
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content).success
 }
 
 fn write_executable(path: String, content: String) -> Bool {
-  Filesystem.WriteCreateNewWithMode(path: path, content: content, mode: 493).success
+  extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(path: path, content: content, mode: 493).success
 }
 
 fn make_dir(path: String) -> Bool {
-  host(command: mkdir_parents_command(path: path))
+  host(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: path))
 }
 
 fn remove_tree(path: String) -> Bool {
-  host(command: rm_recursive_force_command(path: path))
+  host(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: path))
 }
 
 fn parent_of(path: String) -> String {
-  join(list_init(xs: split(s: path, delimiter: "/")), "/")
+  join(std.algebra.list_init(xs: split(s: path, delimiter: "/")), "/")
 }
 
-fn idx(n: Int, i: Int, acc: List<Int>) -> List<Int> {
+fn idx(n: Int, i: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if i > n { reverse(acc) } else { idx(n: n, i: i + 1, acc: concat([i], acc)) }
 }
 
-fn count_regular_files_in(dirs: List<String>) -> Int {
+fn count_regular_files_in(dirs: std.types.List<String>) -> Int {
   fold(
     dirs,
     init: 0,
     f: (n, r) =>
-      n + count(filter(split(s: host_run_stdout(command: find_regular_file_size_mtime_command(root: r)), delimiter: "\n"), e => trim(s: e) != ""))
+      n + count(filter(split(s: host_run_stdout(command: extdeps.tools.findutils.find_regular_file_size_mtime_command(root: r)), delimiter: "\n"), e => std.algebra.trim(s: e) != ""))
   )
 }
 
@@ -121,10 +91,10 @@ fn plant_release_tree(source_root: String, count: Int) -> Bool {
     idx(n: count, i: 1, acc: []),
     init: true,
     f: (b, i) => {
-      let s = int_to_decimal_string(value: i)
-      let bseg = join(["b", int_to_decimal_string(value: i % 40)], "")
-      let cseg = join(["c", int_to_decimal_string(value: i / 40)], "")
-      let dseg = join(["d", int_to_decimal_string(value: i / 1600)], "")
+      let s = std.integer.int_to_decimal_string(value: i)
+      let bseg = join(["b", std.integer.int_to_decimal_string(value: i % 40)], "")
+      let cseg = join(["c", std.integer.int_to_decimal_string(value: i / 40)], "")
+      let dseg = join(["d", std.integer.int_to_decimal_string(value: i / 1600)], "")
       let sub = if i % 2 == 0 { "dag" } else { "src/v2" }
       let d = join([source_root, "/", sub, "/", bseg, "/", cseg, "/", dseg], "")
       b && make_dir(path: d) && write_file(path: join([d, "/file", s], ""), content: join(["entry ", s, "\n"], ""))
@@ -144,31 +114,31 @@ test fn dry_validation_plant_arrangement_ok() -> Bool {
   planted && observed == 50
 }
 
-fn verdict_files_installed(verdict: ApprovalBrokerTreeInstallVerdict) -> Int {
+fn verdict_files_installed(verdict: gunbc.host.host_effect_realize.ApprovalBrokerTreeInstallVerdict) -> Int {
   match verdict {
-    TreeInstallConverged { installed_digest: _, files_installed: n } => n
-    TreeInstallRefused { step: _, reason: _ } => -1
+    gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _, files_installed: n } => n
+    gunbc.host.host_effect_realize.TreeInstallRefused { step: _, reason: _ } => -1
   }
 }
 
 fn install_planted_tree(count: Int) -> Int {
-  let workspace = join(["gunbc-install-fold-", int_to_decimal_string(value: count)], "")
+  let workspace = join(["gunbc-install-fold-", std.integer.int_to_decimal_string(value: count)], "")
   let staging_root = join(["/tmp/", workspace, "-staging"], "")
   let source_root = join(["/tmp/", workspace, "-source"], "")
-  let spine: List<String> = [staging_root]
+  let spine: std.types.List<String> = [staging_root]
   let locus = join([staging_root, "/release"], "")
   let ok_plant = plant_release_tree(source_root: source_root, count: count)
   let ok_stage = remove_tree(path: staging_root) && make_dir(path: staging_root)
-  let realm = TreeInstallStaged { staging_root: staging_root as NonEmptyStr, archive_owner: "root" as NonEmptyStr }
-  let verdict = tree_install_in_realm(
+  let realm = gunbc.host.host_effect_realize.TreeInstallStaged { staging_root: staging_root as std.types.NonEmptyStr, archive_owner: "root" as std.types.NonEmptyStr }
+  let verdict = gunbc.host.host_effect_realize.tree_install_in_realm(
     realm: realm,
     spine: spine,
     locus: locus,
     source_root: source_root,
-    revision: RevisionBoundAtEmission { revision: "deadbeefcafebabe000000000000000000000000" as CommitSha },
-    executables: approval_broker_release_locus_executables,
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "deadbeefcafebabe000000000000000000000000" as std.types.CommitSha },
+    executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables,
     permitted_extras: [],
-    transport: one_transport_route(transport: LocalShell),
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell),
   )
   let _ = remove_tree(path: staging_root)
   let _ = remove_tree(path: source_root)
@@ -180,7 +150,7 @@ test fn install_fold_converges_at_small_size() -> Bool {
 }
 
 test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
-  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-receipt.XXXXXX")
+  let made_parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-receipt.XXXXXX")
   if !made_parent.success || (made_parent.path as String) == "" {
     false
   } else {
@@ -189,34 +159,34 @@ test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
     let source_root = join([parent, "/source"], "")
     let planted = make_dir(path: staging_root)
       && plant_release_tree(source_root: source_root, count: receipt_fold_count)
-    let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: approval_broker_release_locus_executables, revision: receipt_fold_revision)
+    let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables, revision: receipt_fold_revision)
     let folded = match verdict {
-      TreeInstallConverged { installed_digest: d, files_installed: n } =>
-        if n == receipt_fold_count { Present { value: d } } else { Absent }
-      TreeInstallRefused { step: s0, reason: _r } => Absent
+      gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: d, files_installed: n } =>
+        if n == receipt_fold_count { std.optional.Present { value: d } } else { std.optional.Absent }
+      gunbc.host.host_effect_realize.TreeInstallRefused { step: s0, reason: _r } => std.optional.Absent
     }
-    let read = Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
     let parses = match folded {
-      Absent => false
-      Present { value: folded_digest } => match release_locus_parse_receipt(body: read.content) {
-        ReceiptParseAdmitted { revision: r, installed_digest: d, metadata_digest: md } =>
+      std.optional.Absent => false
+      std.optional.Present { value: folded_digest } => match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: read.content) {
+        gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision: r, installed_digest: d, metadata_digest: md } =>
           (r as String) == receipt_fold_revision
             && (d as String) == folded_digest
-            && content_hash_validate_lower_hex_length(text: d as String, expected_hex_digits: 64)
+            && std.content_hash.content_hash_validate_lower_hex_length(text: d as String, expected_hex_digits: 64)
             && match md {
-              Present { value: m } => content_hash_validate_lower_hex_length(text: m as String, expected_hex_digits: 64)
-              Absent => false
+              std.optional.Present { value: m } => std.content_hash.content_hash_validate_lower_hex_length(text: m as String, expected_hex_digits: 64)
+              std.optional.Absent => false
             }
-        ReceiptParseRefused { cause: _reason } => false
+        gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _reason } => false
       }
     }
-    let removed = shell.Remove.RecursiveForce(path: parent as FilePath)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
     planted && read.success && parses && removed.success
   }
 }
 
 test fn install_fold_refusal_writes_no_receipt() -> Bool {
-  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-refusal.XXXXXX")
+  let made_parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-refusal.XXXXXX")
   if !made_parent.success || (made_parent.path as String) == "" {
     false
   } else {
@@ -225,28 +195,28 @@ test fn install_fold_refusal_writes_no_receipt() -> Bool {
     let source_root = join([parent, "/source"], "")
     let planted = make_dir(path: staging_root)
       && plant_release_tree(source_root: source_root, count: receipt_fold_count)
-    let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: approval_broker_release_locus_executables, revision: "not-a-revision")
+    let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables, revision: "not-a-revision")
     let mint_refused = match verdict {
-      TreeInstallConverged { installed_digest: _i, files_installed: _n } => false
-      TreeInstallRefused { step: s0, reason: r } =>
-        tree_install_step_name(step: s0) == "receipt"
-          && string_contains(s: r, pattern: "the tree receipt mint refused the pair it was handed")
-          && string_contains(s: r, pattern: "not a 40- or 64-digit lower-case hex object id")
+      gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _i, files_installed: _n } => false
+      gunbc.host.host_effect_realize.TreeInstallRefused { step: s0, reason: r } =>
+        gunbc.host.host_effect_realize.tree_install_step_name(step: s0) == "receipt"
+          && std.algebra.string_contains(s: r, pattern: "the tree receipt mint refused the pair it was handed")
+          && std.algebra.string_contains(s: r, pattern: "not a 40- or 64-digit lower-case hex object id")
     }
-    let read = Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
-    let absent = match filesystem_exact_read(
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
+    let absent = match extdeps.filesystem.filesystem_io.filesystem_exact_read(
       path: receipt_fold_read_path(staging_root: staging_root),
       content: read.content,
       success: read.success,
       error: read.error,
       error_kind: read.error_kind,
     ) {
-      FilesystemExactPathRead { path: _p, content: _c } => false
-      FilesystemExactPathAbsent { path: _p } => true
-      FilesystemExactPathUnreadable { path: _p, kind: _k, error: _e } => false
-      FilesystemExactPathKindUnrecognized { path: _p, observed: _o, error: _e } => false
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _p, content: _c } => false
+      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _p } => true
+      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _p, kind: _k, error: _e } => false
+      extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _p, observed: _o, error: _e } => false
     }
-    let removed = shell.Remove.RecursiveForce(path: parent as FilePath)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent as std.types.FilePath)
     planted && mint_refused && absent && removed.success
   }
 }
@@ -273,30 +243,30 @@ test fn plant_only_at_large_size() -> Bool {
 
 fn path_of_size_mtime_record(line: String) -> String {
   match split(s: line, delimiter: "\t") {
-    Cons { head: _, tail: Cons { head: _, tail: Cons { head: first, tail: more } } } => join(Cons { head: first, tail: more }, "\t")
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: first, tail: more } } } => join(std.algebra.Cons { head: first, tail: more }, "\t")
     _ => ""
   }
 }
 
-fn paths_from_size_mtime_listing(listing: String) -> List<String> {
+fn paths_from_size_mtime_listing(listing: String) -> std.types.List<String> {
   fold(
     split(s: listing, delimiter: "\n"),
     init: [],
     f: (acc, line) => {
       let rel = path_of_size_mtime_record(line: line)
-      if trim(s: rel) != "" { concat(acc, [rel]) } else { acc }
+      if std.algebra.trim(s: rel) != "" { concat(acc, [rel]) } else { acc }
     }
   )
 }
 
 fn copy_subtree(from_root: String, to_root: String) -> Bool {
-  let rels = paths_from_size_mtime_listing(host_run_stdout(command: find_regular_file_size_mtime_command(root: from_root)))
+  let rels = paths_from_size_mtime_listing(host_run_stdout(command: extdeps.tools.findutils.find_regular_file_size_mtime_command(root: from_root)))
   fold(
     rels,
     init: true,
     f: (b, rel) => {
       let dst = join([to_root, "/", rel], "")
-      b && make_dir(path: parent_of(path: dst)) && write_file(path: dst, content: Filesystem.Read(path: join([from_root, "/", rel], "")).content)
+      b && make_dir(path: parent_of(path: dst)) && write_file(path: dst, content: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([from_root, "/", rel], "")).content)
     }
   )
 }
@@ -304,7 +274,7 @@ fn copy_subtree(from_root: String, to_root: String) -> Bool {
 test fn production_release_tree_install_converges() -> Bool {
   let source_root = "/tmp/gunbc-production-source"
   let staging_root = "/tmp/gunbc-production-staging"
-  let repo_root = trim(s: host_run_stdout(command: pwd_command()))
+  let repo_root = std.algebra.trim(s: host_run_stdout(command: extdeps.tools.gnu_coreutils.pwd_command()))
   let _ = remove_tree(path: source_root)
   let _ = remove_tree(path: staging_root)
   let copied = copy_subtree(from_root: join([repo_root, "/dag"], ""), to_root: join([source_root, "/dag"], ""))
@@ -314,16 +284,16 @@ test fn production_release_tree_install_converges() -> Bool {
     && make_dir(path: join([source_root, "/target/release"], ""))
     && write_executable(path: join([source_root, "/target/release/gunbc"], ""), content: "#!/bin/sh\necho gunbc\n")
     && write_executable(path: join([source_root, "/target/release/approval_device_crypto_serve"], ""), content: "#!/bin/sh\necho adcs\n")
-  let realm = TreeInstallStaged { staging_root: staging_root as NonEmptyStr, archive_owner: "root" as NonEmptyStr }
-  let verdict = tree_install_in_realm(
+  let realm = gunbc.host.host_effect_realize.TreeInstallStaged { staging_root: staging_root as std.types.NonEmptyStr, archive_owner: "root" as std.types.NonEmptyStr }
+  let verdict = gunbc.host.host_effect_realize.tree_install_in_realm(
     realm: realm,
     spine: [staging_root],
     locus: join([staging_root, "/release"], ""),
     source_root: source_root,
-    revision: RevisionBoundAtEmission { revision: "deadbeefcafebabe000000000000000000000000" as CommitSha },
-    executables: approval_broker_release_locus_executables,
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "deadbeefcafebabe000000000000000000000000" as std.types.CommitSha },
+    executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables,
     permitted_extras: [],
-    transport: one_transport_route(transport: LocalShell),
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell),
   )
   let installed = verdict_files_installed(verdict: verdict)
   let _ = remove_tree(path: staging_root)

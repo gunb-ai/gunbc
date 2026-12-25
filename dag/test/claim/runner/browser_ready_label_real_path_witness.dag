@@ -1,63 +1,49 @@
 module test.claim.runner.browser_ready_label_real_path_witness
 
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import extdeps.shell
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.runner.runner_browser_toolchain {
-  BrowserReadyLabelsOutcome, BrowserReadyLabelsGranted, BrowserReadyLabelsRevoked, BrowserReadyLabelsFailed,
-  BrowserReadyLabelsTarget, ReadyLabelsUnprivileged,
-  browser_ready_labels_converge_wet, browser_ready_labels_outcome_holds,
-}
-import gunbc.host.host_effect_realize {
-  run_argv_over_host_effect_transport, RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused,
-}
-import gunbc.host.host_effect { HostEffectTransport, LocalShell }
-import extdeps.tools.gnu_coreutils { cat_command }
 
 fn fresh_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_browser_ready_label.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_browser_ready_label.XXXXXX").path
 }
 
-fn scratch_target(scratch: String) -> BrowserReadyLabelsTarget {
-  BrowserReadyLabelsTarget {
-    dropin: (concat(scratch, "/85-browser-ready-labels.conf")) as NonEmptyStr,
-    posture: ReadyLabelsUnprivileged,
+fn scratch_target(scratch: String) -> gunbc.runner.runner_browser_toolchain.BrowserReadyLabelsTarget {
+  gunbc.runner.runner_browser_toolchain.BrowserReadyLabelsTarget {
+    dropin: (concat(scratch, "/85-browser-ready-labels.conf")) as std.types.NonEmptyStr,
+    posture: gunbc.runner.runner_browser_toolchain.ReadyLabelsUnprivileged,
   }
 }
 
-fn read_dropin_bytes(dropin: NonEmptyStr) -> RunArgvTransportOutcome {
-  run_argv_over_host_effect_transport(command: cat_command(path: dropin as String), transport: LocalShell)
+fn read_dropin_bytes(dropin: std.types.NonEmptyStr) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: extdeps.tools.gnu_coreutils.cat_command(path: dropin as String), transport: gunbc.host.host_effect.LocalShell)
 }
 
-fn observed_stdout_of(outcome: RunArgvTransportOutcome) -> String {
+fn observed_stdout_of(outcome: gunbc.host.host_effect_realize.RunArgvTransportOutcome) -> String {
   match outcome {
-    RunArgvTransportObserved { observed: o } => o.stdout
-    RunArgvTransportRefused { reason: _ } => ""
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } => o.stdout
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: _ } => ""
   }
 }
 
-fn observed_exit_zero(outcome: RunArgvTransportOutcome) -> Bool {
+fn observed_exit_zero(outcome: gunbc.host.host_effect_realize.RunArgvTransportOutcome) -> Bool {
   match outcome {
-    RunArgvTransportObserved { observed: o } => o.exit_code == 0
-    RunArgvTransportRefused { reason: _ } => false
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } => o.exit_code == 0
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: _ } => false
   }
 }
 
 fn scratch_removed(scratch: String) -> Bool {
-  shell.Remove.RecursiveForce(path: scratch as NonEmptyStr).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: scratch as std.types.NonEmptyStr).success
 }
 
 test fn grant_executes_the_dropin_write_for_real_on_a_scratch_root() -> Bool {
   let scratch = fresh_root()
   let target = scratch_target(scratch: scratch)
-  let first = browser_ready_labels_converge_wet(host: (operator_host_srv3 as String) as NonEmptyStr, ready: true, transport: LocalShell, target: target, receipt: ReceiptAbsent)
-  let second = browser_ready_labels_converge_wet(host: (operator_host_srv3 as String) as NonEmptyStr, ready: true, transport: LocalShell, target: target, receipt: ReceiptAbsent)
+  let first = gunbc.runner.runner_browser_toolchain.browser_ready_labels_converge_wet(host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as std.types.NonEmptyStr, ready: true, transport: gunbc.host.host_effect.LocalShell, target: target, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)
+  let second = gunbc.runner.runner_browser_toolchain.browser_ready_labels_converge_wet(host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as std.types.NonEmptyStr, ready: true, transport: gunbc.host.host_effect.LocalShell, target: target, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)
   let bytes = read_dropin_bytes(dropin: target.dropin)
   let removed = scratch_removed(scratch: scratch)
   removed
-    && browser_ready_labels_outcome_holds(o: first, ready: true)
-    && browser_ready_labels_outcome_holds(o: second, ready: true)
+    && gunbc.runner.runner_browser_toolchain.browser_ready_labels_outcome_holds(o: first, ready: true)
+    && gunbc.runner.runner_browser_toolchain.browser_ready_labels_outcome_holds(o: second, ready: true)
     && observed_exit_zero(outcome: bytes)
     && string_contains(s: observed_stdout_of(outcome: bytes), pattern: "gunbc-browser-ready")
 }
@@ -65,12 +51,12 @@ test fn grant_executes_the_dropin_write_for_real_on_a_scratch_root() -> Bool {
 test fn revoke_executes_the_dropin_removal_for_real_on_a_scratch_root() -> Bool {
   let scratch = fresh_root()
   let target = scratch_target(scratch: scratch)
-  let granted = browser_ready_labels_converge_wet(host: (operator_host_srv3 as String) as NonEmptyStr, ready: true, transport: LocalShell, target: target, receipt: ReceiptAbsent)
-  let revoked = browser_ready_labels_converge_wet(host: (operator_host_srv3 as String) as NonEmptyStr, ready: false, transport: LocalShell, target: target, receipt: ReceiptAbsent)
+  let granted = gunbc.runner.runner_browser_toolchain.browser_ready_labels_converge_wet(host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as std.types.NonEmptyStr, ready: true, transport: gunbc.host.host_effect.LocalShell, target: target, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)
+  let revoked = gunbc.runner.runner_browser_toolchain.browser_ready_labels_converge_wet(host: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as std.types.NonEmptyStr, ready: false, transport: gunbc.host.host_effect.LocalShell, target: target, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)
   let bytes = read_dropin_bytes(dropin: target.dropin)
   let removed = scratch_removed(scratch: scratch)
   removed
-    && browser_ready_labels_outcome_holds(o: granted, ready: true)
-    && browser_ready_labels_outcome_holds(o: revoked, ready: false)
+    && gunbc.runner.runner_browser_toolchain.browser_ready_labels_outcome_holds(o: granted, ready: true)
+    && gunbc.runner.runner_browser_toolchain.browser_ready_labels_outcome_holds(o: revoked, ready: false)
     && if observed_exit_zero(outcome: bytes) { false } else { true }
 }

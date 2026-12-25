@@ -1,368 +1,332 @@
 module test.claim.fleet.gpu_interconnect_observation_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.algebra { string_contains }
-import std.measure { Bandwidth, ByteSize, Microsecond, Second, bandwidth, bandwidth_count, byte_size, byte_size_count, microsecond, microsecond_count, second_count }
-import std.optional { Absent, Present }
-import std.content_hash { lower_hex_64 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.pci.identity { PciAddress }
-import extdeps.storage.types { PcieLink, Gen4, Gen5, pcie_generation_wire }
-import extdeps.units.iso8601_calendar {
-  Iso8601UtcInstant,
-  iso8601_utc_epoch_seconds,
-  iso8601_utc_instant,
-  iso8601_utc_instant_seconds_between,
-  iso8601_utc_instant_text,
-}
-import product.host_identity { HostIdentity }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_04, gpu_board_05 }
-import gunbc.fleet.gpu_interconnect_observation {
-  HypothesisStanding, Hypothesis, Bet,
-  Srv1ReadingWarrant, ReadByThisSession, Relayed, Unread, srv1_reading_is_read, srv1_reading_obligation,
-  PeerAccessVerdict, GpuPeerAccessReading, PeerToPeerPossible, PeerToPeerRefusedByChipset,
-  PeerToPeerRefusedUnattributed, PeerToPeerRefusedByLinkType, PeerToPeerVerdictNotAnswered, peer_access_is_absent,
-  gpu_pair_peer_access_is_absent, gpu_pair_interconnect_readings_complete,
-  srv1_gpu_pcie_link_readings, gpu_pcie_link_is_narrower_than_the_endpoint,
-  srv1_acs_redirects_at_both_root_ports, srv1_iommu_translates_both_gpu_groups,
-  srv1_interconnect_explanations, interconnect_explanations_on,
-  srv1_gpu_pair_topology_readings, srv1_gpu_peer_access_readings, srv1_collective_transport_readings, CollectiveTransportReading,
-  srv1_collective_transport_readings_unloaded_2026_11_09,
-  srv1_nccl_arm_default, srv1_nccl_arm_p2p_disabled,
-  srv1_collective_read_obligation, srv1_collective_read_executed_2026_11_09,
-  srv1_collective_read_follow_ups_2026_11_09,
-  srv1_collective_read_window_duration, srv1_collective_read_measurement_duration,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn verdict_attribution_is_honest(r: GpuPeerAccessReading) -> Bool {
-  let from_topo = string_contains(s: r.instrument as String, pattern: "nvidia-smi topo")
+fn verdict_attribution_is_honest(r: gunbc.fleet.gpu_interconnect_observation.GpuPeerAccessReading) -> Bool {
+  let from_topo = std.algebra.string_contains(s: r.instrument as String, pattern: "nvidia-smi topo")
   match r.verdict {
-    PeerToPeerRefusedByChipset { token: t } => from_topo && (t as String) == "CNS"
-    PeerToPeerRefusedUnattributed { token: t } => !from_topo && (t as String) == "0"
-    PeerToPeerPossible { token: _ } => false
-    PeerToPeerRefusedByLinkType { token: _ } => false
-    PeerToPeerVerdictNotAnswered { token: _ } => false
+    gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByChipset { token: t } => from_topo && (t as String) == "CNS"
+    gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedUnattributed { token: t } => !from_topo && (t as String) == "0"
+    gunbc.fleet.gpu_interconnect_observation.PeerToPeerPossible { token: _ } => false
+    gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByLinkType { token: _ } => false
+    gunbc.fleet.gpu_interconnect_observation.PeerToPeerVerdictNotAnswered { token: _ } => false
   }
 }
 
 test fn srv1_pair_reads_as_no_peer_access_over_two_host_bridges() -> Bool {
-  gpu_pair_peer_access_is_absent(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_01)
-    && srv1_gpu_pair_topology_readings.length() == 1
-    && srv1_gpu_pair_topology_readings.all(t =>
+  gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_pair_topology_readings.length() == 1
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_pair_topology_readings.all(t =>
       (t.link_code as String) == "NODE" && t.separate_host_bridges
         && (t.left_root_port as String) == "0001:00:01.0" && (t.right_root_port as String) == "0004:00:01.0"
-        && srv1_reading_is_read(w: t.warrant))
-    && srv1_acs_redirects_at_both_root_ports()
-    && srv1_iommu_translates_both_gpu_groups()
-    && srv1_gpu_peer_access_readings.length() == 4
-    && srv1_gpu_peer_access_readings.all(r => srv1_reading_is_read(w: r.warrant)
-      && peer_access_is_absent(r: r) && verdict_attribution_is_honest(r: r))
-    && srv1_gpu_peer_access_readings.filter(r => match r.verdict {
-         PeerToPeerRefusedByChipset { token: _ } => true
-         PeerToPeerRefusedUnattributed { token: _ } => false
-         PeerToPeerPossible { token: _ } => false
-         PeerToPeerRefusedByLinkType { token: _ } => false
-         PeerToPeerVerdictNotAnswered { token: _ } => false
+        && gunbc.fleet.gpu_interconnect_observation.srv1_reading_is_read(w: t.warrant))
+    && gunbc.fleet.gpu_interconnect_observation.srv1_acs_redirects_at_both_root_ports()
+    && gunbc.fleet.gpu_interconnect_observation.srv1_iommu_translates_both_gpu_groups()
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_peer_access_readings.length() == 4
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_peer_access_readings.all(r => gunbc.fleet.gpu_interconnect_observation.srv1_reading_is_read(w: r.warrant)
+      && gunbc.fleet.gpu_interconnect_observation.peer_access_is_absent(r: r) && verdict_attribution_is_honest(r: r))
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_peer_access_readings.filter(r => match r.verdict {
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByChipset { token: _ } => true
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedUnattributed { token: _ } => false
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerPossible { token: _ } => false
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByLinkType { token: _ } => false
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerVerdictNotAnswered { token: _ } => false
        }).length() == 2
-    && srv1_gpu_peer_access_readings.filter(r => match r.verdict {
-         PeerToPeerRefusedUnattributed { token: _ } => true
-         PeerToPeerRefusedByChipset { token: _ } => false
-         PeerToPeerPossible { token: _ } => false
-         PeerToPeerRefusedByLinkType { token: _ } => false
-         PeerToPeerVerdictNotAnswered { token: _ } => false
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_peer_access_readings.filter(r => match r.verdict {
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedUnattributed { token: _ } => true
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByChipset { token: _ } => false
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerPossible { token: _ } => false
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByLinkType { token: _ } => false
+         gunbc.fleet.gpu_interconnect_observation.PeerToPeerVerdictNotAnswered { token: _ } => false
        }).length() == 2
-    && srv1_gpu_pcie_link_readings.length() == 2
-    && srv1_gpu_pcie_link_readings.all(k => gpu_pcie_link_is_narrower_than_the_endpoint(k: k)
-      && pcie_generation_wire(g: k.endpoint_advertises.generation) == "gen5" && pcie_generation_wire(g: k.negotiated.generation) == "gen4" && k.negotiated.lane_count == 16)
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_pcie_link_readings.length() == 2
+    && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_pcie_link_readings.all(k => gunbc.fleet.gpu_interconnect_observation.gpu_pcie_link_is_narrower_than_the_endpoint(k: k)
+      && extdeps.storage.types.pcie_generation_wire(g: k.endpoint_advertises.generation) == "gen5" && extdeps.storage.types.pcie_generation_wire(g: k.negotiated.generation) == "gen4" && k.negotiated.lane_count == 16)
 }
 
 test fn absence_requires_a_refusal_in_every_direction() -> Bool {
-  !gpu_pair_peer_access_is_absent(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_05)
-    && !gpu_pair_peer_access_is_absent(host: operator_host_srv1, left_board: gpu_board_05, right_board: gpu_board_01)
-    && peer_access_is_absent(r: GpuPeerAccessReading {
-      host: operator_host_srv1, from_board: gpu_board_04, to_board: gpu_board_01,
-      instrument: "fixture" as NonEmptyStr,
-      verdict: PeerToPeerRefusedByChipset { token: "CNS" as NonEmptyStr },
-      warrant: ReadByThisSession { read_on: "fixture" as NonEmptyStr, instrument: "fixture" as NonEmptyStr },
+  !gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_05)
+    && !gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_05, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+    && gunbc.fleet.gpu_interconnect_observation.peer_access_is_absent(r: gunbc.fleet.gpu_interconnect_observation.GpuPeerAccessReading {
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+      instrument: "fixture" as std.types.NonEmptyStr,
+      verdict: gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByChipset { token: "CNS" as std.types.NonEmptyStr },
+      warrant: gunbc.fleet.gpu_interconnect_observation.ReadByThisSession { read_on: "fixture" as std.types.NonEmptyStr, instrument: "fixture" as std.types.NonEmptyStr },
     })
-    && !peer_access_is_absent(r: GpuPeerAccessReading {
-      host: operator_host_srv1, from_board: gpu_board_04, to_board: gpu_board_01,
-      instrument: "fixture" as NonEmptyStr,
-      verdict: PeerToPeerPossible { token: "OK" as NonEmptyStr },
-      warrant: ReadByThisSession { read_on: "fixture" as NonEmptyStr, instrument: "fixture" as NonEmptyStr },
+    && !gunbc.fleet.gpu_interconnect_observation.peer_access_is_absent(r: gunbc.fleet.gpu_interconnect_observation.GpuPeerAccessReading {
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+      instrument: "fixture" as std.types.NonEmptyStr,
+      verdict: gunbc.fleet.gpu_interconnect_observation.PeerToPeerPossible { token: "OK" as std.types.NonEmptyStr },
+      warrant: gunbc.fleet.gpu_interconnect_observation.ReadByThisSession { read_on: "fixture" as std.types.NonEmptyStr, instrument: "fixture" as std.types.NonEmptyStr },
     })
 }
 
-fn warrant_text(w: Srv1ReadingWarrant) -> String {
+fn warrant_text(w: gunbc.fleet.gpu_interconnect_observation.Srv1ReadingWarrant) -> String {
   match w {
-    ReadByThisSession { read_on: _, instrument: i } => i as String
-    Relayed { asked_of: _, answered_on: _, said: s, read_obligation: _ } => s as String
-    Unread { read_obligation: o } => o as String
+    gunbc.fleet.gpu_interconnect_observation.ReadByThisSession { read_on: _, instrument: i } => i as String
+    gunbc.fleet.gpu_interconnect_observation.Relayed { asked_of: _, answered_on: _, said: s, read_obligation: _ } => s as String
+    gunbc.fleet.gpu_interconnect_observation.Unread { read_obligation: o } => o as String
   }
 }
 
-fn arm_rows(arm: NonEmptyStr) -> List<CollectiveTransportReading> {
-  srv1_collective_transport_readings.filter(c => (c.env_arm as String) == (arm as String))
+fn arm_rows(arm: std.types.NonEmptyStr) -> std.types.List<gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading> {
+  gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings.filter(c => (c.env_arm as String) == (arm as String))
 }
 
-fn read_on_of(w: Srv1ReadingWarrant) -> String {
+fn read_on_of(w: gunbc.fleet.gpu_interconnect_observation.Srv1ReadingWarrant) -> String {
   match w {
-    ReadByThisSession { read_on: r, instrument: _ } => r as String
-    Relayed { asked_of: _, answered_on: _, said: s, read_obligation: _ } => s as String
-    Unread { read_obligation: o } => o as String
+    gunbc.fleet.gpu_interconnect_observation.ReadByThisSession { read_on: r, instrument: _ } => r as String
+    gunbc.fleet.gpu_interconnect_observation.Relayed { asked_of: _, answered_on: _, said: s, read_obligation: _ } => s as String
+    gunbc.fleet.gpu_interconnect_observation.Unread { read_obligation: o } => o as String
   }
 }
 
-fn arm_rows_in(list: List<CollectiveTransportReading>, arm: NonEmptyStr) -> List<CollectiveTransportReading> {
+fn arm_rows_in(list: std.types.List<gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading>, arm: std.types.NonEmptyStr) -> std.types.List<gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading> {
   list.filter(c => (c.env_arm as String) == (arm as String))
 }
 
-fn arms_within(list: List<CollectiveTransportReading>, at_bytes: ByteSize, numerator: Nat, denominator: Nat) -> Bool {
+fn arms_within(list: std.types.List<gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading>, at_bytes: std.measure.ByteSize, numerator: std.nat.Nat, denominator: std.nat.Nat) -> Bool {
   list.any(a => list.any(b =>
-    (a.env_arm as String) == (srv1_nccl_arm_default as String)
-      && (b.env_arm as String) == (srv1_nccl_arm_p2p_disabled as String)
-      && message_bytes_count(a) == byte_size_count(at_bytes)
-      && message_bytes_count(b) == byte_size_count(at_bytes)
-      && bandwidth_count(b: bus_bw_of(c: a)) * denominator >= bandwidth_count(b: bus_bw_of(c: b)) * numerator
-      && bandwidth_count(b: bus_bw_of(c: b)) * denominator >= bandwidth_count(b: bus_bw_of(c: a)) * numerator))
+    (a.env_arm as String) == (gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_default as String)
+      && (b.env_arm as String) == (gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled as String)
+      && message_bytes_count(a) == std.measure.byte_size_count(at_bytes)
+      && message_bytes_count(b) == std.measure.byte_size_count(at_bytes)
+      && std.measure.bandwidth_count(b: bus_bw_of(c: a)) * denominator >= std.measure.bandwidth_count(b: bus_bw_of(c: b)) * numerator
+      && std.measure.bandwidth_count(b: bus_bw_of(c: b)) * denominator >= std.measure.bandwidth_count(b: bus_bw_of(c: a)) * numerator))
 }
 
-fn elapsed_of(c: CollectiveTransportReading) -> Microsecond {
+fn elapsed_of(c: gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading) -> std.measure.Microsecond {
   match c.elapsed {
-    Present { value: e } => e
-    Absent => microsecond(count: 0)
+    std.optional.Present { value: e } => e
+    std.optional.Absent => std.measure.microsecond(count: 0)
   }
 }
 
-fn message_bytes_count(c: CollectiveTransportReading) -> Nat {
+fn message_bytes_count(c: gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading) -> std.nat.Nat {
   match c.message_bytes {
-    Present { value: v } => byte_size_count(v)
-    Absent => 0
+    std.optional.Present { value: v } => std.measure.byte_size_count(v)
+    std.optional.Absent => 0
   }
 }
 
-fn transport_of(c: CollectiveTransportReading) -> String {
+fn transport_of(c: gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading) -> String {
   match c.transport {
-    Present { value: t } => t as String
-    Absent => ""
+    std.optional.Present { value: t } => t as String
+    std.optional.Absent => ""
   }
 }
 
-fn bus_bw_of(c: CollectiveTransportReading) -> Bandwidth {
+fn bus_bw_of(c: gunbc.fleet.gpu_interconnect_observation.CollectiveTransportReading) -> std.measure.Bandwidth {
   match c.bus_bandwidth {
-    Present { value: b } => b
-    Absent => bandwidth(0)
+    std.optional.Present { value: b } => b
+    std.optional.Absent => std.measure.bandwidth(0)
   }
 }
 
 test fn the_collective_sweep_is_first_hand_and_the_two_arms_differ() -> Bool {
-  let default_arm = arm_rows(arm: srv1_nccl_arm_default)
-  let disabled_arm = arm_rows(arm: srv1_nccl_arm_p2p_disabled)
-  gpu_pair_interconnect_readings_complete(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_01)
-    && !gpu_pair_interconnect_readings_complete(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_05)
-    && srv1_collective_transport_readings.length() == 8
+  let default_arm = arm_rows(arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_default)
+  let disabled_arm = arm_rows(arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled)
+  gunbc.fleet.gpu_interconnect_observation.gpu_pair_interconnect_readings_complete(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+    && !gunbc.fleet.gpu_interconnect_observation.gpu_pair_interconnect_readings_complete(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_05)
+    && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings.length() == 8
     && default_arm.length() == 4
     && disabled_arm.length() == 4
-    && srv1_collective_transport_readings.all(c => srv1_reading_is_read(w: c.warrant)
-      && match srv1_reading_obligation(w: c.warrant) { Absent => true Present { value: _ } => false }
-      && match c.transport { Present { value: t } => (t as String) == "SHM/direct" Absent => false })
-    && srv1_collective_transport_readings.all(c => string_contains(s: warrant_text(w: c.warrant), pattern: "nccl_test.py")
-      && string_contains(s: warrant_text(w: c.warrant), pattern: "2ad6245e058d"))
-    && default_arm.all(c => microsecond_count(m: elapsed_of(c: c)) < 6000)
-    && disabled_arm.any(c => microsecond_count(m: elapsed_of(c: c)) >= 10000)
-    && default_arm.any(c => bandwidth_count(b: bus_bw_of(c: c)) >= 10000000000)
-    && !disabled_arm.any(c => bandwidth_count(b: bus_bw_of(c: c)) >= 10000000000)
-    && any(srv1_collective_read_executed_2026_11_09.containers_removed, c => string_contains(s: c as String, pattern: "lil-flash-next"))
-    && srv1_collective_transport_readings_unloaded_2026_11_09.all(r =>
-      r.instrument_sha256 == srv1_collective_read_executed_2026_11_09.instrument_sha256 && r.host == operator_host_srv1)
-    && srv1_collective_transport_readings_unloaded_2026_11_09.length() == 8
+    && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings.all(c => gunbc.fleet.gpu_interconnect_observation.srv1_reading_is_read(w: c.warrant)
+      && match gunbc.fleet.gpu_interconnect_observation.srv1_reading_obligation(w: c.warrant) { std.optional.Absent => true std.optional.Present { value: _ } => false }
+      && match c.transport { std.optional.Present { value: t } => (t as String) == "SHM/direct" std.optional.Absent => false })
+    && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings.all(c => std.algebra.string_contains(s: warrant_text(w: c.warrant), pattern: "nccl_test.py")
+      && std.algebra.string_contains(s: warrant_text(w: c.warrant), pattern: "2ad6245e058d"))
+    && default_arm.all(c => std.measure.microsecond_count(m: elapsed_of(c: c)) < 6000)
+    && disabled_arm.any(c => std.measure.microsecond_count(m: elapsed_of(c: c)) >= 10000)
+    && default_arm.any(c => std.measure.bandwidth_count(b: bus_bw_of(c: c)) >= 10000000000)
+    && !disabled_arm.any(c => std.measure.bandwidth_count(b: bus_bw_of(c: c)) >= 10000000000)
+    && any(gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09.containers_removed, c => std.algebra.string_contains(s: c as String, pattern: "lil-flash-next"))
+    && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings_unloaded_2026_11_09.all(r =>
+      r.instrument_sha256 == gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09.instrument_sha256 && r.host == gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings_unloaded_2026_11_09.length() == 8
 }
 
 test fn the_two_runs_name_their_arms_with_the_same_labels() -> Bool {
-  let loaded = srv1_collective_transport_readings
-  let unloaded = srv1_collective_transport_readings_unloaded_2026_11_09
+  let loaded = gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings
+  let unloaded = gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings_unloaded_2026_11_09
   loaded.length() == 8
     && unloaded.length() == 8
-    && all(loaded, c => (c.env_arm as String) == (srv1_nccl_arm_default as String)
-      || (c.env_arm as String) == (srv1_nccl_arm_p2p_disabled as String))
-    && all(unloaded, c => (c.env_arm as String) == (srv1_nccl_arm_default as String)
-      || (c.env_arm as String) == (srv1_nccl_arm_p2p_disabled as String))
+    && all(loaded, c => (c.env_arm as String) == (gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_default as String)
+      || (c.env_arm as String) == (gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled as String))
+    && all(unloaded, c => (c.env_arm as String) == (gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_default as String)
+      || (c.env_arm as String) == (gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled as String))
     && all(loaded, c => any(unloaded, d => (d.env_arm as String) == (c.env_arm as String)))
     && all(unloaded, c => any(loaded, d => (d.env_arm as String) == (c.env_arm as String)))
-    && length(arm_rows_in(list: unloaded, arm: srv1_nccl_arm_p2p_disabled)) == 4
-    && length(arm_rows_in(list: unloaded, arm: srv1_nccl_arm_default)) == 4
-    && length(arm_rows(arm: srv1_nccl_arm_p2p_disabled)) == 4
+    && length(arm_rows_in(list: unloaded, arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled)) == 4
+    && length(arm_rows_in(list: unloaded, arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_default)) == 4
+    && length(arm_rows(arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled)) == 4
 }
 
 test fn the_unloaded_re_run_does_not_reproduce_the_switch_penalty() -> Bool {
-  let unloaded = srv1_collective_transport_readings_unloaded_2026_11_09
-  let unloaded_default = arm_rows_in(list: unloaded, arm: srv1_nccl_arm_default)
-  let unloaded_disabled = arm_rows_in(list: unloaded, arm: srv1_nccl_arm_p2p_disabled)
+  let unloaded = gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings_unloaded_2026_11_09
+  let unloaded_default = arm_rows_in(list: unloaded, arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_default)
+  let unloaded_disabled = arm_rows_in(list: unloaded, arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled)
   unloaded.length() == 8
     && unloaded_default.length() == 4
     && unloaded_disabled.length() == 4
-    && unloaded.all(c => srv1_reading_is_read(w: c.warrant)
-      && string_contains(s: read_on_of(w: c.warrant), pattern: "2026-11-09T22:40:35Z")
-      && string_contains(s: read_on_of(w: c.warrant), pattern: "replicas stopped")
-      && string_contains(s: c.instrument_sha256 as String, pattern: "702a2bce")
+    && unloaded.all(c => gunbc.fleet.gpu_interconnect_observation.srv1_reading_is_read(w: c.warrant)
+      && std.algebra.string_contains(s: read_on_of(w: c.warrant), pattern: "2026-11-09T22:40:35Z")
+      && std.algebra.string_contains(s: read_on_of(w: c.warrant), pattern: "replicas stopped")
+      && std.algebra.string_contains(s: c.instrument_sha256 as String, pattern: "702a2bce")
       && transport_of(c: c) == "SHM/direct")
-    && !unloaded.any(c => string_contains(s: read_on_of(w: c.warrant), pattern: "2026-11-08T22:22"))
-    && unloaded_disabled.any(c => bandwidth_count(b: bus_bw_of(c: c)) >= 10000000000)
-    && !unloaded_disabled.any(c => microsecond_count(m: elapsed_of(c: c)) >= 10000)
-    && !unloaded_default.any(c => microsecond_count(m: elapsed_of(c: c)) >= 10000)
-    && arms_within(list: unloaded, at_bytes: byte_size(4 * 1024 * 1024), numerator: 8, denominator: 10)
-    && arms_within(list: unloaded, at_bytes: byte_size(64 * 1024 * 1024), numerator: 8, denominator: 10)
-    && !arms_within(list: srv1_collective_transport_readings, at_bytes: byte_size(4 * 1024 * 1024), numerator: 8, denominator: 10)
-    && !arms_within(list: srv1_collective_transport_readings, at_bytes: byte_size(64 * 1024 * 1024), numerator: 8, denominator: 10)
-    && any(srv1_collective_read_executed_2026_11_09.containers_removed, c => string_contains(s: c as String, pattern: "lil-flash-next"))
-    && string_contains(s: srv1_collective_read_executed_2026_11_09.results_log_path as String, pattern: "jh_nccl_results")
+    && !unloaded.any(c => std.algebra.string_contains(s: read_on_of(w: c.warrant), pattern: "2026-11-08T22:22"))
+    && unloaded_disabled.any(c => std.measure.bandwidth_count(b: bus_bw_of(c: c)) >= 10000000000)
+    && !unloaded_disabled.any(c => std.measure.microsecond_count(m: elapsed_of(c: c)) >= 10000)
+    && !unloaded_default.any(c => std.measure.microsecond_count(m: elapsed_of(c: c)) >= 10000)
+    && arms_within(list: unloaded, at_bytes: std.measure.byte_size(4 * 1024 * 1024), numerator: 8, denominator: 10)
+    && arms_within(list: unloaded, at_bytes: std.measure.byte_size(64 * 1024 * 1024), numerator: 8, denominator: 10)
+    && !arms_within(list: gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings, at_bytes: std.measure.byte_size(4 * 1024 * 1024), numerator: 8, denominator: 10)
+    && !arms_within(list: gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings, at_bytes: std.measure.byte_size(64 * 1024 * 1024), numerator: 8, denominator: 10)
+    && any(gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09.containers_removed, c => std.algebra.string_contains(s: c as String, pattern: "lil-flash-next"))
+    && std.algebra.string_contains(s: gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09.results_log_path as String, pattern: "jh_nccl_results")
 }
 
 test fn the_unloaded_rows_are_not_the_loaded_rows_relabelled() -> Bool {
-  let unloaded = srv1_collective_transport_readings_unloaded_2026_11_09
-  let loaded = srv1_collective_transport_readings
+  let unloaded = gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings_unloaded_2026_11_09
+  let loaded = gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings
   unloaded.all(c => !loaded.any(d =>
     (d.env_arm as String) == (c.env_arm as String)
       && message_bytes_count(d) == message_bytes_count(c)
-      && microsecond_count(m: elapsed_of(c: d)) == microsecond_count(m: elapsed_of(c: c))))
+      && std.measure.microsecond_count(m: elapsed_of(c: d)) == std.measure.microsecond_count(m: elapsed_of(c: c))))
     && unloaded.any(c => unloaded.any(d =>
       (c.env_arm as String) != (d.env_arm as String)
       && message_bytes_count(c) == message_bytes_count(d)
-      && microsecond_count(m: elapsed_of(c: c)) * 4 >= microsecond_count(m: elapsed_of(c: d))))
+      && std.measure.microsecond_count(m: elapsed_of(c: c)) * 4 >= std.measure.microsecond_count(m: elapsed_of(c: d))))
 }
 
 test fn an_open_task_and_its_completion_record_do_not_share_a_row() -> Bool {
-  let obligation = srv1_collective_read_obligation as String
-  let follow_ups = srv1_collective_read_follow_ups_2026_11_09
-  let record = srv1_collective_read_executed_2026_11_09
-  !string_contains(s: obligation, pattern: "EXECUTED")
-    && !string_contains(s: obligation, pattern: "DONE")
-    && !string_contains(s: obligation, pattern: "COMPLETED")
+  let obligation = gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_obligation as String
+  let follow_ups = gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_follow_ups_2026_11_09
+  let record = gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09
+  !std.algebra.string_contains(s: obligation, pattern: "EXECUTED")
+    && !std.algebra.string_contains(s: obligation, pattern: "DONE")
+    && !std.algebra.string_contains(s: obligation, pattern: "COMPLETED")
     && follow_ups.length() == 4
     && filter(follow_ups, f => f.open).length() == 3
     && filter(follow_ups, f => !f.open).length() == 1
     && follow_ups.all(f => f.control as String != "" && f.what_it_settles as String != "" && f.how_to_run as String != "" && f.cost as String != "")
-    && any(follow_ups, f => string_contains(s: f.control as String, pattern: "topolog"))
-    && any(follow_ups, f => string_contains(s: f.control as String, pattern: "REVERSE"))
-    && any(follow_ups, f => string_contains(s: f.how_to_run as String, pattern: "TRANSPORT"))
-    && any(follow_ups, f => !f.open && string_contains(s: f.control as String, pattern: "NEITHER serving replica"))
-    && string_contains(s: obligation, pattern: "srv1_collective_read_follow_ups_2026_11_09")
-    && !string_contains(s: obligation, pattern: "OPEN")
-    && !string_contains(s: obligation, pattern: "CLOSED")
-    && !string_contains(s: obligation, pattern: "three")
-    && !string_contains(s: obligation, pattern: "remain")
-    && !any(follow_ups, f => string_contains(s: f.control as String, pattern: "256 KiB"))
+    && any(follow_ups, f => std.algebra.string_contains(s: f.control as String, pattern: "topolog"))
+    && any(follow_ups, f => std.algebra.string_contains(s: f.control as String, pattern: "REVERSE"))
+    && any(follow_ups, f => std.algebra.string_contains(s: f.how_to_run as String, pattern: "TRANSPORT"))
+    && any(follow_ups, f => !f.open && std.algebra.string_contains(s: f.control as String, pattern: "NEITHER serving replica"))
+    && std.algebra.string_contains(s: obligation, pattern: "srv1_collective_read_follow_ups_2026_11_09")
+    && !std.algebra.string_contains(s: obligation, pattern: "OPEN")
+    && !std.algebra.string_contains(s: obligation, pattern: "CLOSED")
+    && !std.algebra.string_contains(s: obligation, pattern: "three")
+    && !std.algebra.string_contains(s: obligation, pattern: "remain")
+    && !any(follow_ups, f => std.algebra.string_contains(s: f.control as String, pattern: "256 KiB"))
     && host_text_matches(instant: record.measurement_start, host_text: "2026-11-09T22:40:35Z")
     && host_text_matches(instant: record.window_start, host_text: "2026-11-09T22:39:48Z")
     && host_text_matches(instant: record.window_end, host_text: "2026-11-09T22:47:37Z")
     && record.instrument_sha256 as String == "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc"
-    && string_contains(s: record.results_log_path as String, pattern: "jh_nccl_results_20261109T224035Z")
-    && lower_hex_64(value: record.results_log_sha256) && record.results_log_sha256 != record.instrument_sha256
+    && std.algebra.string_contains(s: record.results_log_path as String, pattern: "jh_nccl_results_20261109T224035Z")
+    && std.content_hash.lower_hex_64(value: record.results_log_sha256) && record.results_log_sha256 != record.instrument_sha256
     && length(record.units_stopped) == 2
-    && any(record.containers_removed, c => string_contains(s: c as String, pattern: "lil-flash-next"))
-    && lower_hex_64(value: record.instrument_sha256)
-    && lower_hex_64(value: record.results_log_sha256)
+    && any(record.containers_removed, c => std.algebra.string_contains(s: c as String, pattern: "lil-flash-next"))
+    && std.content_hash.lower_hex_64(value: record.instrument_sha256)
+    && std.content_hash.lower_hex_64(value: record.results_log_sha256)
 }
 
-fn host_text_matches(instant: Iso8601UtcInstant?, host_text: String) -> Bool {
+fn host_text_matches(instant: extdeps.units.iso8601_calendar.Iso8601UtcInstant?, host_text: String) -> Bool {
   match instant {
-    Absent => false
-    Present { value: v } => iso8601_utc_instant_text(i: v) == host_text
+    std.optional.Absent => false
+    std.optional.Present { value: v } => extdeps.units.iso8601_calendar.iso8601_utc_instant_text(i: v) == host_text
   }
 }
 
-fn is_instant_present(instant: Iso8601UtcInstant?) -> Bool {
+fn is_instant_present(instant: extdeps.units.iso8601_calendar.Iso8601UtcInstant?) -> Bool {
   match instant {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 test fn the_record_spans_are_computed_from_its_instants() -> Bool {
-  let run = srv1_collective_read_executed_2026_11_09
-  match srv1_collective_read_window_duration(run: run) {
-    Absent => false
-    Present { value: w } => second_count(w) == 469
+  let run = gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09
+  match gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_window_duration(run: run) {
+    std.optional.Absent => false
+    std.optional.Present { value: w } => std.measure.second_count(w) == 469
   }
-    && match srv1_collective_read_measurement_duration(run: run) {
-      Absent => false
-      Present { value: m } => second_count(m) == 16
+    && match gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_measurement_duration(run: run) {
+      std.optional.Absent => false
+      std.optional.Present { value: m } => std.measure.second_count(m) == 16
     }
-    && match srv1_collective_read_window_duration(run: run) {
-      Absent => false
-      Present { value: w } =>
-        match srv1_collective_read_measurement_duration(run: run) {
-          Absent => false
-          Present { value: m } => second_count(m) < second_count(w)
+    && match gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_window_duration(run: run) {
+      std.optional.Absent => false
+      std.optional.Present { value: w } =>
+        match gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_measurement_duration(run: run) {
+          std.optional.Absent => false
+          std.optional.Present { value: m } => std.measure.second_count(m) < std.measure.second_count(w)
         }
     }
-    && match iso8601_utc_instant_seconds_between(earlier: run.window_end, later: run.window_start) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant_seconds_between(earlier: run.window_end, later: run.window_start) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant_seconds_between(
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant_seconds_between(
       earlier: run.window_start,
-      later: iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 47, second: 44),
+      later: extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 47, second: 44),
     ) {
-      Absent => false
-      Present { value: w } => second_count(w) == 476
+      std.optional.Absent => false
+      std.optional.Present { value: w } => std.measure.second_count(w) == 476
     }
-    && match iso8601_utc_instant_seconds_between(earlier: run.window_start, later: run.window_start) {
-      Absent => false
-      Present { value: w } => second_count(w) == 0
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant_seconds_between(earlier: run.window_start, later: run.window_start) {
+      std.optional.Absent => false
+      std.optional.Present { value: w } => std.measure.second_count(w) == 0
     }
-    && match iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 99, minute: 39, second: 48) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 99, minute: 39, second: 48) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 13, day: 9, hour: 22, minute: 47, second: 37) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 13, day: 9, hour: 22, minute: 47, second: 37) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 11, day: 32, hour: 22, minute: 47, second: 37) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 32, hour: 22, minute: 47, second: 37) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 60, second: 37) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 60, second: 37) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 2, day: 31, hour: 22, minute: 47, second: 37) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 2, day: 31, hour: 22, minute: 47, second: 37) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 2, day: 29, hour: 22, minute: 47, second: 37) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 2, day: 29, hour: 22, minute: 47, second: 37) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 1900, month: 2, day: 29, hour: 0, minute: 0, second: 0) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 1900, month: 2, day: 29, hour: 0, minute: 0, second: 0) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 4, day: 31, hour: 22, minute: 47, second: 37) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 4, day: 31, hour: 22, minute: 47, second: 37) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2024, month: 2, day: 29, hour: 12, minute: 0, second: 0) {
-      Absent => false
-      Present { value: v } => iso8601_utc_instant_text(i: v) == "2024-02-29T12:00:00Z"
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2024, month: 2, day: 29, hour: 12, minute: 0, second: 0) {
+      std.optional.Absent => false
+      std.optional.Present { value: v } => extdeps.units.iso8601_calendar.iso8601_utc_instant_text(i: v) == "2024-02-29T12:00:00Z"
     }
-    && match iso8601_utc_instant(year: 2000, month: 2, day: 29, hour: 12, minute: 0, second: 0) {
-      Absent => false
-      Present { value: v } => iso8601_utc_instant_text(i: v) == "2000-02-29T12:00:00Z"
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2000, month: 2, day: 29, hour: 12, minute: 0, second: 0) {
+      std.optional.Absent => false
+      std.optional.Present { value: v } => extdeps.units.iso8601_calendar.iso8601_utc_instant_text(i: v) == "2000-02-29T12:00:00Z"
     }
-    && match iso8601_utc_epoch_seconds(text: "2026-02-31T22:47:37Z") {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: "2026-02-31T22:47:37Z") {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 40, second: 51) {
-      Absent => false
-      Present { value: v } => iso8601_utc_instant_text(i: v) == "2026-11-09T22:40:51Z"
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 40, second: 51) {
+      std.optional.Absent => false
+      std.optional.Present { value: v } => extdeps.units.iso8601_calendar.iso8601_utc_instant_text(i: v) == "2026-11-09T22:40:51Z"
     }
     && is_instant_present(instant: run.window_start)
     && is_instant_present(instant: run.window_end)
@@ -371,16 +335,16 @@ test fn the_record_spans_are_computed_from_its_instants() -> Bool {
 }
 
 test fn the_causal_sentences_stay_explanations() -> Bool {
-  let srv1_explanations = interconnect_explanations_on(host: operator_host_srv1)
-  srv1_interconnect_explanations.length() == 3
-    && srv1_explanations.filter(e => match e.standing { Bet { claim: _, would_be_settled_by: _ } => true Hypothesis { claim: _, would_be_settled_by: _ } => false }).length() == 1
-    && srv1_explanations.filter(e => match e.standing { Hypothesis { claim: _, would_be_settled_by: _ } => true Bet { claim: _, would_be_settled_by: _ } => false }).length() == 2
+  let srv1_explanations = gunbc.fleet.gpu_interconnect_observation.interconnect_explanations_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  gunbc.fleet.gpu_interconnect_observation.srv1_interconnect_explanations.length() == 3
+    && srv1_explanations.filter(e => match e.standing { gunbc.fleet.gpu_interconnect_observation.Bet { claim: _, would_be_settled_by: _ } => true gunbc.fleet.gpu_interconnect_observation.Hypothesis { claim: _, would_be_settled_by: _ } => false }).length() == 1
+    && srv1_explanations.filter(e => match e.standing { gunbc.fleet.gpu_interconnect_observation.Hypothesis { claim: _, would_be_settled_by: _ } => true gunbc.fleet.gpu_interconnect_observation.Bet { claim: _, would_be_settled_by: _ } => false }).length() == 2
     && srv1_explanations.all(e => match e.standing {
-      Hypothesis { claim: c, would_be_settled_by: w } => ((c as String) != "") && ((w as String) != "")
-      Bet { claim: c, would_be_settled_by: w } => ((c as String) != "") && ((w as String) != "")
+      gunbc.fleet.gpu_interconnect_observation.Hypothesis { claim: c, would_be_settled_by: w } => ((c as String) != "") && ((w as String) != "")
+      gunbc.fleet.gpu_interconnect_observation.Bet { claim: c, would_be_settled_by: w } => ((c as String) != "") && ((w as String) != "")
     })
     && srv1_explanations.any(e => match e.standing {
-      Hypothesis { claim: _, would_be_settled_by: _ } => string_contains(s: e.subject as String, pattern: "TP=2")
-      Bet { claim: _, would_be_settled_by: _ } => false
+      gunbc.fleet.gpu_interconnect_observation.Hypothesis { claim: _, would_be_settled_by: _ } => std.algebra.string_contains(s: e.subject as String, pattern: "TP=2")
+      gunbc.fleet.gpu_interconnect_observation.Bet { claim: _, would_be_settled_by: _ } => false
     })
 }

@@ -1,275 +1,195 @@
 module test.claim.cloudflare_boot_origin_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.content_hash { Sha256Digest, Sha256DigestHex, Sha256Hash, Sha1Hash, Sha1Digest, Sha1DigestHex }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.crypto.mac { MacKeyId }
-import extdeps.uri { Uri, uri_https, uri_from_wire }
-import gunbc.network_boot_delivery {
-  FleetBootServiceReceipt,
-  BootBundleKernel,
-  BootBundleInitrd,
-  BootBundleRoot,
-  BootBundleMember,
-  BootBundleAvailable,
-  BootBundleRefused,
-  BootBundleUnobserved,
-  BootBundleAvailabilityStanding,
-  BootBundleObservedRefusal,
-  BootBundleReadBackServedOtherBytes,
-  BootBundleKeyOccupiedByOtherBytes,
-  BootBundleMemberInWrongSlot,
-}
-import gunbc.cloudflare.r2_origin {
-  fabric_boot_origin_standing,
-  fabric_durable_origin_standing,
-  R2OriginAllocated,
-  R2OriginUnallocated,
-  OriginCredentialPinned,
-  OriginCredentialUnminted,
-  OriginCredentialMintEntryUnbuilt,
-  DigestKeyedBootArtifacts,
-  KeyAddressedCacheBlobs,
-  ContentAddressedWorkspaceHistory,
-  bucket_purpose_admission,
-  FabricCommitManifestsAndContentAddressedOutputs,
-  fabric_boot_origin_read_secret_id,
-  fabric_boot_origin_write_secret_id,
-  fabric_durable_origin_read_secret_id,
-  fabric_durable_origin_write_secret_id,
-}
-import gunbc.cloudflare.boot_origin {
-  BootBundleObject,
-  BootPublicationCandidate,
-  BootPutAnswer,
-  BootPutCreated,
-  BootPutKeyOccupied,
-  BootPutFailed,
-  BootObjectPublished,
-  BootObjectAlreadyIdentical,
-  BootObjectOccupiedByDifferentBytes,
-  BootObjectPublishFailed,
-  classify_boot_publish,
-  admit_boot_object_key,
-  BootObjectKeyAdmitted,
-  BootObjectKeyRefusedHashFamily,
-  boot_object_key,
-  boot_readback_locator,
-  BootReadbackAt,
-  BootReadbackRefusedR2Dev,
-  BootReadbackRefusedNotHttps,
-  BootReadbackRefusedNotAHostName,
-  classify_boot_readback,
-  BootReadbackServed,
-  BootReadbackUnserved,
-  BootObjectReadBackConfirmed,
-  BootObjectReadBackMismatch,
-  BootObjectReadBackUnavailable,
-  boot_origin_hostname_standing,
-  BootOriginHostnameAllocated,
-  BootOriginHostnameUnallocated,
-  boot_origin_is_separate_from_durable_origin,
-  admit_boot_publication,
-  boot_bundle_availability,
-  BootBundleMemberEvidence,
-  CandidateBootArtifact,
-  CandidateHostCredential,
-  CandidateCloudToken,
-  CandidateInstallSecret,
-  BootPublicationAdmitted,
-  BootPublicationRefusedSecretMaterial,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data digest_a_hex: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 data digest_b_hex: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-fn digest(hex: String) -> Sha256Digest {
-  Sha256Digest { hex: hex as Sha256DigestHex }
+fn digest(hex: String) -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: hex as std.content_hash.Sha256DigestHex }
 }
 
-fn kernel_a() -> BootBundleObject {
-  BootBundleObject { member: BootBundleKernel, digest: digest(hex: digest_a_hex) }
+fn kernel_a() -> gunbc.cloudflare.boot_origin.BootBundleObject {
+  gunbc.cloudflare.boot_origin.BootBundleObject { member: gunbc.network_boot_delivery.BootBundleKernel, digest: digest(hex: digest_a_hex) }
 }
 
-fn receipt_at(domain: Uri) -> FleetBootServiceReceipt {
-  FleetBootServiceReceipt {
-    https_boot_endpoint: uri_https(locator: "boot.example.test"),
+fn receipt_at(domain: extdeps.uri.Uri) -> gunbc.network_boot_delivery.FleetBootServiceReceipt {
+  gunbc.network_boot_delivery.FleetBootServiceReceipt {
+    https_boot_endpoint: extdeps.uri.uri_https(locator: "boot.example.test"),
     origin_custom_domain: domain,
-    signing_key_identity: "fixture-key" as MacKeyId,
-    observation: decl_ref(module_path: "test.claim.cloudflare_boot_origin_witness", decl_name: "receipt_at"),
+    signing_key_identity: "fixture-key" as extdeps.crypto.mac.MacKeyId,
+    observation: std.decl_ref.decl_ref(module_path: "test.claim.cloudflare_boot_origin_witness", decl_name: "receipt_at"),
     observed_at: 0,
   }
 }
 
 test fn key_is_the_sha256_digest_and_nothing_mutable() -> Bool {
-  (boot_object_key(digest: digest(hex: digest_a_hex)) as String) == join(["sha256/", digest_a_hex], "")
-    && match admit_boot_object_key(hash: Sha256Hash(digest(hex: digest_a_hex))) {
-         BootObjectKeyAdmitted { key: k } => (k as String) == join(["sha256/", digest_a_hex], "")
-         BootObjectKeyRefusedHashFamily {} => false
+  (gunbc.cloudflare.boot_origin.boot_object_key(digest: digest(hex: digest_a_hex)) as String) == join(["sha256/", digest_a_hex], "")
+    && match gunbc.cloudflare.boot_origin.admit_boot_object_key(hash: std.content_hash.Sha256Hash(digest(hex: digest_a_hex))) {
+         gunbc.cloudflare.boot_origin.BootObjectKeyAdmitted { key: k } => (k as String) == join(["sha256/", digest_a_hex], "")
+         gunbc.cloudflare.boot_origin.BootObjectKeyRefusedHashFamily {} => false
        }
 }
 
 test fn non_sha256_digest_refuses_a_key() -> Bool {
-  match admit_boot_object_key(hash: Sha1Hash(Sha1Digest { hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Sha1DigestHex })) {
-    BootObjectKeyAdmitted { key: _ } => false
-    BootObjectKeyRefusedHashFamily {} => true
+  match gunbc.cloudflare.boot_origin.admit_boot_object_key(hash: std.content_hash.Sha1Hash((std.content_hash.Sha1Digest { hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.content_hash.Sha1DigestHex }))) {
+    gunbc.cloudflare.boot_origin.BootObjectKeyAdmitted { key: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectKeyRefusedHashFamily {} => true
   }
 }
 
 test fn create_only_put_publishes() -> Bool {
-  match classify_boot_publish(object: kernel_a(), answer: BootPutCreated {}) {
-    BootObjectPublished { key: _ } => true
-    BootObjectAlreadyIdentical { key: _ } => false
-    BootObjectOccupiedByDifferentBytes { key: _, occupant: _ } => false
-    BootObjectPublishFailed { key: _, cause: _ } => false
+  match gunbc.cloudflare.boot_origin.classify_boot_publish(object: kernel_a(), answer: (gunbc.cloudflare.boot_origin.BootPutCreated {})) {
+    gunbc.cloudflare.boot_origin.BootObjectPublished { key: _ } => true
+    gunbc.cloudflare.boot_origin.BootObjectAlreadyIdentical { key: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectOccupiedByDifferentBytes { key: _, occupant: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectPublishFailed { key: _, cause: _ } => false
   }
 }
 
 test fn occupied_key_with_same_bytes_is_idempotent() -> Bool {
-  match classify_boot_publish(object: kernel_a(), answer: BootPutKeyOccupied { occupant_digest: digest(hex: digest_a_hex) }) {
-    BootObjectPublished { key: _ } => false
-    BootObjectAlreadyIdentical { key: _ } => true
-    BootObjectOccupiedByDifferentBytes { key: _, occupant: _ } => false
-    BootObjectPublishFailed { key: _, cause: _ } => false
+  match gunbc.cloudflare.boot_origin.classify_boot_publish(object: kernel_a(), answer: (gunbc.cloudflare.boot_origin.BootPutKeyOccupied { occupant_digest: digest(hex: digest_a_hex) })) {
+    gunbc.cloudflare.boot_origin.BootObjectPublished { key: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectAlreadyIdentical { key: _ } => true
+    gunbc.cloudflare.boot_origin.BootObjectOccupiedByDifferentBytes { key: _, occupant: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectPublishFailed { key: _, cause: _ } => false
   }
 }
 
 test fn occupied_key_with_different_bytes_refuses() -> Bool {
-  match classify_boot_publish(object: kernel_a(), answer: BootPutKeyOccupied { occupant_digest: digest(hex: digest_b_hex) }) {
-    BootObjectPublished { key: _ } => false
-    BootObjectAlreadyIdentical { key: _ } => false
-    BootObjectOccupiedByDifferentBytes { key: _, occupant: o } => (o.hex as String) == digest_b_hex
-    BootObjectPublishFailed { key: _, cause: _ } => false
+  match gunbc.cloudflare.boot_origin.classify_boot_publish(object: kernel_a(), answer: (gunbc.cloudflare.boot_origin.BootPutKeyOccupied { occupant_digest: digest(hex: digest_b_hex) })) {
+    gunbc.cloudflare.boot_origin.BootObjectPublished { key: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectAlreadyIdentical { key: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectOccupiedByDifferentBytes { key: _, occupant: o } => (o.hex as String) == digest_b_hex
+    gunbc.cloudflare.boot_origin.BootObjectPublishFailed { key: _, cause: _ } => false
   }
 }
 
 test fn failed_put_is_not_success() -> Bool {
-  match classify_boot_publish(object: kernel_a(), answer: BootPutFailed { cause: "503" }) {
-    BootObjectPublished { key: _ } => false
-    BootObjectAlreadyIdentical { key: _ } => false
-    BootObjectOccupiedByDifferentBytes { key: _, occupant: _ } => false
-    BootObjectPublishFailed { key: _, cause: _ } => true
+  match gunbc.cloudflare.boot_origin.classify_boot_publish(object: kernel_a(), answer: (gunbc.cloudflare.boot_origin.BootPutFailed { cause: "503" })) {
+    gunbc.cloudflare.boot_origin.BootObjectPublished { key: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectAlreadyIdentical { key: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectOccupiedByDifferentBytes { key: _, occupant: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectPublishFailed { key: _, cause: _ } => true
   }
 }
 
 test fn readback_addresses_the_receipt_custom_domain() -> Bool {
-  match boot_readback_locator(receipt: receipt_at(domain: uri_https(locator: "boot-origin.example.test")), key: boot_object_key(digest: digest(hex: digest_a_hex))) {
-    BootReadbackAt { url: u } => (u.locator as String) == join(["boot-origin.example.test/sha256/", digest_a_hex], "")
-    BootReadbackRefusedR2Dev { locator: _, ground: _ } => false
-    BootReadbackRefusedNotHttps {} => false
-    BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
+  match gunbc.cloudflare.boot_origin.boot_readback_locator(receipt: receipt_at(domain: extdeps.uri.uri_https(locator: "boot-origin.example.test")), key: gunbc.cloudflare.boot_origin.boot_object_key(digest: digest(hex: digest_a_hex))) {
+    gunbc.cloudflare.boot_origin.BootReadbackAt { url: u } => (u.locator as String) == join(["boot-origin.example.test/sha256/", digest_a_hex], "")
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedR2Dev { locator: _, ground: _ } => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotHttps {} => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
   }
 }
 
 test fn readback_refuses_r2_dev() -> Bool {
-  match boot_readback_locator(receipt: receipt_at(domain: uri_https(locator: "pub-0123.r2.dev")), key: boot_object_key(digest: digest(hex: digest_a_hex))) {
-    BootReadbackAt { url: _ } => false
-    BootReadbackRefusedR2Dev { locator: _, ground: g } => (g.fact.decl_name as String) == "r2_custom_domain_reading"
-    BootReadbackRefusedNotHttps {} => false
-    BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
+  match gunbc.cloudflare.boot_origin.boot_readback_locator(receipt: receipt_at(domain: extdeps.uri.uri_https(locator: "pub-0123.r2.dev")), key: gunbc.cloudflare.boot_origin.boot_object_key(digest: digest(hex: digest_a_hex))) {
+    gunbc.cloudflare.boot_origin.BootReadbackAt { url: _ } => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedR2Dev { locator: _, ground: g } => (g.fact.decl_name as String) == "r2_custom_domain_reading"
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotHttps {} => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
   }
 }
 
 test fn readback_confirms_only_the_published_digest() -> Bool {
-  let ok = match classify_boot_readback(object: kernel_a(), observation: BootReadbackServed { served_digest: digest(hex: digest_a_hex), served_from: uri_https(locator: "boot-origin.example.test") }) {
-    BootObjectReadBackConfirmed { key: _, served_from: _ } => true
-    BootObjectReadBackMismatch { key: _, served: _ } => false
-    BootObjectReadBackUnavailable { key: _, cause: _ } => false
+  let ok = match gunbc.cloudflare.boot_origin.classify_boot_readback(object: kernel_a(), observation: (gunbc.cloudflare.boot_origin.BootReadbackServed { served_digest: digest(hex: digest_a_hex), served_from: extdeps.uri.uri_https(locator: "boot-origin.example.test") })) {
+    gunbc.cloudflare.boot_origin.BootObjectReadBackConfirmed { key: _, served_from: _ } => true
+    gunbc.cloudflare.boot_origin.BootObjectReadBackMismatch { key: _, served: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectReadBackUnavailable { key: _, cause: _ } => false
   }
-  let stale = match classify_boot_readback(object: kernel_a(), observation: BootReadbackServed { served_digest: digest(hex: digest_b_hex), served_from: uri_https(locator: "boot-origin.example.test") }) {
-    BootObjectReadBackConfirmed { key: _, served_from: _ } => false
-    BootObjectReadBackMismatch { key: _, served: _ } => true
-    BootObjectReadBackUnavailable { key: _, cause: _ } => false
+  let stale = match gunbc.cloudflare.boot_origin.classify_boot_readback(object: kernel_a(), observation: (gunbc.cloudflare.boot_origin.BootReadbackServed { served_digest: digest(hex: digest_b_hex), served_from: extdeps.uri.uri_https(locator: "boot-origin.example.test") })) {
+    gunbc.cloudflare.boot_origin.BootObjectReadBackConfirmed { key: _, served_from: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectReadBackMismatch { key: _, served: _ } => true
+    gunbc.cloudflare.boot_origin.BootObjectReadBackUnavailable { key: _, cause: _ } => false
   }
-  let gone = match classify_boot_readback(object: kernel_a(), observation: BootReadbackUnserved { cause: "404" }) {
-    BootObjectReadBackConfirmed { key: _, served_from: _ } => false
-    BootObjectReadBackMismatch { key: _, served: _ } => false
-    BootObjectReadBackUnavailable { key: _, cause: _ } => true
+  let gone = match gunbc.cloudflare.boot_origin.classify_boot_readback(object: kernel_a(), observation: (gunbc.cloudflare.boot_origin.BootReadbackUnserved { cause: "404" })) {
+    gunbc.cloudflare.boot_origin.BootObjectReadBackConfirmed { key: _, served_from: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectReadBackMismatch { key: _, served: _ } => false
+    gunbc.cloudflare.boot_origin.BootObjectReadBackUnavailable { key: _, cause: _ } => true
   }
   ok && stale && gone
 }
 
 test fn hostname_is_unallocated_until_the_operator_records_it() -> Bool {
-  match boot_origin_hostname_standing() {
-    BootOriginHostnameAllocated { fqdn: _ } => false
-    BootOriginHostnameUnallocated { intervention: _ } => true
+  match gunbc.cloudflare.boot_origin.boot_origin_hostname_standing() {
+    gunbc.cloudflare.boot_origin.BootOriginHostnameAllocated { fqdn: _ } => false
+    gunbc.cloudflare.boot_origin.BootOriginHostnameUnallocated { intervention: _ } => true
   }
 }
 
 test fn boot_origin_is_a_separate_bucket_from_the_durable_origin() -> Bool {
-  boot_origin_is_separate_from_durable_origin()
+  gunbc.cloudflare.boot_origin.boot_origin_is_separate_from_durable_origin()
 }
 
 test fn boot_origin_credentials_are_disjoint_and_name_their_mint_entries() -> Bool {
-  let disjoint = (fabric_boot_origin_read_secret_id as String) != (fabric_boot_origin_write_secret_id as String)
-    && !((fabric_boot_origin_read_secret_id as String) == (fabric_durable_origin_read_secret_id as String))
-    && !((fabric_boot_origin_write_secret_id as String) == (fabric_durable_origin_write_secret_id as String))
-  let standing = match fabric_boot_origin_standing() {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: b } =>
+  let disjoint = (gunbc.cloudflare.r2_origin.fabric_boot_origin_read_secret_id as String) != (gunbc.cloudflare.r2_origin.fabric_boot_origin_write_secret_id as String)
+    && !((gunbc.cloudflare.r2_origin.fabric_boot_origin_read_secret_id as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_read_secret_id as String))
+    && !((gunbc.cloudflare.r2_origin.fabric_boot_origin_write_secret_id as String) == (gunbc.cloudflare.r2_origin.fabric_durable_origin_write_secret_id as String))
+  let standing = match gunbc.cloudflare.r2_origin.fabric_boot_origin_standing() {
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: b } =>
       (b.bucket_name as String) == "gunbai-fabric-boot"
-        && match bucket_purpose_admission(purpose: b.purpose) {
-             FabricCommitManifestsAndContentAddressedOutputs {} => false
-             DigestKeyedBootArtifacts {} => true
-             KeyAddressedCacheBlobs {} => false
-             ContentAddressedWorkspaceHistory {} => false
+        && match gunbc.cloudflare.r2_origin.bucket_purpose_admission(purpose: b.purpose) {
+             gunbc.cloudflare.r2_origin.FabricCommitManifestsAndContentAddressedOutputs {} => false
+             gunbc.cloudflare.r2_origin.DigestKeyedBootArtifacts {} => true
+             gunbc.cloudflare.r2_origin.KeyAddressedCacheBlobs {} => false
+             gunbc.cloudflare.r2_origin.ContentAddressedWorkspaceHistory {} => false
            }
         && match b.read_credential {
-             OriginCredentialPinned { access_key_id: _, token_value: _ } => false
-             OriginCredentialUnminted { mint_entry: e, secret_id: s } =>
-               (s as String) == (fabric_boot_origin_read_secret_id as String)
+             gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: _ } => false
+             gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: e, secret_id: s } =>
+               (s as String) == (gunbc.cloudflare.r2_origin.fabric_boot_origin_read_secret_id as String)
                  && (e.module_path as String) == "gunbc.cloudflare.r2_token_mint_run"
                  && (e.decl_name as String) == "run_boot_object_read"
-             OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
+             gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
            }
         && match b.write_credential {
-             OriginCredentialPinned { access_key_id: _, token_value: _ } => false
-             OriginCredentialUnminted { mint_entry: e, secret_id: s } =>
-               (s as String) == (fabric_boot_origin_write_secret_id as String)
+             gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: _ } => false
+             gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: e, secret_id: s } =>
+               (s as String) == (gunbc.cloudflare.r2_origin.fabric_boot_origin_write_secret_id as String)
                  && (e.module_path as String) == "gunbc.cloudflare.r2_token_mint_run"
                  && (e.decl_name as String) == "run_boot_object_write"
-             OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
+             gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
            }
   }
   disjoint && standing
 }
 
 test fn readback_refuses_plain_http() -> Bool {
-  match uri_from_wire(url: "http://boot-origin.example.test") {
+  match extdeps.uri.uri_from_wire(url: "http://boot-origin.example.test") {
     Absent => false
     Present { value: plain } =>
-      match boot_readback_locator(receipt: receipt_at(domain: plain), key: boot_object_key(digest: digest(hex: digest_a_hex))) {
-        BootReadbackAt { url: _ } => false
-        BootReadbackRefusedR2Dev { locator: _, ground: _ } => false
-        BootReadbackRefusedNotHttps {} => true
-        BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
+      match gunbc.cloudflare.boot_origin.boot_readback_locator(receipt: receipt_at(domain: plain), key: gunbc.cloudflare.boot_origin.boot_object_key(digest: digest(hex: digest_a_hex))) {
+        gunbc.cloudflare.boot_origin.BootReadbackAt { url: _ } => false
+        gunbc.cloudflare.boot_origin.BootReadbackRefusedR2Dev { locator: _, ground: _ } => false
+        gunbc.cloudflare.boot_origin.BootReadbackRefusedNotHttps {} => true
+        gunbc.cloudflare.boot_origin.BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
       }
   }
 }
 
-fn refuses_secret(candidate: BootPublicationCandidate) -> Bool {
-  match admit_boot_publication(candidate: candidate) {
-    BootPublicationAdmitted { object: _ } => false
-    BootPublicationRefusedSecretMaterial {} => true
+fn refuses_secret(candidate: gunbc.cloudflare.boot_origin.BootPublicationCandidate) -> Bool {
+  match gunbc.cloudflare.boot_origin.admit_boot_publication(candidate: candidate) {
+    gunbc.cloudflare.boot_origin.BootPublicationAdmitted { object: _ } => false
+    gunbc.cloudflare.boot_origin.BootPublicationRefusedSecretMaterial {} => true
   }
 }
 
 test fn public_bucket_refuses_secret_material() -> Bool {
-  refuses_secret(candidate: CandidateHostCredential)
-    && refuses_secret(candidate: CandidateCloudToken)
-    && refuses_secret(candidate: CandidateInstallSecret)
-    && !refuses_secret(candidate: CandidateBootArtifact { object: kernel_a() })
+  refuses_secret(candidate: gunbc.cloudflare.boot_origin.CandidateHostCredential)
+    && refuses_secret(candidate: gunbc.cloudflare.boot_origin.CandidateCloudToken)
+    && refuses_secret(candidate: gunbc.cloudflare.boot_origin.CandidateInstallSecret)
+    && !refuses_secret(candidate: gunbc.cloudflare.boot_origin.CandidateBootArtifact { object: kernel_a() })
 }
 
-fn refuses_non_host(locator: NonEmptyStr) -> Bool {
-  match boot_readback_locator(receipt: receipt_at(domain: uri_https(locator: locator)), key: boot_object_key(digest: digest(hex: digest_a_hex))) {
-    BootReadbackAt { url: _ } => false
-    BootReadbackRefusedR2Dev { locator: _, ground: _ } => false
-    BootReadbackRefusedNotHttps {} => false
-    BootReadbackRefusedNotAHostName { locator: _, cause: _ } => true
+fn refuses_non_host(locator: std.types.NonEmptyStr) -> Bool {
+  match gunbc.cloudflare.boot_origin.boot_readback_locator(receipt: receipt_at(domain: extdeps.uri.uri_https(locator: locator)), key: gunbc.cloudflare.boot_origin.boot_object_key(digest: digest(hex: digest_a_hex))) {
+    gunbc.cloudflare.boot_origin.BootReadbackAt { url: _ } => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedR2Dev { locator: _, ground: _ } => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotHttps {} => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotAHostName { locator: _, cause: _ } => true
   }
 }
 
@@ -281,111 +201,111 @@ test fn readback_refuses_locators_that_are_not_host_names() -> Bool {
 }
 
 test fn readback_refuses_r2_dev_in_any_case() -> Bool {
-  match boot_readback_locator(receipt: receipt_at(domain: uri_https(locator: "pub-0123.R2.Dev")), key: boot_object_key(digest: digest(hex: digest_a_hex))) {
-    BootReadbackAt { url: _ } => false
-    BootReadbackRefusedR2Dev { locator: _, ground: _ } => true
-    BootReadbackRefusedNotHttps {} => false
-    BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
+  match gunbc.cloudflare.boot_origin.boot_readback_locator(receipt: receipt_at(domain: extdeps.uri.uri_https(locator: "pub-0123.R2.Dev")), key: gunbc.cloudflare.boot_origin.boot_object_key(digest: digest(hex: digest_a_hex))) {
+    gunbc.cloudflare.boot_origin.BootReadbackAt { url: _ } => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedR2Dev { locator: _, ground: _ } => true
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotHttps {} => false
+    gunbc.cloudflare.boot_origin.BootReadbackRefusedNotAHostName { locator: _, cause: _ } => false
   }
 }
 
-fn member_evidence(slot: BootBundleMember, hex: String, publish_answer: BootPutAnswer, served_hex: String) -> BootBundleMemberEvidence {
+fn member_evidence(slot: gunbc.network_boot_delivery.BootBundleMember, hex: String, publish_answer: gunbc.cloudflare.boot_origin.BootPutAnswer, served_hex: String) -> gunbc.cloudflare.boot_origin.BootBundleMemberEvidence {
   member_evidence_from(slot: slot, hex: hex, publish_answer: publish_answer, served_hex: served_hex, origin: "boot-origin.example.test")
 }
 
-fn member_evidence_from(slot: BootBundleMember, hex: String, publish_answer: BootPutAnswer, served_hex: String, origin: NonEmptyStr) -> BootBundleMemberEvidence {
-  let object = BootBundleObject { member: slot, digest: digest(hex: hex) }
-  BootBundleMemberEvidence {
+fn member_evidence_from(slot: gunbc.network_boot_delivery.BootBundleMember, hex: String, publish_answer: gunbc.cloudflare.boot_origin.BootPutAnswer, served_hex: String, origin: std.types.NonEmptyStr) -> gunbc.cloudflare.boot_origin.BootBundleMemberEvidence {
+  let object = gunbc.cloudflare.boot_origin.BootBundleObject { member: slot, digest: digest(hex: hex) }
+  gunbc.cloudflare.boot_origin.BootBundleMemberEvidence {
     object: object,
-    publish: classify_boot_publish(object: object, answer: publish_answer),
-    readback: classify_boot_readback(object: object, observation: BootReadbackServed { served_digest: digest(hex: served_hex), served_from: uri_https(locator: origin) }),
+    publish: gunbc.cloudflare.boot_origin.classify_boot_publish(object: object, answer: publish_answer),
+    readback: gunbc.cloudflare.boot_origin.classify_boot_readback(object: object, observation: gunbc.cloudflare.boot_origin.BootReadbackServed { served_digest: digest(hex: served_hex), served_from: extdeps.uri.uri_https(locator: origin) }),
   }
 }
 
 data digest_c_hex: String = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
-fn fleet_at_origin() -> FleetBootServiceReceipt {
-  receipt_at(domain: uri_https(locator: "boot-origin.example.test"))
+fn fleet_at_origin() -> gunbc.network_boot_delivery.FleetBootServiceReceipt {
+  receipt_at(domain: extdeps.uri.uri_https(locator: "boot-origin.example.test"))
 }
 
-fn standing(kernel: BootBundleMemberEvidence, initrd: BootBundleMemberEvidence, root: BootBundleMemberEvidence) -> BootBundleAvailabilityStanding {
-  boot_bundle_availability(
+fn standing(kernel: gunbc.cloudflare.boot_origin.BootBundleMemberEvidence, initrd: gunbc.cloudflare.boot_origin.BootBundleMemberEvidence, root: gunbc.cloudflare.boot_origin.BootBundleMemberEvidence) -> gunbc.network_boot_delivery.BootBundleAvailabilityStanding {
+  gunbc.cloudflare.boot_origin.boot_bundle_availability(
     fleet: fleet_at_origin(),
     kernel: kernel,
     initrd: initrd,
     root: root,
-    publication_observation: decl_ref(module_path: "test.claim.cloudflare_boot_origin_witness", decl_name: "member_evidence"),
-    readback_observation: decl_ref(module_path: "test.claim.cloudflare_boot_origin_witness", decl_name: "member_evidence_from"),
+    publication_observation: std.decl_ref.decl_ref(module_path: "test.claim.cloudflare_boot_origin_witness", decl_name: "member_evidence"),
+    readback_observation: std.decl_ref.decl_ref(module_path: "test.claim.cloudflare_boot_origin_witness", decl_name: "member_evidence_from"),
   )
 }
 
-fn is_unobserved(st: BootBundleAvailabilityStanding) -> Bool {
+fn is_unobserved(st: gunbc.network_boot_delivery.BootBundleAvailabilityStanding) -> Bool {
   match st {
-    BootBundleAvailable { receipt: _ } => false
-    BootBundleRefused { member: _, cause: _, observation: _ } => false
-    BootBundleUnobserved => true
+    gunbc.network_boot_delivery.BootBundleAvailable { receipt: _ } => false
+    gunbc.network_boot_delivery.BootBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.BootBundleUnobserved => true
   }
 }
 
-fn is_refused(st: BootBundleAvailabilityStanding, member: BootBundleMember, cause: BootBundleObservedRefusal, observation_decl: String) -> Bool {
+fn is_refused(st: gunbc.network_boot_delivery.BootBundleAvailabilityStanding, member: gunbc.network_boot_delivery.BootBundleMember, cause: gunbc.network_boot_delivery.BootBundleObservedRefusal, observation_decl: String) -> Bool {
   match st {
-    BootBundleAvailable { receipt: _ } => false
-    BootBundleUnobserved => false
-    BootBundleRefused { member: m, cause: c, observation: o } =>
+    gunbc.network_boot_delivery.BootBundleAvailable { receipt: _ } => false
+    gunbc.network_boot_delivery.BootBundleUnobserved => false
+    gunbc.network_boot_delivery.BootBundleRefused { member: m, cause: c, observation: o } =>
       m == member && c == cause && (o.decl_name as String) == observation_decl
   }
 }
 
-fn kernel_ok() -> BootBundleMemberEvidence {
-  member_evidence(slot: BootBundleKernel, hex: digest_a_hex, publish_answer: BootPutCreated {}, served_hex: digest_a_hex)
+fn kernel_ok() -> gunbc.cloudflare.boot_origin.BootBundleMemberEvidence {
+  member_evidence(slot: gunbc.network_boot_delivery.BootBundleKernel, hex: digest_a_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutCreated {}, served_hex: digest_a_hex)
 }
 
-fn initrd_ok() -> BootBundleMemberEvidence {
-  member_evidence(slot: BootBundleInitrd, hex: digest_b_hex, publish_answer: BootPutCreated {}, served_hex: digest_b_hex)
+fn initrd_ok() -> gunbc.cloudflare.boot_origin.BootBundleMemberEvidence {
+  member_evidence(slot: gunbc.network_boot_delivery.BootBundleInitrd, hex: digest_b_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutCreated {}, served_hex: digest_b_hex)
 }
 
 test fn bundle_available_when_every_member_is_published_and_read_back() -> Bool {
-  let i = member_evidence(slot: BootBundleInitrd, hex: digest_b_hex, publish_answer: BootPutKeyOccupied { occupant_digest: digest(hex: digest_b_hex) }, served_hex: digest_b_hex)
-  let r = member_evidence(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutCreated {}, served_hex: digest_c_hex)
+  let i = member_evidence(slot: gunbc.network_boot_delivery.BootBundleInitrd, hex: digest_b_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutKeyOccupied { occupant_digest: digest(hex: digest_b_hex) }, served_hex: digest_b_hex)
+  let r = member_evidence(slot: gunbc.network_boot_delivery.BootBundleRoot, hex: digest_c_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutCreated {}, served_hex: digest_c_hex)
   match standing(kernel: kernel_ok(), initrd: i, root: r) {
-    BootBundleAvailable { receipt: rc } => (rc.served_from.locator as String) == "boot-origin.example.test"
-    BootBundleRefused { member: _, cause: _, observation: _ } => false
-    BootBundleUnobserved => false
+    gunbc.network_boot_delivery.BootBundleAvailable { receipt: rc } => (rc.served_from.locator as String) == "boot-origin.example.test"
+    gunbc.network_boot_delivery.BootBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.BootBundleUnobserved => false
   }
 }
 
 test fn bundle_unobserved_only_when_a_member_is_absent() -> Bool {
-  let failed_root = member_evidence(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutFailed { cause: "503" }, served_hex: digest_c_hex)
-  let root_object = BootBundleObject { member: BootBundleRoot, digest: digest(hex: digest_c_hex) }
-  let unserved_root = BootBundleMemberEvidence {
+  let failed_root = member_evidence(slot: gunbc.network_boot_delivery.BootBundleRoot, hex: digest_c_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutFailed { cause: "503" }, served_hex: digest_c_hex)
+  let root_object = gunbc.cloudflare.boot_origin.BootBundleObject { member: gunbc.network_boot_delivery.BootBundleRoot, digest: digest(hex: digest_c_hex) }
+  let unserved_root = gunbc.cloudflare.boot_origin.BootBundleMemberEvidence {
     object: root_object,
-    publish: classify_boot_publish(object: root_object, answer: BootPutCreated {}),
-    readback: classify_boot_readback(object: root_object, observation: BootReadbackUnserved { cause: "404" }),
+    publish: gunbc.cloudflare.boot_origin.classify_boot_publish(object: root_object, answer: gunbc.cloudflare.boot_origin.BootPutCreated {}),
+    readback: gunbc.cloudflare.boot_origin.classify_boot_readback(object: root_object, observation: gunbc.cloudflare.boot_origin.BootReadbackUnserved { cause: "404" }),
   }
   is_unobserved(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: failed_root))
     && is_unobserved(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: unserved_root))
 }
 
 test fn bundle_refuses_a_readback_that_served_other_bytes() -> Bool {
-  let stale_root = member_evidence(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutCreated {}, served_hex: digest_a_hex)
-  is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: stale_root), member: BootBundleRoot, cause: BootBundleReadBackServedOtherBytes, observation_decl: "member_evidence_from")
+  let stale_root = member_evidence(slot: gunbc.network_boot_delivery.BootBundleRoot, hex: digest_c_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutCreated {}, served_hex: digest_a_hex)
+  is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: stale_root), member: gunbc.network_boot_delivery.BootBundleRoot, cause: gunbc.network_boot_delivery.BootBundleReadBackServedOtherBytes, observation_decl: "member_evidence_from")
 }
 
 test fn bundle_refuses_a_key_occupied_by_other_bytes() -> Bool {
-  let occupied_root = member_evidence(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutKeyOccupied { occupant_digest: digest(hex: digest_a_hex) }, served_hex: digest_c_hex)
-  is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: occupied_root), member: BootBundleRoot, cause: BootBundleKeyOccupiedByOtherBytes, observation_decl: "member_evidence")
+  let occupied_root = member_evidence(slot: gunbc.network_boot_delivery.BootBundleRoot, hex: digest_c_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutKeyOccupied { occupant_digest: digest(hex: digest_a_hex) }, served_hex: digest_c_hex)
+  is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: occupied_root), member: gunbc.network_boot_delivery.BootBundleRoot, cause: gunbc.network_boot_delivery.BootBundleKeyOccupiedByOtherBytes, observation_decl: "member_evidence")
 }
 
 test fn bundle_refuses_a_member_in_the_wrong_slot() -> Bool {
-  let swapped = member_evidence(slot: BootBundleInitrd, hex: digest_c_hex, publish_answer: BootPutCreated {}, served_hex: digest_c_hex)
-  is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: swapped), member: BootBundleRoot, cause: BootBundleMemberInWrongSlot, observation_decl: "member_evidence")
+  let swapped = member_evidence(slot: gunbc.network_boot_delivery.BootBundleInitrd, hex: digest_c_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutCreated {}, served_hex: digest_c_hex)
+  is_refused(st: standing(kernel: kernel_ok(), initrd: initrd_ok(), root: swapped), member: gunbc.network_boot_delivery.BootBundleRoot, cause: gunbc.network_boot_delivery.BootBundleMemberInWrongSlot, observation_decl: "member_evidence")
 }
 
 test fn bundle_served_from_is_the_observed_readback_origin() -> Bool {
-  let elsewhere_root = member_evidence_from(slot: BootBundleRoot, hex: digest_c_hex, publish_answer: BootPutCreated {}, served_hex: digest_c_hex, origin: "stale-edge.example.test")
+  let elsewhere_root = member_evidence_from(slot: gunbc.network_boot_delivery.BootBundleRoot, hex: digest_c_hex, publish_answer: gunbc.cloudflare.boot_origin.BootPutCreated {}, served_hex: digest_c_hex, origin: "stale-edge.example.test")
   match standing(kernel: kernel_ok(), initrd: initrd_ok(), root: elsewhere_root) {
-    BootBundleAvailable { receipt: rc } => (rc.served_from.locator as String) == "stale-edge.example.test"
-    BootBundleRefused { member: _, cause: _, observation: _ } => false
-    BootBundleUnobserved => false
+    gunbc.network_boot_delivery.BootBundleAvailable { receipt: rc } => (rc.served_from.locator as String) == "stale-edge.example.test"
+    gunbc.network_boot_delivery.BootBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.BootBundleUnobserved => false
   }
 }

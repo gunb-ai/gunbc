@@ -1,29 +1,16 @@
 module test.claim.serving.demand_serve_program_image_parity_wet_witness
 
-import std.types { Int, String, List }
-import std.algebra { length }
-import std.host_text { chars }
-import gunbc.instruments.interpreted_serve_parity_probe {
-  interpreted_serve_probe_announcement_prefix,
-  interpreted_serve_probe_announcement_suffix,
-  interpreted_serve_probe_handler_module_for_entry,
-  interpreted_serve_probe_handler_for_entry,
-  interpreted_serve_probe_release_revision,
-  interpreted_serve_probe_cpu_limit_ms_for_entry,
-  interpreted_serve_probe_wall_limit_ms_for_entry,
-  interpreted_serve_probe_requests_for_entry,
-}
 
 fn announcement_line(entry: String) -> String {
   concat(
-    interpreted_serve_probe_announcement_prefix(),
+    gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_announcement_prefix(),
     "9",
-    interpreted_serve_probe_announcement_suffix(
-      handler_module: interpreted_serve_probe_handler_module_for_entry(entry: entry),
-      handler: interpreted_serve_probe_handler_for_entry(entry: entry),
-      release_revision: interpreted_serve_probe_release_revision(),
-      cpu_limit_ms: interpreted_serve_probe_cpu_limit_ms_for_entry(entry: entry),
-      wall_limit_ms: interpreted_serve_probe_wall_limit_ms_for_entry(entry: entry),
+    gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_announcement_suffix(
+      handler_module: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_handler_module_for_entry(entry: entry),
+      handler: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_handler_for_entry(entry: entry),
+      release_revision: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_release_revision(),
+      cpu_limit_ms: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_cpu_limit_ms_for_entry(entry: entry),
+      wall_limit_ms: gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_wall_limit_ms_for_entry(entry: entry),
     ),
   )
 }
@@ -60,11 +47,11 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
   }
 }
 
-fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String> {
+fn canned_arm_lines(entry: String, fixture: String, arm: String) -> std.types.List<String> {
   if fixture == "red-boot-exit" {
     ["X"]
   } else {
-    let paths = interpreted_serve_probe_requests_for_entry(entry: entry)
+    let paths = gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_requests_for_entry(entry: entry)
     let answers = paths |> map(path => canned_line_for(path: path, fixture: fixture, arm: arm))
     concat(answers, canned_receipt_lines(entry: entry, fixture: fixture, arm: arm))
   }
@@ -235,7 +222,7 @@ fn canned_plain_body(path: String) -> String {
   )
 }
 
-fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> List<String> {
+fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> std.types.List<String> {
   let announce = join(["R ", announcement_line(entry: entry)], "")
   let store_miss = "R [resolved-program] miss key="
   let store_commit = "R [resolved-program] committed entry key="
@@ -284,7 +271,7 @@ fn canned_response_with_declared_octets(status: Int, declared_extra: Int, body: 
 }
 
 fn octet_count(text: String) -> Int {
-  chars(text: text) |> length
+  std.host_text.chars(text: text) |> length
 }
 
 fn canned_health_body(clock: String) -> String {

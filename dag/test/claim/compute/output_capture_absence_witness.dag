@@ -1,82 +1,57 @@
 module test.claim.compute.output_capture_absence_witness
 
-import std.types { Bool, Int, String, List }
-import std.algebra { fold_list, string_contains, length, list_map, list_append, list_flat_map, list_head, list_snoc_item }
-import gunbc.compute.work_request { WorkOutput }
-import gunbc.compute.work_output { DeclaredOutput, CheckoutRoot, TargetRoot }
-import gunbc.compute.work_provider_local {
-  OutputsReturn, OutputsMismatch, OutputsReturned,
-  ComputeOutputCaptureReadings, NotHashed, NotStored, Stored,
-  ComputeOutputCapturePair,
-  compute_output_capture_step, compute_return_outputs_over_readings,
-  compute_capture_verdict_continue, capture_verdict_over_no_outputs
-}
-import v2.std.fn_index { CalleeScan, FnArrowDecl, callee_texts_in_decl, decl_named_in_module }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node {
-  Atom,
-  ComputationNode,
-  Edge,
-  Node,
-  Positional,
-  Transform,
-  TypeNode,
-  symbol_intern_lexeme,
-  NotADeclaration
-}
-import std.optional { Absent, Optional, Present }
 
-fn not_hashed_for(rel: String) -> ComputeOutputCaptureReadings {
-  NotHashed { exit_code: 128, stderr: join(["fatal: could not read '", rel, "': No such file or directory"], "") }
+fn not_hashed_for(rel: String) -> gunbc.compute.work_provider_local.ComputeOutputCaptureReadings {
+  gunbc.compute.work_provider_local.NotHashed { exit_code: 128, stderr: join(["fatal: could not read '", rel, "': No such file or directory"], "") }
 }
 
-data absent_output_readings: ComputeOutputCaptureReadings = NotHashed {
+data absent_output_readings: gunbc.compute.work_provider_local.ComputeOutputCaptureReadings = gunbc.compute.work_provider_local.NotHashed {
   exit_code: 128,
   stderr: "fatal: could not read 'target/out/plan.json': No such file or directory"
 }
 
-data unreadable_output_readings: ComputeOutputCaptureReadings = NotHashed {
+data unreadable_output_readings: gunbc.compute.work_provider_local.ComputeOutputCaptureReadings = gunbc.compute.work_provider_local.NotHashed {
   exit_code: 128,
   stderr: "fatal: could not read 'target/out/plan.json': Permission denied"
 }
 
-data staged_output_readings: ComputeOutputCaptureReadings = Stored { blob: "  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n" }
-data install_refused_readings: ComputeOutputCaptureReadings = NotStored { exit_code: 1, stderr: "cannot create '/store/.staged/plan.json': Read-only file system" }
+data staged_output_readings: gunbc.compute.work_provider_local.ComputeOutputCaptureReadings = gunbc.compute.work_provider_local.Stored { blob: "  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n" }
+data install_refused_readings: gunbc.compute.work_provider_local.ComputeOutputCaptureReadings = gunbc.compute.work_provider_local.NotStored { exit_code: 1, stderr: "cannot create '/store/.staged/plan.json': Read-only file system" }
 
 data returned_blob_hex: String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
-fn plan_output() -> DeclaredOutput {
-  DeclaredOutput { path: "target/out/plan.json", root: TargetRoot }
+fn plan_output() -> gunbc.compute.work_output.DeclaredOutput {
+  gunbc.compute.work_output.DeclaredOutput { path: "target/out/plan.json", root: gunbc.compute.work_output.TargetRoot }
 }
 
-fn model_output() -> DeclaredOutput {
-  DeclaredOutput { path: "target/out/model.bin", root: CheckoutRoot }
+fn model_output() -> gunbc.compute.work_output.DeclaredOutput {
+  gunbc.compute.work_output.DeclaredOutput { path: "target/out/model.bin", root: gunbc.compute.work_output.CheckoutRoot }
 }
 
-fn pair_with(d: DeclaredOutput, readings: ComputeOutputCaptureReadings) -> ComputeOutputCapturePair {
-  ComputeOutputCapturePair { declared: d, readings: readings }
+fn pair_with(d: gunbc.compute.work_output.DeclaredOutput, readings: gunbc.compute.work_provider_local.ComputeOutputCaptureReadings) -> gunbc.compute.work_provider_local.ComputeOutputCapturePair {
+  gunbc.compute.work_provider_local.ComputeOutputCapturePair { declared: d, readings: readings }
 }
 
-fn step_of(d: DeclaredOutput, readings: ComputeOutputCaptureReadings) -> OutputsReturn {
-  compute_output_capture_step(declared: d.path, returned: [], readings: readings)
+fn step_of(d: gunbc.compute.work_output.DeclaredOutput, readings: gunbc.compute.work_provider_local.ComputeOutputCaptureReadings) -> gunbc.compute.work_provider_local.OutputsReturn {
+  gunbc.compute.work_provider_local.compute_output_capture_step(declared: d.path, returned: [], readings: readings)
 }
 
-fn mismatch_detail(r: OutputsReturn) -> String {
+fn mismatch_detail(r: gunbc.compute.work_provider_local.OutputsReturn) -> String {
   match r {
-    OutputsMismatch { detail } => detail
-    OutputsReturned { outputs: _ } => ""
+    gunbc.compute.work_provider_local.OutputsMismatch { detail } => detail
+    gunbc.compute.work_provider_local.OutputsReturned { outputs: _ } => ""
   }
 }
 
-fn returned_outputs(r: OutputsReturn) -> List<WorkOutput> {
+fn returned_outputs(r: gunbc.compute.work_provider_local.OutputsReturn) -> std.types.List<gunbc.compute.work_request.WorkOutput> {
   match r {
-    OutputsMismatch { detail: _ } => []
-    OutputsReturned { outputs } => outputs
+    gunbc.compute.work_provider_local.OutputsMismatch { detail: _ } => []
+    gunbc.compute.work_provider_local.OutputsReturned { outputs } => outputs
   }
 }
 
-fn returned_shape(outputs: List<WorkOutput>) -> String {
-  let cells = list_map(xs: outputs, f: fn(o) { join([o.declared, "=", o.blob], "") })
+fn returned_shape(outputs: std.types.List<gunbc.compute.work_request.WorkOutput>) -> String {
+  let cells = std.algebra.list_map(xs: outputs, f: fn(o) { join([o.declared, "=", o.blob], "") })
   join(cells, "|")
 }
 
@@ -84,91 +59,91 @@ test fn an_absent_declared_output_is_refused_with_the_executions_real_exit_and_s
   let verdict = step_of(plan_output(), absent_output_readings)
   let detail = mismatch_detail(r: verdict)
   match verdict {
-    OutputsMismatch { detail: _ } =>
-      string_contains(s: detail, pattern: "target/out/plan.json")
-        && string_contains(s: detail, pattern: "could not be hashed")
-        && string_contains(s: detail, pattern: "128")
-        && string_contains(s: detail, pattern: "No such file or directory")
-    OutputsReturned { outputs: _ } => false
+    gunbc.compute.work_provider_local.OutputsMismatch { detail: _ } =>
+      std.algebra.string_contains(s: detail, pattern: "target/out/plan.json")
+        && std.algebra.string_contains(s: detail, pattern: "could not be hashed")
+        && std.algebra.string_contains(s: detail, pattern: "128")
+        && std.algebra.string_contains(s: detail, pattern: "No such file or directory")
+    gunbc.compute.work_provider_local.OutputsReturned { outputs: _ } => false
   }
 }
 
 test fn an_unreadable_declared_output_refuses_through_the_same_step_naming_its_own_cause() -> Bool {
   let detail = mismatch_detail(r: step_of(plan_output(), unreadable_output_readings))
-  string_contains(s: detail, pattern: "Permission denied")
-    && (string_contains(s: detail, pattern: "No such file or directory") == false)
+  std.algebra.string_contains(s: detail, pattern: "Permission denied")
+    && (std.algebra.string_contains(s: detail, pattern: "No such file or directory") == false)
 }
 
 test fn an_install_that_refused_is_refused_with_its_real_exit_and_stderr() -> Bool {
   let detail = mismatch_detail(r: step_of(plan_output(), install_refused_readings))
-  string_contains(s: detail, pattern: "could not be stored")
-    && string_contains(s: detail, pattern: "exited 1")
-    && string_contains(s: detail, pattern: "Read-only file system")
+  std.algebra.string_contains(s: detail, pattern: "could not be stored")
+    && std.algebra.string_contains(s: detail, pattern: "exited 1")
+    && std.algebra.string_contains(s: detail, pattern: "Read-only file system")
 }
 
 test fn a_staged_output_is_returned_with_its_trimmed_blob() -> Bool {
   match step_of(plan_output(), staged_output_readings) {
-    OutputsReturned { outputs } =>
-      length(xs: outputs) == 1
+    gunbc.compute.work_provider_local.OutputsReturned { outputs } =>
+      std.algebra.length(xs: outputs) == 1
         && returned_shape(outputs: outputs) == join(["target/out/plan.json=", returned_blob_hex], "")
-    OutputsMismatch { detail: _ } => false
+    gunbc.compute.work_provider_local.OutputsMismatch { detail: _ } => false
   }
 }
 
 test fn the_continuation_appends_a_staged_output_to_the_verdict_so_far() -> Bool {
-  let first = compute_capture_verdict_continue(verdict: capture_verdict_over_no_outputs, readings_of: fn() { pair_with(plan_output(), staged_output_readings) })
-  let second = compute_capture_verdict_continue(verdict: first, readings_of: fn() { pair_with(model_output(), staged_output_readings) })
-  length(xs: returned_outputs(r: second)) == 2
+  let first = gunbc.compute.work_provider_local.compute_capture_verdict_continue(verdict: gunbc.compute.work_provider_local.capture_verdict_over_no_outputs, readings_of: fn() { pair_with(plan_output(), staged_output_readings) })
+  let second = gunbc.compute.work_provider_local.compute_capture_verdict_continue(verdict: first, readings_of: fn() { pair_with(model_output(), staged_output_readings) })
+  std.algebra.length(xs: returned_outputs(r: second)) == 2
     && returned_shape(outputs: returned_outputs(r: second)) == join(["target/out/plan.json=", returned_blob_hex, "|target/out/model.bin=", returned_blob_hex], "")
 }
 
 test fn the_continuation_propagates_an_earlier_refusal_asks_for_nothing_after_it() -> Bool {
-  let refused = compute_capture_verdict_continue(verdict: capture_verdict_over_no_outputs, readings_of: fn() { pair_with(plan_output(), not_hashed_for(rel: "target/out/plan.json")) })
-  let after = compute_capture_verdict_continue(verdict: refused, readings_of: fn() { pair_with(model_output(), staged_output_readings) })
+  let refused = gunbc.compute.work_provider_local.compute_capture_verdict_continue(verdict: gunbc.compute.work_provider_local.capture_verdict_over_no_outputs, readings_of: fn() { pair_with(plan_output(), not_hashed_for(rel: "target/out/plan.json")) })
+  let after = gunbc.compute.work_provider_local.compute_capture_verdict_continue(verdict: refused, readings_of: fn() { pair_with(model_output(), staged_output_readings) })
   match after {
-    OutputsMismatch { detail } =>
-      string_contains(s: detail, pattern: "target/out/plan.json")
-        && (string_contains(s: detail, pattern: "target/out/model.bin") == false)
-    OutputsReturned { outputs: _ } => false
+    gunbc.compute.work_provider_local.OutputsMismatch { detail } =>
+      std.algebra.string_contains(s: detail, pattern: "target/out/plan.json")
+        && (std.algebra.string_contains(s: detail, pattern: "target/out/model.bin") == false)
+    gunbc.compute.work_provider_local.OutputsReturned { outputs: _ } => false
   }
 }
 
 test fn the_fold_returns_every_staged_output_in_declaration_order() -> Bool {
-  let returned = returned_outputs(r: compute_return_outputs_over_readings(pairs: [
+  let returned = returned_outputs(r: gunbc.compute.work_provider_local.compute_return_outputs_over_readings(pairs: [
     pair_with(plan_output(), staged_output_readings),
     pair_with(model_output(), staged_output_readings)
   ]))
-  length(xs: returned) == 2
+  std.algebra.length(xs: returned) == 2
     && returned_shape(outputs: returned) == join(["target/out/plan.json=", returned_blob_hex, "|target/out/model.bin=", returned_blob_hex], "")
 }
 
 test fn the_fold_refuses_at_the_first_absent_output_and_keeps_nothing_after_it() -> Bool {
-  let verdict = compute_return_outputs_over_readings(pairs: [
+  let verdict = gunbc.compute.work_provider_local.compute_return_outputs_over_readings(pairs: [
     pair_with(plan_output(), staged_output_readings),
     pair_with(model_output(), not_hashed_for(rel: "target/out/model.bin")),
     pair_with(plan_output(), staged_output_readings)
   ])
   match verdict {
-    OutputsMismatch { detail } =>
-      string_contains(s: detail, pattern: "target/out/model.bin")
-        && (string_contains(s: detail, pattern: "target/out/plan.json") == false)
-    OutputsReturned { outputs } => false
+    gunbc.compute.work_provider_local.OutputsMismatch { detail } =>
+      std.algebra.string_contains(s: detail, pattern: "target/out/model.bin")
+        && (std.algebra.string_contains(s: detail, pattern: "target/out/plan.json") == false)
+    gunbc.compute.work_provider_local.OutputsReturned { outputs } => false
   }
 }
 
 test fn no_declared_outputs_is_the_empty_return_never_a_refusal() -> Bool {
-  match compute_return_outputs_over_readings(pairs: []) {
-    OutputsReturned { outputs } => length(xs: outputs) == 0
-    OutputsMismatch { detail: _ } => false
+  match gunbc.compute.work_provider_local.compute_return_outputs_over_readings(pairs: []) {
+    gunbc.compute.work_provider_local.OutputsReturned { outputs } => std.algebra.length(xs: outputs) == 0
+    gunbc.compute.work_provider_local.OutputsMismatch { detail: _ } => false
   }
 }
 
 data provider_module: String = "gunbc.compute.work_provider_local"
 
 
-type OutputCaptureReachGroup { from: String, tos: List<String> }
+type OutputCaptureReachGroup { from: String, tos: std.types.List<String> }
 
-data output_capture_route_groups: List<OutputCaptureReachGroup> = [
+data output_capture_route_groups: std.types.List<OutputCaptureReachGroup> = [
   OutputCaptureReachGroup {
     from: "compute_spawn_and_collect",
     tos: ["compute_return_outputs"]
@@ -194,18 +169,18 @@ data output_capture_route_groups: List<OutputCaptureReachGroup> = [
   }
 ]
 
-data output_capture_empty_groups: List<OutputCaptureReachGroup> = []
+data output_capture_empty_groups: std.types.List<OutputCaptureReachGroup> = []
 
 type OutputCaptureReach
-  = OutputCaptureReachRead { home: String, file: String, decls: List<FnArrowDecl> }
+  = OutputCaptureReachRead { home: String, file: String, decls: std.types.List<v2.std.fn_index.FnArrowDecl> }
   | OutputCaptureReachUnread { cause: String }
 
-data output_capture_empty_decls: List<FnArrowDecl> = []
+data output_capture_empty_decls: std.types.List<v2.std.fn_index.FnArrowDecl> = []
 
-fn output_capture_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+fn output_capture_unread_cause(home: String, file: std.optional.Optional<String>, cause: String) -> String {
   match file {
-    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
-    Absent => concat("unread home ", home, " has no derived file: ", cause)
+    std.optional.Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    std.optional.Absent => concat("unread home ", home, " has no derived file: ", cause)
   }
 }
 
@@ -213,23 +188,23 @@ fn output_capture_unread_cause(home: String, file: Optional<String>, cause: Stri
 fn output_capture_group_reached(
   home: String,
   group: OutputCaptureReachGroup,
-  decls: List<FnArrowDecl>
+  decls: std.types.List<v2.std.fn_index.FnArrowDecl>
 ) -> Bool {
-  let callers = decl_named_in_module(decls: decls, mod_path: home, fn_name: group.from)
-  length(xs: callers) == 1
+  let callers = v2.std.fn_index.decl_named_in_module(decls: decls, mod_path: home, fn_name: group.from)
+  std.algebra.length(xs: callers) == 1
     && all(
       xs: group.tos,
       predicate: fn(to) {
-        count(decl_named_in_module(decls: decls, mod_path: home, fn_name: to)) > 0
+        count(v2.std.fn_index.decl_named_in_module(decls: decls, mod_path: home, fn_name: to)) > 0
       }
     )
     && all(
       xs: callers,
       predicate: fn(caller) {
-        match callee_texts_in_decl(decl: caller) {
-          CalleeScan { texts: texts, refusals: refusals } =>
-            length(xs: refusals) == 0
-              && fold_list(
+        match v2.std.fn_index.callee_texts_in_decl(decl: caller) {
+          v2.std.fn_index.CalleeScan { texts: texts, refusals: refusals } =>
+            std.algebra.length(xs: refusals) == 0
+              && std.algebra.fold_list(
                 xs: group.tos,
                 empty: true,
                 cons: fn(acc, to) { acc && any(xs: texts, predicate: fn(t) { t == to }) }
@@ -239,13 +214,13 @@ fn output_capture_group_reached(
     )
 }
 
-fn output_capture_reach_verdict(read: OutputCaptureReach, groups: List<OutputCaptureReachGroup>) -> Bool {
+fn output_capture_reach_verdict(read: OutputCaptureReach, groups: std.types.List<OutputCaptureReachGroup>) -> Bool {
   match read {
     OutputCaptureReachUnread { cause: _ } => false
     OutputCaptureReachRead { home: h, file: _, decls: ds } =>
       count(ds) > 0
         && count(groups) > 0
-        && fold_list(
+        && std.algebra.fold_list(
           xs: groups,
           empty: true,
           cons: fn(acc, g) { acc && output_capture_group_reached(home: h, group: g, decls: ds) }
@@ -253,57 +228,57 @@ fn output_capture_reach_verdict(read: OutputCaptureReach, groups: List<OutputCap
   }
 }
 
-fn output_capture_atom_node(lexeme: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+fn output_capture_atom_node(lexeme: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: lexeme) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn output_capture_call_node(callee: String) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
+fn output_capture_call_node(callee: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: output_capture_atom_node(lexeme: callee), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: output_capture_atom_node(lexeme: callee), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn output_capture_calls_node(callees: List<String>) -> Node {
-  match list_head(xs: callees) {
-    Present { value: first } =>
-      Node {
-        kind: ComputationNode { behavior: Transform },
-        children: list_append(
+fn output_capture_calls_node(callees: std.types.List<String>) -> v2.std.node.Node {
+  match std.algebra.list_head(xs: callees) {
+    std.optional.Present { value: first } =>
+      v2.std.node.Node {
+        kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+        children: std.algebra.list_append(
           left: [
-            Edge {
-              label: Positional,
+            v2.std.node.Edge {
+              label: v2.std.node.Positional,
               target: output_capture_atom_node(lexeme: first),
-              declaration: NotADeclaration
+              declaration: v2.std.node.NotADeclaration
             }
           ],
-          right: list_map(
+          right: std.algebra.list_map(
             xs: filter(xs: callees, predicate: fn(t) { !(t == first) }),
             f: fn(callee) {
-              Edge {
-                label: Positional,
+              v2.std.node.Edge {
+                label: v2.std.node.Positional,
                 target: output_capture_call_node(callee: callee),
-                declaration: NotADeclaration
+                declaration: v2.std.node.NotADeclaration
               }
             }
           )
         ),
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
-    Absent => output_capture_atom_node(lexeme: "no_calls")
+    std.optional.Absent => output_capture_atom_node(lexeme: "no_calls")
   }
 }
 
 
-fn output_capture_leaf_decl(qualified_name: String, name: String) -> FnArrowDecl {
-  FnArrowDecl {
+fn output_capture_leaf_decl(qualified_name: String, name: String) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: qualified_name,
     name: name,
@@ -312,8 +287,8 @@ fn output_capture_leaf_decl(qualified_name: String, name: String) -> FnArrowDecl
   }
 }
 
-fn output_capture_calling_decl(qualified_name: String, name: String, to: String) -> FnArrowDecl {
-  FnArrowDecl {
+fn output_capture_calling_decl(qualified_name: String, name: String, to: String) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: qualified_name,
     name: name,
@@ -328,38 +303,38 @@ fn output_capture_qualified(name: String) -> String {
 
 type OutputCaptureDrop { from: String, to: String }
 
-data output_capture_no_drop: Optional<OutputCaptureDrop> = Absent
+data output_capture_no_drop: std.optional.Optional<OutputCaptureDrop> = std.optional.Absent
 
-data output_capture_empty_strings: List<String> = []
+data output_capture_empty_strings: std.types.List<String> = []
 
-fn output_capture_distinct(xs: List<String>) -> List<String> {
-  fold_list(
+fn output_capture_distinct(xs: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: xs,
     empty: output_capture_empty_strings,
     cons: fn(acc, x) {
       match any(xs: acc, predicate: fn(y) { y == x }) {
         true => acc
-        false => list_snoc_item(xs: acc, item: x)
+        false => std.algebra.list_snoc_item(xs: acc, item: x)
       }
     }
   )
 }
 
 fn output_capture_callee_names(
-  hops: List<OutputCaptureReachGroup>,
-  drop: Optional<OutputCaptureDrop>
-) -> List<String> {
+  hops: std.types.List<OutputCaptureReachGroup>,
+  drop: std.optional.Optional<OutputCaptureDrop>
+) -> std.types.List<String> {
   let callers = map(xs: hops, f: fn(g) { g.from })
-  let raw = list_flat_map(
+  let raw = std.algebra.list_flat_map(
     xs: hops,
     f: fn(g) {
       match drop {
-        Present { value: d } =>
+        std.optional.Present { value: d } =>
           match d.from == g.from {
-            true => list_append(left: g.tos, right: ["sibling_step"])
+            true => std.algebra.list_append(left: g.tos, right: ["sibling_step"])
             false => g.tos
           }
-        Absent => g.tos
+        std.optional.Absent => g.tos
       }
     }
   )
@@ -367,21 +342,21 @@ fn output_capture_callee_names(
 }
 
 fn output_capture_population(
-  hops: List<OutputCaptureReachGroup>,
-  drop: Optional<OutputCaptureDrop>
-) -> List<FnArrowDecl> {
+  hops: std.types.List<OutputCaptureReachGroup>,
+  drop: std.optional.Optional<OutputCaptureDrop>
+) -> std.types.List<v2.std.fn_index.FnArrowDecl> {
   let callers = map(
     xs: hops,
     f: fn(g) {
       let callees = match drop {
-        Present { value: d } =>
+        std.optional.Present { value: d } =>
           match d.from == g.from {
-            true => list_append(left: filter(xs: g.tos, predicate: fn(t) { !(t == d.to) }), right: ["sibling_step"])
+            true => std.algebra.list_append(left: filter(xs: g.tos, predicate: fn(t) { !(t == d.to) }), right: ["sibling_step"])
             false => g.tos
           }
-        Absent => g.tos
+        std.optional.Absent => g.tos
       }
-      FnArrowDecl {
+      v2.std.fn_index.FnArrowDecl {
         test_marked: false,
         qualified_name: output_capture_qualified(name: g.from),
         name: g.from,
@@ -394,10 +369,10 @@ fn output_capture_population(
     xs: output_capture_callee_names(hops: hops, drop: drop),
     f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
   )
-  list_append(left: callers, right: leaves)
+  std.algebra.list_append(left: callers, right: leaves)
 }
 
-fn output_capture_supplied_read(decls: List<FnArrowDecl>) -> OutputCaptureReach {
+fn output_capture_supplied_read(decls: std.types.List<v2.std.fn_index.FnArrowDecl>) -> OutputCaptureReach {
   OutputCaptureReachRead {
     home: provider_module,
     file: "dag/gunbc/compute/work_provider_local.dag",
@@ -412,7 +387,7 @@ fn output_capture_hop_carried(from: String, to: String) -> Bool {
   )
 }
 
-fn output_capture_route_control(hops: List<OutputCaptureReachGroup>) -> Bool {
+fn output_capture_route_control(hops: std.types.List<OutputCaptureReachGroup>) -> Bool {
   let carried = all(
     xs: hops,
     predicate: fn(g) { all(xs: g.tos, predicate: fn(t) { output_capture_hop_carried(from: g.from, to: t) }) }
@@ -429,7 +404,7 @@ fn output_capture_route_control(hops: List<OutputCaptureReachGroup>) -> Bool {
         predicate: fn(t) {
           output_capture_reach_verdict(read: output_capture_supplied_read(decls: output_capture_population(
             hops: hops,
-            drop: Present { value: OutputCaptureDrop { from: g.from, to: t } }
+            drop: std.optional.Present { value: OutputCaptureDrop { from: g.from, to: t } }
           )), groups: hops) == false
         }
       )
@@ -551,7 +526,7 @@ test fn a_spelled_call_to_an_absent_callee_is_not_credited_as_an_edge() -> Bool 
     name: "route_caller",
     to: "capture_step"
   )
-  let caller_also_calls_sibling = FnArrowDecl {
+  let caller_also_calls_sibling = v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: "gunbc.compute.work_provider_local.route_caller",
     name: "route_caller",

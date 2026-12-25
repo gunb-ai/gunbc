@@ -1,17 +1,12 @@
 module product.placement_supply
 
-import std.types { NonEmptyStr, Bool, List, String, Int, brand }
-import std.measure { RackUnit }
-import std.decl_ref { DeclarationRef }
-import extdeps.network.mac { Eui48Address }
-import product.host_identity { HostIdentity, host_identity_eq }
 
-type PhysicalAssetIdentity = NonEmptyStr where brand("PhysicalAssetIdentity")
-type SiteIdentity = NonEmptyStr where brand("SiteIdentity")
-type RoomIdentity = NonEmptyStr where brand("RoomIdentity")
-type RackIdentity = NonEmptyStr where brand("RackIdentity")
-type RackShelfIdentity = NonEmptyStr where brand("RackShelfIdentity")
-type ProcurementReceiptIdentity = NonEmptyStr where brand("ProcurementReceiptIdentity")
+type PhysicalAssetIdentity = std.types.NonEmptyStr where brand("PhysicalAssetIdentity")
+type SiteIdentity = std.types.NonEmptyStr where brand("SiteIdentity")
+type RoomIdentity = std.types.NonEmptyStr where brand("RoomIdentity")
+type RackIdentity = std.types.NonEmptyStr where brand("RackIdentity")
+type RackShelfIdentity = std.types.NonEmptyStr where brand("RackShelfIdentity")
+type ProcurementReceiptIdentity = std.types.NonEmptyStr where brand("ProcurementReceiptIdentity")
 
 fn physical_asset_identity_eq(a: PhysicalAssetIdentity, b: PhysicalAssetIdentity) -> Bool {
   a as String == b as String
@@ -24,7 +19,7 @@ fn site_identity_eq(a: SiteIdentity, b: SiteIdentity) -> Bool {
 type RackUnitPosition = Int
 
 type RackPositionStanding
-  = RackUnitsObserved { first_u: RackUnitPosition, height: RackUnit }
+  = RackUnitsObserved { first_u: RackUnitPosition, height: std.measure.RackUnit }
   | RackPositionUnobserved
 
 type RackResidence
@@ -34,29 +29,29 @@ type RackResidence
 
 type PhysicalSite {
   identity: SiteIdentity
-  racks: List<RackIdentity>
+  racks: std.types.List<RackIdentity>
 }
 
 type PhysicalContainment
   = SiteContainsRoom { site: SiteIdentity, room: RoomIdentity }
   | RoomContainsRack { room: RoomIdentity, rack: RackIdentity }
   | RackContainsPlacement { rack: RackIdentity, asset: PhysicalAssetIdentity }
-  | ChassisContainsHost { chassis: PhysicalAssetIdentity, host: HostIdentity }
-  | HostContainsComponent { host: HostIdentity, component: PhysicalAssetIdentity }
+  | ChassisContainsHost { chassis: PhysicalAssetIdentity, host: product.host_identity.HostIdentity }
+  | HostContainsComponent { host: product.host_identity.HostIdentity, component: PhysicalAssetIdentity }
 
 type PhysicalAsset {
   identity: PhysicalAssetIdentity
-  catalog: DeclarationRef
-  physical_serial: NonEmptyStr?
+  catalog: std.decl_ref.DeclarationRef
+  physical_serial: std.types.NonEmptyStr?
   procurement: ProcurementReceiptIdentity?
 }
 
 type StationModeStanding
-  = StationModeObserved { mode: NonEmptyStr }
+  = StationModeObserved { mode: std.types.NonEmptyStr }
   | StationModeUnobserved
 
 type WirelessAdapterStanding
-  = WirelessAdapterPresent { interface: NonEmptyStr, station_mode: StationModeStanding }
+  = WirelessAdapterPresent { interface: std.types.NonEmptyStr, station_mode: StationModeStanding }
   | WirelessAdapterAbsent
   | WirelessAdapterUnobserved
 
@@ -64,21 +59,21 @@ type SignalStrength { dbm: Int }
 
 type WirelessReachStanding
   = TargetSsidObserved {
-      controller: HostIdentity,
-      target: HostIdentity,
-      interface: NonEmptyStr,
-      bssid: Eui48Address,
+      controller: product.host_identity.HostIdentity,
+      target: product.host_identity.HostIdentity,
+      interface: std.types.NonEmptyStr,
+      bssid: extdeps.network.mac.Eui48Address,
       signal: SignalStrength?,
     }
   | TargetAssociationObserved {
-      controller: HostIdentity,
-      target: HostIdentity,
-      interface: NonEmptyStr,
+      controller: product.host_identity.HostIdentity,
+      target: product.host_identity.HostIdentity,
+      interface: std.types.NonEmptyStr,
       management_path_preserved: Bool,
     }
   | TargetNotObserved
   | WirelessReachUnobserved
-  | WirelessReachRefused { cause: NonEmptyStr }
+  | WirelessReachRefused { cause: std.types.NonEmptyStr }
 
 type WifiRelayProvision
   = RelayProvisioned
@@ -91,20 +86,20 @@ type WifiBootstrapNeed
   | BootstrapNeedUnobserved
 
 type WifiBootstrapStep {
-  bootstrapper: HostIdentity
-  target: HostIdentity
+  bootstrapper: product.host_identity.HostIdentity
+  target: product.host_identity.HostIdentity
 }
 
 type WifiBootstrapChain {
-  steps: List<WifiBootstrapStep>
+  steps: std.types.List<WifiBootstrapStep>
 }
 
 type WifiBootstrapAdmissibility
   = WifiBootstrapAdmissible
-  | WifiBootstrapRefused { cause: NonEmptyStr }
+  | WifiBootstrapRefused { cause: std.types.NonEmptyStr }
 
 type HostSpatialFacts {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   asset: PhysicalAssetIdentity
   residence: RackResidence
   wireless: WirelessAdapterStanding
@@ -160,9 +155,9 @@ fn wifi_target_needs_bootstrap(need: WifiBootstrapNeed) -> Bool? {
 }
 
 fn wireless_reach_established(
-  bootstrapper: HostIdentity,
-  target: HostIdentity,
-  standings: List<WirelessReachStanding>,
+  bootstrapper: product.host_identity.HostIdentity,
+  target: product.host_identity.HostIdentity,
+  standings: std.types.List<WirelessReachStanding>,
 ) -> Bool {
   fold(
     standings,
@@ -204,8 +199,8 @@ fn wifi_probe_is_candidate(
 }
 
 fn host_spatial_facts_for(
-  facts: List<HostSpatialFacts>,
-  host: HostIdentity,
+  facts: std.types.List<HostSpatialFacts>,
+  host: product.host_identity.HostIdentity,
 ) -> HostSpatialFacts? {
   fold(facts, init: none, f: fn(acc, row) {
     match acc {
@@ -222,37 +217,37 @@ fn host_spatial_facts_for(
 
 fn wifi_bootstrap_step_admissible(
   step: WifiBootstrapStep,
-  facts: List<HostSpatialFacts>,
-  reach_standings: List<WirelessReachStanding>,
+  facts: std.types.List<HostSpatialFacts>,
+  reach_standings: std.types.List<WirelessReachStanding>,
 ) -> WifiBootstrapAdmissibility {
   if step.bootstrapper == step.target {
-    WifiBootstrapRefused { cause: "bootstrapper_equals_target" as NonEmptyStr }
+    WifiBootstrapRefused { cause: "bootstrapper_equals_target" as std.types.NonEmptyStr }
   } else {
     match host_spatial_facts_for(facts: facts, host: step.bootstrapper) {
-      Absent => WifiBootstrapRefused { cause: "bootstrapper_facts_absent" as NonEmptyStr }
+      Absent => WifiBootstrapRefused { cause: "bootstrapper_facts_absent" as std.types.NonEmptyStr }
       Present { value: bootstrapper } =>
         match host_spatial_facts_for(facts: facts, host: step.target) {
-          Absent => WifiBootstrapRefused { cause: "target_facts_absent" as NonEmptyStr }
+          Absent => WifiBootstrapRefused { cause: "target_facts_absent" as std.types.NonEmptyStr }
           Present { value: target } =>
             match wifi_relay_can_bootstrap(
               relay: bootstrapper.relay,
               wireless: bootstrapper.wireless,
             ) {
               Absent =>
-                WifiBootstrapRefused { cause: "bootstrapper_wireless_unobserved" as NonEmptyStr }
+                WifiBootstrapRefused { cause: "bootstrapper_wireless_unobserved" as std.types.NonEmptyStr }
               Present { value: relay_ok } =>
                 if !relay_ok {
-                  WifiBootstrapRefused { cause: "bootstrapper_not_provisioned" as NonEmptyStr }
+                  WifiBootstrapRefused { cause: "bootstrapper_not_provisioned" as std.types.NonEmptyStr }
                 } else if match wifi_target_needs_bootstrap(need: target.bootstrap_need) {
                   Absent => true
                   Present { value: _ } => false
                 } {
-                  WifiBootstrapRefused { cause: "target_bootstrap_need_unobserved" as NonEmptyStr }
+                  WifiBootstrapRefused { cause: "target_bootstrap_need_unobserved" as std.types.NonEmptyStr }
                 } else if match wifi_target_needs_bootstrap(need: target.bootstrap_need) {
                   Absent => false
                   Present { value: needs } => !needs
                 } {
-                  WifiBootstrapRefused { cause: "target_does_not_need_bootstrap" as NonEmptyStr }
+                  WifiBootstrapRefused { cause: "target_does_not_need_bootstrap" as std.types.NonEmptyStr }
                 } else {
                   match wifi_probe_is_candidate(
                     bootstrapper_residence: bootstrapper.residence,
@@ -260,16 +255,16 @@ fn wifi_bootstrap_step_admissible(
                     bootstrapper_wireless: bootstrapper.wireless,
                   ) {
                     Absent =>
-                      WifiBootstrapRefused { cause: "wifi_probe_residence_unobserved" as NonEmptyStr }
+                      WifiBootstrapRefused { cause: "wifi_probe_residence_unobserved" as std.types.NonEmptyStr }
                     Present { value: is_candidate } =>
                       if !is_candidate {
-                        WifiBootstrapRefused { cause: "wifi_probe_not_candidate" as NonEmptyStr }
+                        WifiBootstrapRefused { cause: "wifi_probe_not_candidate" as std.types.NonEmptyStr }
                       } else if !wireless_reach_established(
                         bootstrapper: step.bootstrapper,
                         target: step.target,
                         standings: reach_standings,
                       ) {
-                        WifiBootstrapRefused { cause: "wireless_reach_unobserved" as NonEmptyStr }
+                        WifiBootstrapRefused { cause: "wireless_reach_unobserved" as std.types.NonEmptyStr }
                       } else {
                         WifiBootstrapAdmissible
                       }
@@ -283,8 +278,8 @@ fn wifi_bootstrap_step_admissible(
 
 fn wifi_bootstrap_chain_admissible(
   chain: WifiBootstrapChain,
-  facts: List<HostSpatialFacts>,
-  reach_standings: List<WirelessReachStanding>,
+  facts: std.types.List<HostSpatialFacts>,
+  reach_standings: std.types.List<WirelessReachStanding>,
 ) -> WifiBootstrapAdmissibility {
   fold(
     chain.steps,

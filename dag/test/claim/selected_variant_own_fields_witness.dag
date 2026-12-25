@@ -1,0 +1,113 @@
+module test.claim.selected_variant_own_fields_witness
+
+fn own_src() -> String {
+  "module sv.own\ntype Choice<T> = Fixed(Int) | Other(T)\n"
+}
+
+fn call_wrong_src() -> String {
+  "module sv.call.wrong\nfn cross_wrong() -> Bool {\n  let _ = sv.own.Fixed(\"wrong\")\n  true\n}\n"
+}
+
+fn call_right_src() -> String {
+  "module sv.call.right\nfn cross_right() -> Bool {\n  let _ = sv.own.Fixed(3)\n  true\n}\n"
+}
+
+fn call_other_src() -> String {
+  "module sv.call.other\nfn cross_other() -> Bool {\n  let _ = sv.own.Other(\"x\")\n  true\n}\n"
+}
+
+fn man_own_src() -> String {
+  "module sv.man.own\ntype Choice<T> = Fixed(Int) | Other(T) | Many(List<T>)\n"
+}
+
+fn man_call_src() -> String {
+  "module sv.man.call\nfn cross_many() -> Bool {\n  let _ = sv.man.own.Many([\"x\"])\n  true\n}\n"
+}
+
+fn self_wrong_src() -> String {
+  "module sv.self.wrong\ntype Choice<T> = Fixed(Int) | Other(T)\n\nfn same_wrong() -> Bool {\n  let _ = sv.self.wrong.Fixed(\"wrong\")\n  true\n}\n"
+}
+
+fn self_right_src() -> String {
+  "module sv.self.right\ntype Choice<T> = Fixed(Int) | Other(T)\n\nfn same_right() -> Bool {\n  let _ = sv.self.right.Fixed(3)\n  true\n}\n"
+}
+
+fn decl_wrong_src() -> String {
+  "module sv.decl.wrong\ntype Choice<T> = Fixed(Int) | Other(T)\n\nfn cwrong() -> sv.decl.wrong.Choice<Bool> {\n  sv.decl.wrong.Fixed(\"wrong\")\n}\n"
+}
+
+fn decl_cother_wrong_src() -> String {
+  "module sv.decl.cwrong\ntype Choice<T> = Fixed(Int) | Other(T)\n\nfn cother_wrong() -> sv.decl.cwrong.Choice<Bool> {\n  sv.decl.cwrong.Other(\"x\")\n}\n"
+}
+
+fn decl_cother_right_src() -> String {
+  "module sv.decl.cright\ntype Choice<T> = Fixed(Int) | Other(T)\n\nfn cother_right() -> sv.decl.cright.Choice<Bool> {\n  sv.decl.cright.Other(true)\n}\n"
+}
+
+fn m2(owner_path: String, owner: String, use_path: String, use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: owner_path, content: owner),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: use_path, content: use)
+    ],
+    entry: use_path
+  )
+}
+
+fn m1(path: String, body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: path, content: body)
+    ],
+    entry: path
+  )
+}
+
+test data qwrong_wrong_payload_from_another_module_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: m2(owner_path: "sv/own.dag", owner: own_src(), use_path: "sv/call/wrong.dag", use: call_wrong_src()),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)]
+  )
+
+test data qright_right_payload_from_another_module_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: m2(owner_path: "sv/own.dag", owner: own_src(), use_path: "sv/call/right.dag", use: call_right_src())
+  )
+
+test data qother_type_variable_payload_from_another_module_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: m2(owner_path: "sv/own.dag", owner: own_src(), use_path: "sv/call/other.dag", use: call_other_src())
+  )
+
+test data many_nested_type_variable_payload_from_another_module_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: m2(owner_path: "sv/man/own.dag", owner: man_own_src(), use_path: "sv/man/call.dag", use: man_call_src())
+  )
+
+test data sqwrong_wrong_payload_in_its_own_module_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: m1(path: "sv/self/wrong.dag", body: self_wrong_src()),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)]
+  )
+
+test data sqright_right_payload_in_its_own_module_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: m1(path: "sv/self/right.dag", body: self_right_src())
+  )
+
+test data cwrong_wrong_payload_at_a_declared_return_type_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: m1(path: "sv/decl/wrong.dag", body: decl_wrong_src()),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)]
+  )
+
+test data cother_wrong_other_wrong_payload_at_a_declared_type_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: m1(path: "sv/decl/cwrong.dag", body: decl_cother_wrong_src()),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)]
+  )
+
+test data cother_right_other_right_payload_at_a_declared_type_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: m1(path: "sv/decl/cright.dag", body: decl_cother_right_src())
+  )

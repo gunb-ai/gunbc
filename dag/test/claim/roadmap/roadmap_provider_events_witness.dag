@@ -1,118 +1,57 @@
 module test.claim.roadmap.roadmap_provider_events_witness
 
-import std.types { Bool, String, Int, List }
-import extdeps.languages.json.emit { json_object }
-import gunbc.harness.harness_wire { WireToolUseBlock }
-import gunbc.harness.harness_tool_kind {
-  HarnessTool, RunCommandTool, ReadFileTool, WriteFileTool, EditFileTool,
-  WaitJobsTool, ReadJobOutputTool, KillJobTool, harness_tool_wire_name,
-}
-import std.measure { character_count, character_count_value }
-import gunbc.harness.harness_turn { harness_event_placement_waiting, harness_tool_round_events }
-import gunbc.harness.harness_session_recovery { session_event_resumed }
-import extdeps.llm.claude_code_stream_json {
-  ClaudeCodeAssistantLine,
-  ClaudeCodeUserLine,
-  ClaudeCodeResultLine,
-  ClaudeCodeTurnResult,
-}
-import gunbc.roadmap.roadmap_provider_events {
-  ProviderExecutionState, ProviderNotStarted,
-  ProviderItemActivity, RunningCommand, EditingFiles, UsingConnectedTool, Searching,
-  UpdatingPlan, ReasoningItem, Reporting, HarnessReadingFile, HarnessWritingFile,
-  HarnessEditingFile, HarnessWaitingOnJobs, HarnessReadingJobOutput,
-  HarnessKillingJob, HarnessRefusingUnrecognizedTool, UnclassifiedItem,
-  classify_claude_code_stream_line,
-  ItemStarted, ItemCompleted,
-  ProviderEventsParsed,
-  ProviderEventStreamRefused,
-  ProviderEvent, ProviderEventKind,
-  ProviderRunning,
-  ProviderStarting,
-  ProviderAwaitingSeat,
-  ProviderCompleted,
-  ProviderFailed,
-  ProviderBudgetSpent,
-  ProviderEventsRefused,
-  parse_codex_jsonl,
-  parse_codex_jsonl_with_line_budget,
-  classify_provider_event_line,
-  ProviderEventObserved,
-  ProviderEventSkipped,
-  ProviderEventLineRefused,
-  SkipRateLimitEvent,
-  SkipClaudeUserWithoutToolResult,
-  ThreadStarted,
-  TurnStarted,
-  TurnCompleted,
-  TurnFailed,
-  codex_provider_event_line_observation_budget,
-  codex_provider_projection_type_budget,
-  codex_provider_projection_detail_budget,
-  codex_provider_projection_message_budget,
-  codex_provider_event_projection_filter,
-  provider_execution_state,
-  provider_execution_state_label,
-  provider_execution_detail,
-  provider_execution_fold_event,
-  provider_execution_terminality,
-  provider_item_activity_kind,
-  provider_execution_carried_detail,
-  TerminalityCompleted, TerminalityRefused, TerminalityEventsRefused, TerminalityNotStarted, TerminalityWorking,
-  ItemKindReporting, ItemKindWorking,
-}
 
 data successful_codex_jsonl: String = "{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.started\",\"item\":{\"id\":\"item-1\",\"type\":\"file_change\",\"status\":\"in_progress\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item-1\",\"type\":\"file_change\",\"status\":\"completed\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":3}}\n"
 
 test fn a_harness_round_usage_event_is_accounted_not_refused() -> Bool {
-  let parsed = parse_codex_jsonl(
+  let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(
     text: "{\"type\":\"turn.started\"}\n{\"type\":\"round.usage\",\"step\":1,\"input_tokens\":900,\"output_tokens\":120,\"epoch_ms\":1000000,\"files_changed\":0}\n{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}\n",
   )
   match parsed {
-    ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => false
     _ =>
-      match provider_execution_state(parsed: parsed) {
-        ProviderRunning { activity } => activity == "Agent working · running command"
+      match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed) {
+        gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity == "Agent working · running command"
         _ => false
       }
   }
 }
 
 test fn codex_stream_classifies_running_activity() -> Bool {
-  let parsed = parse_codex_jsonl(
+  let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(
     text: "{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}\n",
   )
-  match provider_execution_state(parsed: parsed) {
-    ProviderRunning { activity } => activity == "Agent working · running command"
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed) {
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity == "Agent working · running command"
     _ => false
   }
 }
 
 test fn codex_completed_is_terminal_only_from_provider_event() -> Bool {
-  match provider_execution_state(parsed: parse_codex_jsonl(text: successful_codex_jsonl)) {
-    ProviderCompleted { activity } => activity == "Agent complete"
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: successful_codex_jsonl)) {
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity } => activity == "Agent complete"
     _ => false
   }
 }
 
 test fn codex_completed_state_is_terminal() -> Bool {
-  match provider_execution_state(
-    parsed: parse_codex_jsonl(
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(
+    parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(
       text: join([
         successful_codex_jsonl,
         "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}\n",
       ], ""),
     ),
   ) {
-    ProviderCompleted { activity } => activity == "Agent complete"
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity } => activity == "Agent complete"
     _ => false
   }
 }
 
 test fn codex_turn_failed_preserves_raw_provider_evidence() -> Bool {
   let failed = "{\"type\":\"turn.failed\",\"error\":{\"message\":\"usage exhausted\"}}"
-  match provider_execution_state(parsed: parse_codex_jsonl(text: failed)) {
-    ProviderFailed { activity, detail } =>
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: failed)) {
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity, detail } =>
       activity == "agent turn failed"
         && string_contains(s: detail, pattern: "usage exhausted")
     _ => false
@@ -121,34 +60,34 @@ test fn codex_turn_failed_preserves_raw_provider_evidence() -> Bool {
 
 test fn a_spent_step_budget_is_budget_spent_not_failed() -> Bool {
   let text = "{\"type\":\"turn.started\"}\n{\"type\":\"turn.budget_exhausted\",\"steps_taken\":40}\n"
-  let state = provider_execution_state(parsed: parse_codex_jsonl(text: text))
+  let state = gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: text))
   match state {
-    ProviderBudgetSpent { activity, detail } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity, detail } =>
       activity == "Agent stopped at its round budget"
         && string_contains(s: detail, pattern: "\"steps_taken\":40")
-        && provider_execution_state_label(state: state) == "budget_spent"
+        && gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: state) == "budget_spent"
     _ => false
   }
 }
 
 test fn codex_error_is_not_absorbed_into_spawned() -> Bool {
-  let state = provider_execution_state(
-    parsed: parse_codex_jsonl(
+  let state = gunbc.roadmap.roadmap_provider_events.provider_execution_state(
+    parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(
       text: "{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}\n{\"type\":\"error\",\"message\":\"upstream unavailable\"}\n",
     ),
   )
-  provider_execution_state_label(state: state) == "failed"
+  gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: state) == "failed"
     && string_contains(
-      s: provider_execution_detail(state: state),
+      s: gunbc.roadmap.roadmap_provider_events.provider_execution_detail(state: state),
       pattern: "upstream unavailable",
     )
 }
 
 test fn truncated_line_refuses_with_location_and_raw() -> Bool {
   let truncated = "{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}\n{\"type\":\"item.started\""
-  match parse_codex_jsonl(text: truncated) {
-    ProviderEventsParsed { events: _ } => false
-    ProviderEventStreamRefused {
+  match gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: truncated) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused {
       events_before_refusal,
       line_number,
       raw,
@@ -162,9 +101,9 @@ test fn truncated_line_refuses_with_location_and_raw() -> Bool {
 }
 
 test fn unknown_event_refuses_instead_of_guessing_progress() -> Bool {
-  let parsed = parse_codex_jsonl(text: "{\"type\":\"future.event\",\"value\":1}\n")
-  match provider_execution_state(parsed: parsed) {
-    ProviderEventsRefused { activity: _, detail } =>
+  let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: "{\"type\":\"future.event\",\"value\":1}\n")
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail } =>
       string_contains(s: detail, pattern: "unknown provider JSONL event type")
         && string_contains(s: detail, pattern: "future.event")
     _ => false
@@ -172,20 +111,20 @@ test fn unknown_event_refuses_instead_of_guessing_progress() -> Bool {
 }
 
 test fn nested_type_token_cannot_fabricate_terminal_success() -> Bool {
-  let parsed = parse_codex_jsonl(
+  let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(
     text: "{\"kind\":\"future.event\",\"payload\":{\"type\":\"turn.completed\"}}\n",
   )
-  match provider_execution_state(parsed: parsed) {
-    ProviderEventsRefused { activity: _, detail } =>
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail } =>
       string_contains(s: detail, pattern: "malformed Claude stream-json line")
     _ => false
   }
 }
 
 test fn braced_but_invalid_json_cannot_fabricate_terminal_success() -> Bool {
-  match parse_codex_jsonl(text: "{\"type\":\"turn.completed\",}\n") {
-    ProviderEventsParsed { events: _ } => false
-    ProviderEventStreamRefused {
+  match gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: "{\"type\":\"turn.completed\",}\n") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused {
       events_before_refusal,
       line_number,
       raw,
@@ -205,12 +144,12 @@ test fn oversized_event_refuses_without_echoing_payload() -> Bool {
     secret,
     "\"}}\n",
   ], "")
-  match parse_codex_jsonl_with_line_budget(
+  match gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl_with_line_budget(
     text: oversized,
-    line_budget: character_count(count: 48),
+    line_budget: std.measure.character_count(count: 48),
   ) {
-    ProviderEventsParsed { events: _ } => false
-    ProviderEventStreamRefused {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused {
       events_before_refusal,
       line_number,
       raw,
@@ -226,15 +165,15 @@ test fn oversized_event_refuses_without_echoing_payload() -> Bool {
 }
 
 test fn refusal_marks_prior_activity_as_historical() -> Bool {
-  let parsed = parse_codex_jsonl_with_line_budget(
+  let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl_with_line_budget(
     text: join([
       "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}\n",
       "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\",\"aggregated_output\":\"payload too large\"}}\n",
     ], ""),
-    line_budget: character_count(count: 80),
+    line_budget: std.measure.character_count(count: 80),
   )
-  match provider_execution_state(parsed: parsed) {
-    ProviderEventsRefused { activity, detail } =>
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail } =>
       activity == "last observed · Agent working · running command"
         && string_contains(s: detail, pattern: "observation line budget 80")
     _ => false
@@ -242,7 +181,7 @@ test fn refusal_marks_prior_activity_as_historical() -> Bool {
 }
 
 test fn the_projection_keeps_the_round_usage_clock_and_tokens() -> Bool {
-  let f = codex_provider_event_projection_filter as String
+  let f = gunbc.roadmap.roadmap_provider_events.codex_provider_event_projection_filter as String
   string_contains(s: f, pattern: "$type == \"round.usage\"")
     && string_contains(s: f, pattern: "\"epoch_ms\":(.epoch_ms | num)")
     && string_contains(s: f, pattern: "\"output_tokens\":(.output_tokens | num)")
@@ -250,32 +189,32 @@ test fn the_projection_keeps_the_round_usage_clock_and_tokens() -> Bool {
 }
 
 test fn codex_character_budgets_are_measured_counts() -> Bool {
-  character_count_value(c: codex_provider_event_line_observation_budget) == 65536
-    && character_count_value(c: codex_provider_projection_type_budget) == 128
-    && character_count_value(c: codex_provider_projection_detail_budget) == 4096
+  std.measure.character_count_value(c: gunbc.roadmap.roadmap_provider_events.codex_provider_event_line_observation_budget) == 65536
+    && std.measure.character_count_value(c: gunbc.roadmap.roadmap_provider_events.codex_provider_projection_type_budget) == 128
+    && std.measure.character_count_value(c: gunbc.roadmap.roadmap_provider_events.codex_provider_projection_detail_budget) == 4096
     && string_contains(
-      s: codex_provider_event_projection_filter as String,
+      s: gunbc.roadmap.roadmap_provider_events.codex_provider_event_projection_filter as String,
       pattern: "[0:128]",
     )
 }
 
 fn activity_of(text: String) -> String {
-  match provider_execution_state(parsed: parse_codex_jsonl(text: text)) {
-    ProviderRunning { activity } => activity
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: text)) {
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity
     _ => ""
   }
 }
 
 test fn codex_agent_message_completed_is_finishing_not_complete() -> Bool {
-  match provider_execution_state(parsed: parse_codex_jsonl(
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(
     text: join([
       "{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}\n",
       "{\"type\":\"turn.started\"}\n",
       "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n",
     ], ""),
   )) {
-    ProviderRunning { activity } => activity == "Agent finishing"
-    ProviderCompleted { activity: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity == "Agent finishing"
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => false
     _ => false
   }
 }
@@ -290,11 +229,11 @@ test fn codex_item_activity_ignores_a_quoted_type_in_the_payload() -> Bool {
   forged == "Agent working · reporting" && genuine == "Agent working · editing files"
 }
 
-fn projection_filter_text() -> String { codex_provider_event_projection_filter as String }
+fn projection_filter_text() -> String { gunbc.roadmap.roadmap_provider_events.codex_provider_event_projection_filter as String }
 
-fn message_budget_chars() -> Int { character_count_value(c: codex_provider_projection_message_budget) }
+fn message_budget_chars() -> Int { std.measure.character_count_value(c: gunbc.roadmap.roadmap_provider_events.codex_provider_projection_message_budget) }
 
-fn detail_budget_chars() -> Int { character_count_value(c: codex_provider_projection_detail_budget) }
+fn detail_budget_chars() -> Int { std.measure.character_count_value(c: gunbc.roadmap.roadmap_provider_events.codex_provider_projection_detail_budget) }
 
 test fn agent_report_is_bounded_by_the_message_budget() -> Bool {
   string_contains(
@@ -320,12 +259,12 @@ test fn agent_report_does_not_disturb_the_item_type_anchor() -> Bool {
 }
 
 fn waiting_line(wait: Int, reason: String) -> String {
-  concat(harness_event_placement_waiting(wait: wait, wait_cap: 1440, reason: reason), "\n")
+  concat(gunbc.harness.harness_turn.harness_event_placement_waiting(wait: wait, wait_cap: 1440, reason: reason), "\n")
 }
 
 test fn a_placement_wait_is_awaiting_seat_with_its_reason() -> Bool {
-  match provider_execution_state(parsed: parse_codex_jsonl(text: waiting_line(wait: 2, reason: "group-b: the engine reports 12 occupant(s)"))) {
-    ProviderAwaitingSeat { detail } =>
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: waiting_line(wait: 2, reason: "group-b: the engine reports 12 occupant(s)"))) {
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail } =>
       string_contains(s: detail, pattern: "group-b: the engine reports 12 occupant(s)")
         && string_contains(s: detail, pattern: "wait 2 of 1440")
     _ => false
@@ -333,17 +272,17 @@ test fn a_placement_wait_is_awaiting_seat_with_its_reason() -> Bool {
 }
 
 test fn a_placement_wait_is_labelled_awaiting_seat_and_carries_its_detail() -> Bool {
-  let state = provider_execution_state(parsed: parse_codex_jsonl(text: waiting_line(wait: 1, reason: "group-a unavailable")))
-  provider_execution_state_label(state: state) == "awaiting_seat"
-    && string_contains(s: provider_execution_detail(state: state), pattern: "group-a unavailable")
+  let state = gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: waiting_line(wait: 1, reason: "group-a unavailable")))
+  gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: state) == "awaiting_seat"
+    && string_contains(s: gunbc.roadmap.roadmap_provider_events.provider_execution_detail(state: state), pattern: "group-a unavailable")
 }
 
 test fn a_placed_turn_leaves_the_wait_behind() -> Bool {
-  match provider_execution_state(parsed: parse_codex_jsonl(text: join([
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: join([
     waiting_line(wait: 1, reason: "busy"),
     "{\"type\":\"turn.started\"}\n",
   ], ""))) {
-    ProviderRunning { activity: _ } => true
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: _ } => true
     _ => false
   }
 }
@@ -352,41 +291,41 @@ test fn the_projector_keeps_the_wait_reason() -> Bool {
   string_contains(s: projection_filter_text(), pattern: "elif $type == \"turn.placement_waiting\" then {\"type\":$type,\"wait\":(.wait | num),\"wait_cap\":(.wait_cap | num),\"reason\":(.reason | bounded_text)}")
 }
 
-fn activity_tag(activity: ProviderItemActivity) -> String {
+fn activity_tag(activity: gunbc.roadmap.roadmap_provider_events.ProviderItemActivity) -> String {
   match activity {
-    RunningCommand => "run"
-    HarnessReadingFile => "read"
-    HarnessWritingFile => "write"
-    HarnessEditingFile => "edit"
-    HarnessWaitingOnJobs => "wait"
-    HarnessReadingJobOutput => "jobout"
-    HarnessKillingJob => "jobkill"
-    HarnessRefusingUnrecognizedTool => "undeclared"
-    EditingFiles => "other"
-    UsingConnectedTool => "other"
-    Searching => "other"
-    UpdatingPlan => "other"
-    ReasoningItem => "other"
-    Reporting => "other"
-    UnclassifiedItem => "other"
+    gunbc.roadmap.roadmap_provider_events.RunningCommand => "run"
+    gunbc.roadmap.roadmap_provider_events.HarnessReadingFile => "read"
+    gunbc.roadmap.roadmap_provider_events.HarnessWritingFile => "write"
+    gunbc.roadmap.roadmap_provider_events.HarnessEditingFile => "edit"
+    gunbc.roadmap.roadmap_provider_events.HarnessWaitingOnJobs => "wait"
+    gunbc.roadmap.roadmap_provider_events.HarnessReadingJobOutput => "jobout"
+    gunbc.roadmap.roadmap_provider_events.HarnessKillingJob => "jobkill"
+    gunbc.roadmap.roadmap_provider_events.HarnessRefusingUnrecognizedTool => "undeclared"
+    gunbc.roadmap.roadmap_provider_events.EditingFiles => "other"
+    gunbc.roadmap.roadmap_provider_events.UsingConnectedTool => "other"
+    gunbc.roadmap.roadmap_provider_events.Searching => "other"
+    gunbc.roadmap.roadmap_provider_events.UpdatingPlan => "other"
+    gunbc.roadmap.roadmap_provider_events.ReasoningItem => "other"
+    gunbc.roadmap.roadmap_provider_events.Reporting => "other"
+    gunbc.roadmap.roadmap_provider_events.UnclassifiedItem => "other"
   }
 }
 
 fn tool_use_round_tags(name: String) -> String {
-  let lines = harness_tool_round_events(
-    uses: [WireToolUseBlock { id: "toolu_1", name: name, input: json_object([]) }],
+  let lines = gunbc.harness.harness_turn.harness_tool_round_events(
+    uses: [gunbc.harness.harness_wire.WireToolUseBlock { id: "toolu_1", name: name, input: extdeps.languages.json.emit.json_object([]) }],
   )
-  match parse_codex_jsonl(text: concat(join(lines, "\n"), "\n")) {
-    ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => "refused"
-    ProviderEventsParsed { events } =>
+  match gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: concat(join(lines, "\n"), "\n")) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => "refused"
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events } =>
       join(
         fold(
           events,
           init: [],
           f: (acc, e) => concat(acc, [
             match e.kind {
-              ItemStarted { activity } => join(["started:", activity_tag(activity: activity)], "")
-              ItemCompleted { activity } => join(["completed:", activity_tag(activity: activity)], "")
+              gunbc.roadmap.roadmap_provider_events.ItemStarted { activity } => join(["started:", activity_tag(activity: activity)], "")
+              gunbc.roadmap.roadmap_provider_events.ItemCompleted { activity } => join(["completed:", activity_tag(activity: activity)], "")
               _ => "not-an-item"
             },
           ]),
@@ -396,36 +335,36 @@ fn tool_use_round_tags(name: String) -> String {
   }
 }
 
-fn harness_tool_round_tags(tool: HarnessTool) -> String {
-  tool_use_round_tags(name: harness_tool_wire_name(tool: tool) as String)
+fn harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.HarnessTool) -> String {
+  tool_use_round_tags(name: gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: tool) as String)
 }
 
 test fn a_harness_command_round_is_read_back_as_running_a_command() -> Bool {
-  harness_tool_round_tags(tool: RunCommandTool) == "started:run,completed:run"
+  harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.RunCommandTool) == "started:run,completed:run"
 }
 
 test fn a_harness_file_read_round_is_read_back_as_reading_not_running() -> Bool {
-  harness_tool_round_tags(tool: ReadFileTool) == "started:read,completed:read"
+  harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.ReadFileTool) == "started:read,completed:read"
 }
 
 test fn a_harness_file_write_round_is_read_back_as_writing() -> Bool {
-  harness_tool_round_tags(tool: WriteFileTool) == "started:write,completed:write"
+  harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.WriteFileTool) == "started:write,completed:write"
 }
 
 test fn a_harness_file_edit_round_is_read_back_as_editing_apart_from_writing() -> Bool {
-  harness_tool_round_tags(tool: EditFileTool) == "started:edit,completed:edit"
+  harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.EditFileTool) == "started:edit,completed:edit"
 }
 
 test fn a_harness_wait_round_is_read_back_as_waiting_on_jobs() -> Bool {
-  harness_tool_round_tags(tool: WaitJobsTool) == "started:wait,completed:wait"
+  harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.WaitJobsTool) == "started:wait,completed:wait"
 }
 
 test fn a_harness_job_output_round_is_read_back_as_reading_job_output() -> Bool {
-  harness_tool_round_tags(tool: ReadJobOutputTool) == "started:jobout,completed:jobout"
+  harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.ReadJobOutputTool) == "started:jobout,completed:jobout"
 }
 
 test fn a_harness_job_kill_round_is_read_back_as_killing_a_job() -> Bool {
-  harness_tool_round_tags(tool: KillJobTool) == "started:jobkill,completed:jobkill"
+  harness_tool_round_tags(tool: gunbc.harness.harness_tool_kind.KillJobTool) == "started:jobkill,completed:jobkill"
 }
 
 test fn an_undeclared_tool_round_is_read_back_as_undeclared_not_as_a_command() -> Bool {
@@ -433,10 +372,10 @@ test fn an_undeclared_tool_round_is_read_back_as_undeclared_not_as_a_command() -
 }
 
 test fn classify_claude_system_line_is_thread_started() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"system\",\"subtype\":\"init\"}") {
-    ProviderEventObserved { kind } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"system\",\"subtype\":\"init\"}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind } =>
       match kind {
-        ThreadStarted => true
+        gunbc.roadmap.roadmap_provider_events.ThreadStarted => true
         _ => false
       }
     _ => false
@@ -444,12 +383,12 @@ test fn classify_claude_system_line_is_thread_started() -> Bool {
 }
 
 test fn classify_claude_assistant_tool_use_is_item_started_running() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\"}]}}") {
-    ProviderEventObserved { kind } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\"}]}}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind } =>
       match kind {
-        ItemStarted { activity } =>
+        gunbc.roadmap.roadmap_provider_events.ItemStarted { activity } =>
           match activity {
-            RunningCommand => true
+            gunbc.roadmap.roadmap_provider_events.RunningCommand => true
             _ => false
           }
         _ => false
@@ -459,10 +398,10 @@ test fn classify_claude_assistant_tool_use_is_item_started_running() -> Bool {
 }
 
 test fn classify_claude_result_success_is_turn_completed() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}") {
-    ProviderEventObserved { kind } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind } =>
       match kind {
-        TurnCompleted => true
+        gunbc.roadmap.roadmap_provider_events.TurnCompleted => true
         _ => false
       }
     _ => false
@@ -470,10 +409,10 @@ test fn classify_claude_result_success_is_turn_completed() -> Bool {
 }
 
 test fn classify_claude_result_error_is_turn_failed() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":401}") {
-    ProviderEventObserved { kind } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error_status\":401}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind } =>
       match kind {
-        TurnFailed => true
+        gunbc.roadmap.roadmap_provider_events.TurnFailed => true
         _ => false
       }
     _ => false
@@ -481,10 +420,10 @@ test fn classify_claude_result_error_is_turn_failed() -> Bool {
 }
 
 test fn classify_claude_rate_limit_is_skipped() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"unifiedWindows\":{}}}") {
-    ProviderEventSkipped { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"unifiedWindows\":{}}}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventSkipped { reason } =>
       match reason {
-        SkipRateLimitEvent => true
+        gunbc.roadmap.roadmap_provider_events.SkipRateLimitEvent => true
         _ => false
       }
     _ => false
@@ -492,10 +431,10 @@ test fn classify_claude_rate_limit_is_skipped() -> Bool {
 }
 
 test fn classify_claude_user_without_tool_result_is_skipped() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"text\"}]}}") {
-    ProviderEventSkipped { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"text\"}]}}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventSkipped { reason } =>
       match reason {
-        SkipClaudeUserWithoutToolResult => true
+        gunbc.roadmap.roadmap_provider_events.SkipClaudeUserWithoutToolResult => true
         _ => false
       }
     _ => false
@@ -503,40 +442,40 @@ test fn classify_claude_user_without_tool_result_is_skipped() -> Bool {
 }
 
 test fn classify_unknown_event_type_is_refused() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"future.event\",\"value\":1}") {
-    ProviderEventLineRefused { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"future.event\",\"value\":1}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventLineRefused { reason } =>
       string_contains(s: reason, pattern: "unknown provider JSONL event type")
     _ => false
   }
 }
 
 test fn classify_malformed_claude_result_line_is_refused() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"result\"}") {
-    ProviderEventLineRefused { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"result\"}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventLineRefused { reason } =>
       string_contains(s: reason, pattern: "malformed Claude stream-json line")
     _ => false
   }
 }
 
 test fn classify_result_with_non_boolean_is_error_is_refused() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":\"yes\"}") {
-    ProviderEventLineRefused { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":\"yes\"}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventLineRefused { reason } =>
       string_contains(s: reason, pattern: "malformed Claude stream-json line")
     _ => false
   }
 }
 
 test fn classify_malformed_assistant_block_type_is_refused() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":1}]}}") {
-    ProviderEventLineRefused { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":1}]}}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventLineRefused { reason } =>
       string_contains(s: reason, pattern: "malformed Claude stream-json line")
     _ => false
   }
 }
 
 test fn classify_non_array_assistant_content_is_refused() -> Bool {
-  match classify_provider_event_line(raw: "{\"type\":\"assistant\",\"message\":{\"content\":\"tool_use\"}}") {
-    ProviderEventLineRefused { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"assistant\",\"message\":{\"content\":\"tool_use\"}}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventLineRefused { reason } =>
       string_contains(s: reason, pattern: "malformed Claude stream-json line")
     _ => false
   }
@@ -555,18 +494,18 @@ test fn jq_filter_bounds_claude_lines_and_classifies_none() -> Bool {
 }
 
 test fn jq_result_arm_does_not_fabricate_is_error_or_subtype() -> Bool {
-  let filter = codex_provider_event_projection_filter as String
+  let filter = gunbc.roadmap.roadmap_provider_events.codex_provider_event_projection_filter as String
   !string_contains(s: filter, pattern: "else true end")
     && string_contains(s: filter, pattern: "then {\"is_error\":.is_error} else {} end")
 }
 
 test fn supplied_claude_assistant_tool_use_is_running_command() -> Bool {
-  match classify_claude_code_stream_line(line: ClaudeCodeAssistantLine { has_tool_use: true }) {
-    ProviderEventObserved { kind } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_claude_code_stream_line(line: (extdeps.llm.claude_code_stream_json.ClaudeCodeAssistantLine { has_tool_use: true })) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind } =>
       match kind {
-        ItemStarted { activity } =>
+        gunbc.roadmap.roadmap_provider_events.ItemStarted { activity } =>
           match activity {
-            RunningCommand => true
+            gunbc.roadmap.roadmap_provider_events.RunningCommand => true
             _ => false
           }
         _ => false
@@ -576,12 +515,12 @@ test fn supplied_claude_assistant_tool_use_is_running_command() -> Bool {
 }
 
 test fn supplied_claude_assistant_without_tool_use_is_reporting() -> Bool {
-  match classify_claude_code_stream_line(line: ClaudeCodeAssistantLine { has_tool_use: false }) {
-    ProviderEventObserved { kind } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_claude_code_stream_line(line: (extdeps.llm.claude_code_stream_json.ClaudeCodeAssistantLine { has_tool_use: false })) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind } =>
       match kind {
-        ItemCompleted { activity } =>
+        gunbc.roadmap.roadmap_provider_events.ItemCompleted { activity } =>
           match activity {
-            Reporting => true
+            gunbc.roadmap.roadmap_provider_events.Reporting => true
             _ => false
           }
         _ => false
@@ -591,10 +530,10 @@ test fn supplied_claude_assistant_without_tool_use_is_reporting() -> Bool {
 }
 
 test fn supplied_claude_user_without_tool_result_is_skipped() -> Bool {
-  match classify_claude_code_stream_line(line: ClaudeCodeUserLine { has_tool_result: false }) {
-    ProviderEventSkipped { reason } =>
+  match gunbc.roadmap.roadmap_provider_events.classify_claude_code_stream_line(line: (extdeps.llm.claude_code_stream_json.ClaudeCodeUserLine { has_tool_result: false })) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventSkipped { reason } =>
       match reason {
-        SkipClaudeUserWithoutToolResult => true
+        gunbc.roadmap.roadmap_provider_events.SkipClaudeUserWithoutToolResult => true
         _ => false
       }
     _ => false
@@ -602,19 +541,19 @@ test fn supplied_claude_user_without_tool_result_is_skipped() -> Bool {
 }
 
 test fn supplied_claude_result_error_is_turn_failed() -> Bool {
-  match classify_claude_code_stream_line(
-    line: ClaudeCodeResultLine {
-      result: ClaudeCodeTurnResult {
+  match gunbc.roadmap.roadmap_provider_events.classify_claude_code_stream_line(
+    line: (extdeps.llm.claude_code_stream_json.ClaudeCodeResultLine {
+      result: (extdeps.llm.claude_code_stream_json.ClaudeCodeTurnResult {
         subtype: "success",
         is_error: true,
         terminal_reason: none,
         api_error_status: none,
-      },
-    },
+      }),
+    }),
   ) {
-    ProviderEventObserved { kind } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind } =>
       match kind {
-        TurnFailed => true
+        gunbc.roadmap.roadmap_provider_events.TurnFailed => true
         _ => false
       }
     _ => false
@@ -622,136 +561,136 @@ test fn supplied_claude_result_error_is_turn_failed() -> Bool {
 }
 
 test fn a_claude_stream_json_turn_is_read_as_provider_events_including_skipped_rate_limit() -> Bool {
-  let parsed = parse_codex_jsonl(
+  let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(
     text: "{\"type\":\"system\"}\n{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"unifiedWindows\":{}}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\"}]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}\n",
   )
   match parsed {
-    ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => false
-    ProviderEventsParsed { events } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events } =>
       count(events) == 3
-        && match provider_execution_state(parsed: parsed) {
-          ProviderCompleted { activity: _ } => true
+        && match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed) {
+          gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => true
           _ => false
         }
   }
 }
 
 test fn a_harness_tool_round_reaches_the_operator_as_its_own_activity() -> Bool {
-  let read_line = concat(join(harness_tool_round_events(
-    uses: [WireToolUseBlock { id: "toolu_1", name: harness_tool_wire_name(tool: ReadFileTool) as String, input: json_object([]) }],
+  let read_line = concat(join(gunbc.harness.harness_turn.harness_tool_round_events(
+    uses: [gunbc.harness.harness_wire.WireToolUseBlock { id: "toolu_1", name: gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: gunbc.harness.harness_tool_kind.ReadFileTool) as String, input: extdeps.languages.json.emit.json_object([]) }],
   ), "\n"), "\n")
   activity_of(text: read_line) == "Agent working · reading file"
 }
 
-data witness_terminal_states: List<ProviderExecutionState> = [
-  ProviderNotStarted,
-  ProviderStarting { activity: "agent started" },
-  ProviderAwaitingSeat { detail: "waiting for a seat" },
-  ProviderRunning { activity: "agent working" },
-  ProviderCompleted { activity: "Agent complete" },
-  ProviderFailed { activity: "agent turn failed", detail: "d" },
-  ProviderBudgetSpent { activity: "Agent stopped at its round budget", detail: "d" },
-  ProviderEventsRefused { activity: "Agent complete", detail: "d" },
+data witness_terminal_states: std.types.List<gunbc.roadmap.roadmap_provider_events.ProviderExecutionState> = [
+  gunbc.roadmap.roadmap_provider_events.ProviderNotStarted,
+  gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "agent started" },
+  gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "waiting for a seat" },
+  gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "agent working" },
+  gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Agent complete" },
+  gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "agent turn failed", detail: "d" },
+  gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: "Agent stopped at its round budget", detail: "d" },
+  gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "Agent complete", detail: "d" },
 ]
 
-data witness_fold_event: ProviderEvent = ProviderEvent { line_number: 1, raw: "x", kind: TurnStarted }
+data witness_fold_event: gunbc.roadmap.roadmap_provider_events.ProviderEvent = gunbc.roadmap.roadmap_provider_events.ProviderEvent { line_number: 1, raw: "x", kind: gunbc.roadmap.roadmap_provider_events.TurnStarted }
 
 test fn a_terminality_partition_names_the_five_classes() -> Bool {
-  match provider_execution_terminality(state: ProviderNotStarted) {
-    TerminalityNotStarted => true
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted) {
+    gunbc.roadmap.roadmap_provider_events.TerminalityNotStarted => true
     _ => false
   }
-    && match provider_execution_terminality(state: ProviderStarting { activity: "agent started" }) {
-         TerminalityWorking => true
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "agent started" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityWorking => true
          _ => false
        }
-    && match provider_execution_terminality(state: ProviderAwaitingSeat { detail: "waiting for a seat" }) {
-         TerminalityWorking => true
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "waiting for a seat" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityWorking => true
          _ => false
        }
-    && match provider_execution_terminality(state: ProviderRunning { activity: "agent working" }) {
-         TerminalityWorking => true
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "agent working" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityWorking => true
          _ => false
        }
-    && match provider_execution_terminality(state: ProviderCompleted { activity: "Codex turn complete" }) {
-         TerminalityCompleted { activity } => activity == "Codex turn complete"
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Codex turn complete" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity } => activity == "Codex turn complete"
          _ => false
        }
-    && match provider_execution_terminality(state: ProviderFailed { activity: "a", detail: "d" }) {
-         TerminalityRefused => true
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "a", detail: "d" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityRefused => true
          _ => false
        }
-    && match provider_execution_terminality(state: ProviderBudgetSpent { activity: "a", detail: "d" }) {
-         TerminalityRefused => true
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: "a", detail: "d" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityRefused => true
          _ => false
        }
-    && match provider_execution_terminality(state: ProviderEventsRefused { activity: "a", detail: "d" }) {
-         TerminalityEventsRefused => true
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "a", detail: "d" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => true
          _ => false
        }
 }
 
 test fn a_carried_detail_partition_names_the_four_detail_carrying_states() -> Bool {
   let carried = witness_terminal_states.filter(
-    s => match provider_execution_carried_detail(state: s) {
+    s => match gunbc.roadmap.roadmap_provider_events.provider_execution_carried_detail(state: s) {
            Present { value: _ } => true
            none => false
          },
   )
   count(carried) == 4
-    && match provider_execution_carried_detail(state: ProviderFailed { activity: "a", detail: "detail-9" }) {
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_carried_detail(state: (gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "a", detail: "detail-9" })) {
          Present { value: d } => d == "detail-9"
          none => false
        }
-    && match provider_execution_carried_detail(state: ProviderAwaitingSeat { detail: "seat-9" }) {
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_carried_detail(state: (gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "seat-9" })) {
          Present { value: d } => d == "seat-9"
          none => false
        }
-    && match provider_execution_carried_detail(state: ProviderRunning { activity: "a" }) {
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_carried_detail(state: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "a" })) {
          Present { value: _ } => false
          none => true
        }
 }
 
 test fn a_item_kind_partition_names_only_reporting() -> Bool {
-  let activities: List<ProviderItemActivity> = [
-    RunningCommand, EditingFiles, UsingConnectedTool, Searching, UpdatingPlan,
-    ReasoningItem, Reporting, HarnessReadingFile, HarnessWritingFile,
-    HarnessEditingFile, HarnessWaitingOnJobs, HarnessReadingJobOutput,
-    HarnessKillingJob, HarnessRefusingUnrecognizedTool, UnclassifiedItem,
+  let activities: std.types.List<gunbc.roadmap.roadmap_provider_events.ProviderItemActivity> = [
+    gunbc.roadmap.roadmap_provider_events.RunningCommand, gunbc.roadmap.roadmap_provider_events.EditingFiles, gunbc.roadmap.roadmap_provider_events.UsingConnectedTool, gunbc.roadmap.roadmap_provider_events.Searching, gunbc.roadmap.roadmap_provider_events.UpdatingPlan,
+    gunbc.roadmap.roadmap_provider_events.ReasoningItem, gunbc.roadmap.roadmap_provider_events.Reporting, gunbc.roadmap.roadmap_provider_events.HarnessReadingFile, gunbc.roadmap.roadmap_provider_events.HarnessWritingFile,
+    gunbc.roadmap.roadmap_provider_events.HarnessEditingFile, gunbc.roadmap.roadmap_provider_events.HarnessWaitingOnJobs, gunbc.roadmap.roadmap_provider_events.HarnessReadingJobOutput,
+    gunbc.roadmap.roadmap_provider_events.HarnessKillingJob, gunbc.roadmap.roadmap_provider_events.HarnessRefusingUnrecognizedTool, gunbc.roadmap.roadmap_provider_events.UnclassifiedItem,
   ]
-  count(activities.filter(a => match provider_item_activity_kind(activity: a) {
-                                 ItemKindReporting => true
-                                 ItemKindWorking => false
+  count(activities.filter(a => match gunbc.roadmap.roadmap_provider_events.provider_item_activity_kind(activity: a) {
+                                 gunbc.roadmap.roadmap_provider_events.ItemKindReporting => true
+                                 gunbc.roadmap.roadmap_provider_events.ItemKindWorking => false
                                })) == 1
-    && match provider_item_activity_kind(activity: Reporting) {
-         ItemKindReporting => true
-         ItemKindWorking => false
+    && match gunbc.roadmap.roadmap_provider_events.provider_item_activity_kind(activity: gunbc.roadmap.roadmap_provider_events.Reporting) {
+         gunbc.roadmap.roadmap_provider_events.ItemKindReporting => true
+         gunbc.roadmap.roadmap_provider_events.ItemKindWorking => false
        }
-    && match provider_item_activity_kind(activity: RunningCommand) {
-         ItemKindReporting => false
-         ItemKindWorking => true
+    && match gunbc.roadmap.roadmap_provider_events.provider_item_activity_kind(activity: gunbc.roadmap.roadmap_provider_events.RunningCommand) {
+         gunbc.roadmap.roadmap_provider_events.ItemKindReporting => false
+         gunbc.roadmap.roadmap_provider_events.ItemKindWorking => true
        }
 }
 
 test fn a_fold_event_is_locked_for_every_locked_class() -> Bool {
   witness_terminal_states.filter(
-    s => match provider_execution_terminality(state: s) {
-           TerminalityCompleted { activity: _ } => true
-           TerminalityRefused => true
-           TerminalityEventsRefused => true
-           TerminalityNotStarted => false
-           TerminalityWorking => false
+    s => match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: s) {
+           gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => true
+           gunbc.roadmap.roadmap_provider_events.TerminalityRefused => true
+           gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => true
+           gunbc.roadmap.roadmap_provider_events.TerminalityNotStarted => false
+           gunbc.roadmap.roadmap_provider_events.TerminalityWorking => false
          },
   ).all(
-    s => provider_execution_state_label(
-      state: provider_execution_fold_event(state: s, event: witness_fold_event),
-    ) == provider_execution_state_label(state: s),
+    s => gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(
+      state: gunbc.roadmap.roadmap_provider_events.provider_execution_fold_event(state: s, event: witness_fold_event),
+    ) == gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: s),
   ) && count(
     witness_terminal_states.filter(
-      s => match provider_execution_terminality(state: s) {
-             TerminalityNotStarted => true
-             TerminalityWorking => true
+      s => match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: s) {
+             gunbc.roadmap.roadmap_provider_events.TerminalityNotStarted => true
+             gunbc.roadmap.roadmap_provider_events.TerminalityWorking => true
              _ => false
            },
     ),
@@ -759,45 +698,45 @@ test fn a_fold_event_is_locked_for_every_locked_class() -> Bool {
 }
 
 test fn a_fold_event_names_the_reporting_item_completed_arm() -> Bool {
-  match provider_execution_fold_event(
-    state: ProviderNotStarted,
-    event: ProviderEvent { line_number: 1, raw: "x", kind: ItemCompleted { activity: Reporting } },
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_fold_event(
+    state: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted,
+    event: (gunbc.roadmap.roadmap_provider_events.ProviderEvent { line_number: 1, raw: "x", kind: (gunbc.roadmap.roadmap_provider_events.ItemCompleted { activity: gunbc.roadmap.roadmap_provider_events.Reporting }) }),
   ) {
-    ProviderRunning { activity } => activity == "Agent finishing"
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity == "Agent finishing"
     _ => false
   }
-    && match provider_execution_fold_event(
-         state: ProviderNotStarted,
-         event: ProviderEvent { line_number: 1, raw: "x", kind: ItemCompleted { activity: EditingFiles } },
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_fold_event(
+         state: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted,
+         event: (gunbc.roadmap.roadmap_provider_events.ProviderEvent { line_number: 1, raw: "x", kind: (gunbc.roadmap.roadmap_provider_events.ItemCompleted { activity: gunbc.roadmap.roadmap_provider_events.EditingFiles }) }),
        ) {
-         ProviderRunning { activity } => activity == "Agent working · editing files"
+         gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity == "Agent working · editing files"
          _ => false
        }
 }
 
 test fn a_detail_partition_fold_matches_the_detail_reader() -> Bool {
   witness_terminal_states.all(
-    s => match provider_execution_carried_detail(state: s) {
-           Present { value: d } => provider_execution_detail(state: s) == d
-           none => provider_execution_detail(state: s) == ""
+    s => match gunbc.roadmap.roadmap_provider_events.provider_execution_carried_detail(state: s) {
+           Present { value: d } => gunbc.roadmap.roadmap_provider_events.provider_execution_detail(state: s) == d
+           none => gunbc.roadmap.roadmap_provider_events.provider_execution_detail(state: s) == ""
          },
   )
 }
 
 test fn session_resumed_and_recovery_needed_lines_are_observed_not_refused() -> Bool {
-  (match classify_provider_event_line(raw: session_event_resumed(ordinal: 1, round: 2, cause: "engine refused")) {
-    ProviderEventObserved { kind: _ } => true
+  (match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 2, cause: "engine refused")) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: _ } => true
     _ => false
-  }) && (match classify_provider_event_line(raw: "{\"type\":\"turn.recovery_needed\",\"round\":2}") {
-    ProviderEventObserved { kind: _ } => true
+  }) && (match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"turn.recovery_needed\",\"round\":2}") {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: _ } => true
     _ => false
   })
 }
 
 test fn a_stream_carrying_the_recovery_pair_is_not_refused_and_leaves_the_state_unchanged() -> Bool {
-  let text = concat(concat("{\"type\":\"turn.started\"}\n", "{\"type\":\"turn.recovery_needed\",\"round\":2}\n"), concat(concat(session_event_resumed(ordinal: 1, round: 2, cause: "engine refused"), "\n"), "{\"type\":\"turn.completed\"}\n"))
-  match provider_execution_state(parsed: parse_codex_jsonl(text: text)) {
-    ProviderCompleted { activity: _ } => true
+  let text = concat(concat("{\"type\":\"turn.started\"}\n", "{\"type\":\"turn.recovery_needed\",\"round\":2}\n"), concat(concat(gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 2, cause: "engine refused"), "\n"), "{\"type\":\"turn.completed\"}\n"))
+  match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: text)) {
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => true
     _ => false
   }
 }

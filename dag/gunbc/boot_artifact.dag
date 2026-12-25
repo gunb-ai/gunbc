@@ -1,8 +1,5 @@
 module gunbc.boot_artifact
 
-import std.types { NonEmptyStr }
-import std.content_hash { ContentHash }
-import extdeps.toolchain.types { Architecture, X86_64, Aarch64, X86, Arm, Armv7, Mips, Mipsel, Mips64, Mips64el, Riscv64, Wasm32 }
 
 type BootPurpose
   = FastMemoryDiagnostic
@@ -18,11 +15,11 @@ type BootArtifactFormat
 
 type BootArtifact {
   purpose: BootPurpose
-  architecture: Architecture
-  digest: ContentHash
+  architecture: extdeps.toolchain.types.Architecture
+  digest: std.content_hash.ContentHash
   format: BootArtifactFormat
-  entrypoint: NonEmptyStr
-  build_identity: NonEmptyStr
+  entrypoint: std.types.NonEmptyStr
+  build_identity: std.types.NonEmptyStr
 }
 
 type IntakeArtifactSet {
@@ -32,20 +29,20 @@ type IntakeArtifactSet {
 
 type IntakeArtifactSelection
   = IntakeArtifactSelected { artifact: BootArtifact }
-  | IntakeArtifactNoneForArchitecture { architecture: Architecture }
+  | IntakeArtifactNoneForArchitecture { architecture: extdeps.toolchain.types.Architecture }
 
-fn intake_artifact_for(set: IntakeArtifactSet, architecture: Architecture) -> IntakeArtifactSelection {
+fn intake_artifact_for(set: IntakeArtifactSet, architecture: extdeps.toolchain.types.Architecture) -> IntakeArtifactSelection {
   match architecture {
-    X86_64 => IntakeArtifactSelected { artifact: set.x86_64 }
-    Aarch64 => IntakeArtifactSelected { artifact: set.aarch64 }
-    X86 => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Arm => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Armv7 => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Mips => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Mipsel => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Mips64 => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Mips64el => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Riscv64 => IntakeArtifactNoneForArchitecture { architecture: architecture }
-    Wasm32 => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.X86_64 => IntakeArtifactSelected { artifact: set.x86_64 }
+    extdeps.toolchain.types.Aarch64 => IntakeArtifactSelected { artifact: set.aarch64 }
+    extdeps.toolchain.types.X86 => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Arm => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Armv7 => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Mips => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Mipsel => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Mips64 => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Mips64el => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Riscv64 => IntakeArtifactNoneForArchitecture { architecture: architecture }
+    extdeps.toolchain.types.Wasm32 => IntakeArtifactNoneForArchitecture { architecture: architecture }
   }
 }

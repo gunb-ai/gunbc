@@ -1,29 +1,7 @@
 module test.claim.machine_intake.fan_observe_local_wet
 
-import gunbc.machine_intake.mtcollins1_probe_step { gunbc_ci_fan_outcome_line, gunbc_ci_mtcollins1_fan_boot_phase_outcome_statements, gunbc_ci_mtcollins1_probe_credential_statements }
-import gunbc.ci.ci_bash_step { gunbc_ci_bash_rendered }
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_mtcollins1_boot_step_if_observed }
-import std.process { ExitSuccess, ExitFailure }
-import std.measure { observation_round_count, second }
-import extdeps.shell
-import gunbc.machine_intake.bmc_fan_observation { SdrVerboseNotRequired, FanObservationRefused, FanObservationTaken, FanObservationSeries, FanObservationRound, ThermalUnreadable, FanSensorsUnreadable }
-import extdeps.bmc.ipmi_chassis_control { ChassisPowerRead }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.managed_host { managed_host_binding_for, managed_hosts }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.machine_intake.mtcollins1_fan_observe {
-  mtcollins1_fan_boot_phase_outcome_observed, mtcollins1_fan_boot_phase_outcome_refused, mtcollins1_fan_boot_phase_outcome_output,
-  mtcollins1_fan_observation_receipt_path, mtcollins1_fan_credential_fetch_status, mtcollins1_fan_credential_fetch_status_suffix,
-  FetchOk, FetchRefused, FetchStatusUnobserved,
-}
-import gunbc.machine_intake.fan_observe {
-  FanObserveAdmitted, FanObserveRefused, FanObservePolicy,
-  fan_boot_phase_refused_prefix, fan_boot_phase_taken_prefix, fan_boot_phase_unestablished_host_off_line, fan_observe_admission, fan_write_boot_phase_observation,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn fan_policy_phase_early_failure_specimen_leaves_no_residue() -> Bool {
   let stem = "eh810-fan-trap-specimen"
@@ -33,18 +11,18 @@ test fn fan_policy_phase_early_failure_specimen_leaves_no_residue() -> Bool {
     concat(stem, "-auth-header"),
     concat(stem, "-sm.json"),
     credential,
-    concat(credential, mtcollins1_fan_credential_fetch_status_suffix),
+    concat(credential, gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_fetch_status_suffix),
   ]
-  let probe_stmts = match gunbc_ci_mtcollins1_probe_credential_statements(stem: stem, typed_fetch_failure: true) { Accepted { value: v, diagnostics: _ } => v  Rejected { diagnostics: _ } => [] }
-  let prelude = match gunbc_ci_bash_rendered(stmts: probe_stmts, set_e: false) {
+  let probe_stmts = match gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_mtcollins1_probe_credential_statements(stem: stem, typed_fetch_failure: true) { Accepted { value: v, diagnostics: _ } => v  Rejected { diagnostics: _ } => [] }
+  let prelude = match gunbc.ci.ci_bash_step.gunbc_ci_bash_rendered(stmts: probe_stmts, set_e: false) {
     Accepted { diagnostics: _, value: t } => t
     Rejected { diagnostics: _ } => ""
   }
-  let written = Filesystem.Write(path: spec_path, content: prelude)
-  let planted = planted_paths |> all(p => Filesystem.Write(path: p, content: "planted-eh810-not-a-secret").success)
-  let run = shell.Exec.RunArgv(program: "bash" as NonEmptyStr, arguments: ["-c", concat(concat(concat("env -u WIF_ACCESS_TOKEN RUNNER_TEMP='.' bash '"), spec_path), "'")])
-  let every_temp_gone = planted_paths |> all(p => !Filesystem.Read(path: p).success)
-  let spec_gone = Filesystem.Delete(path: spec_path)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: spec_path, content: prelude)
+  let planted = planted_paths |> all(p => extdeps.filesystem.filesystem_io.Filesystem.Write(path: p, content: "planted-eh810-not-a-secret").success)
+  let run = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash" as std.types.NonEmptyStr, arguments: ["-c", concat(concat(concat("env -u WIF_ACCESS_TOKEN RUNNER_TEMP='.' bash '"), spec_path), "'")])
+  let every_temp_gone = planted_paths |> all(p => !extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).success)
+  let spec_gone = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: spec_path)
   written.success && planted && run.exit_code != 0 && every_temp_gone && spec_gone.success
 }
 
@@ -61,119 +39,119 @@ fn fan_boot_phase_tail_outcome(stem: String, receipt: String) -> FanTailOutcome 
 fn fan_boot_phase_tail_run(stem: String, receipt: String, plant: Bool, from_yml: Bool) -> FanTailOutcome {
   let spec_path = concat(stem, ".sh")
   let out_path = concat(stem, "-output")
-  let tail = match gunbc_ci_bash_rendered(stmts: gunbc_ci_mtcollins1_fan_boot_phase_outcome_statements(), set_e: false) {
+  let tail = match gunbc.ci.ci_bash_step.gunbc_ci_bash_rendered(stmts: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_mtcollins1_fan_boot_phase_outcome_statements(), set_e: false) {
     Accepted { diagnostics: _, value: t } => t
     Rejected { diagnostics: _ } => ""
   }
   let _ = if from_yml {
-    shell.Exec.RunArgv(program: "bash" as NonEmptyStr, arguments: ["-c", join(["{ echo 'set -euo pipefail'; sed -n '/--function mtcollins1_fan_observe_boot_phase_wet/,/^        env:/p' .github/workflows/fleet-converge.yml | sed '1d;$d' | sed 's/^          //'; } > '", spec_path, "'"], "")]).exit_code == 0
+    extdeps.shell.exec.shell.Exec.RunArgv(program: "bash" as std.types.NonEmptyStr, arguments: ["-c", join(["{ echo 'set -euo pipefail'; sed -n '/--function mtcollins1_fan_observe_boot_phase_wet/,/^        env:/p' .github/workflows/fleet-converge.yml | sed '1d;$d' | sed 's/^          //'; } > '", spec_path, "'"], "")]).exit_code == 0
   } else {
-    Filesystem.Write(path: spec_path, content: concat("set -euo pipefail\n", tail)).success
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: spec_path, content: concat("set -euo pipefail\n", tail)).success
   }
-  let _ = shell.Exec.RunArgv(program: "bash" as NonEmptyStr, arguments: ["-c", "mkdir -p target; rm -f target/mtcollins1-fan-observation.txt"])
-  let _ = if plant { Filesystem.Write(path: mtcollins1_fan_observation_receipt_path, content: receipt).success } else { true }
-  let _ = Filesystem.Write(path: out_path, content: "")
+  let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash" as std.types.NonEmptyStr, arguments: ["-c", "mkdir -p target; rm -f target/mtcollins1-fan-observation.txt"])
+  let _ = if plant { extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path, content: receipt).success } else { true }
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Write(path: out_path, content: "")
   let summary_path = concat(stem, "-summary")
-  let _ = Filesystem.Write(path: summary_path, content: "")
-  let run = shell.Exec.RunArgv(program: "bash" as NonEmptyStr, arguments: ["-c", join(["env GITHUB_OUTPUT='", out_path, "' GITHUB_STEP_SUMMARY='", summary_path, "' bash '", spec_path, "'"], "")])
-  let out = Filesystem.Read(path: out_path)
-  let summary = Filesystem.Read(path: summary_path)
-  let _ = Filesystem.Delete(path: summary_path)
-  let _ = Filesystem.Delete(path: spec_path)
-  let _ = Filesystem.Delete(path: out_path)
-  let _ = Filesystem.Delete(path: mtcollins1_fan_observation_receipt_path)
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Write(path: summary_path, content: "")
+  let run = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash" as std.types.NonEmptyStr, arguments: ["-c", join(["env GITHUB_OUTPUT='", out_path, "' GITHUB_STEP_SUMMARY='", summary_path, "' bash '", spec_path, "'"], "")])
+  let out = extdeps.filesystem.filesystem_io.Filesystem.Read(path: out_path)
+  let summary = extdeps.filesystem.filesystem_io.Filesystem.Read(path: summary_path)
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: summary_path)
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: spec_path)
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: out_path)
+  let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path)
   FanTailOutcome { exit_code: run.exit_code, output: out.content, summary: summary.content }
 }
 
 test fn a_modeled_refusal_makes_the_boot_ineligible_by_execution() -> Bool {
-  let refused = fan_boot_phase_tail_outcome(stem: "jc547-fan-refused", receipt: concat(fan_boot_phase_refused_prefix, " cause=jc547-claim-cause raw=[exit=1 stdout=[] stderr=[Error: Unable to establish IPMI v2 / RMCP+ session]]"))
+  let refused = fan_boot_phase_tail_outcome(stem: "jc547-fan-refused", receipt: concat(gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix, " cause=jc547-claim-cause raw=[exit=1 stdout=[] stderr=[Error: Unable to establish IPMI v2 / RMCP+ session]]"))
   refused.exit_code != 0
-    && string_contains(s: refused.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_refused))
-    && !string_contains(s: refused.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+    && string_contains(s: refused.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_refused))
+    && !string_contains(s: refused.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
     && string_contains(s: refused.summary, pattern: "Unable to establish IPMI v2 / RMCP+ session")
-    && string_contains(s: fleet_converge_mtcollins1_boot_step_if_observed, pattern: join(["steps.fan_policy_phase.outputs.", mtcollins1_fan_boot_phase_outcome_output, " == '", mtcollins1_fan_boot_phase_outcome_observed, "'"], ""))
+    && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_step_if_observed, pattern: join(["steps.fan_policy_phase.outputs.", gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_output, " == '", gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed, "'"], ""))
 }
 
-fn fan_real_writer_tail_outcome(stem: String, series: FanObservationSeries) -> FanTailOutcome {
-  let _ = shell.Exec.RunArgv(program: "bash" as NonEmptyStr, arguments: ["-c", "mkdir -p target"])
-  let admittable = filter(managed_hosts(), r => match fan_observe_admission(lookup: managed_host_binding_for(host: r.host as NonEmptyStr)) { FanObserveAdmitted { host: _ } => true  _ => false })
+fn fan_real_writer_tail_outcome(stem: String, series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries) -> FanTailOutcome {
+  let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash" as std.types.NonEmptyStr, arguments: ["-c", "mkdir -p target"])
+  let admittable = filter(gunbc.host.managed_host.managed_hosts(), r => match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: r.host as std.types.NonEmptyStr)) { gunbc.machine_intake.fan_observe.FanObserveAdmitted { host: _ } => true  _ => false })
   match admittable.first() {
-    Present { value: row } =>
-      match fan_observe_admission(lookup: managed_host_binding_for(host: row.host as NonEmptyStr)) {
-        FanObserveAdmitted { host: h } =>
-          match fan_write_boot_phase_observation(
+    std.optional.Present { value: row } =>
+      match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: row.host as std.types.NonEmptyStr)) {
+        gunbc.machine_intake.fan_observe.FanObserveAdmitted { host: h } =>
+          match gunbc.machine_intake.fan_observe.fan_write_boot_phase_observation(
             host: h,
-            policy: FanObservePolicy { rounds: observation_round_count(3), interval: second(5), transition_window: second(30), receipt_path: mtcollins1_fan_observation_receipt_path },
+            policy: (gunbc.machine_intake.fan_observe.FanObservePolicy { rounds: std.measure.observation_round_count(3), interval: std.measure.second(5), transition_window: std.measure.second(30), receipt_path: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path }),
             series: series,
           ) {
-            ExitSuccess =>
-              let written = Filesystem.Read(path: mtcollins1_fan_observation_receipt_path)
-              let _ = Filesystem.Delete(path: mtcollins1_fan_observation_receipt_path)
+            std.process.ExitSuccess =>
+              let written = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path)
+              let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path)
               let t = fan_boot_phase_tail_outcome(stem: stem, receipt: written.content)
               FanTailOutcome { exit_code: t.exit_code, output: t.output, summary: concat(t.summary, written.content) }
-            ExitFailure { code: _, reason: _ } => FanTailOutcome { exit_code: 99, output: "", summary: "writer failed" }
+            std.process.ExitFailure { code: _, reason: _ } => FanTailOutcome { exit_code: 99, output: "", summary: "writer failed" }
           }
-        FanObserveRefused { cause: _ } => FanTailOutcome { exit_code: 99, output: "", summary: "not admitted" }
+        gunbc.machine_intake.fan_observe.FanObserveRefused { cause: _ } => FanTailOutcome { exit_code: 99, output: "", summary: "not admitted" }
       }
-    Absent => FanTailOutcome { exit_code: 99, output: "", summary: "no admittable host" }
+    std.optional.Absent => FanTailOutcome { exit_code: 99, output: "", summary: "no admittable host" }
   }
 }
 
 test fn a_real_writer_refusal_makes_the_boot_ineligible_by_execution() -> Bool {
-  let o = fan_real_writer_tail_outcome(stem: "jc547-real-refused", series: FanObservationRefused { cause: "jc547-real-cause raw=[Unable to establish IPMI v2 / RMCP+ session]" as NonEmptyStr })
+  let o = fan_real_writer_tail_outcome(stem: "jc547-real-refused", series: gunbc.machine_intake.bmc_fan_observation.FanObservationRefused { cause: "jc547-real-cause raw=[Unable to establish IPMI v2 / RMCP+ session]" as std.types.NonEmptyStr })
   o.exit_code == 1
-    && string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_refused))
-    && !string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+    && string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_refused))
+    && !string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
     && string_contains(s: o.summary, pattern: "Unable to establish IPMI v2 / RMCP+ session")
 }
 
 test fn a_real_writer_taken_series_leaves_the_boot_eligible_by_execution() -> Bool {
-  let o = fan_real_writer_tail_outcome(stem: "jc547-real-taken", series: FanObservationTaken { rounds: [], interval: second(5) })
+  let o = fan_real_writer_tail_outcome(stem: "jc547-real-taken", series: gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: [], interval: std.measure.second(5) })
   o.exit_code == 0
-    && string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+    && string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
 }
 
 fn fan_tail_refuses(stem: String, receipt: String, plant: Bool, from_yml: Bool) -> Bool {
   let o = fan_boot_phase_tail_run(stem: stem, receipt: receipt, plant: plant, from_yml: from_yml)
   o.exit_code == 1
-    && string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_refused))
-    && !string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+    && string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_refused))
+    && !string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
 }
 
 fn fan_tail_admits(stem: String, from_yml: Bool) -> Bool {
-  let o = fan_boot_phase_tail_run(stem: stem, receipt: concat(fan_boot_phase_taken_prefix, "\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
-  o.exit_code == 0 && string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+  let o = fan_boot_phase_tail_run(stem: stem, receipt: concat(gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix, "\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
+  o.exit_code == 0 && string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
 }
 
 fn fan_tail_four_refusals(stem: String, from_yml: Bool) -> Bool {
-  fan_tail_refuses(stem: concat(stem, "-forged"), receipt: join([fan_boot_phase_refused_prefix, " cause=x raw=[exit=1 stdout=[\n", fan_boot_phase_taken_prefix, "\n] stderr=[]]"], ""), plant: true, from_yml: from_yml)
-    && fan_tail_refuses(stem: concat(stem, "-garbage"), receipt: concat(fan_boot_phase_taken_prefix, "Garbage\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
+  fan_tail_refuses(stem: concat(stem, "-forged"), receipt: join([gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix, " cause=x raw=[exit=1 stdout=[\n", gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix, "\n] stderr=[]]"], ""), plant: true, from_yml: from_yml)
+    && fan_tail_refuses(stem: concat(stem, "-garbage"), receipt: concat(gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix, "Garbage\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
     && fan_tail_refuses(stem: concat(stem, "-missing"), receipt: "", plant: false, from_yml: from_yml)
     && fan_tail_refuses(stem: concat(stem, "-other"), receipt: "SomethingElse rounds=3", plant: true, from_yml: from_yml)
-    && fan_tail_refuses(stem: concat(stem, "-hostoff-near"), receipt: concat(fan_boot_phase_unestablished_host_off_line, "X\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
+    && fan_tail_refuses(stem: concat(stem, "-hostoff-near"), receipt: concat(gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line, "X\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
 }
 
 fn fan_tail_admits_host_off(stem: String, from_yml: Bool) -> Bool {
-  let o = fan_boot_phase_tail_run(stem: stem, receipt: concat(fan_boot_phase_unestablished_host_off_line, "\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
-  o.exit_code == 0 && string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+  let o = fan_boot_phase_tail_run(stem: stem, receipt: concat(gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line, "\nFanObservation rounds=3"), plant: true, from_yml: from_yml)
+  o.exit_code == 0 && string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
 }
 
 test fn a_host_off_unestablished_receipt_leaves_the_boot_eligible_by_execution() -> Bool {
   fan_tail_admits_host_off(stem: "jc547-hostoff", from_yml: false) && fan_tail_admits_host_off(stem: "jc547-hostoff-yml", from_yml: true)
 }
 
-fn host_off_round(index: Int, power_on: Bool) -> FanObservationRound {
-  FanObservationRound { observed_at: "2026-10-17T00:00:00Z" as NonEmptyStr, round_index: index, chassis: ChassisPowerRead { power_on: power_on }, chassis_raw: "", thermal: ThermalUnreadable, fans: FanSensorsUnreadable, verbose: SdrVerboseNotRequired }
+fn host_off_round(index: Int, power_on: Bool) -> gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+  gunbc.machine_intake.bmc_fan_observation.FanObservationRound { observed_at: "2026-10-17T00:00:00Z" as std.types.NonEmptyStr, round_index: index, chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: power_on }, chassis_raw: "", thermal: gunbc.machine_intake.bmc_fan_observation.ThermalUnreadable, fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsUnreadable, verbose: gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired }
 }
 
 test fn a_real_writer_host_off_series_is_unestablished_and_boots_by_execution() -> Bool {
-  let off = fan_real_writer_tail_outcome(stem: "jc547-real-off", series: FanObservationTaken { rounds: [host_off_round(index: 0, power_on: false), host_off_round(index: 1, power_on: false)], interval: second(5) })
-  let mixed = fan_real_writer_tail_outcome(stem: "jc547-real-mixed", series: FanObservationTaken { rounds: [host_off_round(index: 0, power_on: false), host_off_round(index: 1, power_on: true)], interval: second(5) })
+  let off = fan_real_writer_tail_outcome(stem: "jc547-real-off", series: gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: [host_off_round(index: 0, power_on: false), host_off_round(index: 1, power_on: false)], interval: std.measure.second(5) })
+  let mixed = fan_real_writer_tail_outcome(stem: "jc547-real-mixed", series: gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: [host_off_round(index: 0, power_on: false), host_off_round(index: 1, power_on: true)], interval: std.measure.second(5) })
   off.exit_code == 0 && mixed.exit_code == 0
-    && string_contains(s: off.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
-    && string_contains(s: off.summary, pattern: concat(fan_boot_phase_unestablished_host_off_line, "\n"))
-    && !string_contains(s: mixed.summary, pattern: fan_boot_phase_unestablished_host_off_line)
-    && string_contains(s: mixed.summary, pattern: fan_boot_phase_taken_prefix)
+    && string_contains(s: off.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
+    && string_contains(s: off.summary, pattern: concat(gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line, "\n"))
+    && !string_contains(s: mixed.summary, pattern: gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line)
+    && string_contains(s: mixed.summary, pattern: gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix)
 }
 
 test fn the_tail_admits_only_an_exact_first_line_by_execution() -> Bool {
@@ -185,9 +163,9 @@ test fn the_committed_yml_tail_admits_only_an_exact_first_line_by_execution() ->
 }
 
 test fn an_observed_reading_leaves_the_boot_eligible_by_execution() -> Bool {
-  let observed = fan_boot_phase_tail_outcome(stem: "jc547-fan-observed", receipt: concat(fan_boot_phase_taken_prefix, "\nFanObservation rounds=3"))
+  let observed = fan_boot_phase_tail_outcome(stem: "jc547-fan-observed", receipt: concat(gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix, "\nFanObservation rounds=3"))
   observed.exit_code == 0
-    && string_contains(s: observed.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+    && string_contains(s: observed.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
     && fan_boot_phase_tail_outcome(stem: "jc547-fan-unrecognized", receipt: "SomethingElse rounds=3").exit_code != 0
 }
 
@@ -195,24 +173,24 @@ test fn fan_policy_phase_fetch_status_folds_three_arms_by_real_execution() -> Bo
   let ok_credential = "eh810-fan-fetch-status-claim-credential"
   let bad_credential = "eh810-fan-fetch-status-claim-other"
   let absent_credential = "eh810-fan-fetch-status-claim-absent"
-  let ok_path = concat(ok_credential, mtcollins1_fan_credential_fetch_status_suffix)
-  let bad_path = concat(bad_credential, mtcollins1_fan_credential_fetch_status_suffix)
-  let ok_write = Filesystem.Write(path: ok_path, content: "ok")
-  let bad_write = Filesystem.Write(path: bad_path, content: "fetch-failed")
-  let ok_reads_ok = ok_write.success && mtcollins1_fan_credential_fetch_status(credential_path: ok_credential) == FetchOk
-  let bad_reads_refused = bad_write.success && mtcollins1_fan_credential_fetch_status(credential_path: bad_credential) == FetchRefused
-  let absent_reads_unobserved = mtcollins1_fan_credential_fetch_status(credential_path: absent_credential) == FetchStatusUnobserved
-  let ok_clean = Filesystem.Delete(path: ok_path)
-  let bad_clean = Filesystem.Delete(path: bad_path)
+  let ok_path = concat(ok_credential, gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_fetch_status_suffix)
+  let bad_path = concat(bad_credential, gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_fetch_status_suffix)
+  let ok_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: ok_path, content: "ok")
+  let bad_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: bad_path, content: "fetch-failed")
+  let ok_reads_ok = ok_write.success && gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_fetch_status(credential_path: ok_credential) == gunbc.machine_intake.mtcollins1_fan_observe.FetchOk
+  let bad_reads_refused = bad_write.success && gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_fetch_status(credential_path: bad_credential) == gunbc.machine_intake.mtcollins1_fan_observe.FetchRefused
+  let absent_reads_unobserved = gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_fetch_status(credential_path: absent_credential) == gunbc.machine_intake.mtcollins1_fan_observe.FetchStatusUnobserved
+  let ok_clean = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: ok_path)
+  let bad_clean = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: bad_path)
   ok_reads_ok && bad_reads_refused && absent_reads_unobserved && ok_clean.success && bad_clean.success
 }
 
 test fn the_boot_phase_still_skips_the_verbose_read_with_the_host_off_by_execution() -> Bool {
   let o = fan_real_writer_tail_outcome(
     stem: "jc547-m2a-boot-skip",
-    series: FanObservationTaken {
+    series: gunbc.machine_intake.bmc_fan_observation.FanObservationTaken {
       rounds: [host_off_round(index: 0, power_on: false), host_off_round(index: 1, power_on: false), host_off_round(index: 2, power_on: false)],
-      interval: second(5),
+      interval: std.measure.second(5),
     },
   )
   o.exit_code == 0
@@ -220,5 +198,5 @@ test fn the_boot_phase_still_skips_the_verbose_read_with_the_host_off_by_executi
     && !string_contains(s: o.summary, pattern: "verbose_record=")
     && !string_contains(s: o.summary, pattern: "verbose_raw=")
     && !string_contains(s: o.summary, pattern: "verbose_sdr=captured")
-    && string_contains(s: o.output, pattern: gunbc_ci_fan_outcome_line(outcome: mtcollins1_fan_boot_phase_outcome_observed))
+    && string_contains(s: o.output, pattern: gunbc.machine_intake.mtcollins1_probe_step.gunbc_ci_fan_outcome_line(outcome: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_boot_phase_outcome_observed))
 }

@@ -1,78 +1,25 @@
 module test.claim.typed_remote_file_converge_witness
 
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name }
-import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualified }
-import std.types { Bool, String, NonEmptyStr, FilePath, List }
-import gunbc.file_access { FileTreeScope }
-import std.materialization_ladder { string_list_contains }
-import std.measure { second }
-import gunbc.fleet.fleet_generation_execution { fleet_generation_lock }
-import gunbc.fleet.fleet_known_hosts_anchor { SshTarget, ssh_target_wire }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture {
-  fleet_ssh_execution_context_hermetic_witness_fixture,
-}
-import gunbc.typed_remote_file_write {
-  TypedRemoteFileWrite,
-  TypedRemoteFileWriteAdmission,
-  TypedRemoteFileWriteAdmitted,
-  TypedRemoteFileWriteAdmissionRefused,
-  RemoteFileMode,
-  RemoteFileModeOwnerReadWrite,
-  RemoteFileModeOwnerReadWriteGroupRead,
-  RemoteFileModeOwnerReadWriteWorldRead,
-  RemoteFileAsSessionPrincipal,
-  RemoteFileViaNonInteractiveSudo,
-  remote_file_privileged_argv,
-  remote_file_mode_octal,
-  typed_remote_file_staging_path,
-  typed_remote_file_stage_argv,
-  typed_remote_file_unlink_staging_argv,
-  typed_remote_file_fresh_staging_steps,
-  typed_remote_file_pre_compare_steps,
-  typed_remote_file_chmod_argv,
-  typed_remote_file_rename_argv,
-  typed_remote_file_compare_argv,
-  classify_typed_remote_file_comparison,
-  converge_typed_remote_file,
-  typed_remote_file_pre_compare_steps,
-  RemoteFileValidation,
-  NoValidation,
-  VisudoCheck,
-  DestinationUnchangedUntilRename,
-  RemoteFileLock,
-  NoFileLock,
-  FleetHostLock,
-  typed_remote_file_locked_step_argv,
-  RemoteFileModeOwnerGroupRead,
-  TypedRemoteFileConvergence,
-  TypedRemoteFileConverged,
-  TypedRemoteFileConvergenceRefused,
-  RemoteFileComparisonReport,
-  ComparisonIdentical,
-  ComparisonDiffers,
-  ComparisonUnavailable,
-  typed_remote_file_write_seal,
-}
 
-data unit_dir_scope: FileTreeScope = FileTreeScope { root_path: "/home/gunbc/.config/systemd/user" as NonEmptyStr }
+data unit_dir_scope: gunbc.file_access.FileTreeScope = gunbc.file_access.FileTreeScope { root_path: "/home/gunbc/.config/systemd/user" as std.types.NonEmptyStr }
 
-data subject_path: FilePath = "/home/gunbc/.config/systemd/user/gunbc-serving.service" as FilePath
+data subject_path: std.types.FilePath = "/home/gunbc/.config/systemd/user/gunbc-serving.service" as std.types.FilePath
 
-data witness_converge_ssh_target: SshTarget = SshTarget {
-  address: socket_address(host: host_by_name(name: HostName { name: DomainName { labels: ["srv-test" as DnsLabel, "example" as DnsLabel] }, qualification: PartiallyQualified }), port: 22),
-  principal: "gunbc-automation" as NonEmptyStr,
+data witness_converge_ssh_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget = gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+  address: extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: ["srv-test" as extdeps.dns.domain_name.DnsLabel, "example" as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified }), port: 22),
+  principal: "gunbc-automation" as std.types.NonEmptyStr,
 }
 
 data subject_content: String = "[Unit]\nDescription=gunbc serving\n\n[Service]\nExecStart=/usr/bin/true\n"
 
-fn subject_write() -> TypedRemoteFileWrite? {
-  match typed_remote_file_write_seal(
+fn subject_write() -> gunbc.typed_remote_file_write.TypedRemoteFileWrite? {
+  match gunbc.typed_remote_file_write.typed_remote_file_write_seal(
     path: subject_path,
     content: subject_content,
     allowed_scope: unit_dir_scope,
   ) {
-    TypedRemoteFileWriteAdmitted { write: w } => Present { value: w }
-    TypedRemoteFileWriteAdmissionRefused { cause: _ } => none
+    gunbc.typed_remote_file_write.TypedRemoteFileWriteAdmitted { write: w } => Present { value: w }
+    gunbc.typed_remote_file_write.TypedRemoteFileWriteAdmissionRefused { cause: _ } => none
   }
 }
 
@@ -80,7 +27,7 @@ test fn the_staging_path_is_a_sibling_of_the_destination() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      typed_remote_file_staging_path(write: w)
+      gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w)
         == concat(subject_path as String, ".gunbc-staging")
   }
 }
@@ -89,8 +36,8 @@ test fn unlink_staging_removes_the_staging_name_without_a_shell() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      typed_remote_file_unlink_staging_argv(write: w)
-        == ["rm", "-f", "--", typed_remote_file_staging_path(write: w)]
+      gunbc.typed_remote_file_write.typed_remote_file_unlink_staging_argv(write: w)
+        == ["rm", "-f", "--", gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w)]
   }
 }
 
@@ -98,12 +45,12 @@ test fn fresh_staging_unlinks_before_dd() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } => {
-      let steps = typed_remote_file_fresh_staging_steps(write: w)
-      let pre = typed_remote_file_pre_compare_steps(write: w, mode: RemoteFileModeOwnerReadWrite, validation: NoValidation)
+      let steps = gunbc.typed_remote_file_write.typed_remote_file_fresh_staging_steps(write: w)
+      let pre = gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWrite, validation: gunbc.typed_remote_file_write.NoValidation)
       map(steps, s => s.step) == ["unlink-staging", "stage"]
         && map(steps, s => s.argv) == [
-          typed_remote_file_unlink_staging_argv(write: w),
-          typed_remote_file_stage_argv(write: w),
+          gunbc.typed_remote_file_write.typed_remote_file_unlink_staging_argv(write: w),
+          gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w),
         ]
         && map(pre, s => s.step) == ["unlink-staging", "stage", "mode", "rename"]
     }
@@ -114,8 +61,8 @@ test fn the_stage_step_writes_to_staging_never_the_destination() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } => {
-      let argv = typed_remote_file_stage_argv(write: w)
-      argv == ["dd", "status=none", "conv=fsync", concat("of=", typed_remote_file_staging_path(write: w))]
+      let argv = gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w)
+      argv == ["dd", "status=none", "conv=fsync", concat("of=", gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w))]
     }
   }
 }
@@ -124,10 +71,10 @@ test fn the_stage_step_does_not_echo_content_back() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } => {
-      let argv = typed_remote_file_stage_argv(write: w)
-      !string_list_contains(xs: argv, wanted: "tee")
-        && string_list_contains(xs: argv, wanted: "dd")
-        && string_list_contains(xs: argv, wanted: "status=none")
+      let argv = gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w)
+      !std.materialization_ladder.string_list_contains(xs: argv, wanted: "tee")
+        && std.materialization_ladder.string_list_contains(xs: argv, wanted: "dd")
+        && std.materialization_ladder.string_list_contains(xs: argv, wanted: "status=none")
     }
   }
 }
@@ -136,8 +83,8 @@ test fn the_mode_is_set_on_staging_before_the_rename() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      typed_remote_file_chmod_argv(write: w, mode: RemoteFileModeOwnerReadWriteWorldRead)
-        == ["chmod", "644", typed_remote_file_staging_path(write: w)]
+      gunbc.typed_remote_file_write.typed_remote_file_chmod_argv(write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead)
+        == ["chmod", "644", gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w)]
   }
 }
 
@@ -145,8 +92,8 @@ test fn the_rename_moves_staging_onto_the_destination() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      typed_remote_file_rename_argv(write: w)
-        == ["mv", "-fT", typed_remote_file_staging_path(write: w), subject_path as String]
+      gunbc.typed_remote_file_write.typed_remote_file_rename_argv(write: w)
+        == ["mv", "-fT", gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w), subject_path as String]
   }
 }
 
@@ -154,9 +101,9 @@ test fn the_comparison_reads_the_destination_not_the_staging_file() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } => {
-      let argv = typed_remote_file_compare_argv(write: w)
+      let argv = gunbc.typed_remote_file_write.typed_remote_file_compare_argv(write: w)
       argv == ["cmp", "-s", "-", subject_path as String]
-        && !string_list_contains(xs: argv, wanted: typed_remote_file_staging_path(write: w))
+        && !std.materialization_ladder.string_list_contains(xs: argv, wanted: gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w))
     }
   }
 }
@@ -165,8 +112,8 @@ test fn the_comparison_takes_the_declared_side_from_stdin() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      string_list_contains(xs: typed_remote_file_compare_argv(write: w), wanted: "-")
-        && !string_list_contains(xs: typed_remote_file_compare_argv(write: w), wanted: "cat")
+      std.materialization_ladder.string_list_contains(xs: gunbc.typed_remote_file_write.typed_remote_file_compare_argv(write: w), wanted: "-")
+        && !std.materialization_ladder.string_list_contains(xs: gunbc.typed_remote_file_write.typed_remote_file_compare_argv(write: w), wanted: "cat")
   }
 }
 
@@ -174,10 +121,10 @@ test fn the_session_principal_leaves_every_leg_as_built() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      remote_file_privileged_argv(privilege: RemoteFileAsSessionPrincipal, argv: typed_remote_file_stage_argv(write: w))
-        == typed_remote_file_stage_argv(write: w)
-        && remote_file_privileged_argv(privilege: RemoteFileAsSessionPrincipal, argv: typed_remote_file_compare_argv(write: w))
-        == typed_remote_file_compare_argv(write: w)
+      gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileAsSessionPrincipal, argv: gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w))
+        == gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w)
+        && gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileAsSessionPrincipal, argv: gunbc.typed_remote_file_write.typed_remote_file_compare_argv(write: w))
+        == gunbc.typed_remote_file_write.typed_remote_file_compare_argv(write: w)
   }
 }
 
@@ -185,32 +132,32 @@ test fn the_sudo_arm_prefixes_every_leg_non_interactively() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      remote_file_privileged_argv(privilege: RemoteFileViaNonInteractiveSudo, argv: typed_remote_file_unlink_staging_argv(write: w))
-        == concat(["/usr/bin/sudo", "-n"], typed_remote_file_unlink_staging_argv(write: w))
-        && remote_file_privileged_argv(privilege: RemoteFileViaNonInteractiveSudo, argv: typed_remote_file_stage_argv(write: w))
-        == concat(["/usr/bin/sudo", "-n"], typed_remote_file_stage_argv(write: w))
-        && remote_file_privileged_argv(privilege: RemoteFileViaNonInteractiveSudo, argv: typed_remote_file_rename_argv(write: w))
-        == concat(["/usr/bin/sudo", "-n"], typed_remote_file_rename_argv(write: w))
-        && remote_file_privileged_argv(privilege: RemoteFileViaNonInteractiveSudo, argv: typed_remote_file_compare_argv(write: w))
-        == concat(["/usr/bin/sudo", "-n"], typed_remote_file_compare_argv(write: w))
-        && !string_list_contains(
-          xs: remote_file_privileged_argv(privilege: RemoteFileViaNonInteractiveSudo, argv: typed_remote_file_stage_argv(write: w)),
+      gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo, argv: gunbc.typed_remote_file_write.typed_remote_file_unlink_staging_argv(write: w))
+        == concat(["/usr/bin/sudo", "-n"], gunbc.typed_remote_file_write.typed_remote_file_unlink_staging_argv(write: w))
+        && gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo, argv: gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w))
+        == concat(["/usr/bin/sudo", "-n"], gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w))
+        && gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo, argv: gunbc.typed_remote_file_write.typed_remote_file_rename_argv(write: w))
+        == concat(["/usr/bin/sudo", "-n"], gunbc.typed_remote_file_write.typed_remote_file_rename_argv(write: w))
+        && gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo, argv: gunbc.typed_remote_file_write.typed_remote_file_compare_argv(write: w))
+        == concat(["/usr/bin/sudo", "-n"], gunbc.typed_remote_file_write.typed_remote_file_compare_argv(write: w))
+        && !std.materialization_ladder.string_list_contains(
+          xs: gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo, argv: gunbc.typed_remote_file_write.typed_remote_file_stage_argv(write: w)),
           wanted: "-S",
         )
   }
 }
 
 test fn the_modes_render_their_octals() -> Bool {
-  remote_file_mode_octal(mode: RemoteFileModeOwnerReadWrite) == "600"
-    && remote_file_mode_octal(mode: RemoteFileModeOwnerReadWriteGroupRead) == "640"
-    && remote_file_mode_octal(mode: RemoteFileModeOwnerReadWriteWorldRead) == "644"
+  gunbc.typed_remote_file_write.remote_file_mode_octal(mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWrite) == "600"
+    && gunbc.typed_remote_file_write.remote_file_mode_octal(mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteGroupRead) == "640"
+    && gunbc.typed_remote_file_write.remote_file_mode_octal(mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead) == "644"
 }
 
-fn classify(exit_code: Int, stderr: String) -> RemoteFileComparisonReport {
+fn classify(exit_code: Int, stderr: String) -> gunbc.typed_remote_file_write.RemoteFileComparisonReport {
   match subject_write() {
-    Absent => ComparisonUnavailable { reason: "fixture: seal refused" }
+    Absent => gunbc.typed_remote_file_write.ComparisonUnavailable { reason: "fixture: seal refused" }
     Present { value: w } =>
-      classify_typed_remote_file_comparison(
+      gunbc.typed_remote_file_write.classify_typed_remote_file_comparison(
         write: w,
         compare_exit_code: exit_code,
         compare_stderr: stderr,
@@ -218,38 +165,38 @@ fn classify(exit_code: Int, stderr: String) -> RemoteFileComparisonReport {
   }
 }
 
-fn report_reason(r: RemoteFileComparisonReport) -> String {
+fn report_reason(r: gunbc.typed_remote_file_write.RemoteFileComparisonReport) -> String {
   match r {
-    ComparisonIdentical => ""
-    ComparisonDiffers { reason: why } => why
-    ComparisonUnavailable { reason: why } => why
+    gunbc.typed_remote_file_write.ComparisonIdentical => ""
+    gunbc.typed_remote_file_write.ComparisonDiffers { reason: why } => why
+    gunbc.typed_remote_file_write.ComparisonUnavailable { reason: why } => why
   }
 }
 
 test fn a_literal_success_exit_outside_the_effect_runner_yields_only_a_report() -> Bool {
   match classify(exit_code: 0, stderr: "") {
-    ComparisonIdentical => true
-    ComparisonDiffers { reason: _ } => false
-    ComparisonUnavailable { reason: _ } => false
+    gunbc.typed_remote_file_write.ComparisonIdentical => true
+    gunbc.typed_remote_file_write.ComparisonDiffers { reason: _ } => false
+    gunbc.typed_remote_file_write.ComparisonUnavailable { reason: _ } => false
   }
 }
 
 test fn a_destination_cmp_calls_different_refuses() -> Bool {
   match classify(exit_code: 1, stderr: "") {
-    ComparisonDiffers { reason: _ } => true
-    ComparisonIdentical => false
-    ComparisonUnavailable { reason: _ } => false
+    gunbc.typed_remote_file_write.ComparisonDiffers { reason: _ } => true
+    gunbc.typed_remote_file_write.ComparisonIdentical => false
+    gunbc.typed_remote_file_write.ComparisonUnavailable { reason: _ } => false
   }
 }
 
 test fn a_comparison_that_could_not_run_refuses_separately_from_a_difference() -> Bool {
   let c = classify(exit_code: 2, stderr: "cmp: No such file or directory")
   match c {
-    ComparisonUnavailable { reason: _ } =>
+    gunbc.typed_remote_file_write.ComparisonUnavailable { reason: _ } =>
       string_contains(report_reason(r: c), "No such file or directory")
         && string_contains(report_reason(r: c), "could not compare")
-    ComparisonIdentical => false
-    ComparisonDiffers { reason: _ } => false
+    gunbc.typed_remote_file_write.ComparisonIdentical => false
+    gunbc.typed_remote_file_write.ComparisonDiffers { reason: _ } => false
   }
 }
 
@@ -264,22 +211,22 @@ test fn the_difference_and_the_error_do_not_render_the_same_reason() -> Bool {
 test fn the_converge_route_yields_a_receipt_naming_the_exact_write_and_target() -> Bool {
   match subject_write() {
     Present { value: w } =>
-      match fleet_ssh_execution_context_hermetic_witness_fixture() {
+      match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
         Present { value: context } =>
-          match converge_typed_remote_file(
+          match gunbc.typed_remote_file_write.converge_typed_remote_file(
             target: witness_converge_ssh_target,
             context: context,
-            admission: TypedRemoteFileWriteAdmitted { write: w },
-            mode: RemoteFileModeOwnerReadWrite,
-            privilege: RemoteFileAsSessionPrincipal,
-            validation: NoValidation,
+            admission: (gunbc.typed_remote_file_write.TypedRemoteFileWriteAdmitted { write: w }),
+            mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWrite,
+            privilege: gunbc.typed_remote_file_write.RemoteFileAsSessionPrincipal,
+            validation: gunbc.typed_remote_file_write.NoValidation,
           ) {
-            TypedRemoteFileConverged { converged: c } =>
+            gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: c } =>
               ((c.write.path as String) == (subject_path as String))
                 && (c.write.content == subject_content)
-                && ((ssh_target_wire(target: c.target) as String) == (ssh_target_wire(target: witness_converge_ssh_target) as String))
+                && ((gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: c.target) as String) == (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: witness_converge_ssh_target) as String))
                 && ((c.target.principal as String) == (witness_converge_ssh_target.principal as String))
-            TypedRemoteFileConvergenceRefused { step: _, reason: _ } => false
+            gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: _, reason: _ } => false
           }
         Absent => false
       }
@@ -291,12 +238,12 @@ test fn visudo_validates_the_staged_file_before_the_rename() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } => {
-      let steps = typed_remote_file_pre_compare_steps(write: w, mode: RemoteFileModeOwnerGroupRead, validation: VisudoCheck)
+      let steps = gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerGroupRead, validation: gunbc.typed_remote_file_write.VisudoCheck)
       let names = map(steps, s => s.step)
       let validate = filter(steps, s => s.step == "validate")
       names == ["unlink-staging", "stage", "mode", "validate", "rename"]
-        && map(validate, s => s.argv) == [["/usr/sbin/visudo", "-cf", typed_remote_file_staging_path(write: w)]]
-        && !string_list_contains(xs: fold(validate, init: [], f: (acc, s) => concat(acc, s.argv)), wanted: subject_path as String)
+        && map(validate, s => s.argv) == [["/usr/sbin/visudo", "-cf", gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w)]]
+        && !std.materialization_ladder.string_list_contains(xs: fold(validate, init: [], f: (acc, s) => concat(acc, s.argv)), wanted: subject_path as String)
     }
   }
 }
@@ -305,7 +252,7 @@ test fn no_validation_adds_no_step() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      map(typed_remote_file_pre_compare_steps(write: w, mode: RemoteFileModeOwnerReadWrite, validation: NoValidation), s => s.step)
+      map(gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWrite, validation: gunbc.typed_remote_file_write.NoValidation), s => s.step)
         == ["unlink-staging", "stage", "mode", "rename"]
   }
 }
@@ -314,60 +261,60 @@ test fn a_sudoers_readback_mismatch_refuses_at_compare() -> Bool {
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      (match classify_typed_remote_file_comparison(write: w, compare_exit_code: 1, compare_stderr: "") {
-        ComparisonDiffers { reason: _ } => true
-        ComparisonIdentical => false
-        ComparisonUnavailable { reason: _ } => false
+      (match gunbc.typed_remote_file_write.classify_typed_remote_file_comparison(write: w, compare_exit_code: 1, compare_stderr: "") {
+        gunbc.typed_remote_file_write.ComparisonDiffers { reason: _ } => true
+        gunbc.typed_remote_file_write.ComparisonIdentical => false
+        gunbc.typed_remote_file_write.ComparisonUnavailable { reason: _ } => false
       })
-        && (match classify_typed_remote_file_comparison(write: w, compare_exit_code: 2, compare_stderr: "sudo: a password is required") {
-          ComparisonUnavailable { reason: _ } => true
-          ComparisonIdentical => false
-          ComparisonDiffers { reason: _ } => false
+        && (match gunbc.typed_remote_file_write.classify_typed_remote_file_comparison(write: w, compare_exit_code: 2, compare_stderr: "sudo: a password is required") {
+          gunbc.typed_remote_file_write.ComparisonUnavailable { reason: _ } => true
+          gunbc.typed_remote_file_write.ComparisonIdentical => false
+          gunbc.typed_remote_file_write.ComparisonDiffers { reason: _ } => false
         })
   }
 }
 
 test fn the_locked_route_wraps_the_step_as_flocks_trailing_command() -> Bool {
-  typed_remote_file_locked_step_argv(
-    lock: FleetHostLock {
-      lock_path: fleet_generation_lock as NonEmptyStr,
-      wait: second(count: 120),
+  gunbc.typed_remote_file_write.typed_remote_file_locked_step_argv(
+    lock: gunbc.typed_remote_file_write.FleetHostLock {
+      lock_path: gunbc.fleet.fleet_generation_execution.fleet_generation_lock as std.types.NonEmptyStr,
+      wait: std.measure.second(count: 120),
       conflict_exit_code: 75,
     },
-    privilege: RemoteFileViaNonInteractiveSudo,
+    privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
     argv: ["dd", "status=none", "conv=fsync", "of=/etc/subuid.gunbc-staging"],
   ) == [
     "/usr/bin/sudo", "-n",
     "/usr/bin/flock", "--exclusive", "--wait", "120", "--conflict-exit-code", "75",
-    fleet_generation_lock,
+    gunbc.fleet.fleet_generation_execution.fleet_generation_lock,
     "dd", "status=none", "conv=fsync", "of=/etc/subuid.gunbc-staging",
   ]
 }
 
 test fn the_locked_route_flocks_the_fleet_generation_lock_path() -> Bool {
-  let wrapped = typed_remote_file_locked_step_argv(
-    lock: FleetHostLock {
-      lock_path: fleet_generation_lock as NonEmptyStr,
-      wait: second(count: 120),
+  let wrapped = gunbc.typed_remote_file_write.typed_remote_file_locked_step_argv(
+    lock: gunbc.typed_remote_file_write.FleetHostLock {
+      lock_path: gunbc.fleet.fleet_generation_execution.fleet_generation_lock as std.types.NonEmptyStr,
+      wait: std.measure.second(count: 120),
       conflict_exit_code: 75,
     },
-    privilege: RemoteFileViaNonInteractiveSudo,
+    privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
     argv: ["true"],
   )
-  string_list_contains(xs: wrapped, wanted: fleet_generation_lock)
-    && string_list_contains(xs: wrapped, wanted: "/usr/bin/flock")
+  std.materialization_ladder.string_list_contains(xs: wrapped, wanted: gunbc.fleet.fleet_generation_execution.fleet_generation_lock)
+    && std.materialization_ladder.string_list_contains(xs: wrapped, wanted: "/usr/bin/flock")
 }
 
 test fn the_unlocked_route_adds_no_flock_at_all() -> Bool {
-  typed_remote_file_locked_step_argv(
-    lock: NoFileLock,
-    privilege: RemoteFileViaNonInteractiveSudo,
+  gunbc.typed_remote_file_write.typed_remote_file_locked_step_argv(
+    lock: gunbc.typed_remote_file_write.NoFileLock,
+    privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
     argv: ["mv", "-f", "/etc/subuid.gunbc-staging", "/etc/subuid"],
   ) == ["/usr/bin/sudo", "-n", "mv", "-f", "/etc/subuid.gunbc-staging", "/etc/subuid"]
 }
 
-fn subordinate_validation() -> RemoteFileValidation {
-  DestinationUnchangedUntilRename { expected: "ghrunner:100000:65536" }
+fn subordinate_validation() -> gunbc.typed_remote_file_write.RemoteFileValidation {
+  gunbc.typed_remote_file_write.DestinationUnchangedUntilRename { expected: "ghrunner:100000:65536" }
 }
 
 test fn the_re_read_compare_runs_before_the_rename() -> Bool {
@@ -375,11 +322,11 @@ test fn the_re_read_compare_runs_before_the_rename() -> Bool {
     Absent => false
     Present { value: w } => {
       let before = fold(
-        typed_remote_file_pre_compare_steps(write: w, mode: RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()),
+        gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()),
         init: [],
         f: (acc, st) => if st.step == "rename" { acc } else { append(acc, st.step) })
-      string_list_contains(xs: before, wanted: "re-read-compare")
-        && string_list_contains(xs: before, wanted: "stage")
+      std.materialization_ladder.string_list_contains(xs: before, wanted: "re-read-compare")
+        && std.materialization_ladder.string_list_contains(xs: before, wanted: "stage")
     }
   }
 }
@@ -388,24 +335,24 @@ test fn the_re_read_compare_checks_the_destination_against_the_bytes_it_was_made
   match subject_write() {
     Absent => false
     Present { value: w } =>
-      match typed_remote_file_pre_compare_steps(
-        write: w, mode: RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()).any(
+      match gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(
+        write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()).any(
           st => st.step == "re-read-compare") {
         false => false
         true =>
-          match typed_remote_file_pre_compare_steps(
-            write: w, mode: RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()).first() {
+          match gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(
+            write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()).first() {
             Absent => false
             Present { value: _ } =>
               fold(
-                typed_remote_file_pre_compare_steps(
-                  write: w, mode: RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()),
+                gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(
+                  write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead, validation: subordinate_validation()),
                 init: false,
                 f: (found, st) =>
                   found || (st.step == "re-read-compare"
                     && st.stdin_payload == "ghrunner:100000:65536"
-                    && string_list_contains(xs: st.argv, wanted: subject_path as String)
-                    && !string_list_contains(xs: st.argv, wanted: typed_remote_file_staging_path(write: w)))
+                    && std.materialization_ladder.string_list_contains(xs: st.argv, wanted: subject_path as String)
+                    && !std.materialization_ladder.string_list_contains(xs: st.argv, wanted: gunbc.typed_remote_file_write.typed_remote_file_staging_path(write: w)))
               )
           }
       }
@@ -417,7 +364,7 @@ test fn an_unvalidated_write_has_no_re_read_compare_step() -> Bool {
     Absent => false
     Present { value: w } =>
       !fold(
-        typed_remote_file_pre_compare_steps(write: w, mode: RemoteFileModeOwnerReadWriteWorldRead, validation: NoValidation),
+        gunbc.typed_remote_file_write.typed_remote_file_pre_compare_steps(write: w, mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead, validation: gunbc.typed_remote_file_write.NoValidation),
         init: false,
         f: (found, st) => found || st.step == "re-read-compare")
   }

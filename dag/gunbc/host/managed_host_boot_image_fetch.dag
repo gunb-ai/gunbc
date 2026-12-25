@@ -1,95 +1,77 @@
 module gunbc.host.managed_host_boot_image_fetch
 
-import std.types { List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import extdeps.provisioning.ubuntu_install_media { CdimageUbuntuCom, OldReleasesUbuntuCom, ReleasesUbuntuCom, noble_numbat_2404_3_live_server_arm64, ubuntu_install_media_mirror_rows, ubuntu_install_media_mirror_url }
-import gunbc.host.boot_medium { BootMedium, BootImageExport, stock_installer_boot_medium }
-import gunbc.machine_intake.boot_image_fetch {
-  BootImageAdmitted,
-  BootImageDigestMismatchRefused,
-  BootImageDigestUnreadable,
-  BootImageFetchFailed,
-  BootImageFetchOutcome,
-  BootImagePublishFailed,
-  BootImagePublishedDigestMismatch,
-  BootImagePublicationNotAdmitted,
-  BootImagePresentWithDifferentDigest,
-  BootImageAdmittedStagingRemains,
-  fetch_verified_boot_image,
-}
 
-fn boot_medium_fetch_render(medium: BootMedium, outcome: BootImageFetchOutcome) -> ProcessExit {
+fn boot_medium_fetch_render(medium: gunbc.host.boot_medium.BootMedium, outcome: gunbc.machine_intake.boot_image_fetch.BootImageFetchOutcome) -> std.process.ProcessExit {
   match outcome {
-    BootImageAdmitted { path: _, digest: _ } => ExitSuccess
-    BootImageAdmittedStagingRemains { path: p, digest: _, staging: st, reason: r } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": published and verified at ", p as String, " but the staging file ", st as String, " was not removed from the export: ", r))
+    gunbc.machine_intake.boot_image_fetch.BootImageAdmitted { path: _, digest: _ } => std.process.ExitSuccess
+    gunbc.machine_intake.boot_image_fetch.BootImageAdmittedStagingRemains { path: p, digest: _, staging: st, reason: r } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": published and verified at ", p as String, " but the staging file ", st as String, " was not removed from the export: ", r))
     BootImageAdmittedStagingUnconfirmed { path: p, digest: _, staging: st, reason: r } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": published and verified at ", p as String, " but whether the staging file ", st as String, " was removed from the export is UNCONFIRMED: ", r))
-    BootImageFetchFailed { url: u } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": fetch failed for ", u as String))
-    BootImageDigestUnreadable { path: p, reason: r } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": staged at ", p as String, " but its digest could not be read: ", r))
-    BootImageDigestMismatchRefused { expected: e, observed: o } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": REFUSED, staged bytes digest ", o as String, " does not match the pinned ", e as String, "; the staged file is left in place as the evidence and was NOT published"))
-    BootImagePublishFailed { staged: s, destination: d } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": digest agreed but publishing ", s as String, " to ", d as String, " failed"))
-    BootImagePublicationNotAdmitted { export_dir: d, reason: r } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": the artifact verified but publication into ", d as String, " was NOT admitted: ", r))
-    BootImagePresentWithDifferentDigest { path: p, expected: e, observed: o } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": REFUSED, ", p as String, " already exists and holds ", o as String, " rather than the verified ", e as String, "; publication is create-only, so nothing was replaced and the verified bytes remain staged beside it"))
-    BootImagePublishedDigestMismatch { path: p, expected: e, observed: o } =>
-      exit_failure(reason: concat("boot image ", medium.image_name as String, ": the move reported success but ", p as String, " now holds ", o as String, " rather than the verified ", e as String, "; the export does NOT contain what this program published and the unit must not be booted from it until that is explained"))
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": published and verified at ", p as String, " but whether the staging file ", st as String, " was removed from the export is UNCONFIRMED: ", r))
+    gunbc.machine_intake.boot_image_fetch.BootImageFetchFailed { url: u } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": fetch failed for ", u as String))
+    gunbc.machine_intake.boot_image_fetch.BootImageDigestUnreadable { path: p, reason: r } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": staged at ", p as String, " but its digest could not be read: ", r))
+    gunbc.machine_intake.boot_image_fetch.BootImageDigestMismatchRefused { expected: e, observed: o } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": REFUSED, staged bytes digest ", o as String, " does not match the pinned ", e as String, "; the staged file is left in place as the evidence and was NOT published"))
+    gunbc.machine_intake.boot_image_fetch.BootImagePublishFailed { staged: s, destination: d } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": digest agreed but publishing ", s as String, " to ", d as String, " failed"))
+    gunbc.machine_intake.boot_image_fetch.BootImagePublicationNotAdmitted { export_dir: d, reason: r } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": the artifact verified but publication into ", d as String, " was NOT admitted: ", r))
+    gunbc.machine_intake.boot_image_fetch.BootImagePresentWithDifferentDigest { path: p, expected: e, observed: o } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": REFUSED, ", p as String, " already exists and holds ", o as String, " rather than the verified ", e as String, "; publication is create-only, so nothing was replaced and the verified bytes remain staged beside it"))
+    gunbc.machine_intake.boot_image_fetch.BootImagePublishedDigestMismatch { path: p, expected: e, observed: o } =>
+      std.process.exit_failure(reason: concat("boot image ", medium.image_name as String, ": the move reported success but ", p as String, " now holds ", o as String, " rather than the verified ", e as String, "; the export does NOT contain what this program published and the unit must not be booted from it until that is explained"))
   }
 }
 
-fn fetch_boot_medium(medium: BootMedium, url: NonEmptyStr) -> ProcessExit
+fn fetch_boot_medium(medium: gunbc.host.boot_medium.BootMedium, url: std.types.NonEmptyStr) -> std.process.ProcessExit
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_boot_image_fetch", decl_name: "fetch_stock_installer_boot_medium"),
-    decl_ref(module_path: "gunbc.host.managed_host_boot_image_fetch", decl_name: "fetch_stock_installer_wrong_pin_control"),
-    decl_ref(module_path: "gunbc.host.managed_host_boot_image_fetch", decl_name: "fetch_stock_installer_unowned_export_control"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_image_fetch", decl_name: "fetch_stock_installer_boot_medium"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_image_fetch", decl_name: "fetch_stock_installer_wrong_pin_control"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_image_fetch", decl_name: "fetch_stock_installer_unowned_export_control"),
   ]
 {
   boot_medium_fetch_render(
     medium: medium,
-    outcome: fetch_verified_boot_image(url: url, export_dir: medium.export.dir, image_name: medium.image_name, expected_sha256: medium.digest),
+    outcome: gunbc.machine_intake.boot_image_fetch.fetch_verified_boot_image(url: url, export_dir: medium.export.dir, image_name: medium.image_name, expected_sha256: medium.digest),
   )
 }
 
-fn stock_installer_fetch_url() -> NonEmptyStr {
+fn stock_installer_fetch_url() -> std.types.NonEmptyStr {
   join(
-    flat_map(ubuntu_install_media_mirror_rows, m => match m.host {
-      CdimageUbuntuCom => [ubuntu_install_media_mirror_url(artifact: noble_numbat_2404_3_live_server_arm64, mirror: m) as String]
-      ReleasesUbuntuCom => []
-      OldReleasesUbuntuCom => []
+    flat_map(extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_mirror_rows, m => match m.host {
+      extdeps.provisioning.ubuntu_install_media.CdimageUbuntuCom => [extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_mirror_url(artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64, mirror: m) as String]
+      extdeps.provisioning.ubuntu_install_media.ReleasesUbuntuCom => []
+      extdeps.provisioning.ubuntu_install_media.OldReleasesUbuntuCom => []
     }),
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn fetch_stock_installer_boot_medium() -> ProcessExit {
-  fetch_boot_medium(medium: stock_installer_boot_medium, url: stock_installer_fetch_url())
+fn fetch_stock_installer_boot_medium() -> std.process.ProcessExit {
+  fetch_boot_medium(medium: gunbc.host.boot_medium.stock_installer_boot_medium, url: stock_installer_fetch_url())
 }
 
-fn fetch_stock_installer_wrong_pin_control() -> ProcessExit {
+fn fetch_stock_installer_wrong_pin_control() -> std.process.ProcessExit {
   fetch_boot_medium(
-    medium: BootMedium {
-      image_name: stock_installer_boot_medium.image_name,
+    medium: gunbc.host.boot_medium.BootMedium {
+      image_name: gunbc.host.boot_medium.stock_installer_boot_medium.image_name,
       digest: "0000000000000000000000000000000000000000000000000000000000000000",
-      export: BootImageExport { target: stock_installer_boot_medium.export.target, dir: "/var/tmp" },
-      terminal: stock_installer_boot_medium.terminal,
+      export: gunbc.host.boot_medium.BootImageExport { target: gunbc.host.boot_medium.stock_installer_boot_medium.export.target, dir: "/var/tmp" },
+      terminal: gunbc.host.boot_medium.stock_installer_boot_medium.terminal,
     },
     url: stock_installer_fetch_url(),
   )
 }
 
-fn fetch_stock_installer_unowned_export_control() -> ProcessExit {
+fn fetch_stock_installer_unowned_export_control() -> std.process.ProcessExit {
   fetch_boot_medium(
-    medium: BootMedium {
-      image_name: stock_installer_boot_medium.image_name,
-      digest: stock_installer_boot_medium.digest,
-      export: BootImageExport { target: stock_installer_boot_medium.export.target, dir: "/var/tmp" },
-      terminal: stock_installer_boot_medium.terminal,
+    medium: gunbc.host.boot_medium.BootMedium {
+      image_name: gunbc.host.boot_medium.stock_installer_boot_medium.image_name,
+      digest: gunbc.host.boot_medium.stock_installer_boot_medium.digest,
+      export: gunbc.host.boot_medium.BootImageExport { target: gunbc.host.boot_medium.stock_installer_boot_medium.export.target, dir: "/var/tmp" },
+      terminal: gunbc.host.boot_medium.stock_installer_boot_medium.terminal,
     },
     url: stock_installer_fetch_url(),
   )

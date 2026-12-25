@@ -1,26 +1,7 @@
 module test.claim.roadmap.roadmap_closing_contract_execution_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git.inspect
-import extdeps.shell
-import extdeps.rust.cargo { cargo_default_target_dir }
-import gunbc.roadmap.roadmap_validation_oracle { ValidationOracleRef }
-import gunbc.roadmap.roadmap_closing_contract_authoring {
-  ClosingContractWitnessRun,
-  ClosingContractWitnessPassed,
-  ClosingContractWitnessResolveRefused,
-  ClosingContractWitnessRefused,
-  ClosingContractWitnessUnobserved,
-  ClosingContractRunner,
-  ClosingContractRunnerResolved,
-  ClosingContractRunnerUnavailable,
-  closing_contract_default_runner,
-  closing_contract_execute_oracle,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data planted_pass_fixture: String = "module test.claim.planted.closing_contract_pass_fixture
 
@@ -55,18 +36,18 @@ type PlantedFixture
   | PlantedFixturesUnwritable { detail: String }
 
 fn plant_fixtures(root: String) -> PlantedFixture {
-  let dir = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: root), "/closing-contract-planted-XXXXXX") as FilePath,
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/closing-contract-planted-XXXXXX") as std.types.FilePath,
   )
   if !dir.success {
     PlantedFixturesUnwritable { detail: "mktemp under target/ failed" }
   } else {
     let d = dir.path as String
     let package = concat(d, concat("/", planted_package))
-    let made = shell.Mkdir.Parents(path: package as FilePath)
-    let p = Filesystem.Write(path: concat(package, "/closing_contract_pass_fixture.dag"), content: planted_pass_fixture)
-    let f = Filesystem.Write(path: concat(package, "/closing_contract_failing_fixture.dag"), content: planted_failing_fixture)
-    let u = Filesystem.Write(path: concat(package, "/closing_contract_unresolvable_fixture.dag"), content: planted_unresolvable_fixture)
+    let made = extdeps.shell.shell.Mkdir.Parents(path: package as std.types.FilePath)
+    let p = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(package, "/closing_contract_pass_fixture.dag"), content: planted_pass_fixture)
+    let f = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(package, "/closing_contract_failing_fixture.dag"), content: planted_failing_fixture)
+    let u = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(package, "/closing_contract_unresolvable_fixture.dag"), content: planted_unresolvable_fixture)
     if made.success && p.success && f.success && u.success {
       PlantedFixturesReady { dir: d }
     } else {
@@ -77,27 +58,27 @@ fn plant_fixtures(root: String) -> PlantedFixture {
   }
 }
 
-fn planted_source_root_args(dir: String) -> List<String> {
+fn planted_source_root_args(dir: String) -> std.types.List<String> {
   ["--source-root", "dag", "--source-root", "src/v2", "--source-root", dir]
 }
 
 data planted_package: String = "test/claim/planted"
 
-fn planted_oracle(dir: String, file: String, function: String) -> ValidationOracleRef {
-  ValidationOracleRef {
-    entry: join([planted_package, "/", file], "") as FilePath,
-    function: function as NonEmptyStr,
+fn planted_oracle(dir: String, file: String, function: String) -> gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
+  gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
+    entry: join([planted_package, "/", file], "") as std.types.FilePath,
+    function: function as std.types.NonEmptyStr,
   }
 }
 
 fn run_planted(
   root: String,
-  runner: FilePath,
+  runner: std.types.FilePath,
   dir: String,
   file: String,
   function: String,
-) -> ClosingContractWitnessRun {
-  closing_contract_execute_oracle(
+) -> gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessRun {
+  gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_execute_oracle(
     oracle: planted_oracle(dir: dir, file: file, function: function),
     runner_binary: runner,
     source_root_args: planted_source_root_args(dir: dir),
@@ -106,22 +87,22 @@ fn run_planted(
 }
 
 test fn a_planted_witness_that_resolves_and_passes_executes_green() -> Bool {
-  let root = git.Inspect.Toplevel().path
-  match closing_contract_default_runner(root: root) {
-    ClosingContractRunnerUnavailable { detail: _ } => false
-    ClosingContractRunnerResolved { binary } =>
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_default_runner(root: root) {
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractRunnerUnavailable { detail: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractRunnerResolved { binary } =>
       match plant_fixtures(root: root) {
         PlantedFixturesUnwritable { detail: _ } => false
         PlantedFixturesReady { dir } => {
           let run = run_planted(root: root, runner: binary, dir: dir, file: "closing_contract_pass_fixture.dag", function: "planted_pass_holds")
-          let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
+          let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
           cleaned.success && match run {
-            ClosingContractWitnessPassed { entry, function } =>
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessPassed { entry, function } =>
               string_contains(s: entry as String, pattern: "closing_contract_pass_fixture.dag")
                 && (function as String) == "planted_pass_holds"
-            ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
-            ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
-            ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }
@@ -129,23 +110,23 @@ test fn a_planted_witness_that_resolves_and_passes_executes_green() -> Bool {
 }
 
 test fn a_planted_witness_with_unresolvable_imports_is_unobserved_not_failed() -> Bool {
-  let root = git.Inspect.Toplevel().path
-  match closing_contract_default_runner(root: root) {
-    ClosingContractRunnerUnavailable { detail: _ } => false
-    ClosingContractRunnerResolved { binary } =>
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_default_runner(root: root) {
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractRunnerUnavailable { detail: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractRunnerResolved { binary } =>
       match plant_fixtures(root: root) {
         PlantedFixturesUnwritable { detail: _ } => false
         PlantedFixturesReady { dir } => {
           let run = run_planted(root: root, runner: binary, dir: dir, file: "closing_contract_unresolvable_fixture.dag", function: "planted_unresolvable_holds")
-          let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
+          let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
           cleaned.success && match run {
-            ClosingContractWitnessUnobserved { entry, function: _, exit_code, detail } =>
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessUnobserved { entry, function: _, exit_code, detail } =>
               string_contains(s: entry as String, pattern: "closing_contract_unresolvable_fixture.dag")
                 && exit_code == 2
                 && string_contains(s: detail, pattern: "1 unobserved")
-            ClosingContractWitnessPassed { entry: _, function: _ } => false
-            ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
-            ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessPassed { entry: _, function: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }
@@ -153,23 +134,23 @@ test fn a_planted_witness_with_unresolvable_imports_is_unobserved_not_failed() -
 }
 
 test fn a_planted_witness_whose_arm_fails_refuses_as_failed() -> Bool {
-  let root = git.Inspect.Toplevel().path
-  match closing_contract_default_runner(root: root) {
-    ClosingContractRunnerUnavailable { detail: _ } => false
-    ClosingContractRunnerResolved { binary } =>
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_default_runner(root: root) {
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractRunnerUnavailable { detail: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractRunnerResolved { binary } =>
       match plant_fixtures(root: root) {
         PlantedFixturesUnwritable { detail: _ } => false
         PlantedFixturesReady { dir } => {
           let run = run_planted(root: root, runner: binary, dir: dir, file: "closing_contract_failing_fixture.dag", function: "planted_failing_holds")
-          let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
+          let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
           cleaned.success && match run {
-            ClosingContractWitnessRefused { entry, function, exit_code, detail } =>
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessRefused { entry, function, exit_code, detail } =>
               string_contains(s: entry as String, pattern: "closing_contract_failing_fixture.dag")
                 && exit_code == 1
                 && string_contains(s: detail, pattern: "1 did not hold")
-            ClosingContractWitnessPassed { entry: _, function: _ } => false
-            ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
-            ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessPassed { entry: _, function: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }

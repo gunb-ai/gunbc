@@ -1,37 +1,13 @@
 module gunbc.auth.authorization_pattern_selection
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq, declaration_ref_display_key }
-import std.pareto { axis_point_reading, AxisReading, ParetoEntry, SelectionAxis, HigherIsBetter, LowerIsBetter }
-import std.decision {
-  DecisionVariable, ContextParameter, DecisionConstraint, ObjectiveTerm, ObjectiveMeasure,
-  ChoiceDomain, DecisionSubject, DecisionRegion, DecisionAssessment,
-  VariesAlong, RelationOtherwiseEstablished,
-  ConstraintDisposition, ConstraintSatisfied, ParameterDisposition, ParameterBound,
-  PhysicalModelEstablished, CausalModelEstablished, FleetObservedCoupling,
-  HardConstraint, NonMoneyConstraint, SelectionPolicy, UniqueSurvivorRequired,
-  RealizationSelectionResult, SelectedWithin, CandidateFieldUnestablished, NoFeasibleRealization,
-  SelectionNeedsEvidence, SelectionNeedsPolicy, RealizationSelectionRefused,
-  SelectionReceipt, DecisionScope, SelectionEvidenceNeed,
-  select_realization,
-}
-import std.human_intervention {
-  HumanIntervention, HumanInterventionFrequency, FleetOnce, DeviceOnce, EveryProvision, EveryOperatorRequest, BreakGlassOnly,
-  DischargedAt, NoDischargeSiteModeled,
-}
-import gunbc.deployment_risk { DeploymentRiskClass, TestRisk, ProdRisk }
-import std.scoped_authorization { AuthorizationScope, first_uncovered_scope, authorization_scope_wire }
-import extdeps.external_authority { ExternalAuthority, CitedToAuthority }
-import extdeps.uri { Uri, Https }
-import gunbc.auth.approved_rule { approved_rule_for, approved_rule_lookup_defect, ApprovedRuleFound }
 
 type ProviderSurface
   = ApiSurface
-  | HumanSurfaceOnly { step: HumanIntervention }
+  | HumanSurfaceOnly { step: std.human_intervention.HumanIntervention }
 
 type WorkloadIdentityStanding
-  = WorkloadIdentityBindable { member: NonEmptyStr }
-  | WorkloadIdentityUnbindable { cause: NonEmptyStr }
+  = WorkloadIdentityBindable { member: std.types.NonEmptyStr }
+  | WorkloadIdentityUnbindable { cause: std.types.NonEmptyStr }
 
 type MintedCredentialReach
   = MintsNoCredential
@@ -39,23 +15,23 @@ type MintedCredentialReach
   | MintsProjectWideCredential
   | MintsAccountWideCredential
   | MintsHostRootReach
-  | MintsInstanceConfinedReach { risk: DeploymentRiskClass }
+  | MintsInstanceConfinedReach { risk: gunbc.deployment_risk.DeploymentRiskClass }
 
 type EffectReversibility
   = ReversibleByReapply
-  | IrreversibleEffect { what_is_lost: NonEmptyStr }
+  | IrreversibleEffect { what_is_lost: std.types.NonEmptyStr }
 
 type BillingConsequence
   = BillsExternally
   | NoBillingConsequence
 
 type StandingRulingInterlock
-  = InterlockPending { obligation: NonEmptyStr }
-  | InterlockedBy { hold: DeclarationRef }
+  = InterlockPending { obligation: std.types.NonEmptyStr }
+  | InterlockedBy { hold: std.decl_ref.DeclarationRef }
 
 type StandingDestructiveAuthorization {
-  ruling_text: NonEmptyStr
-  effect_subject: NonEmptyStr
+  ruling_text: std.types.NonEmptyStr
+  effect_subject: std.types.NonEmptyStr
   interlock: StandingRulingInterlock
 }
 
@@ -67,16 +43,16 @@ fn standing_ruling_discharges_irreversibility(r: StandingDestructiveAuthorizatio
 }
 
 type ConvergenceRoot {
-  site: DeclarationRef
+  site: std.decl_ref.DeclarationRef
   effect: PrivilegedEffect
-  approved_scopes: List<AuthorizationScope>
+  approved_scopes: std.types.List<std.scoped_authorization.AuthorizationScope>
 }
 
 type WitnessDischarge
   = NoWitnessDischarge
   | StandingRulingUnderInterlock { ruling: StandingDestructiveAuthorization }
-  | EntailedByApprovedConvergence { root: ConvergenceRoot, required_scopes: List<AuthorizationScope> }
-  | UnderApprovedRule { ruling: DeclarationRef }
+  | EntailedByApprovedConvergence { root: ConvergenceRoot, required_scopes: std.types.List<std.scoped_authorization.AuthorizationScope> }
+  | UnderApprovedRule { ruling: std.decl_ref.DeclarationRef }
 
 fn convergence_lineage_root(e: PrivilegedEffect) -> ConvergenceRoot? {
   match e.witness_discharge {
@@ -88,8 +64,8 @@ fn convergence_lineage_root(e: PrivilegedEffect) -> ConvergenceRoot? {
 }
 
 type PrivilegedEffect {
-  subject: NonEmptyStr
-  frequency: HumanInterventionFrequency
+  subject: std.types.NonEmptyStr
+  frequency: std.human_intervention.HumanInterventionFrequency
   reversibility: EffectReversibility
   surface: ProviderSurface
   workload_identity: WorkloadIdentityStanding
@@ -114,8 +90,8 @@ fn witness_required(e: PrivilegedEffect) -> Bool {
     MintsAccountWideCredential => true
     MintsHostRootReach => true
     MintsInstanceConfinedReach { risk: r } => match r {
-      TestRisk => false
-      ProdRisk => true
+      gunbc.deployment_risk.TestRisk => false
+      gunbc.deployment_risk.ProdRisk => true
     }
     MintsResourceScopedCredential => false
     MintsNoCredential => false
@@ -125,43 +101,43 @@ fn witness_required(e: PrivilegedEffect) -> Bool {
     NoBillingConsequence => false
   }
   let break_glass = match e.frequency {
-    BreakGlassOnly => true
-    FleetOnce => false
-    DeviceOnce => false
-    EveryOperatorRequest => false
-    EveryProvision => false
+    std.human_intervention.BreakGlassOnly => true
+    std.human_intervention.FleetOnce => false
+    std.human_intervention.DeviceOnce => false
+    std.human_intervention.EveryOperatorRequest => false
+    std.human_intervention.EveryProvision => false
   }
   irreversible_undischarged || wide || bills || break_glass
 }
 
 fn unattended_required(e: PrivilegedEffect) -> Bool {
   match e.frequency {
-    EveryOperatorRequest => false
-    EveryProvision => true
-    FleetOnce => false
-    DeviceOnce => false
-    BreakGlassOnly => false
+    std.human_intervention.EveryOperatorRequest => false
+    std.human_intervention.EveryProvision => true
+    std.human_intervention.FleetOnce => false
+    std.human_intervention.DeviceOnce => false
+    std.human_intervention.BreakGlassOnly => false
   }
 }
 
 type AuthorizationPattern
   = FederatedScopedGrant
   | OperatorApprovedCapability
-  | HumanOnlyStep { step: HumanIntervention }
+  | HumanOnlyStep { step: std.human_intervention.HumanIntervention }
   | OperatorOwnSession
   | AdministratorEdge
   | ApprovedConvergenceGrant
   | ApprovedRuleGrant
 
-data pattern_federated_scoped_grant: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_federated_scoped_grant")
-data pattern_operator_approved_capability: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_operator_approved_capability")
-data pattern_human_only_step: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_human_only_step")
-data pattern_operator_own_session: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_operator_own_session")
-data pattern_administrator_edge: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_administrator_edge")
-data pattern_approved_convergence_grant: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_approved_convergence_grant")
-data pattern_approved_rule_grant: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_approved_rule_grant")
+data pattern_federated_scoped_grant: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_federated_scoped_grant")
+data pattern_operator_approved_capability: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_operator_approved_capability")
+data pattern_human_only_step: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_human_only_step")
+data pattern_operator_own_session: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_operator_own_session")
+data pattern_administrator_edge: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_administrator_edge")
+data pattern_approved_convergence_grant: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_approved_convergence_grant")
+data pattern_approved_rule_grant: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_approved_rule_grant")
 
-fn pattern_identity(p: AuthorizationPattern) -> DeclarationRef {
+fn pattern_identity(p: AuthorizationPattern) -> std.decl_ref.DeclarationRef {
   match p {
     FederatedScopedGrant => pattern_federated_scoped_grant
     OperatorApprovedCapability => pattern_operator_approved_capability
@@ -173,19 +149,19 @@ fn pattern_identity(p: AuthorizationPattern) -> DeclarationRef {
   }
 }
 
-fn pattern_label(p: AuthorizationPattern) -> NonEmptyStr {
+fn pattern_label(p: AuthorizationPattern) -> std.types.NonEmptyStr {
   match p {
-    FederatedScopedGrant => "workload identity federation with a scoped grant" as NonEmptyStr
-    OperatorApprovedCapability => "per-effect operator approval via the ntfy loop" as NonEmptyStr
-    HumanOnlyStep { step: s } => join(["human-only step: ", s.identity as String], "") as NonEmptyStr
-    OperatorOwnSession => "the operator's own interactive session or token file" as NonEmptyStr
-    AdministratorEdge => "the fleet administrator principal over its SSH edge, key released to a run pinned at reviewed main" as NonEmptyStr
-    ApprovedConvergenceGrant => "the operator's approval of the convergence that entails this effect, authorized inside the attempt that claimed it" as NonEmptyStr
-    ApprovedRuleGrant => "an operator-approved design ruling admitting this effect's class, performed unattended under it" as NonEmptyStr
+    FederatedScopedGrant => "workload identity federation with a scoped grant" as std.types.NonEmptyStr
+    OperatorApprovedCapability => "per-effect operator approval via the ntfy loop" as std.types.NonEmptyStr
+    HumanOnlyStep { step: s } => join(["human-only step: ", s.identity as String], "") as std.types.NonEmptyStr
+    OperatorOwnSession => "the operator's own interactive session or token file" as std.types.NonEmptyStr
+    AdministratorEdge => "the fleet administrator principal over its SSH edge, key released to a run pinned at reviewed main" as std.types.NonEmptyStr
+    ApprovedConvergenceGrant => "the operator's approval of the convergence that entails this effect, authorized inside the attempt that claimed it" as std.types.NonEmptyStr
+    ApprovedRuleGrant => "an operator-approved design ruling admitting this effect's class, performed unattended under it" as std.types.NonEmptyStr
   }
 }
 
-fn candidate_patterns(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> List<AuthorizationPattern> {
+fn candidate_patterns(e: PrivilegedEffect, admitted: std.types.List<AuthorizationPattern>) -> std.types.List<AuthorizationPattern> {
   let base_patterns = [FederatedScopedGrant, OperatorApprovedCapability, OperatorOwnSession]
   let api_patterns = concat(base_patterns, admitted)
   let with_edge = match e.minted_reach {
@@ -202,24 +178,24 @@ fn candidate_patterns(e: PrivilegedEffect, admitted: List<AuthorizationPattern>)
   }
 }
 
-data ax_surface_fit: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_surface_fit")
-data ax_identity_bound: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_identity_bound")
-data ax_credential_custody: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_credential_custody")
-data ax_witnessed: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_witnessed")
-data ax_unattended: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_unattended")
-data ax_human_actions_per_effect: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_human_actions_per_effect")
-data ax_credential_scoped_to_resource: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_credential_scoped_to_resource")
-data ax_receipt_in_substrate: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_receipt_in_substrate")
+data ax_surface_fit: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_surface_fit")
+data ax_identity_bound: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_identity_bound")
+data ax_credential_custody: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_credential_custody")
+data ax_witnessed: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_witnessed")
+data ax_unattended: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_unattended")
+data ax_human_actions_per_effect: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_human_actions_per_effect")
+data ax_credential_scoped_to_resource: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_credential_scoped_to_resource")
+data ax_receipt_in_substrate: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "ax_receipt_in_substrate")
 
-data authorization_pattern_axes: List<SelectionAxis> = [
-  SelectionAxis { identity: ax_surface_fit, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_identity_bound, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_credential_custody, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_witnessed, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_unattended, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_human_actions_per_effect, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_credential_scoped_to_resource, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_receipt_in_substrate, goal: HigherIsBetter },
+data authorization_pattern_axes: std.types.List<std.pareto.SelectionAxis> = [
+  std.pareto.SelectionAxis { identity: ax_surface_fit, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_identity_bound, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_credential_custody, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_witnessed, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_unattended, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_human_actions_per_effect, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_credential_scoped_to_resource, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_receipt_in_substrate, goal: std.pareto.HigherIsBetter },
 ]
 
 fn gate(passes: Bool) -> Int {
@@ -335,8 +311,8 @@ fn receipt_in_substrate(p: AuthorizationPattern) -> Int {
     OperatorApprovedCapability => 1
     HumanOnlyStep { step: s } =>
       match s.completion_evidence {
-        DischargedAt { evidence: _ } => 1
-        NoDischargeSiteModeled => 0
+        std.human_intervention.DischargedAt { evidence: _ } => 1
+        std.human_intervention.NoDischargeSiteModeled => 0
       }
     OperatorOwnSession => 0
     AdministratorEdge => 1
@@ -346,112 +322,112 @@ fn receipt_in_substrate(p: AuthorizationPattern) -> Int {
 }
 
 
-fn pattern_entry(e: PrivilegedEffect, p: AuthorizationPattern) -> ParetoEntry {
-  ParetoEntry {
+fn pattern_entry(e: PrivilegedEffect, p: AuthorizationPattern) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: pattern_identity(p: p),
     display_label: pattern_label(p: p),
     readings: [
-      axis_point_reading(axis: ax_surface_fit, point_micro: surface_fit(e: e, p: p)),
-      axis_point_reading(axis: ax_identity_bound, point_micro: identity_bound(e: e, p: p)),
-      axis_point_reading(axis: ax_credential_custody, point_micro: credential_custody(p: p)),
-      axis_point_reading(axis: ax_witnessed, point_micro: witness_obligation_met(e: e, p: p)),
-      axis_point_reading(axis: ax_unattended, point_micro: attendance_obligation_met(e: e, p: p)),
-      axis_point_reading(axis: ax_human_actions_per_effect, point_micro: human_actions_per_effect(p: p)),
-      axis_point_reading(axis: ax_credential_scoped_to_resource, point_micro: credential_scoped_to_resource(p: p)),
-      axis_point_reading(axis: ax_receipt_in_substrate, point_micro: receipt_in_substrate(p: p)),
+      std.pareto.axis_point_reading(axis: ax_surface_fit, point_micro: surface_fit(e: e, p: p)),
+      std.pareto.axis_point_reading(axis: ax_identity_bound, point_micro: identity_bound(e: e, p: p)),
+      std.pareto.axis_point_reading(axis: ax_credential_custody, point_micro: credential_custody(p: p)),
+      std.pareto.axis_point_reading(axis: ax_witnessed, point_micro: witness_obligation_met(e: e, p: p)),
+      std.pareto.axis_point_reading(axis: ax_unattended, point_micro: attendance_obligation_met(e: e, p: p)),
+      std.pareto.axis_point_reading(axis: ax_human_actions_per_effect, point_micro: human_actions_per_effect(p: p)),
+      std.pareto.axis_point_reading(axis: ax_credential_scoped_to_resource, point_micro: credential_scoped_to_resource(p: p)),
+      std.pareto.axis_point_reading(axis: ax_receipt_in_substrate, point_micro: receipt_in_substrate(p: p)),
     ],
     missing_inputs: [],
   }
 }
 
-fn candidate_field(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> List<ParetoEntry> {
+fn candidate_field(e: PrivilegedEffect, admitted: std.types.List<AuthorizationPattern>) -> std.types.List<std.pareto.ParetoEntry> {
   map(candidate_patterns(e: e, admitted: admitted), p => pattern_entry(e: e, p: p))
 }
 
-data authorization_pattern_constraints: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_constraints")
-data constraint_witness_required: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "constraint_witness_required")
-data constraint_unattended_required: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "constraint_unattended_required")
+data authorization_pattern_constraints: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_constraints")
+data constraint_witness_required: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "constraint_witness_required")
+data constraint_unattended_required: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "constraint_unattended_required")
 
-data authorization_pattern_hard_constraints: List<HardConstraint> = [
-  HardConstraint { identity: authorization_pattern_constraints, axis: ax_surface_fit, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: authorization_pattern_constraints, axis: ax_identity_bound, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: authorization_pattern_constraints, axis: ax_credential_custody, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: constraint_witness_required, axis: ax_witnessed, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: constraint_unattended_required, axis: ax_unattended, bound_micro: 1, denomination: NonMoneyConstraint },
+data authorization_pattern_hard_constraints: std.types.List<std.decision.HardConstraint> = [
+  std.decision.HardConstraint { identity: authorization_pattern_constraints, axis: ax_surface_fit, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: authorization_pattern_constraints, axis: ax_identity_bound, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: authorization_pattern_constraints, axis: ax_credential_custody, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: constraint_witness_required, axis: ax_witnessed, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: constraint_unattended_required, axis: ax_unattended, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
 ]
 
-fn unique_constraint_identities(cs: List<HardConstraint>) -> List<DeclarationRef> {
+fn unique_constraint_identities(cs: std.types.List<std.decision.HardConstraint>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(cs, init: [], f: (acc, c) =>
-    if any(acc, x => declaration_ref_eq(a: x, b: c.identity)) { acc } else { concat(acc, [c.identity]) })
+    if any(acc, x => std.decl_ref.declaration_ref_eq(a: x, b: c.identity)) { acc } else { concat(acc, [c.identity]) })
 }
 
-data github_oidc_hardening_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/about-security-hardening-with-openid-connect" },
+data github_oidc_hardening_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/about-security-hardening-with-openid-connect" },
 }
 
-data authorization_pattern_evidence: NonEmptyStr = "Readings derived from: boot run 35249658152 (federated fetch, zero human actions, receipt is the run and the accessor cell in gunbc.auth.fleet_secret_accessor_roster); fleet-converge run 35447067113 (one tap, capability bound to one request revision, receipt is the approval decision store row); gunbc.cloudflare.r2_token_mint cloudflare_account_token_bootstrap_intervention (dashboard-only, NoDischargeSiteModeled)." as NonEmptyStr
+data authorization_pattern_evidence: std.types.NonEmptyStr = "Readings derived from: boot run 35249658152 (federated fetch, zero human actions, receipt is the run and the accessor cell in gunbc.auth.fleet_secret_accessor_roster); fleet-converge run 35447067113 (one tap, capability bound to one request revision, receipt is the approval decision store row); gunbc.cloudflare.r2_token_mint cloudflare_account_token_bootstrap_intervention (dashboard-only, NoDischargeSiteModeled)." as std.types.NonEmptyStr
 
-data authorization_pattern_subject: NonEmptyStr = "which authorization pattern performs this privileged effect" as NonEmptyStr
-data id_subject: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_subject")
-data id_field: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "candidate_field")
-data id_evidence: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_evidence")
-data id_policy: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_policy")
-data id_var_pattern: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "var_authorization_pattern")
-data id_term_exposure: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "term_credential_exposure")
-data id_region: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_region")
-data id_coupling: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_evidence")
-data id_objective: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_objective")
-data id_domain: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_domain")
+data authorization_pattern_subject: std.types.NonEmptyStr = "which authorization pattern performs this privileged effect" as std.types.NonEmptyStr
+data id_subject: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_subject")
+data id_field: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "candidate_field")
+data id_evidence: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_evidence")
+data id_policy: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_policy")
+data id_var_pattern: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "var_authorization_pattern")
+data id_term_exposure: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "term_credential_exposure")
+data id_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_region")
+data id_coupling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_evidence")
+data id_objective: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_objective")
+data id_domain: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "authorization_pattern_domain")
 
-data id_param_frequency: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_frequency")
-data id_param_reversibility: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_reversibility")
-data id_param_surface: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_surface")
-data id_param_workload_identity: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_workload_identity")
-data id_param_minted_reach: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_minted_reach")
-data id_param_billing: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_billing")
-data id_param_witness_discharge: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_witness_discharge")
+data id_param_frequency: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_frequency")
+data id_param_reversibility: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_reversibility")
+data id_param_surface: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_surface")
+data id_param_workload_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_workload_identity")
+data id_param_minted_reach: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_minted_reach")
+data id_param_billing: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_billing")
+data id_param_witness_discharge: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "param_witness_discharge")
 
-data var_authorization_pattern: DecisionVariable = DecisionVariable { identity: id_var_pattern }
+data var_authorization_pattern: std.decision.DecisionVariable = std.decision.DecisionVariable { identity: id_var_pattern }
 
-data term_credential_exposure: ObjectiveTerm = ObjectiveTerm {
+data term_credential_exposure: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
   identity: id_term_exposure,
-  ground: CitedToAuthority { authority: github_oidc_hardening_authority },
+  ground: extdeps.external_authority.CitedToAuthority { authority: github_oidc_hardening_authority },
 }
 
-data authorization_pattern_region: DecisionRegion = DecisionRegion { identity: id_region }
+data authorization_pattern_region: std.decision.DecisionRegion = std.decision.DecisionRegion { identity: id_region }
 
-data authorization_pattern_objective: ObjectiveMeasure = ObjectiveMeasure {
+data authorization_pattern_objective: std.decision.ObjectiveMeasure = std.decision.ObjectiveMeasure {
   identity: id_objective,
-  goal: LowerIsBetter,
+  goal: std.pareto.LowerIsBetter,
   terms: [term_credential_exposure],
 }
 
-data authorization_pattern_domain: ChoiceDomain = ChoiceDomain {
+data authorization_pattern_domain: std.decision.ChoiceDomain = std.decision.ChoiceDomain {
   identity: id_domain,
   variables: [var_authorization_pattern],
 }
 
-data authorization_pattern_policy: SelectionPolicy = UniqueSurvivorRequired { identity: id_policy }
+data authorization_pattern_policy: std.decision.SelectionPolicy = std.decision.UniqueSurvivorRequired { identity: id_policy }
 
-data param_frequency: ContextParameter = ContextParameter { identity: id_param_frequency }
-data param_reversibility: ContextParameter = ContextParameter { identity: id_param_reversibility }
-data param_surface: ContextParameter = ContextParameter { identity: id_param_surface }
-data param_workload_identity: ContextParameter = ContextParameter { identity: id_param_workload_identity }
-data param_minted_reach: ContextParameter = ContextParameter { identity: id_param_minted_reach }
-data param_billing: ContextParameter = ContextParameter { identity: id_param_billing }
-data param_witness_discharge: ContextParameter = ContextParameter { identity: id_param_witness_discharge }
+data param_frequency: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_frequency }
+data param_reversibility: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_reversibility }
+data param_surface: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_surface }
+data param_workload_identity: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_workload_identity }
+data param_minted_reach: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_minted_reach }
+data param_billing: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_billing }
+data param_witness_discharge: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_param_witness_discharge }
 
-fn context_parameters() -> List<ContextParameter> {
+fn context_parameters() -> std.types.List<std.decision.ContextParameter> {
   [param_frequency, param_reversibility, param_surface, param_workload_identity, param_minted_reach, param_billing, param_witness_discharge]
 }
 
-fn frequency_text(f: HumanInterventionFrequency) -> String {
+fn frequency_text(f: std.human_intervention.HumanInterventionFrequency) -> String {
   match f {
-    FleetOnce => "FleetOnce"
-    DeviceOnce => "DeviceOnce"
-    EveryOperatorRequest => "EveryOperatorRequest"
-    EveryProvision => "EveryProvision"
-    BreakGlassOnly => "BreakGlassOnly"
+    std.human_intervention.FleetOnce => "FleetOnce"
+    std.human_intervention.DeviceOnce => "DeviceOnce"
+    std.human_intervention.EveryOperatorRequest => "EveryOperatorRequest"
+    std.human_intervention.EveryProvision => "EveryProvision"
+    std.human_intervention.BreakGlassOnly => "BreakGlassOnly"
   }
 }
 
@@ -484,8 +460,8 @@ fn minted_reach_text(m: MintedCredentialReach) -> String {
     MintsAccountWideCredential => "MintsAccountWideCredential"
     MintsHostRootReach => "MintsHostRootReach"
     MintsInstanceConfinedReach { risk: r } => match r {
-      TestRisk => "MintsInstanceConfinedReach(TestRisk)"
-      ProdRisk => "MintsInstanceConfinedReach(ProdRisk)"
+      gunbc.deployment_risk.TestRisk => "MintsInstanceConfinedReach(TestRisk)"
+      gunbc.deployment_risk.ProdRisk => "MintsInstanceConfinedReach(ProdRisk)"
     }
   }
 }
@@ -493,7 +469,7 @@ fn minted_reach_text(m: MintedCredentialReach) -> String {
 fn standing_ruling_interlock_label(r: StandingDestructiveAuthorization) -> String {
   match r.interlock {
     InterlockPending { obligation: o } => join(["InterlockPending: ", o as String], "")
-    InterlockedBy { hold: i } => declaration_ref_display_key(ref: i)
+    InterlockedBy { hold: i } => std.decl_ref.declaration_ref_display_key(ref: i)
   }
 }
 
@@ -503,8 +479,8 @@ fn witness_discharge_text(d: WitnessDischarge) -> String {
     StandingRulingUnderInterlock { ruling: r } =>
       join(["StandingRulingUnderInterlock: under ", standing_ruling_interlock_label(r: r), "; ruling ", r.ruling_text as String], "")
     EntailedByApprovedConvergence { root: r, required_scopes: rs } =>
-      join(["EntailedByApprovedConvergence: approved at ", declaration_ref_display_key(ref: r.site), "; requires ", join(map(rs, x => scope_text(scope: x)), ", ")], "")
-    UnderApprovedRule { ruling: r } => join(["UnderApprovedRule: ", declaration_ref_display_key(ref: r)], "")
+      join(["EntailedByApprovedConvergence: approved at ", std.decl_ref.declaration_ref_display_key(ref: r.site), "; requires ", join(map(rs, x => scope_text(scope: x)), ", ")], "")
+    UnderApprovedRule { ruling: r } => join(["UnderApprovedRule: ", std.decl_ref.declaration_ref_display_key(ref: r)], "")
   }
 }
 
@@ -515,62 +491,62 @@ fn billing_text(b: BillingConsequence) -> String {
   }
 }
 
-fn parameter_dispositions(e: PrivilegedEffect) -> List<ParameterDisposition> {
+fn parameter_dispositions(e: PrivilegedEffect) -> std.types.List<std.decision.ParameterDisposition> {
   [
-    ParameterBound { parameter: id_param_frequency, evidence: frequency_text(f: e.frequency) as NonEmptyStr },
-    ParameterBound { parameter: id_param_reversibility, evidence: reversibility_text(r: e.reversibility) as NonEmptyStr },
-    ParameterBound { parameter: id_param_surface, evidence: surface_text(s: e.surface) as NonEmptyStr },
-    ParameterBound { parameter: id_param_workload_identity, evidence: workload_identity_text(w: e.workload_identity) as NonEmptyStr },
-    ParameterBound { parameter: id_param_minted_reach, evidence: minted_reach_text(m: e.minted_reach) as NonEmptyStr },
-    ParameterBound { parameter: id_param_billing, evidence: billing_text(b: e.billing) as NonEmptyStr },
-    ParameterBound { parameter: id_param_witness_discharge, evidence: witness_discharge_text(d: e.witness_discharge) as NonEmptyStr },
+    std.decision.ParameterBound { parameter: id_param_frequency, evidence: frequency_text(f: e.frequency) as std.types.NonEmptyStr },
+    std.decision.ParameterBound { parameter: id_param_reversibility, evidence: reversibility_text(r: e.reversibility) as std.types.NonEmptyStr },
+    std.decision.ParameterBound { parameter: id_param_surface, evidence: surface_text(s: e.surface) as std.types.NonEmptyStr },
+    std.decision.ParameterBound { parameter: id_param_workload_identity, evidence: workload_identity_text(w: e.workload_identity) as std.types.NonEmptyStr },
+    std.decision.ParameterBound { parameter: id_param_minted_reach, evidence: minted_reach_text(m: e.minted_reach) as std.types.NonEmptyStr },
+    std.decision.ParameterBound { parameter: id_param_billing, evidence: billing_text(b: e.billing) as std.types.NonEmptyStr },
+    std.decision.ParameterBound { parameter: id_param_witness_discharge, evidence: witness_discharge_text(d: e.witness_discharge) as std.types.NonEmptyStr },
   ]
 }
 
-fn constraint_dispositions(cs: List<HardConstraint>) -> List<ConstraintDisposition> {
+fn constraint_dispositions(cs: std.types.List<std.decision.HardConstraint>) -> std.types.List<std.decision.ConstraintDisposition> {
   map(unique_constraint_identities(cs: cs), id =>
-    ConstraintSatisfied {
+    std.decision.ConstraintSatisfied {
       constraint: id,
       evidence: join([
-        "hard constraint ", declaration_ref_display_key(ref: id),
+        "hard constraint ", std.decl_ref.declaration_ref_display_key(ref: id),
         " is a gate at 1 applied to every candidate before dominance",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     })
 }
 
-fn subject_for(cs: List<HardConstraint>) -> DecisionSubject {
-  DecisionSubject {
+fn subject_for(cs: std.types.List<std.decision.HardConstraint>) -> std.decision.DecisionSubject {
+  std.decision.DecisionSubject {
     identity: id_subject,
     question: authorization_pattern_subject,
     parameters: context_parameters(),
-    constraints: map(unique_constraint_identities(cs: cs), id => DecisionConstraint { identity: id }),
+    constraints: map(unique_constraint_identities(cs: cs), id => std.decision.DecisionConstraint { identity: id }),
     objective: authorization_pattern_objective,
     choice_domain: authorization_pattern_domain,
   }
 }
 
-fn assessment_for(e: PrivilegedEffect, cs: List<HardConstraint>) -> DecisionAssessment {
-  DecisionAssessment {
+fn assessment_for(e: PrivilegedEffect, cs: std.types.List<std.decision.HardConstraint>) -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
     subject: subject_for(cs: cs),
     sensitivities: [
-      VariesAlong {
+      std.decision.VariesAlong {
         term: id_term_exposure,
         variable: id_var_pattern,
         region: authorization_pattern_region,
-        relation: RelationOtherwiseEstablished {
-          note: "exposure is ordered by the custody, scope and receipt readings of the pattern, not monotone in any enumeration of the patterns" as NonEmptyStr,
+        relation: std.decision.RelationOtherwiseEstablished {
+          note: "exposure is ordered by the custody, scope and receipt readings of the pattern, not monotone in any enumeration of the patterns" as std.types.NonEmptyStr,
         },
-        coupling: CitedToAuthority { authority: github_oidc_hardening_authority },
+        coupling: extdeps.external_authority.CitedToAuthority { authority: github_oidc_hardening_authority },
       },
     ],
     constraints: constraint_dispositions(cs: cs),
     parameters: parameter_dispositions(e: e),
     selected_candidate: Absent,
     term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: [id_term_exposure] },
-    causal_model: CausalModelEstablished {
+    physical_model: std.decision.PhysicalModelEstablished { terms: [id_term_exposure] },
+    causal_model: std.decision.CausalModelEstablished {
       couplings: [
-        FleetObservedCoupling {
+        std.decision.FleetObservedCoupling {
           receipt: id_coupling,
           term: id_term_exposure,
           variable: id_var_pattern,
@@ -582,21 +558,21 @@ fn assessment_for(e: PrivilegedEffect, cs: List<HardConstraint>) -> DecisionAsse
 }
 
 type AuthorizationPatternSelection
-  = PatternSelected { pattern: AuthorizationPattern, receipt: SelectionReceipt }
-  | ManualStepRequired { step: HumanIntervention, receipt: SelectionReceipt }
-  | NoAdmissiblePattern { causes: List<NonEmptyStr>, scope: DecisionScope }
-  | PatternSelectionNeedsEvidence { needs: List<SelectionEvidenceNeed> }
-  | PatternSelectionNeedsPolicy { survivors: List<DeclarationRef> }
-  | PatternSelectionRefused { defects: List<NonEmptyStr> }
+  = PatternSelected { pattern: AuthorizationPattern, receipt: std.decision.SelectionReceipt }
+  | ManualStepRequired { step: std.human_intervention.HumanIntervention, receipt: std.decision.SelectionReceipt }
+  | NoAdmissiblePattern { causes: std.types.List<std.types.NonEmptyStr>, scope: std.decision.DecisionScope }
+  | PatternSelectionNeedsEvidence { needs: std.types.List<std.decision.SelectionEvidenceNeed> }
+  | PatternSelectionNeedsPolicy { survivors: std.types.List<std.decl_ref.DeclarationRef> }
+  | PatternSelectionRefused { defects: std.types.List<std.types.NonEmptyStr> }
 
-fn pattern_by_identity(e: PrivilegedEffect, admitted: List<AuthorizationPattern>, wanted: DeclarationRef) -> AuthorizationPattern? {
-  (filter(candidate_patterns(e: e, admitted: admitted), p => declaration_ref_eq(a: pattern_identity(p: p), b: wanted))).first()
+fn pattern_by_identity(e: PrivilegedEffect, admitted: std.types.List<AuthorizationPattern>, wanted: std.decl_ref.DeclarationRef) -> AuthorizationPattern? {
+  (filter(candidate_patterns(e: e, admitted: admitted), p => std.decl_ref.declaration_ref_eq(a: pattern_identity(p: p), b: wanted))).first()
 }
 
 type InheritanceAdmission
   = NoInheritanceDeclared
   | InheritanceAdmitted
-  | InheritanceRefused { defect: NonEmptyStr }
+  | InheritanceRefused { defect: std.types.NonEmptyStr }
 
 fn root_selects_operator_approval(root: ConvergenceRoot) -> Bool {
   match select_within(e: root.effect, admitted: []) {
@@ -605,14 +581,14 @@ fn root_selects_operator_approval(root: ConvergenceRoot) -> Bool {
   }
 }
 
-fn scope_text(scope: AuthorizationScope) -> String {
-  match authorization_scope_wire(scope: scope) {
+fn scope_text(scope: std.scoped_authorization.AuthorizationScope) -> String {
+  match std.scoped_authorization.authorization_scope_wire(scope: scope) {
     Present { value: w } => w as String
     Absent => "an unrenderable scope"
   }
 }
 
-fn required_scopes_of(e: PrivilegedEffect) -> List<AuthorizationScope> {
+fn required_scopes_of(e: PrivilegedEffect) -> std.types.List<std.scoped_authorization.AuthorizationScope> {
   match e.witness_discharge {
     EntailedByApprovedConvergence { root: _, required_scopes: rs } => rs
     NoWitnessDischarge => []
@@ -621,12 +597,12 @@ fn required_scopes_of(e: PrivilegedEffect) -> List<AuthorizationScope> {
   }
 }
 
-fn scope_entailment(root: ConvergenceRoot, at: String, required: List<AuthorizationScope>) -> InheritanceAdmission {
+fn scope_entailment(root: ConvergenceRoot, at: String, required: std.types.List<std.scoped_authorization.AuthorizationScope>) -> InheritanceAdmission {
   if (required |> count) == 0 {
-    InheritanceRefused { defect: join(["the effect inheriting the approval at ", at, " states no scope, so nothing shows the approved convergence entails it"], "") as NonEmptyStr }
+    InheritanceRefused { defect: join(["the effect inheriting the approval at ", at, " states no scope, so nothing shows the approved convergence entails it"], "") as std.types.NonEmptyStr }
   } else {
-    match first_uncovered_scope(granted: root.approved_scopes, required: required) {
-      Present { value: missing } => InheritanceRefused { defect: join(["the effect requires ", scope_text(scope: missing), ", which the approval at ", at, " does not grant"], "") as NonEmptyStr }
+    match std.scoped_authorization.first_uncovered_scope(granted: root.approved_scopes, required: required) {
+      Present { value: missing } => InheritanceRefused { defect: join(["the effect requires ", scope_text(scope: missing), ", which the approval at ", at, " does not grant"], "") as std.types.NonEmptyStr }
       Absent => InheritanceAdmitted
     }
   }
@@ -636,22 +612,22 @@ fn inheritance_admission(e: PrivilegedEffect) -> InheritanceAdmission {
   match convergence_lineage_root(e: e) {
     Absent => NoInheritanceDeclared
     Present { value: root } => {
-      let at = declaration_ref_display_key(ref: root.site)
+      let at = std.decl_ref.declaration_ref_display_key(ref: root.site)
       let break_glass = match e.frequency {
-        BreakGlassOnly => true
-        FleetOnce => false
-        DeviceOnce => false
-        EveryOperatorRequest => false
-        EveryProvision => false
+        std.human_intervention.BreakGlassOnly => true
+        std.human_intervention.FleetOnce => false
+        std.human_intervention.DeviceOnce => false
+        std.human_intervention.EveryOperatorRequest => false
+        std.human_intervention.EveryProvision => false
       }
       if break_glass {
-        InheritanceRefused { defect: join(["a break-glass effect is witnessed per instance and may not inherit the approval at ", at], "") as NonEmptyStr }
+        InheritanceRefused { defect: join(["a break-glass effect is witnessed per instance and may not inherit the approval at ", at], "") as std.types.NonEmptyStr }
       } else {
         match convergence_lineage_root(e: root.effect) {
-          Present { value: _ } => InheritanceRefused { defect: join(["the lineage root ", at, " declares a lineage of its own; an approval is inherited only from the convergence the operator approved"], "") as NonEmptyStr }
+          Present { value: _ } => InheritanceRefused { defect: join(["the lineage root ", at, " declares a lineage of its own; an approval is inherited only from the convergence the operator approved"], "") as std.types.NonEmptyStr }
           Absent =>
             if root_selects_operator_approval(root: root) { scope_entailment(root: root, at: at, required: required_scopes_of(e: e)) }
-            else { InheritanceRefused { defect: join(["the lineage root ", at, " does not select OperatorApprovedCapability, so no operator approval exists to inherit"], "") as NonEmptyStr } }
+            else { InheritanceRefused { defect: join(["the lineage root ", at, " does not select OperatorApprovedCapability, so no operator approval exists to inherit"], "") as std.types.NonEmptyStr } }
         }
       }
     }
@@ -661,15 +637,15 @@ fn inheritance_admission(e: PrivilegedEffect) -> InheritanceAdmission {
 type RuleAdmission
   = NoRuleNamed
   | RuleAdmitted
-  | RuleRefused { defect: NonEmptyStr }
+  | RuleRefused { defect: std.types.NonEmptyStr }
 
 fn rule_admission(e: PrivilegedEffect) -> RuleAdmission {
   match e.witness_discharge {
     UnderApprovedRule { ruling: r } => {
-      let lookup = approved_rule_for(ruling: r, effect_subject: e.subject)
+      let lookup = gunbc.auth.approved_rule.approved_rule_for(ruling: r, effect_subject: e.subject)
       match lookup {
-        ApprovedRuleFound { rule: _ } => RuleAdmitted
-        _ => RuleRefused { defect: approved_rule_lookup_defect(lookup: lookup) as NonEmptyStr }
+        gunbc.auth.approved_rule.ApprovedRuleFound { rule: _ } => RuleAdmitted
+        _ => RuleRefused { defect: gunbc.auth.approved_rule.approved_rule_lookup_defect(lookup: lookup) as std.types.NonEmptyStr }
       }
     }
     NoWitnessDischarge => NoRuleNamed
@@ -678,7 +654,7 @@ fn rule_admission(e: PrivilegedEffect) -> RuleAdmission {
   }
 }
 
-fn approved_rule_candidates(e: PrivilegedEffect) -> List<AuthorizationPattern> {
+fn approved_rule_candidates(e: PrivilegedEffect) -> std.types.List<AuthorizationPattern> {
   let mints_nothing = match e.minted_reach {
     MintsNoCredential => true
     MintsResourceScopedCredential => false
@@ -703,9 +679,9 @@ fn select_authorization_pattern(e: PrivilegedEffect) -> AuthorizationPatternSele
   }
 }
 
-fn select_within(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> AuthorizationPatternSelection {
+fn select_within(e: PrivilegedEffect, admitted: std.types.List<AuthorizationPattern>) -> AuthorizationPatternSelection {
   let cs = authorization_pattern_hard_constraints
-  match select_realization(
+  match std.decision.select_realization(
     assessment: assessment_for(e: e, cs: cs),
     candidate_field_identity: id_field,
     field: candidate_field(e: e, admitted: admitted),
@@ -715,9 +691,9 @@ fn select_within(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> A
     policy: authorization_pattern_policy,
     evidence_snapshot: id_evidence,
   ) {
-    SelectedWithin { candidate: c, receipt: r } =>
+    std.decision.SelectedWithin { candidate: c, receipt: r } =>
       match pattern_by_identity(e: e, admitted: admitted, wanted: c.identity) {
-        Absent => PatternSelectionRefused { defects: ["selected identity is not a candidate pattern" as NonEmptyStr] }
+        Absent => PatternSelectionRefused { defects: ["selected identity is not a candidate pattern" as std.types.NonEmptyStr] }
         Present { value: p } =>
           match p {
             HumanOnlyStep { step: s } => ManualStepRequired { step: s, receipt: r }
@@ -729,10 +705,10 @@ fn select_within(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> A
             ApprovedRuleGrant => PatternSelected { pattern: p, receipt: r }
           }
       }
-    CandidateFieldUnestablished { causes: cs2 } => PatternSelectionRefused { defects: cs2 }
-    NoFeasibleRealization { causes: cs2, scope: sc } => NoAdmissiblePattern { causes: cs2, scope: sc }
-    SelectionNeedsEvidence { needs: ns } => PatternSelectionNeedsEvidence { needs: ns }
-    SelectionNeedsPolicy { survivors: sv } => PatternSelectionNeedsPolicy { survivors: sv }
-    RealizationSelectionRefused { defects: ds } => PatternSelectionRefused { defects: ds }
+    std.decision.CandidateFieldUnestablished { causes: cs2 } => PatternSelectionRefused { defects: cs2 }
+    std.decision.NoFeasibleRealization { causes: cs2, scope: sc } => NoAdmissiblePattern { causes: cs2, scope: sc }
+    std.decision.SelectionNeedsEvidence { needs: ns } => PatternSelectionNeedsEvidence { needs: ns }
+    std.decision.SelectionNeedsPolicy { survivors: sv } => PatternSelectionNeedsPolicy { survivors: sv }
+    std.decision.RealizationSelectionRefused { defects: ds } => PatternSelectionRefused { defects: ds }
   }
 }

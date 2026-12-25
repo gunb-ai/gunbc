@@ -1,65 +1,31 @@
 module test.claim.callback_formal_generic_instance
 
-import std.types { Bool, String }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, empty_map, map_insert, list_snoc_item, length }
-import v2.std.anonymous_binder { fresh_constructor_use_variable }
-import v2.std.node {
-  Atom,
-  Authored,
-  Conj,
-  Disj,
-  Edge,
-  Instantiation,
-  NotADeclaration,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  node_same_occurrence,
-}
-import v2.std.type_binder { type_alias_wrapper, type_binder_set_children, type_opaque_wrapper }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_insert }
-import v2.std.inhabitance { InhabitanceFormal, TypeVariableInstance }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.optional { Present, Absent, optional_present, optional_absent }
-import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
-import v2.compiler.infer {
-  InhabitanceFormalArg,
-  infer_descent_witness_for_node,
-  infer_close_produced_at_declared,
-  infer_settled_actual_instances,
-  infer_no_type_variable_instances,
-  infer_generic_formal_pair_is_shape_mismatch,
-  inferred_facts_from_derived_type,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn cgbi_outcome_head() -> Node {
-  declaration_reference_node(
-    qn: qualified_name_from_dotted_string("v2.std.diagnostic.Outcome"),
-    occurrence_id: OccurrenceSynthetic
+fn cgbi_outcome_head() -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(
+    qn: v2.std.qualified_name.qualified_name_from_dotted_string("v2.std.diagnostic.Outcome"),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
-fn cgbi_outcome_of(payload: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
+fn cgbi_outcome_of(payload: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
-      Edge { label: Positional, target: cgbi_outcome_head(), declaration: NotADeclaration },
-      Edge { label: Positional, target: payload, declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cgbi_outcome_head(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: payload, declaration: v2.std.node.NotADeclaration },
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cgbi_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn cgbi_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -69,48 +35,48 @@ test fn settled_instance_binds_a_to_token_stream() -> Bool {
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
   let formal_outcome_a = cgbi_outcome_of(payload: a_var)
   let produced_outcome_ts = cgbi_outcome_of(payload: token_stream_ty)
-  match inferred_facts_from_derived_type(
+  match v2.compiler.infer.inferred_facts_from_derived_type(
     node: o_node,
     derived_type: produced_outcome_ts,
-    descent: infer_descent_witness_for_node(n: o_node)
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: o_node)
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: facts, diagnostics: _ } =>
-      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
-      let pair = InhabitanceFormalArg {
-        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      let entries = std.algebra.map_insert(m: std.algebra.empty_map(), key: o_node, value: [facts])
+      let pair = v2.compiler.infer.InhabitanceFormalArg {
+        formal: v2.std.inhabitance.InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
         arg: o_node
       }
-      let settled = infer_settled_actual_instances(
+      let settled = v2.compiler.infer.infer_settled_actual_instances(
         pairs: [pair],
         entries: entries,
         type_params: [^cgbi_a],
-        declarations: empty_symbol_index(),
-        bindings: empty_symbol_index(),
-        seed: infer_no_type_variable_instances()
+        declarations: v2.std.symbol_index.empty_symbol_index(),
+        bindings: v2.std.symbol_index.empty_symbol_index(),
+        seed: v2.compiler.infer.infer_no_type_variable_instances()
       )
       fold(settled, init: false, f: fn(found, inst) {
-        found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: token_stream_ty))
+        found || (inst.binder == ^cgbi_a && v2.std.node.node_same_occurrence(a: inst.instance, b: token_stream_ty))
       })
   }
 }
 
-fn cgbi_binder_conj() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: type_binder_set_children(
-      binders: [Edge { label: Authored { name: ^cgbi_a }, target: cgbi_atom(id: ^cgbi_a), declaration: NotADeclaration }],
+fn cgbi_binder_conj() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: v2.std.type_binder.type_binder_set_children(
+      binders: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^cgbi_a }, target: cgbi_atom(id: ^cgbi_a), declaration: v2.std.node.NotADeclaration }],
       source: cgbi_atom(id: ^cgbi_binders_src)
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cgbi_aliased() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
-    children: [Edge { label: Positional, target: cgbi_atom(id: ^cgbi_a), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+fn cgbi_aliased() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: cgbi_atom(id: ^cgbi_a), declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -118,34 +84,34 @@ test fn settled_instance_binds_a_when_alias_resolves() -> Bool {
   let a_var = cgbi_atom(id: ^cgbi_a)
   let token_stream_ty = cgbi_atom(id: ^cgbi_token_stream)
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
-  let outcome_path = qualified_name_from_dotted_string("v2.std.diagnostic.Outcome")
-  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj(), aliased: cgbi_aliased())
-  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
-  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let outcome_path = v2.std.qualified_name.qualified_name_from_dotted_string("v2.std.diagnostic.Outcome")
+  let alias_node = v2.std.type_binder.type_alias_wrapper(binders: cgbi_binder_conj(), aliased: cgbi_aliased())
+  let declarations = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let bindings = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
   let formal_outcome_a = cgbi_outcome_of(payload: a_var)
   let produced_outcome_ts = cgbi_outcome_of(payload: token_stream_ty)
-  match inferred_facts_from_derived_type(
+  match v2.compiler.infer.inferred_facts_from_derived_type(
     node: o_node,
     derived_type: produced_outcome_ts,
-    descent: infer_descent_witness_for_node(n: o_node)
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: o_node)
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: facts, diagnostics: _ } =>
-      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
-      let pair = InhabitanceFormalArg {
-        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      let entries = std.algebra.map_insert(m: std.algebra.empty_map(), key: o_node, value: [facts])
+      let pair = v2.compiler.infer.InhabitanceFormalArg {
+        formal: v2.std.inhabitance.InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
         arg: o_node
       }
-      let settled = infer_settled_actual_instances(
+      let settled = v2.compiler.infer.infer_settled_actual_instances(
         pairs: [pair],
         entries: entries,
         type_params: [^cgbi_a],
         declarations: declarations,
         bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        seed: v2.compiler.infer.infer_no_type_variable_instances()
       )
       fold(settled, init: false, f: fn(found, inst) {
-        found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: token_stream_ty))
+        found || (inst.binder == ^cgbi_a && v2.std.node.node_same_occurrence(a: inst.instance, b: token_stream_ty))
       })
   }
 }
@@ -155,124 +121,124 @@ test fn unsettled_actual_binds_nothing() -> Bool {
   let token_stream_ty = cgbi_atom(id: ^cgbi_token_stream)
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
   let formal_outcome_a = cgbi_outcome_of(payload: a_var)
-  let pair = InhabitanceFormalArg {
-    formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
+  let pair = v2.compiler.infer.InhabitanceFormalArg {
+    formal: v2.std.inhabitance.InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
     arg: o_node
   }
-  let settled = infer_settled_actual_instances(
+  let settled = v2.compiler.infer.infer_settled_actual_instances(
     pairs: [pair],
-    entries: empty_map(),
+    entries: std.algebra.empty_map(),
     type_params: [^cgbi_a],
-    declarations: empty_symbol_index(),
-    bindings: empty_symbol_index(),
-    seed: infer_no_type_variable_instances()
+    declarations: v2.std.symbol_index.empty_symbol_index(),
+    bindings: v2.std.symbol_index.empty_symbol_index(),
+    seed: v2.compiler.infer.infer_no_type_variable_instances()
   )
   !fold(settled, init: false, f: fn(found, inst) {
     found || (inst.binder == ^cgbi_a)
   })
 }
 
-fn cgbi_head_named(name: String) -> Node {
-  declaration_reference_node(qn: qualified_name_from_dotted_string(name), occurrence_id: OccurrenceSynthetic)
+fn cgbi_head_named(name: String) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string(name), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn cgbi_instantiation_of(name: String, payload: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
+fn cgbi_instantiation_of(name: String, payload: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
-      Edge { label: Positional, target: cgbi_head_named(name: name), declaration: NotADeclaration },
-      Edge { label: Positional, target: payload, declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: cgbi_head_named(name: name), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: payload, declaration: v2.std.node.NotADeclaration },
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cgbi_inst(name: String, args: List<Node>) -> Node {
-  let head_edge = Edge { label: Positional, target: cgbi_head_named(name: name), declaration: NotADeclaration }
-  Node {
-    kind: TypeNode { connective: Instantiation },
+fn cgbi_inst(name: String, args: List<v2.std.node.Node>) -> v2.std.node.Node {
+  let head_edge = v2.std.node.Edge { label: v2.std.node.Positional, target: cgbi_head_named(name: name), declaration: v2.std.node.NotADeclaration }
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: fold(args, init: [head_edge], f: fn(acc, a) {
-      list_snoc_item(xs: acc, item: Edge { label: Positional, target: a, declaration: NotADeclaration })
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: v2.std.node.Positional, target: a, declaration: v2.std.node.NotADeclaration })
     }),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cgbi_binder_conj_multi(names: List<Symbol>, src: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: type_binder_set_children(
-      binders: fold(names, init: Empty, f: fn(acc, nm) {
-        list_snoc_item(xs: acc, item: Edge { label: Authored { name: nm }, target: cgbi_atom(id: nm), declaration: NotADeclaration })
+fn cgbi_binder_conj_multi(names: List<v2.std.node.Symbol>, src: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: v2.std.type_binder.type_binder_set_children(
+      binders: fold(names, init: std.algebra.Empty, f: fn(acc, nm) {
+        std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: v2.std.node.Authored { name: nm }, target: cgbi_atom(id: nm), declaration: v2.std.node.NotADeclaration })
       }),
       source: cgbi_atom(id: src)
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cgbi_opaque(index: SymbolIndex, name: String, binders: Node) -> SymbolIndex {
-  symbol_index_insert(index: index, qualified_path: qualified_name_from_dotted_string(name), resolved: type_opaque_wrapper(binders: binders))
+fn cgbi_opaque(index: v2.std.symbol_index.SymbolIndex, name: String, binders: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
+  v2.std.symbol_index.symbol_index_insert(index: index, qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(name), resolved: v2.std.type_binder.type_opaque_wrapper(binders: binders))
 }
 
-fn cgbi_alias(index: SymbolIndex, name: String, binders: Node, body: Node) -> SymbolIndex {
-  symbol_index_insert(index: index, qualified_path: qualified_name_from_dotted_string(name), resolved: type_alias_wrapper(binders: binders, aliased: body))
+fn cgbi_alias(index: v2.std.symbol_index.SymbolIndex, name: String, binders: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
+  v2.std.symbol_index.symbol_index_insert(index: index, qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(name), resolved: v2.std.type_binder.type_alias_wrapper(binders: binders, aliased: body))
 }
 
-fn cgbi_phantom_body() -> Node {
-  declaration_reference_node(qn: qualified_name_from_dotted_string("std.constructors.Phantom"), occurrence_id: OccurrenceSynthetic)
+fn cgbi_phantom_body() -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string("std.constructors.Phantom"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn cgbi_binds(settled: Optional<List<TypeVariableInstance>>, binder: Symbol, instance: Node) -> Bool {
+fn cgbi_binds(settled: Optional<List<v2.std.inhabitance.TypeVariableInstance>>, binder: v2.std.node.Symbol, instance: v2.std.node.Node) -> Bool {
   match settled {
-    Absent => false
-    Present { value: insts } => fold(insts, init: false, f: fn(found, inst) {
-      found || (inst.binder == binder && node_same_occurrence(a: inst.instance, b: instance))
+    std.optional.Absent => false
+    std.optional.Present { value: insts } => fold(insts, init: false, f: fn(found, inst) {
+      found || (inst.binder == binder && v2.std.node.node_same_occurrence(a: inst.instance, b: instance))
     })
   }
 }
 
-fn cgbi_binds_nothing(settled: Optional<List<TypeVariableInstance>>, binder: Symbol) -> Bool {
+fn cgbi_binds_nothing(settled: Optional<List<v2.std.inhabitance.TypeVariableInstance>>, binder: v2.std.node.Symbol) -> Bool {
   match settled {
-    Absent => false
-    Present { value: insts } => fold(insts, init: true, f: fn(clear, inst) { clear && (inst.binder != binder) })
+    std.optional.Absent => false
+    std.optional.Present { value: insts } => fold(insts, init: true, f: fn(clear, inst) { clear && (inst.binder != binder) })
   }
 }
 
-fn cgbi_settle(formal: Node, produced: Node, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<List<TypeVariableInstance>> {
+fn cgbi_settle(formal: v2.std.node.Node, produced: v2.std.node.Node, type_params: List<v2.std.node.Symbol>, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex) -> Optional<List<v2.std.inhabitance.TypeVariableInstance>> {
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
-  match inferred_facts_from_derived_type(
+  match v2.compiler.infer.inferred_facts_from_derived_type(
     node: o_node,
     derived_type: produced,
-    descent: infer_descent_witness_for_node(n: o_node)
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: o_node)
   ) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: facts, diagnostics: _ } =>
-      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
-      let pair = InhabitanceFormalArg {
-        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal },
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      let entries = std.algebra.map_insert(m: std.algebra.empty_map(), key: o_node, value: [facts])
+      let pair = v2.compiler.infer.InhabitanceFormalArg {
+        formal: v2.std.inhabitance.InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal },
         arg: o_node
       }
-      optional_present(value: infer_settled_actual_instances(
+      std.optional.optional_present(value: v2.compiler.infer.infer_settled_actual_instances(
         pairs: [pair],
         entries: entries,
         type_params: type_params,
         declarations: declarations,
         bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        seed: v2.compiler.infer.infer_no_type_variable_instances()
       ))
   }
 }
 
 
-fn cgbi_binder_conj_with(binder: Symbol, src: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: type_binder_set_children(
-      binders: [Edge { label: Authored { name: binder }, target: cgbi_atom(id: binder), declaration: NotADeclaration }],
+fn cgbi_binder_conj_with(binder: v2.std.node.Symbol, src: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: v2.std.type_binder.type_binder_set_children(
+      binders: [v2.std.node.Edge { label: v2.std.node.Authored { name: binder }, target: cgbi_atom(id: binder), declaration: v2.std.node.NotADeclaration }],
       source: cgbi_atom(id: src)
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -281,31 +247,31 @@ test fn phantom_alias_position_binds_nothing() -> Bool {
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
   let p_name = "v2.std.diagnostic.P"
-  let p_path = qualified_name_from_dotted_string(p_name)
-  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj_with(binder: ^cgbi_t, src: ^cgbi_binders_src), aliased: int_ty)
-  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: p_path, resolved: alias_node)
-  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: p_path, resolved: alias_node)
+  let p_path = v2.std.qualified_name.qualified_name_from_dotted_string(p_name)
+  let alias_node = v2.std.type_binder.type_alias_wrapper(binders: cgbi_binder_conj_with(binder: ^cgbi_t, src: ^cgbi_binders_src), aliased: int_ty)
+  let declarations = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: p_path, resolved: alias_node)
+  let bindings = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: p_path, resolved: alias_node)
   let formal_p_a = cgbi_instantiation_of(name: p_name, payload: a_var)
   let produced_p_int = cgbi_instantiation_of(name: p_name, payload: int_ty)
-  match inferred_facts_from_derived_type(
+  match v2.compiler.infer.inferred_facts_from_derived_type(
     node: o_node,
     derived_type: produced_p_int,
-    descent: infer_descent_witness_for_node(n: o_node)
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: o_node)
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: facts, diagnostics: _ } =>
-      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
-      let pair = InhabitanceFormalArg {
-        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_p_a },
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      let entries = std.algebra.map_insert(m: std.algebra.empty_map(), key: o_node, value: [facts])
+      let pair = v2.compiler.infer.InhabitanceFormalArg {
+        formal: v2.std.inhabitance.InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_p_a },
         arg: o_node
       }
-      let settled = infer_settled_actual_instances(
+      let settled = v2.compiler.infer.infer_settled_actual_instances(
         pairs: [pair],
         entries: entries,
         type_params: [^cgbi_a],
         declarations: declarations,
         bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        seed: v2.compiler.infer.infer_no_type_variable_instances()
       )
       !fold(settled, init: false, f: fn(found, inst) {
         found || (inst.binder == ^cgbi_a)
@@ -318,46 +284,46 @@ test fn real_alias_position_pairs_when_param_in_rhs() -> Bool {
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
   let p2_name = "v2.std.diagnostic.P2"
-  let p2_path = qualified_name_from_dotted_string(p2_name)
-  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj_with(binder: ^cgbi_t, src: ^cgbi_binders_src), aliased: cgbi_atom(id: ^cgbi_t))
-  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: p2_path, resolved: alias_node)
-  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: p2_path, resolved: alias_node)
+  let p2_path = v2.std.qualified_name.qualified_name_from_dotted_string(p2_name)
+  let alias_node = v2.std.type_binder.type_alias_wrapper(binders: cgbi_binder_conj_with(binder: ^cgbi_t, src: ^cgbi_binders_src), aliased: cgbi_atom(id: ^cgbi_t))
+  let declarations = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: p2_path, resolved: alias_node)
+  let bindings = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: p2_path, resolved: alias_node)
   let formal_p2_a = cgbi_instantiation_of(name: p2_name, payload: a_var)
   let produced_p2_int = cgbi_instantiation_of(name: p2_name, payload: int_ty)
-  match inferred_facts_from_derived_type(
+  match v2.compiler.infer.inferred_facts_from_derived_type(
     node: o_node,
     derived_type: produced_p2_int,
-    descent: infer_descent_witness_for_node(n: o_node)
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: o_node)
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: facts, diagnostics: _ } =>
-      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
-      let pair = InhabitanceFormalArg {
-        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_p2_a },
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      let entries = std.algebra.map_insert(m: std.algebra.empty_map(), key: o_node, value: [facts])
+      let pair = v2.compiler.infer.InhabitanceFormalArg {
+        formal: v2.std.inhabitance.InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_p2_a },
         arg: o_node
       }
-      let settled = infer_settled_actual_instances(
+      let settled = v2.compiler.infer.infer_settled_actual_instances(
         pairs: [pair],
         entries: entries,
         type_params: [^cgbi_a],
         declarations: declarations,
         bindings: bindings,
-        seed: infer_no_type_variable_instances()
+        seed: v2.compiler.infer.infer_no_type_variable_instances()
       )
       fold(settled, init: false, f: fn(found, inst) {
-        found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: int_ty))
+        found || (inst.binder == ^cgbi_a && v2.std.node.node_same_occurrence(a: inst.instance, b: int_ty))
       })
   }
 }
 
 test fn same_head_coproduct_pair_with_mismatched_argument_returns_matched_matcher_result() -> Bool {
-  let outcome_path = qualified_name_from_dotted_string("v2.std.diagnostic.Outcome")
-  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj(), aliased: cgbi_aliased())
-  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
-  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let outcome_path = v2.std.qualified_name.qualified_name_from_dotted_string("v2.std.diagnostic.Outcome")
+  let alias_node = v2.std.type_binder.type_alias_wrapper(binders: cgbi_binder_conj(), aliased: cgbi_aliased())
+  let declarations = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let bindings = v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
   let formal_outcome_foo_a = cgbi_outcome_of(payload: cgbi_instantiation_of(name: "v2.std.diagnostic.Foo", payload: cgbi_atom(id: ^cgbi_a)))
   let produced_outcome_int = cgbi_outcome_of(payload: cgbi_atom(id: ^cgbi_int))
-  !infer_generic_formal_pair_is_shape_mismatch(
+  !v2.compiler.infer.infer_generic_formal_pair_is_shape_mismatch(
     formal: formal_outcome_foo_a,
     produced: produced_outcome_int,
     type_params: [^cgbi_a],
@@ -371,13 +337,13 @@ test fn genuine_cross_head_instantiation_mismatch_is_refused() -> Bool {
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let formal_foo_int = cgbi_instantiation_of(name: "v2.std.diagnostic.Foo", payload: int_ty)
   let produced_bar_int = cgbi_instantiation_of(name: "v2.std.diagnostic.Bar", payload: int_ty)
-  infer_generic_formal_pair_is_shape_mismatch(
+  v2.compiler.infer.infer_generic_formal_pair_is_shape_mismatch(
     formal: formal_foo_int,
     produced: produced_bar_int,
     type_params: [^cgbi_a],
     instances: [],
-    declarations: empty_symbol_index(),
-    bindings: empty_symbol_index()
+    declarations: v2.std.symbol_index.empty_symbol_index(),
+    bindings: v2.std.symbol_index.empty_symbol_index()
   )
 }
 
@@ -390,8 +356,8 @@ test fn flip_alias_binds_by_right_hand_side_order_not_binder_order() -> Bool {
       body: cgbi_inst(name: "v2.std.diagnostic.C", args: [cgbi_atom(id: ^cgbi_y), cgbi_atom(id: ^cgbi_x)])
     )
   }
-  let declarations = build(empty_symbol_index())
-  let bindings = build(empty_symbol_index())
+  let declarations = build(v2.std.symbol_index.empty_symbol_index())
+  let bindings = build(v2.std.symbol_index.empty_symbol_index())
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let bool_ty = cgbi_atom(id: ^cgbi_bool)
   let formal_flip_aa = cgbi_inst(name: "v2.std.diagnostic.Flip", args: [cgbi_atom(id: ^cgbi_a), cgbi_atom(id: ^cgbi_a)])
@@ -406,8 +372,8 @@ test fn nested_alias_under_non_alias_head_still_binds() -> Bool {
     let with_box = cgbi_opaque(index: with_inner, name: "v2.std.diagnostic.Box", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_box_binders_src))
     cgbi_alias(index: with_box, name: "v2.std.diagnostic.Alias", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_alias_binders_src), body: cgbi_inst(name: "v2.std.diagnostic.Inner", args: [cgbi_atom(id: ^cgbi_u)]))
   }
-  let declarations = build(empty_symbol_index())
-  let bindings = build(empty_symbol_index())
+  let declarations = build(v2.std.symbol_index.empty_symbol_index())
+  let bindings = build(v2.std.symbol_index.empty_symbol_index())
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let formal = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Alias", args: [cgbi_atom(id: ^cgbi_a)])])
   let produced = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Inner", args: [int_ty])])
@@ -421,14 +387,14 @@ test fn close_constructor_use_variable_through_nested_alias() -> Bool {
     let with_box = cgbi_opaque(index: with_inner, name: "v2.std.diagnostic.Box", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_box_binders_src))
     cgbi_alias(index: with_box, name: "v2.std.diagnostic.Alias", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_alias_binders_src), body: cgbi_inst(name: "v2.std.diagnostic.Inner", args: [cgbi_atom(id: ^cgbi_u)]))
   }
-  let declarations = build(empty_symbol_index())
-  let bindings = build(empty_symbol_index())
+  let declarations = build(v2.std.symbol_index.empty_symbol_index())
+  let bindings = build(v2.std.symbol_index.empty_symbol_index())
   let int_ty = cgbi_atom(id: ^cgbi_int)
-  let u_ctor = fresh_constructor_use_variable(use_id: 7, label: ^cgbi_ctor_u)
+  let u_ctor = v2.std.anonymous_binder.fresh_constructor_use_variable(use_id: 7, label: ^cgbi_ctor_u)
   let produced = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Alias", args: [cgbi_atom(id: u_ctor)])])
   let declared = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Inner", args: [int_ty])])
-  let closed = infer_close_produced_at_declared(declared: declared, produced: produced, instances: Empty, declarations: declarations, bindings: bindings)
-  cgbi_binds(settled: optional_present(value: closed), binder: u_ctor, instance: int_ty)
+  let closed = v2.compiler.infer.infer_close_produced_at_declared(declared: declared, produced: produced, instances: std.algebra.Empty, declarations: declarations, bindings: bindings)
+  cgbi_binds(settled: std.optional.optional_present(value: closed), binder: u_ctor, instance: int_ty)
 }
 
 test fn two_alias_erasure_binds_nothing() -> Bool {
@@ -436,8 +402,8 @@ test fn two_alias_erasure_binds_nothing() -> Bool {
     let with_p = cgbi_alias(index: idx, name: "v2.std.diagnostic.P", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_p_binders_src), body: cgbi_atom(id: ^cgbi_int))
     cgbi_alias(index: with_p, name: "v2.std.diagnostic.W", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_w_binders_src), body: cgbi_inst(name: "v2.std.diagnostic.P", args: [cgbi_atom(id: ^cgbi_u)]))
   }
-  let declarations = build(empty_symbol_index())
-  let bindings = build(empty_symbol_index())
+  let declarations = build(v2.std.symbol_index.empty_symbol_index())
+  let bindings = build(v2.std.symbol_index.empty_symbol_index())
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let formal_w_a = cgbi_inst(name: "v2.std.diagnostic.W", args: [cgbi_atom(id: ^cgbi_a)])
   let produced_w_int = cgbi_inst(name: "v2.std.diagnostic.W", args: [int_ty])
@@ -450,8 +416,8 @@ test fn folded_phantom_compose_keeps_real_binding() -> Bool {
     let with_mw = cgbi_opaque(index: idx, name: "v2.std.diagnostic.MachineWidth", binders: cgbi_binder_conj_multi(names: [^cgbi_bits], src: ^cgbi_mw_binders_src))
     cgbi_alias(index: with_mw, name: "v2.std.diagnostic.Compose", binders: cgbi_binder_conj_multi(names: [^cgbi_algebra, ^cgbi_mc], src: ^cgbi_compose_binders_src), body: cgbi_phantom_body())
   }
-  let declarations = build(empty_symbol_index())
-  let bindings = build(empty_symbol_index())
+  let declarations = build(v2.std.symbol_index.empty_symbol_index())
+  let bindings = build(v2.std.symbol_index.empty_symbol_index())
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let eight = cgbi_atom(id: ^cgbi_eight)
   let mw8 = cgbi_inst(name: "v2.std.diagnostic.MachineWidth", args: [eight])
@@ -462,20 +428,20 @@ test fn folded_phantom_compose_keeps_real_binding() -> Bool {
 }
 
 test fn coproduct_erasing_alias_in_alternative_binds_nothing() -> Bool {
-  let w_path = qualified_name_from_dotted_string("v2.std.diagnostic.W")
-  let p_path = qualified_name_from_dotted_string("v2.std.diagnostic.P")
+  let w_path = v2.std.qualified_name.qualified_name_from_dotted_string("v2.std.diagnostic.W")
+  let p_path = v2.std.qualified_name.qualified_name_from_dotted_string("v2.std.diagnostic.P")
   let int_ty = cgbi_atom(id: ^cgbi_int)
-  let w_body = Node {
-    kind: TypeNode { connective: Disj },
-    children: [Edge { label: Positional, target: cgbi_inst(name: "v2.std.diagnostic.P", args: [cgbi_atom(id: ^cgbi_a)]), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+  let w_body = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: cgbi_inst(name: "v2.std.diagnostic.P", args: [cgbi_atom(id: ^cgbi_a)]), declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
   let build = fn(idx) {
-    let with_p = symbol_index_insert(index: idx, qualified_path: p_path, resolved: type_alias_wrapper(binders: cgbi_binder_conj(), aliased: int_ty))
-    symbol_index_insert(index: with_p, qualified_path: w_path, resolved: type_alias_wrapper(binders: cgbi_binder_conj(), aliased: w_body))
+    let with_p = v2.std.symbol_index.symbol_index_insert(index: idx, qualified_path: p_path, resolved: v2.std.type_binder.type_alias_wrapper(binders: cgbi_binder_conj(), aliased: int_ty))
+    v2.std.symbol_index.symbol_index_insert(index: with_p, qualified_path: w_path, resolved: v2.std.type_binder.type_alias_wrapper(binders: cgbi_binder_conj(), aliased: w_body))
   }
-  let declarations = build(empty_symbol_index())
-  let bindings = build(empty_symbol_index())
+  let declarations = build(v2.std.symbol_index.empty_symbol_index())
+  let bindings = build(v2.std.symbol_index.empty_symbol_index())
   let formal_w_a = cgbi_inst(name: "v2.std.diagnostic.W", args: [cgbi_atom(id: ^cgbi_a)])
   let produced_w_int = cgbi_inst(name: "v2.std.diagnostic.W", args: [int_ty])
   let settled = cgbi_settle(formal: formal_w_a, produced: produced_w_int, type_params: [^cgbi_a], declarations: declarations, bindings: bindings)

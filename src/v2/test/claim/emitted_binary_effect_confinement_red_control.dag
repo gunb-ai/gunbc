@@ -1,28 +1,11 @@
 module v2.test.claim.emitted_binary_effect_confinement_red_control
 
-import v2.extdeps.languages.rust { rust_host_build_environment }
-import v2.std.host_transport {
-  EmitHostRuntimeRow,
-  EmittedEffectFamily,
-  FilesystemReadFamily,
-  ShellExecRunFamily,
-  HostRuntimeRowAbsent,
-  HostRuntimeRowPresent,
-  HostTransportDescriptor,
-  TargetEmitHostRuntimeRow,
-  emitted_family_runtime_row_gated
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node }
-import v2.lens.common.construction_justification { WallNow, WallAfterGrounding, OutsideModeledGuarantee }
-import std.decl_ref { WholeDeclaration, NamedField, TypeParameter }
-import v2.lens.emitted_binary_effect_confinement { construction_justification }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn synthetic_transport() -> HostTransportDescriptor {
-  HostTransportDescriptor {
-    build_environment: rust_host_build_environment(),
+fn synthetic_transport() -> v2.std.host_transport.HostTransportDescriptor {
+  v2.std.host_transport.HostTransportDescriptor {
+    build_environment: v2.extdeps.languages.rust.rust_host_build_environment(),
     identity: ^emitted_binary_effect_confinement_red_control_synthetic_identity,
     workspace: [],
     build: [],
@@ -34,41 +17,41 @@ fn synthetic_transport() -> HostTransportDescriptor {
   }
 }
 
-fn rostered_row(family: EmittedEffectFamily) -> TargetEmitHostRuntimeRow {
-  emitted_family_runtime_row_gated(
+fn rostered_row(family: v2.std.host_transport.EmittedEffectFamily) -> v2.std.host_transport.TargetEmitHostRuntimeRow {
+  v2.std.host_transport.emitted_family_runtime_row_gated(
     family: family,
-    present: EmitHostRuntimeRow {
+    present: v2.std.host_transport.EmitHostRuntimeRow {
       transport: synthetic_transport(),
-      runtime_primitive_type: rust_emit_host_runtime_primitive_type_node()
+      runtime_primitive_type: v2.extdeps.languages.rust.rust_emit_host_runtime_primitive_type_node()
     }
   )
 }
 
 test fn emitted_family_runtime_row_gated_admits_rostered_filesystem_read_family() -> Bool {
-  match rostered_row(family: FilesystemReadFamily) {
-    HostRuntimeRowPresent { row: _ } => true
-    HostRuntimeRowAbsent => false
+  match rostered_row(family: v2.std.host_transport.FilesystemReadFamily) {
+    v2.std.host_transport.HostRuntimeRowPresent { row: _ } => true
+    v2.std.host_transport.HostRuntimeRowAbsent => false
   }
 }
 
 test fn emitted_family_runtime_row_gated_admits_rostered_shell_exec_run_family() -> Bool {
-  match rostered_row(family: ShellExecRunFamily) {
-    HostRuntimeRowPresent { row: _ } => true
-    HostRuntimeRowAbsent => false
+  match rostered_row(family: v2.std.host_transport.ShellExecRunFamily) {
+    v2.std.host_transport.HostRuntimeRowPresent { row: _ } => true
+    v2.std.host_transport.HostRuntimeRowAbsent => false
   }
 }
 
 test fn emitted_binary_effect_confinement_authority_points_at_host_transport() -> Bool {
-  match construction_justification.class {
-    WallNow { mechanism: _, authority: authority } =>
+  match v2.lens.emitted_binary_effect_confinement.construction_justification.class {
+    v2.lens.common.construction_justification.WallNow { mechanism: _, authority: authority } =>
       authority.module_path == "v2.std.host_transport"
         && authority.decl_name == "EmittedEffectFamily"
         && (match authority.field {
-          WholeDeclaration => true
-          NamedField { field_name: _ } => false
-          TypeParameter { name: _ } => false
+          std.decl_ref.WholeDeclaration => true
+          std.decl_ref.NamedField { field_name: _ } => false
+          std.decl_ref.TypeParameter { name: _ } => false
         })
-    WallAfterGrounding { dissolves_to: _ } => false
-    OutsideModeledGuarantee { boundary: _ } => false
+    v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: _ } => false
+    v2.lens.common.construction_justification.OutsideModeledGuarantee { boundary: _ } => false
   }
 }

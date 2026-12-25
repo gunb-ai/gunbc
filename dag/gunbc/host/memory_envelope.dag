@@ -1,20 +1,12 @@
 module gunbc.host.memory_envelope
 
-import std.types { Bool, Int, String }
-import std.measure { ByteSize }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.host.memory_policy {
-  CgroupBindDecision, MemoryEnvelopeRequirement, EnvelopeSlotRequired,
-  MemoryEnvelopeDecision, envelope_for_binding, memory_envelope_violated,
-}
-import gunbc.host.host_budget_source { HostBudgetSource }
 
 fn memory_envelope_decision(
-  bind: CgroupBindDecision<ByteSize, HostBudgetSource>,
-  requirement: MemoryEnvelopeRequirement,
+  bind: gunbc.host.memory_policy.CgroupBindDecision<std.measure.ByteSize, gunbc.host.host_budget_source.HostBudgetSource>,
+  requirement: gunbc.host.memory_policy.MemoryEnvelopeRequirement,
   numeric_max_binds: Bool
-) -> MemoryEnvelopeDecision {
-  envelope_for_binding(bind: bind, requirement: requirement, numeric_max_binds: numeric_max_binds)
+) -> gunbc.host.memory_policy.MemoryEnvelopeDecision {
+  gunbc.host.memory_policy.envelope_for_binding(bind: bind, requirement: requirement, numeric_max_binds: numeric_max_binds)
 }
 
 type MemoryEnvelopeVerdict
@@ -22,22 +14,22 @@ type MemoryEnvelopeVerdict
   | EnvelopeViolated { oom_kills_delta: Int, swap_current: Int?, swap_peak_rose: Bool?, swap_max_zero: Bool }
 
 type MemoryEnvelopeContract {
-  requirement: MemoryEnvelopeRequirement
-  memory_max: ByteSize
-  memory_swap_max: ByteSize
+  requirement: gunbc.host.memory_policy.MemoryEnvelopeRequirement
+  memory_max: std.measure.ByteSize
+  memory_swap_max: std.measure.ByteSize
 }
 
 fn memory_envelope_required_ci_contract() -> MemoryEnvelopeContract {
-  let slot = gunbc_runner_slot_desired()
+  let slot = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
   MemoryEnvelopeContract {
-    requirement: EnvelopeSlotRequired,
+    requirement: gunbc.host.memory_policy.EnvelopeSlotRequired,
     memory_max: slot.memory_max,
     memory_swap_max: slot.memory_swap_max,
   }
 }
 
 fn memory_envelope_verdict(oom_kills_delta: Int, swap_current: Int?, swap_peak_rose: Bool?, swap_max_zero: Bool) -> MemoryEnvelopeVerdict {
-  if memory_envelope_violated(
+  if gunbc.host.memory_policy.memory_envelope_violated(
     oom_kills_delta: oom_kills_delta, swap_current: swap_current,
     swap_peak_rose: swap_peak_rose, swap_max_zero: swap_max_zero
   ) {

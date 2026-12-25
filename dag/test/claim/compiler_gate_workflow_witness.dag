@@ -1,52 +1,46 @@
 module test.claim.compiler_gate_workflow_witness
 
-import std.types { Bool, Int, String }
-import std.algebra { fold_list, length }
-import extdeps.github.actions { SelfHosted, RunsOnExpression }
-import gunbc.ci.repository_ci_profile { gunbc_required_context_name }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_floor_steps_after_checkout, compiler_gate_judged_tree_bound_steps, compiler_gate_no_merge_path_job_is_hosted, compiler_gate_runner_is_hosted, compiler_gate_merge_path_runs_on_the_fleet, compiler_gate_merge_path_job_ids, compiler_gate_checkout_ref }
-import extdeps.github.expressions { ContextAccess, Github }
 
 test fn w_RED_a_hosted_job_on_the_merge_path_refuses() -> Bool {
-  compiler_gate_no_merge_path_job_is_hosted(
+  gunbc.witness.compiler_gate_workflow.compiler_gate_no_merge_path_job_is_hosted(
     merge_path: ["lane-a", "lane-b", "witnesses"],
     hosted: ["lane-c", "lane-d", "witnesses"]
   ) == false
 }
 
 test fn a_merge_path_disjoint_from_the_hosted_jobs_is_admitted() -> Bool {
-  compiler_gate_no_merge_path_job_is_hosted(
+  gunbc.witness.compiler_gate_workflow.compiler_gate_no_merge_path_job_is_hosted(
     merge_path: ["lane-a", "lane-b", "witnesses"],
     hosted: ["lane-c", "lane-d"]
   )
 }
 
 test fn w_RED_a_runner_decided_at_dispatch_counts_as_hosted() -> Bool {
-  compiler_gate_runner_is_hosted(runner: RunsOnExpression { expression: "${{ inputs.runner }}" })
-    && (compiler_gate_runner_is_hosted(runner: SelfHosted { labels: ["self-hosted", "linux", "arm64"] }) == false)
+  gunbc.witness.compiler_gate_workflow.compiler_gate_runner_is_hosted(runner: extdeps.github.actions.RunsOnExpression { expression: "${{ inputs.runner }}" })
+    && (gunbc.witness.compiler_gate_workflow.compiler_gate_runner_is_hosted(runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64"] }) == false)
 }
 
 test fn the_live_merge_path_runs_on_the_fleet_and_is_the_required_job() -> Bool {
-  let path = compiler_gate_merge_path_job_ids()
-  compiler_gate_merge_path_runs_on_the_fleet()
-    && any(path, id => id == gunbc_required_context_name())
-    && all(path, id => id == gunbc_required_context_name())
+  let path = gunbc.witness.compiler_gate_workflow.compiler_gate_merge_path_job_ids()
+  gunbc.witness.compiler_gate_workflow.compiler_gate_merge_path_runs_on_the_fleet()
+    && any(path, id => id == gunbc.ci.repository_ci_profile.gunbc_required_context_name())
+    && all(path, id => id == gunbc.ci.repository_ci_profile.gunbc_required_context_name())
 }
 
 test fn the_required_job_checks_out_the_merge_ref() -> Bool {
-  compiler_gate_checkout_ref == ContextAccess { context: Github, path: ["sha"] }
+  gunbc.witness.compiler_gate_workflow.compiler_gate_checkout_ref == extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] }
 }
 
 test fn w_RED_the_pull_request_head_ref_is_not_the_checkout_ref() -> Bool {
-  (compiler_gate_checkout_ref == ContextAccess { context: Github, path: ["event", "pull_request", "head", "sha"] }) == false
+  (gunbc.witness.compiler_gate_workflow.compiler_gate_checkout_ref == extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "head", "sha"] }) == false
 }
 
 fn floor_steps_that_assemble_the_judged_tree() -> Int {
-  match compiler_gate_floor_steps_after_checkout() {
+  match gunbc.witness.compiler_gate_workflow.compiler_gate_floor_steps_after_checkout() {
     Rejected { diagnostics: _ } => 0 - 1
     Accepted { value: floor_steps, diagnostics: _ } =>
-      fold_list(xs: floor_steps, empty: 0, cons: fn(acc, s) {
-      acc + fold_list(xs: compiler_gate_judged_tree_bound_steps(), empty: 0, cons: fn(n, b) { if b.step == s { n + 1 } else { n } })
+      std.algebra.fold_list(xs: floor_steps, empty: 0, cons: fn(acc, s) {
+      acc + std.algebra.fold_list(xs: gunbc.witness.compiler_gate_workflow.compiler_gate_judged_tree_bound_steps(), empty: 0, cons: fn(n, b) { if b.step == s { n + 1 } else { n } })
     })
   }
 }
@@ -56,9 +50,9 @@ test fn the_qualification_floor_carries_no_step_that_assembles_the_judged_tree()
 }
 
 test fn the_judged_tree_and_the_qualification_floor_are_both_nonempty() -> Bool {
-  match compiler_gate_floor_steps_after_checkout() {
+  match gunbc.witness.compiler_gate_workflow.compiler_gate_floor_steps_after_checkout() {
     Rejected { diagnostics: _ } => false
     Accepted { value: floor_steps, diagnostics: _ } =>
-      length(compiler_gate_judged_tree_bound_steps()) > 0 && length(floor_steps) > 0
+      std.algebra.length(gunbc.witness.compiler_gate_workflow.compiler_gate_judged_tree_bound_steps()) > 0 && std.algebra.length(floor_steps) > 0
   }
 }

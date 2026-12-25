@@ -1,30 +1,19 @@
 module extdeps.ollama.api
 
-import std.types { String, Bool, List, NonEmptyStr, Port }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.content_hash { ContentHash, Sha256Digest, sha256_hex_digest, as_content_hash_cryptographic }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import extdeps.llm.anthropic_messages_api {
-  MessagesApiImplementation,
-  VersionHeaderAcceptedUnused,
-  current_api_version
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ollama/ollama/blob/main/docs/api.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ollama.api",
       decl_name: "OllamaEndpoint",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -66,11 +55,11 @@ fn ollama_endpoint_method(endpoint: OllamaEndpoint) -> OllamaHttpMethod {
   }
 }
 
-data ollama_default_port: Port = 11434
+data ollama_default_port: std.types.Port = 11434
 
 type OllamaModelRef {
-  name: NonEmptyStr
-  tag: NonEmptyStr
+  name: std.types.NonEmptyStr
+  tag: std.types.NonEmptyStr
 }
 
 fn ollama_model_ref_wire(ref: OllamaModelRef) -> String {
@@ -79,11 +68,11 @@ fn ollama_model_ref_wire(ref: OllamaModelRef) -> String {
 
 type OllamaModelDigest {
   ref: OllamaModelRef
-  digest: Sha256Digest
+  digest: std.content_hash.Sha256Digest
 }
 
 fn ollama_model_digest_from_wire(ref: OllamaModelRef, hex: String) -> OllamaModelDigest? {
-  match sha256_hex_digest(hex: strip_sha256_prefix(text: hex)) {
+  match std.content_hash.sha256_hex_digest(hex: strip_sha256_prefix(text: hex)) {
     Present { value: d } => Present { value: OllamaModelDigest { ref: ref, digest: d } }
     Absent => none
   }
@@ -97,29 +86,29 @@ fn strip_sha256_prefix(text: String) -> String {
   }
 }
 
-fn ollama_model_content_hash(digest: OllamaModelDigest) -> ContentHash {
-  as_content_hash_cryptographic(digest: digest.digest)
+fn ollama_model_content_hash(digest: OllamaModelDigest) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_cryptographic(digest: digest.digest)
 }
 
-data ollama_messages_api_conformance: MessagesApiImplementation = MessagesApiImplementation {
-  implementation: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data ollama_messages_api_conformance: extdeps.llm.anthropic_messages_api.MessagesApiImplementation = extdeps.llm.anthropic_messages_api.MessagesApiImplementation {
+  implementation: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ollama.api",
       decl_name: "OllamaEndpoint",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
-  spec_version: current_api_version,
-  version_binding: VersionHeaderAcceptedUnused {},
-  citation: ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+  spec_version: extdeps.llm.anthropic_messages_api.current_api_version,
+  version_binding: extdeps.llm.anthropic_messages_api.VersionHeaderAcceptedUnused {},
+  citation: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: "github.com/ollama/ollama/blob/main/docs/api/anthropic-compatibility.mdx"
     }
   }
 }
 
-data structural_coverage_gap_ollama_messages_api_supported_surface: List<CoverageClosureEntry> = [
+data structural_coverage_gap_ollama_messages_api_supported_surface: std.types.List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "ollama_messages_api_conformance" },

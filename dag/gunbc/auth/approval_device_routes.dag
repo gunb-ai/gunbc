@@ -1,128 +1,23 @@
 module gunbc.auth.approval_device_routes
 
-import std.types { NonEmptyStr, String, Int, List, Timestamp, HttpStatus }
-import std.integer { UInt8 }
-import std.measure { Second, second, second_count }
-import std.process { ProcessExit, exit_failure }
-import std.encoding { base64_decode, Standard, UrlSafe }
-import extdeps.clock { Clock }
-import gunbc.host_state_root { host_state_tree }
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
-import extdeps.crypto.mac { MacKey, MacSigned, MacKeyMaterialNotHex, mac_sign }
-import extdeps.crypto.signature { SignatureVerification, SignatureInvalid, EcdsaP256Sha256 }
-import extdeps.apple.app_attest {
-  AttestKeyId, AttestationVerification, AttestationRefused, AttestationRefusal, AttestationUndecodable,
-  AssertionVerification, AssertionRefused, AssertionUndecodable, AssertionAuthentic,
-  AttestationExpectation, AssertionExpectation,
-}
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.auth.approval_capability {
-  ProposeApprove, ProposeDeny, utc_instant_is_canonical, utc_instant_before, utc_instant_seconds_after,
-  issue_capability, CapabilityIssued, CapabilityIssuanceRefused, approval_capability_signing_input,
-}
-import gunbc.auth.approval_app_attest_config {
-  AppAttestVerifierConfig, AppAttestVerifierConfigured, AppAttestVerifierAwaitingOperator, approval_app_attest_verifier, approval_app_attest_app_id,
-}
-import gunbc.auth.approval_device_crypto_realization {
-  DeviceCryptoRealization, DeviceCryptoGate, DeviceCryptoGateRefused, device_crypto_gate, approval_device_crypto_realization,
-}
-import gunbc.auth.approval_device_crypto_client {
-  SidecarResult, SidecarAnswered, SidecarFailed,
-  sidecar_signature_verification, sidecar_attestation_verification, sidecar_assertion_verification,
-}
-import gunbc.auth.approval_assertion_counter {
-  AssertionCounterAdmitted, AssertionCounterStoreRefused, AssertionCounterAdmission, admit_assertion_counter, assertion_counter_store, AssertionCounterStoreReady, AssertionCounterStoreUnready, assertion_counter_refusal_status, assertion_counter_refusal_reason,
-}
-import gunbc.auth.approval_writer_authority {
-  ApprovalServingProcess, ApprovalWriteAdmitted, ApprovalWriteRefused, approval_write_admission, approval_write_refusal_reason,
-}
-import gunbc.auth.approval_decision_store {
-  approval_decision_store_root, read_approval_keyring, ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused,
-  StoredApprovalRequest, stored_request_json, observe_escalation, EscalationPending, EscalationDecided, EscalationNotFiled, EscalationUnreadable,
-  claims_for, pending_escalations, PendingEscalationsListed, PendingEscalationsRefused,
-}
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
-import gunbc.auth.approval_device_wire {
-  MobileIos, MobileAndroid, device_read_client_data, device_push_update_client_data, approval_device_read_skew,
-  ReadAuthentication, decode_read_request, PushUpdateRequest, decode_push_update_request,
-  GoogleEnrolmentRequest, decode_google_enrolment_request,
-  SignedRedemption, decode_signed_redemption, IosAppAttestAssertion, AndroidDecisionKeyOnly, device_redemption_signing_input,
-  WireDecoded, WireRefused,
-  GoogleEnrolmentRefusalWire, GoogleRefusalTokenRefused, GoogleRefusalAudienceNotExact, GoogleRefusalAuthorizedPartyNotAdmitted,
-  GoogleRefusalEmailAbsent, GoogleRefusalNotAnApprover, GoogleRefusalSubjectMismatch, GoogleRefusalAttestationRefused,
-  GoogleRefusalAttestationForOtherBytes, GoogleRefusalAttestKeyMismatch, GoogleRefusalAndroidUnrealized, GoogleRefusalRevokedKey,
-  GoogleRefusalStoredMismatch, GoogleRefusalStoreUnreadable,
-  StoredEnrolmentFieldWire, StoredFieldWireEnrollmentId, StoredFieldWireGoogleSubject, StoredFieldWireGoogleEmail,
-  StoredFieldWireDecisionKey, StoredFieldWirePlatform, StoredFieldWireAttestKeyId, google_enrolment_refusal_json,
-  EnrolmentGrant, enrolment_grant_json, PendingApproval, pending_list_json, VerbCapability, FetchedRequest, fetched_request_json,
-  RedemptionChallenge, redemption_challenge_message, enrolment_readback_json, redemption_response_json,
-  approval_device_pending_path, device_request_path, device_enrollment_path, approval_device_push_path,
-  decode_path_segment, PathSegmentDecoded, PathSegmentMalformed, PathSegmentNonCanonical,
-}
-import gunbc.auth.approval_google_enrolment {
-  GoogleDeviceEnrollment, GoogleEnrolmentSlot, GoogleEnrolmentAbsent, GoogleEnrolmentActive, GoogleEnrolmentRevoked, GoogleEnrolmentUnreadable,
-  IosAttestedAppInstance, AndroidAttestedDecisionKey, GoogleEnrolmentKeys, google_enrolment_keys_transcript, google_enrollment_id,
-  admit_google_approver, GoogleApproverAdmitted, GoogleApproverRefused, join_subject_pin, SubjectPinJoined, SubjectPinRefused, SubjectPinCreateOrRead, SubjectPinUnreadable,
-  google_enrolment_admission, GoogleEnrolmentWrites, GoogleEnrolmentReplays, GoogleEnrolmentRefused,
-  GoogleEnrolmentRefusal, GoogleEnrolmentTokenRefused, GoogleEnrolmentAudienceNotExact, GoogleEnrolmentAuthorizedPartyNotAdmitted,
-  GoogleEnrolmentEmailAbsent, GoogleEnrolmentNotAnApprover, GoogleEnrolmentSubjectMismatch, GoogleEnrolmentAttestationRefused,
-  GoogleEnrolmentAttestationForOtherBytes, GoogleEnrolmentAttestKeyMismatch, GoogleEnrolmentAndroidUnrealized, GoogleEnrolmentRevokedKey,
-  GoogleEnrolmentStoredMismatch, GoogleEnrolmentStoreUnreadable,
-  StoredEnrolmentField, StoredFieldEnrollmentId, StoredFieldGoogleSubject, StoredFieldGoogleEmail, StoredFieldDecisionKey, StoredFieldPlatform, StoredFieldAttestKeyId,
-  NewDeviceNotice, new_device_notice,
-}
-import extdeps.tailscale.identity { TailnetIdentity, IdentityMatches, IdentityMismatch, IdentityMissing, match_tailnet_identity, identity_match_reason }
-import gunbc.auth.approval_decision_store {
-  approval_identity_trust, approval_operator_login, IdentityTrustStanding,
-  IdentityHeaderTrustEstablished, IdentityHeaderUnattributed, IdentityHeaderTrustNotEstablished,
-}
-import gunbc.auth.approval_device_redemption {
-  ApprovalDeviceStoreReading, ApprovalDeviceStoreReady, ApprovalDeviceStoreUnready, approval_device_store,
-  BrokerJwksCache, BrokerJwksCacheReady, BrokerJwksCacheUnready, broker_jwks_cache,
-  GoogleEnrolmentListing,
-  commit_push_registration, PushRegistrationWritten, PushRegistrationUnchanged, PushRegistrationRaced, PushRegistrationRefused,
-  observe_google_enrolment, commit_google_enrolment, create_or_read_subject_pin, enrolment_readback_of,
-  list_google_enrolments, GoogleEnrolmentsListed, GoogleEnrolmentListingRefused, revoke_google_enrolment,
-  DeviceStoreWrite, DeviceStoreWritten, DeviceStoreSlotOccupied, DeviceStoreRefused,
-  redeem_device_over_store, DeviceRedemptionOutcome, redemption_response_of, DeviceRedeemed, DeviceAlreadyDecided, DeviceLostTheRace,
-  DeviceEnrollmentUnknown, DeviceEnrollmentRevoked, DeviceEscalationNotFiled, DeviceStoreUnreadable, DeviceKeyringUnavailable, DeviceCommitRefused,
-  DeviceEnrollmentNotAnApprover, DeviceSignedForAnotherRequest, DeviceChallengeExpired, DeviceChallengeNotIssuedHere, DeviceCapabilityTagMalformed,
-  DeviceCapabilityRefused, DeviceSignatureRefused, DevicePlatformProofRefused, DevicePlatformProofForOtherBytes, DevicePlatformProofWrongKey, DevicePlatformUnrealized,
-}
-import gunbc.auth.oidc_id_token_verification {
-  oidc_id_token_signature_verify, oidc_id_token_wire_decode, OidcIdTokenWireDecoded, OidcIdTokenWireRefused,
-}
-import extdeps.auth.oidc { OidcIdTokenSignature, OidcIdTokenSignatureRefused, oidc_id_token_refusal_reason }
-import extdeps.auth.jwt { JwtCompactSerialization, NumericDateWholeSeconds }
-import extdeps.entropy { Urandom }
-import extdeps.numeric.base16 { base16_encode_lower }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.encoding { base64_octets }
-import std.algebra { trim, length }
-import std.types { FilePath }
-import gunbc.auth.approval_apns_publish {
-  read_device_push_targets, read_apns_sender, notify_devices, new_device_push_notice, device_notification_reached_anyone, device_notification_sentence,
-  DeviceNotificationAttempted, DeviceNotificationNoRecipient, DeviceNotificationNotAttempted,
-}
-import std.decl_ref { decl_ref }
 
 type DeviceRouteResponse {
-  status: HttpStatus
+  status: std.types.HttpStatus
   body: String
 }
 
 fn device_refusal_json(reason: String) -> String {
-  serialize_json(v: json_object(members: [json_kv(key: "refused", value: json_string(s: reason))]))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_string(s: reason))]))
 }
 
-fn device_refused(status: HttpStatus, reason: String) -> DeviceRouteResponse {
+fn device_refused(status: std.types.HttpStatus, reason: String) -> DeviceRouteResponse {
   DeviceRouteResponse { status: status, body: device_refusal_json(reason: reason) }
 }
 
-fn device_observed_at() -> Timestamp? {
-  match clock_now_probed_at() {
+fn device_observed_at() -> std.types.Timestamp? {
+  match gunbc.clock_read.clock_now_probed_at() {
     Absent => none
-    Present { value: t } => if utc_instant_is_canonical(t: t as Timestamp) { Present { value: t as Timestamp } } else { none }
+    Present { value: t } => if gunbc.auth.approval_capability.utc_instant_is_canonical(t: t as std.types.Timestamp) { Present { value: t as std.types.Timestamp } } else { none }
   }
 }
 
@@ -130,105 +25,105 @@ fn device_clock_refused() -> DeviceRouteResponse {
   device_refused(status: 503, reason: "the clock did not answer a canonical UTC instant")
 }
 
-fn device_instant_plus(t: Timestamp, s: Second) -> Timestamp {
-  Clock.TimestampAdd(timestamp: t, offset: second_count(s: s)).result
+fn device_instant_plus(t: std.types.Timestamp, s: std.measure.Second) -> std.types.Timestamp {
+  extdeps.clock.Clock.TimestampAdd(timestamp: t, offset: std.measure.second_count(s: s)).result
 }
 
 type VerifierExpectations
-  = VerifierReady { app_id: NonEmptyStr, config: AppAttestVerifierConfig }
-  | VerifierUnconfigured { missing: NonEmptyStr }
+  = VerifierReady { app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig }
+  | VerifierUnconfigured { missing: std.types.NonEmptyStr }
 
 fn verifier_expectations() -> VerifierExpectations {
-  match approval_app_attest_verifier {
-    AppAttestVerifierAwaitingOperator { missing: m } => VerifierUnconfigured { missing: m }
-    AppAttestVerifierConfigured { app_id_prefix: _, bundle_id: _, environment: _, admitted_validation_categories: _, expected_bundle_version: _ } =>
-      match approval_app_attest_app_id(c: approval_app_attest_verifier) {
+  match gunbc.auth.approval_app_attest_config.approval_app_attest_verifier {
+    gunbc.auth.approval_app_attest_config.AppAttestVerifierAwaitingOperator { missing: m } => VerifierUnconfigured { missing: m }
+    gunbc.auth.approval_app_attest_config.AppAttestVerifierConfigured { app_id_prefix: _, bundle_id: _, environment: _, admitted_validation_categories: _, expected_bundle_version: _ } =>
+      match gunbc.auth.approval_app_attest_config.approval_app_attest_app_id(c: gunbc.auth.approval_app_attest_config.approval_app_attest_verifier) {
         Absent => VerifierUnconfigured { missing: "app id" }
-        Present { value: app_id } => VerifierReady { app_id: app_id, config: approval_app_attest_verifier }
+        Present { value: app_id } => VerifierReady { app_id: app_id, config: gunbc.auth.approval_app_attest_config.approval_app_attest_verifier }
       }
   }
 }
 
-fn attestation_expectation_for(app_id: NonEmptyStr, config: AppAttestVerifierConfig, key_id: AttestKeyId, client_data: NonEmptyStr, observed_at: Timestamp) -> AttestationExpectation? {
+fn attestation_expectation_for(app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, key_id: extdeps.apple.app_attest.AttestKeyId, client_data: std.types.NonEmptyStr, observed_at: std.types.Timestamp) -> extdeps.apple.app_attest.AttestationExpectation? {
   match config {
-    AppAttestVerifierAwaitingOperator { missing: _ } => none
-    AppAttestVerifierConfigured { app_id_prefix: _, bundle_id: _, environment: env, admitted_validation_categories: cats, expected_bundle_version: ver } =>
-      Present { value: AttestationExpectation { key_id: key_id, client_data: client_data, app_id: app_id, environment: env, observed_at: observed_at, admitted_validation_categories: cats, expected_bundle_version: ver } }
+    gunbc.auth.approval_app_attest_config.AppAttestVerifierAwaitingOperator { missing: _ } => none
+    gunbc.auth.approval_app_attest_config.AppAttestVerifierConfigured { app_id_prefix: _, bundle_id: _, environment: env, admitted_validation_categories: cats, expected_bundle_version: ver } =>
+      Present { value: extdeps.apple.app_attest.AttestationExpectation { key_id: key_id, client_data: client_data, app_id: app_id, environment: env, observed_at: observed_at, admitted_validation_categories: cats, expected_bundle_version: ver } }
   }
 }
 
-fn assertion_expectation_for(app_id: NonEmptyStr, config: AppAttestVerifierConfig, key_id: AttestKeyId, public_key_point_b64url: NonEmptyStr, client_data: NonEmptyStr) -> AssertionExpectation? {
+fn assertion_expectation_for(app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, key_id: extdeps.apple.app_attest.AttestKeyId, public_key_point_b64url: std.types.NonEmptyStr, client_data: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AssertionExpectation? {
   match config {
-    AppAttestVerifierAwaitingOperator { missing: _ } => none
-    AppAttestVerifierConfigured { app_id_prefix: _, bundle_id: _, environment: _, admitted_validation_categories: cats, expected_bundle_version: ver } =>
-      Present { value: AssertionExpectation { key_id: key_id, public_key_point_b64url: public_key_point_b64url, client_data: client_data, app_id: app_id, admitted_validation_categories: cats, expected_bundle_version: ver } }
+    gunbc.auth.approval_app_attest_config.AppAttestVerifierAwaitingOperator { missing: _ } => none
+    gunbc.auth.approval_app_attest_config.AppAttestVerifierConfigured { app_id_prefix: _, bundle_id: _, environment: _, admitted_validation_categories: cats, expected_bundle_version: ver } =>
+      Present { value: extdeps.apple.app_attest.AssertionExpectation { key_id: key_id, public_key_point_b64url: public_key_point_b64url, client_data: client_data, app_id: app_id, admitted_validation_categories: cats, expected_bundle_version: ver } }
   }
 }
 
-fn assertion_for_enrollment(enrollment: GoogleDeviceEnrollment, assertion_b64: NonEmptyStr, client_data: NonEmptyStr, app_id: NonEmptyStr, config: AppAttestVerifierConfig, gate: DeviceCryptoGate) -> SidecarResult<AssertionVerification> {
+fn assertion_for_enrollment(enrollment: gunbc.auth.approval_google_enrolment.GoogleDeviceEnrollment, assertion_b64: std.types.NonEmptyStr, client_data: std.types.NonEmptyStr, app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate) -> gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.apple.app_attest.AssertionVerification> {
   match enrollment.evidence {
-    AndroidAttestedDecisionKey => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "no assertion verifier for an Android enrolment" } } }
-    IosAttestedAppInstance { attest_key_id: k, attest_public_key_b64url: pk, receipt_b64: _ } =>
-      match base64_decode(s: assertion_b64 as String, variant: Standard) {
-        Absent => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "assertion_b64 is not base64" } } }
+    gunbc.auth.approval_google_enrolment.AndroidAttestedDecisionKey => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: extdeps.apple.app_attest.AssertionUndecodable { cause: "no assertion verifier for an Android enrolment" } } }
+    gunbc.auth.approval_google_enrolment.IosAttestedAppInstance { attest_key_id: k, attest_public_key_b64url: pk, receipt_b64: _ } =>
+      match std.encoding.base64_decode(s: assertion_b64 as String, variant: std.encoding.Standard) {
+        Absent => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: extdeps.apple.app_attest.AssertionUndecodable { cause: "assertion_b64 is not base64" } } }
         Present { value: _ } =>
           match assertion_expectation_for(app_id: app_id, config: config, key_id: k, public_key_point_b64url: pk, client_data: client_data) {
-            Absent => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "verifier unconfigured" } } }
-            Present { value: e } => sidecar_assertion_verification(gate: gate, object_b64: assertion_b64, e: e)
+            Absent => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: extdeps.apple.app_attest.AssertionUndecodable { cause: "verifier unconfigured" } } }
+            Present { value: e } => gunbc.auth.approval_device_crypto_client.sidecar_assertion_verification(gate: gate, object_b64: assertion_b64, e: e)
           }
       }
   }
 }
 
 type DeviceReadAdmission
-  = DeviceReadAdmitted { enrollment: GoogleDeviceEnrollment }
-  | DeviceReadRefused { status: HttpStatus, reason: String }
+  = DeviceReadAdmitted { enrollment: gunbc.auth.approval_google_enrolment.GoogleDeviceEnrollment }
+  | DeviceReadRefused { status: std.types.HttpStatus, reason: String }
 
-fn requested_at_within_skew(requested_at: Timestamp, observed_at: Timestamp) -> Bool {
-  utc_instant_is_canonical(t: requested_at) && utc_instant_is_canonical(t: observed_at)
-    && seconds_within_half_open_window(d: utc_instant_seconds_after(later: requested_at, earlier: observed_at), w: second_count(s: approval_device_read_skew) as Int)
+fn requested_at_within_skew(requested_at: std.types.Timestamp, observed_at: std.types.Timestamp) -> Bool {
+  gunbc.auth.approval_capability.utc_instant_is_canonical(t: requested_at) && gunbc.auth.approval_capability.utc_instant_is_canonical(t: observed_at)
+    && seconds_within_half_open_window(d: gunbc.auth.approval_capability.utc_instant_seconds_after(later: requested_at, earlier: observed_at), w: std.measure.second_count(s: gunbc.auth.approval_device_wire.approval_device_read_skew) as Int)
 }
 
 fn seconds_within_half_open_window(d: Int, w: Int) -> Bool {
   d >= 0 - w && d < w
 }
 
-fn admit_device_read(realization: DeviceCryptoRealization, auth: ReadAuthentication, client_data: NonEmptyStr, observed_at: Timestamp) -> DeviceReadAdmission {
-  match device_crypto_gate(r: realization) {
-    DeviceCryptoGateRefused { status: st, reason: why } => DeviceReadRefused { status: st, reason: why }
+fn admit_device_read(realization: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRealization, auth: gunbc.auth.approval_device_wire.ReadAuthentication, client_data: std.types.NonEmptyStr, observed_at: std.types.Timestamp) -> DeviceReadAdmission {
+  match gunbc.auth.approval_device_crypto_realization.device_crypto_gate(r: realization) {
+    gunbc.auth.approval_device_crypto_realization.DeviceCryptoGateRefused { status: st, reason: why } => DeviceReadRefused { status: st, reason: why }
     admitted => admit_device_read_realized(auth: auth, client_data: client_data, observed_at: observed_at, gate: admitted)
   }
 }
 
-fn sidecar_unavailable_reason(cause: NonEmptyStr) -> String {
+fn sidecar_unavailable_reason(cause: std.types.NonEmptyStr) -> String {
   "the device-crypto verifier is unavailable: " + (cause as String)
 }
 
-fn sidecar_failure_response(cause: NonEmptyStr) -> DeviceRouteResponse {
+fn sidecar_failure_response(cause: std.types.NonEmptyStr) -> DeviceRouteResponse {
   device_refused(status: 503, reason: sidecar_unavailable_reason(cause: cause))
 }
 
-fn admit_device_read_realized(auth: ReadAuthentication, client_data: NonEmptyStr, observed_at: Timestamp, gate: DeviceCryptoGate) -> DeviceReadAdmission {
+fn admit_device_read_realized(auth: gunbc.auth.approval_device_wire.ReadAuthentication, client_data: std.types.NonEmptyStr, observed_at: std.types.Timestamp, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate) -> DeviceReadAdmission {
   match verifier_expectations() {
     VerifierUnconfigured { missing: m } => DeviceReadRefused { status: 503, reason: "the App Attest verifier is not configured: " + (m as String) }
     VerifierReady { app_id: app_id, config: config } =>
-      match enrolment_in(devices: approval_device_store(tree: host_state_tree()), enrollment_id: auth.enrollment_id) {
-        GoogleEnrolmentAbsent => DeviceReadRefused { status: 404, reason: "no such enrolment" }
-        GoogleEnrolmentRevoked { enrollment: _, revoked_at: _ } => DeviceReadRefused { status: 403, reason: "the enrolment is revoked" }
-        GoogleEnrolmentUnreadable { detail: d } => DeviceReadRefused { status: 503, reason: d as String }
-        GoogleEnrolmentActive { enrollment: e } =>
+      match enrolment_in(devices: gunbc.auth.approval_device_redemption.approval_device_store(tree: gunbc.host_state_root.host_state_tree()), enrollment_id: auth.enrollment_id) {
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent => DeviceReadRefused { status: 404, reason: "no such enrolment" }
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevoked { enrollment: _, revoked_at: _ } => DeviceReadRefused { status: 403, reason: "the enrolment is revoked" }
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentUnreadable { detail: d } => DeviceReadRefused { status: 503, reason: d as String }
+        gunbc.auth.approval_google_enrolment.GoogleEnrolmentActive { enrollment: e } =>
           if !requested_at_within_skew(requested_at: auth.requested_at, observed_at: observed_at) {
             DeviceReadRefused { status: 403, reason: "requested_at is outside the read skew window" }
           } else {
             match assertion_for_enrollment(enrollment: e, assertion_b64: auth.assertion_b64, client_data: client_data, app_id: app_id, config: config, gate: gate) {
-              SidecarFailed { cause: why } => DeviceReadRefused { status: 503, reason: sidecar_unavailable_reason(cause: why) }
-              SidecarAnswered { verification: AssertionRefused { cause: _ } } => DeviceReadRefused { status: 403, reason: "the read assertion did not verify" }
-              SidecarAnswered { verification: AssertionAuthentic { authentic: a } } =>
+              gunbc.auth.approval_device_crypto_client.SidecarFailed { cause: why } => DeviceReadRefused { status: 503, reason: sidecar_unavailable_reason(cause: why) }
+              gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: _ } } => DeviceReadRefused { status: 403, reason: "the read assertion did not verify" }
+              gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionAuthentic { authentic: a } } =>
                 if a.client_data != client_data { DeviceReadRefused { status: 403, reason: "the read assertion covers other bytes" } }
                 else {
                   match assertion_counter_admitted(enrollment_id: e.enrollment_id, observed: a.counter) {
-                    AssertionCounterAdmitted { enrollment_id: _, counter: _ } => DeviceReadAdmitted { enrollment: e }
-                    refused => DeviceReadRefused { status: assertion_counter_refusal_status(a: refused), reason: assertion_counter_refusal_reason(a: refused) }
+                    gunbc.auth.approval_assertion_counter.AssertionCounterAdmitted { enrollment_id: _, counter: _ } => DeviceReadAdmitted { enrollment: e }
+                    refused => DeviceReadRefused { status: gunbc.auth.approval_assertion_counter.assertion_counter_refusal_status(a: refused), reason: gunbc.auth.approval_assertion_counter.assertion_counter_refusal_reason(a: refused) }
                   }
                 }
             }
@@ -237,215 +132,215 @@ fn admit_device_read_realized(auth: ReadAuthentication, client_data: NonEmptyStr
   }
 }
 
-fn google_enrolment_refusal_status(r: GoogleEnrolmentRefusal) -> HttpStatus {
+fn google_enrolment_refusal_status(r: gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefusal) -> std.types.HttpStatus {
   match r {
-    GoogleEnrolmentTokenRefused { cause: _ } => 403
-    GoogleEnrolmentAudienceNotExact => 403
-    GoogleEnrolmentAuthorizedPartyNotAdmitted => 403
-    GoogleEnrolmentEmailAbsent => 403
-    GoogleEnrolmentNotAnApprover { email: _ } => 403
-    GoogleEnrolmentSubjectMismatch { email: _ } => 403
-    GoogleEnrolmentAttestationRefused { cause: _ } => 403
-    GoogleEnrolmentAttestationForOtherBytes => 403
-    GoogleEnrolmentAttestKeyMismatch => 403
-    GoogleEnrolmentAndroidUnrealized => 501
-    GoogleEnrolmentRevokedKey => 403
-    GoogleEnrolmentStoredMismatch { field: _ } => 409
-    GoogleEnrolmentStoreUnreadable { detail: _ } => 503
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentTokenRefused { cause: _ } => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAudienceNotExact => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAuthorizedPartyNotAdmitted => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentEmailAbsent => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentNotAnApprover { email: _ } => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentSubjectMismatch { email: _ } => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationRefused { cause: _ } => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationForOtherBytes => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestKeyMismatch => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAndroidUnrealized => 501
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevokedKey => 403
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoredMismatch { field: _ } => 409
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoreUnreadable { detail: _ } => 503
   }
 }
 
-fn google_enrolment_refusal_reason(r: GoogleEnrolmentRefusal) -> String {
+fn google_enrolment_refusal_reason(r: gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefusal) -> String {
   match r {
-    GoogleEnrolmentTokenRefused { cause: c } => "the ID token was refused: " + oidc_id_token_refusal_reason(cause: c)
-    GoogleEnrolmentAudienceNotExact => "the ID token's audience is not exactly the Approve client"
-    GoogleEnrolmentAuthorizedPartyNotAdmitted => "the ID token's authorized party is not the Approve client"
-    GoogleEnrolmentEmailAbsent => "the ID token carries no email"
-    GoogleEnrolmentNotAnApprover { email: _ } => "the signed-in account is not an approver"
-    GoogleEnrolmentSubjectMismatch { email: _ } => "another Google account is already pinned to this address"
-    GoogleEnrolmentAttestationRefused { cause: _ } => "the attestation did not verify"
-    GoogleEnrolmentAttestationForOtherBytes => "the attestation covers other bytes"
-    GoogleEnrolmentAttestKeyMismatch => "the attestation is for another App Attest key"
-    GoogleEnrolmentAndroidUnrealized => "Android enrolment is not realized"
-    GoogleEnrolmentRevokedKey => "this key was revoked; create a new key and sign in again"
-    GoogleEnrolmentStoredMismatch { field: _ } => "the stored enrolment for this key disagrees with the request"
-    GoogleEnrolmentStoreUnreadable { detail: d } => d as String
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentTokenRefused { cause: c } => "the ID token was refused: " + extdeps.auth.oidc.oidc_id_token_refusal_reason(cause: c)
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAudienceNotExact => "the ID token's audience is not exactly the Approve client"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAuthorizedPartyNotAdmitted => "the ID token's authorized party is not the Approve client"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentEmailAbsent => "the ID token carries no email"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentNotAnApprover { email: _ } => "the signed-in account is not an approver"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentSubjectMismatch { email: _ } => "another Google account is already pinned to this address"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationRefused { cause: _ } => "the attestation did not verify"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationForOtherBytes => "the attestation covers other bytes"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestKeyMismatch => "the attestation is for another App Attest key"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAndroidUnrealized => "Android enrolment is not realized"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevokedKey => "this key was revoked; create a new key and sign in again"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoredMismatch { field: _ } => "the stored enrolment for this key disagrees with the request"
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoreUnreadable { detail: d } => d as String
   }
 }
 
-fn stored_enrolment_field_wire(f: StoredEnrolmentField) -> StoredEnrolmentFieldWire {
+fn stored_enrolment_field_wire(f: gunbc.auth.approval_google_enrolment.StoredEnrolmentField) -> gunbc.auth.approval_device_wire.StoredEnrolmentFieldWire {
   match f {
-    StoredFieldEnrollmentId => StoredFieldWireEnrollmentId
-    StoredFieldGoogleSubject => StoredFieldWireGoogleSubject
-    StoredFieldGoogleEmail => StoredFieldWireGoogleEmail
-    StoredFieldDecisionKey => StoredFieldWireDecisionKey
-    StoredFieldPlatform => StoredFieldWirePlatform
-    StoredFieldAttestKeyId => StoredFieldWireAttestKeyId
+    gunbc.auth.approval_google_enrolment.StoredFieldEnrollmentId => gunbc.auth.approval_device_wire.StoredFieldWireEnrollmentId
+    gunbc.auth.approval_google_enrolment.StoredFieldGoogleSubject => gunbc.auth.approval_device_wire.StoredFieldWireGoogleSubject
+    gunbc.auth.approval_google_enrolment.StoredFieldGoogleEmail => gunbc.auth.approval_device_wire.StoredFieldWireGoogleEmail
+    gunbc.auth.approval_google_enrolment.StoredFieldDecisionKey => gunbc.auth.approval_device_wire.StoredFieldWireDecisionKey
+    gunbc.auth.approval_google_enrolment.StoredFieldPlatform => gunbc.auth.approval_device_wire.StoredFieldWirePlatform
+    gunbc.auth.approval_google_enrolment.StoredFieldAttestKeyId => gunbc.auth.approval_device_wire.StoredFieldWireAttestKeyId
   }
 }
 
-fn google_enrolment_refusal_wire(r: GoogleEnrolmentRefusal) -> GoogleEnrolmentRefusalWire {
+fn google_enrolment_refusal_wire(r: gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefusal) -> gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire {
   match r {
-    GoogleEnrolmentTokenRefused { cause: _ } => GoogleRefusalTokenRefused
-    GoogleEnrolmentAudienceNotExact => GoogleRefusalAudienceNotExact
-    GoogleEnrolmentAuthorizedPartyNotAdmitted => GoogleRefusalAuthorizedPartyNotAdmitted
-    GoogleEnrolmentEmailAbsent => GoogleRefusalEmailAbsent
-    GoogleEnrolmentNotAnApprover { email: _ } => GoogleRefusalNotAnApprover
-    GoogleEnrolmentSubjectMismatch { email: _ } => GoogleRefusalSubjectMismatch
-    GoogleEnrolmentAttestationRefused { cause: _ } => GoogleRefusalAttestationRefused
-    GoogleEnrolmentAttestationForOtherBytes => GoogleRefusalAttestationForOtherBytes
-    GoogleEnrolmentAttestKeyMismatch => GoogleRefusalAttestKeyMismatch
-    GoogleEnrolmentAndroidUnrealized => GoogleRefusalAndroidUnrealized
-    GoogleEnrolmentRevokedKey => GoogleRefusalRevokedKey
-    GoogleEnrolmentStoredMismatch { field: f } => GoogleRefusalStoredMismatch { field: stored_enrolment_field_wire(f: f) }
-    GoogleEnrolmentStoreUnreadable { detail: _ } => GoogleRefusalStoreUnreadable
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentTokenRefused { cause: _ } => gunbc.auth.approval_device_wire.GoogleRefusalTokenRefused
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAudienceNotExact => gunbc.auth.approval_device_wire.GoogleRefusalAudienceNotExact
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAuthorizedPartyNotAdmitted => gunbc.auth.approval_device_wire.GoogleRefusalAuthorizedPartyNotAdmitted
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentEmailAbsent => gunbc.auth.approval_device_wire.GoogleRefusalEmailAbsent
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentNotAnApprover { email: _ } => gunbc.auth.approval_device_wire.GoogleRefusalNotAnApprover
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentSubjectMismatch { email: _ } => gunbc.auth.approval_device_wire.GoogleRefusalSubjectMismatch
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationRefused { cause: _ } => gunbc.auth.approval_device_wire.GoogleRefusalAttestationRefused
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationForOtherBytes => gunbc.auth.approval_device_wire.GoogleRefusalAttestationForOtherBytes
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestKeyMismatch => gunbc.auth.approval_device_wire.GoogleRefusalAttestKeyMismatch
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAndroidUnrealized => gunbc.auth.approval_device_wire.GoogleRefusalAndroidUnrealized
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevokedKey => gunbc.auth.approval_device_wire.GoogleRefusalRevokedKey
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoredMismatch { field: f } => gunbc.auth.approval_device_wire.GoogleRefusalStoredMismatch { field: stored_enrolment_field_wire(f: f) }
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentStoreUnreadable { detail: _ } => gunbc.auth.approval_device_wire.GoogleRefusalStoreUnreadable
   }
 }
 
-fn google_enrolment_refused(r: GoogleEnrolmentRefusal) -> DeviceRouteResponse {
+fn google_enrolment_refused(r: gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefusal) -> DeviceRouteResponse {
   DeviceRouteResponse {
     status: google_enrolment_refusal_status(r: r),
-    body: google_enrolment_refusal_json(reason: google_enrolment_refusal_reason(r: r), kind: google_enrolment_refusal_wire(r: r)),
+    body: gunbc.auth.approval_device_wire.google_enrolment_refusal_json(reason: google_enrolment_refusal_reason(r: r), kind: google_enrolment_refusal_wire(r: r)),
   }
 }
 
-fn attestation_for_request(r: GoogleEnrolmentRequest, app_id: NonEmptyStr, config: AppAttestVerifierConfig, observed_at: Timestamp, gate: DeviceCryptoGate) -> SidecarResult<AttestationVerification> {
-  match base64_decode(s: r.attestation_b64 as String, variant: Standard) {
-    Absent => SidecarAnswered { verification: AttestationRefused { cause: AttestationUndecodable { cause: "attestation_b64 is not base64" } } }
+fn attestation_for_request(r: gunbc.auth.approval_device_wire.GoogleEnrolmentRequest, app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, observed_at: std.types.Timestamp, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate) -> gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.apple.app_attest.AttestationVerification> {
+  match std.encoding.base64_decode(s: r.attestation_b64 as String, variant: std.encoding.Standard) {
+    Absent => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AttestationRefused { cause: extdeps.apple.app_attest.AttestationUndecodable { cause: "attestation_b64 is not base64" } } }
     Present { value: _ } =>
-      match attestation_expectation_for(app_id: app_id, config: config, key_id: r.attest_key_id, client_data: google_enrolment_keys_transcript(k: google_enrolment_keys_of(r: r)), observed_at: observed_at) {
-        Absent => SidecarAnswered { verification: AttestationRefused { cause: AttestationUndecodable { cause: "verifier unconfigured" } } }
-        Present { value: e } => sidecar_attestation_verification(gate: gate, object_b64: r.attestation_b64, e: e)
+      match attestation_expectation_for(app_id: app_id, config: config, key_id: r.attest_key_id, client_data: gunbc.auth.approval_google_enrolment.google_enrolment_keys_transcript(k: google_enrolment_keys_of(r: r)), observed_at: observed_at) {
+        Absent => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AttestationRefused { cause: extdeps.apple.app_attest.AttestationUndecodable { cause: "verifier unconfigured" } } }
+        Present { value: e } => gunbc.auth.approval_device_crypto_client.sidecar_attestation_verification(gate: gate, object_b64: r.attestation_b64, e: e)
       }
   }
 }
 
-fn google_enrolment_keys_of(r: GoogleEnrolmentRequest) -> GoogleEnrolmentKeys {
-  GoogleEnrolmentKeys { platform: r.platform, decision_key: r.decision_key, attest_key_id: r.attest_key_id }
+fn google_enrolment_keys_of(r: gunbc.auth.approval_device_wire.GoogleEnrolmentRequest) -> gunbc.auth.approval_google_enrolment.GoogleEnrolmentKeys {
+  gunbc.auth.approval_google_enrolment.GoogleEnrolmentKeys { platform: r.platform, decision_key: r.decision_key, attest_key_id: r.attest_key_id }
 }
 
-fn enrolment_in(devices: ApprovalDeviceStoreReading, enrollment_id: NonEmptyStr) -> GoogleEnrolmentSlot {
+fn enrolment_in(devices: gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReading, enrollment_id: std.types.NonEmptyStr) -> gunbc.auth.approval_google_enrolment.GoogleEnrolmentSlot {
   match devices {
-    ApprovalDeviceStoreUnready { detail: d } => GoogleEnrolmentUnreadable { detail: d as NonEmptyStr }
-    ApprovalDeviceStoreReady { store: s } => observe_google_enrolment(devices: s, enrollment_id: enrollment_id)
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreUnready { detail: d } => gunbc.auth.approval_google_enrolment.GoogleEnrolmentUnreadable { detail: d as std.types.NonEmptyStr }
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReady { store: s } => gunbc.auth.approval_device_redemption.observe_google_enrolment(devices: s, enrollment_id: enrollment_id)
   }
 }
 
-fn subject_pin_in(devices: ApprovalDeviceStoreReading, email: NonEmptyStr, subject: NonEmptyStr) -> SubjectPinCreateOrRead {
+fn subject_pin_in(devices: gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReading, email: std.types.NonEmptyStr, subject: std.types.NonEmptyStr) -> gunbc.auth.approval_google_enrolment.SubjectPinCreateOrRead {
   match devices {
-    ApprovalDeviceStoreUnready { detail: d } => SubjectPinUnreadable { detail: d as NonEmptyStr }
-    ApprovalDeviceStoreReady { store: s } => create_or_read_subject_pin(devices: s, email: email, subject: subject)
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreUnready { detail: d } => gunbc.auth.approval_google_enrolment.SubjectPinUnreadable { detail: d as std.types.NonEmptyStr }
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReady { store: s } => gunbc.auth.approval_device_redemption.create_or_read_subject_pin(devices: s, email: email, subject: subject)
   }
 }
 
-fn commit_enrolment_in(devices: ApprovalDeviceStoreReading, enrollment: GoogleDeviceEnrollment) -> DeviceStoreWrite {
+fn commit_enrolment_in(devices: gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReading, enrollment: gunbc.auth.approval_google_enrolment.GoogleDeviceEnrollment) -> gunbc.auth.approval_device_redemption.DeviceStoreWrite {
   match devices {
-    ApprovalDeviceStoreUnready { detail: d } => DeviceStoreRefused { detail: d as NonEmptyStr }
-    ApprovalDeviceStoreReady { store: s } => commit_google_enrolment(devices: s, enrollment: enrollment)
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreUnready { detail: d } => gunbc.auth.approval_device_redemption.DeviceStoreRefused { detail: d as std.types.NonEmptyStr }
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReady { store: s } => gunbc.auth.approval_device_redemption.commit_google_enrolment(devices: s, enrollment: enrollment)
   }
 }
 
-fn revoke_enrolment_in(devices: ApprovalDeviceStoreReading, enrollment_id: NonEmptyStr, revoked_at: Timestamp) -> DeviceStoreWrite {
+fn revoke_enrolment_in(devices: gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReading, enrollment_id: std.types.NonEmptyStr, revoked_at: std.types.Timestamp) -> gunbc.auth.approval_device_redemption.DeviceStoreWrite {
   match devices {
-    ApprovalDeviceStoreUnready { detail: d } => DeviceStoreRefused { detail: d as NonEmptyStr }
-    ApprovalDeviceStoreReady { store: s } => revoke_google_enrolment(devices: s, slot: observe_google_enrolment(devices: s, enrollment_id: enrollment_id), revoked_at: revoked_at)
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreUnready { detail: d } => gunbc.auth.approval_device_redemption.DeviceStoreRefused { detail: d as std.types.NonEmptyStr }
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReady { store: s } => gunbc.auth.approval_device_redemption.revoke_google_enrolment(devices: s, slot: gunbc.auth.approval_device_redemption.observe_google_enrolment(devices: s, enrollment_id: enrollment_id), revoked_at: revoked_at)
   }
 }
 
-fn enrolments_in(devices: ApprovalDeviceStoreReading) -> GoogleEnrolmentListing {
+fn enrolments_in(devices: gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReading) -> gunbc.auth.approval_device_redemption.GoogleEnrolmentListing {
   match devices {
-    ApprovalDeviceStoreUnready { detail: d } => GoogleEnrolmentListingRefused { detail: d as NonEmptyStr }
-    ApprovalDeviceStoreReady { store: s } => list_google_enrolments(devices: s)
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreUnready { detail: d } => gunbc.auth.approval_device_redemption.GoogleEnrolmentListingRefused { detail: d as std.types.NonEmptyStr }
+    gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReady { store: s } => gunbc.auth.approval_device_redemption.list_google_enrolments(devices: s)
   }
 }
 
-fn assertion_counter_admitted(enrollment_id: NonEmptyStr, observed: Int) -> AssertionCounterAdmission {
-  match assertion_counter_store(tree: host_state_tree()) {
-    AssertionCounterStoreUnready { detail: d } => AssertionCounterStoreRefused { detail: d as NonEmptyStr }
-    AssertionCounterStoreReady { store: counters } => admit_assertion_counter(counters: counters, enrollment_id: enrollment_id, observed: observed)
+fn assertion_counter_admitted(enrollment_id: std.types.NonEmptyStr, observed: Int) -> gunbc.auth.approval_assertion_counter.AssertionCounterAdmission {
+  match gunbc.auth.approval_assertion_counter.assertion_counter_store(tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.auth.approval_assertion_counter.AssertionCounterStoreUnready { detail: d } => gunbc.auth.approval_assertion_counter.AssertionCounterStoreRefused { detail: d as std.types.NonEmptyStr }
+    gunbc.auth.approval_assertion_counter.AssertionCounterStoreReady { store: counters } => gunbc.auth.approval_assertion_counter.admit_assertion_counter(counters: counters, enrollment_id: enrollment_id, observed: observed)
   }
 }
 
-fn broker_token_signature(id_token: JwtCompactSerialization, epoch: Int, verify_id: NonEmptyStr) -> OidcIdTokenSignature {
-  match broker_jwks_cache(tree: host_state_tree()) {
-    BrokerJwksCacheUnready { detail: d } => OidcIdTokenSignatureRefused { reason: join(["the broker JWKS cache is not ready: ", d], "") }
-    BrokerJwksCacheReady { cache: jwks } => broker_token_signature_over(cache: jwks, id_token: id_token, epoch: epoch, verify_id: verify_id)
+fn broker_token_signature(id_token: extdeps.auth.jwt.JwtCompactSerialization, epoch: Int, verify_id: std.types.NonEmptyStr) -> extdeps.auth.oidc.OidcIdTokenSignature {
+  match gunbc.auth.approval_device_redemption.broker_jwks_cache(tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.auth.approval_device_redemption.BrokerJwksCacheUnready { detail: d } => extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: join(["the broker JWKS cache is not ready: ", d], "") }
+    gunbc.auth.approval_device_redemption.BrokerJwksCacheReady { cache: jwks } => broker_token_signature_over(cache: jwks, id_token: id_token, epoch: epoch, verify_id: verify_id)
   }
 }
 
-fn broker_token_signature_over(cache: BrokerJwksCache, id_token: JwtCompactSerialization, epoch: Int, verify_id: NonEmptyStr) -> OidcIdTokenSignature {
-  oidc_id_token_signature_verify(cache: cache.cache, id_token: id_token, now_epoch: epoch, verify_id: verify_id)
+fn broker_token_signature_over(cache: gunbc.auth.approval_device_redemption.BrokerJwksCache, id_token: extdeps.auth.jwt.JwtCompactSerialization, epoch: Int, verify_id: std.types.NonEmptyStr) -> extdeps.auth.oidc.OidcIdTokenSignature {
+  gunbc.auth.oidc_id_token_verification.oidc_id_token_signature_verify(cache: cache.cache, id_token: id_token, now_epoch: epoch, verify_id: verify_id)
 }
 
-fn device_verify_id() -> NonEmptyStr? {
-  match base64_decode(s: trim(Urandom.ReadBytes(count: 16).octets_b64), variant: Standard) {
+fn device_verify_id() -> std.types.NonEmptyStr? {
+  match std.encoding.base64_decode(s: std.algebra.trim(extdeps.entropy.Urandom.ReadBytes(count: 16).octets_b64), variant: std.encoding.Standard) {
     Absent => none
     Present { value: octets } =>
       if count(octets) != 16 { none }
       else {
-        match base64_octets(values: octets) {
-          QualifiedOctetsRefused { observed: _ } => none
-          QualifiedOctetsReady { value: q } => Present { value: base16_encode_lower(octets: q) as NonEmptyStr }
+        match std.encoding.base64_octets(values: octets) {
+          std.integer.QualifiedOctetsRefused { observed: _ } => none
+          std.integer.QualifiedOctetsReady { value: q } => Present { value: extdeps.numeric.base16.base16_encode_lower(octets: q) as std.types.NonEmptyStr }
         }
       }
   }
 }
 
-fn publish_new_device_notice(notice: NewDeviceNotice) -> String?
+fn publish_new_device_notice(notice: gunbc.auth.approval_google_enrolment.NewDeviceNotice) -> String?
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_device_routes", decl_name: "device_enrol_admit"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_routes", decl_name: "device_enrol_admit"),
   ]
 {
-  let pushed = notify_devices(targets: read_device_push_targets(), sender: read_apns_sender(), notice: new_device_push_notice(enrollment_id: notice.enrollment_id))
+  let pushed = gunbc.auth.approval_apns_publish.notify_devices(targets: gunbc.auth.approval_apns_publish.read_device_push_targets(), sender: gunbc.auth.approval_apns_publish.read_apns_sender(), notice: gunbc.auth.approval_apns_publish.new_device_push_notice(enrollment_id: notice.enrollment_id))
   match pushed {
-    DeviceNotificationNoRecipient { unregistered: _, unreadable: ur } =>
-      if length(ur) == 0 { none } else { Present { value: device_notification_sentence(n: pushed) } }
-    DeviceNotificationNotAttempted { detail: _ } => Present { value: device_notification_sentence(n: pushed) }
-    DeviceNotificationAttempted { outcomes: _, unregistered: _, unreadable: _ } =>
-      if device_notification_reached_anyone(n: pushed) { none } else { Present { value: device_notification_sentence(n: pushed) } }
+    gunbc.auth.approval_apns_publish.DeviceNotificationNoRecipient { unregistered: _, unreadable: ur } =>
+      if std.algebra.length(ur) == 0 { none } else { Present { value: gunbc.auth.approval_apns_publish.device_notification_sentence(n: pushed) } }
+    gunbc.auth.approval_apns_publish.DeviceNotificationNotAttempted { detail: _ } => Present { value: gunbc.auth.approval_apns_publish.device_notification_sentence(n: pushed) }
+    gunbc.auth.approval_apns_publish.DeviceNotificationAttempted { outcomes: _, unregistered: _, unreadable: _ } =>
+      if gunbc.auth.approval_apns_publish.device_notification_reached_anyone(n: pushed) { none } else { Present { value: gunbc.auth.approval_apns_publish.device_notification_sentence(n: pushed) } }
   }
 }
 
-fn device_enrol_response(body: String, process: ApprovalServingProcess) -> DeviceRouteResponse {
+fn device_enrol_response(body: String, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
     Present { value: now } =>
-      match Clock.UnixSecs() {
+      match extdeps.clock.Clock.UnixSecs() {
         epoch_read =>
-          match parse_int(s: trim(epoch_read.unix_secs)) {
+          match parse_int(s: std.algebra.trim(epoch_read.unix_secs)) {
             Absent => device_refused(status: 503, reason: "the clock's epoch reading refused, so the token verdict cannot be decided")
-            Present { value: epoch } => device_enrol_response_at(realization: approval_device_crypto_realization, body: body, process: process, observed_at: now, epoch: epoch)
+            Present { value: epoch } => device_enrol_response_at(realization: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization, body: body, process: process, observed_at: now, epoch: epoch)
           }
       }
   }
 }
 
-fn device_enrol_grant(e: GoogleDeviceEnrollment) -> DeviceRouteResponse {
-  DeviceRouteResponse { status: 200, body: enrolment_grant_json(g: EnrolmentGrant { enrollment_id: e.enrollment_id }) }
+fn device_enrol_grant(e: gunbc.auth.approval_google_enrolment.GoogleDeviceEnrollment) -> DeviceRouteResponse {
+  DeviceRouteResponse { status: 200, body: gunbc.auth.approval_device_wire.enrolment_grant_json(g: gunbc.auth.approval_device_wire.EnrolmentGrant { enrollment_id: e.enrollment_id }) }
 }
 
-fn device_enrol_response_at(realization: DeviceCryptoRealization, body: String, process: ApprovalServingProcess, observed_at: Timestamp, epoch: Int) -> DeviceRouteResponse {
-  match approval_write_admission(asker: process) {
-    ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: approval_write_refusal_reason(holder: h, asker: a) as String)
-    ApprovalWriteAdmitted { writer: _ } =>
-      match decode_google_enrolment_request(text: body) {
-        WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "enrolment request refused at " + (a as String) + ": " + (c as String))
-        WireDecoded { value: r } =>
-          match device_crypto_gate(r: realization) {
-            DeviceCryptoGateRefused { status: st, reason: why } => device_refused(status: st, reason: why)
+fn device_enrol_response_at(realization: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRealization, body: String, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess, observed_at: std.types.Timestamp, epoch: Int) -> DeviceRouteResponse {
+  match gunbc.auth.approval_writer_authority.approval_write_admission(asker: process) {
+    gunbc.auth.approval_writer_authority.ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: gunbc.auth.approval_writer_authority.approval_write_refusal_reason(holder: h, asker: a) as String)
+    gunbc.auth.approval_writer_authority.ApprovalWriteAdmitted { writer: _ } =>
+      match gunbc.auth.approval_device_wire.decode_google_enrolment_request(text: body) {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "enrolment request refused at " + (a as String) + ": " + (c as String))
+        gunbc.auth.approval_device_wire.WireDecoded { value: r } =>
+          match gunbc.auth.approval_device_crypto_realization.device_crypto_gate(r: realization) {
+            gunbc.auth.approval_device_crypto_realization.DeviceCryptoGateRefused { status: st, reason: why } => device_refused(status: st, reason: why)
             admitted =>
               match verifier_expectations() {
                 VerifierUnconfigured { missing: m } => device_refused(status: 503, reason: "the App Attest verifier is not configured: " + (m as String))
                 VerifierReady { app_id: app_id, config: config } =>
-                  match oidc_id_token_wire_decode(token: r.id_token as JwtCompactSerialization) {
-                    OidcIdTokenWireRefused { reason: why } => device_refused(status: 400, reason: "the ID token did not decode: " + why)
-                    OidcIdTokenWireDecoded { claims: claims, header: _, signing_input: _ } =>
+                  match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: r.id_token as extdeps.auth.jwt.JwtCompactSerialization) {
+                    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: why } => device_refused(status: 400, reason: "the ID token did not decode: " + why)
+                    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: claims, header: _, signing_input: _ } =>
                       match device_verify_id() {
                         Absent => device_refused(status: 503, reason: "the entropy draw for the token verification refused")
                         Present { value: verify_id } =>
                           device_enrol_admit(
                             r: r, claims: claims,
-                            signature: broker_token_signature(id_token: r.id_token as JwtCompactSerialization, epoch: epoch, verify_id: verify_id),
+                            signature: broker_token_signature(id_token: r.id_token as extdeps.auth.jwt.JwtCompactSerialization, epoch: epoch, verify_id: verify_id),
                             app_id: app_id, config: config, gate: admitted, observed_at: observed_at, epoch: epoch,
                           )
                       }
@@ -456,29 +351,29 @@ fn device_enrol_response_at(realization: DeviceCryptoRealization, body: String, 
   }
 }
 
-fn device_enrol_admit(r: GoogleEnrolmentRequest, claims: OidcIdTokenClaims, signature: OidcIdTokenSignature, app_id: NonEmptyStr, config: AppAttestVerifierConfig, gate: DeviceCryptoGate, observed_at: Timestamp, epoch: Int) -> DeviceRouteResponse {
-  match admit_google_approver(claims: claims, signature: signature, keys: google_enrolment_keys_of(r: r), observed_at: NumericDateWholeSeconds { seconds: epoch }) {
-    GoogleApproverRefused { cause: c } => google_enrolment_refused(r: c)
-    GoogleApproverAdmitted { approver: approver } =>
+fn device_enrol_admit(r: gunbc.auth.approval_device_wire.GoogleEnrolmentRequest, claims: extdeps.auth.oidc.OidcIdTokenClaims, signature: extdeps.auth.oidc.OidcIdTokenSignature, app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate, observed_at: std.types.Timestamp, epoch: Int) -> DeviceRouteResponse {
+  match gunbc.auth.approval_google_enrolment.admit_google_approver(claims: claims, signature: signature, keys: google_enrolment_keys_of(r: r), observed_at: (extdeps.auth.jwt.NumericDateWholeSeconds { seconds: epoch })) {
+    gunbc.auth.approval_google_enrolment.GoogleApproverRefused { cause: c } => google_enrolment_refused(r: c)
+    gunbc.auth.approval_google_enrolment.GoogleApproverAdmitted { approver: approver } =>
       match attestation_for_request(r: r, app_id: app_id, config: config, observed_at: observed_at, gate: gate) {
-        SidecarFailed { cause: why } => sidecar_failure_response(cause: why)
-        SidecarAnswered { verification: AttestationRefused { cause: c } } => google_enrolment_refused(r: GoogleEnrolmentAttestationRefused { cause: c })
-        SidecarAnswered { verification: attestation } =>
-          let devices = approval_device_store(tree: host_state_tree())
-          match join_subject_pin(approver: approver, observed: subject_pin_in(devices: devices, email: approver.email, subject: approver.subject)) {
-            SubjectPinRefused { cause: c } => google_enrolment_refused(r: c)
-            SubjectPinJoined { pinned: pinned } =>
-              let slot = enrolment_in(devices: devices, enrollment_id: google_enrollment_id(subject: approver.subject, decision_key: r.decision_key))
-              let admission = google_enrolment_admission(pinned: pinned, attestation: attestation, slot: slot, observed_at: observed_at)
+        gunbc.auth.approval_device_crypto_client.SidecarFailed { cause: why } => sidecar_failure_response(cause: why)
+        gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AttestationRefused { cause: c } } => google_enrolment_refused(r: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAttestationRefused { cause: c })
+        gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: attestation } =>
+          let devices = gunbc.auth.approval_device_redemption.approval_device_store(tree: gunbc.host_state_root.host_state_tree())
+          match gunbc.auth.approval_google_enrolment.join_subject_pin(approver: approver, observed: subject_pin_in(devices: devices, email: approver.email, subject: approver.subject)) {
+            gunbc.auth.approval_google_enrolment.SubjectPinRefused { cause: c } => google_enrolment_refused(r: c)
+            gunbc.auth.approval_google_enrolment.SubjectPinJoined { pinned: pinned } =>
+              let slot = enrolment_in(devices: devices, enrollment_id: gunbc.auth.approval_google_enrolment.google_enrollment_id(subject: approver.subject, decision_key: r.decision_key))
+              let admission = gunbc.auth.approval_google_enrolment.google_enrolment_admission(pinned: pinned, attestation: attestation, slot: slot, observed_at: observed_at)
               match admission {
-                GoogleEnrolmentRefused { cause: c } => google_enrolment_refused(r: c)
-                GoogleEnrolmentReplays { enrollment: e } => device_enrol_grant(e: e)
-                GoogleEnrolmentWrites { enrollment: e } =>
+                gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: c } => google_enrolment_refused(r: c)
+                gunbc.auth.approval_google_enrolment.GoogleEnrolmentReplays { enrollment: e } => device_enrol_grant(e: e)
+                gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: e } =>
                   match commit_enrolment_in(devices: devices, enrollment: e) {
-                    DeviceStoreSlotOccupied => device_refused(status: 409, reason: "the enrolment was created concurrently; resend to read it back")
-                    DeviceStoreRefused { detail: d } => device_refused(status: 503, reason: d as String)
-                    DeviceStoreWritten =>
-                      match new_device_notice(a: admission) {
+                    gunbc.auth.approval_device_redemption.DeviceStoreSlotOccupied => device_refused(status: 409, reason: "the enrolment was created concurrently; resend to read it back")
+                    gunbc.auth.approval_device_redemption.DeviceStoreRefused { detail: d } => device_refused(status: 503, reason: d as String)
+                    gunbc.auth.approval_device_redemption.DeviceStoreWritten =>
+                      match gunbc.auth.approval_google_enrolment.new_device_notice(a: admission) {
                         Absent => device_enrol_grant(e: e)
                         Present { value: notice } =>
                           match publish_new_device_notice(notice: notice) {
@@ -493,90 +388,90 @@ fn device_enrol_admit(r: GoogleEnrolmentRequest, claims: OidcIdTokenClaims, sign
   }
 }
 
-fn redemption_status(o: DeviceRedemptionOutcome) -> HttpStatus {
+fn redemption_status(o: gunbc.auth.approval_device_redemption.DeviceRedemptionOutcome) -> std.types.HttpStatus {
   match o {
-    DeviceRedeemed { decision: _ } => 200
-    DeviceAlreadyDecided { decision: _ } => 200
-    DeviceEnrollmentUnknown => 404
-    DeviceEnrollmentRevoked { enrollment_id: _ } => 403
-    DeviceEnrollmentNotAnApprover { email: _ } => 403
-    DeviceEscalationNotFiled { escalation_id: _ } => 404
-    DeviceStoreUnreadable { detail: _ } => 503
-    DeviceKeyringUnavailable { cause: _ } => 503
-    DeviceSignedForAnotherRequest { field: _ } => 403
-    DeviceChallengeExpired { expires_at: _, observed_at: _ } => 403
-    DeviceChallengeNotIssuedHere => 403
-    DeviceCapabilityTagMalformed => 400
-    DeviceCapabilityRefused { cause: _ } => 403
-    DeviceSignatureRefused { verification: _ } => 403
-    DevicePlatformProofRefused { cause: _ } => 403
-    DevicePlatformProofForOtherBytes => 403
-    DevicePlatformProofWrongKey => 403
-    DevicePlatformUnrealized => 501
-    DeviceLostTheRace => 409
-    DeviceCommitRefused { detail: _ } => 503
+    gunbc.auth.approval_device_redemption.DeviceRedeemed { decision: _ } => 200
+    gunbc.auth.approval_device_redemption.DeviceAlreadyDecided { decision: _ } => 200
+    gunbc.auth.approval_device_redemption.DeviceEnrollmentUnknown => 404
+    gunbc.auth.approval_device_redemption.DeviceEnrollmentRevoked { enrollment_id: _ } => 403
+    gunbc.auth.approval_device_redemption.DeviceEnrollmentNotAnApprover { email: _ } => 403
+    gunbc.auth.approval_device_redemption.DeviceEscalationNotFiled { escalation_id: _ } => 404
+    gunbc.auth.approval_device_redemption.DeviceStoreUnreadable { detail: _ } => 503
+    gunbc.auth.approval_device_redemption.DeviceKeyringUnavailable { cause: _ } => 503
+    gunbc.auth.approval_device_redemption.DeviceSignedForAnotherRequest { field: _ } => 403
+    gunbc.auth.approval_device_redemption.DeviceChallengeExpired { expires_at: _, observed_at: _ } => 403
+    gunbc.auth.approval_device_redemption.DeviceChallengeNotIssuedHere => 403
+    gunbc.auth.approval_device_redemption.DeviceCapabilityTagMalformed => 400
+    gunbc.auth.approval_device_redemption.DeviceCapabilityRefused { cause: _ } => 403
+    gunbc.auth.approval_device_redemption.DeviceSignatureRefused { verification: _ } => 403
+    gunbc.auth.approval_device_redemption.DevicePlatformProofRefused { cause: _ } => 403
+    gunbc.auth.approval_device_redemption.DevicePlatformProofForOtherBytes => 403
+    gunbc.auth.approval_device_redemption.DevicePlatformProofWrongKey => 403
+    gunbc.auth.approval_device_redemption.DevicePlatformUnrealized => 501
+    gunbc.auth.approval_device_redemption.DeviceLostTheRace => 409
+    gunbc.auth.approval_device_redemption.DeviceCommitRefused { detail: _ } => 503
   }
 }
 
-fn redemption_signature(slot: GoogleEnrolmentSlot, r: SignedRedemption, gate: DeviceCryptoGate) -> SidecarResult<SignatureVerification> {
+fn redemption_signature(slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentSlot, r: gunbc.auth.approval_device_wire.SignedRedemption, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate) -> gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.crypto.signature.SignatureVerification> {
   match slot {
-    GoogleEnrolmentActive { enrollment: e } => sidecar_signature_verification(gate: gate, key: e.decision_key, signature: r.signature, message: device_redemption_signing_input(i: r.signing_input))
-    GoogleEnrolmentRevoked { enrollment: _, revoked_at: _ } => SidecarAnswered { verification: SignatureInvalid { suite: EcdsaP256Sha256 } }
-    GoogleEnrolmentAbsent => SidecarAnswered { verification: SignatureInvalid { suite: EcdsaP256Sha256 } }
-    GoogleEnrolmentUnreadable { detail: _ } => SidecarAnswered { verification: SignatureInvalid { suite: EcdsaP256Sha256 } }
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentActive { enrollment: e } => gunbc.auth.approval_device_crypto_client.sidecar_signature_verification(gate: gate, key: e.decision_key, signature: r.signature, message: gunbc.auth.approval_device_wire.device_redemption_signing_input(i: r.signing_input))
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevoked { enrollment: _, revoked_at: _ } => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.crypto.signature.SignatureInvalid { suite: extdeps.crypto.signature.EcdsaP256Sha256 } }
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.crypto.signature.SignatureInvalid { suite: extdeps.crypto.signature.EcdsaP256Sha256 } }
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentUnreadable { detail: _ } => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.crypto.signature.SignatureInvalid { suite: extdeps.crypto.signature.EcdsaP256Sha256 } }
   }
 }
 
-fn redemption_assertion(slot: GoogleEnrolmentSlot, r: SignedRedemption, app_id: NonEmptyStr, config: AppAttestVerifierConfig, gate: DeviceCryptoGate) -> SidecarResult<AssertionVerification> {
+fn redemption_assertion(slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentSlot, r: gunbc.auth.approval_device_wire.SignedRedemption, app_id: std.types.NonEmptyStr, config: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, gate: gunbc.auth.approval_device_crypto_realization.DeviceCryptoGate) -> gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.apple.app_attest.AssertionVerification> {
   match slot {
-    GoogleEnrolmentActive { enrollment: e } =>
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentActive { enrollment: e } =>
       match r.platform_proof {
-        AndroidDecisionKeyOnly => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "no platform proof verifier for Android" } } }
-        IosAppAttestAssertion { assertion_b64: b } => assertion_for_enrollment(enrollment: e, assertion_b64: b, client_data: device_redemption_signing_input(i: r.signing_input), app_id: app_id, config: config, gate: gate)
+        gunbc.auth.approval_device_wire.AndroidDecisionKeyOnly => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: extdeps.apple.app_attest.AssertionUndecodable { cause: "no platform proof verifier for Android" } } }
+        gunbc.auth.approval_device_wire.IosAppAttestAssertion { assertion_b64: b } => assertion_for_enrollment(enrollment: e, assertion_b64: b, client_data: gunbc.auth.approval_device_wire.device_redemption_signing_input(i: r.signing_input), app_id: app_id, config: config, gate: gate)
       }
-    GoogleEnrolmentRevoked { enrollment: _, revoked_at: _ } => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "no active enrolment" } } }
-    GoogleEnrolmentAbsent => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "no active enrolment" } } }
-    GoogleEnrolmentUnreadable { detail: _ } => SidecarAnswered { verification: AssertionRefused { cause: AssertionUndecodable { cause: "no active enrolment" } } }
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevoked { enrollment: _, revoked_at: _ } => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: extdeps.apple.app_attest.AssertionUndecodable { cause: "no active enrolment" } } }
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: extdeps.apple.app_attest.AssertionUndecodable { cause: "no active enrolment" } } }
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentUnreadable { detail: _ } => gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.apple.app_attest.AssertionRefused { cause: extdeps.apple.app_attest.AssertionUndecodable { cause: "no active enrolment" } } }
   }
 }
 
-fn device_redeem_response(body: String, process: ApprovalServingProcess) -> DeviceRouteResponse {
+fn device_redeem_response(body: String, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
-    Present { value: now } => device_redeem_response_at(realization: approval_device_crypto_realization, body: body, process: process, observed_at: now)
+    Present { value: now } => device_redeem_response_at(realization: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization, body: body, process: process, observed_at: now)
   }
 }
 
-fn device_redeem_response_at(realization: DeviceCryptoRealization, body: String, process: ApprovalServingProcess, observed_at: Timestamp) -> DeviceRouteResponse {
-  match approval_write_admission(asker: process) {
-    ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: approval_write_refusal_reason(holder: h, asker: a) as String)
-    ApprovalWriteAdmitted { writer: _ } =>
-      match decode_signed_redemption(text: body) {
-        WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "redemption refused at " + (a as String) + ": " + (c as String))
-        WireDecoded { value: r } =>
-          match device_crypto_gate(r: realization) {
-            DeviceCryptoGateRefused { status: st, reason: why } => device_refused(status: st, reason: why)
+fn device_redeem_response_at(realization: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRealization, body: String, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess, observed_at: std.types.Timestamp) -> DeviceRouteResponse {
+  match gunbc.auth.approval_writer_authority.approval_write_admission(asker: process) {
+    gunbc.auth.approval_writer_authority.ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: gunbc.auth.approval_writer_authority.approval_write_refusal_reason(holder: h, asker: a) as String)
+    gunbc.auth.approval_writer_authority.ApprovalWriteAdmitted { writer: _ } =>
+      match gunbc.auth.approval_device_wire.decode_signed_redemption(text: body) {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "redemption refused at " + (a as String) + ": " + (c as String))
+        gunbc.auth.approval_device_wire.WireDecoded { value: r } =>
+          match gunbc.auth.approval_device_crypto_realization.device_crypto_gate(r: realization) {
+            gunbc.auth.approval_device_crypto_realization.DeviceCryptoGateRefused { status: st, reason: why } => device_refused(status: st, reason: why)
             admitted =>
               match verifier_expectations() {
                 VerifierUnconfigured { missing: m } => device_refused(status: 503, reason: "the App Attest verifier is not configured: " + (m as String))
                 VerifierReady { app_id: app_id, config: config } => {
-                  let slot = enrolment_in(devices: approval_device_store(tree: host_state_tree()), enrollment_id: r.signing_input.enrollment_id)
+                  let slot = enrolment_in(devices: gunbc.auth.approval_device_redemption.approval_device_store(tree: gunbc.host_state_root.host_state_tree()), enrollment_id: r.signing_input.enrollment_id)
                   match redemption_signature(slot: slot, r: r, gate: admitted) {
-                    SidecarFailed { cause: why } => sidecar_failure_response(cause: why)
-                    SidecarAnswered { verification: signature } =>
+                    gunbc.auth.approval_device_crypto_client.SidecarFailed { cause: why } => sidecar_failure_response(cause: why)
+                    gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: signature } =>
                       match redemption_assertion(slot: slot, r: r, app_id: app_id, config: config, gate: admitted) {
-                        SidecarFailed { cause: why } => sidecar_failure_response(cause: why)
-                        SidecarAnswered { verification: assertion } => {
-                          let outcome = redeem_device_over_store(
-                            root: approval_decision_store_root,
-                            keyring: read_approval_keyring(),
+                        gunbc.auth.approval_device_crypto_client.SidecarFailed { cause: why } => sidecar_failure_response(cause: why)
+                        gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: assertion } => {
+                          let outcome = gunbc.auth.approval_device_redemption.redeem_device_over_store(
+                            root: gunbc.auth.approval_decision_store.approval_decision_store_root,
+                            keyring: gunbc.auth.approval_decision_store.read_approval_keyring(),
                             enrolment: slot,
                             signed: r.signing_input,
                             signature: signature,
                             assertion: assertion,
                             observed_at: observed_at,
                           )
-                          DeviceRouteResponse { status: redemption_status(o: outcome), body: redemption_response_json(r: redemption_response_of(o: outcome)) }
+                          DeviceRouteResponse { status: redemption_status(o: outcome), body: gunbc.auth.approval_device_wire.redemption_response_json(r: gunbc.auth.approval_device_redemption.redemption_response_of(o: outcome)) }
                         }
                       }
                   }
@@ -590,75 +485,75 @@ fn device_redeem_response_at(realization: DeviceCryptoRealization, body: String,
 fn device_pending_response(body: String) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
-    Present { value: now } => device_pending_response_at(realization: approval_device_crypto_realization, body: body, observed_at: now)
+    Present { value: now } => device_pending_response_at(realization: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization, body: body, observed_at: now)
   }
 }
 
-fn device_pending_response_at(realization: DeviceCryptoRealization, body: String, observed_at: Timestamp) -> DeviceRouteResponse {
-  match decode_read_request(text: body) {
-    WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "read refused at " + (a as String) + ": " + (c as String))
-    WireDecoded { value: auth } =>
-      match admit_device_read(realization: realization, auth: auth, client_data: device_read_client_data(path: approval_device_pending_path, enrollment_id: auth.enrollment_id, requested_at: auth.requested_at), observed_at: observed_at) {
+fn device_pending_response_at(realization: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRealization, body: String, observed_at: std.types.Timestamp) -> DeviceRouteResponse {
+  match gunbc.auth.approval_device_wire.decode_read_request(text: body) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "read refused at " + (a as String) + ": " + (c as String))
+    gunbc.auth.approval_device_wire.WireDecoded { value: auth } =>
+      match admit_device_read(realization: realization, auth: auth, client_data: gunbc.auth.approval_device_wire.device_read_client_data(path: gunbc.auth.approval_device_wire.approval_device_pending_path, enrollment_id: auth.enrollment_id, requested_at: auth.requested_at), observed_at: observed_at) {
         DeviceReadRefused { status: s, reason: r } => device_refused(status: s, reason: r)
         DeviceReadAdmitted { enrollment: _ } =>
-          match pending_escalations(root: approval_decision_store_root, observed_at: observed_at) {
-            PendingEscalationsRefused { detail: d } => device_refused(status: 503, reason: d)
-            PendingEscalationsListed { pending: rows, unreadable: u } =>
+          match gunbc.auth.approval_decision_store.pending_escalations(root: gunbc.auth.approval_decision_store.approval_decision_store_root, observed_at: observed_at) {
+            gunbc.auth.approval_decision_store.PendingEscalationsRefused { detail: d } => device_refused(status: 503, reason: d)
+            gunbc.auth.approval_decision_store.PendingEscalationsListed { pending: rows, unreadable: u } =>
               if count(u) > 0 { device_refused(status: 503, reason: "an escalation slot could not be read: " + join(map(u, x => x as String), ", ")) }
-              else { DeviceRouteResponse { status: 200, body: pending_list_json(rows: map(rows, r => PendingApproval { escalation_id: r.escalation_id, request_revision: r.request_revision })) } }
+              else { DeviceRouteResponse { status: 200, body: gunbc.auth.approval_device_wire.pending_list_json(rows: map(rows, r => gunbc.auth.approval_device_wire.PendingApproval { escalation_id: r.escalation_id, request_revision: r.request_revision })) } }
           }
       }
   }
 }
 
-data approval_redemption_challenge_window: Second = second(count: 300)
+data approval_redemption_challenge_window: std.measure.Second = std.measure.second(count: 300)
 
 type ChallengeIssuance
-  = ChallengeIssued { challenge: RedemptionChallenge }
+  = ChallengeIssued { challenge: gunbc.auth.approval_device_wire.RedemptionChallenge }
   | ChallengeIssuanceRefused { detail: String }
 
-fn issue_redemption_challenge(key: MacKey, request: StoredApprovalRequest, enrollment_id: NonEmptyStr, observed_at: Timestamp) -> ChallengeIssuance {
+fn issue_redemption_challenge(key: extdeps.crypto.mac.MacKey, request: gunbc.auth.approval_decision_store.StoredApprovalRequest, enrollment_id: std.types.NonEmptyStr, observed_at: std.types.Timestamp) -> ChallengeIssuance {
   let expires_at = device_instant_plus(t: observed_at, s: approval_redemption_challenge_window)
-  match mac_sign(key: key, message: redemption_challenge_message(escalation_id: request.escalation_id, request_revision: request.request_revision, enrollment_id: enrollment_id, expires_at: expires_at)) {
-    MacKeyMaterialNotHex { key_id: _ } => ChallengeIssuanceRefused { detail: "the capability key material is not hex" }
-    MacSigned { tag: t } => ChallengeIssued { challenge: RedemptionChallenge { expires_at: expires_at, nonce_hex: t.hex } }
+  match extdeps.crypto.mac.mac_sign(key: key, message: gunbc.auth.approval_device_wire.redemption_challenge_message(escalation_id: request.escalation_id, request_revision: request.request_revision, enrollment_id: enrollment_id, expires_at: expires_at)) {
+    extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: _ } => ChallengeIssuanceRefused { detail: "the capability key material is not hex" }
+    extdeps.crypto.mac.MacSigned { tag: t } => ChallengeIssued { challenge: gunbc.auth.approval_device_wire.RedemptionChallenge { expires_at: expires_at, nonce_hex: t.hex } }
   }
 }
 
-fn verb_capability_for(key: MacKey, request: StoredApprovalRequest, approve: Bool) -> VerbCapability? {
-  let claims = claims_for(request: request, decision: if approve { ProposeApprove } else { ProposeDeny })
-  match issue_capability(claims: claims, key: key) {
-    CapabilityIssuanceRefused { cause: _ } => none
-    CapabilityIssued { capability: c } => Present { value: VerbCapability { capability_text: approval_capability_signing_input(c: claims), capability_tag_b64url: c.tag_b64url } }
+fn verb_capability_for(key: extdeps.crypto.mac.MacKey, request: gunbc.auth.approval_decision_store.StoredApprovalRequest, approve: Bool) -> gunbc.auth.approval_device_wire.VerbCapability? {
+  let claims = gunbc.auth.approval_decision_store.claims_for(request: request, decision: if approve { gunbc.auth.approval_capability.ProposeApprove } else { gunbc.auth.approval_capability.ProposeDeny })
+  match gunbc.auth.approval_capability.issue_capability(claims: claims, key: key) {
+    gunbc.auth.approval_capability.CapabilityIssuanceRefused { cause: _ } => none
+    gunbc.auth.approval_capability.CapabilityIssued { capability: c } => Present { value: gunbc.auth.approval_device_wire.VerbCapability { capability_text: gunbc.auth.approval_capability.approval_capability_signing_input(c: claims), capability_tag_b64url: c.tag_b64url } }
   }
 }
 
 fn device_request_response(body: String, segment: String) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
-    Present { value: now } => device_request_response_at(realization: approval_device_crypto_realization, body: body, segment: segment, observed_at: now)
+    Present { value: now } => device_request_response_at(realization: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization, body: body, segment: segment, observed_at: now)
   }
 }
 
-fn device_request_response_at(realization: DeviceCryptoRealization, body: String, segment: String, observed_at: Timestamp) -> DeviceRouteResponse {
-  match decode_path_segment(presented: segment) {
-    PathSegmentMalformed { cause: c } => device_refused(status: 400, reason: "request path: " + (c as String))
-    PathSegmentNonCanonical { presented: _, canonical: _ } => device_refused(status: 400, reason: "request path segment is not canonical")
-    PathSegmentDecoded { identity: escalation_id } =>
-      match decode_read_request(text: body) {
-        WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "read refused at " + (a as String) + ": " + (c as String))
-        WireDecoded { value: auth } =>
-          match admit_device_read(realization: realization, auth: auth, client_data: device_read_client_data(path: device_request_path(escalation_id: escalation_id), enrollment_id: auth.enrollment_id, requested_at: auth.requested_at), observed_at: observed_at) {
+fn device_request_response_at(realization: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRealization, body: String, segment: String, observed_at: std.types.Timestamp) -> DeviceRouteResponse {
+  match gunbc.auth.approval_device_wire.decode_path_segment(presented: segment) {
+    gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: c } => device_refused(status: 400, reason: "request path: " + (c as String))
+    gunbc.auth.approval_device_wire.PathSegmentNonCanonical { presented: _, canonical: _ } => device_refused(status: 400, reason: "request path segment is not canonical")
+    gunbc.auth.approval_device_wire.PathSegmentDecoded { identity: escalation_id } =>
+      match gunbc.auth.approval_device_wire.decode_read_request(text: body) {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "read refused at " + (a as String) + ": " + (c as String))
+        gunbc.auth.approval_device_wire.WireDecoded { value: auth } =>
+          match admit_device_read(realization: realization, auth: auth, client_data: gunbc.auth.approval_device_wire.device_read_client_data(path: gunbc.auth.approval_device_wire.device_request_path(escalation_id: escalation_id), enrollment_id: auth.enrollment_id, requested_at: auth.requested_at), observed_at: observed_at) {
             DeviceReadRefused { status: s, reason: r } => device_refused(status: s, reason: r)
             DeviceReadAdmitted { enrollment: e } =>
-              match observe_escalation(root: approval_decision_store_root, escalation_id: escalation_id) {
-                EscalationNotFiled => device_refused(status: 404, reason: "no such escalation")
-                EscalationDecided { decision: _ } => device_refused(status: 409, reason: "the escalation is already decided")
-                EscalationUnreadable { detail: d } => device_refused(status: 503, reason: d as String)
-                EscalationPending { request: req } =>
-                  match read_approval_keyring() {
-                    ApprovalKeyringRefused { cause: _ } => device_refused(status: 503, reason: "the capability keyring is unavailable")
-                    ApprovalKeyLoaded { key: key } =>
+              match gunbc.auth.approval_decision_store.observe_escalation(root: gunbc.auth.approval_decision_store.approval_decision_store_root, escalation_id: escalation_id) {
+                gunbc.auth.approval_decision_store.EscalationNotFiled => device_refused(status: 404, reason: "no such escalation")
+                gunbc.auth.approval_decision_store.EscalationDecided { decision: _ } => device_refused(status: 409, reason: "the escalation is already decided")
+                gunbc.auth.approval_decision_store.EscalationUnreadable { detail: d } => device_refused(status: 503, reason: d as String)
+                gunbc.auth.approval_decision_store.EscalationPending { request: req } =>
+                  match gunbc.auth.approval_decision_store.read_approval_keyring() {
+                    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: _ } => device_refused(status: 503, reason: "the capability keyring is unavailable")
+                    gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: key } =>
                       match issue_redemption_challenge(key: key, request: req, enrollment_id: e.enrollment_id, observed_at: observed_at) {
                         ChallengeIssuanceRefused { detail: d } => device_refused(status: 503, reason: d)
                         ChallengeIssued { challenge: ch } =>
@@ -668,9 +563,9 @@ fn device_request_response_at(realization: DeviceCryptoRealization, body: String
                               match verb_capability_for(key: key, request: req, approve: false) {
                                 Absent => device_refused(status: 503, reason: "the deny capability could not be issued")
                                 Present { value: deny } =>
-                                  DeviceRouteResponse { status: 200, body: fetched_request_json(f: FetchedRequest {
+                                  DeviceRouteResponse { status: 200, body: gunbc.auth.approval_device_wire.fetched_request_json(f: gunbc.auth.approval_device_wire.FetchedRequest {
                                     escalation_id: req.escalation_id, request_revision: req.request_revision,
-                                    stored_request_text: stored_request_json(r: req) as NonEmptyStr,
+                                    stored_request_text: gunbc.auth.approval_decision_store.stored_request_json(r: req) as std.types.NonEmptyStr,
                                     challenge: ch, approve: approve, deny: deny,
                                   }) }
                               }
@@ -686,26 +581,26 @@ fn device_request_response_at(realization: DeviceCryptoRealization, body: String
 fn device_enrollment_readback_response(body: String, segment: String) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
-    Present { value: now } => device_enrollment_readback_response_at(realization: approval_device_crypto_realization, body: body, segment: segment, observed_at: now)
+    Present { value: now } => device_enrollment_readback_response_at(realization: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization, body: body, segment: segment, observed_at: now)
   }
 }
 
-fn device_enrollment_readback_response_at(realization: DeviceCryptoRealization, body: String, segment: String, observed_at: Timestamp) -> DeviceRouteResponse {
-  match decode_path_segment(presented: segment) {
-    PathSegmentMalformed { cause: c } => device_refused(status: 400, reason: "enrollment path: " + (c as String))
-    PathSegmentNonCanonical { presented: _, canonical: _ } => device_refused(status: 400, reason: "enrollment path segment is not canonical")
-    PathSegmentDecoded { identity: enrollment_id } =>
-      match decode_read_request(text: body) {
-        WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "read refused at " + (a as String) + ": " + (c as String))
-        WireDecoded { value: auth } =>
+fn device_enrollment_readback_response_at(realization: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRealization, body: String, segment: String, observed_at: std.types.Timestamp) -> DeviceRouteResponse {
+  match gunbc.auth.approval_device_wire.decode_path_segment(presented: segment) {
+    gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: c } => device_refused(status: 400, reason: "enrollment path: " + (c as String))
+    gunbc.auth.approval_device_wire.PathSegmentNonCanonical { presented: _, canonical: _ } => device_refused(status: 400, reason: "enrollment path segment is not canonical")
+    gunbc.auth.approval_device_wire.PathSegmentDecoded { identity: enrollment_id } =>
+      match gunbc.auth.approval_device_wire.decode_read_request(text: body) {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "read refused at " + (a as String) + ": " + (c as String))
+        gunbc.auth.approval_device_wire.WireDecoded { value: auth } =>
           if auth.enrollment_id != enrollment_id { device_refused(status: 403, reason: "the read speaks for another enrolment") }
           else {
-            match admit_device_read(realization: realization, auth: auth, client_data: device_read_client_data(path: device_enrollment_path(enrollment_id: enrollment_id), enrollment_id: auth.enrollment_id, requested_at: auth.requested_at), observed_at: observed_at) {
+            match admit_device_read(realization: realization, auth: auth, client_data: gunbc.auth.approval_device_wire.device_read_client_data(path: gunbc.auth.approval_device_wire.device_enrollment_path(enrollment_id: enrollment_id), enrollment_id: auth.enrollment_id, requested_at: auth.requested_at), observed_at: observed_at) {
               DeviceReadRefused { status: s, reason: r } => device_refused(status: s, reason: r)
               DeviceReadAdmitted { enrollment: _ } =>
-                match enrolment_readback_of(slot: enrolment_in(devices: approval_device_store(tree: host_state_tree()), enrollment_id: enrollment_id)) {
+                match gunbc.auth.approval_device_redemption.enrolment_readback_of(slot: enrolment_in(devices: gunbc.auth.approval_device_redemption.approval_device_store(tree: gunbc.host_state_root.host_state_tree()), enrollment_id: enrollment_id)) {
                   Absent => device_refused(status: 404, reason: "no such enrolment")
-                  Present { value: rb } => DeviceRouteResponse { status: 200, body: enrolment_readback_json(r: rb) }
+                  Present { value: rb } => DeviceRouteResponse { status: 200, body: gunbc.auth.approval_device_wire.enrolment_readback_json(r: rb) }
                 }
             }
           }
@@ -713,31 +608,31 @@ fn device_enrollment_readback_response_at(realization: DeviceCryptoRealization, 
   }
 }
 
-fn device_push_update_response(body: String, process: ApprovalServingProcess) -> DeviceRouteResponse {
+fn device_push_update_response(body: String, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> DeviceRouteResponse {
   match device_observed_at() {
     Absent => device_clock_refused()
-    Present { value: now } => device_push_update_response_at(realization: approval_device_crypto_realization, body: body, process: process, observed_at: now)
+    Present { value: now } => device_push_update_response_at(realization: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization, body: body, process: process, observed_at: now)
   }
 }
 
-fn device_push_update_response_at(realization: DeviceCryptoRealization, body: String, process: ApprovalServingProcess, observed_at: Timestamp) -> DeviceRouteResponse {
-  match approval_write_admission(asker: process) {
-    ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: approval_write_refusal_reason(holder: h, asker: a) as String)
-    ApprovalWriteAdmitted { writer: _ } =>
-      match decode_push_update_request(text: body) {
-        WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "push update refused at " + (a as String) + ": " + (c as String))
-        WireDecoded { value: r } =>
-          match admit_device_read(realization: realization, auth: r.auth, client_data: device_push_update_client_data(enrollment_id: r.auth.enrollment_id, requested_at: r.auth.requested_at, push: r.push), observed_at: observed_at) {
+fn device_push_update_response_at(realization: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRealization, body: String, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess, observed_at: std.types.Timestamp) -> DeviceRouteResponse {
+  match gunbc.auth.approval_writer_authority.approval_write_admission(asker: process) {
+    gunbc.auth.approval_writer_authority.ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: gunbc.auth.approval_writer_authority.approval_write_refusal_reason(holder: h, asker: a) as String)
+    gunbc.auth.approval_writer_authority.ApprovalWriteAdmitted { writer: _ } =>
+      match gunbc.auth.approval_device_wire.decode_push_update_request(text: body) {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => device_refused(status: 400, reason: "push update refused at " + (a as String) + ": " + (c as String))
+        gunbc.auth.approval_device_wire.WireDecoded { value: r } =>
+          match admit_device_read(realization: realization, auth: r.auth, client_data: gunbc.auth.approval_device_wire.device_push_update_client_data(enrollment_id: r.auth.enrollment_id, requested_at: r.auth.requested_at, push: r.push), observed_at: observed_at) {
             DeviceReadRefused { status: s, reason: rr } => device_refused(status: s, reason: rr)
             DeviceReadAdmitted { enrollment: e } =>
-              match approval_device_store(tree: host_state_tree()) {
-                ApprovalDeviceStoreUnready { detail: d } => device_refused(status: 503, reason: "push registration not stored: " + d)
-                ApprovalDeviceStoreReady { store: devices } =>
-                  match commit_push_registration(devices: devices, enrollment_id: e.enrollment_id, push: r.push) {
-                    PushRegistrationRefused { detail: d } => device_refused(status: 503, reason: "push registration not stored: " + (d as String))
-                    PushRegistrationRaced => device_refused(status: 503, reason: "a concurrent push update for this enrolment won; present the token again")
-                    PushRegistrationWritten => DeviceRouteResponse { status: 200, body: serialize_json(v: json_object(members: [json_kv(key: "stored", value: json_string(s: e.enrollment_id as String))])) }
-                    PushRegistrationUnchanged => DeviceRouteResponse { status: 200, body: serialize_json(v: json_object(members: [json_kv(key: "stored", value: json_string(s: e.enrollment_id as String))])) }
+              match gunbc.auth.approval_device_redemption.approval_device_store(tree: gunbc.host_state_root.host_state_tree()) {
+                gunbc.auth.approval_device_redemption.ApprovalDeviceStoreUnready { detail: d } => device_refused(status: 503, reason: "push registration not stored: " + d)
+                gunbc.auth.approval_device_redemption.ApprovalDeviceStoreReady { store: devices } =>
+                  match gunbc.auth.approval_device_redemption.commit_push_registration(devices: devices, enrollment_id: e.enrollment_id, push: r.push) {
+                    gunbc.auth.approval_device_redemption.PushRegistrationRefused { detail: d } => device_refused(status: 503, reason: "push registration not stored: " + (d as String))
+                    gunbc.auth.approval_device_redemption.PushRegistrationRaced => device_refused(status: 503, reason: "a concurrent push update for this enrolment won; present the token again")
+                    gunbc.auth.approval_device_redemption.PushRegistrationWritten => DeviceRouteResponse { status: 200, body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "stored", value: extdeps.languages.json.emit.json_string(s: e.enrollment_id as String))])) }
+                    gunbc.auth.approval_device_redemption.PushRegistrationUnchanged => DeviceRouteResponse { status: 200, body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "stored", value: extdeps.languages.json.emit.json_string(s: e.enrollment_id as String))])) }
                   }
               }
           }
@@ -745,75 +640,75 @@ fn device_push_update_response_at(realization: DeviceCryptoRealization, body: St
   }
 }
 
-fn device_operator_refusal(presented: TailnetIdentity) -> DeviceRouteResponse? {
-  match approval_identity_trust {
-    IdentityHeaderTrustNotEstablished { blocker: b } => Present { value: device_refused(status: 503, reason: "the operator identity is not attributed: " + (b as String)) }
-    IdentityHeaderUnattributed { residual: r } => Present { value: device_refused(status: 503, reason: "the operator identity is not attributed: " + (r as String)) }
-    IdentityHeaderTrustEstablished { evidence: _ } =>
-      match match_tailnet_identity(presented: presented, expected: approval_operator_login) {
-        IdentityMatches { login: _ } => none
-        IdentityMismatch { presented: p, expected: e } => Present { value: device_refused(status: 403, reason: identity_match_reason(m: IdentityMismatch { presented: p, expected: e })) }
-        IdentityMissing { expected: e } => Present { value: device_refused(status: 403, reason: identity_match_reason(m: IdentityMissing { expected: e })) }
+fn device_operator_refusal(presented: extdeps.tailscale.identity.TailnetIdentity) -> DeviceRouteResponse? {
+  match gunbc.auth.approval_decision_store.approval_identity_trust {
+    gunbc.auth.approval_decision_store.IdentityHeaderTrustNotEstablished { blocker: b } => Present { value: device_refused(status: 503, reason: "the operator identity is not attributed: " + (b as String)) }
+    gunbc.auth.approval_decision_store.IdentityHeaderUnattributed { residual: r } => Present { value: device_refused(status: 503, reason: "the operator identity is not attributed: " + (r as String)) }
+    gunbc.auth.approval_decision_store.IdentityHeaderTrustEstablished { evidence: _ } =>
+      match extdeps.tailscale.identity.match_tailnet_identity(presented: presented, expected: gunbc.auth.approval_decision_store.approval_operator_login) {
+        extdeps.tailscale.identity.IdentityMatches { login: _ } => none
+        extdeps.tailscale.identity.IdentityMismatch { presented: p, expected: e } => Present { value: device_refused(status: 403, reason: extdeps.tailscale.identity.identity_match_reason(m: extdeps.tailscale.identity.IdentityMismatch { presented: p, expected: e })) }
+        extdeps.tailscale.identity.IdentityMissing { expected: e } => Present { value: device_refused(status: 403, reason: extdeps.tailscale.identity.identity_match_reason(m: extdeps.tailscale.identity.IdentityMissing { expected: e })) }
       }
   }
 }
 
-fn device_listing_row_json(slot: GoogleEnrolmentSlot) -> String {
+fn device_listing_row_json(slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentSlot) -> String {
   match slot {
-    GoogleEnrolmentActive { enrollment: e } => device_listing_member(e: e, standing: "active")
-    GoogleEnrolmentRevoked { enrollment: e, revoked_at: _ } => device_listing_member(e: e, standing: "revoked")
-    GoogleEnrolmentAbsent => ""
-    GoogleEnrolmentUnreadable { detail: _ } => ""
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentActive { enrollment: e } => device_listing_member(e: e, standing: "active")
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentRevoked { enrollment: e, revoked_at: _ } => device_listing_member(e: e, standing: "revoked")
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent => ""
+    gunbc.auth.approval_google_enrolment.GoogleEnrolmentUnreadable { detail: _ } => ""
   }
 }
 
-fn device_listing_member(e: GoogleDeviceEnrollment, standing: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "enrollment_id", value: json_string(s: e.enrollment_id as String)),
-    json_kv(key: "google_email", value: json_string(s: e.google_email as String)),
-    json_kv(key: "attest_key_id", value: json_string(s: device_attest_key_of(e: e))),
-    json_kv(key: "enrolled_at", value: json_string(s: e.enrolled_at)),
-    json_kv(key: "standing", value: json_string(s: standing)),
+fn device_listing_member(e: gunbc.auth.approval_google_enrolment.GoogleDeviceEnrollment, standing: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: e.enrollment_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "google_email", value: extdeps.languages.json.emit.json_string(s: e.google_email as String)),
+    extdeps.languages.json.emit.json_kv(key: "attest_key_id", value: extdeps.languages.json.emit.json_string(s: device_attest_key_of(e: e))),
+    extdeps.languages.json.emit.json_kv(key: "enrolled_at", value: extdeps.languages.json.emit.json_string(s: e.enrolled_at)),
+    extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: standing)),
   ]))
 }
 
-fn device_attest_key_of(e: GoogleDeviceEnrollment) -> String {
+fn device_attest_key_of(e: gunbc.auth.approval_google_enrolment.GoogleDeviceEnrollment) -> String {
   match e.evidence {
-    IosAttestedAppInstance { attest_key_id: k, attest_public_key_b64url: _, receipt_b64: _ } => k as String
-    AndroidAttestedDecisionKey => ""
+    gunbc.auth.approval_google_enrolment.IosAttestedAppInstance { attest_key_id: k, attest_public_key_b64url: _, receipt_b64: _ } => k as String
+    gunbc.auth.approval_google_enrolment.AndroidAttestedDecisionKey => ""
   }
 }
 
-fn device_list_response(presented: TailnetIdentity) -> DeviceRouteResponse {
+fn device_list_response(presented: extdeps.tailscale.identity.TailnetIdentity) -> DeviceRouteResponse {
   match device_operator_refusal(presented: presented) {
     Present { value: refused } => refused
     Absent =>
-      match enrolments_in(devices: approval_device_store(tree: host_state_tree())) {
-        GoogleEnrolmentListingRefused { detail: d } => device_refused(status: 503, reason: d as String)
-        GoogleEnrolmentsListed { slots: slots } =>
+      match enrolments_in(devices: gunbc.auth.approval_device_redemption.approval_device_store(tree: gunbc.host_state_root.host_state_tree())) {
+        gunbc.auth.approval_device_redemption.GoogleEnrolmentListingRefused { detail: d } => device_refused(status: 503, reason: d as String)
+        gunbc.auth.approval_device_redemption.GoogleEnrolmentsListed { slots: slots } =>
           DeviceRouteResponse { status: 200, body: "[" + join(filter(map(slots, s => device_listing_row_json(slot: s)), r => r != ""), ",") + "]" }
       }
   }
 }
 
-fn device_revoke_response(presented: TailnetIdentity, segment: String, process: ApprovalServingProcess) -> DeviceRouteResponse {
+fn device_revoke_response(presented: extdeps.tailscale.identity.TailnetIdentity, segment: String, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> DeviceRouteResponse {
   match device_operator_refusal(presented: presented) {
     Present { value: refused } => refused
     Absent =>
-      match approval_write_admission(asker: process) {
-        ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: approval_write_refusal_reason(holder: h, asker: a) as String)
-        ApprovalWriteAdmitted { writer: _ } =>
-          match decode_path_segment(presented: segment) {
-            PathSegmentMalformed { cause: c } => device_refused(status: 400, reason: "enrollment path: " + (c as String))
-            PathSegmentNonCanonical { presented: _, canonical: _ } => device_refused(status: 400, reason: "enrollment path segment is not canonical")
-            PathSegmentDecoded { identity: enrollment_id } =>
+      match gunbc.auth.approval_writer_authority.approval_write_admission(asker: process) {
+        gunbc.auth.approval_writer_authority.ApprovalWriteRefused { holder: h, asker: a } => device_refused(status: 503, reason: gunbc.auth.approval_writer_authority.approval_write_refusal_reason(holder: h, asker: a) as String)
+        gunbc.auth.approval_writer_authority.ApprovalWriteAdmitted { writer: _ } =>
+          match gunbc.auth.approval_device_wire.decode_path_segment(presented: segment) {
+            gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: c } => device_refused(status: 400, reason: "enrollment path: " + (c as String))
+            gunbc.auth.approval_device_wire.PathSegmentNonCanonical { presented: _, canonical: _ } => device_refused(status: 400, reason: "enrollment path segment is not canonical")
+            gunbc.auth.approval_device_wire.PathSegmentDecoded { identity: enrollment_id } =>
               match device_observed_at() {
                 Absent => device_clock_refused()
                 Present { value: now } =>
-                  match revoke_enrolment_in(devices: approval_device_store(tree: host_state_tree()), enrollment_id: enrollment_id, revoked_at: now) {
-                    DeviceStoreWritten => DeviceRouteResponse { status: 200, body: "{\"revoked\":true}" }
-                    DeviceStoreSlotOccupied => device_refused(status: 409, reason: "the enrolment changed concurrently; read the list and retry")
-                    DeviceStoreRefused { detail: d } => device_refused(status: 409, reason: d as String)
+                  match revoke_enrolment_in(devices: gunbc.auth.approval_device_redemption.approval_device_store(tree: gunbc.host_state_root.host_state_tree()), enrollment_id: enrollment_id, revoked_at: now) {
+                    gunbc.auth.approval_device_redemption.DeviceStoreWritten => DeviceRouteResponse { status: 200, body: "{\"revoked\":true}" }
+                    gunbc.auth.approval_device_redemption.DeviceStoreSlotOccupied => device_refused(status: 409, reason: "the enrolment changed concurrently; read the list and retry")
+                    gunbc.auth.approval_device_redemption.DeviceStoreRefused { detail: d } => device_refused(status: 409, reason: d as String)
                   }
               }
           }

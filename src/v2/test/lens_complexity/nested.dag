@@ -1,136 +1,92 @@
 module v2.test.lens_complexity.nested
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.complexity {
-  ComplexityBound,
-  ComplexityAssessment,
-  composite_complexity_variables,
-  complexity_lens,
-  established_complexity,
-  multidimensional_polynomial_complexity,
-  single_complexity_variable
-}
-import v2.lens.cost {
-  LinearCost,
-  PolynomialDegree,
-  ProductCost,
-  SizeVariable,
-  SymbolicCost,
-  cost_lens
-}
-import v2.std.cardinality { NonZeroNat }
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile
-}
-import v2.std.node {
-  Atom,
-  Loop,
-  LoopBoundEdge,
-  core_edge_label,
-  ComputationNode,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  NotADeclaration,
-  NodeOccurrence
-}
-import std.nat { Zero }
-import v2.std.witness { Holds, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 type LensComplexityClaim {
-  input: Node
-  expected_cost: SymbolicCost
-  expected_complexity: ComplexityBound
-  falsification: Diagnostic
+  input: v2.std.node.Node
+  expected_cost: v2.lens.cost.SymbolicCost
+  expected_complexity: v2.lens.complexity.ComplexityBound
+  falsification: v2.std.diagnostic.Diagnostic
 }
-data nested_body_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^nested_body_atom } },
+data nested_body_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nested_body_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data nested_body: Node = Node {
-  kind: ComputationNode { behavior: Transform },
+data nested_body: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
   children: [
-    Edge { label: Positional, target: nested_body_leaf, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: nested_body_leaf, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data nested_inner_measure: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^nested_inner_measure_atom } },
+data nested_inner_measure: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nested_inner_measure_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data nested_inner: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data nested_inner: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [
-    Edge { label: Positional, target: nested_body, declaration: NotADeclaration },
-    Edge { label: core_edge_label(marker: LoopBoundEdge), target: nested_inner_measure, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: nested_body, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: nested_inner_measure, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data nested_input_measure: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^nested_input_measure_atom } },
+data nested_input_measure: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nested_input_measure_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data nested_input: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data nested_input: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [
-    Edge { label: Positional, target: nested_inner, declaration: NotADeclaration },
-    Edge { label: core_edge_label(marker: LoopBoundEdge), target: nested_input_measure, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: nested_inner, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: nested_input_measure, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 data nested_claim: LensComplexityClaim = LensComplexityClaim {
   input: nested_input,
-  expected_cost: ProductCost {
-    lhs: LinearCost { variable: SizeVariable { source: NodeOccurrence { node: nested_input_measure } } },
-    rhs: LinearCost { variable: SizeVariable { source: NodeOccurrence { node: nested_inner_measure } } }
+  expected_cost: v2.lens.cost.ProductCost {
+    lhs: v2.lens.cost.LinearCost { variable: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: nested_input_measure } } },
+    rhs: v2.lens.cost.LinearCost { variable: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: nested_inner_measure } } }
   },
-  expected_complexity: multidimensional_polynomial_complexity(
-    variables: composite_complexity_variables(
-      lhs: single_complexity_variable(size_var: SizeVariable { source: NodeOccurrence { node: nested_input_measure } }),
-      rhs: single_complexity_variable(size_var: SizeVariable { source: NodeOccurrence { node: nested_inner_measure } })
+  expected_complexity: v2.lens.complexity.multidimensional_polynomial_complexity(
+    variables: v2.lens.complexity.composite_complexity_variables(
+      lhs: v2.lens.complexity.single_complexity_variable(size_var: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: nested_input_measure } }),
+      rhs: v2.lens.complexity.single_complexity_variable(size_var: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: nested_inner_measure } })
     ),
-    degree: PolynomialDegree { predecessor_after_linear: NonZeroNat { prev: Zero } }
+    degree: v2.lens.cost.PolynomialDegree { predecessor_after_linear: v2.std.cardinality.NonZeroNat { prev: std.nat.Zero } }
   ),
-  falsification: Diagnostic {
+  falsification: v2.std.diagnostic.Diagnostic {
     reason: ^nested_claim_reason,
-    at: Textual { file: ^nested_claim_file, extent: WholeFile },
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.Textual { file: ^nested_claim_file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn nested_actual_cost() -> Witness<SymbolicCost> {
-  cost_lens(n: nested_input)
+fn nested_actual_cost() -> v2.std.witness.Witness<v2.lens.cost.SymbolicCost> {
+  v2.lens.cost.cost_lens(n: nested_input)
 }
 
-fn nested_actual_complexity() -> ComplexityAssessment {
-  complexity_lens(n: nested_input)
+fn nested_actual_complexity() -> v2.lens.complexity.ComplexityAssessment {
+  v2.lens.complexity.complexity_lens(n: nested_input)
 }
 
 test fn nested_cost_projection_holds() -> Bool {
   match nested_actual_cost() {
-    Holds { value: actual } => actual == nested_claim.expected_cost
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: actual } => actual == nested_claim.expected_cost
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn nested_complexity_projection_holds() -> Bool {
-  nested_actual_complexity() == established_complexity(bound: nested_claim.expected_complexity)
+  nested_actual_complexity() == v2.lens.complexity.established_complexity(bound: nested_claim.expected_complexity)
 }

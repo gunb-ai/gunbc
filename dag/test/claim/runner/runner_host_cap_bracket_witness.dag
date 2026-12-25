@@ -1,328 +1,205 @@
 module test.claim.runner.runner_host_cap_bracket_witness
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-import std.types { Bool, String, List, NonEmptyStr }
-import gunbc.filesystem_model { ModeledFilesystem, filesystem_bindings, filesystem_operation, file_step, fs_read, fs_list, fs_write, fs_delete, fs_resolved }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_host_file_converge { cap_phase_after_drain_over, runner_host_cap_phase_text, runner_host_cap_files, RunnerHostFileSubject, FleetHostFilesApply, AdministratorPrivilegeAvailable, RunnerHostCapPhase, CapPhaseWithheld, CapPhaseRan, CapPhaseNotOwed, CapPhaseObserved, runner_host_file_subject, RunnerHostFileSubjectAdmitted, RunnerHostFileSubjectRefused, runner_host_fabric_member_units, runner_host_cap_plan_under_withdrawal }
-import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities }
-import std.optional { Absent, Present }
-import std.algebra { string_contains, list_head, skip }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_grant { Read, Write, ServiceOpTree, NamespacePosition, ModeledRealization, LifecycleByConstruction, Grant, Envelope }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.operation_argv { InputTextList, OperationInputBinding, OperationRef }
-import v2.std.operation_realization { OperationRealization, OperationBinding, OperationStep, OperationObserved, OperationCall, ShellObserved, DispatchRecord, virtual_clock_origin, operation_input_text }
-import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessReturned, WitnessRefused, WitnessInterrupted, evaluate_in_witness_frame, witness_diagnostic_rendered_reason }
-import extdeps.transports.shell { ShellExchangeObservation, ShellProcessExited }
-import extdeps.systemd { Active, Inactive, Deactivating, Failed }
-import gunbc.host_command_model { ssh_session_exec_portable_words_operation }
-import gunbc.process_environment_model { ModeledVariable, environment_binding }
-import gunbc.wall_clock_model { ModeledWallClock, wall_clock_bindings }
-import gunbc.runner.runner_unit { read_runner_unit_name, RunnerUnitInstance, NotARunnerUnit, RunnerUnitInstanceMalformed, runner_unit_name_of_registration }
-import gunbc.fleet.organization_runner_roster_read { organization_runner_roster_live_read }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_committed_width, RunnerWidthDerived, RunnerWidthUnresolved }
-import gunbc.runner.runner_slot_population_census { desired_unit_names_range }
-import gunbc.runner.runner_width_transition { required_retirees_for_host, RetireesKnown, RetireesUnresolved }
-import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound }
-import gunbc.runner.runner_slot_provision { desired_runner_slot_members }
-import gunbc.runner.runner_slot_retirement { HostDrainAuthorization, HostDrainNamed, HostDrainUnnamed, host_drain_interruption_authorization }
-import gunbc.fleet.fleet_runner_connectivity { OrganizationRunnerRosterEvidence, RosterObserved, RosterObservedPartial, RosterReadUnavailable }
-import gunbc.runner.runner_host_cap_bracket { cap_write_gate_of, CapWriteGate, CapWriteAdmitted, CapWriteRefused, runner_host_cap_admission_closure, read_slot_drain_pass_over, ListenerNoLongerRunning, ListenerStopRefused, listener_restart_residual_wire, release_envelope_wire, listener_restart_residual, listener_reregistration_frontier, UpstreamAtomicBusyRefusingAdmissionClose, LongLivedSlotReregistrationRoute }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext, SshTarget }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
-import std.measure { second, second_count }
-import gunbc.runner.runner_disk_reclaim { SlotHasLiveWorker, SlotIdle, SlotActivityUnobserved }
-import gunbc.runner.runner_slot_actuation { SlotActuationNoop, slot_actuation_settled, SlotRead, SlotReadRefused, slot_activation_plan, ActivationSteps, ActivationRefused, ActivationAlreadyActive, SlotActuationOutcome, SlotActivated, SlotActuationRefused, slot_actuation_reading_of, SlotReadingTyped, SlotReadingUnknownWord, SlotReadOutcome, slot_activity_of_listing, slot_registration_file_command, read_slot_registration_over, RegistrationIdentityRead, SlotRegistrationUnreadable, SlotActivationHeldByWithdrawal, slot_actuation_outcome_wire }
-import gunbc.runner.runner_host_cap_bracket {
-  AdmissionMaskOnly,
-  SlotDrainReading,
-  carry_stop_causes, drain_action_of, DrainAction, ActionAwaitLiveJob, ActionStopListener, ActionHold, drain_actions_apply_over,
-  RunWorkerLive, RunStopping,
-  AdmissionClosedByMask,
-  AdmissionOpen,
-  RunStopped,
-  RunListenerIdle,
-  RosterNotBusy,
-  RosterBusy,
-  RosterUnread,
-  RosterDisagrees,
-  ListenerRosterReading,
-  AdmissionMaskRosterAndNoWorker,
-  listener_roster_reading_of,
-  ListenerRegistrationReading,
-  ListenerRegistrationObserved,
-  ListenerRegistrationUnreadable,
-  ListenerRegistrationNotNeeded,
-  CertifiedListener,
-  certified_listener_line,
-  slot_registration_reading_over,
-  stop_admitted_listener_over,
-  ListenerStopped,
-  ListenerRestart,
-  RunWorkerLive,
-  RunUnobserved,
-  BracketWaitStep,
-  BracketDrained,
-  BracketWaiting,
-  BracketAdmissionNotClosed,
-  BracketBoundExceeded,
-  HostAdmitting,
-  HostLeftState,
-  HostLeftDrained,
-  host_left_of_readmit,
-  slot_drain_needs_worker,
-  host_cap_bracket_budget,
-  bracket_budget_verdict,
-  BudgetCovers,
-  BudgetCannotCover,
-  BracketBudgetVerdict,
-  slot_drain_reading_of,
-  bracket_wait_step,
-  host_cap_drain_ticks,
-  runner_host_cap_drain_policy,
-  BracketObligation,
-  bracket_obligation_key,
-  bracket_obligation_text,
-  obligation_reading_of_text,
-  ObligationHeld,
-  ObligationDischarged,
-  ObligationStale,
-  ObligationUnreadable,
-  ObligationAbsent,
-  ObligationReading,
-  release_decision_of,
-  ReleaseNothingOwed,
-  ReleaseOwes,
-  ReleaseAlreadyDischarged,
-  ReleaseObligationUntrusted,
-  ReleaseDecision,
-  owned_set_of,
-  OwnedSet,
-  OwnedSetUnproven,
-  release_owned_slots_over,
-  read_slot_drain_over,
-  mask_slot_only_over,
-  release_verdict_of,
-  release_verdict_is_settled,
-  release_receipt_text,
-  write_bracket_obligation,
-  release_envelope_standing,
-  ReleaseFitsEnvelope,
-  ReleaseMayOutliveCancellation,
-  HostCapDrainPolicy,
-  BracketHolder,
-  HolderIdentified,
-  HolderNotOnSubject,
-  HolderUnidentified,
-  bracket_holder_leaf,
-  bracket_holder_unit_of_leaf,
-  bracket_units_to_bracket,
-}
-import gunbc.runner.runner_host_withdraw_record { HostWithdrawalHeld, HostNotWithdrawn, HostWithdrawalUnreadable, activation_held_by_withdrawal }
-import gunbc.runner.runner_slot_cap_converge { HostCapsDrainWriteRestart, HostCapsWriteInPlace, HostCapsWithheld, CapFilesDiffer, CapFilesSettled }
 
-fn u(n: String) -> NonEmptyStr { concat("actions-runner@srv3-", n, ".service") as NonEmptyStr }
-fn drained(n: String) -> SlotDrainReading { SlotDrainReading { unit: u(n: n), admission: AdmissionClosedByMask, run: RunStopped } }
-fn finishing(n: String) -> SlotDrainReading { SlotDrainReading { unit: u(n: n), admission: AdmissionClosedByMask, run: RunWorkerLive } }
-fn idle_listener(n: String) -> SlotDrainReading { SlotDrainReading { unit: u(n: n), admission: AdmissionClosedByMask, run: RunListenerIdle { roster: RosterNotBusy { joined: minted_ne(n: n, tag: slot_current_mint_tag) } } } }
-fn unreadable(n: String) -> SlotDrainReading { SlotDrainReading { unit: u(n: n), admission: AdmissionClosedByMask, run: RunUnobserved { cause: "ps exit=1" as NonEmptyStr } } }
-fn unmasked(n: String) -> SlotDrainReading { SlotDrainReading { unit: u(n: n), admission: AdmissionOpen, run: RunStopped } }
+fn u(n: String) -> std.types.NonEmptyStr { concat("actions-runner@srv3-", n, ".service") as std.types.NonEmptyStr }
+fn drained(n: String) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading { gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: n), admission: gunbc.runner.runner_host_cap_bracket.AdmissionClosedByMask, run: gunbc.runner.runner_host_cap_bracket.RunStopped } }
+fn finishing(n: String) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading { gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: n), admission: gunbc.runner.runner_host_cap_bracket.AdmissionClosedByMask, run: gunbc.runner.runner_host_cap_bracket.RunWorkerLive } }
+fn idle_listener(n: String) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading { gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: n), admission: gunbc.runner.runner_host_cap_bracket.AdmissionClosedByMask, run: gunbc.runner.runner_host_cap_bracket.RunListenerIdle { roster: gunbc.runner.runner_host_cap_bracket.RosterNotBusy { joined: minted_ne(n: n, tag: slot_current_mint_tag) } } } }
+fn unreadable(n: String) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading { gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: n), admission: gunbc.runner.runner_host_cap_bracket.AdmissionClosedByMask, run: gunbc.runner.runner_host_cap_bracket.RunUnobserved { cause: "ps exit=1" as std.types.NonEmptyStr } } }
+fn unmasked(n: String) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading { gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: n), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: gunbc.runner.runner_host_cap_bracket.RunStopped } }
 
-fn is_drained(s: BracketWaitStep) -> Bool { match s { BracketDrained { certified: _ } => true BracketWaiting { ticks_left: _ } => false BracketAdmissionNotClosed { listeners: _, causes: _ } => false BracketBoundExceeded { busy: _, unproven: _, stop_causes: _ } => false } }
-fn is_waiting(s: BracketWaitStep) -> Bool { match s { BracketWaiting { ticks_left: _ } => true BracketDrained { certified: _ } => false BracketAdmissionNotClosed { listeners: _, causes: _ } => false BracketBoundExceeded { busy: _, unproven: _, stop_causes: _ } => false } }
-fn is_not_closed(s: BracketWaitStep) -> Bool { match s { BracketAdmissionNotClosed { listeners: ls, causes: _ } => length(ls) == 1 BracketDrained { certified: _ } => false BracketWaiting { ticks_left: _ } => false BracketBoundExceeded { busy: _, unproven: _, stop_causes: _ } => false } }
-fn exceeded(s: BracketWaitStep, busy: Int, unproven: Int) -> Bool { match s { BracketBoundExceeded { busy: b, unproven: p, stop_causes: _ } => length(b) == busy && length(p) == unproven BracketDrained { certified: _ } => false BracketWaiting { ticks_left: _ } => false BracketAdmissionNotClosed { listeners: _, causes: _ } => false } }
+fn is_drained(s: gunbc.runner.runner_host_cap_bracket.BracketWaitStep) -> Bool { match s { gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: _ } => true gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: _ } => false gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: _, causes: _ } => false gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: _, unproven: _, stop_causes: _ } => false } }
+fn is_waiting(s: gunbc.runner.runner_host_cap_bracket.BracketWaitStep) -> Bool { match s { gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: _ } => true gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: _ } => false gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: _, causes: _ } => false gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: _, unproven: _, stop_causes: _ } => false } }
+fn is_not_closed(s: gunbc.runner.runner_host_cap_bracket.BracketWaitStep) -> Bool { match s { gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: ls, causes: _ } => length(ls) == 1 gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: _ } => false gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: _ } => false gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: _, unproven: _, stop_causes: _ } => false } }
+fn exceeded(s: gunbc.runner.runner_host_cap_bracket.BracketWaitStep, busy: Int, unproven: Int) -> Bool { match s { gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: b, unproven: p, stop_causes: _ } => length(b) == busy && length(p) == unproven gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: _ } => false gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: _ } => false gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: _, causes: _ } => false } }
 
-test fn the_declared_bound_yields_positive_ticks() -> Bool { host_cap_drain_ticks(policy: runner_host_cap_drain_policy) > 0 }
+test fn the_declared_bound_yields_positive_ticks() -> Bool { gunbc.runner.runner_host_cap_bracket.host_cap_drain_ticks(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy) > 0 }
 
 test fn every_slot_masked_stopped_and_idle_is_drained() -> Bool {
-  is_drained(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [drained(n: "01"), drained(n: "02")], ticks_left: 3, time_up: false))
+  is_drained(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [drained(n: "01"), drained(n: "02")], ticks_left: 3, time_up: false))
 }
 
 test fn a_finishing_job_waits_inside_the_bound() -> Bool {
-  is_waiting(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [drained(n: "01"), finishing(n: "02")], ticks_left: 3, time_up: false))
+  is_waiting(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [drained(n: "01"), finishing(n: "02")], ticks_left: 3, time_up: false))
 }
 
 test fn the_bound_exceeded_refuses_naming_the_busy_slot() -> Bool {
-  exceeded(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [drained(n: "01"), finishing(n: "02")], ticks_left: 0, time_up: false), busy: 1, unproven: 0)
+  exceeded(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [drained(n: "01"), finishing(n: "02")], ticks_left: 0, time_up: false), busy: 1, unproven: 0)
 }
 
 test fn an_unreadable_idleness_reading_is_never_drained() -> Bool {
-  !is_drained(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [unreadable(n: "01")], ticks_left: 3, time_up: false))
-    && exceeded(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [unreadable(n: "01")], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
+  !is_drained(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [unreadable(n: "01")], ticks_left: 3, time_up: false))
+    && exceeded(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [unreadable(n: "01")], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
 }
 
 test fn an_unmasked_slot_is_never_drained() -> Bool {
-  !is_drained(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [unmasked(n: "01")], ticks_left: 3, time_up: false))
+  !is_drained(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [unmasked(n: "01")], ticks_left: 3, time_up: false))
 }
 
 test fn mask_only_with_an_idle_listener_is_not_closed() -> Bool {
-  is_not_closed(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [drained(n: "01"), idle_listener(n: "02")], ticks_left: 3, time_up: false))
-    && is_not_closed(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [idle_listener(n: "02")], ticks_left: 0, time_up: false))
+  is_not_closed(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [drained(n: "01"), idle_listener(n: "02")], ticks_left: 3, time_up: false))
+    && is_not_closed(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [idle_listener(n: "02")], ticks_left: 0, time_up: false))
 }
 
-fn units() -> List<NonEmptyStr> { [u(n: "01"), u(n: "02")] }
-fn readmitted() -> List<SlotActuationOutcome> { [SlotActivated { unit: u(n: "01") }, SlotActivated { unit: u(n: "02") }] }
-fn readmit_stuck() -> List<SlotActuationOutcome> { [SlotActivated { unit: u(n: "01") }, SlotActuationRefused { unit: u(n: "02"), step: "start", reason: "x" }] }
+fn units() -> std.types.List<std.types.NonEmptyStr> { [u(n: "01"), u(n: "02")] }
+fn readmitted() -> std.types.List<gunbc.runner.runner_slot_actuation.SlotActuationOutcome> { [gunbc.runner.runner_slot_actuation.SlotActivated { unit: u(n: "01") }, gunbc.runner.runner_slot_actuation.SlotActivated { unit: u(n: "02") }] }
+fn readmit_stuck() -> std.types.List<gunbc.runner.runner_slot_actuation.SlotActuationOutcome> { [gunbc.runner.runner_slot_actuation.SlotActivated { unit: u(n: "01") }, gunbc.runner.runner_slot_actuation.SlotActuationRefused { unit: u(n: "02"), step: "start", reason: "x" }] }
 
-fn admitting(l: HostLeftState) -> Bool { match l { HostAdmitting => true HostLeftDrained { units: _ } => false } }
+fn admitting(l: gunbc.runner.runner_host_cap_bracket.HostLeftState) -> Bool { match l { gunbc.runner.runner_host_cap_bracket.HostAdmitting => true gunbc.runner.runner_host_cap_bracket.HostLeftDrained { units: _ } => false } }
 
 test fn a_fully_readmitted_host_is_left_admitting() -> Bool {
-  admitting(l: host_left_of_readmit(units: units(), outcomes: readmitted()))
+  admitting(l: gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: units(), outcomes: readmitted()))
 }
 
 test fn a_slot_that_does_not_readmit_leaves_the_host_drained_and_says_so() -> Bool {
-  match host_left_of_readmit(units: units(), outcomes: readmit_stuck()) {
-    HostLeftDrained { units: us } => length(us) == 1
-    HostAdmitting => false
+  match gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: units(), outcomes: readmit_stuck()) {
+    gunbc.runner.runner_host_cap_bracket.HostLeftDrained { units: us } => length(us) == 1
+    gunbc.runner.runner_host_cap_bracket.HostAdmitting => false
   }
 }
 
 test fn a_missing_readmit_reading_is_not_admitting() -> Bool {
-  !admitting(l: host_left_of_readmit(units: units(), outcomes: [SlotActivated { unit: u(n: "01") }]))
+  !admitting(l: gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: units(), outcomes: [gunbc.runner.runner_slot_actuation.SlotActivated { unit: u(n: "01") }]))
 }
 
 test fn no_readmit_reading_is_not_admitting() -> Bool {
-  !admitting(l: host_left_of_readmit(units: units(), outcomes: []))
+  !admitting(l: gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: units(), outcomes: []))
 }
 
 fn show_masked_with(active: String) -> String { systemctl_show_fixture(n: "01", load: "masked", file: "masked", active: active) }
 fn listing_worker() -> String { concat(u(n: "01") as String, " Runner.Worker\n") }
 fn listing_listener_only() -> String { concat(u(n: "01") as String, " Runner.Listener\n") }
 
-fn slot_read_outcome_of(unit: NonEmptyStr, show_stdout: String) -> SlotReadOutcome {
-  match slot_actuation_reading_of(unit: unit, show_stdout: show_stdout) {
-    Absent => SlotReadRefused { reason: "no complete block" }
-    Present { value: res } =>
+fn slot_read_outcome_of(unit: std.types.NonEmptyStr, show_stdout: String) -> gunbc.runner.runner_slot_actuation.SlotReadOutcome {
+  match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: unit, show_stdout: show_stdout) {
+    std.optional.Absent => gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: "no complete block" }
+    std.optional.Present { value: res } =>
       match res {
-        SlotReadingUnknownWord { property: _, raw: _ } => SlotReadRefused { reason: "unknown word" }
-        SlotReadingTyped { reading: rd } => SlotRead { reading: rd }
+        gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } => gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: "unknown word" }
+        gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: rd } => gunbc.runner.runner_slot_actuation.SlotRead { reading: rd }
       }
   }
 }
 
-fn projected(active: String, listing: String) -> SlotDrainReading {
+fn projected(active: String, listing: String) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading {
   let read = slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: active))
-  slot_drain_reading_of(unit: u(n: "01"), read: read, worker: if slot_drain_needs_worker(read: read) { slot_activity_of_listing(listing: listing, unit: u(n: "01")) } else { SlotIdle }, roster: RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) })
+  gunbc.runner.runner_host_cap_bracket.slot_drain_reading_of(unit: u(n: "01"), read: read, worker: if gunbc.runner.runner_host_cap_bracket.slot_drain_needs_worker(read: read) { gunbc.runner.runner_slot_actuation.slot_activity_of_listing(listing: listing, unit: u(n: "01")) } else { gunbc.runner.runner_disk_reclaim.SlotIdle }, roster: gunbc.runner.runner_host_cap_bracket.RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) })
 }
 
 test fn a_deactivating_unit_with_a_live_worker_is_not_drained() -> Bool {
-  is_waiting(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_worker())], ticks_left: 3, time_up: false))
-    && exceeded(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_worker())], ticks_left: 0, time_up: false), busy: 1, unproven: 0)
+  is_waiting(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_worker())], ticks_left: 3, time_up: false))
+    && exceeded(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_worker())], ticks_left: 0, time_up: false), busy: 1, unproven: 0)
 }
 
 test fn a_deactivating_unit_with_a_live_listener_and_no_worker_is_pending_never_drained() -> Bool {
-  is_waiting(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_listener_only())], ticks_left: 3, time_up: false))
-    && exceeded(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_listener_only())], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
+  is_waiting(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_listener_only())], ticks_left: 3, time_up: false))
+    && exceeded(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [projected(active: "deactivating", listing: listing_listener_only())], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
 }
 
 test fn a_stopped_masked_unit_is_drained_without_a_cgroup_reading() -> Bool {
-  !slot_drain_needs_worker(read: slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "inactive")))
-    && is_drained(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [projected(active: "inactive", listing: "")], ticks_left: 3, time_up: false))
+  !gunbc.runner.runner_host_cap_bracket.slot_drain_needs_worker(read: slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "inactive")))
+    && is_drained(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [projected(active: "inactive", listing: "")], ticks_left: 3, time_up: false))
 }
 
 test fn an_unknown_or_missing_active_state_is_unproven_never_idle() -> Bool {
-  let unknown = slot_drain_reading_of(unit: u(n: "01"), read: slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "wedged")), worker: SlotIdle, roster: RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) })
-  let missing = slot_drain_reading_of(unit: u(n: "01"), read: slot_read_outcome_of(unit: u(n: "01"), show_stdout: concat("Id=", u(n: "01") as String, "\nLoadState=masked\nUnitFileState=masked\n")), worker: SlotIdle, roster: RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) })
-  exceeded(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [unknown], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
-    && exceeded(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [missing], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
+  let unknown = gunbc.runner.runner_host_cap_bracket.slot_drain_reading_of(unit: u(n: "01"), read: slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "wedged")), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, roster: gunbc.runner.runner_host_cap_bracket.RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) })
+  let missing = gunbc.runner.runner_host_cap_bracket.slot_drain_reading_of(unit: u(n: "01"), read: slot_read_outcome_of(unit: u(n: "01"), show_stdout: concat("Id=", u(n: "01") as String, "\nLoadState=masked\nUnitFileState=masked\n")), worker: gunbc.runner.runner_disk_reclaim.SlotIdle, roster: gunbc.runner.runner_host_cap_bracket.RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) })
+  exceeded(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [unknown], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
+    && exceeded(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [missing], ticks_left: 0, time_up: false), busy: 0, unproven: 1)
 }
 
 test fn time_up_exceeds_the_bound_whatever_ticks_remain() -> Bool {
-  exceeded(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [finishing(n: "01")], ticks_left: 100, time_up: true), busy: 1, unproven: 0)
-    && is_waiting(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [finishing(n: "01")], ticks_left: 100, time_up: false))
+  exceeded(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [finishing(n: "01")], ticks_left: 100, time_up: true), busy: 1, unproven: 0)
+    && is_waiting(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [finishing(n: "01")], ticks_left: 100, time_up: false))
 }
 
 test fn a_drained_host_is_drained_even_when_time_is_up() -> Bool {
-  is_drained(s: bracket_wait_step(closure: AdmissionMaskOnly, readings: [drained(n: "01")], ticks_left: 0, time_up: true))
+  is_drained(s: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: [drained(n: "01")], ticks_left: 0, time_up: true))
 }
 
 test fn the_budget_is_drain_plus_operations_plus_release() -> Bool {
-  second_count(s: host_cap_bracket_budget(policy: runner_host_cap_drain_policy))
-    == second_count(s: runner_host_cap_drain_policy.wait_bound)
-      + second_count(s: runner_host_cap_drain_policy.operations_allowance)
-      + second_count(s: runner_host_cap_drain_policy.release_allowance)
+  std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.host_cap_bracket_budget(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy))
+    == std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound)
+      + std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.operations_allowance)
+      + std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.release_allowance)
 }
 
 test fn a_budget_short_of_the_bracket_refuses_before_masking() -> Bool {
-  let needed = (second_count(s: host_cap_bracket_budget(policy: runner_host_cap_drain_policy)) as Int)
-  (match bracket_budget_verdict(policy: runner_host_cap_drain_policy, given: second(count: needed - 1)) { BudgetCannotCover { needed: n, given: g } => (second_count(s: n) as Int) == needed && (second_count(s: g) as Int) == needed - 1 BudgetCovers => false })
-    && (match bracket_budget_verdict(policy: runner_host_cap_drain_policy, given: second(count: needed)) { BudgetCovers => true BudgetCannotCover { needed: _, given: _ } => false })
+  let needed = (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.host_cap_bracket_budget(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy)) as Int)
+  (match gunbc.runner.runner_host_cap_bracket.bracket_budget_verdict(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy, given: std.measure.second(count: needed - 1)) { gunbc.runner.runner_host_cap_bracket.BudgetCannotCover { needed: n, given: g } => (std.measure.second_count(s: n) as Int) == needed && (std.measure.second_count(s: g) as Int) == needed - 1 gunbc.runner.runner_host_cap_bracket.BudgetCovers => false })
+    && (match gunbc.runner.runner_host_cap_bracket.bracket_budget_verdict(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy, given: std.measure.second(count: needed)) { gunbc.runner.runner_host_cap_bracket.BudgetCovers => true gunbc.runner.runner_host_cap_bracket.BudgetCannotCover { needed: _, given: _ } => false })
 }
 
 test fn a_unit_left_masked_by_an_interrupted_bracket_is_planned_back_in_service() -> Bool {
   match slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "inactive")) {
-    SlotReadRefused { reason: _ } => false
-    SlotRead { reading: r } =>
-      match slot_activation_plan(r: r) {
-        ActivationSteps { steps: st } => length(st) == 3
-        ActivationRefused { reason: _ } => false
-        ActivationAlreadyActive => false
+    gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: _ } => false
+    gunbc.runner.runner_slot_actuation.SlotRead { reading: r } =>
+      match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: r) {
+        gunbc.runner.runner_slot_actuation.ActivationSteps { steps: st } => length(st) == 3
+        gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => false
+        gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => false
       }
   }
 }
 
 test fn a_fabric_slot_is_never_in_the_released_set() -> Bool {
-  let roster = fabric_execution_slot_identities()
+  let roster = gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities()
   length(roster) > 0
     && all(
       roster,
-      m => match runner_host_file_subject(host: m.host) {
-        RunnerHostFileSubjectRefused { cause: _ } => false
-        RunnerHostFileSubjectAdmitted { subject: sj } =>
-          length(runner_host_fabric_member_units(host: m.host)) > 0
-            && all(runner_host_fabric_member_units(host: m.host), f => !any(sj.desired_units, d => (d as String) == (f as String)))
+      m => match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: m.host) {
+        gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: _ } => false
+        gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: sj } =>
+          length(gunbc.runner.runner_host_file_converge.runner_host_fabric_member_units(host: m.host)) > 0
+            && all(gunbc.runner.runner_host_file_converge.runner_host_fabric_member_units(host: m.host), f => !any(sj.desired_units, d => (d as String) == (f as String)))
       },
     )
 }
 
 
-fn okey() -> String { bracket_obligation_key(run_id: "7", attempt: "1", host: "srv3") }
-fn held_text() -> String { bracket_obligation_text(o: BracketObligation { key: okey(), units: [u(n: "01")] }, discharged: false) }
+fn okey() -> String { gunbc.runner.runner_host_cap_bracket.bracket_obligation_key(run_id: "7", attempt: "1", host: "srv3") }
+fn held_text() -> String { gunbc.runner.runner_host_cap_bracket.bracket_obligation_text(o: gunbc.runner.runner_host_cap_bracket.BracketObligation { key: okey(), units: [u(n: "01")] }, discharged: false) }
 
 test fn a_held_obligation_with_this_key_owes_exactly_its_units() -> Bool {
-  match release_decision_of(reading: obligation_reading_of_text(text: held_text(), expected_key: okey())) {
-    ReleaseOwes { units: us } => us == [u(n: "01")]
+  match gunbc.runner.runner_host_cap_bracket.release_decision_of(reading: gunbc.runner.runner_host_cap_bracket.obligation_reading_of_text(text: held_text(), expected_key: okey())) {
+    gunbc.runner.runner_host_cap_bracket.ReleaseOwes { units: us } => us == [u(n: "01")]
     _ => false
   }
 }
 
 test fn an_obligation_of_another_attempt_is_untrusted_not_released() -> Bool {
-  match release_decision_of(reading: obligation_reading_of_text(text: held_text(), expected_key: bracket_obligation_key(run_id: "7", attempt: "2", host: "srv3"))) {
-    ReleaseObligationUntrusted { cause: _ } => true
+  match gunbc.runner.runner_host_cap_bracket.release_decision_of(reading: gunbc.runner.runner_host_cap_bracket.obligation_reading_of_text(text: held_text(), expected_key: gunbc.runner.runner_host_cap_bracket.bracket_obligation_key(run_id: "7", attempt: "2", host: "srv3"))) {
+    gunbc.runner.runner_host_cap_bracket.ReleaseObligationUntrusted { cause: _ } => true
     _ => false
   }
 }
 
 test fn a_discharged_obligation_owes_only_readback() -> Bool {
-  match release_decision_of(reading: obligation_reading_of_text(text: bracket_obligation_text(o: BracketObligation { key: okey(), units: [u(n: "01")] }, discharged: true), expected_key: okey())) {
-    ReleaseAlreadyDischarged => true
+  match gunbc.runner.runner_host_cap_bracket.release_decision_of(reading: gunbc.runner.runner_host_cap_bracket.obligation_reading_of_text(text: gunbc.runner.runner_host_cap_bracket.bracket_obligation_text(o: (gunbc.runner.runner_host_cap_bracket.BracketObligation { key: okey(), units: [u(n: "01")] }), discharged: true), expected_key: okey())) {
+    gunbc.runner.runner_host_cap_bracket.ReleaseAlreadyDischarged => true
     _ => false
   }
 }
 
 test fn no_obligation_file_owes_nothing_and_a_garbled_one_is_untrusted() -> Bool {
-  (match release_decision_of(reading: ObligationAbsent) { ReleaseNothingOwed => true _ => false })
-    && (match release_decision_of(reading: obligation_reading_of_text(text: "garbage", expected_key: okey())) { ReleaseObligationUntrusted { cause: _ } => true _ => false })
+  (match gunbc.runner.runner_host_cap_bracket.release_decision_of(reading: gunbc.runner.runner_host_cap_bracket.ObligationAbsent) { gunbc.runner.runner_host_cap_bracket.ReleaseNothingOwed => true _ => false })
+    && (match gunbc.runner.runner_host_cap_bracket.release_decision_of(reading: gunbc.runner.runner_host_cap_bracket.obligation_reading_of_text(text: "garbage", expected_key: okey())) { gunbc.runner.runner_host_cap_bracket.ReleaseObligationUntrusted { cause: _ } => true _ => false })
 }
 
 test fn the_owned_set_is_the_unmasked_units_and_an_unread_one_refuses() -> Bool {
-  (match owned_set_of(readings: [unmasked(n: "01"), drained(n: "02")]) { OwnedSet { units: us } => length(us) == 1 OwnedSetUnproven { units: _ } => false })
-    && (match owned_set_of(readings: [SlotDrainReading { unit: u(n: "03"), admission: AdmissionOpen, run: RunUnobserved { cause: "x" as NonEmptyStr } }]) { OwnedSetUnproven { units: us } => length(us) == 1 OwnedSet { units: _ } => false })
+  (match gunbc.runner.runner_host_cap_bracket.owned_set_of(readings: [unmasked(n: "01"), drained(n: "02")]) { gunbc.runner.runner_host_cap_bracket.OwnedSet { units: us } => length(us) == 1 gunbc.runner.runner_host_cap_bracket.OwnedSetUnproven { units: _ } => false })
+    && (match gunbc.runner.runner_host_cap_bracket.owned_set_of(readings: [(gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: "03"), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: (gunbc.runner.runner_host_cap_bracket.RunUnobserved { cause: "x" as std.types.NonEmptyStr }) })]) { gunbc.runner.runner_host_cap_bracket.OwnedSetUnproven { units: us } => length(us) == 1 gunbc.runner.runner_host_cap_bracket.OwnedSet { units: _ } => false })
 }
 
 test fn the_declared_release_is_a_typed_residual_against_the_cancellation_envelope() -> Bool {
-  (match release_envelope_standing(policy: runner_host_cap_drain_policy) { ReleaseMayOutliveCancellation { needed: _, envelope: _ } => true ReleaseFitsEnvelope => false })
-    && (match release_envelope_standing(policy: HostCapDrainPolicy { wait_bound: runner_host_cap_drain_policy.wait_bound, poll_interval: runner_host_cap_drain_policy.poll_interval, operations_allowance: runner_host_cap_drain_policy.operations_allowance, release_allowance: second(count: 100), cancellation_envelope: runner_host_cap_drain_policy.cancellation_envelope, release_startup_allowance: second(count: 60) }) { ReleaseFitsEnvelope => true ReleaseMayOutliveCancellation { needed: _, envelope: _ } => false })
+  (match gunbc.runner.runner_host_cap_bracket.release_envelope_standing(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy) { gunbc.runner.runner_host_cap_bracket.ReleaseMayOutliveCancellation { needed: _, envelope: _ } => true gunbc.runner.runner_host_cap_bracket.ReleaseFitsEnvelope => false })
+    && (match gunbc.runner.runner_host_cap_bracket.release_envelope_standing(policy: (gunbc.runner.runner_host_cap_bracket.HostCapDrainPolicy { wait_bound: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, poll_interval: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.poll_interval, operations_allowance: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.operations_allowance, release_allowance: std.measure.second(count: 100), cancellation_envelope: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.cancellation_envelope, release_startup_allowance: std.measure.second(count: 60) })) { gunbc.runner.runner_host_cap_bracket.ReleaseFitsEnvelope => true gunbc.runner.runner_host_cap_bracket.ReleaseMayOutliveCancellation { needed: _, envelope: _ } => false })
 }
 
-fn untrusted_text(t: String) -> Bool { match release_decision_of(reading: obligation_reading_of_text(text: t, expected_key: okey())) { ReleaseObligationUntrusted { cause: _ } => true _ => false } }
+fn untrusted_text(t: String) -> Bool { match gunbc.runner.runner_host_cap_bracket.release_decision_of(reading: gunbc.runner.runner_host_cap_bracket.obligation_reading_of_text(text: t, expected_key: okey())) { gunbc.runner.runner_host_cap_bracket.ReleaseObligationUntrusted { cause: _ } => true _ => false } }
 
 test fn the_obligation_codec_round_trips_and_refuses_every_other_shape() -> Bool {
-  (match release_decision_of(reading: obligation_reading_of_text(text: held_text(), expected_key: okey())) { ReleaseOwes { units: us } => length(us) == 1 _ => false })
+  (match gunbc.runner.runner_host_cap_bracket.release_decision_of(reading: gunbc.runner.runner_host_cap_bracket.obligation_reading_of_text(text: held_text(), expected_key: okey())) { gunbc.runner.runner_host_cap_bracket.ReleaseOwes { units: us } => length(us) == 1 _ => false })
     && untrusted_text(t: concat(held_text(), "garbage"))
     && untrusted_text(t: concat("{\"key\":\"", okey(), "\",\"discharged\":false,\"units\":[\"\"]}"))
     && untrusted_text(t: concat("{\"key\":\"", okey(), "\",\"discharged\":false,\"units\":[\"x\"],\"extra\":1}"))
@@ -333,29 +210,29 @@ test fn the_obligation_codec_round_trips_and_refuses_every_other_shape() -> Bool
 
 type Leg {
   needle: String
-  answer: ShellExchangeObservation
+  answer: extdeps.transports.shell.ShellExchangeObservation
 }
 
 type BracketRun<T>
-  = BracketRunReturned { value: T, legs: List<String>, calls: List<String> }
+  = BracketRunReturned { value: T, legs: std.types.List<String>, calls: std.types.List<String> }
   | BracketRunEnded { cause: String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn bracket_context() -> FleetSshExecutionContext? { fleet_ssh_execution_context_hermetic_witness_fixture() }
+fn bracket_context() -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext? { test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() }
 
-fn bracket_identity() -> NonEmptyStr { "cap-bracket-witness" as NonEmptyStr }
+fn bracket_identity() -> std.types.NonEmptyStr { "cap-bracket-witness" as std.types.NonEmptyStr }
 
-fn shell_ok(stdout: String) -> ShellExchangeObservation { ShellProcessExited { exit_code: 0, stdout: stdout, stderr: "" } }
+fn shell_ok(stdout: String) -> extdeps.transports.shell.ShellExchangeObservation { extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: stdout, stderr: "" } }
 
-fn skip_past(items: List<String>, marker: String) -> List<String> {
-  match list_head(xs: items) {
-    Absent => []
-    Present { value: h } => if h == marker { skip(xs: items, n: 1) } else { skip_past(items: skip(xs: items, n: 1), marker: marker) }
+fn skip_past(items: std.types.List<String>, marker: String) -> std.types.List<String> {
+  match std.algebra.list_head(xs: items) {
+    std.optional.Absent => []
+    std.optional.Present { value: h } => if h == marker { std.algebra.skip(xs: items, n: 1) } else { skip_past(items: std.algebra.skip(xs: items, n: 1), marker: marker) }
   }
 }
 
-fn remote_side_of(items: List<String>) -> String {
+fn remote_side_of(items: std.types.List<String>) -> String {
   let tail = skip_past(items: items, marker: "--")
   match any(tail, t => true) {
     true => join(tail, " ")
@@ -363,23 +240,23 @@ fn remote_side_of(items: List<String>) -> String {
   }
 }
 
-fn remote_command_of_invocation(bindings: List<OperationInputBinding>) -> String {
+fn remote_command_of_invocation(bindings: std.types.List<std.operation_argv.OperationInputBinding>) -> String {
   match first(filter(bindings, b => (b.name as String) == "client_args")) {
-    Absent => ""
-    Present { value: b } => match b.value {
-      InputTextList { items: i } => remote_side_of(items: i)
+    std.optional.Absent => ""
+    std.optional.Present { value: b } => match b.value {
+      std.operation_argv.InputTextList { items: i } => remote_side_of(items: i)
       _ => ""
     }
   }
 }
 
-fn remote_command_of(call: OperationCall) -> String { remote_command_of_invocation(bindings: call.invocation.bindings) }
+fn remote_command_of(call: v2.std.operation_realization.OperationCall) -> String { remote_command_of_invocation(bindings: call.invocation.bindings) }
 
-fn legs_of_route(route: List<DispatchRecord>) -> List<String> { map(filter(route, r => r.invocation.at.service == "ssh.Session"), r => remote_command_of_invocation(bindings: r.invocation.bindings)) }
-fn calls_of_route(route: List<DispatchRecord>) -> List<String> { map(route, r => concat(r.invocation.at.service, ".", r.invocation.at.operation)) }
-fn calls_of<T>(r: BracketRun<T>) -> List<String> { match r { BracketRunReturned { value: _, legs: _, calls: c } => c BracketRunEnded { cause: _ } => [] } }
+fn legs_of_route(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> { map(filter(route, r => r.invocation.at.service == "ssh.Session"), r => remote_command_of_invocation(bindings: r.invocation.bindings)) }
+fn calls_of_route(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> { map(route, r => concat(r.invocation.at.service, ".", r.invocation.at.operation)) }
+fn calls_of<T>(r: BracketRun<T>) -> std.types.List<String> { match r { BracketRunReturned { value: _, legs: _, calls: c } => c BracketRunEnded { cause: _ } => [] } }
 
-fn leg_at(legs: List<Leg>, n: Int) -> Leg? { list_head(xs: skip(xs: legs, n: n)) }
+fn leg_at(legs: std.types.List<Leg>, n: Int) -> Leg? { std.algebra.list_head(xs: std.algebra.skip(xs: legs, n: n)) }
 
 type RosterAt {
   from: Int
@@ -387,16 +264,16 @@ type RosterAt {
   list_stdout: String
 }
 
-fn roster_answer_at(roster: List<RosterAt>, state: Int) -> RosterAt {
+fn roster_answer_at(roster: std.types.List<RosterAt>, state: Int) -> RosterAt {
   fold(roster, init: RosterAt { from: 0 - 1, org_stdout: "", list_stdout: "" }, f: fn(acc, r) { if r.from <= state && r.from >= acc.from { r } else { acc } })
 }
 
-data gh_list_runners_operation: OperationRef = OperationRef { path: "dag/extdeps/github/ci_runner.dag", service: "github.CliOrgSelfHostedRunners", operation: "ListOrgRunnersPage" }
-data gh_get_organization_operation: OperationRef = OperationRef { path: "dag/extdeps/github/organizations.dag", service: "github.CliOrganizations", operation: "GetOrganization" }
-data posix_command_check_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.PosixCommandV", operation: "Check" }
+data gh_list_runners_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef { path: "dag/extdeps/github/ci_runner.dag", service: "github.CliOrgSelfHostedRunners", operation: "ListOrgRunnersPage" }
+data gh_get_organization_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef { path: "dag/extdeps/github/organizations.dag", service: "github.CliOrganizations", operation: "GetOrganization" }
+data posix_command_check_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: "shell.PosixCommandV", operation: "Check" }
 
-fn observed_exit(state: Int, code: Int, stdout: String) -> OperationStep<Int> {
-  OperationObserved { observation: ShellObserved { observation: ShellProcessExited { exit_code: code, stdout: stdout, stderr: "" } }, state: state, elapsed: second(count: 0) }
+fn observed_exit(state: Int, code: Int, stdout: String) -> v2.std.operation_realization.OperationStep<Int> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: stdout, stderr: "" } }, state: state, elapsed: std.measure.second(count: 0) }
 }
 
 fn gh_included(status: String, body: String) -> String { concat("HTTP/2.0 ", status, "\n\n", body) }
@@ -404,16 +281,16 @@ fn org_ok() -> String { gh_included(status: "200 OK", body: "{\"id\": 4242, \"lo
 fn runner_json(id: Int, name: String, busy: Bool) -> String {
   concat("{\"id\": ", to_string(id), ", \"name\": \"", name, "\", \"status\": \"online\", \"busy\": ", if busy { "true" } else { "false" }, ", \"os\": \"Linux\", \"labels\": [{\"name\": \"self-hosted\"}]}")
 }
-fn roster_of(entries: List<String>) -> String {
+fn roster_of(entries: std.types.List<String>) -> String {
   gh_included(status: "200 OK", body: concat("{\"total_count\": ", to_string(length(entries)), ", \"runners\": [", join(entries, ", "), "]}"))
 }
-fn roster_constant(list_stdout: String) -> List<RosterAt> { [RosterAt { from: 0, org_stdout: org_ok(), list_stdout: list_stdout }] }
+fn roster_constant(list_stdout: String) -> std.types.List<RosterAt> { [RosterAt { from: 0, org_stdout: org_ok(), list_stdout: list_stdout }] }
 
 fn registration_of(n: String) -> String {
-  match read_runner_unit_name(observed: u(n: n)) {
-    RunnerUnitInstance { registration_name: r } => r as String
-    NotARunnerUnit { observed: _ } => ""
-    RunnerUnitInstanceMalformed { observed: _, cause: _ } => ""
+  match gunbc.runner.runner_unit.read_runner_unit_name(observed: u(n: n)) {
+    gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: r } => r as String
+    gunbc.runner.runner_unit.NotARunnerUnit { observed: _ } => ""
+    gunbc.runner.runner_unit.RunnerUnitInstanceMalformed { observed: _, cause: _ } => ""
   }
 }
 
@@ -421,12 +298,12 @@ data slot_current_mint_tag: String = "1792728034-201414"
 data slot_stale_mint_tag: String = "1792727100-199001"
 
 fn minted(n: String, tag: String) -> String { concat(registration_of(n: n), "-", tag) }
-fn minted_ne(n: String, tag: String) -> NonEmptyStr { minted(n: n, tag: tag) as NonEmptyStr }
+fn minted_ne(n: String, tag: String) -> std.types.NonEmptyStr { minted(n: n, tag: tag) as std.types.NonEmptyStr }
 fn registered_current(n: String, id: Int, busy: Bool) -> String { runner_json(id: id, name: minted(n: n, tag: slot_current_mint_tag), busy: busy) }
 fn registered_named(name: String, id: Int, busy: Bool) -> String { runner_json(id: id, name: name, busy: busy) }
 
 fn registration_file_needle(n: String) -> String {
-  join(map(slot_registration_file_command(instance: registration_of(n: n) as NonEmptyStr), w => w as String), " ")
+  join(map(gunbc.runner.runner_slot_actuation.slot_registration_file_command(instance: registration_of(n: n) as std.types.NonEmptyStr), w => w as String), " ")
 }
 fn registration_file_body(name: String) -> String {
   concat("{\"AgentId\": \"42\", \"AgentName\": \"", name, "\", \"Ephemeral\": \"True\", \"PoolId\": \"1\", \"GitHubUrl\": \"https://github.com/gunb-ai\"}")
@@ -442,81 +319,81 @@ fn registration_leg_without_agent_name(n: String) -> Leg {
   Leg { needle: registration_file_needle(n: n), answer: shell_ok(stdout: "{\"AgentId\": \"42\", \"Ephemeral\": \"True\"}") }
 }
 fn registration_leg_unreadable(n: String) -> Leg {
-  Leg { needle: registration_file_needle(n: n), answer: ShellProcessExited { exit_code: 1, stdout: "", stderr: "cat: no such file or directory" } }
+  Leg { needle: registration_file_needle(n: n), answer: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "cat: no such file or directory" } }
 }
 fn registration_leg_malformed(n: String) -> Leg {
   Leg { needle: registration_file_needle(n: n), answer: shell_ok(stdout: "not json at all") }
 }
 
-fn roster_empty() -> List<RosterAt> { roster_constant(list_stdout: roster_of(entries: [])) }
+fn roster_empty() -> std.types.List<RosterAt> { roster_constant(list_stdout: roster_of(entries: [])) }
 
-fn route_environment() -> List<ModeledVariable> {
-  [ModeledVariable { name: "GUNBC_ORG_ADMIN_TOKEN", value: "in-run-installation-token" }, ModeledVariable { name: "GH_TOKEN", value: "in-run-installation-token" }]
+fn route_environment() -> std.types.List<gunbc.process_environment_model.ModeledVariable> {
+  [gunbc.process_environment_model.ModeledVariable { name: "GUNBC_ORG_ADMIN_TOKEN", value: "in-run-installation-token" }, gunbc.process_environment_model.ModeledVariable { name: "GH_TOKEN", value: "in-run-installation-token" }]
 }
 
-fn bracket_realization(legs: List<Leg>, roster: List<RosterAt>, environment: List<ModeledVariable>) -> OperationRealization<Int> {
-  OperationRealization {
+fn bracket_realization(legs: std.types.List<Leg>, roster: std.types.List<RosterAt>, environment: std.types.List<gunbc.process_environment_model.ModeledVariable>) -> v2.std.operation_realization.OperationRealization<Int> {
+  v2.std.operation_realization.OperationRealization {
     identity: bracket_identity(),
     initial: 0,
-    epoch: virtual_clock_origin(),
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: concat([
-      OperationBinding {
-        at: ssh_session_exec_portable_words_operation,
+      v2.std.operation_realization.OperationBinding {
+        at: gunbc.host_command_model.ssh_session_exec_portable_words_operation,
         handler: fn(state, call) {
           let cmd = remote_command_of(call: call)
           let answer = match leg_at(legs: legs, n: state) {
-            Present { value: l } =>
-              if string_contains(s: cmd, pattern: l.needle) { l.answer } else {
-                ShellProcessExited { exit_code: 255, stdout: "", stderr: concat("the scenario expected a command containing '", l.needle, "' but the route issued: ", cmd) }
+            std.optional.Present { value: l } =>
+              if std.algebra.string_contains(s: cmd, pattern: l.needle) { l.answer } else {
+                extdeps.transports.shell.ShellProcessExited { exit_code: 255, stdout: "", stderr: concat("the scenario expected a command containing '", l.needle, "' but the route issued: ", cmd) }
               }
-            Absent => ShellProcessExited { exit_code: 255, stdout: "", stderr: concat("the scenario has no answer left for: ", cmd) }
+            std.optional.Absent => extdeps.transports.shell.ShellProcessExited { exit_code: 255, stdout: "", stderr: concat("the scenario has no answer left for: ", cmd) }
           }
-          OperationObserved { observation: ShellObserved { observation: answer }, state: state + 1, elapsed: second(count: 1) }
+          v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: answer }, state: state + 1, elapsed: std.measure.second(count: 1) }
         },
       },
-      OperationBinding { at: posix_command_check_operation, handler: fn(state, call) { observed_exit(state: state, code: 0, stdout: "/usr/bin/gh\n") } },
-      OperationBinding { at: gh_get_organization_operation, handler: fn(state, call) { observed_exit(state: state, code: 0, stdout: roster_answer_at(roster: roster, state: state).org_stdout) } },
-      OperationBinding { at: gh_list_runners_operation, handler: fn(state, call) { observed_exit(state: state, code: 0, stdout: roster_answer_at(roster: roster, state: state).list_stdout) } },
-      environment_binding(get: fn(state) { environment }),
-      OperationBinding { at: filesystem_operation(operation: "Read"), handler: fn(state, call) {
-        match operation_input_text(invocation: call.invocation, name: "path") {
-          Absent => OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as NonEmptyStr }
-          Present { value: path } => file_step(state: state, observation: fs_read(fs: bracket_model_fs(), path: fs_resolved(cwd: "/", path: path)))
+      v2.std.operation_realization.OperationBinding { at: posix_command_check_operation, handler: fn(state, call) { observed_exit(state: state, code: 0, stdout: "/usr/bin/gh\n") } },
+      v2.std.operation_realization.OperationBinding { at: gh_get_organization_operation, handler: fn(state, call) { observed_exit(state: state, code: 0, stdout: roster_answer_at(roster: roster, state: state).org_stdout) } },
+      v2.std.operation_realization.OperationBinding { at: gh_list_runners_operation, handler: fn(state, call) { observed_exit(state: state, code: 0, stdout: roster_answer_at(roster: roster, state: state).list_stdout) } },
+      gunbc.process_environment_model.environment_binding(get: fn(state) { environment }),
+      v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "Read"), handler: fn(state, call) {
+        match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+          std.optional.Absent => OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Present { value: path } => gunbc.filesystem_model.file_step(state: state, observation: gunbc.filesystem_model.fs_read(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path)))
         }
       } },
-      OperationBinding { at: filesystem_operation(operation: "List"), handler: fn(state, call) {
-        match operation_input_text(invocation: call.invocation, name: "path") {
-          Absent => OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as NonEmptyStr }
-          Present { value: path } => file_step(state: state, observation: fs_list(fs: bracket_model_fs(), path: fs_resolved(cwd: "/", path: path)))
+      v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "List"), handler: fn(state, call) {
+        match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+          std.optional.Absent => OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Present { value: path } => gunbc.filesystem_model.file_step(state: state, observation: gunbc.filesystem_model.fs_list(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path)))
         }
       } },
-      OperationBinding { at: filesystem_operation(operation: "Write"), handler: fn(state, call) {
-        match operation_input_text(invocation: call.invocation, name: "path") {
-          Absent => OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as NonEmptyStr }
-          Present { value: path } => {
-            let w = fs_write(fs: bracket_model_fs(), path: fs_resolved(cwd: "/", path: path), content: "", create_new: false)
-            file_step(state: state, observation: w.observation)
+      v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "Write"), handler: fn(state, call) {
+        match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+          std.optional.Absent => OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Present { value: path } => {
+            let w = gunbc.filesystem_model.fs_write(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path), content: "", create_new: false)
+            gunbc.filesystem_model.file_step(state: state, observation: w.observation)
           }
         }
       } },
-      OperationBinding { at: filesystem_operation(operation: "Delete"), handler: fn(state, call) {
-        match operation_input_text(invocation: call.invocation, name: "path") {
-          Absent => OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as NonEmptyStr }
-          Present { value: path } => {
-            let w = fs_delete(fs: bracket_model_fs(), path: fs_resolved(cwd: "/", path: path))
-            file_step(state: state, observation: w.observation)
+      v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "Delete"), handler: fn(state, call) {
+        match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+          std.optional.Absent => OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as std.types.NonEmptyStr }
+          std.optional.Present { value: path } => {
+            let w = gunbc.filesystem_model.fs_delete(fs: bracket_model_fs(), path: gunbc.filesystem_model.fs_resolved(cwd: "/", path: path))
+            gunbc.filesystem_model.file_step(state: state, observation: w.observation)
           }
         }
       } },
-    ], wall_clock_bindings(get: fn(state) { ModeledWallClock { unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: [] } })),
+    ], gunbc.wall_clock_model.wall_clock_bindings(get: fn(state) { gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: [] } })),
     advance: fn(state, _now) { state },
   }
 }
 
-data bracket_services: List<String> = ["ssh.Session", "shell.PosixCommandV", "shell.Env", "github.CliOrganizations", "github.CliOrgSelfHostedRunners", "Clock", "Filesystem"]
+data bracket_services: std.types.List<String> = ["ssh.Session", "shell.PosixCommandV", "shell.Env", "github.CliOrganizations", "github.CliOrgSelfHostedRunners", "Clock", "Filesystem"]
 
-fn bracket_model_fs() -> ModeledFilesystem {
-  ModeledFilesystem {
+fn bracket_model_fs() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
     directories: ["/", "/opt", "/opt/actions-runner", "/opt/actions-runner/srv3-01", "/opt/actions-runner/srv3-02", "/opt/actions-runner/srv3-03"],
     files: [],
     refused_reads: [],
@@ -524,41 +401,41 @@ fn bracket_model_fs() -> ModeledFilesystem {
   }
 }
 
-fn bracket_grant(service: String, verb: std.effect_grant.Verb) -> Grant {
-  Grant {
+fn bracket_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
     verb: verb,
-    root: NamespacePosition { tree: ServiceOpTree { service: service as NonEmptyStr }, path: [] },
-    binding: ModeledRealization { realization: bracket_identity() as String },
-    lifecycle: LifecycleByConstruction,
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service as std.types.NonEmptyStr }, path: [] },
+    binding: std.effect_grant.ModeledRealization { realization: bracket_identity() as String },
+    lifecycle: std.effect_grant.LifecycleByConstruction,
   }
 }
 
-fn bracket_frame(legs: List<Leg>, roster: List<RosterAt>, environment: List<ModeledVariable>) -> WitnessEvaluationFrame<Int> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "cap-bracket" as NonEmptyStr, kind: SharedStateFrame }
-      grants: concat(map(bracket_services, sv => bracket_grant(service: sv, verb: Read)), map(bracket_services, sv => bracket_grant(service: sv, verb: Write)))
+fn bracket_frame(legs: std.types.List<Leg>, roster: std.types.List<RosterAt>, environment: std.types.List<gunbc.process_environment_model.ModeledVariable>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Int> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "cap-bracket" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
+      grants: concat(map(bracket_services, sv => bracket_grant(service: sv, verb: std.effect_grant.Read)), map(bracket_services, sv => bracket_grant(service: sv, verb: std.effect_grant.Write)))
     }
     rest_fixtures: []
-    realization: Present { value: bracket_realization(legs: legs, roster: roster, environment: environment) }
+    realization: std.optional.Present { value: bracket_realization(legs: legs, roster: roster, environment: environment) }
   }
 }
 
-fn bracket_run<T>(legs: List<Leg>, body: fn(SshTarget, FleetSshExecutionContext) -> T) -> BracketRun<T> {
+fn bracket_run<T>(legs: std.types.List<Leg>, body: fn(gunbc.fleet.fleet_known_hosts_anchor.SshTarget, gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> T) -> BracketRun<T> {
   bracket_run_over(legs: legs, roster: roster_empty(), environment: route_environment(), body: body)
 }
 
-fn host_under_test() -> HostIdentity { operator_host_srv1 }
+fn host_under_test() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_dc8318 }
 
-fn bracket_run_over<T>(legs: List<Leg>, roster: List<RosterAt>, environment: List<ModeledVariable>, body: fn(SshTarget, FleetSshExecutionContext) -> T) -> BracketRun<T> {
-  match runner_host_file_subject(host: host_under_test()) {
-    RunnerHostFileSubjectRefused { cause: _ } => BracketRunEnded { cause: "srv1 is not an admitted runner host subject" }
-    RunnerHostFileSubjectAdmitted { subject: sj } => match bracket_context() {
-      Absent => BracketRunEnded { cause: "the fleet witness context could not be sealed" }
-      Present { value: context } => match evaluate_in_witness_frame(frame: bracket_frame(legs: legs, roster: roster, environment: environment), subject: fn(_scope) { body(sj.target, context) }) {
-        WitnessReturned { value: v, route: route, state: _ } => BracketRunReturned { value: v, legs: legs_of_route(route: route), calls: calls_of_route(route: route) }
-        WitnessRefused { diagnostic: d, route: _, state: _ } => BracketRunEnded { cause: witness_diagnostic_rendered_reason(diagnostic: d) }
-        WitnessInterrupted { at: _, route: _, state: _, now: _ } => BracketRunEnded { cause: "the bracket worker was interrupted" }
+fn bracket_run_over<T>(legs: std.types.List<Leg>, roster: std.types.List<RosterAt>, environment: std.types.List<gunbc.process_environment_model.ModeledVariable>, body: fn(gunbc.fleet.fleet_known_hosts_anchor.SshTarget, gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> T) -> BracketRun<T> {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: host_under_test()) {
+    gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: _ } => BracketRunEnded { cause: "srv1 is not an admitted runner host subject" }
+    gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: sj } => match bracket_context() {
+      std.optional.Absent => BracketRunEnded { cause: "the fleet witness context could not be sealed" }
+      std.optional.Present { value: context } => match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: bracket_frame(legs: legs, roster: roster, environment: environment), subject: fn(_scope) { body(sj.target, context) }) {
+        v2.std.witness_evaluation.WitnessReturned { value: v, route: route, state: _ } => BracketRunReturned { value: v, legs: legs_of_route(route: route), calls: calls_of_route(route: route) }
+        v2.std.witness_evaluation.WitnessRefused { diagnostic: d, route: _, state: _ } => BracketRunEnded { cause: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: d) }
+        v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => BracketRunEnded { cause: "the bracket worker was interrupted" }
       }
     }
   }
@@ -574,20 +451,20 @@ fn show_leg(n: String, load: String, file: String, active: String) -> Leg { Leg 
 fn step_leg(verb: String) -> Leg { Leg { needle: concat(" ", verb, " "), answer: shell_ok(stdout: "") } }
 fn ps_leg(listing: String) -> Leg { Leg { needle: "ps -e", answer: shell_ok(stdout: listing) } }
 
-fn ledger_of<T>(r: BracketRun<T>) -> List<String> { match r { BracketRunReturned { value: _, legs: l, calls: _ } => l BracketRunEnded { cause: _ } => [] } }
-fn outcomes_of(r: BracketRun<List<SlotActuationOutcome>>) -> List<SlotActuationOutcome> { match r { BracketRunReturned { value: v, legs: _, calls: _ } => v BracketRunEnded { cause: _ } => [] } }
-fn all_settled(os: List<SlotActuationOutcome>) -> Bool { length(os) > 0 && all(os, o => slot_actuation_settled(o: o)) }
+fn ledger_of<T>(r: BracketRun<T>) -> std.types.List<String> { match r { BracketRunReturned { value: _, legs: l, calls: _ } => l BracketRunEnded { cause: _ } => [] } }
+fn outcomes_of(r: BracketRun<std.types.List<gunbc.runner.runner_slot_actuation.SlotActuationOutcome>>) -> std.types.List<gunbc.runner.runner_slot_actuation.SlotActuationOutcome> { match r { BracketRunReturned { value: v, legs: _, calls: _ } => v BracketRunEnded { cause: _ } => [] } }
+fn all_settled(os: std.types.List<gunbc.runner.runner_slot_actuation.SlotActuationOutcome>) -> Bool { length(os) > 0 && all(os, o => gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: o)) }
 
 test fn a_release_that_settles_nothing_is_never_read_as_all_settled() -> Bool {
   !all_settled(os: []) && !all_settled(os: outcomes_of(r: release_run(legs: [], ns: [])))
 }
-fn activated(o: SlotActuationOutcome) -> Bool { match o { SlotActivated { unit: _ } => true _ => false } }
-fn noop(o: SlotActuationOutcome) -> Bool { match o { SlotActuationNoop { unit: _, state: _ } => true _ => false } }
-fn refused(o: SlotActuationOutcome) -> Bool { match o { SlotActuationRefused { unit: _, step: _, reason: _ } => true _ => false } }
-fn count_containing(legs: List<String>, needle: String) -> Int { length(filter(legs, c => string_contains(s: c, pattern: needle))) }
+fn activated(o: gunbc.runner.runner_slot_actuation.SlotActuationOutcome) -> Bool { match o { gunbc.runner.runner_slot_actuation.SlotActivated { unit: _ } => true _ => false } }
+fn noop(o: gunbc.runner.runner_slot_actuation.SlotActuationOutcome) -> Bool { match o { gunbc.runner.runner_slot_actuation.SlotActuationNoop { unit: _, state: _ } => true _ => false } }
+fn refused(o: gunbc.runner.runner_slot_actuation.SlotActuationOutcome) -> Bool { match o { gunbc.runner.runner_slot_actuation.SlotActuationRefused { unit: _, step: _, reason: _ } => true _ => false } }
+fn count_containing(legs: std.types.List<String>, needle: String) -> Int { length(filter(legs, c => std.algebra.string_contains(s: c, pattern: needle))) }
 
-fn release_run(legs: List<Leg>, ns: List<String>) -> BracketRun<List<SlotActuationOutcome>> {
-  bracket_run(legs: legs, body: fn(target, context) { release_owned_slots_over(target: target, context: context, units: map(ns, n => u(n: n))) })
+fn release_run(legs: std.types.List<Leg>, ns: std.types.List<String>) -> BracketRun<std.types.List<gunbc.runner.runner_slot_actuation.SlotActuationOutcome>> {
+  bracket_run(legs: legs, body: fn(target, context) { gunbc.runner.runner_host_cap_bracket.release_owned_slots_over(target: target, context: context, units: map(ns, n => u(n: n))) })
 }
 
 test fn a_masked_owned_unit_is_activated_with_three_elevated_argv_and_read_back() -> Bool {
@@ -599,7 +476,7 @@ test fn a_masked_owned_unit_is_activated_with_three_elevated_argv_and_read_back(
 test fn an_unmasked_unit_that_is_not_active_is_refused_not_read_as_readmitted() -> Bool {
   let r = release_run(legs: [show_leg(n: "01", load: "loaded", file: "enabled", active: "failed")], ns: ["01"])
   length(outcomes_of(r: r)) == 1 && any(outcomes_of(r: r), o => refused(o: o)) && !all_settled(os: outcomes_of(r: r)) && length(ledger_of(r: r)) == 1
-    && !admitting(l: host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
+    && !admitting(l: gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
 }
 
 test fn an_unmasked_disabled_unit_is_refused() -> Bool {
@@ -609,23 +486,23 @@ test fn an_unmasked_disabled_unit_is_refused() -> Bool {
 test fn an_unmasked_active_enabled_unit_is_a_settled_noop_with_only_the_read() -> Bool {
   let r = release_run(legs: [show_leg(n: "01", load: "loaded", file: "enabled", active: "active")], ns: ["01"])
   length(outcomes_of(r: r)) == 1 && any(outcomes_of(r: r), o => noop(o: o)) && length(ledger_of(r: r)) == 1
-    && admitting(l: host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
+    && admitting(l: gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
 }
 
-fn show_fail_leg() -> Leg { Leg { needle: "systemctl show", answer: ShellProcessExited { exit_code: 1, stdout: "", stderr: "ssh: connection reset" } } }
+fn show_fail_leg() -> Leg { Leg { needle: "systemctl show", answer: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "ssh: connection reset" } } }
 
 test fn a_failed_first_read_refuses_the_release_and_issues_no_mutating_argv() -> Bool {
   let r = release_run(legs: [show_fail_leg(), show_leg(n: "01", load: "loaded", file: "disabled", active: "inactive")], ns: ["01"])
   length(outcomes_of(r: r)) == 1 && any(outcomes_of(r: r), o => refused(o: o)) && !all_settled(os: outcomes_of(r: r))
     && count_containing(legs: ledger_of(r: r), needle: " unmask ") == 0 && count_containing(legs: ledger_of(r: r), needle: " enable ") == 0 && count_containing(legs: ledger_of(r: r), needle: " start ") == 0
-    && !admitting(l: host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
+    && !admitting(l: gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
 }
 
 test fn a_failed_start_after_unmask_leaves_the_host_drained() -> Bool {
   let r = release_run(legs: [show_leg(n: "01", load: "masked", file: "masked", active: "inactive"), show_leg(n: "01", load: "masked", file: "masked", active: "inactive"), step_leg(verb: "unmask"), step_leg(verb: "enable"), step_leg(verb: "start"), show_leg(n: "01", load: "loaded", file: "enabled", active: "failed"), Leg { needle: "sleep", answer: shell_ok(stdout: "") }, show_leg(n: "01", load: "loaded", file: "enabled", active: "failed")], ns: ["01"])
   length(ledger_of(r: r)) == 8 && any(outcomes_of(r: r), o => refused(o: o))
     && count_containing(legs: ledger_of(r: r), needle: " start ") == 1
-    && !admitting(l: host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
+    && !admitting(l: gunbc.runner.runner_host_cap_bracket.host_left_of_readmit(units: [u(n: "01")], outcomes: outcomes_of(r: r)))
 }
 
 test fn a_transport_with_no_answer_refuses_the_release() -> Bool {
@@ -633,11 +510,11 @@ test fn a_transport_with_no_answer_refuses_the_release() -> Bool {
 }
 
 type MixedDrain {
-  owned: List<NonEmptyStr>
-  step: BracketWaitStep
+  owned: std.types.List<std.types.NonEmptyStr>
+  step: gunbc.runner.runner_host_cap_bracket.BracketWaitStep
 }
 
-fn mixed_drain(ns: List<String>) -> BracketRun<MixedDrain> {
+fn mixed_drain(ns: std.types.List<String>) -> BracketRun<MixedDrain> {
   bracket_run(legs: [
     show_leg(n: "01", load: "masked", file: "masked", active: "active"), ps_leg(listing: concat(u(n: "01") as String, " Runner.Worker\n")),
     show_leg(n: "02", load: "loaded", file: "enabled", active: "inactive"),
@@ -646,11 +523,11 @@ fn mixed_drain(ns: List<String>) -> BracketRun<MixedDrain> {
     show_leg(n: "02", load: "masked", file: "masked", active: "inactive"),
   ], body: fn(target, context) {
     let units = map(ns, n => u(n: n))
-    match owned_set_of(readings: map(units, x => read_slot_drain_over(target: target, context: context, unit: x))) {
-      OwnedSetUnproven { units: _ } => MixedDrain { owned: [], step: BracketWaiting { ticks_left: 0 } }
-      OwnedSet { units: owned } => {
-        let _masked = map(owned, x => mask_slot_only_over(target: target, context: context, unit: x))
-        MixedDrain { owned: owned, step: bracket_wait_step(closure: AdmissionMaskOnly, readings: map(units, x => read_slot_drain_over(target: target, context: context, unit: x)), ticks_left: 0, time_up: true) }
+    match gunbc.runner.runner_host_cap_bracket.owned_set_of(readings: map(units, x => gunbc.runner.runner_host_cap_bracket.read_slot_drain_over(target: target, context: context, unit: x))) {
+      gunbc.runner.runner_host_cap_bracket.OwnedSetUnproven { units: _ } => MixedDrain { owned: [], step: gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: 0 } }
+      gunbc.runner.runner_host_cap_bracket.OwnedSet { units: owned } => {
+        let _masked = map(owned, x => gunbc.runner.runner_host_cap_bracket.mask_slot_only_over(target: target, context: context, unit: x))
+        MixedDrain { owned: owned, step: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: map(units, x => gunbc.runner.runner_host_cap_bracket.read_slot_drain_over(target: target, context: context, unit: x)), ticks_left: 0, time_up: true) }
       }
     }
   })
@@ -677,11 +554,11 @@ test fn a_foreign_masked_stopped_unit_does_not_block_and_is_never_masked() -> Bo
     show_leg(n: "02", load: "masked", file: "masked", active: "inactive"),
   ], body: fn(target, context) {
     let units = [u(n: "01"), u(n: "02")]
-    match owned_set_of(readings: map(units, x => read_slot_drain_over(target: target, context: context, unit: x))) {
-      OwnedSetUnproven { units: _ } => MixedDrain { owned: [], step: BracketWaiting { ticks_left: 0 } }
-      OwnedSet { units: owned } => {
-        let _masked = map(owned, x => mask_slot_only_over(target: target, context: context, unit: x))
-        MixedDrain { owned: owned, step: bracket_wait_step(closure: AdmissionMaskOnly, readings: map(units, x => read_slot_drain_over(target: target, context: context, unit: x)), ticks_left: 0, time_up: true) }
+    match gunbc.runner.runner_host_cap_bracket.owned_set_of(readings: map(units, x => gunbc.runner.runner_host_cap_bracket.read_slot_drain_over(target: target, context: context, unit: x))) {
+      gunbc.runner.runner_host_cap_bracket.OwnedSetUnproven { units: _ } => MixedDrain { owned: [], step: gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: 0 } }
+      gunbc.runner.runner_host_cap_bracket.OwnedSet { units: owned } => {
+        let _masked = map(owned, x => gunbc.runner.runner_host_cap_bracket.mask_slot_only_over(target: target, context: context, unit: x))
+        MixedDrain { owned: owned, step: gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskOnly, readings: map(units, x => gunbc.runner.runner_host_cap_bracket.read_slot_drain_over(target: target, context: context, unit: x)), ticks_left: 0, time_up: true) }
       }
     }
   })
@@ -691,9 +568,9 @@ test fn a_foreign_masked_stopped_unit_does_not_block_and_is_never_masked() -> Bo
   }
 }
 
-fn masks_issued_over(legs: List<Leg>, unit: NonEmptyStr) -> Int {
+fn masks_issued_over(legs: std.types.List<Leg>, unit: std.types.NonEmptyStr) -> Int {
   match bracket_run(legs: legs, body: fn(target, context) {
-    let _m = mask_slot_only_over(target: target, context: context, unit: unit)
+    let _m = gunbc.runner.runner_host_cap_bracket.mask_slot_only_over(target: target, context: context, unit: unit)
     0
   }) {
     BracketRunReturned { value: _, legs: l, calls: _ } => count_containing(legs: l, needle: concat(" mask ", unit as String))
@@ -714,60 +591,60 @@ test fn a_cap_bracket_pass_never_masks_a_running_runner_unit() -> Bool {
 }
 
 test fn an_empty_owned_set_writes_no_obligation() -> Bool {
-  match write_bracket_obligation(host: "srv3", units: [], discharged: false) { Absent => true Present { value: _ } => false }
+  match gunbc.runner.runner_host_cap_bracket.write_bracket_obligation(host: "srv3", units: [], discharged: false) { std.optional.Absent => true std.optional.Present { value: _ } => false }
 }
 
 test fn the_release_receipt_states_a_failed_release() -> Bool {
-  let os = [SlotActuationRefused { unit: u(n: "01"), step: "readback", reason: "x" }]
-  let d = ReleaseOwes { units: [u(n: "01")] }
-  let v = release_verdict_of(decision: d, outcomes: os)
-  let t = release_receipt_text(attempt: okey(), host: "srv3", decision: d, outcomes: os, verdict: v)
-  !release_verdict_is_settled(v: v) && starts_with(s: t, prefix: concat("runner_host_cap_release attempt=", okey()))
+  let os = [gunbc.runner.runner_slot_actuation.SlotActuationRefused { unit: u(n: "01"), step: "readback", reason: "x" }]
+  let d = gunbc.runner.runner_host_cap_bracket.ReleaseOwes { units: [u(n: "01")] }
+  let v = gunbc.runner.runner_host_cap_bracket.release_verdict_of(decision: d, outcomes: os)
+  let t = gunbc.runner.runner_host_cap_bracket.release_receipt_text(attempt: okey(), host: "srv3", decision: d, outcomes: os, verdict: v)
+  !gunbc.runner.runner_host_cap_bracket.release_verdict_is_settled(v: v) && starts_with(s: t, prefix: concat("runner_host_cap_release attempt=", okey()))
 }
 
 test fn the_release_of_nothing_owed_is_settled() -> Bool {
-  release_verdict_is_settled(v: release_verdict_of(decision: ReleaseNothingOwed, outcomes: []))
+  gunbc.runner.runner_host_cap_bracket.release_verdict_is_settled(v: gunbc.runner.runner_host_cap_bracket.release_verdict_of(decision: gunbc.runner.runner_host_cap_bracket.ReleaseNothingOwed, outcomes: []))
 }
 
 
-fn listener_read_legs(n: String) -> List<Leg> {
+fn listener_read_legs(n: String) -> std.types.List<Leg> {
   [show_leg(n: n, load: "masked", file: "masked", active: "active"), ps_leg(listing: concat(u(n: n) as String, " Runner.Listener\n"))]
 }
-fn listener_legs(n: String) -> List<Leg> {
+fn listener_legs(n: String) -> std.types.List<Leg> {
   concat(listener_read_legs(n: n), [registration_leg(n: n, tag: slot_current_mint_tag)])
 }
-fn listener_legs_with(n: String, reg: Leg) -> List<Leg> { concat(listener_read_legs(n: n), [reg]) }
-fn stopped_read_legs(n: String) -> List<Leg> {
+fn listener_legs_with(n: String, reg: Leg) -> std.types.List<Leg> { concat(listener_read_legs(n: n), [reg]) }
+fn stopped_read_legs(n: String) -> std.types.List<Leg> {
   [show_leg(n: n, load: "masked", file: "masked", active: "inactive"), ps_leg(listing: concat(u(n: n) as String, " Runner.Listener\n"))]
 }
-fn worker_legs(n: String) -> List<Leg> {
+fn worker_legs(n: String) -> std.types.List<Leg> {
   [show_leg(n: n, load: "masked", file: "masked", active: "active"), ps_leg(listing: concat(u(n: n) as String, " Runner.Worker\n"))]
 }
 
-fn admission_pass(legs: List<Leg>, roster: List<RosterAt>, environment: List<ModeledVariable>) -> BracketRun<BracketWaitStep> {
+fn admission_pass(legs: std.types.List<Leg>, roster: std.types.List<RosterAt>, environment: std.types.List<gunbc.process_environment_model.ModeledVariable>) -> BracketRun<gunbc.runner.runner_host_cap_bracket.BracketWaitStep> {
   bracket_run_over(legs: legs, roster: roster, environment: environment, body: fn(target, context) {
-    bracket_wait_step(closure: AdmissionMaskRosterAndNoWorker, readings: read_slot_drain_pass_over(target: target, context: context, units: [u(n: "01")]), ticks_left: 0, time_up: false)
+    gunbc.runner.runner_host_cap_bracket.bracket_wait_step(closure: gunbc.runner.runner_host_cap_bracket.AdmissionMaskRosterAndNoWorker, readings: gunbc.runner.runner_host_cap_bracket.read_slot_drain_pass_over(target: target, context: context, units: [u(n: "01")]), ticks_left: 0, time_up: false)
   })
 }
 
-fn step_word(r: BracketRun<BracketWaitStep>) -> String {
+fn step_word(r: BracketRun<gunbc.runner.runner_host_cap_bracket.BracketWaitStep>) -> String {
   match r {
     BracketRunEnded { cause: c } => concat("ended: ", c)
     BracketRunReturned { value: v, legs: _, calls: _ } => match v {
-      BracketDrained { certified: cs } =>
+      gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: cs } =>
         if length(cs) == 0 { "drained:0" }
-        else { join(["drained:", to_string(length(cs)), " certified=", join(map(cs, c => certified_listener_line(c: c)), ",")], "") }
-      BracketWaiting { ticks_left: _ } => "waiting"
-      BracketAdmissionNotClosed { listeners: _, causes: cs } => concat("not-closed: ", join(cs, " | "))
-      BracketBoundExceeded { busy: b, unproven: p, stop_causes: _ } => concat("exceeded:", to_string(length(b)), ":", to_string(length(p)))
+        else { join(["drained:", to_string(length(cs)), " certified=", join(map(cs, c => gunbc.runner.runner_host_cap_bracket.certified_listener_line(c: c)), ",")], "") }
+      gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: _ } => "waiting"
+      gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: _, causes: cs } => concat("not-closed: ", join(cs, " | "))
+      gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: b, unproven: p, stop_causes: _ } => concat("exceeded:", to_string(length(b)), ":", to_string(length(p)))
     }
   }
 }
 
-fn call_count(r: BracketRun<BracketWaitStep>, call: String) -> Int { length(filter(calls_of(r: r), c => c == call)) }
-fn list_calls(r: BracketRun<BracketWaitStep>) -> Int { call_count(r: r, call: "github.CliOrgSelfHostedRunners.ListOrgRunnersPage") }
+fn call_count(r: BracketRun<gunbc.runner.runner_host_cap_bracket.BracketWaitStep>, call: String) -> Int { length(filter(calls_of(r: r), c => c == call)) }
+fn list_calls(r: BracketRun<gunbc.runner.runner_host_cap_bracket.BracketWaitStep>) -> Int { call_count(r: r, call: "github.CliOrgSelfHostedRunners.ListOrgRunnersPage") }
 
-fn admitted_roster() -> List<RosterAt> { roster_constant(list_stdout: roster_of(entries: [registered_current(n: "01", id: 7, busy: false)])) }
+fn admitted_roster() -> std.types.List<RosterAt> { roster_constant(list_stdout: roster_of(entries: [registered_current(n: "01", id: 7, busy: false)])) }
 
 test fn a_masked_idle_listener_with_a_roster_not_busy_and_no_worker_is_admitted() -> Bool {
   let r = admission_pass(legs: listener_legs(n: "01"), roster: admitted_roster(), environment: route_environment())
@@ -777,21 +654,21 @@ test fn a_masked_idle_listener_with_a_roster_not_busy_and_no_worker_is_admitted(
 
 test fn a_roster_busy_registration_refuses_admission_naming_the_disagreement() -> Bool {
   let r = admission_pass(legs: listener_legs(n: "01"), roster: roster_constant(list_stdout: roster_of(entries: [registered_current(n: "01", id: 7, busy: true)])), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "not-closed: ") && string_contains(s: step_word(r: r), pattern: "the readings disagree")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "not-closed: ") && std.algebra.string_contains(s: step_word(r: r), pattern: "the readings disagree")
 }
 
 test fn a_registration_absent_from_the_roster_refuses_admission() -> Bool {
   let r = admission_pass(legs: listener_legs(n: "01"), roster: roster_empty(), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "is ABSENT from the roster")
-    && string_contains(s: step_word(r: r), pattern: minted(n: "01", tag: slot_current_mint_tag))
-    && string_contains(s: step_word(r: r), pattern: "actions-runner@srv3-01.service")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "is ABSENT from the roster")
+    && std.algebra.string_contains(s: step_word(r: r), pattern: minted(n: "01", tag: slot_current_mint_tag))
+    && std.algebra.string_contains(s: step_word(r: r), pattern: "actions-runner@srv3-01.service")
 }
 
 test fn a_suffixed_current_registration_matches_its_slot_though_the_slot_name_is_nowhere_on_the_roster() -> Bool {
   let rows = [registered_named(name: minted(n: "01", tag: slot_current_mint_tag), id: 7, busy: false)]
   let r = admission_pass(legs: listener_legs(n: "01"), roster: roster_constant(list_stdout: roster_of(entries: rows)), environment: route_environment())
   step_word(r: r) == concat("drained:1 certified=", u(n: "01") as String, "=", minted(n: "01", tag: slot_current_mint_tag))
-    && !string_contains(s: roster_of(entries: rows), pattern: concat("\"name\": \"", registration_of(n: "01"), "\"" ))
+    && !std.algebra.string_contains(s: roster_of(entries: rows), pattern: concat("\"name\": \"", registration_of(n: "01"), "\"" ))
 }
 
 test fn the_bracket_asks_the_host_for_the_registration_file_on_the_route_before_joining() -> Bool {
@@ -799,15 +676,15 @@ test fn the_bracket_asks_the_host_for_the_registration_file_on_the_route_before_
   let expected = registration_file_needle(n: "01")
   count_containing(legs: ledger_of(r: r), needle: expected) == 1
     && starts_with(s: expected, prefix: "cat ")
-    && string_contains(s: expected, pattern: ".runner")
+    && std.algebra.string_contains(s: expected, pattern: ".runner")
 }
 
 test fn a_stale_earlier_mint_does_not_match_the_current_registration_and_refuses_admission() -> Bool {
   let stale = registration_leg(n: "01", tag: slot_stale_mint_tag)
   let r = admission_pass(legs: listener_legs_with(n: "01", reg: stale), roster: admitted_roster(), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "is ABSENT from the roster")
-    && string_contains(s: step_word(r: r), pattern: minted(n: "01", tag: slot_stale_mint_tag))
-    && !string_contains(s: step_word(r: r), pattern: minted(n: "01", tag: slot_current_mint_tag))
+  std.algebra.string_contains(s: step_word(r: r), pattern: "is ABSENT from the roster")
+    && std.algebra.string_contains(s: step_word(r: r), pattern: minted(n: "01", tag: slot_stale_mint_tag))
+    && !std.algebra.string_contains(s: step_word(r: r), pattern: minted(n: "01", tag: slot_current_mint_tag))
 }
 
 test fn the_name_the_host_yields_is_the_join_key_even_when_it_carries_another_slots_prefix() -> Bool {
@@ -816,33 +693,33 @@ test fn the_name_the_host_yields_is_the_join_key_even_when_it_carries_another_sl
   let busy = admission_pass(legs: listener_legs_with(n: "01", reg: foreign), roster: roster_constant(list_stdout: roster_of(entries: [registered_current(n: "02", id: 8, busy: true)])), environment: route_environment())
   let absent = admission_pass(legs: listener_legs_with(n: "01", reg: foreign), roster: roster_constant(list_stdout: roster_of(entries: [registered_current(n: "03", id: 9, busy: false)])), environment: route_environment())
   step_word(r: idle) == concat("drained:1 certified=", u(n: "01") as String, "=", minted(n: "02", tag: slot_current_mint_tag))
-    && string_contains(s: step_word(r: busy), pattern: "not-closed: ")
-    && string_contains(s: step_word(r: busy), pattern: "the readings disagree")
-    && string_contains(s: step_word(r: busy), pattern: minted(n: "02", tag: slot_current_mint_tag))
-    && !string_contains(s: step_word(r: busy), pattern: minted(n: "01", tag: slot_current_mint_tag))
-    && string_contains(s: step_word(r: absent), pattern: "is ABSENT from the roster")
-    && string_contains(s: step_word(r: absent), pattern: minted(n: "02", tag: slot_current_mint_tag))
-    && !string_contains(s: step_word(r: absent), pattern: minted(n: "01", tag: slot_current_mint_tag))
+    && std.algebra.string_contains(s: step_word(r: busy), pattern: "not-closed: ")
+    && std.algebra.string_contains(s: step_word(r: busy), pattern: "the readings disagree")
+    && std.algebra.string_contains(s: step_word(r: busy), pattern: minted(n: "02", tag: slot_current_mint_tag))
+    && !std.algebra.string_contains(s: step_word(r: busy), pattern: minted(n: "01", tag: slot_current_mint_tag))
+    && std.algebra.string_contains(s: step_word(r: absent), pattern: "is ABSENT from the roster")
+    && std.algebra.string_contains(s: step_word(r: absent), pattern: minted(n: "02", tag: slot_current_mint_tag))
+    && !std.algebra.string_contains(s: step_word(r: absent), pattern: minted(n: "01", tag: slot_current_mint_tag))
 }
 
 test fn an_unreadable_current_registration_refuses_naming_the_slot() -> Bool {
   let gone = registration_leg_unreadable(n: "01")
   let r = admission_pass(legs: listener_legs_with(n: "01", reg: gone), roster: admitted_roster(), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "actions-runner@srv3-01.service")
-    && string_contains(s: step_word(r: r), pattern: "the host holds no readable current registration for srv3-01")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "actions-runner@srv3-01.service")
+    && std.algebra.string_contains(s: step_word(r: r), pattern: "the host holds no readable current registration for srv3-01")
 }
 
 test fn a_registration_file_without_an_agent_name_refuses_as_unreadable() -> Bool {
   let nameless = registration_leg_without_agent_name(n: "01")
   let r = admission_pass(legs: listener_legs_with(n: "01", reg: nameless), roster: admitted_roster(), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "the host holds no readable current registration for srv3-01")
-    && string_contains(s: step_word(r: r), pattern: "no AgentName")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "the host holds no readable current registration for srv3-01")
+    && std.algebra.string_contains(s: step_word(r: r), pattern: "no AgentName")
 }
 
 test fn registration_file_bytes_that_are_not_the_file_refuse_as_unreadable() -> Bool {
   let junk = registration_leg_malformed(n: "01")
   let r = admission_pass(legs: listener_legs_with(n: "01", reg: junk), roster: admitted_roster(), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "the host holds no readable current registration for srv3-01")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "the host holds no readable current registration for srv3-01")
 }
 
 test fn the_registration_is_read_only_of_a_slot_that_needs_the_roster() -> Bool {
@@ -857,16 +734,16 @@ test fn the_real_reader_over_the_hermetic_route_emits_the_suffixed_identity_the_
     legs: [registration_leg(n: "01", tag: slot_current_mint_tag)],
     roster: roster_empty(),
     environment: route_environment(),
-    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: "srv3-01" as NonEmptyStr) }
+    body: fn(target, context) { gunbc.runner.runner_slot_actuation.read_slot_registration_over(target: target, context: context, instance: "srv3-01" as std.types.NonEmptyStr) }
   )
   match r {
     BracketRunEnded { cause: _ } => false
     BracketRunReturned { value: v, legs: ls, calls: _ } =>
       match v {
-        RegistrationIdentityRead { instance: i, name: n } =>
+        gunbc.runner.runner_slot_actuation.RegistrationIdentityRead { instance: i, name: n } =>
           (i as String) == "srv3-01" && (n as String) == minted(n: "01", tag: slot_current_mint_tag)
             && count_containing(legs: ls, needle: registration_file_needle(n: "01")) == 1
-        SlotRegistrationUnreadable { instance: _, cause: _ } => false
+        gunbc.runner.runner_slot_actuation.SlotRegistrationUnreadable { instance: _, cause: _ } => false
       }
   }
 }
@@ -876,12 +753,12 @@ test fn the_real_reader_over_the_hermetic_route_refuses_by_name_when_the_answer_
     legs: [registration_leg_unreadable(n: "01")],
     roster: roster_empty(),
     environment: route_environment(),
-    body: fn(target, context) { read_slot_registration_over(target: target, context: context, instance: "srv3-01" as NonEmptyStr) }
+    body: fn(target, context) { gunbc.runner.runner_slot_actuation.read_slot_registration_over(target: target, context: context, instance: "srv3-01" as std.types.NonEmptyStr) }
   )
   match r {
     BracketRunReturned { value: v, legs: _, calls: _ } => match v {
-      SlotRegistrationUnreadable { instance: i, cause: c } => (i as String) == "srv3-01" && c != ""
-      RegistrationIdentityRead { instance: _, name: _ } => false
+      gunbc.runner.runner_slot_actuation.SlotRegistrationUnreadable { instance: i, cause: c } => (i as String) == "srv3-01" && c != ""
+      gunbc.runner.runner_slot_actuation.RegistrationIdentityRead { instance: _, name: _ } => false
     }
     BracketRunEnded { cause: _ } => false
   }
@@ -892,11 +769,11 @@ test fn a_unit_that_names_no_slot_reads_no_registration_and_refuses() -> Bool {
     legs: [],
     roster: roster_empty(),
     environment: route_environment(),
-    body: fn(target, context) { slot_registration_reading_over(target: target, context: context, unit: "not-a-runner-unit" as NonEmptyStr) }
+    body: fn(target, context) { gunbc.runner.runner_host_cap_bracket.slot_registration_reading_over(target: target, context: context, unit: "not-a-runner-unit" as std.types.NonEmptyStr) }
   )
   match r {
     BracketRunReturned { value: v, legs: ls, calls: _ } => match v {
-      ListenerRegistrationUnreadable { unit: _, cause: _ } => length(ls) == 0
+      gunbc.runner.runner_host_cap_bracket.ListenerRegistrationUnreadable { unit: _, cause: _ } => length(ls) == 0
       _ => false
     }
     BracketRunEnded { cause: _ } => false
@@ -906,22 +783,22 @@ test fn a_unit_that_names_no_slot_reads_no_registration_and_refuses() -> Bool {
 test fn a_partially_read_roster_refuses_admission() -> Bool {
   let partial = gh_included(status: "200 OK", body: concat("{\"total_count\": 2, \"runners\": [", registered_current(n: "01", id: 7, busy: false), "]}"))
   let r = admission_pass(legs: listener_legs(n: "01"), roster: roster_constant(list_stdout: partial), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "not-closed: ")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "not-closed: ")
 }
 
 test fn an_unavailable_roster_refuses_admission() -> Bool {
   let r = admission_pass(legs: listener_legs(n: "01"), roster: roster_constant(list_stdout: gh_included(status: "403 Forbidden", body: "{}")), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "did not say whether the registration is busy")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "did not say whether the registration is busy")
 }
 
 test fn a_roster_read_with_no_credential_refuses_admission_and_issues_no_gh_request() -> Bool {
   let r = admission_pass(legs: listener_legs(n: "01"), roster: admitted_roster(), environment: [])
-  string_contains(s: step_word(r: r), pattern: "GUNBC_ORG_ADMIN_TOKEN is absent") && list_calls(r: r) == 0
+  std.algebra.string_contains(s: step_word(r: r), pattern: "GUNBC_ORG_ADMIN_TOKEN is absent") && list_calls(r: r) == 0
 }
 
 test fn registrations_of_one_name_that_disagree_on_busy_refuse_admission() -> Bool {
   let r = admission_pass(legs: listener_legs(n: "01"), roster: roster_constant(list_stdout: roster_of(entries: [registered_named(name: minted(n: "01", tag: slot_current_mint_tag), id: 7, busy: false), registered_named(name: minted(n: "01", tag: slot_current_mint_tag), id: 8, busy: true)])), environment: route_environment())
-  string_contains(s: step_word(r: r), pattern: "not-closed: ")
+  std.algebra.string_contains(s: step_word(r: r), pattern: "not-closed: ")
 }
 
 test fn a_live_worker_is_waited_out_and_the_roster_is_not_read() -> Bool {
@@ -939,12 +816,12 @@ test fn the_production_roster_reader_reads_the_busy_registrations_the_controls_s
     legs: [],
     roster: roster_constant(list_stdout: roster_of(entries: [registered_current(n: "01", id: 7, busy: false), registered_current(n: "02", id: 8, busy: true)])),
     environment: route_environment(),
-    body: fn(target, context) { organization_runner_roster_live_read() }
+    body: fn(target, context) { gunbc.fleet.organization_runner_roster_read.organization_runner_roster_live_read() }
   )
   match r {
     BracketRunEnded { cause: _ } => false
     BracketRunReturned { value: ev, legs: _, calls: cs } => match ev {
-      RosterObserved { observed_on: _, registrations: regs } =>
+      gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } =>
         length(regs) == 2
           && any(regs, g => (g.name as String) == minted(n: "01", tag: slot_current_mint_tag) && !g.busy)
           && any(regs, g => (g.name as String) == minted(n: "02", tag: slot_current_mint_tag) && g.busy)
@@ -955,22 +832,22 @@ test fn the_production_roster_reader_reads_the_busy_registrations_the_controls_s
   }
 }
 
-fn restart_run(legs: List<Leg>, roster: List<RosterAt>) -> BracketRun<ListenerRestart> {
-  bracket_run_over(legs: legs, roster: roster, environment: route_environment(), body: fn(target, context) { stop_admitted_listener_over(target: target, context: context, unit: u(n: "01")) })
+fn restart_run(legs: std.types.List<Leg>, roster: std.types.List<RosterAt>) -> BracketRun<gunbc.runner.runner_host_cap_bracket.ListenerRestart> {
+  bracket_run_over(legs: legs, roster: roster, environment: route_environment(), body: fn(target, context) { gunbc.runner.runner_host_cap_bracket.stop_admitted_listener_over(target: target, context: context, unit: u(n: "01")) })
 }
 
-fn restart_word(r: BracketRun<ListenerRestart>) -> String {
+fn restart_word(r: BracketRun<gunbc.runner.runner_host_cap_bracket.ListenerRestart>) -> String {
   match r {
     BracketRunEnded { cause: c } => concat("ended: ", c)
     BracketRunReturned { value: v, legs: _, calls: _ } => match v {
-      ListenerStopped { unit: _ } => "stopped"
-      ListenerNoLongerRunning { unit: _ } => "no-longer-running"
-      ListenerStopRefused { unit: _, cause: c } => concat("refused: ", c)
+      gunbc.runner.runner_host_cap_bracket.ListenerStopped { unit: _ } => "stopped"
+      gunbc.runner.runner_host_cap_bracket.ListenerNoLongerRunning { unit: _ } => "no-longer-running"
+      gunbc.runner.runner_host_cap_bracket.ListenerStopRefused { unit: _, cause: c } => concat("refused: ", c)
     }
   }
 }
 
-fn stops_in(r: BracketRun<ListenerRestart>) -> Int { count_containing(legs: ledger_of(r: r), needle: " stop ") }
+fn stops_in(r: BracketRun<gunbc.runner.runner_host_cap_bracket.ListenerRestart>) -> Int { count_containing(legs: ledger_of(r: r), needle: " stop ") }
 
 test fn a_listener_still_admitted_at_the_reread_is_stopped_exactly_once() -> Bool {
   let r = restart_run(legs: concat(listener_legs(n: "01"), [step_leg(verb: "stop")]), roster: admitted_roster())
@@ -979,51 +856,51 @@ test fn a_listener_still_admitted_at_the_reread_is_stopped_exactly_once() -> Boo
 
 test fn a_roster_that_turns_busy_before_the_restart_prevents_the_stop() -> Bool {
   let r = restart_run(legs: concat(listener_legs(n: "01"), [step_leg(verb: "stop")]), roster: roster_constant(list_stdout: roster_of(entries: [registered_current(n: "01", id: 7, busy: true)])))
-  string_contains(s: restart_word(r: r), pattern: "refused: ") && stops_in(r: r) == 0
+  std.algebra.string_contains(s: restart_word(r: r), pattern: "refused: ") && stops_in(r: r) == 0
 }
 
 test fn a_worker_that_appears_before_the_restart_prevents_the_stop() -> Bool {
   let r = restart_run(legs: concat(worker_legs(n: "01"), [step_leg(verb: "stop")]), roster: admitted_roster())
-  string_contains(s: restart_word(r: r), pattern: "Runner.Worker is live") && stops_in(r: r) == 0
+  std.algebra.string_contains(s: restart_word(r: r), pattern: "Runner.Worker is live") && stops_in(r: r) == 0
 }
 
 test fn a_mask_lifted_before_the_restart_prevents_the_stop() -> Bool {
   let r = restart_run(legs: [show_leg(n: "01", load: "loaded", file: "enabled", active: "active"), ps_leg(listing: concat(u(n: "01") as String, " Runner.Listener\n")), step_leg(verb: "stop")], roster: admitted_roster())
-  string_contains(s: restart_word(r: r), pattern: "no longer masked") && stops_in(r: r) == 0
+  std.algebra.string_contains(s: restart_word(r: r), pattern: "no longer masked") && stops_in(r: r) == 0
 }
 
 test fn an_unread_roster_at_the_reread_prevents_the_stop() -> Bool {
   let r = restart_run(legs: concat(listener_legs(n: "01"), [step_leg(verb: "stop")]), roster: roster_empty())
-  string_contains(s: restart_word(r: r), pattern: "refused: ") && stops_in(r: r) == 0
+  std.algebra.string_contains(s: restart_word(r: r), pattern: "refused: ") && stops_in(r: r) == 0
 }
 
 test fn the_declared_residual_and_frontier_are_typed_and_the_wire_renders_them() -> Bool {
-  let w = listener_restart_residual_wire()
-  length(listener_reregistration_frontier.triggers) == 2 && length(listener_restart_residual.window_opens_after) == 4
-    && string_contains(s: w, pattern: "(mask, roster busy=false, no Runner.Worker, current registration)")
-    && any(listener_reregistration_frontier.triggers, t => match t { UpstreamAtomicBusyRefusingAdmissionClose => true LongLivedSlotReregistrationRoute => false })
-    && string_contains(s: w, pattern: "residual: ") && string_contains(s: w, pattern: "frontier: ")
-    && string_contains(s: w, pattern: "an upstream-documented atomic busy-refusing admission close AND a re-registration route for long-lived slots")
+  let w = gunbc.runner.runner_host_cap_bracket.listener_restart_residual_wire()
+  length(gunbc.runner.runner_host_cap_bracket.listener_reregistration_frontier.triggers) == 2 && length(gunbc.runner.runner_host_cap_bracket.listener_restart_residual.window_opens_after) == 4
+    && std.algebra.string_contains(s: w, pattern: "(mask, roster busy=false, no Runner.Worker, current registration)")
+    && any(gunbc.runner.runner_host_cap_bracket.listener_reregistration_frontier.triggers, t => match t { gunbc.runner.runner_host_cap_bracket.UpstreamAtomicBusyRefusingAdmissionClose => true gunbc.runner.runner_host_cap_bracket.LongLivedSlotReregistrationRoute => false })
+    && std.algebra.string_contains(s: w, pattern: "residual: ") && std.algebra.string_contains(s: w, pattern: "frontier: ")
+    && std.algebra.string_contains(s: w, pattern: "an upstream-documented atomic busy-refusing admission close AND a re-registration route for long-lived slots")
 }
 
 
 test fn the_cancellation_residual_names_its_bound_and_its_restoration_trigger() -> Bool {
-  let w = release_envelope_wire(policy: runner_host_cap_drain_policy)
-  let needed = (second_count(s: runner_host_cap_drain_policy.release_allowance) as Int) + (second_count(s: runner_host_cap_drain_policy.release_startup_allowance) as Int)
-  string_contains(s: w, pattern: "after 300s") && string_contains(s: w, pattern: join(["needs ", to_string(needed), "s"], "")) && string_contains(s: w, pattern: "restoration trigger: the next bracket run reading a durable hold")
+  let w = gunbc.runner.runner_host_cap_bracket.release_envelope_wire(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy)
+  let needed = (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.release_allowance) as Int) + (std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.release_startup_allowance) as Int)
+  std.algebra.string_contains(s: w, pattern: "after 300s") && std.algebra.string_contains(s: w, pattern: join(["needs ", to_string(needed), "s"], "")) && std.algebra.string_contains(s: w, pattern: "restoration trigger: the next bracket run reading a durable hold")
     && needed > 1140
 }
 
 
-fn gate_run(legs: List<Leg>, roster: List<RosterAt>, owned: List<NonEmptyStr>) -> BracketRun<CapWriteGate> {
+fn gate_run(legs: std.types.List<Leg>, roster: std.types.List<RosterAt>, owned: std.types.List<std.types.NonEmptyStr>) -> BracketRun<gunbc.runner.runner_host_cap_bracket.CapWriteGate> {
   bracket_run_over(legs: legs, roster: roster, environment: route_environment(), body: fn(target, context) {
-    cap_write_gate_of(closure: runner_host_cap_admission_closure, observed: [u(n: "01")], owned: owned, readings: read_slot_drain_pass_over(target: target, context: context, units: [u(n: "01")]))
+    gunbc.runner.runner_host_cap_bracket.cap_write_gate_of(closure: gunbc.runner.runner_host_cap_bracket.runner_host_cap_admission_closure, observed: [u(n: "01")], owned: owned, readings: gunbc.runner.runner_host_cap_bracket.read_slot_drain_pass_over(target: target, context: context, units: [u(n: "01")]))
   })
 }
 
-fn gate_admitted(r: BracketRun<CapWriteGate>) -> Bool { match r { BracketRunReturned { value: v, legs: _, calls: _ } => match v { CapWriteAdmitted => true CapWriteRefused { causes: _ } => false } BracketRunEnded { cause: _ } => false } }
-fn gate_causes(r: BracketRun<CapWriteGate>) -> String { match r { BracketRunReturned { value: v, legs: _, calls: _ } => match v { CapWriteAdmitted => "" CapWriteRefused { causes: cs } => join(cs, " | ") } BracketRunEnded { cause: c } => c } }
-fn effects_in(r: BracketRun<CapWriteGate>) -> Int { count_containing(legs: ledger_of(r: r), needle: " stop ") + count_containing(legs: ledger_of(r: r), needle: " start ") + count_containing(legs: ledger_of(r: r), needle: "daemon-reload") + count_containing(legs: ledger_of(r: r), needle: "mv ") + count_containing(legs: ledger_of(r: r), needle: "tee") }
+fn gate_admitted(r: BracketRun<gunbc.runner.runner_host_cap_bracket.CapWriteGate>) -> Bool { match r { BracketRunReturned { value: v, legs: _, calls: _ } => match v { gunbc.runner.runner_host_cap_bracket.CapWriteAdmitted => true gunbc.runner.runner_host_cap_bracket.CapWriteRefused { causes: _ } => false } BracketRunEnded { cause: _ } => false } }
+fn gate_causes(r: BracketRun<gunbc.runner.runner_host_cap_bracket.CapWriteGate>) -> String { match r { BracketRunReturned { value: v, legs: _, calls: _ } => match v { gunbc.runner.runner_host_cap_bracket.CapWriteAdmitted => "" gunbc.runner.runner_host_cap_bracket.CapWriteRefused { causes: cs } => join(cs, " | ") } BracketRunEnded { cause: c } => c } }
+fn effects_in(r: BracketRun<gunbc.runner.runner_host_cap_bracket.CapWriteGate>) -> Int { count_containing(legs: ledger_of(r: r), needle: " stop ") + count_containing(legs: ledger_of(r: r), needle: " start ") + count_containing(legs: ledger_of(r: r), needle: "daemon-reload") + count_containing(legs: ledger_of(r: r), needle: "mv ") + count_containing(legs: ledger_of(r: r), needle: "tee") }
 
 test fn an_owned_listener_still_admitted_lets_the_first_cap_write_proceed() -> Bool {
   gate_admitted(r: gate_run(legs: listener_legs(n: "01"), roster: admitted_roster(), owned: [u(n: "01")]))
@@ -1036,17 +913,17 @@ test fn a_roster_that_turns_busy_before_the_first_write_blocks_every_cap_effect(
 
 test fn a_worker_that_appears_before_the_first_write_blocks_every_cap_effect() -> Bool {
   let r = gate_run(legs: worker_legs(n: "01"), roster: admitted_roster(), owned: [u(n: "01")])
-  !gate_admitted(r: r) && string_contains(s: gate_causes(r: r), pattern: "Runner.Worker is live") && effects_in(r: r) == 0
+  !gate_admitted(r: r) && std.algebra.string_contains(s: gate_causes(r: r), pattern: "Runner.Worker is live") && effects_in(r: r) == 0
 }
 
 test fn a_mask_lifted_before_the_first_write_blocks_every_cap_effect() -> Bool {
   let r = gate_run(legs: [show_leg(n: "01", load: "loaded", file: "enabled", active: "active"), ps_leg(listing: concat(u(n: "01") as String, " Runner.Listener\n"))], roster: admitted_roster(), owned: [u(n: "01")])
-  !gate_admitted(r: r) && string_contains(s: gate_causes(r: r), pattern: "no longer masked") && effects_in(r: r) == 0
+  !gate_admitted(r: r) && std.algebra.string_contains(s: gate_causes(r: r), pattern: "no longer masked") && effects_in(r: r) == 0
 }
 
 test fn a_foreign_masked_live_listener_blocks_the_first_cap_write() -> Bool {
   let r = gate_run(legs: listener_legs(n: "01"), roster: admitted_roster(), owned: [])
-  !gate_admitted(r: r) && string_contains(s: gate_causes(r: r), pattern: "masked by someone else") && effects_in(r: r) == 0
+  !gate_admitted(r: r) && std.algebra.string_contains(s: gate_causes(r: r), pattern: "masked by someone else") && effects_in(r: r) == 0
 }
 
 test fn a_foreign_masked_stopped_unit_does_not_block_the_first_cap_write() -> Bool {
@@ -1054,22 +931,22 @@ test fn a_foreign_masked_stopped_unit_does_not_block_the_first_cap_write() -> Bo
 }
 
 
-fn flow_run(legs: List<Leg>, roster: List<RosterAt>, owned: List<NonEmptyStr>) -> BracketRun<RunnerHostCapPhase> {
+fn flow_run(legs: std.types.List<Leg>, roster: std.types.List<RosterAt>, owned: std.types.List<std.types.NonEmptyStr>) -> BracketRun<gunbc.runner.runner_host_file_converge.RunnerHostCapPhase> {
   bracket_run_over(legs: legs, roster: roster, environment: route_environment(), body: fn(target, context) {
-    cap_phase_after_drain_over(
-      subject: RunnerHostFileSubject { host: host_under_test(), target: target, desired_units: [u(n: "01")], retired_units: [], fabric_units: [], slot_trees: [] },
-      context: context, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable, desired: gunbc_runner_slot_desired(),
-      owned: owned, certified: [CertifiedListener { unit: u(n: "01"), registration: minted(n: "01", tag: slot_current_mint_tag) as NonEmptyStr }],
-      holder: HolderIdentified { unit: u(n: "02") },
+    gunbc.runner.runner_host_file_converge.cap_phase_after_drain_over(
+      subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject { host: host_under_test(), target: target, desired_units: [u(n: "01")], retired_units: [], fabric_units: [], slot_trees: [] },
+      context: context, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable, desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired(),
+      owned: owned, certified: [gunbc.runner.runner_host_cap_bracket.CertifiedListener { unit: u(n: "01"), registration: minted(n: "01", tag: slot_current_mint_tag) as std.types.NonEmptyStr }],
+      holder: gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: u(n: "02") },
       trees: [])
   })
 }
 
-fn flow_withheld(r: BracketRun<RunnerHostCapPhase>) -> Bool { match r { BracketRunReturned { value: v, legs: _, calls: _ } => match v { CapPhaseWithheld { cause: _ } => true CapPhaseRan { files: _, reload: _, slots: _, certified: _ } => false CapPhaseNotOwed => false CapPhaseObserved { readings: _ } => false } BracketRunEnded { cause: _ } => false } }
-fn flow_cap_effects(r: BracketRun<RunnerHostCapPhase>) -> Int {
+fn flow_withheld(r: BracketRun<gunbc.runner.runner_host_file_converge.RunnerHostCapPhase>) -> Bool { match r { BracketRunReturned { value: v, legs: _, calls: _ } => match v { gunbc.runner.runner_host_file_converge.CapPhaseWithheld { cause: _ } => true gunbc.runner.runner_host_file_converge.CapPhaseRan { files: _, reload: _, slots: _, certified: _ } => false gunbc.runner.runner_host_file_converge.CapPhaseNotOwed => false gunbc.runner.runner_host_file_converge.CapPhaseObserved { readings: _ } => false } BracketRunEnded { cause: _ } => false } }
+fn flow_cap_effects(r: BracketRun<gunbc.runner.runner_host_file_converge.RunnerHostCapPhase>) -> Int {
   let legs = ledger_of(r: r)
   count_containing(legs: legs, needle: "daemon-reload") + count_containing(legs: legs, needle: " stop ")
-    + length(filter(legs, c => any(runner_host_cap_files(host: host_under_test()), f => string_contains(s: c, pattern: f.path as String))))
+    + length(filter(legs, c => any(gunbc.runner.runner_host_file_converge.runner_host_cap_files(host: host_under_test()), f => std.algebra.string_contains(s: c, pattern: f.path as String))))
 }
 
 test fn a_reread_that_turns_busy_after_the_drain_issues_no_cap_write_reload_or_stop() -> Bool {
@@ -1086,15 +963,15 @@ test fn the_apply_receipt_names_the_registration_each_admitted_listener_was_cert
   let r = flow_run(legs: listener_legs(n: "01"), roster: admitted_roster(), owned: [u(n: "01")])
   match r {
     BracketRunReturned { value: v, legs: _, calls: _ } => match v {
-      CapPhaseRan { files: _, reload: _, slots: _, certified: cs } =>
+      gunbc.runner.runner_host_file_converge.CapPhaseRan { files: _, reload: _, slots: _, certified: cs } =>
         length(cs) == 1
-          && match list_head(xs: cs) {
-               Present { value: c } => (c.unit as String) == "actions-runner@srv3-01.service" && (c.registration as String) == minted(n: "01", tag: slot_current_mint_tag)
-               Absent => false
+          && match std.algebra.list_head(xs: cs) {
+               std.optional.Present { value: c } => (c.unit as String) == "actions-runner@srv3-01.service" && (c.registration as String) == minted(n: "01", tag: slot_current_mint_tag)
+               std.optional.Absent => false
              }
-          && string_contains(s: runner_host_cap_phase_text(phase: v), pattern: concat("caps-certified=", u(n: "01") as String, "=", minted(n: "01", tag: slot_current_mint_tag)))
-          && !string_contains(s: runner_host_cap_phase_text(phase: v), pattern: concat("=", registration_of(n: "01"), "\n"))
-          && !string_contains(s: runner_host_cap_phase_text(phase: v), pattern: concat("=", registration_of(n: "01"), " "))
+          && std.algebra.string_contains(s: gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: v), pattern: concat("caps-certified=", u(n: "01") as String, "=", minted(n: "01", tag: slot_current_mint_tag)))
+          && !std.algebra.string_contains(s: gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: v), pattern: concat("=", registration_of(n: "01"), "\n"))
+          && !std.algebra.string_contains(s: gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: v), pattern: concat("=", registration_of(n: "01"), " "))
       _ => false
     }
     BracketRunEnded { cause: _ } => false
@@ -1105,150 +982,150 @@ test fn a_withheld_cap_phase_renders_no_certification() -> Bool {
   let r = flow_run(legs: listener_legs(n: "01"), roster: roster_constant(list_stdout: roster_of(entries: [registered_current(n: "01", id: 7, busy: true)])), owned: [u(n: "01")])
   flow_withheld(r: r)
     && match r {
-      BracketRunReturned { value: v, legs: _, calls: _ } => !string_contains(s: runner_host_cap_phase_text(phase: v), pattern: "caps-certified=")
+      BracketRunReturned { value: v, legs: _, calls: _ } => !std.algebra.string_contains(s: gunbc.runner.runner_host_file_converge.runner_host_cap_phase_text(phase: v), pattern: "caps-certified=")
       BracketRunEnded { cause: _ } => false
     }
 }
 
 test fn a_runner_cgroup_leaf_identifies_the_holder_unit() -> Bool {
-  match bracket_holder_unit_of_leaf(leaf: bracket_holder_leaf(relative_path: "system.slice/system-actions\\x2drunner.slice/actions-runner@srv3-02.service")) {
-    HolderIdentified { unit: u } => (u as String) == "actions-runner@srv3-02.service"
-    HolderUnidentified { cause: c } => string_contains(s: c, pattern: "zzz-never")
-    HolderNotOnSubject { why: _ } => false
+  match gunbc.runner.runner_host_cap_bracket.bracket_holder_unit_of_leaf(leaf: gunbc.runner.runner_host_cap_bracket.bracket_holder_leaf(relative_path: "system.slice/system-actions\\x2drunner.slice/actions-runner@srv3-02.service")) {
+    gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: u } => (u as String) == "actions-runner@srv3-02.service"
+    gunbc.runner.runner_host_cap_bracket.HolderUnidentified { cause: c } => std.algebra.string_contains(s: c, pattern: "zzz-never")
+    gunbc.runner.runner_host_cap_bracket.HolderNotOnSubject { why: _ } => false
   }
 }
 
 test fn a_non_runner_leaf_says_the_job_is_not_on_the_subject_host() -> Bool {
-  match bracket_holder_unit_of_leaf(leaf: bracket_holder_leaf(relative_path: "system.slice/nginx.service")) {
-    HolderNotOnSubject { why: w } => string_contains(s: w, pattern: "not an actions-runner@ unit") && string_contains(s: w, pattern: "nginx.service")
-    HolderIdentified { unit: _ } => false
-    HolderUnidentified { cause: _ } => false
+  match gunbc.runner.runner_host_cap_bracket.bracket_holder_unit_of_leaf(leaf: gunbc.runner.runner_host_cap_bracket.bracket_holder_leaf(relative_path: "system.slice/nginx.service")) {
+    gunbc.runner.runner_host_cap_bracket.HolderNotOnSubject { why: w } => std.algebra.string_contains(s: w, pattern: "not an actions-runner@ unit") && std.algebra.string_contains(s: w, pattern: "nginx.service")
+    gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: _ } => false
+    gunbc.runner.runner_host_cap_bracket.HolderUnidentified { cause: _ } => false
   }
 }
 
 test fn an_identified_holder_removes_only_its_own_unit() -> Bool {
   let wanted = [u(n: "01"), u(n: "02"), u(n: "03")]
-  let kept = bracket_units_to_bracket(units: wanted, holder: HolderIdentified { unit: u(n: "02") })
+  let kept = gunbc.runner.runner_host_cap_bracket.bracket_units_to_bracket(units: wanted, holder: gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: u(n: "02") })
   length(kept) == 2 && !any(kept, x => x == u(n: "02")) && any(kept, x => x == u(n: "01")) && any(kept, x => x == u(n: "03"))
 }
 
 test fn a_job_off_the_subject_host_brackets_every_desired_unit() -> Bool {
   let wanted = [u(n: "01"), u(n: "02"), u(n: "03")]
-  let kept = bracket_units_to_bracket(units: wanted, holder: HolderNotOnSubject { why: "the job runs on a dispatcher" })
+  let kept = gunbc.runner.runner_host_cap_bracket.bracket_units_to_bracket(units: wanted, holder: gunbc.runner.runner_host_cap_bracket.HolderNotOnSubject { why: "the job runs on a dispatcher" })
   length(kept) == 3 && all(wanted, x => any(kept, y => x == y))
 }
 
 test fn an_empty_leaf_says_the_job_holds_no_slot() -> Bool {
-  match bracket_holder_unit_of_leaf(leaf: bracket_holder_leaf(relative_path: "///")) {
-    HolderNotOnSubject { why: w } => string_contains(s: w, pattern: "no leaf unit")
-    HolderIdentified { unit: _ } => false
-    HolderUnidentified { cause: _ } => false
+  match gunbc.runner.runner_host_cap_bracket.bracket_holder_unit_of_leaf(leaf: gunbc.runner.runner_host_cap_bracket.bracket_holder_leaf(relative_path: "///")) {
+    gunbc.runner.runner_host_cap_bracket.HolderNotOnSubject { why: w } => std.algebra.string_contains(s: w, pattern: "no leaf unit")
+    gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: _ } => false
+    gunbc.runner.runner_host_cap_bracket.HolderUnidentified { cause: _ } => false
   }
 }
 
 test fn a_holder_outside_the_desired_units_removes_nothing() -> Bool {
   let wanted = [u(n: "01"), u(n: "02")]
-  length(bracket_units_to_bracket(units: wanted, holder: HolderIdentified { unit: u(n: "09") })) == 2
+  length(gunbc.runner.runner_host_cap_bracket.bracket_units_to_bracket(units: wanted, holder: gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: u(n: "09") })) == 2
 }
 
 test fn a_malformed_instance_leaf_refuses_naming_the_leaf() -> Bool {
-  match bracket_holder_unit_of_leaf(leaf: bracket_holder_leaf(relative_path: "system.slice/actions-runner@.service")) {
-    HolderUnidentified { cause: c } => string_contains(s: c, pattern: "cannot be parsed")
-    HolderIdentified { unit: _ } => false
-    HolderNotOnSubject { why: _ } => false
+  match gunbc.runner.runner_host_cap_bracket.bracket_holder_unit_of_leaf(leaf: gunbc.runner.runner_host_cap_bracket.bracket_holder_leaf(relative_path: "system.slice/actions-runner@.service")) {
+    gunbc.runner.runner_host_cap_bracket.HolderUnidentified { cause: c } => std.algebra.string_contains(s: c, pattern: "cannot be parsed")
+    gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: _ } => false
+    gunbc.runner.runner_host_cap_bracket.HolderNotOnSubject { why: _ } => false
   }
 }
 
 test fn the_leaf_is_the_last_path_component_ignoring_slashes() -> Bool {
-  bracket_holder_leaf(relative_path: "system.slice/actions-runner@srv3-02.service/") == "actions-runner@srv3-02.service"
-    && bracket_holder_leaf(relative_path: "/system.slice//actions-runner@01.service///") == "actions-runner@01.service"
+  gunbc.runner.runner_host_cap_bracket.bracket_holder_leaf(relative_path: "system.slice/actions-runner@srv3-02.service/") == "actions-runner@srv3-02.service"
+    && gunbc.runner.runner_host_cap_bracket.bracket_holder_leaf(relative_path: "/system.slice//actions-runner@01.service///") == "actions-runner@01.service"
 }
 
 test fn the_show_fixture_parses_through_the_slot_reader() -> Bool {
-  let typed_ok = match slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "active")) {
-    Present { value: SlotReadingTyped { reading: r } } => r.active == Active
+  let typed_ok = match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "active")) {
+    std.optional.Present { value: gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } } => r.active == extdeps.systemd.Active
     _ => false
   }
-  let deact_ok = match slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "deactivating")) {
-    Present { value: SlotReadingTyped { reading: r } } => r.active == Deactivating
+  let deact_ok = match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "deactivating")) {
+    std.optional.Present { value: gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } } => r.active == extdeps.systemd.Deactivating
     _ => false
   }
-  let failed_ok = match slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "failed")) {
-    Present { value: SlotReadingTyped { reading: r } } => r.active == Failed
+  let failed_ok = match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "failed")) {
+    std.optional.Present { value: gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } } => r.active == extdeps.systemd.Failed
     _ => false
   }
-  let stopped_ok = match slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "inactive")) {
-    Present { value: SlotReadingTyped { reading: r } } => r.active == Inactive
+  let stopped_ok = match gunbc.runner.runner_slot_actuation.slot_actuation_reading_of(unit: u(n: "03"), show_stdout: show_text(n: "03", load: "loaded", file: "enabled", active: "inactive")) {
+    std.optional.Present { value: gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } } => r.active == extdeps.systemd.Inactive
     _ => false
   }
   let masked_deact_ok = match slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "deactivating")) {
-    SlotRead { reading: r } => r.active == Deactivating
+    gunbc.runner.runner_slot_actuation.SlotRead { reading: r } => r.active == extdeps.systemd.Deactivating
     _ => false
   }
   let masked_stopped_ok = match slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "inactive")) {
-    SlotRead { reading: r } => r.active == Inactive
+    gunbc.runner.runner_slot_actuation.SlotRead { reading: r } => r.active == extdeps.systemd.Inactive
     _ => false
   }
   let unknown_refused_ok = match slot_read_outcome_of(unit: u(n: "01"), show_stdout: show_masked_with(active: "wedged")) {
-    SlotReadRefused { reason: _ } => true
+    gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: _ } => true
     _ => false
   }
   typed_ok && deact_ok && failed_ok && stopped_ok && masked_deact_ok && masked_stopped_ok && unknown_refused_ok
 }
 
-fn srv3_drain() -> HostDrainAuthorization { host_drain_interruption_authorization(host: operator_host_srv3) }
-fn open_listener(n: String, roster: ListenerRosterReading) -> SlotDrainReading { SlotDrainReading { unit: u(n: n), admission: AdmissionOpen, run: RunListenerIdle { roster: roster } } }
+fn srv3_drain() -> gunbc.runner.runner_slot_retirement.HostDrainAuthorization { gunbc.runner.runner_slot_retirement.host_drain_interruption_authorization(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) }
+fn open_listener(n: String, roster: gunbc.runner.runner_host_cap_bracket.ListenerRosterReading) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading { gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: n), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: gunbc.runner.runner_host_cap_bracket.RunListenerIdle { roster: roster } } }
 
 test fn an_open_idle_listener_the_roster_certifies_is_stopped() -> Bool {
-  match drain_action_of(r: open_listener(n: "01", roster: RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) }), drain: srv3_drain()) {
-    ActionStopListener { unit: un } => un == u(n: "01")
+  match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: open_listener(n: "01", roster: (gunbc.runner.runner_host_cap_bracket.RosterNotBusy { joined: minted_ne(n: "01", tag: slot_current_mint_tag) })), drain: srv3_drain()) {
+    gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: un } => un == u(n: "01")
     _ => false
   }
 }
 
 test fn a_live_worker_or_a_busy_registration_is_waited_on_and_never_stopped() -> Bool {
   let readings = [
-    SlotDrainReading { unit: u(n: "02"), admission: AdmissionOpen, run: RunWorkerLive },
-    open_listener(n: "12", roster: RosterBusy { joined: minted_ne(n: "12", tag: slot_current_mint_tag) }),
-    SlotDrainReading { unit: u(n: "13"), admission: AdmissionClosedByMask, run: RunWorkerLive },
+    gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: "02"), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: gunbc.runner.runner_host_cap_bracket.RunWorkerLive },
+    open_listener(n: "12", roster: gunbc.runner.runner_host_cap_bracket.RosterBusy { joined: minted_ne(n: "12", tag: slot_current_mint_tag) }),
+    gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: "13"), admission: gunbc.runner.runner_host_cap_bracket.AdmissionClosedByMask, run: gunbc.runner.runner_host_cap_bracket.RunWorkerLive },
   ]
-  all(readings, r => match drain_action_of(r: r, drain: srv3_drain()) {
-    ActionStopListener { unit: _ } => false
-    ActionAwaitLiveJob { unit: un } => un == r.unit
+  all(readings, r => match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: r, drain: srv3_drain()) {
+    gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: _ } => false
+    gunbc.runner.runner_host_cap_bracket.ActionAwaitLiveJob { unit: un } => un == r.unit
     _ => false
   })
 }
 
 test fn a_stopped_stopping_or_unread_run_is_held_for_the_mask_leg_or_refused() -> Bool {
   let readings = [
-    SlotDrainReading { unit: u(n: "03"), admission: AdmissionOpen, run: RunStopped },
-    SlotDrainReading { unit: u(n: "04"), admission: AdmissionOpen, run: RunStopping },
-    SlotDrainReading { unit: u(n: "05"), admission: AdmissionOpen, run: RunUnobserved { cause: "the process listing attributed nothing to the unit" } },
+    gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: "03"), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: gunbc.runner.runner_host_cap_bracket.RunStopped },
+    gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: "04"), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: gunbc.runner.runner_host_cap_bracket.RunStopping },
+    gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u(n: "05"), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: gunbc.runner.runner_host_cap_bracket.RunUnobserved { cause: "the process listing attributed nothing to the unit" } },
   ]
-  all(readings, r => match drain_action_of(r: r, drain: srv3_drain()) {
-    ActionStopListener { unit: _ } => false
-    ActionHold { unit: un } => un == r.unit
+  all(readings, r => match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: r, drain: srv3_drain()) {
+    gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: _ } => false
+    gunbc.runner.runner_host_cap_bracket.ActionHold { unit: un } => un == r.unit
     _ => false
   })
 }
 
 test fn the_drain_stop_reaches_only_the_units_the_operator_enumerated() -> Bool {
-  let inside = open_listener(n: "03", roster: RosterUnread { cause: "the org roster does not list a JIT registration" })
-  let outside = open_listener(n: "14", roster: RosterUnread { cause: "the org roster does not list a JIT registration" })
-  (match drain_action_of(r: inside, drain: srv3_drain()) { ActionStopListener { unit: un } => un == u(n: "03") _ => false })
-    && (match drain_action_of(r: outside, drain: srv3_drain()) { ActionStopListener { unit: _ } => false ActionHold { unit: un } => un == u(n: "14") _ => false })
-    && (match drain_action_of(r: inside, drain: HostDrainUnnamed) { ActionStopListener { unit: _ } => false ActionHold { unit: _ } => true _ => false })
+  let inside = open_listener(n: "03", roster: gunbc.runner.runner_host_cap_bracket.RosterUnread { cause: "the org roster does not list a JIT registration" })
+  let outside = open_listener(n: "14", roster: gunbc.runner.runner_host_cap_bracket.RosterUnread { cause: "the org roster does not list a JIT registration" })
+  (match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: inside, drain: srv3_drain()) { gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: un } => un == u(n: "03") _ => false })
+    && (match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: outside, drain: srv3_drain()) { gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: _ } => false gunbc.runner.runner_host_cap_bracket.ActionHold { unit: un } => un == u(n: "14") _ => false })
+    && (match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: inside, drain: gunbc.runner.runner_slot_retirement.HostDrainUnnamed) { gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: _ } => false gunbc.runner.runner_host_cap_bracket.ActionHold { unit: _ } => true _ => false })
 }
 
-fn open_listener_read_legs(n: String) -> List<Leg> {
+fn open_listener_read_legs(n: String) -> std.types.List<Leg> {
   [show_leg(n: n, load: "loaded", file: "enabled", active: "active"), ps_leg(listing: concat(u(n: n) as String, " Runner.Listener\n"))]
 }
 
-fn drain_stop_run(legs: List<Leg>, host: String, readings: List<SlotDrainReading>, ns: List<String>) -> BracketRun<List<String>> {
-  bracket_run(legs: legs, body: fn(target, context) { drain_actions_apply_over(target: target, context: context, host: host, readings: readings, owned: map(ns, n => u(n: n))) })
+fn drain_stop_run(legs: std.types.List<Leg>, host: String, readings: std.types.List<gunbc.runner.runner_host_cap_bracket.SlotDrainReading>, ns: std.types.List<String>) -> BracketRun<std.types.List<String>> {
+  bracket_run(legs: legs, body: fn(target, context) { gunbc.runner.runner_host_cap_bracket.drain_actions_apply_over(target: target, context: context, host: host, readings: readings, owned: map(ns, n => u(n: n))) })
 }
 
-fn causes_of(r: BracketRun<List<String>>) -> String {
+fn causes_of(r: BracketRun<std.types.List<String>>) -> String {
   match r {
     BracketRunEnded { cause: c } => concat("ended: ", c)
     BracketRunReturned { value: cs, legs: _, calls: _ } => join(map(cs, c => c), "; ")
@@ -1259,7 +1136,7 @@ test fn an_open_idle_listener_inside_the_drain_row_is_stopped_once_and_never_mas
   let r = drain_stop_run(
     legs: concat(open_listener_read_legs(n: "03"), [step_leg(verb: "stop")]),
     host: "srv3",
-    readings: [open_listener(n: "03", roster: RosterUnread { cause: "the org roster does not list a JIT registration" })],
+    readings: [open_listener(n: "03", roster: gunbc.runner.runner_host_cap_bracket.RosterUnread { cause: "the org roster does not list a JIT registration" })],
     ns: ["03"],
   )
   stops_in(r: r) == 1 && length(ledger_of(r: r)) == 3
@@ -1271,17 +1148,17 @@ test fn a_job_that_landed_by_the_stop_leg_s_own_reading_is_not_stopped() -> Bool
   let r = drain_stop_run(
     legs: [show_leg(n: "03", load: "loaded", file: "enabled", active: "active"), ps_leg(listing: concat(u(n: "03") as String, " Runner.Worker\n")), step_leg(verb: "stop")],
     host: "srv3",
-    readings: [open_listener(n: "03", roster: RosterUnread { cause: "the org roster does not list a JIT registration" })],
+    readings: [open_listener(n: "03", roster: gunbc.runner.runner_host_cap_bracket.RosterUnread { cause: "the org roster does not list a JIT registration" })],
     ns: ["03"],
   )
-  stops_in(r: r) == 0 && length(ledger_of(r: r)) == 2 && string_contains(s: causes_of(r: r), pattern: "a job is on")
+  stops_in(r: r) == 0 && length(ledger_of(r: r)) == 2 && std.algebra.string_contains(s: causes_of(r: r), pattern: "a job is on")
 }
 
 test fn a_unit_the_drain_row_does_not_reach_issues_no_stop_at_all() -> Bool {
   let r = drain_stop_run(
     legs: concat(open_listener_read_legs(n: "14"), [step_leg(verb: "stop")]),
     host: "srv3",
-    readings: [open_listener(n: "14", roster: RosterUnread { cause: "the org roster does not list a JIT registration" })],
+    readings: [open_listener(n: "14", roster: gunbc.runner.runner_host_cap_bracket.RosterUnread { cause: "the org roster does not list a JIT registration" })],
     ns: ["14"],
   )
   stops_in(r: r) == 0 && length(ledger_of(r: r)) == 0
@@ -1291,114 +1168,114 @@ test fn a_host_with_no_drain_row_issues_no_stop_at_all() -> Bool {
   let r = drain_stop_run(
     legs: concat(open_listener_read_legs(n: "03"), [step_leg(verb: "stop")]),
     host: "srv2",
-    readings: [open_listener(n: "03", roster: RosterUnread { cause: "the org roster does not list a JIT registration" })],
+    readings: [open_listener(n: "03", roster: gunbc.runner.runner_host_cap_bracket.RosterUnread { cause: "the org roster does not list a JIT registration" })],
     ns: ["03"],
   )
   stops_in(r: r) == 0 && length(ledger_of(r: r)) == 0
 }
 
-fn srv4_drain() -> HostDrainAuthorization { host_drain_interruption_authorization(host: operator_host_srv4) }
-fn u4(n: String) -> NonEmptyStr { concat("actions-runner@srv4-", n, ".service") as NonEmptyStr }
-fn srv4_open_listener(n: String) -> SlotDrainReading { SlotDrainReading { unit: u4(n: n), admission: AdmissionOpen, run: RunListenerIdle { roster: RosterUnread { cause: "the org roster does not list a JIT registration" } } } }
-fn srv4_committed_slot_count() -> Int { match gunbc_runner_committed_width(host: operator_host_srv4) { RunnerWidthDerived { slots: w } => w  RunnerWidthUnresolved { cause: _ } => 0 } }
-fn srv4_required_retiree_units() -> List<NonEmptyStr> { match required_retirees_for_host(host: operator_host_srv4) { RetireesKnown { units: us } => us  RetireesUnresolved { host: _, cause: _ } => [] as List<NonEmptyStr> } }
+fn srv4_drain() -> gunbc.runner.runner_slot_retirement.HostDrainAuthorization { gunbc.runner.runner_slot_retirement.host_drain_interruption_authorization(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) }
+fn u4(n: String) -> std.types.NonEmptyStr { concat("actions-runner@srv4-", n, ".service") as std.types.NonEmptyStr }
+fn srv4_open_listener(n: String) -> gunbc.runner.runner_host_cap_bracket.SlotDrainReading { gunbc.runner.runner_host_cap_bracket.SlotDrainReading { unit: u4(n: n), admission: gunbc.runner.runner_host_cap_bracket.AdmissionOpen, run: gunbc.runner.runner_host_cap_bracket.RunListenerIdle { roster: gunbc.runner.runner_host_cap_bracket.RosterUnread { cause: "the org roster does not list a JIT registration" } } } }
+fn srv4_committed_slot_count() -> Int { match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => 0 } }
+fn srv4_required_retiree_units() -> std.types.List<std.types.NonEmptyStr> { match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.runner.runner_width_transition.RetireesKnown { units: us } => us  gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => [] as std.types.List<std.types.NonEmptyStr> } }
 
 test fn a_slot_the_host_drain_row_covers_is_stopped_on_srv4() -> Bool {
-  match drain_action_of(r: srv4_open_listener(n: "03"), drain: srv4_drain()) {
-    ActionStopListener { unit: un } => un == u4(n: "03")
+  match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: srv4_open_listener(n: "03"), drain: srv4_drain()) {
+    gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: un } => un == u4(n: "03")
     _ => false
   }
 }
 
 test fn a_surplus_slot_outside_the_drained_population_is_held_not_stopped() -> Bool {
-  match drain_action_of(r: srv4_open_listener(n: "21"), drain: srv4_drain()) {
-    ActionStopListener { unit: _ } => false
-    ActionHold { unit: un } => un == u4(n: "21")
+  match gunbc.runner.runner_host_cap_bracket.drain_action_of(r: srv4_open_listener(n: "21"), drain: srv4_drain()) {
+    gunbc.runner.runner_host_cap_bracket.ActionStopListener { unit: _ } => false
+    gunbc.runner.runner_host_cap_bracket.ActionHold { unit: un } => un == u4(n: "21")
     _ => false
   }
 }
 
 test fn the_drained_set_follows_the_width_authority_with_no_edit() -> Bool {
   let w = srv4_committed_slot_count()
-  match host_drain_interruption_authorization(host: operator_host_srv4) {
-    HostDrainUnnamed => false
-    HostDrainNamed { authorization: a } =>
+  match gunbc.runner.runner_slot_retirement.host_drain_interruption_authorization(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    gunbc.runner.runner_slot_retirement.HostDrainUnnamed => false
+    gunbc.runner.runner_slot_retirement.HostDrainNamed { authorization: a } =>
       w > 0
         && length(a.scope) == w
-        && all(desired_unit_names_range(host: operator_host_srv4, slot: 1, limit: w), d => any(a.scope, x => (x as String) == d))
+        && all(gunbc.runner.runner_slot_population_census.desired_unit_names_range(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot: 1, limit: w), d => any(a.scope, x => (x as String) == d))
         && all(srv4_required_retiree_units(), r => !any(a.scope, x => (x as String) == (r as String)))
   }
 }
 
 test fn a_refused_stop_rides_into_the_bound_exceeded_verdict() -> Bool {
-  let told = carry_stop_causes(step: BracketBoundExceeded { busy: [], unproven: [u(n: "03")], stop_causes: [] }, causes: ["stop failed on actions-runner@srv3-03.service: sudo has no word for systemctl stop"])
+  let told = gunbc.runner.runner_host_cap_bracket.carry_stop_causes(step: gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: [], unproven: [u(n: "03")], stop_causes: [] }, causes: ["stop failed on actions-runner@srv3-03.service: sudo has no word for systemctl stop"])
   match told {
-    BracketBoundExceeded { busy: _, unproven: up, stop_causes: sc } => length(up) == 1 && length(sc) == 1 && any(sc, c => string_contains(s: c, pattern: "srv3-03") && string_contains(s: c, pattern: "sudo"))
+    gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: _, unproven: up, stop_causes: sc } => length(up) == 1 && length(sc) == 1 && any(sc, c => std.algebra.string_contains(s: c, pattern: "srv3-03") && std.algebra.string_contains(s: c, pattern: "sudo"))
     _ => false
   }
 }
 
 test fn a_refused_stop_adds_to_an_admission_not_closed_cause_list() -> Bool {
-  let told = carry_stop_causes(step: BracketAdmissionNotClosed { listeners: [u(n: "03")], causes: ["the readings show an open listener"] }, causes: ["a job is on actions-runner@srv3-03.service at the stop leg's own reading"])
+  let told = gunbc.runner.runner_host_cap_bracket.carry_stop_causes(step: gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: [u(n: "03")], causes: ["the readings show an open listener"] }, causes: ["a job is on actions-runner@srv3-03.service at the stop leg's own reading"])
   match told {
-    BracketAdmissionNotClosed { listeners: ls, causes: cs } => length(ls) == 1 && length(cs) == 2 && any(cs, c => string_contains(s: c, pattern: "stop leg"))
+    gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: ls, causes: cs } => length(ls) == 1 && length(cs) == 2 && any(cs, c => std.algebra.string_contains(s: c, pattern: "stop leg"))
     _ => false
   }
 }
 
 test fn a_settled_verdict_takes_no_refused_stop() -> Bool {
-  match carry_stop_causes(step: BracketDrained { certified: [] }, causes: ["stop failed on actions-runner@srv3-03.service: sudo has no word"]) {
-    BracketDrained { certified: _ } => true
+  match gunbc.runner.runner_host_cap_bracket.carry_stop_causes(step: (gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: [] }), causes: ["stop failed on actions-runner@srv3-03.service: sudo has no word"]) {
+    gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: _ } => true
     _ => false
   }
 }
 
 test fn a_withdrawn_host_holds_every_activation_of_the_converge_leg() -> Bool {
-  match activation_held_by_withdrawal(standing: HostWithdrawalHeld { at: "2026-11-19T01:32:34Z" }) {
-    Present { value: why } => string_contains(s: why as String, pattern: "withdrawn record") && string_contains(s: why as String, pattern: "2026-11-19T01:32:34Z")
-    Absent => false
+  match gunbc.runner.runner_host_withdraw_record.activation_held_by_withdrawal(standing: (gunbc.runner.runner_host_withdraw_record.HostWithdrawalHeld { at: "2026-11-19T01:32:34Z" })) {
+    std.optional.Present { value: why } => std.algebra.string_contains(s: why as String, pattern: "withdrawn record") && std.algebra.string_contains(s: why as String, pattern: "2026-11-19T01:32:34Z")
+    std.optional.Absent => false
   }
 }
 
 test fn an_open_host_admits_the_same_activation_leg() -> Bool {
-  match activation_held_by_withdrawal(standing: HostNotWithdrawn) {
-    Absent => true
-    Present { value: why } => false
+  match gunbc.runner.runner_host_withdraw_record.activation_held_by_withdrawal(standing: gunbc.runner.runner_host_withdraw_record.HostNotWithdrawn) {
+    std.optional.Absent => true
+    std.optional.Present { value: why } => false
   }
 }
 
 test fn an_unread_withdrawn_record_holds_the_activation_leg_too() -> Bool {
-  match activation_held_by_withdrawal(standing: HostWithdrawalUnreadable { cause: "the state document could not be read" }) {
-    Present { value: why } => string_contains(s: why as String, pattern: "could not be read")
-    Absent => false
+  match gunbc.runner.runner_host_withdraw_record.activation_held_by_withdrawal(standing: (gunbc.runner.runner_host_withdraw_record.HostWithdrawalUnreadable { cause: "the state document could not be read" })) {
+    std.optional.Present { value: why } => std.algebra.string_contains(s: why as String, pattern: "could not be read")
+    std.optional.Absent => false
   }
 }
 
 test fn the_held_activation_is_reported_and_is_not_settled() -> Bool {
-  let held = SlotActivationHeldByWithdrawal { unit: u(n: "03"), cause: "the withdrawn record stands, written at 2026-11-19T01:32:34Z" as NonEmptyStr }
-  !slot_actuation_settled(o: held) && string_contains(s: slot_actuation_outcome_wire(o: held), pattern: "ACTIVATION-HELD-BY-WITHDRAWAL") && string_contains(s: slot_actuation_outcome_wire(o: held), pattern: "srv3-03")
+  let held = gunbc.runner.runner_slot_actuation.SlotActivationHeldByWithdrawal { unit: u(n: "03"), cause: "the withdrawn record stands, written at 2026-11-19T01:32:34Z" as std.types.NonEmptyStr }
+  !gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: held) && std.algebra.string_contains(s: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: held), pattern: "ACTIVATION-HELD-BY-WITHDRAWAL") && std.algebra.string_contains(s: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: held), pattern: "srv3-03")
 }
 
 test fn a_withdrawn_host_does_not_enter_the_cap_bracket_arm() -> Bool {
-  let gated = runner_host_cap_plan_under_withdrawal(plan: HostCapsDrainWriteRestart, standing: HostWithdrawalHeld { at: "2026-11-19T01:32:34Z" }, files: CapFilesDiffer { paths: ["/etc/systemd/system/gunbc-runner.slice.d/20-fleet-width.conf" as NonEmptyStr] })
+  let gated = gunbc.runner.runner_host_file_converge.runner_host_cap_plan_under_withdrawal(plan: gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart, standing: gunbc.runner.runner_host_withdraw_record.HostWithdrawalHeld { at: "2026-11-19T01:32:34Z" }, files: gunbc.runner.runner_slot_cap_converge.CapFilesDiffer { paths: ["/etc/systemd/system/gunbc-runner.slice.d/20-fleet-width.conf" as std.types.NonEmptyStr] })
   match gated {
-    HostCapsWriteInPlace { paths: ps } => length(ps) == 1
+    gunbc.runner.runner_slot_cap_converge.HostCapsWriteInPlace { paths: ps } => length(ps) == 1
     _ => false
   }
 }
 
 test fn a_withdrawn_host_with_its_cap_rows_on_disk_is_told_what_moves_them() -> Bool {
-  let gated = runner_host_cap_plan_under_withdrawal(plan: HostCapsDrainWriteRestart, standing: HostWithdrawalHeld { at: "2026-11-19T01:32:34Z" }, files: CapFilesSettled)
+  let gated = gunbc.runner.runner_host_file_converge.runner_host_cap_plan_under_withdrawal(plan: gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart, standing: gunbc.runner.runner_host_withdraw_record.HostWithdrawalHeld { at: "2026-11-19T01:32:34Z" }, files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled)
   match gated {
-    HostCapsWithheld { cause: c } => string_contains(s: c, pattern: "restore") && string_contains(s: c, pattern: "withdrawn record")
+    gunbc.runner.runner_slot_cap_converge.HostCapsWithheld { cause: c } => std.algebra.string_contains(s: c, pattern: "restore") && std.algebra.string_contains(s: c, pattern: "withdrawn record")
     _ => false
   }
 }
 
 test fn the_cap_bracket_arm_stands_on_a_host_that_is_not_withdrawn() -> Bool {
-  let gated = runner_host_cap_plan_under_withdrawal(plan: HostCapsDrainWriteRestart, standing: HostNotWithdrawn, files: CapFilesSettled)
+  let gated = gunbc.runner.runner_host_file_converge.runner_host_cap_plan_under_withdrawal(plan: gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart, standing: gunbc.runner.runner_host_withdraw_record.HostNotWithdrawn, files: gunbc.runner.runner_slot_cap_converge.CapFilesSettled)
   match gated {
-    HostCapsDrainWriteRestart => true
+    gunbc.runner.runner_slot_cap_converge.HostCapsDrainWriteRestart => true
     _ => false
   }
 }

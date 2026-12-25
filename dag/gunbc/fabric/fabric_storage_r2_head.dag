@@ -1,50 +1,17 @@
 module gunbc.fabric.fabric_storage_r2_head
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain, Readback, ObservedFinished, ReadbackUnavailable, settled_by_answer, proven_not_sent, uncertain, settle_by_readback }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.durable_compare_and_set {
-  CasGeneration, cas_generation_first, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted,
-  CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted,
-  CasUnreadableMalformed, CasUnreadableReadRefused, cas_generation_count,
-}
-import std.fabric_storage {
-  FabricObjectRef, FabricHeadReading, FabricHeadAbsent, FabricHeadAt, fabric_object_ref_eq,
-  FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt, fabric_head_admits,
-  FabricHeadRead, FabricHeadObserved, FabricHeadReadRefused,
-  FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricStorageFault, FabricStoreUnreachable, FabricStoreRefused,
-}
-import extdeps.object_storage { ObjectEntityTag, ObjectPutPrecondition, PutIfAbsent, PutIfMatch }
-import extdeps.tools.curl { ReportStatusAndEntityTag }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt, cited_figure_read_obligation }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.cloudflare.r2 { R2ObjectLocator, r2_put_object_conditional_standing }
-import gunbc.cloudflare.r2_conditional_put_race_probe { r2_conditional_put_linearizability_ground }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.cloudflare.r2_staged_transfer {
-  R2TransferTarget, R2Put, R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
-  R2Fetch, R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
-  R2StagingCustody, R2StagingNotCreated, R2StagingRemoved, R2StagingResidue, r2_release_staging,
-  WriteCredentialCustody, WriteCredentialShredded,
-  r2_put_staged_file, r2_fetch_into_staging,
-}
-import gunbc.fabric.fabric_storage_wire { reading_words, decode_reading }
 
 type R2HeadCasGround sole_constructor {
-  conditional_headers: CitedFigureStanding
-  linearizability: CitedFigureStanding
+  conditional_headers: extdeps.external_authority.CitedFigureStanding
+  linearizability: extdeps.external_authority.CitedFigureStanding
 }
 
 fn r2_head_cas_ground() -> R2HeadCasGround {
-  R2HeadCasGround { conditional_headers: r2_put_object_conditional_standing, linearizability: r2_conditional_put_linearizability_ground() }
+  R2HeadCasGround { conditional_headers: extdeps.cloudflare.r2.r2_put_object_conditional_standing, linearizability: gunbc.cloudflare.r2_conditional_put_race_probe.r2_conditional_put_linearizability_ground() }
 }
 
-fn r2_head_cas_ground_headers(ground: R2HeadCasGround) -> CitedFigureStanding { ground.conditional_headers }
-fn r2_head_cas_ground_linearizability(ground: R2HeadCasGround) -> CitedFigureStanding { ground.linearizability }
+fn r2_head_cas_ground_headers(ground: R2HeadCasGround) -> extdeps.external_authority.CitedFigureStanding { ground.conditional_headers }
+fn r2_head_cas_ground_linearizability(ground: R2HeadCasGround) -> extdeps.external_authority.CitedFigureStanding { ground.linearizability }
 
 type R2HeadCasAdmitted sole_constructor {
   ground: R2HeadCasGround
@@ -52,88 +19,88 @@ type R2HeadCasAdmitted sole_constructor {
 
 type R2HeadCasAdmission
   = R2HeadCasAdmittedArm { admitted: R2HeadCasAdmitted }
-  | R2HeadCasNotGrounded { read_obligation: NonEmptyStr }
+  | R2HeadCasNotGrounded { read_obligation: std.types.NonEmptyStr }
 
 fn r2_head_cas_admission(ground: R2HeadCasGround) -> R2HeadCasAdmission {
-  match cited_figure_read_obligation(standing: ground.conditional_headers) {
-    Present { value: o } => R2HeadCasNotGrounded { read_obligation: o }
-    Absent =>
-      match cited_figure_read_obligation(standing: ground.linearizability) {
-        Present { value: o } => R2HeadCasNotGrounded { read_obligation: o }
-        Absent => R2HeadCasAdmittedArm { admitted: R2HeadCasAdmitted { ground: ground } }
+  match extdeps.external_authority.cited_figure_read_obligation(standing: ground.conditional_headers) {
+    std.optional.Present { value: o } => R2HeadCasNotGrounded { read_obligation: o }
+    std.optional.Absent =>
+      match extdeps.external_authority.cited_figure_read_obligation(standing: ground.linearizability) {
+        std.optional.Present { value: o } => R2HeadCasNotGrounded { read_obligation: o }
+        std.optional.Absent => R2HeadCasAdmittedArm { admitted: R2HeadCasAdmitted { ground: ground } }
       }
   }
 }
 
 type R2HeadCredential {
-  access_key_id: NonEmptyStr
-  token_value: SecretRef
+  access_key_id: std.types.NonEmptyStr
+  token_value: extdeps.cloud.gcp.secret_ref.SecretRef
 }
 
 type R2HeadBinding sole_constructor {
-  locator: R2ObjectLocator
+  locator: extdeps.cloudflare.r2.R2ObjectLocator
   read: R2HeadCredential
   write: R2HeadCredential
 }
 
-fn r2_head_binding(locator: R2ObjectLocator, read: R2HeadCredential, write: R2HeadCredential) -> R2HeadBinding {
+fn r2_head_binding(locator: extdeps.cloudflare.r2.R2ObjectLocator, read: R2HeadCredential, write: R2HeadCredential) -> R2HeadBinding {
   R2HeadBinding { locator: locator, read: read, write: write }
 }
 
-fn r2_head_binding_locator(binding: R2HeadBinding) -> R2ObjectLocator { binding.locator }
+fn r2_head_binding_locator(binding: R2HeadBinding) -> extdeps.cloudflare.r2.R2ObjectLocator { binding.locator }
 
-fn r2_head_read_target(binding: R2HeadBinding) -> R2TransferTarget {
-  R2TransferTarget { locator: binding.locator, access_key_id: binding.read.access_key_id, token_value: binding.read.token_value, precondition: PutIfAbsent, report: ReportStatusAndEntityTag }
+fn r2_head_read_target(binding: R2HeadBinding) -> gunbc.cloudflare.r2_staged_transfer.R2TransferTarget {
+  gunbc.cloudflare.r2_staged_transfer.R2TransferTarget { locator: binding.locator, access_key_id: binding.read.access_key_id, token_value: binding.read.token_value, precondition: extdeps.object_storage.PutIfAbsent, report: extdeps.tools.curl.ReportStatusAndEntityTag }
 }
 
-fn r2_head_write_target(binding: R2HeadBinding, precondition: ObjectPutPrecondition) -> R2TransferTarget {
-  R2TransferTarget { locator: binding.locator, access_key_id: binding.write.access_key_id, token_value: binding.write.token_value, precondition: precondition, report: ReportStatusAndEntityTag }
+fn r2_head_write_target(binding: R2HeadBinding, precondition: extdeps.object_storage.ObjectPutPrecondition) -> gunbc.cloudflare.r2_staged_transfer.R2TransferTarget {
+  gunbc.cloudflare.r2_staged_transfer.R2TransferTarget { locator: binding.locator, access_key_id: binding.write.access_key_id, token_value: binding.write.token_value, precondition: precondition, report: extdeps.tools.curl.ReportStatusAndEntityTag }
 }
 
 data r2_head_body_prefix: String = "fabric_storage.r2_head"
 
-fn r2_head_body(reading: FabricHeadReading) -> NonEmptyStr {
-  join([r2_head_body_prefix, " ", join(reading_words(reading: reading), " ")], "") as NonEmptyStr
+fn r2_head_body(reading: std.fabric_storage.FabricHeadReading) -> std.types.NonEmptyStr {
+  join([r2_head_body_prefix, " ", join(gunbc.fabric.fabric_storage_wire.reading_words(reading: reading), " ")], "") as std.types.NonEmptyStr
 }
 
-fn r2_head_body_reading(text: String) -> FabricHeadReading? {
-  let ws = split(s: trim(s: text), delimiter: " ")
+fn r2_head_body_reading(text: String) -> std.fabric_storage.FabricHeadReading? {
+  let ws = split(s: std.algebra.trim(s: text), delimiter: " ")
   match first(ws) {
-    Present { value: p } => if p == r2_head_body_prefix { decode_reading(ws: ws, i: 1) } else { none }
-    Absent => none
+    std.optional.Present { value: p } => if p == r2_head_body_prefix { gunbc.fabric.fabric_storage_wire.decode_reading(ws: ws, i: 1) } else { none }
+    std.optional.Absent => none
   }
 }
 
 type R2HeadObserved
   = R2HeadObservedAbsent
-  | R2HeadObservedAt { reading: FabricHeadReading, tag: ObjectEntityTag }
-  | R2HeadObservedRefused { read: FabricHeadRead }
+  | R2HeadObservedAt { reading: std.fabric_storage.FabricHeadReading, tag: extdeps.object_storage.ObjectEntityTag }
+  | R2HeadObservedRefused { read: std.fabric_storage.FabricHeadRead }
 
-fn r2_head_observed_reading(observed: R2HeadObserved) -> FabricHeadRead {
+fn r2_head_observed_reading(observed: R2HeadObserved) -> std.fabric_storage.FabricHeadRead {
   match observed {
-    R2HeadObservedAbsent => FabricHeadObserved { reading: FabricHeadAbsent }
-    R2HeadObservedAt { reading: r, tag: _ } => FabricHeadObserved { reading: r }
+    R2HeadObservedAbsent => std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAbsent }
+    R2HeadObservedAt { reading: r, tag: _ } => std.fabric_storage.FabricHeadObserved { reading: r }
     R2HeadObservedRefused { read: rr } => rr
   }
 }
 
-fn r2_head_observed_of(fetch: R2Fetch, body: String?) -> R2HeadObserved {
+fn r2_head_observed_of(fetch: gunbc.cloudflare.r2_staged_transfer.R2Fetch, body: String?) -> R2HeadObserved {
   match fetch {
-    R2FetchObjectAbsent { staging: _ } => R2HeadObservedAbsent
-    R2FetchStoreRefused { cause: c, staging: _ } => R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: c } } } } }
-    R2FetchTransportUnanswered { cause: c, staging: _ } => R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreUnreachable { detail: c } } }
-    R2FetchLocalFailure { cause: c, staging: _ } => R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreUnreachable { detail: c } } }
-    R2FetchStaged { staged_path: _, staging_dir: _, tag: tag } =>
+    gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: _ } => R2HeadObservedAbsent
+    gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: c, staging: _ } => R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: c } } } } }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchTransportUnanswered { cause: c, staging: _ } => R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: c } } }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: _ } => R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: c } } }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchStaged { staged_path: _, staging_dir: _, tag: tag } =>
       match body {
-        Absent => R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: "the staged head object could not be read" } } } } }
-        Present { value: text } =>
+        std.optional.Absent => R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "the staged head object could not be read" } } } } }
+        std.optional.Present { value: text } =>
           match r2_head_body_reading(text: text) {
-            Absent => R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableMalformed { detail: "the head object's body is not a fabric head reading" } } } } }
-            Present { value: FabricHeadAbsent } => R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableMalformed { detail: "a present head object reads as absent" } } } } }
-            Present { value: reading } =>
+            std.optional.Absent => R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: "the head object's body is not a fabric head reading" } } } } }
+            std.optional.Present { value: std.fabric_storage.FabricHeadAbsent } => R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: "a present head object reads as absent" } } } } }
+            std.optional.Present { value: reading } =>
               match tag {
-                Present { value: t } => R2HeadObservedAt { reading: reading, tag: t }
-                Absent => R2HeadObservedRefused { read: FabricHeadReadRefused { fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: "the store returned the head object without an entity tag, so it cannot be compared-and-set" } } } } }
+                std.optional.Present { value: t } => R2HeadObservedAt { reading: reading, tag: t }
+                std.optional.Absent => R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "the store returned the head object without an entity tag, so it cannot be compared-and-set" } } } } }
               }
           }
       }
@@ -141,32 +108,32 @@ fn r2_head_observed_of(fetch: R2Fetch, body: String?) -> R2HeadObserved {
 }
 
 type R2HeadSettled
-  = R2HeadAdvancedTo { object: FabricObjectRef, generation: CasGeneration }
-  | R2HeadMovedFrom { expected: FabricHeadExpectation, observed: FabricHeadReading }
-  | R2HeadStoreRefused { fault: FabricStorageFault }
+  = R2HeadAdvancedTo { object: std.fabric_storage.FabricObjectRef, generation: std.durable_compare_and_set.CasGeneration }
+  | R2HeadMovedFrom { expected: std.fabric_storage.FabricHeadExpectation, observed: std.fabric_storage.FabricHeadReading }
+  | R2HeadStoreRefused { fault: std.fabric_storage.FabricStorageFault }
 
 type R2HeadAdvancePlan
   = R2HeadAdvanceSettledUnwritten { settled: R2HeadSettled }
-  | R2HeadAdvancePut { successor: FabricHeadReading, precondition: ObjectPutPrecondition }
+  | R2HeadAdvancePut { successor: std.fabric_storage.FabricHeadReading, precondition: extdeps.object_storage.ObjectPutPrecondition }
 
-fn r2_head_advance_plan(expected: FabricHeadExpectation, observed: R2HeadObserved, to: FabricObjectRef) -> R2HeadAdvancePlan {
+fn r2_head_advance_plan(expected: std.fabric_storage.FabricHeadExpectation, observed: R2HeadObserved, to: std.fabric_storage.FabricObjectRef) -> R2HeadAdvancePlan {
   match observed {
-    R2HeadObservedRefused { read: FabricHeadReadRefused { fault: f } } => R2HeadAdvanceSettledUnwritten { settled: R2HeadStoreRefused { fault: f } }
-    R2HeadObservedRefused { read: FabricHeadObserved { reading: _ } } => R2HeadAdvanceSettledUnwritten { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "an observation was classified refused while carrying a reading" } } } }
+    R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: f } } => R2HeadAdvanceSettledUnwritten { settled: R2HeadStoreRefused { fault: f } }
+    R2HeadObservedRefused { read: std.fabric_storage.FabricHeadObserved { reading: _ } } => R2HeadAdvanceSettledUnwritten { settled: R2HeadStoreRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "an observation was classified refused while carrying a reading" } } } }
     R2HeadObservedAbsent =>
-      if fabric_head_admits(expected: expected, observed: FabricHeadAbsent) {
-        R2HeadAdvancePut { successor: FabricHeadAt { object: to, generation: cas_generation_first() }, precondition: PutIfAbsent }
+      if std.fabric_storage.fabric_head_admits(expected: expected, observed: std.fabric_storage.FabricHeadAbsent) {
+        R2HeadAdvancePut { successor: std.fabric_storage.FabricHeadAt { object: to, generation: std.durable_compare_and_set.cas_generation_first() }, precondition: extdeps.object_storage.PutIfAbsent }
       } else {
-        R2HeadAdvanceSettledUnwritten { settled: R2HeadMovedFrom { expected: expected, observed: FabricHeadAbsent } }
+        R2HeadAdvanceSettledUnwritten { settled: R2HeadMovedFrom { expected: expected, observed: std.fabric_storage.FabricHeadAbsent } }
       }
     R2HeadObservedAt { reading: r, tag: t } =>
-      if fabric_head_admits(expected: expected, observed: r) {
+      if std.fabric_storage.fabric_head_admits(expected: expected, observed: r) {
         match r {
-          FabricHeadAbsent => R2HeadAdvanceSettledUnwritten { settled: R2HeadMovedFrom { expected: expected, observed: r } }
-          FabricHeadAt { object: _, generation: g } =>
-            match cas_generation_successor(g: g) {
-              CasSuccessorExhausted { head: h } => R2HeadAdvanceSettledUnwritten { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationSpaceExhausted { head: h } } } }
-              CasSuccessorGeneration { generation: n } => R2HeadAdvancePut { successor: FabricHeadAt { object: to, generation: n }, precondition: PutIfMatch { tag: t } }
+          std.fabric_storage.FabricHeadAbsent => R2HeadAdvanceSettledUnwritten { settled: R2HeadMovedFrom { expected: expected, observed: r } }
+          std.fabric_storage.FabricHeadAt { object: _, generation: g } =>
+            match std.durable_compare_and_set.cas_generation_successor(g: g) {
+              std.durable_compare_and_set.CasSuccessorExhausted { head: h } => R2HeadAdvanceSettledUnwritten { settled: R2HeadStoreRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } } } }
+              std.durable_compare_and_set.CasSuccessorGeneration { generation: n } => R2HeadAdvancePut { successor: std.fabric_storage.FabricHeadAt { object: to, generation: n }, precondition: extdeps.object_storage.PutIfMatch { tag: t } }
             }
         }
       } else {
@@ -176,14 +143,14 @@ fn r2_head_advance_plan(expected: FabricHeadExpectation, observed: R2HeadObserve
 }
 
 type R2HeadStagingCustody {
-  residue_paths: List<NonEmptyStr>
+  residue_paths: std.types.List<std.types.NonEmptyStr>
 }
 
-fn r2_head_staging_of(custody: R2StagingCustody) -> R2HeadStagingCustody {
+fn r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody) -> R2HeadStagingCustody {
   match custody {
-    R2StagingResidue { path: p } => R2HeadStagingCustody { residue_paths: [p] }
-    R2StagingRemoved => R2HeadStagingCustody { residue_paths: [] }
-    R2StagingNotCreated => R2HeadStagingCustody { residue_paths: [] }
+    gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => R2HeadStagingCustody { residue_paths: [p] }
+    gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => R2HeadStagingCustody { residue_paths: [] }
+    gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => R2HeadStagingCustody { residue_paths: [] }
   }
 }
 
@@ -192,25 +159,25 @@ fn r2_head_staging_join(a: R2HeadStagingCustody, b: R2HeadStagingCustody) -> R2H
 }
 
 type R2HeadAdvanceVerdict
-  = R2HeadPreconditionRefused { cause: NonEmptyStr }
+  = R2HeadPreconditionRefused { cause: std.types.NonEmptyStr }
   | R2HeadAdvanceUnwritten { settled: R2HeadSettled }
-  | R2HeadAdvanceStep { delivery: Delivery<R2HeadSettled, R2HeadUnanswered> }
+  | R2HeadAdvanceStep { delivery: std.delivery.Delivery<R2HeadSettled, R2HeadUnanswered> }
 
 type R2HeadAdvance {
   verdict: R2HeadAdvanceVerdict
-  credential: WriteCredentialCustody
+  credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody
   staging: R2HeadStagingCustody
 }
 
-fn r2_head_advance_step(delivery: Delivery<R2HeadSettled, R2HeadUnanswered>, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+fn r2_head_advance_step(delivery: std.delivery.Delivery<R2HeadSettled, R2HeadUnanswered>, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: delivery }, credential: credential, staging: staging }
 }
 
-fn r2_head_advance_unwritten(settled: R2HeadSettled, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+fn r2_head_advance_unwritten(settled: R2HeadSettled, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   R2HeadAdvance { verdict: r2_head_verdict_of_unwritten(settled: settled), credential: credential, staging: staging }
 }
 
-fn r2_head_advance_precondition(cause: NonEmptyStr, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+fn r2_head_advance_precondition(cause: std.types.NonEmptyStr, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   R2HeadAdvance { verdict: r2_head_verdict_of_staging_failure(cause: cause), credential: credential, staging: staging }
 }
 
@@ -218,188 +185,188 @@ fn r2_head_verdict_of_unwritten(settled: R2HeadSettled) -> R2HeadAdvanceVerdict 
   R2HeadAdvanceUnwritten { settled: settled }
 }
 
-fn r2_head_verdict_of_staging_failure(cause: NonEmptyStr) -> R2HeadAdvanceVerdict {
+fn r2_head_verdict_of_staging_failure(cause: std.types.NonEmptyStr) -> R2HeadAdvanceVerdict {
   R2HeadPreconditionRefused { cause: cause }
 }
 
-fn r2_head_advance_delivered(verdict: R2HeadAdvanceVerdict) -> Delivery<R2HeadSettled, R2HeadUnanswered>? {
+fn r2_head_advance_delivered(verdict: R2HeadAdvanceVerdict) -> std.delivery.Delivery<R2HeadSettled, R2HeadUnanswered>? {
   match verdict {
-    R2HeadAdvanceStep { delivery: delivery } => Present { value: delivery }
+    R2HeadAdvanceStep { delivery: delivery } => std.optional.Present { value: delivery }
     R2HeadAdvanceUnwritten { settled: _ } => none
     R2HeadPreconditionRefused { cause: _ } => none
   }
 }
 
 type R2HeadUnanswered {
-  cause: NonEmptyStr
-  expected: FabricHeadExpectation
-  attempted_successor: FabricHeadReading
+  cause: std.types.NonEmptyStr
+  expected: std.fabric_storage.FabricHeadExpectation
+  attempted_successor: std.fabric_storage.FabricHeadReading
 }
 
-fn r2_head_reading_eq(a: FabricHeadReading, b: FabricHeadReading) -> Bool {
+fn r2_head_reading_eq(a: std.fabric_storage.FabricHeadReading, b: std.fabric_storage.FabricHeadReading) -> Bool {
   match a {
-    FabricHeadAbsent => match b { FabricHeadAbsent => true  FabricHeadAt { object: _, generation: _ } => false }
-    FabricHeadAt { object: x, generation: g } => match b {
-      FabricHeadAbsent => false
-      FabricHeadAt { object: y, generation: h } => fabric_object_ref_eq(a: x, b: y) && cas_generation_count(g: g) == cas_generation_count(g: h)
+    std.fabric_storage.FabricHeadAbsent => match b { std.fabric_storage.FabricHeadAbsent => true  std.fabric_storage.FabricHeadAt { object: _, generation: _ } => false }
+    std.fabric_storage.FabricHeadAt { object: x, generation: g } => match b {
+      std.fabric_storage.FabricHeadAbsent => false
+      std.fabric_storage.FabricHeadAt { object: y, generation: h } => std.fabric_storage.fabric_object_ref_eq(a: x, b: y) && std.durable_compare_and_set.cas_generation_count(g: g) == std.durable_compare_and_set.cas_generation_count(g: h)
     }
   }
 }
 
-fn r2_head_result_of(expected: FabricHeadExpectation, successor: FabricHeadReading, verdict: R2PutVerdict, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+fn r2_head_result_of(expected: std.fabric_storage.FabricHeadExpectation, successor: std.fabric_storage.FabricHeadReading, verdict: gunbc.cloudflare.r2_staged_transfer.R2PutVerdict, readback: std.fabric_storage.FabricHeadRead?, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   match verdict {
-    Answered { answer: R2ObjectStored { tag: _ }, running: _ } =>
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectStored { tag: _ }, running: _ } =>
       match successor {
-        FabricHeadAt { object: o, generation: g } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: o, generation: g }), credential: credential, staging: staging)
-        FabricHeadAbsent => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }), credential: credential, staging: staging)
+        std.fabric_storage.FabricHeadAt { object: o, generation: g } => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadAdvancedTo { object: o, generation: g }), credential: credential, staging: staging)
+        std.fabric_storage.FabricHeadAbsent => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadStoreRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }), credential: credential, staging: staging)
       }
-    Answered { answer: R2ObjectAlreadyPresent, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
-    Answered { answer: R2ObjectTagMoved, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
-    Answered { answer: R2PutStoreRefused { cause: c }, running: _ } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }), credential: credential, staging: staging)
-    ProvenNotSent { cause: c } => r2_head_advance_step(delivery: proven_not_sent(cause: R2HeadUnanswered { cause: c, expected: expected, attempted_successor: successor }), credential: credential, staging: staging)
-    Uncertain { cause: c } =>
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectAlreadyPresent, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectTagMoved, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
+    std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: c }, running: _ } => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadStoreRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: c } } }), credential: credential, staging: staging)
+    std.delivery.ProvenNotSent { cause: c } => r2_head_advance_step(delivery: std.delivery.proven_not_sent(cause: R2HeadUnanswered { cause: c, expected: expected, attempted_successor: successor }), credential: credential, staging: staging)
+    std.delivery.Uncertain { cause: c } =>
       r2_head_advance_step(
-        delivery: settle_by_readback(d: uncertain(cause: R2HeadUnanswered { cause: c, expected: expected, attempted_successor: successor }) as Delivery<R2HeadSettled, R2HeadUnanswered>, rb: r2_head_readback_of(expected: expected, successor: successor, observed: readback, cause: c)),
+        delivery: std.delivery.settle_by_readback(d: std.delivery.uncertain(cause: R2HeadUnanswered { cause: c, expected: expected, attempted_successor: successor }) as std.delivery.Delivery<R2HeadSettled, R2HeadUnanswered>, rb: r2_head_readback_of(expected: expected, successor: successor, observed: readback, cause: c)),
         credential: credential,
         staging: staging,
       )
   }
 }
 
-fn r2_head_readback_of(expected: FabricHeadExpectation, successor: FabricHeadReading, observed: FabricHeadRead?, cause: NonEmptyStr) -> Readback<R2HeadSettled, R2HeadUnanswered> {
+fn r2_head_readback_of(expected: std.fabric_storage.FabricHeadExpectation, successor: std.fabric_storage.FabricHeadReading, observed: std.fabric_storage.FabricHeadRead?, cause: std.types.NonEmptyStr) -> std.delivery.Readback<R2HeadSettled, R2HeadUnanswered> {
   match observed {
-    Present { value: FabricHeadObserved { reading: r } } =>
+    std.optional.Present { value: std.fabric_storage.FabricHeadObserved { reading: r } } =>
       match r2_head_observed_to_settled(expected: expected, successor: successor, observed: r) {
-        Present { value: s } => ObservedFinished { answer: s }
-        Absent => ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; the readback did not resolve the successor"], "") as NonEmptyStr, expected: expected, attempted_successor: successor } }
+        std.optional.Present { value: s } => std.delivery.ObservedFinished { answer: s }
+        std.optional.Absent => std.delivery.ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; the readback did not resolve the successor"], "") as std.types.NonEmptyStr, expected: expected, attempted_successor: successor } }
       }
-    Present { value: FabricHeadReadRefused { fault: _ } } => ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; the head readback was refused"], "") as NonEmptyStr, expected: expected, attempted_successor: successor } }
-    Absent => ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; no readback was taken"], "") as NonEmptyStr, expected: expected, attempted_successor: successor } }
+    std.optional.Present { value: std.fabric_storage.FabricHeadReadRefused { fault: _ } } => std.delivery.ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; the head readback was refused"], "") as std.types.NonEmptyStr, expected: expected, attempted_successor: successor } }
+    std.optional.Absent => std.delivery.ReadbackUnavailable { cause: R2HeadUnanswered { cause: join([cause as String, "; no readback was taken"], "") as std.types.NonEmptyStr, expected: expected, attempted_successor: successor } }
   }
 }
 
-fn r2_head_observed_to_settled(expected: FabricHeadExpectation, successor: FabricHeadReading, observed: FabricHeadReading) -> R2HeadSettled? {
+fn r2_head_observed_to_settled(expected: std.fabric_storage.FabricHeadExpectation, successor: std.fabric_storage.FabricHeadReading, observed: std.fabric_storage.FabricHeadReading) -> R2HeadSettled? {
   if r2_head_reading_eq(a: observed, b: successor) {
     match successor {
-      FabricHeadAt { object: o, generation: g } => Present { value: R2HeadAdvancedTo { object: o, generation: g } }
-      FabricHeadAbsent => none
+      std.fabric_storage.FabricHeadAt { object: o, generation: g } => std.optional.Present { value: R2HeadAdvancedTo { object: o, generation: g } }
+      std.fabric_storage.FabricHeadAbsent => none
     }
   } else if r2_head_other_object_at_successor_generation(observed: observed, successor: successor) {
-    Present { value: R2HeadMovedFrom { expected: expected, observed: observed } }
+    std.optional.Present { value: R2HeadMovedFrom { expected: expected, observed: observed } }
   } else {
     none
   }
 }
 
-fn r2_head_lost_race(expected: FabricHeadExpectation, successor: FabricHeadReading, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+fn r2_head_lost_race(expected: std.fabric_storage.FabricHeadExpectation, successor: std.fabric_storage.FabricHeadReading, readback: std.fabric_storage.FabricHeadRead?, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   match readback {
-    Present { value: FabricHeadObserved { reading: r } } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadMovedFrom { expected: expected, observed: r }), credential: credential, staging: staging)
-    Present { value: FabricHeadReadRefused { fault: f } } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: f }), credential: credential, staging: staging)
-    Absent => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a 412 was answered but the head was not read back" } } }), credential: credential, staging: staging)
+    std.optional.Present { value: std.fabric_storage.FabricHeadObserved { reading: r } } => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadMovedFrom { expected: expected, observed: r }), credential: credential, staging: staging)
+    std.optional.Present { value: std.fabric_storage.FabricHeadReadRefused { fault: f } } => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadStoreRefused { fault: f }), credential: credential, staging: staging)
+    std.optional.Absent => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadStoreRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "a 412 was answered but the head was not read back" } } }), credential: credential, staging: staging)
   }
 }
 
-fn r2_head_successor_known(successor: FabricHeadReading, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+fn r2_head_successor_known(successor: std.fabric_storage.FabricHeadReading, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   match successor {
-    FabricHeadAt { object: o, generation: g } => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: o, generation: g }), credential: credential, staging: staging)
-    FabricHeadAbsent => r2_head_advance_step(delivery: settled_by_answer(answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }), credential: credential, staging: staging)
+    std.fabric_storage.FabricHeadAt { object: o, generation: g } => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadAdvancedTo { object: o, generation: g }), credential: credential, staging: staging)
+    std.fabric_storage.FabricHeadAbsent => r2_head_advance_step(delivery: std.delivery.settled_by_answer(answer: R2HeadStoreRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }), credential: credential, staging: staging)
   }
 }
 
-fn r2_head_other_object_at_successor_generation(observed: FabricHeadReading, successor: FabricHeadReading) -> Bool {
+fn r2_head_other_object_at_successor_generation(observed: std.fabric_storage.FabricHeadReading, successor: std.fabric_storage.FabricHeadReading) -> Bool {
   match observed {
-    FabricHeadAbsent => false
-    FabricHeadAt { object: o, generation: g } =>
+    std.fabric_storage.FabricHeadAbsent => false
+    std.fabric_storage.FabricHeadAt { object: o, generation: g } =>
       match successor {
-        FabricHeadAbsent => false
-        FabricHeadAt { object: so, generation: sg } => cas_generation_count(g: g) == cas_generation_count(g: sg) && !fabric_object_ref_eq(a: o, b: so)
+        std.fabric_storage.FabricHeadAbsent => false
+        std.fabric_storage.FabricHeadAt { object: so, generation: sg } => std.durable_compare_and_set.cas_generation_count(g: g) == std.durable_compare_and_set.cas_generation_count(g: sg) && !std.fabric_storage.fabric_object_ref_eq(a: o, b: so)
       }
   }
 }
 
-fn r2_head_settled_fabric_advance(settled: R2HeadSettled) -> FabricHeadAdvance? {
+fn r2_head_settled_fabric_advance(settled: R2HeadSettled) -> std.fabric_storage.FabricHeadAdvance? {
   match settled {
-    R2HeadAdvancedTo { object: o, generation: g } => Present { value: FabricHeadAdvanced { object: o, generation: g } }
-    R2HeadMovedFrom { expected: e, observed: r } => Present { value: FabricHeadMoved { expected: e, observed: r } }
-    R2HeadStoreRefused { fault: f } => Present { value: FabricHeadAdvanceRefused { fault: f } }
+    R2HeadAdvancedTo { object: o, generation: g } => std.optional.Present { value: std.fabric_storage.FabricHeadAdvanced { object: o, generation: g } }
+    R2HeadMovedFrom { expected: e, observed: r } => std.optional.Present { value: std.fabric_storage.FabricHeadMoved { expected: e, observed: r } }
+    R2HeadStoreRefused { fault: f } => std.optional.Present { value: std.fabric_storage.FabricHeadAdvanceRefused { fault: f } }
   }
 }
 
-fn r2_head_fabric_advance(admitted: R2HeadCasAdmitted, result: R2HeadAdvance) -> FabricHeadAdvance? {
+fn r2_head_fabric_advance(admitted: R2HeadCasAdmitted, result: R2HeadAdvance) -> std.fabric_storage.FabricHeadAdvance? {
   match result.verdict {
     R2HeadPreconditionRefused { cause: _ } => none
     R2HeadAdvanceUnwritten { settled: s } => r2_head_settled_fabric_advance(settled: s)
     R2HeadAdvanceStep { delivery: _delivery } =>
       match _delivery {
-        Uncertain { cause: _ } => none
-        ProvenNotSent { cause: _ } => none
-        Answered { answer: s, running: _ } => r2_head_settled_fabric_advance(settled: s)
+        std.delivery.Uncertain { cause: _ } => none
+        std.delivery.ProvenNotSent { cause: _ } => none
+        std.delivery.Answered { answer: s, running: _ } => r2_head_settled_fabric_advance(settled: s)
     }
   }
 }
 
 type R2HeadObservation {
   observed: R2HeadObserved
-  staging: R2StagingCustody
+  staging: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody
 }
 
-fn r2_head_observe(binding: R2HeadBinding, token_source: AccessTokenSource) -> R2HeadObservation {
-  let fetch = r2_fetch_into_staging(target: r2_head_read_target(binding: binding), token_source: token_source)
+fn r2_head_observe(binding: R2HeadBinding, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> R2HeadObservation {
+  let fetch = gunbc.cloudflare.r2_staged_transfer.r2_fetch_into_staging(target: r2_head_read_target(binding: binding), token_source: token_source)
   match fetch {
-    R2FetchStaged { staged_path: p, staging_dir: d, tag: _ } => {
-      let read = Filesystem.Read(path: p as String)
-      let observed = r2_head_observed_of(fetch: fetch, body: if read.success { Present { value: read.content } } else { none })
-      R2HeadObservation { observed: observed, staging: r2_release_staging(dir: d) }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchStaged { staged_path: p, staging_dir: d, tag: _ } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: p as String)
+      let observed = r2_head_observed_of(fetch: fetch, body: if read.success { std.optional.Present { value: read.content } } else { none })
+      R2HeadObservation { observed: observed, staging: gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: d) }
     }
-    R2FetchObjectAbsent { staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
-    R2FetchStoreRefused { cause: _, staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
-    R2FetchTransportUnanswered { cause: _, staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
-    R2FetchLocalFailure { cause: _, staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: _, staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchTransportUnanswered { cause: _, staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: _, staging: c } => R2HeadObservation { observed: r2_head_observed_of(fetch: fetch, body: none), staging: c }
   }
 }
 
 type R2HeadReadResult {
-  read: FabricHeadRead
-  staging: R2StagingCustody
+  read: std.fabric_storage.FabricHeadRead
+  staging: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody
 }
 
-fn r2_head_read(binding: R2HeadBinding, token_source: AccessTokenSource) -> R2HeadReadResult {
+fn r2_head_read(binding: R2HeadBinding, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> R2HeadReadResult {
   let o = r2_head_observe(binding: binding, token_source: token_source)
   R2HeadReadResult { read: r2_head_observed_reading(observed: o.observed), staging: o.staging }
 }
 
 
-fn r2_head_advance(binding: R2HeadBinding, expected: FabricHeadExpectation, to: FabricObjectRef, token_source: AccessTokenSource) -> R2HeadAdvance {
+fn r2_head_advance(binding: R2HeadBinding, expected: std.fabric_storage.FabricHeadExpectation, to: std.fabric_storage.FabricObjectRef, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> R2HeadAdvance {
   let first = r2_head_observe(binding: binding, token_source: token_source)
   match r2_head_advance_plan(expected: expected, observed: first.observed, to: to) {
-    R2HeadAdvanceSettledUnwritten { settled: s } => r2_head_advance_unwritten(settled: s, credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
+    R2HeadAdvanceSettledUnwritten { settled: s } => r2_head_advance_unwritten(settled: s, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
     R2HeadAdvancePut { successor: s, precondition: pre } => {
-      let staging = shell.Mktemp.Dir()
+      let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false {
-        r2_head_advance_precondition(cause: "no private directory could be minted to stage the head body; nothing was put" as NonEmptyStr, credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
+        r2_head_advance_precondition(cause: "no private directory could be minted to stage the head body; nothing was put" as std.types.NonEmptyStr, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
       } else {
-        let dir = staging.path as NonEmptyStr
+        let dir = staging.path as std.types.NonEmptyStr
         let path = join([dir as String, "/head"], "")
-        let w = Filesystem.Write(path: path, content: r2_head_body(reading: s) as String)
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: r2_head_body(reading: s) as String)
         if w.success == false {
-          r2_head_advance_precondition(cause: concat("the head body could not be staged: ", w.error) as NonEmptyStr, credential: WriteCredentialShredded, staging: r2_head_staging_join(a: r2_head_staging_of(custody: first.staging), b: r2_head_staging_of(custody: r2_release_staging(dir: dir))))
+          r2_head_advance_precondition(cause: concat("the head body could not be staged: ", w.error) as std.types.NonEmptyStr, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: r2_head_staging_join(a: r2_head_staging_of(custody: first.staging), b: r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: dir))))
         } else {
-          let put = r2_put_staged_file(target: r2_head_write_target(binding: binding, precondition: pre), local_path: path as FilePath, token_source: token_source)
-          let put_staging = r2_release_staging(dir: dir)
+          let put = gunbc.cloudflare.r2_staged_transfer.r2_put_staged_file(target: r2_head_write_target(binding: binding, precondition: pre), local_path: path as std.types.FilePath, token_source: token_source)
+          let put_staging = gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: dir)
           let readback = match put.verdict {
-            Answered { answer: R2ObjectStored { tag: _ }, running: _ } => none
-            Answered { answer: R2PutStoreRefused { cause: _ }, running: _ } => none
-            ProvenNotSent { cause: _ } => none
-            Answered { answer: R2ObjectAlreadyPresent, running: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
-            Answered { answer: R2ObjectTagMoved, running: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
-            Uncertain { cause: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectStored { tag: _ }, running: _ } => none
+            std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: _ }, running: _ } => none
+            std.delivery.ProvenNotSent { cause: _ } => none
+            std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectAlreadyPresent, running: _ } => std.optional.Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectTagMoved, running: _ } => std.optional.Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            std.delivery.Uncertain { cause: _ } => std.optional.Present { value: r2_head_observe(binding: binding, token_source: token_source) }
           }
-          let readback_staging = match readback { Present { value: o } => o.staging  Absent => R2StagingNotCreated }
+          let readback_staging = match readback { std.optional.Present { value: o } => o.staging  std.optional.Absent => gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated }
           r2_head_result_of(
             expected: expected,
             successor: s,
             verdict: put.verdict,
-            readback: match readback { Present { value: o } => Present { value: r2_head_observed_reading(observed: o.observed) }  Absent => none },
+            readback: match readback { std.optional.Present { value: o } => std.optional.Present { value: r2_head_observed_reading(observed: o.observed) }  std.optional.Absent => none },
             credential: put.credential,
             staging: r2_head_staging_join(a: r2_head_staging_of(custody: first.staging), b: r2_head_staging_join(a: r2_head_staging_of(custody: put_staging), b: r2_head_staging_of(custody: readback_staging))),
           )

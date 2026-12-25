@@ -1,37 +1,17 @@
 module gunbc.fabric.fabric_executor_class
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import product.fabric.work {
-  CapacityClass, ControlPlaneCapacity, CustomerExecutableCapacity,
-  ExecutionRequirements, capacity_class_eq, capacity_class_wire,
-}
-import gunbc.runner.runner_slot_allocation { identity_is_workspace_execution_member }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import product.host_identity { HostIdentity, host_identity_eq }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_c7692b }
-
 type ExecutorSanction
-  = ExecutorSanctioned { executor: NonEmptyStr, sanctioned: CapacityClass }
-  | ExecutorUnclassified { executor: NonEmptyStr }
+  = ExecutorSanctioned { executor: std.types.NonEmptyStr, sanctioned: product.fabric.work.CapacityClass }
+  | ExecutorUnclassified { executor: std.types.NonEmptyStr }
 
-fn fleet_cell_sanction(slot: RunnerSlotIdentity) -> ExecutorSanction {
-  ExecutorSanctioned {
-    executor: runner_slot_storage_key(slot: slot) as NonEmptyStr,
-    sanctioned: if identity_is_workspace_execution_member(identity: slot) { CustomerExecutableCapacity } else { ControlPlaneCapacity },
-  }
-}
-
-fn executor_sanction_matches(sanction: ExecutorSanction, executor: NonEmptyStr) -> Bool {
+fn executor_sanction_matches(sanction: ExecutorSanction, executor: std.types.NonEmptyStr) -> Bool {
   match sanction {
     ExecutorSanctioned { executor: e, sanctioned: _ } => (e as String) == (executor as String)
     ExecutorUnclassified { executor: e } => (e as String) == (executor as String)
   }
 }
 
-fn sanction_lookup(roster: List<ExecutorSanction>, executor: NonEmptyStr) -> ExecutorSanction {
+fn sanction_lookup(roster: std.types.List<ExecutorSanction>, executor: std.types.NonEmptyStr) -> ExecutorSanction {
   fold(
     roster,
     init: ExecutorUnclassified { executor: executor },
@@ -41,23 +21,23 @@ fn sanction_lookup(roster: List<ExecutorSanction>, executor: NonEmptyStr) -> Exe
 }
 
 type CapacityClassAdmission
-  = CapacityClassAdmitted { executor: NonEmptyStr, class: CapacityClass }
+  = CapacityClassAdmitted { executor: std.types.NonEmptyStr, class: product.fabric.work.CapacityClass }
   | CapacityClassRefused {
-      executor: NonEmptyStr,
-      required: CapacityClass,
-      sanctioned: CapacityClass,
+      executor: std.types.NonEmptyStr,
+      required: product.fabric.work.CapacityClass,
+      sanctioned: product.fabric.work.CapacityClass,
     }
-  | ExecutorNotClassified { executor: NonEmptyStr }
+  | ExecutorNotClassified { executor: std.types.NonEmptyStr }
 
 fn admit_executor_capacity(
-  requirements: ExecutionRequirements,
-  roster: List<ExecutorSanction>,
-  executor: NonEmptyStr,
+  requirements: product.fabric.work.ExecutionRequirements,
+  roster: std.types.List<ExecutorSanction>,
+  executor: std.types.NonEmptyStr,
 ) -> CapacityClassAdmission {
   match sanction_lookup(roster: roster, executor: executor) {
     ExecutorUnclassified { executor: e } => ExecutorNotClassified { executor: e }
     ExecutorSanctioned { executor: e, sanctioned: s } =>
-      if capacity_class_eq(left: requirements.capacity_class, right: s) {
+      if product.fabric.work.capacity_class_eq(left: requirements.capacity_class, right: s) {
         CapacityClassAdmitted { executor: e, class: s }
       } else {
         CapacityClassRefused {
@@ -69,110 +49,110 @@ fn admit_executor_capacity(
   }
 }
 
-fn capacity_admission_wire(admission: CapacityClassAdmission) -> NonEmptyStr {
+fn capacity_admission_wire(admission: CapacityClassAdmission) -> std.types.NonEmptyStr {
   match admission {
     CapacityClassAdmitted { executor: e, class: c } =>
-      concat(concat(concat("admitted ", e as String), " as "), capacity_class_wire(c: c) as String) as NonEmptyStr
+      concat(concat(concat("admitted ", e as String), " as "), product.fabric.work.capacity_class_wire(c: c) as String) as std.types.NonEmptyStr
     CapacityClassRefused { executor: e, required: r, sanctioned: s } =>
       concat(
-        concat(concat(concat("refused ", e as String), ": work requires "), capacity_class_wire(c: r) as String),
-        concat(", executor is sanctioned for ", capacity_class_wire(c: s) as String),
-      ) as NonEmptyStr
+        concat(concat(concat("refused ", e as String), ": work requires "), product.fabric.work.capacity_class_wire(c: r) as String),
+        concat(", executor is sanctioned for ", product.fabric.work.capacity_class_wire(c: s) as String),
+      ) as std.types.NonEmptyStr
     ExecutorNotClassified { executor: e } =>
-      concat(concat("refused ", e as String), ": no fleet classification for this executor") as NonEmptyStr
+      concat(concat("refused ", e as String), ": no fleet classification for this executor") as std.types.NonEmptyStr
   }
 }
 
 type ExecutorExecutionClass {
-  host: HostIdentity
-  architecture: Architecture
+  host: product.host_identity.HostIdentity
+  architecture: extdeps.toolchain.types.Architecture
   standing: ExecutionClassStanding
 }
 
-data executor_execution_class_roster: List<ExecutorExecutionClass> = [
+data executor_execution_class_roster: std.types.List<ExecutorExecutionClass> = [
   ExecutorExecutionClass {
-    host: operator_host_srv1,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.fleet.gpu_interconnect_observation", decl_name: "gpu_interconnect_observation"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.fleet.gpu_interconnect_observation", decl_name: "gpu_interconnect_observation"),
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_srv2,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassExpected {
-      catalog: decl_ref(module_path: "extdeps.cpu.ampere", decl_name: "altra_max_m12830_catalog"),
+      catalog: std.decl_ref.decl_ref(module_path: "extdeps.cpu.ampere", decl_name: "altra_max_m12830_catalog"),
       what_would_ground_it: "a dmidecode -t processor receipt on srv2 naming the Altra Max, or the arm64-only docker-ce pocket route srv3 already has",
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_srv3,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.runner.runner_host_deploy", decl_name: "runner_host_gpu_container_toolchain_rows"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_deploy", decl_name: "runner_host_gpu_container_toolchain_rows"),
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_srv4,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "restricted_compile_measured_memory_peak"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "restricted_compile_measured_memory_peak"),
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_e2d4b7,
-    architecture: X86_64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    architecture: extdeps.toolchain.types.X86_64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.machine_intake.h11ssl_x86_bringup_frontier", decl_name: "h11ssl_x86_bringup_frontier"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.h11ssl_x86_bringup_frontier", decl_name: "h11ssl_x86_bringup_frontier"),
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_3598aa,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "srv14_cpu"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "srv14_cpu"),
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_33d28b,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "sam_host"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "sam_host"),
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_021171,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "host_021171_cpu"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "host_021171_cpu"),
     },
   },
   ExecutorExecutionClass {
-    host: operator_host_c7692b,
-    architecture: Aarch64,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+    architecture: extdeps.toolchain.types.Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "john_tok_host"),
+      evidence: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "john_tok_host"),
     },
   },
 ]
 
 type ExecutionClassStanding
-  = ExecutionClassObserved { evidence: DeclarationRef }
-  | ExecutionClassExpected { catalog: DeclarationRef, what_would_ground_it: NonEmptyStr }
+  = ExecutionClassObserved { evidence: std.decl_ref.DeclarationRef }
+  | ExecutionClassExpected { catalog: std.decl_ref.DeclarationRef, what_would_ground_it: std.types.NonEmptyStr }
 
 type HostArchitecture
-  = HostArchitectureKnown { host: HostIdentity, arch: Architecture }
-  | HostArchitectureUnclassified { host: HostIdentity }
+  = HostArchitectureKnown { host: product.host_identity.HostIdentity, arch: extdeps.toolchain.types.Architecture }
+  | HostArchitectureUnclassified { host: product.host_identity.HostIdentity }
 
 fn host_execution_architecture(
-  roster: List<ExecutorExecutionClass>,
-  host: HostIdentity,
+  roster: std.types.List<ExecutorExecutionClass>,
+  host: product.host_identity.HostIdentity,
 ) -> HostArchitecture {
   fold(
     roster,
     init: HostArchitectureUnclassified { host: host },
     f: (acc, row) =>
-      if host_identity_eq(a: row.host, b: host) {
+      if product.host_identity.host_identity_eq(a: row.host, b: host) {
         HostArchitectureKnown { host: host, arch: row.architecture }
       } else {
         acc
@@ -180,38 +160,38 @@ fn host_execution_architecture(
   )
 }
 
-fn executor_host_architecture(host: HostIdentity) -> HostArchitecture {
+fn executor_host_architecture(host: product.host_identity.HostIdentity) -> HostArchitecture {
   host_execution_architecture(roster: executor_execution_class_roster, host: host)
 }
 
 type ExecutionClassAdmission
-  = ExecutionClassAdmitted { host: HostIdentity, host_arch: Architecture }
+  = ExecutionClassAdmitted { host: product.host_identity.HostIdentity, host_arch: extdeps.toolchain.types.Architecture }
   | ExecutionClassArchitectureRefused {
-      host: HostIdentity,
-      required: Architecture,
-      host_arch: Architecture,
+      host: product.host_identity.HostIdentity,
+      required: extdeps.toolchain.types.Architecture,
+      host_arch: extdeps.toolchain.types.Architecture,
     }
-  | ExecutionClassUnclassified { host: HostIdentity, required: Architecture? }
+  | ExecutionClassUnclassified { host: product.host_identity.HostIdentity, required: extdeps.toolchain.types.Architecture? }
 
-fn execution_class_required_architecture(requirements: ExecutionRequirements) -> Optional<Architecture> {
+fn execution_class_required_architecture(requirements: product.fabric.work.ExecutionRequirements) -> std.optional.Optional<extdeps.toolchain.types.Architecture> {
   match requirements.shape.envelope.cpu {
-    Present { value: cpu } => cpu.architecture
-    Absent => Absent
+    std.optional.Present { value: cpu } => cpu.architecture
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 fn admit_execution_class(
-  requirements: ExecutionRequirements,
-  roster: List<ExecutorExecutionClass>,
-  host: HostIdentity,
+  requirements: product.fabric.work.ExecutionRequirements,
+  roster: std.types.List<ExecutorExecutionClass>,
+  host: product.host_identity.HostIdentity,
 ) -> ExecutionClassAdmission {
   match execution_class_required_architecture(requirements: requirements) {
-    Absent =>
+    std.optional.Absent =>
       match host_execution_architecture(roster: roster, host: host) {
         HostArchitectureKnown { host: h, arch: a } => ExecutionClassAdmitted { host: h, host_arch: a }
-        HostArchitectureUnclassified { host: h } => ExecutionClassUnclassified { host: h, required: Absent }
+        HostArchitectureUnclassified { host: h } => ExecutionClassUnclassified { host: h, required: std.optional.Absent }
       }
-    Present { value: required } =>
+    std.optional.Present { value: required } =>
       match host_execution_architecture(roster: roster, host: host) {
         HostArchitectureKnown { host: h, arch: a } =>
           if required == a {
@@ -220,7 +200,7 @@ fn admit_execution_class(
             ExecutionClassArchitectureRefused { host: h, required: required, host_arch: a }
           }
         HostArchitectureUnclassified { host: h } =>
-          ExecutionClassUnclassified { host: h, required: Present { value: required } }
+          ExecutionClassUnclassified { host: h, required: std.optional.Present { value: required } }
       }
   }
 }
@@ -230,27 +210,27 @@ fn execution_class_admission_wire(admission: ExecutionClassAdmission) -> String 
     ExecutionClassAdmitted { host: h, host_arch: a } =>
       concat(
         concat(concat("admitted ", h as String), " executes "),
-        architecture_diagnostic_name(arch: a) as String,
+        extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String,
       )
     ExecutionClassArchitectureRefused { host: h, required: r, host_arch: a } =>
       concat(
         concat(
           concat(concat("refused ", h as String), ": work requires "),
-          architecture_diagnostic_name(arch: r) as String,
+          extdeps.toolchain.types.architecture_diagnostic_name(arch: r) as String,
         ),
-        concat(", host executes ", architecture_diagnostic_name(arch: a) as String),
+        concat(", host executes ", extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String),
       )
     ExecutionClassUnclassified { host: h, required: r } =>
       match r {
-        Present { value: required } =>
+        std.optional.Present { value: required } =>
           concat(
             concat(
               concat(concat("refused ", h as String), ": no fleet execution class for this host; work requires "),
-              architecture_diagnostic_name(arch: required) as String,
+              extdeps.toolchain.types.architecture_diagnostic_name(arch: required) as String,
             ),
             " and the host is unclassified",
           )
-        Absent =>
+        std.optional.Absent =>
           concat(concat("refused ", h as String), ": no fleet execution class for this host")
       }
   }

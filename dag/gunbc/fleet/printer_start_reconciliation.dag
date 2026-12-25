@@ -1,27 +1,15 @@
 module gunbc.fleet.printer_start_reconciliation
 
-import std.types {String,NonEmptyStr,Bool,Int}
-import std.process {ProcessExit,ExitSuccess,exit_failure}
-import extdeps.tools.sleep
-import extdeps.languages.json.emit {json_object,json_kv,json_string,serialize_json}
-import extdeps.shell.exec {ProcessOutputPresent,ProcessOutputAbsent,ProcessRefused}
-import gunbc.fleet.printer_job_monitor {observe_job,JobRunning,JobPaused,JobFailed,JobCompletedAwaitingInspection,JobUnresolved}
-import gunbc.fleet.fleet_printer_access {PrinterCredentialSession,session_printer}
-import gunbc.fleet.printer_report {report_once_using_session}
-import gunbc.fleet.printer_receipt {write_receipt,write_receipt_at}
-import gunbc.auth.access_token_source {AccessTokenSource}
-import gunbc.fleet.printer_start_evidence_store {StartEvidenceStore,start_evidence_record}
-import gunbc.durable_create_once { CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused }
 
 type StartObservation = ExpectedProjectRunning | ExpectedProjectBlocked | StartUnresolved
 
 fn observe_start(text:String,remote:String) -> StartObservation {
- match observe_job(text:text,remote:remote) {
-  JobRunning=>ExpectedProjectRunning
-  JobPaused=>ExpectedProjectBlocked
-  JobFailed=>ExpectedProjectBlocked
-  JobCompletedAwaitingInspection=>StartUnresolved
-  JobUnresolved=>StartUnresolved
+ match gunbc.fleet.printer_job_monitor.observe_job(text:text,remote:remote) {
+  gunbc.fleet.printer_job_monitor.JobRunning=>ExpectedProjectRunning
+  gunbc.fleet.printer_job_monitor.JobPaused=>ExpectedProjectBlocked
+  gunbc.fleet.printer_job_monitor.JobFailed=>ExpectedProjectBlocked
+  gunbc.fleet.printer_job_monitor.JobCompletedAwaitingInspection=>StartUnresolved
+  gunbc.fleet.printer_job_monitor.JobUnresolved=>StartUnresolved
  }
 }
 
@@ -35,21 +23,21 @@ fn reconcile_step(observation:StartObservation,remaining:Int) -> ReconcileStep {
  }
 }
 
-fn reconcile_start(session:PrinterCredentialSession,remote:NonEmptyStr,version:String,digest:String,credential_source:PrinterCredentialSource,evidence_prefix:String,evidence_store:StartEvidenceStore,claim_key:NonEmptyStr,publish_standing:String,cleanup_issue:String) -> ProcessExit {
+fn reconcile_start(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,remote:std.types.NonEmptyStr,version:String,digest:String,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,evidence_prefix:String,evidence_store:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,claim_key:std.types.NonEmptyStr,publish_standing:String,cleanup_issue:String) -> std.process.ProcessExit {
  reconcile_reads(session:session,remote:remote,version:version,digest:digest,credential_source:credential_source,evidence_prefix:evidence_prefix,evidence_store:evidence_store,claim_key:claim_key,publish_standing:publish_standing,cleanup_issue:cleanup_issue,remaining:8)
 }
-fn reconcile_reads(session:PrinterCredentialSession,remote:NonEmptyStr,version:String,digest:String,credential_source:PrinterCredentialSource,evidence_prefix:String,evidence_store:StartEvidenceStore,claim_key:NonEmptyStr,publish_standing:String,cleanup_issue:String,remaining:Int) -> ProcessExit {
- let response=report_once_using_session(session:session)
- let text=match response {ProcessOutputPresent {text:t}=>t ProcessOutputAbsent=>"" ProcessRefused {exit_code:_,stderr:e}=>serialize_json(v:json_object(members:[json_kv(key:"read_refused",value:json_string(s:e))]))}
+fn reconcile_reads(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,remote:std.types.NonEmptyStr,version:String,digest:String,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,evidence_prefix:String,evidence_store:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,claim_key:std.types.NonEmptyStr,publish_standing:String,cleanup_issue:String,remaining:Int) -> std.process.ProcessExit {
+ let response=gunbc.fleet.printer_report.report_once_using_session(session:session)
+ let text=match response {extdeps.shell.exec.ProcessOutputPresent {text:t}=>t extdeps.shell.exec.ProcessOutputAbsent=>"" extdeps.shell.exec.ProcessRefused {exit_code:_,stderr:e}=>extdeps.languages.json.emit.serialize_json(v:extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"read_refused",value:extdeps.languages.json.emit.json_string(s:e))]))}
  let read=9-remaining
- let evidence=match start_evidence_record(store:evidence_store,claim_key:claim_key,read:read,content:text) {
-  CreateOnceRecorded {path:p}=>p
-  CreateOnceAlreadyRecorded {path:p}=>return exit_failure(reason:concat("Post-start evidence already retained at ",concat(p,"; refusing to overwrite; claim retained, DO NOT REPLAY")))
-  CreateOnceRefused {path:p,cause:c}=>return exit_failure(reason:join(["Cannot retain post-start evidence at ",p,": ",c,"; claim retained, DO NOT REPLAY"],""))
+ let evidence=match gunbc.fleet.printer_start_evidence_store.start_evidence_record(store:evidence_store,claim_key:claim_key,read:read,content:text) {
+  gunbc.durable_create_once.CreateOnceRecorded {path:p}=>p
+  gunbc.durable_create_once.CreateOnceAlreadyRecorded {path:p}=>return std.process.exit_failure(reason:concat("Post-start evidence already retained at ",concat(p,"; refusing to overwrite; claim retained, DO NOT REPLAY")))
+  gunbc.durable_create_once.CreateOnceRefused {path:p,cause:c}=>return std.process.exit_failure(reason:join(["Cannot retain post-start evidence at ",p,": ",c,"; claim retained, DO NOT REPLAY"],""))
  }
  match reconcile_step(observation:observe_start(text:text,remote:remote as String),remaining:remaining) {
   ReadAgain {remaining:n}=>{
-   if !sleep.Delay.Seconds(seconds:"5").success {return finish_reconciliation(session:session,remote:remote,version:version,digest:digest,credential_source:credential_source,evidence:evidence,publish_standing:publish_standing,cleanup_issue:cleanup_issue,outcome:"uncertain: observation delay failed",confirmed:false,evidence_prefix:evidence_prefix)}
+   if !extdeps.tools.sleep.sleep.Delay.Seconds(seconds:"5").success {return finish_reconciliation(session:session,remote:remote,version:version,digest:digest,credential_source:credential_source,evidence:evidence,publish_standing:publish_standing,cleanup_issue:cleanup_issue,outcome:"uncertain: observation delay failed",confirmed:false,evidence_prefix:evidence_prefix)}
    reconcile_reads(session:session,remote:remote,version:version,digest:digest,credential_source:credential_source,evidence_prefix:evidence_prefix,evidence_store:evidence_store,claim_key:claim_key,publish_standing:publish_standing,cleanup_issue:cleanup_issue,remaining:n)
   }
   ConfirmRunning=>finish_reconciliation(session:session,remote:remote,version:version,digest:digest,credential_source:credential_source,evidence:evidence,publish_standing:publish_standing,cleanup_issue:cleanup_issue,outcome:"running-confirmed",confirmed:true,evidence_prefix:evidence_prefix)
@@ -57,10 +45,10 @@ fn reconcile_reads(session:PrinterCredentialSession,remote:NonEmptyStr,version:S
   StopUncertain=>finish_reconciliation(session:session,remote:remote,version:version,digest:digest,credential_source:credential_source,evidence:evidence,publish_standing:publish_standing,cleanup_issue:cleanup_issue,outcome:"uncertain: observation budget exhausted",confirmed:false,evidence_prefix:evidence_prefix)
  }
 }
-fn finish_reconciliation(session:PrinterCredentialSession,remote:NonEmptyStr,version:String,digest:String,credential_source:PrinterCredentialSource,evidence:String,publish_standing:String,cleanup_issue:String,outcome:String,confirmed:Bool,evidence_prefix:String) -> ProcessExit {
+fn finish_reconciliation(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,remote:std.types.NonEmptyStr,version:String,digest:String,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,evidence:String,publish_standing:String,cleanup_issue:String,outcome:String,confirmed:Bool,evidence_prefix:String) -> std.process.ProcessExit {
  let standing=join([outcome,"; publisher: ",publish_standing,"; cleanup: ",cleanup_issue,"; evidence: ",evidence],"")
- match write_receipt_at(path:concat(evidence_prefix,".receipt.json"),printer:session_printer(s:session),standing:standing,version:version,remote:remote as String,digest:digest,credential_source:credential_source) {
-  ExitSuccess=>if confirmed && cleanup_issue=="" {write_receipt(printer:session_printer(s:session),standing:standing,version:version,remote:remote as String,digest:digest,credential_source:credential_source)} else {exit_failure(reason:concat(standing,"; claim retained, DO NOT REPLAY"))}
+ match gunbc.fleet.printer_receipt.write_receipt_at(path:concat(evidence_prefix,".receipt.json"),printer:gunbc.fleet.fleet_printer_access.session_printer(s:session),standing:standing,version:version,remote:remote as String,digest:digest,credential_source:credential_source) {
+  std.process.ExitSuccess=>if confirmed && cleanup_issue=="" {gunbc.fleet.printer_receipt.write_receipt(printer:gunbc.fleet.fleet_printer_access.session_printer(s:session),standing:standing,version:version,remote:remote as String,digest:digest,credential_source:credential_source)} else {std.process.exit_failure(reason:concat(standing,"; claim retained, DO NOT REPLAY"))}
   other=>other
  }
 }

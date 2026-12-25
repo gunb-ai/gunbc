@@ -1,42 +1,34 @@
 module extdeps.posix.getconf
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { Bool, Int, Unit }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import std.types { NonEmptyStr }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/getconf.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.posix.getconf",
       decl_name: "posix.Getconf",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn getconf_program() -> ProgramIdentity = uncataloged_program(invocation: "getconf")
+fn getconf_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "getconf")
 
-fn getconf_clock_ticks_command() -> ArgvCommand {
-  argv_command(program: getconf_program(), arguments: ["CLK_TCK"])
+fn getconf_clock_ticks_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: getconf_program(), arguments: ["CLK_TCK"])
 }
 
-fn getconf_online_processors_command() -> ArgvCommand {
-  argv_command(program: getconf_program(), arguments: ["_NPROCESSORS_ONLN"])
+fn getconf_online_processors_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: getconf_program(), arguments: ["_NPROCESSORS_ONLN"])
 }
 
 service posix.Getconf {
@@ -60,14 +52,22 @@ service posix.Getconf {
 }
 
 type ClockTicksReading
-  = ClockTicksObserved { per_second: Int }
+  = ClockTicksObserved { per_second: std.nat.Nat }
   | ClockTicksUnparseable { field: String }
   | ClockTicksNotPositive { value: Int }
 
 fn clock_ticks_reading(stdout: String) -> ClockTicksReading {
-  let field = trim(s: stdout)
+  let field = std.algebra.trim(s: stdout)
   match parse_int(s: field) {
     Absent => ClockTicksUnparseable { field: field }
-    Present { value: n } => if n <= 0 { ClockTicksNotPositive { value: n } } else { ClockTicksObserved { per_second: n } }
+    Present { value: n } =>
+      if n <= 0 {
+        ClockTicksNotPositive { value: n }
+      } else {
+        match std.checked_arithmetic.checked_int_to_nat(n: n) {
+          Present { value: per_second } => ClockTicksObserved { per_second: per_second }
+          Absent => ClockTicksUnparseable { field: field }
+        }
+      }
   }
 }

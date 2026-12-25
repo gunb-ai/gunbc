@@ -1,102 +1,44 @@
 module gunbc.fleet.printer_project_delivery
 
-import extdeps.crypto.sha2 { sha256_hex }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.decl_ref { decl_ref }
-import gunbc.fleet.fleet_printer_access {PrinterCredentialSession,session_printer,session_credential,session_resolved_version}
-import std.types { NonEmptyStr, String, Bool, Secret, FilePath }
-import std.nat { Nat }
-import extdeps.cloud.gcp.secret_ref { SecretRef, secret_ref_version_resource }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import extdeps.tools.sha256sum {
-  Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell,
-}
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.curl { curl_ftps_upload_command }
-import extdeps.ietf.ftps {
-  FtpsEndpoint, ftps_endpoint, FtpsNegotiation, FtpsExplicit, FtpsImplicit,
-  FtpsPeerVerification, FtpsVerifyPeer, FtpsPeerVerificationDisabled,
-  ftps_default_port, ftps_verifies_peer,
-}
-import product.placement_supply { PhysicalAssetIdentity }
-import extdeps.shell
-import gunbc.auth.materialized_secret {
-  private_scoped_materialization_root, gunbc_private_materialization_dir,
-  ensure_gunbc_private_materialization_dir,
-}
-import gunbc.auth.netrc_binding {
-  NetrcBinding, with_private_netrc_binding, netrc_binding_path,
-}
-import gunbc.auth.private_secret_file {
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import extdeps.exec.command { CommandTransport }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
-import gunbc.auth.secret_ref_credential {
-  SecretCredentialFetch, SecretCredentialReady, SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused,
-  fetch_secret_ref_credential,
-}
-import gunbc.auth.access_token_source { AccessTokenSource }
-import product.network_topology {
-  NetworkEndpoint, NetworkEndpointSubject, EndpointAsset, EndpointHost,
-  EndpointSubjectUnregistered, NetworkTopology,
-  NetworkAttachmentRole, FabricationAppliance,
-  NetworkLocality, Lan,
-}
-import gunbc.fleet.fleet_intent_network { fleet_intent_network_topology }
-import gunbc.fleet.fleet_printer_access {
-  PrinterCredentialResolution, PrinterCredentialProvisioned,
-  PrinterCredentialProvisionRequired, PrinterCredentialProvisionAmbiguous,
-  PrinterCredentialObservationRefused, PrinterCredentialVersionUnrecorded,
-  PrinterCredentialMaterializationVanished,
-  PrinterCredentialLocusUndeclared, PrinterCredentialLocusConflicted,
-  observe_printer_secret_container,
-}
 
-type PrintFileNaming = NamedByContent | NamedByAttempt { attempt: NonEmptyStr }
+type PrintFileNaming = NamedByContent | NamedByAttempt { attempt: std.types.NonEmptyStr }
 
 type PrinterProjectPayload {
-  local_path: NonEmptyStr
+  local_path: std.types.NonEmptyStr
   naming: PrintFileNaming
 }
 
 type OwnedProjectRealization sole_constructor {
-  path: FilePath
+  path: std.types.FilePath
 }
 
 type IdentifiedProjectPayload sole_constructor {
   realization: OwnedProjectRealization
-  content: Digest
+  content: extdeps.crypto.hash.Digest
   naming: PrintFileNaming
 }
 
 type PayloadIdentification
   = PayloadIdentified { payload: IdentifiedProjectPayload }
-  | PayloadIdentificationRefused { local_path: NonEmptyStr, cause: NonEmptyStr }
+  | PayloadIdentificationRefused { local_path: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
   | PayloadIdentificationRefusedResidueRemains {
-      local_path: NonEmptyStr,
-      residue_path: NonEmptyStr,
-      cause: NonEmptyStr,
+      local_path: std.types.NonEmptyStr,
+      residue_path: std.types.NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
 
-fn refuse_identification(local_path: NonEmptyStr, workspace: FilePath, cause: NonEmptyStr) -> PayloadIdentification {
+fn refuse_identification(local_path: std.types.NonEmptyStr, workspace: std.types.FilePath, cause: std.types.NonEmptyStr) -> PayloadIdentification {
   identification_refusal(
     local_path: local_path,
     workspace: workspace,
     cause: cause,
-    removed: shell.Remove.RecursiveForce(path: workspace).success)
+    removed: extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success)
 }
 
 fn identification_refusal(
-  local_path: NonEmptyStr,
-  workspace: FilePath,
-  cause: NonEmptyStr,
+  local_path: std.types.NonEmptyStr,
+  workspace: std.types.FilePath,
+  cause: std.types.NonEmptyStr,
   removed: Bool,
 ) -> PayloadIdentification {
   if removed {
@@ -104,14 +46,14 @@ fn identification_refusal(
   } else {
     PayloadIdentificationRefusedResidueRemains {
       local_path: local_path,
-      residue_path: workspace as NonEmptyStr,
+      residue_path: workspace as std.types.NonEmptyStr,
       cause: residue_cause(what_failed: cause),
     }
   }
 }
 
 fn identify_project_payload(payload: PrinterProjectPayload) -> PayloadIdentification {
-  let created = shell.Mktemp.Dir()
+  let created = extdeps.shell.shell.Mktemp.Dir()
   if created.success == false {
     PayloadIdentificationRefused {
       local_path: payload.local_path,
@@ -119,23 +61,23 @@ fn identify_project_payload(payload: PrinterProjectPayload) -> PayloadIdentifica
     }
   } else {
       {
-        let destination = concat(created.path as String, "/project-payload") as FilePath
-        if shell.Copy.File(
-          source: payload.local_path as FilePath,
+        let destination = concat(created.path as String, "/project-payload") as std.types.FilePath
+        if extdeps.shell.shell.Copy.File(
+          source: payload.local_path as std.types.FilePath,
           destination: destination
         ).success == false {
           refuse_identification(
             local_path: payload.local_path,
-            workspace: created.path as FilePath,
+            workspace: created.path as std.types.FilePath,
             cause: "the project file could not be copied into the run's own materialization")
         } else {
-          match sha256sum_file_digest_via_shell(path: destination as NonEmptyStr) {
-            Sha256FileDigestUnavailable { path: _, reason: _ } =>
+          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: destination as std.types.NonEmptyStr) {
+            extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } =>
               refuse_identification(
                 local_path: payload.local_path,
-                workspace: created.path as FilePath,
+                workspace: created.path as std.types.FilePath,
                 cause: "the copied realization could not be read, so its content identity was never observed")
-            Sha256FileDigest { digest: digest } =>
+            extdeps.tools.sha256sum.Sha256FileDigest { digest: digest } =>
               PayloadIdentified {
                 payload: IdentifiedProjectPayload {
                   realization: OwnedProjectRealization { path: destination },
@@ -149,67 +91,67 @@ fn identify_project_payload(payload: PrinterProjectPayload) -> PayloadIdentifica
   }
 }
 
-fn remote_name_for_digest(content: Digest) -> NonEmptyStr {
-  concat(concat("gunbc-", content.hex as String), ".3mf") as NonEmptyStr
+fn remote_name_for_digest(content: extdeps.crypto.hash.Digest) -> std.types.NonEmptyStr {
+  concat(concat("gunbc-", content.hex as String), ".3mf") as std.types.NonEmptyStr
 }
 
-fn remote_name_for_attempt(content: Digest, attempt: NonEmptyStr) -> NonEmptyStr {
-  concat(concat("gunbc-", sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: join([attempt as String, "/", content.hex as String], ""))))), ".3mf") as NonEmptyStr
+fn remote_name_for_attempt(content: extdeps.crypto.hash.Digest, attempt: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(concat("gunbc-", extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: join([attempt as String, "/", content.hex as String], ""))))), ".3mf") as std.types.NonEmptyStr
 }
 
-fn remote_name_for(content: Digest, naming: PrintFileNaming) -> NonEmptyStr {
+fn remote_name_for(content: extdeps.crypto.hash.Digest, naming: PrintFileNaming) -> std.types.NonEmptyStr {
   match naming { NamedByContent => remote_name_for_digest(content: content) NamedByAttempt { attempt: a } => remote_name_for_attempt(content: content, attempt: a) }
 }
 
-fn project_remote_name(payload: IdentifiedProjectPayload) -> NonEmptyStr {
+fn project_remote_name(payload: IdentifiedProjectPayload) -> std.types.NonEmptyStr {
   remote_name_for(content: payload.content, naming: payload.naming)
 }
 
 type ProjectUploadReceipt sole_constructor {
-  printer: PhysicalAssetIdentity
-  uploaded_local_digest: Digest
-  remote_name: NonEmptyStr
-  endpoint_host: NonEmptyStr
-  resolved_credential_version: SmResolvedVersionIdentity
+  printer: product.placement_supply.PhysicalAssetIdentity
+  uploaded_local_digest: extdeps.crypto.hash.Digest
+  remote_name: std.types.NonEmptyStr
+  endpoint_host: std.types.NonEmptyStr
+  resolved_credential_version: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity
 }
 
-fn receipt_printer(r: ProjectUploadReceipt) -> PhysicalAssetIdentity { r.printer }
-fn receipt_uploaded_local_digest(r: ProjectUploadReceipt) -> Digest { r.uploaded_local_digest }
-fn receipt_remote_name(r: ProjectUploadReceipt) -> NonEmptyStr { r.remote_name }
+fn receipt_printer(r: ProjectUploadReceipt) -> product.placement_supply.PhysicalAssetIdentity { r.printer }
+fn receipt_uploaded_local_digest(r: ProjectUploadReceipt) -> extdeps.crypto.hash.Digest { r.uploaded_local_digest }
+fn receipt_remote_name(r: ProjectUploadReceipt) -> std.types.NonEmptyStr { r.remote_name }
 
 type ProjectDelivery
   = ProjectDelivered { receipt: ProjectUploadReceipt }
-  | ProjectDeliveryRefused { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | ProjectDeliveryUnattempted { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | ProjectTransferredCleanupRefused { receipt: ProjectUploadReceipt, cause: NonEmptyStr }
-  | ProjectDeliveryRefusedResidueRemains { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | ProjectDeliveryUnattemptedResidueRemains { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | ProjectDeliveryProvisionRequiredResidueRemains { printer: PhysicalAssetIdentity, desired: SecretRef, cause: NonEmptyStr }
-  | ProjectDeliveryProvisionRequired { printer: PhysicalAssetIdentity, desired: SecretRef }
+  | ProjectDeliveryRefused { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | ProjectDeliveryUnattempted { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | ProjectTransferredCleanupRefused { receipt: ProjectUploadReceipt, cause: std.types.NonEmptyStr }
+  | ProjectDeliveryRefusedResidueRemains { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | ProjectDeliveryUnattemptedResidueRemains { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | ProjectDeliveryProvisionRequiredResidueRemains { printer: product.placement_supply.PhysicalAssetIdentity, desired: extdeps.cloud.gcp.secret_ref.SecretRef, cause: std.types.NonEmptyStr }
+  | ProjectDeliveryProvisionRequired { printer: product.placement_supply.PhysicalAssetIdentity, desired: extdeps.cloud.gcp.secret_ref.SecretRef }
 
 type PrinterUnverifiablePeerClass
   = | PrinterCertificateSubjectIsSerialNotAddress
 
-data bambu_lan_ftps_user: NonEmptyStr = "bblp"
+data bambu_lan_ftps_user: std.types.NonEmptyStr = "bblp"
 
-fn bambu_lan_endpoint(host: NonEmptyStr) -> FtpsEndpoint<PrinterUnverifiablePeerClass> {
-  ftps_endpoint(
+fn bambu_lan_endpoint(host: std.types.NonEmptyStr) -> extdeps.ietf.ftps.FtpsEndpoint<PrinterUnverifiablePeerClass> {
+  extdeps.ietf.ftps.ftps_endpoint(
     host: host,
-    negotiation: FtpsImplicit,
-    verification: FtpsPeerVerificationDisabled {
+    negotiation: extdeps.ietf.ftps.FtpsImplicit,
+    verification: extdeps.ietf.ftps.FtpsPeerVerificationDisabled {
       peer: PrinterCertificateSubjectIsSerialNotAddress,
     },
   )
 }
 
-fn ftps_scheme(negotiation: FtpsNegotiation) -> String {
+fn ftps_scheme(negotiation: extdeps.ietf.ftps.FtpsNegotiation) -> String {
   match negotiation {
-    FtpsImplicit => "ftps://"
-    FtpsExplicit => "ftp://"
+    extdeps.ietf.ftps.FtpsImplicit => "ftps://"
+    extdeps.ietf.ftps.FtpsExplicit => "ftp://"
   }
 }
 
-fn ftps_upload_url<PeerClass>(endpoint: FtpsEndpoint<PeerClass>, remote_name: NonEmptyStr) -> String {
+fn ftps_upload_url<PeerClass>(endpoint: extdeps.ietf.ftps.FtpsEndpoint<PeerClass>, remote_name: std.types.NonEmptyStr) -> String {
   concat(
     concat(
       concat(ftps_scheme(negotiation: endpoint.negotiation), endpoint.host as String),
@@ -219,27 +161,27 @@ fn ftps_upload_url<PeerClass>(endpoint: FtpsEndpoint<PeerClass>, remote_name: No
 }
 
 fn upload_command_for<PeerClass>(
-  endpoint: FtpsEndpoint<PeerClass>,
-  local_path: NonEmptyStr,
-  remote_name: NonEmptyStr,
-  binding: NetrcBinding,
-) -> ArgvCommand {
-  curl_ftps_upload_command(
+  endpoint: extdeps.ietf.ftps.FtpsEndpoint<PeerClass>,
+  local_path: std.types.NonEmptyStr,
+  remote_name: std.types.NonEmptyStr,
+  binding: gunbc.auth.netrc_binding.NetrcBinding,
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.curl.curl_ftps_upload_command(
     url: ftps_upload_url(endpoint: endpoint, remote_name: remote_name),
     local_path: local_path as String,
-    netrc_path: netrc_binding_path(binding: binding),
-    skip_verification: ftps_verifies_peer(v: endpoint.verification) == false,
+    netrc_path: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding),
+    skip_verification: extdeps.ietf.ftps.ftps_verifies_peer(v: endpoint.verification) == false,
   )
 }
 
 fn project_upload_command<PeerClass>(
-  endpoint: FtpsEndpoint<PeerClass>,
+  endpoint: extdeps.ietf.ftps.FtpsEndpoint<PeerClass>,
   payload: IdentifiedProjectPayload,
-  binding: NetrcBinding,
-) -> ArgvCommand {
+  binding: gunbc.auth.netrc_binding.NetrcBinding,
+) -> extdeps.exec.command.ArgvCommand {
   upload_command_for(
     endpoint: endpoint,
-    local_path: payload.realization.path as NonEmptyStr,
+    local_path: payload.realization.path as std.types.NonEmptyStr,
     remote_name: project_remote_name(payload: payload),
     binding: binding,
   )
@@ -247,22 +189,22 @@ fn project_upload_command<PeerClass>(
 
 
 type PrinterAddressLookup
-  = PrinterAddressFound { address: NonEmptyStr }
-  | PrinterAddressUnknown { printer: PhysicalAssetIdentity }
-  | PrinterAddressAmbiguous { printer: PhysicalAssetIdentity }
-  | PrinterAddressWrongClass { printer: PhysicalAssetIdentity }
+  = PrinterAddressFound { address: std.types.NonEmptyStr }
+  | PrinterAddressUnknown { printer: product.placement_supply.PhysicalAssetIdentity }
+  | PrinterAddressAmbiguous { printer: product.placement_supply.PhysicalAssetIdentity }
+  | PrinterAddressWrongClass { printer: product.placement_supply.PhysicalAssetIdentity }
 
-fn endpoint_names_printer(e: NetworkEndpoint, printer: PhysicalAssetIdentity) -> Bool {
+fn endpoint_names_printer(e: product.network_topology.NetworkEndpoint, printer: product.placement_supply.PhysicalAssetIdentity) -> Bool {
   match e.subject {
-    EndpointAsset { asset: a } => a == printer
-    EndpointHost { host: _ } => false
-    EndpointSubjectUnregistered => false
+    product.network_topology.EndpointAsset { asset: a } => a == printer
+    product.network_topology.EndpointHost { host: _ } => false
+    product.network_topology.EndpointSubjectUnregistered => false
   }
 }
 
-fn endpoint_is_lan_fabrication_appliance(e: NetworkEndpoint) -> Bool {
+fn endpoint_is_lan_fabrication_appliance(e: product.network_topology.NetworkEndpoint) -> Bool {
   let role_ok = match e.role {
-    FabricationAppliance => true
+    product.network_topology.FabricationAppliance => true
     HostOperatingSystem => false
     BmcOutOfBand => false
     ContainerBridgeDefault => false
@@ -271,7 +213,7 @@ fn endpoint_is_lan_fabrication_appliance(e: NetworkEndpoint) -> Bool {
     LanGateway => false
   }
   let locality_ok = match e.locality {
-    Lan => true
+    product.network_topology.Lan => true
     Loopback => false
     Internet => false
     WslNat => false
@@ -282,8 +224,8 @@ fn endpoint_is_lan_fabrication_appliance(e: NetworkEndpoint) -> Bool {
   role_ok && locality_ok
 }
 
-fn printer_endpoint_address(printer: PhysicalAssetIdentity) -> PrinterAddressLookup {
-  let for_printer = fleet_intent_network_topology().endpoints
+fn printer_endpoint_address(printer: product.placement_supply.PhysicalAssetIdentity) -> PrinterAddressLookup {
+  let for_printer = gunbc.fleet.fleet_intent_network.fleet_intent_network_topology().endpoints
     |> filter(e => endpoint_names_printer(e: e, printer: printer))
   let admissible = for_printer |> filter(e => endpoint_is_lan_fabrication_appliance(e: e))
   match admissible |> first {
@@ -303,24 +245,24 @@ fn printer_endpoint_address(printer: PhysicalAssetIdentity) -> PrinterAddressLoo
 }
 
 fn abandon_payload(payload: IdentifiedProjectPayload) -> Bool {
-  shell.Remove.FileForce(path: payload.realization.path).success
+  extdeps.shell.shell.Remove.FileForce(path: payload.realization.path).success
 }
 
 fn refuse_and_drop(
-  printer: PhysicalAssetIdentity,
+  printer: product.placement_supply.PhysicalAssetIdentity,
   payload: IdentifiedProjectPayload,
-  cause: NonEmptyStr,
+  cause: std.types.NonEmptyStr,
 ) -> ProjectDelivery {
   refuse_and_drop_carrying(printer: printer, payload: payload, cause: cause, residue_already: false)
 }
 
 fn refuse_and_drop_carrying(
-  printer: PhysicalAssetIdentity,
+  printer: product.placement_supply.PhysicalAssetIdentity,
   payload: IdentifiedProjectPayload,
-  cause: NonEmptyStr,
+  cause: std.types.NonEmptyStr,
   residue_already: Bool,
 ) -> ProjectDelivery {
-  let removed = shell.Remove.FileForce(path: payload.realization.path).success
+  let removed = extdeps.shell.shell.Remove.FileForce(path: payload.realization.path).success
   unattempted_delivery(
     printer: printer,
     cause: cause,
@@ -331,27 +273,27 @@ fn delivery_is_clean(payload_removed: Bool, residue_already: Bool) -> Bool {
   payload_removed && residue_already == false
 }
 
-fn residue_cause(what_failed: NonEmptyStr) -> NonEmptyStr {
-  concat(what_failed as String, ", so material may remain on disk") as NonEmptyStr
+fn residue_cause(what_failed: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(what_failed as String, ", so material may remain on disk") as std.types.NonEmptyStr
 }
 
-fn unattempted_delivery(printer: PhysicalAssetIdentity, cause: NonEmptyStr, clean: Bool) -> ProjectDelivery {
+fn unattempted_delivery(printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr, clean: Bool) -> ProjectDelivery {
   if clean {
     ProjectDeliveryUnattempted { printer: printer, cause: cause }
   } else {
     ProjectDeliveryUnattemptedResidueRemains {
       printer: printer,
       cause: residue_cause(
-        what_failed: concat(cause as String, " -- and the payload copy could not be removed") as NonEmptyStr),
+        what_failed: concat(cause as String, " -- and the payload copy could not be removed") as std.types.NonEmptyStr),
     }
   }
 }
 
 fn delivered_receipt(
-  printer: PhysicalAssetIdentity,
+  printer: product.placement_supply.PhysicalAssetIdentity,
   payload: IdentifiedProjectPayload,
-  endpoint: FtpsEndpoint<PrinterUnverifiablePeerClass>,
-  credential_version: SmResolvedVersionIdentity,
+  endpoint: extdeps.ietf.ftps.FtpsEndpoint<PrinterUnverifiablePeerClass>,
+  credential_version: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity,
   cleaned: Bool,
 ) -> ProjectDelivery {
   let receipt = ProjectUploadReceipt {
@@ -372,11 +314,11 @@ fn delivered_receipt(
   }
 }
 
-fn refused_delivery(printer: PhysicalAssetIdentity, stderr: String, cleaned: Bool) -> ProjectDelivery {
+fn refused_delivery(printer: product.placement_supply.PhysicalAssetIdentity, stderr: String, cleaned: Bool) -> ProjectDelivery {
   if cleaned {
     ProjectDeliveryRefused {
       printer: printer,
-      cause: concat("the transfer did not complete: ", stderr) as NonEmptyStr,
+      cause: concat("the transfer did not complete: ", stderr) as std.types.NonEmptyStr,
     }
   } else {
     ProjectDeliveryRefusedResidueRemains {
@@ -384,20 +326,20 @@ fn refused_delivery(printer: PhysicalAssetIdentity, stderr: String, cleaned: Boo
       cause: residue_cause(
         what_failed: concat(
           "the transfer did not complete AND the credential shred or payload removal did not: ",
-          stderr) as NonEmptyStr),
+          stderr) as std.types.NonEmptyStr),
     }
   }
 }
 
 fn deliver_project_to_printer(
-  printer: PhysicalAssetIdentity,
+  printer: product.placement_supply.PhysicalAssetIdentity,
   payload: IdentifiedProjectPayload,
-  token_source: AccessTokenSource,
-  materializations: List<VerifiedVersionForAttempt>,
+  token_source: gunbc.auth.access_token_source.AccessTokenSource,
+  materializations: List<gunbc.secret_provision_actuator.VerifiedVersionForAttempt>,
 ) -> ProjectDelivery
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.printer_credential_migration_run", decl_name: "deliver_after_provisioning"),
-    decl_ref(module_path: "gunbc.fleet.printer_delivery_wet_run", decl_name: "run"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_credential_migration_run", decl_name: "deliver_after_provisioning"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_delivery_wet_run", decl_name: "run"),
   ]
 {
   match printer_endpoint_address(printer: printer) {
@@ -411,23 +353,23 @@ fn deliver_project_to_printer(
       refuse_and_drop(printer: p, payload: payload,
         cause: "an endpoint names this printer but is not a LAN fabrication appliance, so it is not the file channel and delivery refuses rather than authenticating to it")
     PrinterAddressFound { address: lan_address } =>
-  match observe_printer_secret_container(printer: printer, token_source: token_source, materializations: materializations) {
-    PrinterCredentialObservationRefused { printer: p, cause: cause } =>
+  match gunbc.fleet.fleet_printer_access.observe_printer_secret_container(printer: printer, token_source: token_source, materializations: materializations) {
+    gunbc.fleet.fleet_printer_access.PrinterCredentialObservationRefused { printer: p, cause: cause } =>
       refuse_and_drop(printer: p, payload: payload, cause: cause)
-    PrinterCredentialLocusUndeclared { printer: p } =>
+    gunbc.fleet.fleet_printer_access.PrinterCredentialLocusUndeclared { printer: p } =>
       refuse_and_drop(printer: p, payload: payload,
         cause: "this printer has no access-code locus declared in gunbc.fleet.fleet_printer_access, so there is no secret to observe: delivery refuses rather than spelling a plausible secret name by convention and asking Secret Manager about a row nobody wrote")
-    PrinterCredentialLocusConflicted { printer: p, matches: _ } =>
+    gunbc.fleet.fleet_printer_access.PrinterCredentialLocusConflicted { printer: p, matches: _ } =>
       refuse_and_drop(printer: p, payload: payload,
         cause: "more than one access-code locus is declared for this printer, so which secret holds its code is ambiguous and delivery refuses rather than taking one by list order")
-    PrinterCredentialMaterializationVanished { printer: p, exact: e } =>
+    gunbc.fleet.fleet_printer_access.PrinterCredentialMaterializationVanished { printer: p, exact: e } =>
       refuse_and_drop(printer: p, payload: payload,
-        cause: concat(concat("a provisioning receipt records this printer's access code at ", secret_ref_version_resource(ref: e)), ", but Secret Manager answers 404 for the container: the secret our record says we wrote is gone, so delivery refuses rather than treating a deletion as a printer that was never onboarded") as NonEmptyStr)
-    PrinterCredentialVersionUnrecorded { printer: p, container: c } =>
+        cause: concat(concat("a provisioning receipt records this printer's access code at ", extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: e)), ", but Secret Manager answers 404 for the container: the secret our record says we wrote is gone, so delivery refuses rather than treating a deletion as a printer that was never onboarded") as std.types.NonEmptyStr)
+    gunbc.fleet.fleet_printer_access.PrinterCredentialVersionUnrecorded { printer: p, container: c } =>
       refuse_and_drop(printer: p, payload: payload,
-        cause: concat(concat("this printer's access code secret exists at ", c), " but no provisioning receipt records which version holds it, so delivery refuses rather than guessing a version or re-provisioning a code that is already there") as NonEmptyStr)
-    PrinterCredentialProvisionRequired { printer: p, desired: d } => {
-      let removed = shell.Remove.FileForce(path: payload.realization.path).success
+        cause: concat(concat("this printer's access code secret exists at ", c), " but no provisioning receipt records which version holds it, so delivery refuses rather than guessing a version or re-provisioning a code that is already there") as std.types.NonEmptyStr)
+    gunbc.fleet.fleet_printer_access.PrinterCredentialProvisionRequired { printer: p, desired: d } => {
+      let removed = extdeps.shell.shell.Remove.FileForce(path: payload.realization.path).success
       if removed {
         ProjectDeliveryProvisionRequired { printer: p, desired: d }
       } else {
@@ -437,23 +379,23 @@ fn deliver_project_to_printer(
         }
       }
     }
-    PrinterCredentialProvisionAmbiguous { printer: p, matches: _ } =>
+    gunbc.fleet.fleet_printer_access.PrinterCredentialProvisionAmbiguous { printer: p, matches: _ } =>
       refuse_and_drop(printer: p, payload: payload,
         cause: "more than one provisioning receipt names this printer's secret, so the exact version is ambiguous and delivery refuses rather than choosing one")
-    PrinterCredentialProvisioned { exact: exact_ref } =>
-      match fetch_secret_ref_credential(secret_ref: exact_ref, token_source: token_source) {
-        SecretCredentialAccessUpsertRequired { plan: _ } =>
+    gunbc.fleet.fleet_printer_access.PrinterCredentialProvisioned { exact: exact_ref } =>
+      match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential(secret_ref: exact_ref, token_source: token_source) {
+        gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
           refuse_and_drop(printer: printer, payload: payload, cause: "the access code could not be read: Secret Manager access has not been granted to this identity")
-        SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+        gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
           refuse_and_drop(printer: printer, payload: payload, cause: "the Secret Manager response for the access code did not decode")
         SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
           refuse_and_drop(printer: printer, payload: payload, cause: concat(concat(
             "the access code fetch asked for ", requested),
             concat(" and the service answered about ", concat(resolved,
               "; the credential this printer would authenticate with is not the one the receipt verified"))))
-        SecretCredentialFetchRefused { reason: reason } =>
+        gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: reason } =>
           refuse_and_drop(printer: printer, payload: payload, cause: reason)
-        SecretCredentialReady { credential: credential, resolved_version: credential_version } => {
+        gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: credential, resolved_version: credential_version } => {
           transfer_with_credential(printer:printer,payload:payload,lan_address:lan_address,credential:credential,credential_version:credential_version)
         }
       }
@@ -461,30 +403,30 @@ fn deliver_project_to_printer(
   }
 }
 
-fn deliver_project_with_session(session:PrinterCredentialSession,payload:IdentifiedProjectPayload) -> ProjectDelivery
+fn deliver_project_with_session(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,payload:IdentifiedProjectPayload) -> ProjectDelivery
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.printer_actuation", decl_name: "print_claimed_project"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_actuation", decl_name: "print_claimed_project"),
   ]
 {
- let printer=session_printer(s:session)
+ let printer=gunbc.fleet.fleet_printer_access.session_printer(s:session)
  match printer_endpoint_address(printer:printer) {
-  PrinterAddressFound {address:a}=>transfer_with_credential(printer:printer,payload:payload,lan_address:a,credential:session_credential(s:session),credential_version:session_resolved_version(s:session))
+  PrinterAddressFound {address:a}=>transfer_with_credential(printer:printer,payload:payload,lan_address:a,credential:gunbc.fleet.fleet_printer_access.session_credential(s:session),credential_version:gunbc.fleet.fleet_printer_access.session_resolved_version(s:session))
   PrinterAddressUnknown {printer:_}=>refuse_and_drop(printer:printer,payload:payload,cause:"Printer endpoint absent or ambiguous") PrinterAddressAmbiguous {printer:_}=>refuse_and_drop(printer:printer,payload:payload,cause:"Printer endpoint absent or ambiguous") PrinterAddressWrongClass {printer:_}=>refuse_and_drop(printer:printer,payload:payload,cause:"Printer endpoint absent or ambiguous")
  }
 }
-fn transfer_with_credential(printer:PhysicalAssetIdentity,payload:IdentifiedProjectPayload,lan_address:NonEmptyStr,credential:Secret,credential_version:SmResolvedVersionIdentity) -> ProjectDelivery
+fn transfer_with_credential(printer:product.placement_supply.PhysicalAssetIdentity,payload:IdentifiedProjectPayload,lan_address:std.types.NonEmptyStr,credential:Secret,credential_version:extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity) -> ProjectDelivery
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.printer_project_delivery", decl_name: "deliver_project_to_printer"),
-    decl_ref(module_path: "gunbc.fleet.printer_project_delivery", decl_name: "deliver_project_with_session"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_project_delivery", decl_name: "deliver_project_to_printer"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_project_delivery", decl_name: "deliver_project_with_session"),
   ]
 {
           endpoint = bambu_lan_endpoint(host: lan_address)
-          match with_private_netrc_binding(
+          match gunbc.auth.netrc_binding.with_private_netrc_binding(
             machine: endpoint.host,
             login: bambu_lan_ftps_user,
             password: credential,
             use: fn(binding) {
-              run_shell_command_capture(
+              gunbc.command_runner.run_shell_command_capture(
                 command: project_upload_command(
                   endpoint: endpoint,
                   payload: payload,
@@ -494,38 +436,38 @@ fn transfer_with_credential(printer:PhysicalAssetIdentity,payload:IdentifiedProj
               )
             },
           ) {
-            PrivateSecretFileNotEntered { cause: cause } =>
+            gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: cause } =>
               refuse_and_drop(printer: printer, payload: payload, cause: cause)
-            PrivateSecretFileNotEnteredResidueRemains { cause: cause } =>
+            gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: cause } =>
               refuse_and_drop_carrying(
                 printer: printer, payload: payload, cause: cause, residue_already: true)
-            PrivateSecretFileCompleted { value: outcome } =>
+            gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: outcome } =>
               settle_transfer(printer: printer, payload: payload, endpoint: endpoint, credential_version: credential_version, outcome: outcome, credential_removed: true)
-            PrivateSecretFileCompletedResidueRemains { value: outcome } =>
+            gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: outcome } =>
               settle_transfer(printer: printer, payload: payload, endpoint: endpoint, credential_version: credential_version, outcome: outcome, credential_removed: false)
           }
 }
 
 fn settle_transfer(
-  printer: PhysicalAssetIdentity,
+  printer: product.placement_supply.PhysicalAssetIdentity,
   payload: IdentifiedProjectPayload,
-  endpoint: FtpsEndpoint<PrinterUnverifiablePeerClass>,
-  credential_version: SmResolvedVersionIdentity,
-  outcome: ProcessOutcome,
+  endpoint: extdeps.ietf.ftps.FtpsEndpoint<PrinterUnverifiablePeerClass>,
+  credential_version: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity,
+  outcome: extdeps.shell.exec.ProcessOutcome,
   credential_removed: Bool,
 ) -> ProjectDelivery
 {
-  let realization_removed = shell.Remove.FileForce(path: payload.realization.path).success
+  let realization_removed = extdeps.shell.shell.Remove.FileForce(path: payload.realization.path).success
   let cleaned = credential_removed && realization_removed
   match outcome {
-    ProcessRefused { exit_code: _, stderr: stderr } =>
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: stderr } =>
       refused_delivery(printer: printer, stderr: stderr, cleaned: cleaned)
-    ProcessOutputAbsent =>
+    extdeps.shell.exec.ProcessOutputAbsent =>
       delivered_receipt(
         printer: printer, payload: payload, endpoint: endpoint,
         credential_version: credential_version, cleaned: cleaned
       )
-    ProcessOutputPresent { text: _ } =>
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } =>
       delivered_receipt(
         printer: printer, payload: payload, endpoint: endpoint,
         credential_version: credential_version, cleaned: cleaned
@@ -533,4 +475,4 @@ fn settle_transfer(
   }
 }
 
-fn project_payload_digest(payload:IdentifiedProjectPayload) -> Digest {payload.content}
+fn project_payload_digest(payload:IdentifiedProjectPayload) -> extdeps.crypto.hash.Digest {payload.content}
