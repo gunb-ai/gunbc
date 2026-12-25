@@ -292,3 +292,45 @@ test fn the_assembly_owner_resolution_refuses_a_module_with_no_surface() -> Bool
     _ => false
   }
 }
+
+test fn the_owner_path_refuses_two_claimants_naming_both_packages() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_module_owner(
+    module_basename: "probe_module",
+    host_shell_modules: [],
+    host_shell_package_name: fixture_host_package,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: two_owner_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedModuleOwnedByTwoPackages { module_basename: m, packages: ps } =>
+      m == "probe_module" && std.algebra.length(xs: ps) == 2 && has(xs: ps, wanted: "alpha") && has(xs: ps, wanted: "beta")
+    _ => false
+  }
+}
+
+test fn the_assembly_owner_resolution_refuses_an_owned_module_with_two_surfaces() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "assembly_probe",
+    partition_rows: [v2_row(unit: "fixture-unit-epsilon", package: "epsilon", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["assembly_probe"])],
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: ["assembly_probe"],
+    wet_lib_rows: [],
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
+      match cause {
+        v2.compiler.self_host.stage0_executable_assembly.ModuleOwnedByTwoSurfaces { module_basename: m, surfaces: surfaces } =>
+          m == "assembly_probe" && std.algebra.length(xs: surfaces) == 2
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_partition_owned_list_keeps_foundation_rows_and_drops_emit_core_rows() -> Bool {
+  let owned = v2.compiler.self_host.stage0_executable_assembly.stage0_partition_owned_module_basenames(
+    partition_rows: [
+      v2_row(unit: "fixture-unit-zeta", package: "zeta", kind: gunbc.crate_partition.Stage0FoundationCrate, modules: ["foundation_owned"]),
+      v2_row(unit: "fixture-unit-emit-core", package: "emit_core", kind: gunbc.crate_partition.Stage0EmitCoreCrate, modules: ["emit_core_owned"])
+    ]
+  )
+  if has(xs: owned, wanted: "foundation_owned") { !(has(xs: owned, wanted: "emit_core_owned")) } else { false }
+}

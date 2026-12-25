@@ -36,15 +36,18 @@
 //! stage0 mirrors, so they exercise the healed rendering; they are owed an
 //! executed run against the healed head.
 
-use im::{vector as vec, Vector as Vec};
+use im::{vector as vec, HashMap, Vector as Vec};
 use std::rc::Rc;
 use v1_compiler::gunbc_rust_crate_package_ident::PackageIdentBinding;
 use v1_compiler::gunbc_stage0_stage0_crate_partition_generated::{
     GeneratedPartitionCrateKind, GeneratedPartitionCrateRow,
 };
+use v1_compiler::v1_compiler_artifact::{RustEmitOutputForm, RustModuleRenderSelection};
+use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
 use v1_compiler::v1_compiler_emit_rust::{
-    admit_lib_rs_module_owners, rust_source_root, EmitLibRsAdmission,
+    admit_lib_rs_module_owners, emit_rust_selected, rust_source_root, EmitLibRsAdmission,
 };
+use v1_compiler::v1_compiler_infer_items::ResolvedGraph;
 use v1_compiler::v1_compiler_stage0_crates::{
     partition_crate_boundary_emit_outcome_over, stage0_crate_boundary_emit_refusal_message,
     stage0_direct_render_admission, stage0_emit_shell_module_reexports_outcome,
@@ -52,6 +55,7 @@ use v1_compiler::v1_compiler_stage0_crates::{
     Stage0CrateBoundaryEmitRefusalCause, Stage0DirectRenderAdmission,
     Stage0EmitShellReexportsOutcome, Stage0ModuleOwnerRefusalCause,
 };
+use v1_compiler::v1_std_core::diagnostic_to_message;
 
 fn row(
     package_name: &str,
@@ -493,4 +497,124 @@ fn direct_render_refuses_a_module_owned_by_another_package() {
         },
         other => panic!("direct render by another package must be refused, got {other:?}"),
     }
+}
+
+/// The written-file control for `written_module_paths` (source review point 5):
+/// the call site inside `emit_rust_selected` passes the names the emit WRITES;
+/// if it passed `[]` nothing else would fall. `shared_codec_impls` is one of
+/// those written names; with two module-bearing rows claiming it and NO
+/// pipeline (an empty typed graph has no retained compiler-pipeline host, so
+/// `has_compiler_tests` is false), the emission must refuse with the blocking
+/// diagnostic naming the file and BOTH packages, and hand back no files.
+#[test]
+fn emit_rust_selected_refuses_ambiguously_claimed_written_file_without_pipeline() {
+    let typed = Rc::new(ResolvedGraph {
+        modules: Rc::new(vec![]),
+        item_registry: Rc::new(HashMap::new()),
+        item_leaf_owner_modules: Rc::new(HashMap::new()),
+        diagnostics: Rc::new(vec![]),
+    });
+    let rows = Rc::new(vec![
+        row(
+            "alpha",
+            GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+            &["shared_codec_impls"],
+        ),
+        row(
+            "beta",
+            GeneratedPartitionCrateKind::GeneratedFoundationCrate,
+            &["shared_codec_impls"],
+        ),
+    ]);
+    let outcome = emit_rust_selected(
+        typed,
+        None,
+        Rc::new(RustModuleRenderSelection::RenderEveryModule),
+        rows,
+        RustEmitOutputForm::StandaloneAssembly,
+    );
+    let messages: Vec<String> = outcome
+        .diagnostics
+        .iter()
+        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
+        .collect();
+    assert!(
+        outcome.files.is_empty(),
+        "a refused emission hands back no files, got {} files",
+        outcome.files.len()
+    );
+    assert!(
+        messages.iter().any(|m| {
+            m.contains("shared_codec_impls") && m.contains("alpha") && m.contains("beta")
+        }),
+        "the blocking diagnostic must name the file and both packages, got {messages:?}"
+    );
+}
+
+/// Source review point 3: when lib.rs admission refuses, `emit_rust_selected`
+/// must still report the module-level refusals of the same run — main kept
+/// `module_refusals` in every result. With BOTH faults at once the report
+/// carries BOTH messages: the module fault (a bare name whose leaf owners are
+/// ambiguous across two provider modules) and the written-file lib.rs refusal
+/// naming both packages.
+#[test]
+fn emit_rust_selected_reports_module_and_lib_refusals_together() {
+    let resolved = compile_to_resolved(Rc::new(vec![
+        src("amb_a.dag", "module amb.a\ntype Thing { x: Int }\n"),
+        src("amb_b.dag", "module amb.b\ntype Thing { y: Int }\n"),
+        src(
+            "amb_c.dag",
+            "module amb.c\nfn use_thing(t: Thing) -> Thing { t }\n",
+        ),
+    ]));
+    let typed = resolved
+        .graph
+        .clone()
+        .expect("the ambiguous-leaf fixture must still resolve to a typed graph");
+    let rows = Rc::new(vec![
+        row(
+            "alpha",
+            GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+            &["shared_codec_impls"],
+        ),
+        row(
+            "beta",
+            GeneratedPartitionCrateKind::GeneratedFoundationCrate,
+            &["shared_codec_impls"],
+        ),
+    ]);
+    let outcome = emit_rust_selected(
+        typed,
+        resolved.declarations.clone(),
+        Rc::new(RustModuleRenderSelection::RenderEveryModule),
+        rows,
+        RustEmitOutputForm::StandaloneAssembly,
+    );
+    let messages: Vec<String> = outcome
+        .diagnostics
+        .iter()
+        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
+        .collect();
+    assert!(
+        outcome.files.is_empty(),
+        "a refused emission hands back no files, got {} files",
+        outcome.files.len()
+    );
+    assert!(
+        messages.iter().any(|m| {
+            m.contains("shared_codec_impls") && m.contains("alpha") && m.contains("beta")
+        }),
+        "the lib.rs refusal must be reported: {messages:?}"
+    );
+    assert!(
+        messages.iter().any(|m| m.contains("Thing") && m.contains("amb.a") && m.contains("amb.b")),
+        "the module-level refusal must be reported alongside it, naming the ambiguous name and both providers: {messages:?}"
+    );
+}
+
+fn src(path: &str, content: &str) -> Rc<SourceFile> {
+    Rc::new(SourceFile {
+        path: path.to_string(),
+        content: content.to_string(),
+    })
 }

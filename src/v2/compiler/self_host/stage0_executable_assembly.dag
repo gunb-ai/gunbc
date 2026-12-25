@@ -316,13 +316,9 @@ fn stage0_partition_owned_module_basenames(
   partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>
 ) -> std.types.List<String> {
   partition_rows
-    |> filter(row => gunbc.stage0.stage0_partition_package_graph.stage0_partition_kind_is_module_bearing(
-        kind: match row.kind {
-          gunbc.crate_partition.Stage0FoundationCrate => gunbc.stage0.stage0_partition_package_graph.PartitionModuleBearingFoundation
-          gunbc.crate_partition.Stage0LayeredCoreCrate => gunbc.stage0.stage0_partition_package_graph.PartitionModuleBearingLayeredCore
-          gunbc.crate_partition.Stage0EmitCoreCrate => gunbc.stage0.stage0_partition_package_graph.PartitionEmitCore
-        }))
-    |> fold(init: [], f: fn(acc, row) { concat(acc, row.modules) })
+    |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))
+    |> filter(owner => gunbc.stage0.stage0_partition_package_graph.stage0_partition_kind_is_module_bearing(kind: owner.kind))
+    |> fold(init: [], f: fn(acc, owner) { concat(acc, owner.modules) })
 }
 
 fn stage0_live_partition_owned_module_basenames() -> std.types.List<String> {
