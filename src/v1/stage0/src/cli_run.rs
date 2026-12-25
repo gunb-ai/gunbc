@@ -1152,6 +1152,7 @@ mod wire_body_encoding_tests {
                 "w_fixture_test_result",
                 "w_leaf_map",
                 "w_passed_on",
+                "w_texts",
                 "w_passed_on_list",
             ],
             ExecutionMode::Hermetic,
@@ -1342,6 +1343,25 @@ mod wire_body_encoding_tests {
                 "String": { "innerValue": "a" },
                 "inner_value": { "innerValue": "b" }
             } })
+        );
+    }
+
+    // Text that is a JSON document goes out as that document. For a field declared Json that is the
+    // point (r2 lifecycle rules, review comments); for one declared String it is today's behavior,
+    // kept until #18501 decides it by the declared type.
+    #[test]
+    fn text_that_is_a_json_document_is_sent_as_the_document() {
+        let ctx = fixture_ctx();
+        let value = crate::cli_run::run_named_function(&ctx, "w_texts", &[]).expect("runs");
+        let item = declared(&ctx, "test.fixture.wire_body_encoding_types.WireTexts");
+        assert_eq!(
+            super::value_to_wire_json_at(
+                &value,
+                &ctx,
+                v1_interpreter::WirePlace::at_declaration(&item)
+            )
+            .expect("encodable"),
+            serde_json::json!({ "document": [], "note": { "a": 1 } })
         );
     }
 
