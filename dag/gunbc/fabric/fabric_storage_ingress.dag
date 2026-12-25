@@ -2,11 +2,11 @@ module gunbc.fabric.fabric_storage_ingress
 
 
 data fabric_storage_ingress_served_handlers: std.types.List<String> = [
-  "fabric_storage_serve_handle",
+  "gunbc.fabric.fabric_storage_serve.fabric_storage_serve_handle",
 ]
 
 fn fabric_storage_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
-  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: fabric_storage_ingress_served_handlers, handler: handler) {
+  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: fabric_storage_ingress_served_handlers, handler_module: "gunbc.fabric.fabric_storage_serve", handler: handler) {
     HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "fabric_storage_ingress", row: "fabric_storage_ingress_served_handlers", handler: handler) }
   } else {
     gunbc.http_ingress.http_ingress_binding(

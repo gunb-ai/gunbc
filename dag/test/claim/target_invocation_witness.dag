@@ -708,6 +708,7 @@ test fn a_provenance_mismatch_is_stale_and_names_both_identities() -> Bool {
       c == "sha256:aa" && k == "sha256:bb"
         && string_contains(s: gunbc.test_admission.binary_freshness_rendered(f: verdict), pattern: "sha256:aa")
         && string_contains(s: gunbc.test_admission.binary_freshness_rendered(f: verdict), pattern: "sha256:bb")
+        && string_contains(s: gunbc.test_admission.binary_freshness_rendered(f: verdict), pattern: "cause=StaleBinary")
     _ => false
   }
 }
@@ -834,4 +835,17 @@ test fn each_termination_word_reads_back_as_its_termination() -> Bool {
     && gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationObservationDidNotHold {}) != gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationSubjectUnreached {})
     && gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationSubjectUnreached {}) != gunbc.invocation_termination.invocation_termination_word(t: gunbc.invocation_termination.InvocationRefused {})
     && match gunbc.invocation_termination.invocation_termination_of_word(word: "admitted") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+test fn a_claim_route_operand_is_within_the_claim_route_universe() -> Bool {
+  let inside = ["//test/claim/target_invocation_witness:w", "//test/claim/target_invocation_witness:all", "//test/claim/..."]
+  let outside = ["//test/...", "//dag/test/claim/compute:all", "//gunbc/instruments:self-host"]
+  all(inside, text => match extdeps.bazel.target_pattern.parse_target_pattern(text: text) {
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern } => extdeps.bazel.target_pattern.target_pattern_within(inner: pattern, outer: gunbc.target_invocation.claim_route_universe())
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+  })
+    && all(outside, text => match extdeps.bazel.target_pattern.parse_target_pattern(text: text) {
+      extdeps.bazel.target_pattern.TargetPatternParsed { pattern } => !extdeps.bazel.target_pattern.target_pattern_within(inner: pattern, outer: gunbc.target_invocation.claim_route_universe())
+      extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
+    })
 }

@@ -285,13 +285,18 @@ fn held_set_peak_step(acc: HeldSetPeak, b: FloorMemoryStatBeat) -> HeldSetPeak {
     HeldSetPeakNoBeats =>
       match beat_held_set(b: b) {
         std.checked_arithmetic.CheckedIntOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
-        std.checked_arithmetic.CheckedIntReady { value: v } => HeldSetPeakAt { beat: b, bytes: std.measure.byte_size(v) }
+        std.checked_arithmetic.CheckedIntReady { value: v } => match std.checked_arithmetic.checked_int_magnitude(a: v) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
+          std.checked_arithmetic.CheckedNatReady { value: n } => HeldSetPeakAt { beat: b, bytes: std.measure.byte_size(count: n) }
+        }
       }
     HeldSetPeakAt { beat: pb, bytes: pv } =>
       match beat_held_set(b: b) {
         std.checked_arithmetic.CheckedIntOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
-        std.checked_arithmetic.CheckedIntReady { value: v } =>
-          if v > std.measure.byte_size_count(b: pv) { HeldSetPeakAt { beat: b, bytes: std.measure.byte_size(v) } } else { HeldSetPeakAt { beat: pb, bytes: pv } }
+        std.checked_arithmetic.CheckedIntReady { value: v } => match std.checked_arithmetic.checked_int_magnitude(a: v) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
+          std.checked_arithmetic.CheckedNatReady { value: n } => if n > std.measure.byte_size_count(b: pv) { HeldSetPeakAt { beat: b, bytes: std.measure.byte_size(count: n) } } else { HeldSetPeakAt { beat: pb, bytes: pv } }
+        }
       }
   }
 }
@@ -999,11 +1004,13 @@ type FloorStorageDemand
 fn floor_storage_demand() -> FloorStorageDemand {
   match storage_components_total(components: gunbc_floor_storage_components) {
     std.checked_arithmetic.CheckedIntOverflow { cause: c } => StorageDemandUnrepresentable { cause: c }
-    std.checked_arithmetic.CheckedIntReady { value: total } =>
-      match round_up_to_gibibyte_grain(bytes: std.measure.byte_size(total)) {
+    std.checked_arithmetic.CheckedIntReady { value: total } => match std.checked_arithmetic.checked_int_magnitude(a: total) {
+      std.checked_arithmetic.CheckedNatOverflow { cause: c } => StorageDemandUnrepresentable { cause: c }
+      std.checked_arithmetic.CheckedNatReady { value: n } => match round_up_to_gibibyte_grain(bytes: std.measure.byte_size(count: n)) {
         std.measure.GrainUnrepresentable { cause: c } => StorageDemandUnrepresentable { cause: c }
         std.measure.GrainRounded { bytes: b } => StorageDemandStated { requirement: product.fabric.envelope.StorageRequirement { min_bytes: b, persistence: extdeps.storage.types.Ephemeral } }
       }
+    }
   }
 }
 

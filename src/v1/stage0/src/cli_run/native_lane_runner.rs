@@ -899,8 +899,20 @@ fn prepare_emitted_compiler_for_entry(
     );
     // An entry with a complete, still-current read set can try its product
     // before resolving. Missing evidence and all fresh runs use the cold route.
+    let build_location = super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+    std::fs::create_dir_all(&build_location).map_err(|e| {
+        PreparationRefusal::from(format!(
+            "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
+        ))
+    })?;
     let early = store.as_ref().and_then(|root| {
-        super::native_product_cache::probe_entry(root, &workspace, source_roots, entry)
+        super::native_product_cache::probe_entry(
+            root,
+            &workspace,
+            &build_location,
+            source_roots,
+            entry,
+        )
     });
     let prepare = || {
         let resolve =
@@ -919,8 +931,13 @@ fn prepare_emitted_compiler_for_entry(
         let key = store
             .as_ref()
             .map(|_| {
-                super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                    .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
+                super::native_product_cache::derive_key(
+                    &prepared.sources,
+                    entry,
+                    &workspace,
+                    &build_location,
+                )
+                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
             })
             .transpose()?;
         let inputs = match (&store, &key, reads) {
@@ -1435,9 +1452,14 @@ fn prepare_emitted_compiler_for_entry(
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "unset(GITHUB_SHA absent: an operator-local run)".to_string());
-        let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
+        let build_location =
+            super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+        let toolchain =
+            super::emitted_closure_compile_host::toolchain_axis_for_key(&build_location)?;
         let build_configuration =
-            super::emitted_closure_compile_host::probe_build_configuration_for_key();
+            super::emitted_closure_compile_host::probe_build_configuration_for_key(
+                &build_location,
+            )?;
         eprintln!(
             "v2-native-route: FRESH PRODUCT RECEIPT entry={entry} realization=fresh \
              source_tree={source_tree} closure_identity={closure_identity} \
@@ -1689,31 +1711,90 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         at.get(name)
             .ok_or_else(|| format!("{variant} carries no {name}: {at}"))
     };
+    let numbered = |name: &str| -> Result<u64, String> {
+        match field(name)?.as_u64() {
+            Some(0) => Err(format!(
+                "{variant} field {name} is not a positive whole number"
+            )),
+            Some(n) => Ok(n),
+            None => Err(format!("{variant} field {name} is not a whole number")),
+        }
+    };
+    let column = |name: &str| -> Result<u64, String> {
+        match field(name)?.get("value") {
+            None => Err(format!("{variant} field {name} carries no value")),
+            Some(value) => match value.as_u64() {
+                Some(0) => Err(format!(
+                    "{variant} field {name} value is not a positive whole number"
+                )),
+                Some(n) => Ok(n),
+                None => Err(format!(
+                    "{variant} field {name} value is not a whole number"
+                )),
+            },
+        }
+    };
+    let counted = |name: &str| -> Result<u64, String> {
+        match field(name)?.get("value") {
+            None => Err(format!("{variant} field {name} carries no value")),
+            Some(value) => match value.as_u64() {
+                Some(n) => Ok(n),
+                None => Err(format!(
+                    "{variant} field {name} value is not a whole number"
+                )),
+            },
+        }
+    };
+    let named = |name: &str, what: &str| -> Result<String, String> {
+        let value = field(name)?;
+        if value.is_string() {
+            Ok(value.to_string())
+        } else {
+            Err(format!("{variant} field {name} is not {what}"))
+        }
+    };
     Ok(match variant {
-        // `byte_column` is the `v2.std.source_position` `SourceByteColumn` brand, so its number is
-        // its `value`; a bare number there is a shape this decoder does not admit.
-        "FileRefusalAtLine" => format!(
-            "{}:{}",
-            field("line")?,
-            field("byte_column")?
-                .get("value")
-                .ok_or_else(|| format!("FileRefusalAtLine byte_column carries no value: {at}"))?
-        ),
+        "FileRefusalAtLine" => format!("{}:{}", numbered("line")?, column("byte_column")?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
-        "FileRefusalAtOtherFile" => format!("<other-file {}>", field("file")?),
-        "FileRefusalAtInvariant" => format!("<invariant {}>", field("invariant")?),
-        "FileRefusalAtDeclaration" => format!("<declaration {}>", field("declaration")?),
+        "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "a file name")?),
+        "FileRefusalAtOtherFileLine" => format!(
+            "<other-file {} at {}:{}>",
+            named("file", "a file name")?,
+            numbered("line")?,
+            column("byte_column")?
+        ),
+        "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "a name")?),
+        "FileRefusalAtDeclaration" => {
+            let value = field("declaration")?;
+            let parts = value.as_array().ok_or_else(|| {
+                format!("{variant} field declaration is not a qualified name: {value}")
+            })?;
+            for part in parts {
+                if !part.is_string() {
+                    return Err(format!(
+                        "{variant} field declaration carries a part that is not a name: {value}"
+                    ));
+                }
+            }
+            format!("<declaration {value}>")
+        }
+        "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
+        "FileRefusalAtOccurrenceUnowned" => {
+            format!("<occurrence-unowned {}>", counted("occurrence")?)
+        }
+        "FileRefusalAtFileNotAbsorbed" => {
+            format!("<file-not-absorbed {}>", named("file", "a file name")?)
+        }
+        "FileRefusalAtSpanNotRecorded" => format!(
+            "<span-not-recorded {} in {}>",
+            counted("occurrence")?,
+            named("file", "a file name")?
+        ),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
         other => return Err(format!("unknown file refusal locus variant {other}: {at}")),
     })
 }
 
-/// THE REFUSED FILES, NAMED, WITH THE CHAIN STRUCTURED. The summary used to carry
-/// `file_refusals=N` and nothing else, so each identity lived only in driver-rows.jsonl, and a
-/// reader who grepped reasons there saw the chain HEAD (identical on every file) far more often
-/// than the cause -- 209 heads to 1 cause in one run, read three times as the cause. Here the
-/// fatal cause leads each line and the head is printed only as `head=` when it differs, after a
-/// grouped tally of FATAL causes, which is the population a causal account is about.
 fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
     // First-seen order, one map probe per refusal (gunbc.design_argument::how_to_work bare minimum cost: no linear
     // scan per row, whatever the cause count is today).
@@ -5955,6 +6036,262 @@ mod tests {
         assert!(file_refusal_at_text(&serde_json::json!({"_variant": "Somewhere"})).is_err());
     }
 
+    #[test]
+    fn file_refusal_at_text_renders_other_file_line_with_its_column() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": 7,
+            "byte_column": { "value": 3 }
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the owner's line"),
+            "<other-file \"b.dag\" at 7:3>"
+        );
+        let bare = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": 7,
+            "byte_column": 3
+        });
+        assert!(file_refusal_at_text(&bare)
+            .unwrap_err()
+            .contains("byte_column carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_synthetic_occurrence_and_refuses_a_nearer_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtOccurrenceSynthetic" });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the synthetic answer"),
+            "<occurrence-synthetic>"
+        );
+        let near = serde_json::json!({ "_variant": "FileRefusalAtSynthetic" });
+        assert!(file_refusal_at_text(&near)
+            .unwrap_err()
+            .contains("unknown file refusal locus variant"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_unowned_occurrence_by_its_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": { "value": 7 }
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the occurrence"),
+            "<occurrence-unowned 7>"
+        );
+        let unbranded = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": 7
+        });
+        assert!(file_refusal_at_text(&unbranded)
+            .unwrap_err()
+            .contains("occurrence carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_file_not_absorbed_and_refuses_without_its_file() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag" });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the unread file"),
+            "<file-not-absorbed \"b.dag\">"
+        );
+        let nameless = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed" });
+        assert!(file_refusal_at_text(&nameless)
+            .unwrap_err()
+            .contains("carries no file"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_names_the_occurrence_and_the_file_whose_table_lacks_it() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": { "value": 4 },
+            "file": "b.dag"
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence and its file"),
+            "<span-not-recorded 4 in \"b.dag\">"
+        );
+        let nameless = serde_json::json!({ "_variant": "FileRefusalAtSpanNotRecorded" });
+        assert!(file_refusal_at_text(&nameless)
+            .unwrap_err()
+            .contains("carries no occurrence"));
+        let fileless = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": { "value": 4 }
+        });
+        assert!(file_refusal_at_text(&fileless)
+            .unwrap_err()
+            .contains("carries no file"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_line_that_is_not_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": "7",
+            "byte_column": { "value": 3 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_column_whose_value_is_not_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 7,
+            "byte_column": { "value": "x" }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field byte_column value is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_file_that_is_not_a_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtOtherFile", "file": false });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field file is not a file name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_other_file_line_without_a_numbered_line() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": null,
+            "byte_column": { "value": 3 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_unowned_occurrence_without_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": { "value": "x" }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field occurrence value is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_not_absorbed_place_without_a_file_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": 5 });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field file is not a file name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_span_not_recorded_without_a_recorded_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": 4,
+            "file": "b.dag"
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field occurrence carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_line_of_zero() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 0,
+            "byte_column": { "value": 1 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a positive whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_column_of_zero() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 1,
+            "byte_column": { "value": 0 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field byte_column value is not a positive whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_invariant_that_is_not_a_name() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtInvariant",
+            "invariant": false
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field invariant is not a name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_declaration_that_is_not_a_qualified_name() {
+        let number = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": 5
+        });
+        assert!(file_refusal_at_text(&number)
+            .unwrap_err()
+            .contains("field declaration is not a qualified name"));
+        let record = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": {}
+        });
+        assert!(file_refusal_at_text(&record)
+            .unwrap_err()
+            .contains("field declaration is not a qualified name"));
+        let unnamed = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": [5]
+        });
+        assert!(file_refusal_at_text(&unnamed)
+            .unwrap_err()
+            .contains("carries a part that is not a name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_a_declaration_by_its_parts() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": ["T", "A"]
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the qualified name"),
+            "<declaration [\"T\",\"A\"]>"
+        );
+        let missing = serde_json::json!({ "_variant": "FileRefusalAtDeclaration" });
+        assert!(file_refusal_at_text(&missing)
+            .unwrap_err()
+            .contains("carries no declaration"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_an_empty_qualified_name() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtDeclaration",
+            "declaration": []
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("the empty list is writable as std.algebra.Empty"),
+            "<declaration []>"
+        );
+    }
+
     /// ACCEPTED FILES' ADVISORIES ARE DECODED BY IDENTITY AND COUNTED. Two accepted files, one
     /// carrying two advisories: both rows decode with their reasons in chain order, and the summary
     /// tallies the shared reason twice and the other once.
@@ -7032,9 +7369,24 @@ mod native_served_fixture {
             Ok(prepared) => prepared,
             Err(_) => panic!("seed preparation"),
         };
-        let key =
-            super::super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                .expect("seed key");
+        let probe_base = std::env::temp_dir().join(format!(
+            "native_served_probe_{}_{}",
+            std::process::id(),
+            entry.replace('/', "_")
+        ));
+        let probe_root =
+            super::super::emitted_closure_compile_host::create_private_probe_root(&probe_base)
+                .expect("seed probe root");
+        let build_location =
+            super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+        std::fs::create_dir_all(&build_location).expect("seed build location");
+        let key = super::super::native_product_cache::derive_key(
+            &prepared.sources,
+            entry,
+            &workspace,
+            &build_location,
+        )
+        .expect("seed key");
         let inputs = super::super::native_product_cache::capture_entry_inputs(
             &root, &workspace, roots, entry, &key, &prepared, &reads,
         )
@@ -7096,9 +7448,14 @@ mod native_served_fixture {
         };
         super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
             .expect("seed commit");
-        let early =
-            super::super::native_product_cache::probe_entry(&root, &workspace, roots, entry)
-                .expect("the seeded product is eligible before acquisition");
+        let early = super::super::native_product_cache::probe_entry(
+            &root,
+            &workspace,
+            &build_location,
+            roots,
+            entry,
+        )
+        .expect("the seeded product is eligible before acquisition");
         assert_eq!(early.key.digest, key.digest);
         SeedProduct {
             store,

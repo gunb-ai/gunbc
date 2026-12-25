@@ -52,7 +52,7 @@ type SiteRouterPlatformWire {
   lan: gunbc.fleet.site_router_lan.SiteRouterLanWire
 }
 
-fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: Network {
+fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: std.resources.Network {
   match extdeps.mikrotik.routeros.routeros.Rest.GetIdentity(base: base, username: username, password: password) {
     extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterReadRefused { operation: "routeros.Rest.GetIdentity", refusal: r }
     extdeps.transports.rest.RestAnswered { answer: identity } =>
@@ -419,7 +419,7 @@ type SiteRouterApplyOutcome
   | SiteRouterUpgradeNotOffered { change: SiteRouterChange, offered: String }
   | SiteRouterAuthKeyNotInCustody { change: SiteRouterChange }
 
-fn apply_site_router_change(base: String, username: String, password: Secret, auth_key: std.optional.Optional<Secret>, change: SiteRouterChange) -> SiteRouterApplyOutcome uses net: Network {
+fn apply_site_router_change(base: String, username: String, password: Secret, auth_key: std.optional.Optional<Secret>, change: SiteRouterChange) -> SiteRouterApplyOutcome uses net: std.resources.Network {
   match change {
     SetRouterIdentity { name: n } =>
       match extdeps.mikrotik.routeros.routeros.Rest.SetIdentity(base: base, username: username, password: password, name: n as String) {
@@ -455,7 +455,7 @@ fn apply_site_router_change(base: String, username: String, password: Secret, au
   }
 }
 
-fn apply_routeros_upgrade(base: String, username: String, password: Secret, change: SiteRouterChange, channel: std.types.NonEmptyStr, target_release: std.types.NonEmptyStr) -> SiteRouterApplyOutcome uses net: Network {
+fn apply_routeros_upgrade(base: String, username: String, password: Secret, change: SiteRouterChange, channel: std.types.NonEmptyStr, target_release: std.types.NonEmptyStr) -> SiteRouterApplyOutcome uses net: std.resources.Network {
   match extdeps.mikrotik.routeros.routeros.Rest.SetPackageUpdateChannel(base: base, username: username, password: password, channel: channel as String) {
     extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
     extdeps.transports.rest.RestAnswered { answer: _ } =>
@@ -493,7 +493,7 @@ fn site_router_management_bases(site: gunbc.fleet.site_router_site.SiteRouterSit
   if lan == factory { [lan] } else { [lan, factory] }
 }
 
-fn reach_site_router(bases: std.types.List<String>, last: SiteRouterReach, username: String, password: Secret) -> SiteRouterReach uses net: Network {
+fn reach_site_router(bases: std.types.List<String>, last: SiteRouterReach, username: String, password: Secret) -> SiteRouterReach uses net: std.resources.Network {
   match bases {
     std.algebra.Empty => last
     std.algebra.Cons { head: b, tail: rest } => {
@@ -506,7 +506,7 @@ fn reach_site_router(bases: std.types.List<String>, last: SiteRouterReach, usern
   }
 }
 
-fn reach_site_router_at(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret) -> SiteRouterReach uses net: Network {
+fn reach_site_router_at(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret) -> SiteRouterReach uses net: std.resources.Network {
   reach_site_router(
     bases: site_router_management_bases(site: site),
     last: SiteRouterReach { base: "", read: SiteRouterReadRefused { operation: "routeros.Rest.GetIdentity", refusal: extdeps.transports.rest.RestTransportRefused { cause: "no management address" } } },
@@ -520,7 +520,7 @@ type SiteRouterReading {
   inspection: SiteRouterInspection
 }
 
-fn site_router_reading(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret) -> SiteRouterReading uses net: Network {
+fn site_router_reading(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret) -> SiteRouterReading uses net: std.resources.Network {
   let reach = reach_site_router_at(site: site, username: username, password: password)
   SiteRouterReading { base: reach.base, inspection: inspect_site_router(site: site, read: reach.read) }
 }
@@ -528,7 +528,7 @@ fn site_router_reading(site: gunbc.fleet.site_router_site.SiteRouterSite, userna
 data site_router_readback_pace: std.measure.Second = std.measure.second(count: 20)
 data site_router_readback_reads: Int = 30
 
-fn read_back_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, remaining: Int) -> SiteRouterReading uses net: Network {
+fn read_back_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, remaining: Int) -> SiteRouterReading uses net: std.resources.Network {
   let reading = site_router_reading(site: site, username: username, password: password)
   match reading.inspection {
     std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } => reading
@@ -562,7 +562,7 @@ fn awaits_a_start(d: SiteRouterDeviation) -> Bool {
   }
 }
 
-fn apply_site_router_plan(base: String, username: String, password: Secret, auth_key: std.optional.Optional<Secret>, changes: std.types.List<SiteRouterChange>) -> SiteRouterApplyOutcome uses net: Network {
+fn apply_site_router_plan(base: String, username: String, password: Secret, auth_key: std.optional.Optional<Secret>, changes: std.types.List<SiteRouterChange>) -> SiteRouterApplyOutcome uses net: std.resources.Network {
   fold(changes, init: SiteRouterApplied, f: fn(acc, c) {
     match acc {
       SiteRouterApplyRefused { change: _, refusal: _ } => acc
@@ -609,7 +609,7 @@ fn site_router_exit(line: String, ok: Bool) -> std.process.ProcessExit {
   }
 }
 
-fn inspect_router_01() -> std.process.ProcessExit uses net: Network {
+fn inspect_router_01() -> std.process.ProcessExit uses net: std.resources.Network {
   match gunbc.fleet.site_router_credential.read_site_router_credential(router: gunbc.fleet.site_router_site.site_router_01.router) {
     gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: c } => std.process.exit_failure(reason: c as String)
     gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: p } => {
@@ -626,11 +626,11 @@ fn inspect_router_01() -> std.process.ProcessExit uses net: Network {
   }
 }
 
-fn converge_router_01() -> std.process.ProcessExit uses net: Network {
+fn converge_router_01() -> std.process.ProcessExit uses net: std.resources.Network {
   converge_site_router(site: gunbc.fleet.site_router_site.site_router_01)
 }
 
-fn converge_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit uses net: Network {
+fn converge_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit uses net: std.resources.Network {
   match gunbc.fleet.site_router_site.site_router_lan_overlaps(site: site, sites: gunbc.fleet.site_router_site.site_routers) {
     std.algebra.Empty => converge_site_router_admitted(site: site)
     _ => std.process.exit_failure(reason: join([
@@ -641,7 +641,7 @@ fn converge_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite) -> st
   }
 }
 
-fn converge_site_router_admitted(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit uses net: Network {
+fn converge_site_router_admitted(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit uses net: std.resources.Network {
   match gunbc.fleet.site_router_credential.read_site_router_credential(router: site.router) {
     gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: c } => std.process.exit_failure(reason: c as String)
     gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: p } => {
@@ -652,7 +652,7 @@ fn converge_site_router_admitted(site: gunbc.fleet.site_router_site.SiteRouterSi
   }
 }
 
-fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, before: SiteRouterReading, rounds: Int, applied: std.types.List<SiteRouterChange>) -> std.process.ProcessExit uses net: Network {
+fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, before: SiteRouterReading, rounds: Int, applied: std.types.List<SiteRouterChange>) -> std.process.ProcessExit uses net: std.resources.Network {
   let base = before.base
   match decide_site_router(i: before.inspection) {
     std.upsert_decision.Noop => site_router_exit(line: join(["applied ", to_string(applied), "; no further change at ", base, ": ", site_router_inspection_line(i: before.inspection)], ""), ok: true)
@@ -700,7 +700,7 @@ fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite,
   }
 }
 
-fn enable_container_mode_router_01() -> std.process.ProcessExit uses net: Network {
+fn enable_container_mode_router_01() -> std.process.ProcessExit uses net: std.resources.Network {
   match gunbc.fleet.site_router_credential.read_site_router_credential(router: gunbc.fleet.site_router_site.site_router_01.router) {
     gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: c } => std.process.exit_failure(reason: c as String)
     gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: p } => {

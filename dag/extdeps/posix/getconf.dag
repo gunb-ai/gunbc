@@ -52,7 +52,7 @@ service posix.Getconf {
 }
 
 type ClockTicksReading
-  = ClockTicksObserved { per_second: Int }
+  = ClockTicksObserved { per_second: std.nat.Nat }
   | ClockTicksUnparseable { field: String }
   | ClockTicksNotPositive { value: Int }
 
@@ -60,6 +60,14 @@ fn clock_ticks_reading(stdout: String) -> ClockTicksReading {
   let field = std.algebra.trim(s: stdout)
   match parse_int(s: field) {
     Absent => ClockTicksUnparseable { field: field }
-    Present { value: n } => if n <= 0 { ClockTicksNotPositive { value: n } } else { ClockTicksObserved { per_second: n } }
+    Present { value: n } =>
+      if n <= 0 {
+        ClockTicksNotPositive { value: n }
+      } else {
+        match std.checked_arithmetic.checked_int_to_nat(n: n) {
+          Present { value: per_second } => ClockTicksObserved { per_second: per_second }
+          Absent => ClockTicksUnparseable { field: field }
+        }
+      }
   }
 }

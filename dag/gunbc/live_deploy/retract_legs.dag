@@ -11,7 +11,7 @@ type DeployRetractLeg
   | RetractUnitGoneReadback { unit: std.types.NonEmptyStr }
 
 type DeployRetractPlan
-  = RetractPlanReady { legs: List<DeployRetractLeg> }
+  = RetractPlanReady { legs: std.types.List<DeployRetractLeg> }
   | RetractPlanRefused { step: String, reason: String }
 
 fn deploy_retract_leg_step(leg: DeployRetractLeg) -> String {
@@ -26,26 +26,26 @@ fn deploy_retract_leg_step(leg: DeployRetractLeg) -> String {
   }
 }
 
-fn retract_semigroup_of(head: std.types.NonEmptyStr, rest: List<std.types.NonEmptyStr>) -> std.algebra.FreeSemigroup<std.types.NonEmptyStr> {
+fn retract_semigroup_of(head: std.types.NonEmptyStr, rest: std.types.List<std.types.NonEmptyStr>) -> std.algebra.FreeSemigroup<std.types.NonEmptyStr> {
   match rest {
     std.algebra.Empty => std.algebra.non_empty_singleton(item: head)
     std.algebra.Cons { head: h, tail: t } => std.algebra.non_empty_append(left: std.algebra.non_empty_singleton(item: head), right: retract_semigroup_of(head: h, rest: t))
   }
 }
 
-fn retract_remove_files(head: std.types.NonEmptyStr, rest: List<std.types.NonEmptyStr>) -> DeployRetractLeg {
+fn retract_remove_files(head: std.types.NonEmptyStr, rest: std.types.List<std.types.NonEmptyStr>) -> DeployRetractLeg {
   RetractRemoveForce { paths: retract_semigroup_of(head: head, rest: rest) }
 }
 
-fn retract_disable_legs(units: List<std.types.NonEmptyStr>) -> List<DeployRetractLeg> {
+fn retract_disable_legs(units: std.types.List<std.types.NonEmptyStr>) -> std.types.List<DeployRetractLeg> {
   map(units, u => RetractDisableIfLoaded { unit: u })
 }
 
-fn retract_unit_teardown(units: List<std.types.NonEmptyStr>, head: std.types.NonEmptyStr, rest: List<std.types.NonEmptyStr>) -> List<DeployRetractLeg> {
+fn retract_unit_teardown(units: std.types.List<std.types.NonEmptyStr>, head: std.types.NonEmptyStr, rest: std.types.List<std.types.NonEmptyStr>) -> std.types.List<DeployRetractLeg> {
   concat(retract_disable_legs(units: units), [retract_remove_files(head: head, rest: rest), RetractDaemonReload])
 }
 
-fn retract_leftover_timer_legs(unit: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> List<DeployRetractLeg> {
+fn retract_leftover_timer_legs(unit: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.types.List<DeployRetractLeg> {
   [
     RetractDisableIfLoaded { unit: unit },
     retract_remove_files(head: path, rest: []),
@@ -54,7 +54,7 @@ fn retract_leftover_timer_legs(unit: std.types.NonEmptyStr, path: std.types.NonE
   ]
 }
 
-fn retract_dispatch_root_paths(spec: gunbc.live_deploy.spec.DeploymentSpec) -> List<std.types.NonEmptyStr> {
+fn retract_dispatch_root_paths(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<std.types.NonEmptyStr> {
   map(
     filter(xs: spec.directories, predicate: t =>
       (gunbc.owned_directory.owned_directory_member(t: t) as String) == (gunbc.roadmap.roadmap_dashboard_instance.dashboard_dispatch_worktree_member as String)
@@ -197,7 +197,7 @@ fn deploy_retract_effect_plan(effect: gunbc.membership_reconcile.MemberEffect<gu
   }
 }
 
-fn deploy_retract_effects_plan(effects: List<gunbc.membership_reconcile.MemberEffect<gunbc.live_deploy.spec.DeploymentStep>>, spec: gunbc.live_deploy.spec.DeploymentSpec, legs: List<DeployRetractLeg>) -> DeployRetractPlan {
+fn deploy_retract_effects_plan(effects: std.types.List<gunbc.membership_reconcile.MemberEffect<gunbc.live_deploy.spec.DeploymentStep>>, spec: gunbc.live_deploy.spec.DeploymentSpec, legs: std.types.List<DeployRetractLeg>) -> DeployRetractPlan {
   match effects {
     std.algebra.Empty => RetractPlanReady { legs: legs }
     std.algebra.Cons { head: e, tail: rest } =>

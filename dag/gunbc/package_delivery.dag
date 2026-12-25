@@ -1017,9 +1017,10 @@ fn observe_package_materialized_tree(
           acc |> list_push(line)
         },
     )
+    let entries_start: std.types.List<gunbc.package_delivery.PackageTreeEntryReceipt>? = std.optional.Present { value: [] }
     let entries_acc = fold(
       rows,
-      init: Present { value: [] as std.types.List<PackageTreeEntryReceipt> },
+      init: entries_start,
       f: (acc, row) => match acc {
         Absent => none
         Present { value: so_far } => {
@@ -1116,9 +1117,10 @@ fn observe_package_materialized_tree(
 }
 
 fn json_object_keys_unique(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> Bool {
+  let seen_start: std.types.Set<String>? = std.optional.Present { value: empty_set() }
   match fold(
     members,
-    init: Present { value: empty_set() as std.types.Set<String> },
+    init: seen_start,
     f: (acc, m) => match acc {
       Absent => none
       Present { value: seen } =>
