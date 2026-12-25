@@ -26,10 +26,8 @@ use crate::instrument_registry_generated::{
     ClaimRouteOutcomeKind, ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
     CLAIM_ROUTE_EVAL_STEP_STANDING_KEY, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS,
     CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED,
-    CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES, CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
-    CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING, CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING,
-    CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD, CLAIM_ROUTE_VERDICT_WORD_HELD,
-    CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
+    CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES, CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+    CLAIM_ROUTE_VERDICT_WORD_HELD, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 
 use crate::{
@@ -4112,7 +4110,7 @@ fn claim_route_fold(
         let rendered = render_target_pattern(pattern);
         lines.push(format!(
             "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={} detail={} eval_steps=0 cpu_ms=0",
-            CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING.as_str(),
+            ClaimRouteOutcomeKind::OperandSelectedNothing.as_str(),
             quote_detail("the operand selected no discovered claim")
         ));
         unmatched.push(rendered);
@@ -6622,17 +6620,17 @@ mod claim_route_result_contract_tests {
         let refused = [
             (
                 "test.claim.a",
-                CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
+                ClaimRouteOutcomeKind::ClosureDiagnostics,
                 "one\ntwo",
             ),
             (
                 "test.claim.b",
-                CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
+                ClaimRouteOutcomeKind::ClosureDiagnostics,
                 wide.as_str(),
             ),
             (
                 "test.claim.c",
-                CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING,
+                ClaimRouteOutcomeKind::EntryMissing,
                 "entry absent",
             ),
         ];

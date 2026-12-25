@@ -324,9 +324,13 @@ fn claim_route_vocabulary_generated_rs() -> String {
             concat(
               concat("pub const CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED: &str = ", rust_string_literal(value: gunbc.target_invocation.claim_route_verdict_word_unobserved), ";\n"),
               concat(
-                "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct ClaimRouteOutcomeKind \{\n    word: &\x27static str,\n\}\n\nimpl ClaimRouteOutcomeKind \{\n    pub fn as_str(&self) -> &\x27static str \{\n        self.word\n    \}\n\}\n\n",
-                gunbc.target_invocation.claim_route_outcome_kinds.map(w => claim_route_outcome_kind_const_rust(word: w)).join(""),
-                "\n",
+                "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum ClaimRouteOutcomeKind \{\n",
+                gunbc.target_invocation.claim_route_outcome_kinds.map(w => concat("    ", concat(w, ",\n"))).join(""),
+                concat(
+                  "}\n\nimpl ClaimRouteOutcomeKind \{\n    pub fn as_str(&self) -> &\x27static str \{\n        match self \{\n",
+                  gunbc.target_invocation.claim_route_outcome_kinds.map(w => concat("            Self::", concat(w, concat(" => ", concat(rust_string_literal(value: w), ",\n"))))).join(""),
+                  "        \}\n    \}\n\}\n\n",
+                ),
               ),
             ),
           ),
@@ -350,33 +354,6 @@ fn claim_route_vocabulary_generated_rs() -> String {
       ),
     ),
   )
-}
-
-fn claim_route_outcome_kind_const_name(word: String) -> String {
-  concat("CLAIM_ROUTE_OUTCOME_KIND_", claim_route_upper_snake(word: word, pos: 0, length: string_length(s: word), acc: ""))
-}
-
-
-data claim_route_upper_of_lower: std.types.Map<String, String> = fold(std.unicode.scalar.ascii_letter_pairs, init: std.algebra.empty_map(), f: (acc, p) => std.algebra.map_insert(m: acc, key: p.lower, value: p.upper))
-
-fn claim_route_outcome_kind_const_rust(word: String) -> String {
-  let name = claim_route_outcome_kind_const_name(word: word)
-  let lit = rust_string_literal(value: word)
-  concat("#[rustfmt::skip]\npub const ", concat(name, concat(": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{ word: ", concat(lit, " \};\n"))))
-}
-
-fn claim_route_upper_snake(word: String, pos: Int, length: Int, acc: String) -> String {
-  if pos >= length { acc }
-  else {
-    let c = char_at(s: word, pos: pos)
-    let piece = match std.algebra.map_lookup(m: claim_route_upper_of_lower, key: c) {
-      std.optional.Present { value: up } => up
-      std.optional.Absent => if c >= "A" && c <= "Z" {
-        if pos == 0 { c } else { concat("_", c) }
-      } else { c }
-    }
-    claim_route_upper_snake(word: word, pos: pos + 1, length: length, acc: concat(acc, piece))
-  }
 }
 
 fn package_segments_of(package: extdeps.bazel.label.PackageName) -> std.types.List<String> {

@@ -45,16 +45,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::instrument_registry_generated::{
-    ClaimRouteOutcomeKind, CLAIM_ROUTE_OUTCOME_KIND_BUDGET_INTERRUPTED,
-    CLAIM_ROUTE_OUTCOME_KIND_CACHE_NAMESPACE_UNOBSERVED,
-    CLAIM_ROUTE_OUTCOME_KIND_COMPLETED_OVER_BUDGET, CLAIM_ROUTE_OUTCOME_KIND_EXIT_FAILURE,
-    CLAIM_ROUTE_OUTCOME_KIND_FAIL, CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED,
-    CLAIM_ROUTE_OUTCOME_KIND_HOST_EFFECT_REFUSED, CLAIM_ROUTE_OUTCOME_KIND_HOST_TOOL_UNRESOLVED,
-    CLAIM_ROUTE_OUTCOME_KIND_NOT_ATTEMPTED, CLAIM_ROUTE_OUTCOME_KIND_NOT_BOOL,
-    CLAIM_ROUTE_OUTCOME_KIND_PANICKED, CLAIM_ROUTE_OUTCOME_KIND_PASS,
-    CLAIM_ROUTE_OUTCOME_KIND_RUNTIME_ERROR,
-};
+use crate::instrument_registry_generated::ClaimRouteOutcomeKind;
 use crate::module_path_index::{
     parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
 };
@@ -14925,21 +14916,21 @@ pub enum ClaimMemberOutcome {
 
 pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> ClaimRouteOutcomeKind {
     match outcome {
-        ClaimOutcome::Pass => CLAIM_ROUTE_OUTCOME_KIND_PASS,
-        ClaimOutcome::Fail => CLAIM_ROUTE_OUTCOME_KIND_FAIL,
-        ClaimOutcome::NotBool { .. } => CLAIM_ROUTE_OUTCOME_KIND_NOT_BOOL,
-        ClaimOutcome::RuntimeError { .. } => CLAIM_ROUTE_OUTCOME_KIND_RUNTIME_ERROR,
-        ClaimOutcome::BudgetInterrupted { .. } => CLAIM_ROUTE_OUTCOME_KIND_BUDGET_INTERRUPTED,
-        ClaimOutcome::CompletedOverBudget { .. } => CLAIM_ROUTE_OUTCOME_KIND_COMPLETED_OVER_BUDGET,
-        ClaimOutcome::HostToolUnresolved { .. } => CLAIM_ROUTE_OUTCOME_KIND_HOST_TOOL_UNRESOLVED,
-        ClaimOutcome::HostEffectRefused { .. } => CLAIM_ROUTE_OUTCOME_KIND_HOST_EFFECT_REFUSED,
-        ClaimOutcome::FixtureCheckRefused { .. } => CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED,
+        ClaimOutcome::Pass => ClaimRouteOutcomeKind::Pass,
+        ClaimOutcome::Fail => ClaimRouteOutcomeKind::Fail,
+        ClaimOutcome::NotBool { .. } => ClaimRouteOutcomeKind::NotBool,
+        ClaimOutcome::RuntimeError { .. } => ClaimRouteOutcomeKind::RuntimeError,
+        ClaimOutcome::BudgetInterrupted { .. } => ClaimRouteOutcomeKind::BudgetInterrupted,
+        ClaimOutcome::CompletedOverBudget { .. } => ClaimRouteOutcomeKind::CompletedOverBudget,
+        ClaimOutcome::HostToolUnresolved { .. } => ClaimRouteOutcomeKind::HostToolUnresolved,
+        ClaimOutcome::HostEffectRefused { .. } => ClaimRouteOutcomeKind::HostEffectRefused,
+        ClaimOutcome::FixtureCheckRefused { .. } => ClaimRouteOutcomeKind::FixtureCheckRefused,
         ClaimOutcome::CacheNamespaceUnobserved { .. } => {
-            CLAIM_ROUTE_OUTCOME_KIND_CACHE_NAMESPACE_UNOBSERVED
+            ClaimRouteOutcomeKind::CacheNamespaceUnobserved
         }
-        ClaimOutcome::Panicked { .. } => CLAIM_ROUTE_OUTCOME_KIND_PANICKED,
-        ClaimOutcome::NotAttempted { .. } => CLAIM_ROUTE_OUTCOME_KIND_NOT_ATTEMPTED,
-        ClaimOutcome::ExitFailure { .. } => CLAIM_ROUTE_OUTCOME_KIND_EXIT_FAILURE,
+        ClaimOutcome::Panicked { .. } => ClaimRouteOutcomeKind::Panicked,
+        ClaimOutcome::NotAttempted { .. } => ClaimRouteOutcomeKind::NotAttempted,
+        ClaimOutcome::ExitFailure { .. } => ClaimRouteOutcomeKind::ExitFailure,
     }
 }
 

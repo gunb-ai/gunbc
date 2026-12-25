@@ -45,10 +45,7 @@
 )]
 
 use super::*;
-use crate::instrument_registry_generated::{
-    ClaimRouteOutcomeKind, CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
-    CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING, CLAIM_ROUTE_OUTCOME_KIND_RESOLVE_INFRASTRUCTURE,
-};
+use crate::instrument_registry_generated::ClaimRouteOutcomeKind;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_normalize;
 use crate::v1_compiler_parse;
@@ -1662,9 +1659,9 @@ impl ResolveFailure {
 impl EntryResolveRefusal {
     pub(crate) fn kind(&self) -> ClaimRouteOutcomeKind {
         match self {
-            Self::EntryMissing { .. } => CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING,
-            Self::ClosureDiagnostics { .. } => CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
-            Self::ResolveInfrastructure { .. } => CLAIM_ROUTE_OUTCOME_KIND_RESOLVE_INFRASTRUCTURE,
+            Self::EntryMissing { .. } => ClaimRouteOutcomeKind::EntryMissing,
+            Self::ClosureDiagnostics { .. } => ClaimRouteOutcomeKind::ClosureDiagnostics,
+            Self::ResolveInfrastructure { .. } => ClaimRouteOutcomeKind::ResolveInfrastructure,
         }
     }
 
