@@ -1,0 +1,36 @@
+module test.claim.witty_hawk_640_sc_probe_keys
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn pl_provider_c() -> String {
+  "module p\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n"
+}
+
+fn pl_own_c() -> String {
+  "module own\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n\nfn run() -> String {\n  let r = own.s.E.Get(name: \"x\")\n  r.out\n}\n"
+}
+
+fn pl_q_c() -> String {
+  "module q\n\nfn run() -> String {\n  let r = p.s.E.Get(name: \"x\")\n  r.out\n}\n"
+}
+
+fn pl_own_fix(content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "own.dag", content: content)],
+    entry: "own.dag")
+}
+
+fn pl_q_fix(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p.dag", content: pl_provider_c()),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "q.dag", content: consumer)],
+    entry: "q.dag")
+}
+
+
+test data pl_keys_own_c: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: pl_own_fix(pl_own_c()), emitted_file: "PROBE", includes: [], excludes: [])
+
+test data pl_keys_q_c: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: pl_q_fix(pl_q_c()), emitted_file: "PROBE", includes: [], excludes: [])
