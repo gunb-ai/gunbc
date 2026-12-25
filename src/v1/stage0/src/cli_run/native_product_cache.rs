@@ -251,10 +251,10 @@ pub(super) struct EntryInputs {
     source_closure: String,
     checksum: String,
     #[serde(default)]
-    emission_digest: String,
+    pub(super) emission_digest: String,
     // Local to this writer. The shared transfer stays executable + manifest.
     #[serde(skip)]
-    emission: Vec<u8>,
+    pub(super) emission: Vec<u8>,
 }
 
 /// Only the three Rust emission products consumed by the ordinary crate writer.
@@ -666,9 +666,7 @@ impl RestoreOutcome {
 /// The store directory is created BEFORE the spawn: the entry installs with `mv -T <scratch>/<key>
 /// <store>/<key>`, which is ENOENT when `<store>` does not exist, and a fresh root holds
 /// only the directory the workflow made.
-/// The per-host tier (`GUNBC_NATIVE_CACHE_ROOT`) persists across jobs on a reused runner host, so a
-/// REQUIRED consumer passes `root_override` — this run's private probe root — and the spawned entry
-/// installs under it instead: `store` must then be that root's `native-products` directory.
+/// `root_override`, when set, names the root the spawned entry installs under.
 pub(super) fn restore_from_shared_store(
     source_roots: &[String],
     store: &Path,
@@ -710,10 +708,7 @@ pub(super) fn restore_from_shared_store(
         .env("GUNBC_NATIVE_PRODUCT_KEY", &key.digest)
         .stdout(std::process::Stdio::null());
     if let Some(root) = root_override {
-        // The entry derives its install destination from this variable at spawn time
-        // (`native_product_shared_transfer::native_product_restore_wet`): naming it here redirects the
-        // install into this run's private root, so a required consumer never reads a directory another
-        // run could have written.
+        // The entry derives its install destination from this variable at spawn time.
         cmd.env("GUNBC_NATIVE_CACHE_ROOT", root);
     }
     match cmd.output() {

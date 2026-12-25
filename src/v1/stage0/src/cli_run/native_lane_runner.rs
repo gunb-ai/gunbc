@@ -270,34 +270,49 @@ struct EmittedPreparation {
     /// usable-hit guard is never run on it. A restored preparation came from the native product cache; the
     /// guard runs on it and nothing else. The required `fresh` route never restores, so it never runs it.
     restored: bool,
-    /// THE TRUST BOUNDARY OF A RESTORED PRODUCT. True only when THIS run fetched the bytes from the
-    /// SHARED store: the restore spawned under a root private to this run, so no earlier job on the
-    /// host wrote them. The per-host tier persists across jobs (the workflow sets `GUNBC_NATIVE_CACHE_ROOT`
-    /// under the runner tool cache), and `lookup` checks an entry only against its own manifest beside it,
-    /// so a per-host hit proves nothing about whose code built the product — the required consumers refuse
-    /// it. Fresh preparations never consult it (`restored` is false).
     served_from_shared_this_run: bool,
 }
 
-/// WHOSE STORE A PREPARATION MAY CONSULT FOR A RESTORED PRODUCT. The required consumers
-/// (`run_v2_native_cli`, `run_self_host`'s calibration) pass `RequiredSharedOnly`: the per-host tier is
-/// never read and the shared store is asked directly, the restore installing under this run's private
-/// probe root. The emit-only consumers (`run_v2_native_cli_emit`, `run_native_claim_program`) pass
-/// `PerHostProbe`: today's local-then-shared probe order, unchanged.
+/// Whose store a preparation may consult for a restored product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServedSource {
     RequiredSharedOnly,
     PerHostProbe,
 }
 
-/// THE ONE ANSWER to whether a preparation may consult the per-host tier: production and the controls
-/// read this, so "a planted per-host entry is not used by a required consumer" is decided in one place
-/// (gunbc.design_argument::witness_one_interface).
 fn consults_perhost_tier(served: ServedSource) -> bool {
     match served {
         ServedSource::RequiredSharedOnly => false,
         ServedSource::PerHostProbe => true,
     }
+}
+
+/// The one product-store probe of a preparation: which root to read, whether a restore is asked and
+/// where it installs, and the lookup after it.
+fn probe_prepared_product(
+    served: ServedSource,
+    perhost_root: &std::path::Path,
+    private_root: &std::path::Path,
+    key: &super::native_product_cache::ProductKey,
+    lookup: &dyn Fn(
+        &std::path::Path,
+        &super::native_product_cache::ProductKey,
+    ) -> super::native_product_cache::Lookup,
+    restore: &mut dyn FnMut(&std::path::Path, &super::native_product_cache::ProductKey) -> bool,
+) -> (super::native_product_cache::Lookup, bool) {
+    let required = !consults_perhost_tier(served);
+    let read_root: &std::path::Path = if required { private_root } else { perhost_root };
+    let mut looked = if required {
+        super::native_product_cache::Lookup::Miss
+    } else {
+        lookup(perhost_root, key)
+    };
+    let mut restore_installed = false;
+    if matches!(looked, super::native_product_cache::Lookup::Miss) {
+        restore_installed = restore(read_root, key);
+        looked = lookup(read_root, key);
+    }
+    (looked, restore_installed)
 }
 
 // THE USABLE-HIT DECISION — THE SINGLE AUTHORITY, HOSTED IN RUST.
@@ -402,10 +417,6 @@ pub struct NativeHitProduct {
     pub binary_present: bool,
     pub parse_compiler_identity_present: bool,
     pub original_identity_bound_to_binary: bool,
-    /// A restored product's bytes were fetched from the SHARED STORE by THIS run, into a directory
-    /// no earlier job could write. The per-host tier persists across jobs on a reused runner host and
-    /// `lookup` checks an entry only against its own manifest, so the required consumers (CliProduct,
-    /// SelfHostCalibration) admit no restored product without this; the emit-only consumer does not owe it.
     pub served_from_shared_this_run: bool,
 }
 
@@ -589,9 +600,6 @@ fn native_hit_product_from_preparation(
     consumer: NativeProductConsumer,
 ) -> NativeHitProduct {
     let binary_present = prepared.binary_path.is_file();
-    // A fresh preparation is this run's own product, so it owes no shared-store provenance; a restored
-    // one is that only when THIS run fetched it from the shared store into a directory no earlier job
-    // could write. The decision stays with the consuming operation; this reads the evidence.
     let served_from_shared_this_run = !prepared.restored || prepared.served_from_shared_this_run;
     match consumer {
         // The CLI-product operation owes the parse-compiler identity. A fresh preparation holds this run's own
@@ -615,13 +623,11 @@ fn native_hit_product_from_preparation(
             original_identity_bound_to_binary: prepared.emitted_crate_dir.is_some(),
             served_from_shared_this_run,
         },
-        // The emit-only / program-run operation owes only a present, executable binary, which the restore
-        // serves verified — so a restored candidate satisfies it.
         NativeProductConsumer::NativeProgramRun => NativeHitProduct {
             binary_present,
             parse_compiler_identity_present: true,
             original_identity_bound_to_binary: true,
-            served_from_shared_this_run: true,
+            served_from_shared_this_run: prepared.served_from_shared_this_run,
         },
     }
 }
@@ -846,10 +852,27 @@ fn emitted_build_failed_refusal(
 /// compiler" is. The seed is used exactly once here, in-process, to emit; the receipt records
 /// the seed's identity honestly, and this job claims no native bootstrap.
 fn prepare_emitted_compiler(source_roots: &[String]) -> Result<EmittedPreparation, String> {
-    prepare_emitted_compiler_for_entry(
+    prepare_emitted_compiler_with_restore(
+        source_roots,
+        None,
+        super::IndexResidency::SharedProcessPool,
+    )
+    .map_err(String::from)
+}
+
+fn prepare_emitted_compiler_with_restore(
+    source_roots: &[String],
+    restore: Option<
+        &mut dyn FnMut(&std::path::Path, &super::native_product_cache::ProductKey) -> bool,
+    >,
+    residency: super::IndexResidency,
+) -> Result<EmittedPreparation, String> {
+    prepare_emitted_compiler_for_entry_with_restore(
         source_roots,
         NATIVE_COMPILE_ENTRY,
         ServedSource::RequiredSharedOnly,
+        restore,
+        residency,
     )
     .map_err(String::from)
 }
@@ -898,6 +921,24 @@ fn prepare_emitted_compiler_for_entry(
     source_roots: &[String],
     entry: &str,
     served: ServedSource,
+) -> Result<EmittedPreparation, PreparationRefusal> {
+    prepare_emitted_compiler_for_entry_with_restore(
+        source_roots,
+        entry,
+        served,
+        None,
+        super::IndexResidency::SharedProcessPool,
+    )
+}
+
+fn prepare_emitted_compiler_for_entry_with_restore(
+    source_roots: &[String],
+    entry: &str,
+    served: ServedSource,
+    mut restore: Option<
+        &mut dyn FnMut(&std::path::Path, &super::native_product_cache::ProductKey) -> bool,
+    >,
+    residency: super::IndexResidency,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
     // A root PRIVATE TO THIS RUN, created under the declared execution environment's base
@@ -957,18 +998,21 @@ fn prepare_emitted_compiler_for_entry(
             "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
         ))
     })?;
-    let early = store.as_ref().and_then(|root| {
-        super::native_product_cache::probe_entry(
-            root,
-            &workspace,
-            &build_location,
-            source_roots,
-            entry,
-        )
-    });
+    let early = if consults_perhost_tier(served) {
+        store.as_ref().and_then(|root| {
+            super::native_product_cache::probe_entry(
+                root,
+                &workspace,
+                &build_location,
+                source_roots,
+                entry,
+            )
+        })
+    } else {
+        None
+    };
     let prepare = || {
-        let resolve =
-            || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
+        let resolve = || super::emission::prepare(&request, residency);
         let (prepared, reads) = if store.is_some()
             && super::native_product_cache::event_may_publish(
                 std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
@@ -1037,51 +1081,66 @@ fn prepare_emitted_compiler_for_entry(
     // below -- the same route a miss takes -- instead of refusing the preparation.
     'product: {
         if let (Some(root), Some(key)) = (&store, lookup_key) {
-            // A REQUIRED consumer never reads the per-host tier: it persists across jobs on a reused
-            // runner host and `lookup` checks an entry only against its own manifest, so a hit there is
-            // provenance-free. The shared store is asked directly, and the restore installs under this
-            // run's private probe root, where no earlier job could have written.
             let required = !consults_perhost_tier(served);
             let private_store = probe_root
                 .path()
                 .join(super::native_product_cache::STORE_DIR);
-            let read_root: &std::path::Path = if required {
-                private_store.as_path()
-            } else {
-                root.as_path()
-            };
-            let mut looked = if required {
-                super::native_product_cache::Lookup::Miss
-            } else {
-                super::native_product_cache::lookup(read_root, key)
-            };
             let mut restore_miss: Option<&'static str> = None;
-            if matches!(looked, super::native_product_cache::Lookup::Miss) {
-                match super::native_product_cache::restore_from_shared_store(
-                    source_roots,
-                    read_root,
-                    key,
-                    &workspace,
-                    if required {
-                        Some(probe_root.path())
-                    } else {
-                        None
-                    },
-                ) {
-                    super::native_product_cache::RestoreOutcome::Restored => eprintln!(
-                        "v2-native-route: native product SHARED-RESTORED key={}",
-                        key.digest
-                    ),
-                    super::native_product_cache::RestoreOutcome::Unavailable { cause, detail } => {
-                        eprintln!(
+            let mut production_restore =
+                |r: &std::path::Path, k: &super::native_product_cache::ProductKey| {
+                    match super::native_product_cache::restore_from_shared_store(
+                        source_roots,
+                        r,
+                        k,
+                        &workspace,
+                        if required {
+                            Some(probe_root.path())
+                        } else {
+                            None
+                        },
+                    ) {
+                        super::native_product_cache::RestoreOutcome::Restored => {
+                            eprintln!(
+                                "v2-native-route: native product SHARED-RESTORED key={}",
+                                k.digest
+                            );
+                            true
+                        }
+                        super::native_product_cache::RestoreOutcome::Unavailable {
+                            cause,
+                            detail,
+                        } => {
+                            eprintln!(
                         "v2-native-route: native product NativeProductRestoreUnavailable cause={cause} key={} — {detail}; counted as a MISS, building cold",
-                        key.digest
+                        k.digest
                     );
-                        restore_miss = Some(cause);
+                            restore_miss = Some(cause);
+                            false
+                        }
                     }
-                }
-                looked = super::native_product_cache::lookup(read_root, key);
-            }
+                };
+            let store_lookup =
+                |r: &std::path::Path, k: &super::native_product_cache::ProductKey| {
+                    super::native_product_cache::lookup(r, k)
+                };
+            let (looked, restore_installed) = match &mut restore {
+                Some(injected) => probe_prepared_product(
+                    served,
+                    root,
+                    private_store.as_path(),
+                    key,
+                    &store_lookup,
+                    injected,
+                ),
+                None => probe_prepared_product(
+                    served,
+                    root,
+                    private_store.as_path(),
+                    key,
+                    &store_lookup,
+                    &mut production_restore,
+                ),
+            };
             // ONE structured record per preparation: the final outcome and, for a miss, the restore cause.
             match &looked {
                 // The hit outcome is NOT counted here: compatibility must settle first (the serve
@@ -1294,7 +1353,7 @@ fn prepare_emitted_compiler_for_entry(
                         _probe_root: probe_root,
                         emitted_crate_dir: Some(emitted.root),
                         restored: true,
-                        served_from_shared_this_run: required,
+                        served_from_shared_this_run: required && restore_installed,
                     };
                     eprintln!(
                         "v2-native-route: native product RESTORED entry={entry} key={} axes={:?}",
@@ -7016,17 +7075,9 @@ mod native_hit_evidence_tests {
         assert_eq!(self_host_refusal_on_preparation(&prep), None);
     }
 
-    // ---- TRUST BOUNDARY: a restored product is admitted to the required consumers only when the
-    // SHARED store supplied its bytes in THIS run. The per-host tier persists across jobs on a reused
-    // runner host and `lookup` checks an entry only against its own manifest beside it, so a per-host
-    // hit proves nothing about whose code built the product. ----
-
     #[test]
     fn a_restored_product_is_refused_by_both_required_consumers_unless_the_shared_store_served_it_this_run(
     ) {
-        // The full-evidence per-host candidate — binary, derived identity and workspace all present, the
-        // evidence shape that stood before this boundary — is refused by both required consumers and
-        // admitted only by the emit-only operation.
         let dir = temp_fixture("served_gate");
         let (_bin, mut prep) = served_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         prep.served_from_shared_this_run = false;
@@ -7046,9 +7097,6 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_shared_served_product_is_admitted_by_both_required_consumers() {
-        // THE ADMISSION. A restored product this run fetched from the shared store — carrying the
-        // workspace this run wrote and the identity this run derived from the served emitted inputs —
-        // discharges both required entries' obligations; neither requests fresh production.
         let dir = temp_fixture("served_admit");
         let (_bin, prep) = served_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         assert_eq!(cli_product_hit_refusal(&prep), None);
@@ -7057,12 +7105,159 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_required_preparation_never_reads_the_perhost_tier_and_asks_the_shared_store_directly() {
-        // The planted per-host entry would verify against its own manifest (the lookup oracle in
-        // `native_product_cache`'s controls proves such a hit), so the refusal lives entirely in this
-        // one decision: a required preparation does not consult the tier, and asks the shared store
-        // directly into this run's private root.
         assert!(!consults_perhost_tier(ServedSource::RequiredSharedOnly));
         assert!(consults_perhost_tier(ServedSource::PerHostProbe));
+    }
+
+    fn probe_key(tag: &str) -> super::super::native_product_cache::ProductKey {
+        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+        sha2::Digest::update(&mut hasher, tag.as_bytes());
+        super::super::native_product_cache::ProductKey {
+            digest: format!("{:x}", sha2::Digest::finalize(hasher)),
+            axes: vec![],
+        }
+    }
+
+    fn probe_manifest(
+        key: &super::super::native_product_cache::ProductKey,
+        binary_sha256: &str,
+    ) -> super::super::native_product_cache::Manifest {
+        super::super::native_product_cache::Manifest {
+            inputs: None,
+            key: key.digest.clone(),
+            binary_sha256: binary_sha256.to_string(),
+            closure_identity: "sha256:probe-closure".to_string(),
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path: "/usr/bin/true".to_string(),
+            rustc_identity: "rustc-probe".to_string(),
+            seed_sha256: "seed-probe".to_string(),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        }
+    }
+
+    fn probe_hex(bytes: &[u8]) -> String {
+        format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(bytes))
+    }
+
+    fn commit_probe_bytes(
+        root: &std::path::Path,
+        key: &super::super::native_product_cache::ProductKey,
+        bytes: &[u8],
+    ) {
+        use super::super::native_product_cache::{commit, Manifest};
+        let exe = std::env::temp_dir().join(format!(
+            "probe-exe-{}-{}",
+            std::process::id(),
+            &key.digest[..16]
+        ));
+        std::fs::create_dir_all(root).expect("probe store dir");
+        std::fs::write(&exe, bytes).expect("probe executable");
+        let manifest: Manifest = probe_manifest(key, &probe_hex(bytes));
+        commit(root, key, &exe, &manifest).expect("probe commit");
+        let _ = std::fs::remove_file(&exe);
+    }
+
+    #[test]
+    fn a_perhost_entry_is_not_used_by_a_required_preparation_and_the_shared_store_is_still_fetched()
+    {
+        let dir = temp_fixture("probe_shared_fetched");
+        let perhost = dir.join("perhost");
+        let private = dir.join("private");
+        let key = probe_key("required-shared");
+        commit_probe_bytes(&perhost, &key, b"perhost-product");
+        let mut asked = 0usize;
+        let (looked, installed) = probe_prepared_product(
+            ServedSource::RequiredSharedOnly,
+            &perhost,
+            &private,
+            &key,
+            &|r, k| super::super::native_product_cache::lookup(r, k),
+            &mut |r, k| {
+                asked += 1;
+                commit_probe_bytes(r, k, b"shared-product");
+                true
+            },
+        );
+        assert_eq!(asked, 1, "the shared store is asked once");
+        assert!(installed, "the supplied product installed");
+        match looked {
+            super::super::native_product_cache::Lookup::Hit {
+                verified_bytes,
+                manifest,
+                ..
+            } => {
+                assert_eq!(
+                    verified_bytes, b"shared-product",
+                    "the bytes are the ones this run fetched, not the per-host entry's"
+                );
+                assert_eq!(manifest.binary_sha256, probe_hex(b"shared-product"));
+            }
+            other => panic!("expected the supplied hit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_required_preparation_counts_an_unavailable_shared_restore_as_a_miss_beside_a_perhost_entry(
+    ) {
+        let dir = temp_fixture("probe_unavailable");
+        let perhost = dir.join("perhost");
+        let private = dir.join("private");
+        let key = probe_key("required-miss");
+        commit_probe_bytes(&perhost, &key, b"perhost-product");
+        let mut asked = 0usize;
+        let (looked, installed) = probe_prepared_product(
+            ServedSource::RequiredSharedOnly,
+            &perhost,
+            &private,
+            &key,
+            &|r, k| super::super::native_product_cache::lookup(r, k),
+            &mut |_r, _k| {
+                asked += 1;
+                false
+            },
+        );
+        assert_eq!(asked, 1, "the shared store was asked");
+        assert!(!installed);
+        assert!(
+            matches!(looked, super::super::native_product_cache::Lookup::Miss),
+            "the per-host entry is not used: the probe reports the miss, not its bytes: {looked:?}"
+        );
+    }
+
+    #[test]
+    fn a_perhost_probe_preparation_takes_the_perhost_entry_without_asking_the_shared_store() {
+        let dir = temp_fixture("probe_perhost_ok");
+        let perhost = dir.join("perhost");
+        let private = dir.join("private");
+        let key = probe_key("perhost-probe");
+        commit_probe_bytes(&perhost, &key, b"perhost-product");
+        let mut asked = 0usize;
+        let (looked, installed) = probe_prepared_product(
+            ServedSource::PerHostProbe,
+            &perhost,
+            &private,
+            &key,
+            &|r, k| super::super::native_product_cache::lookup(r, k),
+            &mut |_r, _k| {
+                asked += 1;
+                true
+            },
+        );
+        assert_eq!(
+            asked, 0,
+            "the standing entry serves without asking the shared store"
+        );
+        assert!(!installed);
+        match looked {
+            super::super::native_product_cache::Lookup::Hit { verified_bytes, .. } => {
+                assert_eq!(verified_bytes, b"perhost-product");
+            }
+            other => panic!("expected the standing entry's hit, got {other:?}"),
+        }
     }
 
     // ---- P1-A: the restore installs the verified bytes EXECUTABLE and they SPAWN ------
@@ -7193,6 +7388,7 @@ mod native_served_fixture {
         pub(super) forged_rustc: Option<&'a str>,
         pub(super) forged_seed: Option<&'a str>,
         pub(super) forged_closure: Option<&'a str>,
+        pub(super) sentinel_emission: bool,
     }
 
     pub(super) struct SeedProduct {
@@ -7200,6 +7396,7 @@ mod native_served_fixture {
         pub(super) root: PathBuf,
         pub(super) key: super::super::native_product_cache::ProductKey,
         pub(super) expected_parse_identity: String,
+        pub(super) manifest: super::super::native_product_cache::Manifest,
     }
 
     /// Seed one product entry for `entry` under a bound store: emit the real subject once,
@@ -7264,8 +7461,21 @@ mod native_served_fixture {
             ),
             "seed emission completed"
         );
-        let inputs = super::super::native_product_cache::capture_entry_emission(inputs, &run)
+        let mut inputs = super::super::native_product_cache::capture_entry_emission(inputs, &run)
             .expect("seed Rust emission");
+        if opts.sentinel_emission {
+            let mut emission: super::super::native_product_cache::NativeEmission =
+                serde_json::from_slice(&inputs.emission).expect("seed emission json");
+            let file = std::rc::Rc::new(crate::v1_std_core::TextFile {
+                path: "src/early_probe_sentinel.rs".to_string(),
+                content: "// EARLY-PROBE-SENTINEL\n".to_string(),
+            });
+            std::rc::Rc::make_mut(&mut emission.files).push_back(file);
+            let payload = serde_json::to_vec(&emission).expect("seed emission payload");
+            inputs.emission_digest =
+                format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&payload));
+            inputs.emission = payload;
+        }
         let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
         let emitted =
             super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
@@ -7313,6 +7523,7 @@ mod native_served_fixture {
         };
         super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
             .expect("seed commit");
+        let manifest = manifest;
         let early = super::super::native_product_cache::probe_entry(
             &root,
             &workspace,
@@ -7327,6 +7538,7 @@ mod native_served_fixture {
             root,
             key,
             expected_parse_identity,
+            manifest,
         }
     }
 
@@ -7343,6 +7555,26 @@ mod native_served_fixture {
             }
         }
         lines
+    }
+
+    pub(super) fn commit_shared_serve(
+        root: &Path,
+        key: &super::super::native_product_cache::ProductKey,
+        manifest: &super::super::native_product_cache::Manifest,
+        bytes: &[u8],
+    ) {
+        let mut served: super::super::native_product_cache::Manifest =
+            serde_json::from_str(&serde_json::to_string(manifest).expect("serve manifest json"))
+                .expect("serve manifest parse");
+        served.binary_sha256 = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(bytes));
+        let exe = std::env::temp_dir().join(format!(
+            "shared-serve-{}-{}",
+            std::process::id(),
+            &key.digest[..16]
+        ));
+        std::fs::write(&exe, bytes).expect("serve executable");
+        super::super::native_product_cache::commit(root, key, &exe, &served).expect("serve commit");
+        let _ = std::fs::remove_file(&exe);
     }
 }
 
@@ -7375,10 +7607,12 @@ mod native_served_restore_tests {
             },
         );
         let root = seed.root;
-        let outcome = prepare_emitted_compiler_for_entry(
+        let outcome = prepare_emitted_compiler_for_entry_with_restore(
             &roots,
             V2_NATIVE_CLI_ENTRY,
             ServedSource::PerHostProbe,
+            None,
+            super::super::IndexResidency::OwnedByThisCompile,
         );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
@@ -7418,10 +7652,12 @@ mod native_served_restore_tests {
             },
         );
         let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(
+        let outcome = prepare_emitted_compiler_for_entry_with_restore(
             &roots,
             V2_NATIVE_CLI_ENTRY,
             ServedSource::PerHostProbe,
+            None,
+            super::super::IndexResidency::OwnedByThisCompile,
         );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
@@ -7596,7 +7832,8 @@ mod native_served_workspace_tests {
     use super::*;
 
     use super::native_served_fixture::{
-        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
+        commit_shared_serve, receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct,
+        SERVE_ENV,
     };
     use std::sync::Mutex;
 
@@ -7609,13 +7846,25 @@ mod native_served_workspace_tests {
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
         let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
         let expected_parse_identity = seed.expected_parse_identity;
-        let outcome = prepare_emitted_compiler_for_entry(
+        let mut shared_restore =
+            |r: &std::path::Path, k: &super::super::native_product_cache::ProductKey| {
+                commit_shared_serve(r, k, &seed.manifest, b"shared-served-product");
+                true
+            };
+        let outcome = prepare_emitted_compiler_for_entry_with_restore(
             &roots,
             V2_NATIVE_CLI_ENTRY,
-            ServedSource::PerHostProbe,
+            ServedSource::RequiredSharedOnly,
+            Some(&mut shared_restore),
+            super::super::IndexResidency::OwnedByThisCompile,
         );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
+        assert_eq!(
+            std::fs::read(&prepared.binary_path).expect("served binary"),
+            b"shared-served-product",
+            "the bytes are the ones this run fetched from the shared store"
+        );
         assert!(
             prepared.restored,
             "the preparation came from the store, not a fresh build"
@@ -7647,10 +7896,24 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::self_host_source_roots();
-        let _seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
-        let outcome = prepare_emitted_compiler(&roots);
+        let seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
+        let mut shared_restore =
+            |r: &std::path::Path, k: &super::super::native_product_cache::ProductKey| {
+                commit_shared_serve(r, k, &seed.manifest, b"shared-served-product");
+                true
+            };
+        let outcome = prepare_emitted_compiler_with_restore(
+            &roots,
+            Some(&mut shared_restore),
+            super::super::IndexResidency::OwnedByThisCompile,
+        );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
+        assert_eq!(
+            std::fs::read(&prepared.binary_path).expect("served binary"),
+            b"shared-served-product",
+            "the bytes are the ones this run fetched from the shared store"
+        );
         assert!(
             prepared.restored,
             "the preparation came from the store, not a fresh build"
@@ -7690,10 +7953,12 @@ mod native_served_workspace_tests {
             },
         );
         let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(
+        let outcome = prepare_emitted_compiler_for_entry_with_restore(
             &roots,
             V2_NATIVE_CLI_ENTRY,
             ServedSource::PerHostProbe,
+            None,
+            super::super::IndexResidency::OwnedByThisCompile,
         );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared =
@@ -7731,5 +7996,66 @@ mod native_served_workspace_tests {
             ),
             "the entry stays in place; a read does not mutate the store"
         );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_required_preparation_uses_this_runs_key_files_and_bytes_not_the_seeded_entrys() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let seed = seed_product_store(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            SeedOpts {
+                sentinel_emission: true,
+                ..SeedOpts::default()
+            },
+        );
+        let asked: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let asked_in = asked.clone();
+        let mut shared_restore =
+            |r: &std::path::Path, k: &super::super::native_product_cache::ProductKey| {
+                asked_in.borrow_mut().push(k.digest.clone());
+                commit_shared_serve(r, k, &seed.manifest, b"t4-shared-bytes");
+                true
+            };
+        let outcome = prepare_emitted_compiler_for_entry_with_restore(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            ServedSource::RequiredSharedOnly,
+            Some(&mut shared_restore),
+            super::super::IndexResidency::OwnedByThisCompile,
+        );
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect("required preparation from the shared serve");
+        assert_eq!(
+            *asked.borrow(),
+            vec![seed.key.digest.clone()],
+            "the shared store is asked once, for this run's own key"
+        );
+        assert!(
+            prepared.restored,
+            "the preparation came from the shared serve"
+        );
+        assert_eq!(
+            std::fs::read(&prepared.binary_path).expect("served binary"),
+            b"t4-shared-bytes",
+            "the bytes are the ones this run fetched"
+        );
+        let workspace = prepared
+            .emitted_crate_dir
+            .as_ref()
+            .expect("the required preparation writes this run's own workspace");
+        assert!(
+            !workspace
+                .join("src")
+                .join("early_probe_sentinel.rs")
+                .exists(),
+            "the seeded entry's emitted files are not used"
+        );
+        assert_eq!(cli_product_hit_refusal(&prepared), None);
     }
 }
