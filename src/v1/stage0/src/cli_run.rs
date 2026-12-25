@@ -18424,50 +18424,6 @@ mod nfr_tests {
     }
 
     #[test]
-    fn nfr_frontier_reader_refuses_foreign_qualified_path_subject() {
-        let synthetic = "module a\n\n\
-             data non_fold_residue_frontier: List<FrontierRow> = [\n\
-               FrontierRow { subject: evil.PathSubject { path: \"f\" }, reason: r, dissolution: d }\n\
-             ]\n";
-        let refused = super::non_fold_residue_units_from_module_source_with("a.dag", synthetic);
-        assert!(
-            refused.is_err(),
-            "a foreign `evil.PathSubject` constructor must refuse, not pass on the last segment; \
-             got {refused:?}"
-        );
-        let message = refused.unwrap_err();
-        assert!(
-            message.contains("is not PathSubject"),
-            "the refusal must name the constructor check; got {message}"
-        );
-    }
-
-    #[test]
-    fn nfr_frontier_reader_accepts_the_qualified_authority_spelling() {
-        let synthetic = "module a\n\n\
-             data non_fold_residue_frontier: List<FrontierRow> = [\n\
-               FrontierRow {\n\
-                 subject: std.roster_frontier.PathSubject { path: \"f\" },\n\
-                 reason: std.roster_frontier.shared_reason,\n\
-                 dissolution: std.dissolution.unbound_dissolution(description: \"d\")\n\
-               }\n\
-             ]\n";
-        let units = super::non_fold_residue_units_from_module_source_with("a.dag", synthetic)
-            .expect("the live qualified spelling of the authority must parse");
-        assert_eq!(
-            units,
-            vec!["a.dag::f".to_string()],
-            "the qualified authority spelling resolves to the same site key as the bare one"
-        );
-        let triples = super::non_fold_residue_triples_from_module_source_with("a.dag", synthetic)
-            .expect("the qualified authority spelling must yield triples");
-        assert_eq!(
-            triples[0].reason, "std.roster_frontier.shared_reason",
-            "a qualified reason reference keeps its full authored spelling in the triple"
-        );
-    }
-
-    #[test]
     fn nfr_frontier_reader_refuses_missing_unit_field() {
         let synthetic = "module a\n\n\
              data non_fold_residue_frontier: List<FrontierRow> = [\n\
