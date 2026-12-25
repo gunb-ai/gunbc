@@ -1820,6 +1820,45 @@ mod closure_parse_once_controls {
             .collect()
     }
 
+    /// The two sides are compared as MULTISETS, so a report names the rows one side has and
+    /// the other lacks; five of each is enough to find the class, and a member with hundreds of
+    /// shuffled rows must not bury the report.
+    fn row_multiset_report(
+        fresh: &[(String, String, String, Option<(String, String)>, bool)],
+        repaired: &[(String, String, String, Option<(String, String)>, bool)],
+    ) -> Vec<String> {
+        let mut only_fresh: Vec<String> = Vec::new();
+        let mut only_repaired: Vec<String> = Vec::new();
+        let mut i = 0usize;
+        let mut j = 0usize;
+        while i < fresh.len() && j < repaired.len() {
+            match fresh[i].cmp(&repaired[j]) {
+                std::cmp::Ordering::Less => {
+                    only_fresh.push(format!("{:?}", &fresh[i]));
+                    i += 1;
+                }
+                std::cmp::Ordering::Greater => {
+                    only_repaired.push(format!("{:?}", &repaired[j]));
+                    j += 1;
+                }
+                std::cmp::Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        only_fresh.extend(fresh[i..].iter().map(|row| format!("{row:?}")));
+        only_repaired.extend(repaired[j..].iter().map(|row| format!("{row:?}")));
+        let mut report = Vec::new();
+        for row in only_fresh.into_iter().take(5) {
+            report.push(format!("only through the fresh front end: {row}"));
+        }
+        for row in only_repaired.into_iter().take(5) {
+            report.push(format!("only through the acquisition's front end: {row}"));
+        }
+        report
+    }
+
     fn rendered_texts(rendered: &v1_compiler_compile::PipelineResult) -> Vec<(String, String)> {
         rendered
             .files
@@ -1929,6 +1968,16 @@ mod closure_parse_once_controls {
         let _serial = super::fixture_closure_union_tests::INDEX_TEST_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // The rows are compared as MULTISETS, blocking ones and advisory ones alike, in the
+        // fixture members and in the large real-corpus members the arm below adds. WHY NOT THE
+        // LIST: errors of type declarations come in a random order at each start on main as
+        // well (im::HashMap, random hasher), so only the set is compared. An ordered
+        // comparison here would flicker with nothing changed, as soon as a member has two
+        // type-declaration errors in one module; a real change to the diagnostics still shows,
+        // because a row that appeared or disappeared is a multiset difference. Every member is
+        // judged and the failures reported together, so one run names every bad member instead
+        // of stopping at the first.
+        let mut mismatched_members: Vec<String> = Vec::new();
         for (name, content) in [
             ("clean member", CLEAN_MEMBER),
             ("real error in the fixture file", REAL_ERROR_MEMBER),
@@ -1946,18 +1995,31 @@ mod closure_parse_once_controls {
             .map_err(|cause| format!("{name}: fresh-front-end fixed point: {cause}"))
             .expect("fresh-front-end fixed point");
             let repaired = fixture_fixed_point(sources, &pool).expect("pool-front-end fixed point");
-            assert_eq!(
-                rows_of(&fresh),
-                rows_of(&repaired),
-                "{name}: compiling through the acquisition's front end changed the diagnostics"
-            );
+            let mut fresh_rows = rows_of(&fresh);
+            let mut repaired_rows = rows_of(&repaired);
+            fresh_rows.sort();
+            repaired_rows.sort();
+            let report = row_multiset_report(&fresh_rows, &repaired_rows);
+            if !report.is_empty() {
+                mismatched_members.push(format!(
+                    "{name}: fresh={} repaired={} rows\n  {}",
+                    fresh_rows.len(),
+                    repaired_rows.len(),
+                    report.join("\n  ")
+                ));
+            }
             if name != "clean member" {
                 assert!(
-                    !rows_of(&repaired).is_empty(),
+                    !repaired_rows.is_empty(),
                     "{name}: the refusing fixture produced no diagnostic row"
                 );
             }
         }
+        assert!(
+            mismatched_members.is_empty(),
+            "compiling through the acquisition's front end changed the diagnostics\n{}",
+            mismatched_members.join("\n")
+        );
     }
 
     #[test]
