@@ -489,6 +489,16 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         (
             Rc::new(Label {
                 package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "interpreted-serve-parity-red-status-only".to_string() }),
+            }),
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
+                fixture: "red-status-only",
+            },
+        ),
+        (
+            Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-body".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
