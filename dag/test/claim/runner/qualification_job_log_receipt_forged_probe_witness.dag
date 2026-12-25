@@ -4,10 +4,9 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 data control_source: String = "module probe_qualification_receipt_harness_control\nimport std.types { String }\nimport extdeps.github.workflow_runs { WorkflowJobRun }\nimport gunbc.runner.runner_qualification_subject_readings { SubjectReadings }\nimport gunbc.runner.runner_qualification_dispatch { decode_job_instruments }\nfn decoded(j: WorkflowJobRun, t: String) -> SubjectReadings { decode_job_instruments(job: j, log: t, slot_unit: \"x.service\") }\n"
 test data a_source_that_only_names_the_module_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "QualificationJobLogReceipt",
+    classes: ["SoleConstructorViolation"],
     k: 0),
   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
@@ -24,7 +23,7 @@ test data a_forged_job_log_receipt_refuses_at_its_own_name: gunbc.instruments.mu
   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/qualification_job_log_receipt_forged_probe.dag")),
     diagnostic_class: "SoleConstructorViolation",
-    subject_name: "QualificationJobLogReceipt",
+    subject_name: "gunbc.runner.runner_qualification_dispatch.QualificationJobLogReceipt",
     k: 1)
 test data the_receipt_minter_refuses_a_caller_other_than_the_collect_stage: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
