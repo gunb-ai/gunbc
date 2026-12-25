@@ -28,17 +28,11 @@ fn pl_q_fix(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.
     entry: "q.dag")
 }
 
-test data pl_keys_own_c: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: pl_own_fix(pl_own_c()), emitted_file: "PROBE", includes: [], excludes: [])
-
 test data pl_params_own_c: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn(fixture: pl_own_fix(pl_own_c()), owner_module: "own", declaration_name: "run", ordered_parameter_names: ["IMPOSSIBLE"])
 
 test data pl_text_own_c: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: pl_own_fix(pl_own_c()), emitted_file: "src/v1/stage0/src/own.rs", includes: ["async fn run", ".await"], excludes: ["unrealized host seam"])
-
-test data pl_keys_q_c: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: pl_q_fix(pl_q_c()), emitted_file: "PROBE", includes: [], excludes: [])
 
 test data pl_params_q_c: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn(fixture: pl_q_fix(pl_q_c()), owner_module: "q", declaration_name: "run", ordered_parameter_names: ["IMPOSSIBLE"])
@@ -52,3 +46,10 @@ fn pl_q_b() -> String {
 
 test data pl_params_q_b: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn(fixture: pl_q_fix(pl_q_b()), owner_module: "q", declaration_name: "run", ordered_parameter_names: ["IMPOSSIBLE"])
+
+fn pl_own_a() -> String {
+  "module own\n\nservice s.E {\n  operation Get {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n\nfn run() -> String {\n  let r = own.s.E.Get()\n  \"\"\n}\n"
+}
+
+test data pl_text_own_a: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: pl_own_fix(pl_own_a()), emitted_file: "src/v1/stage0/src/own.rs", includes: ["\" own.s.E.Get() \".to_string()"], excludes: [])
