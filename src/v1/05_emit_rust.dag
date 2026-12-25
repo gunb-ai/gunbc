@@ -2979,8 +2979,11 @@ fn admission_evidence_check_node(
   match n.expr_data {
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
       let self_diag = match cs {
-        Present { value: v1.std.core.PlainCallSemantics { target: t, admission: a } } => admission_evidence_breach(t: t, admission: a, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name, args: n.children)
-        Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: a } } => admission_evidence_breach(t: t, admission: a, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name, args: n.children)
+        Present { value: v1.std.core.PlainCallSemantics { target: t, admission: a } } => admission_evidence_breach(t: t, admission: a, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name)
+        Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: a } } => admission_evidence_breach(t: t, admission: a, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, module_name: module_name)
+        std.optional.Absent => []
+        std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => []
+        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: _ } } => []
         _ => []
       }
       concat(walked, self_diag)
@@ -3013,10 +3016,9 @@ fn admission_evidence_breach(
   scope: v1.compiler.infer.InferScope,
   registry: Map<String, v1.compiler.infer_items.ItemInfo>,
   caller_identity: String,
-  module_name: String,
-  args: List<v1.std.core.Node>
+  module_name: String
 ) -> List<v1.std.core.ErrorNode> {
-  let judged = v1.compiler.infer.call_admission_judge(target: t, span: span, scope: scope, registry: registry, caller_identity: caller_identity, args: args)
+  let judged = v1.compiler.infer.call_admission_judge(target: t, span: span, scope: scope, registry: registry, caller_identity: caller_identity)
   let callee_label = match t {
     v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } => concat(owner, ".", decl)
     v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: std.optional.Present { value: pid } } => concat(concat(p, " projected from ", concat(pid.owner_module_path, ".", pid.decl_name)), "")
@@ -12542,12 +12544,12 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
             if (bindings |> count) == (info.resource_requirements |> count) {
               bindings |> map(b => concat("&", v1.compiler.emit.emit_ident(name: b.binding_name, target: v1.compiler.artifact.Rust)))
             } else {
-              [v1.compiler.emit.emit_ident(name: "admission_evidence_inconsistent_for_call_before_emission", target: v1.compiler.artifact.Rust)]
+              [emit_rust_compile_error_expr(message: concat("admission evidence inconsistent for a call before emission: the stored bindings disagree with the required resource bindings of the callee; the emission evidence gate should have refused this graph"))]
             }
           v1.std.core.NoAdmissionEvidence =>
-            [v1.compiler.emit.emit_ident(name: "admission_evidence_missing_for_call_before_emission", target: v1.compiler.artifact.Rust)]
+            [emit_rust_compile_error_expr(message: concat("admission evidence missing for an effectful call before emission: inference judged no admission for this callee; the emission evidence gate should have refused this graph"))]
           v1.std.core.Refused =>
-            [v1.compiler.emit.emit_ident(name: "admission_refused_at_inference_must_not_reach_emission", target: v1.compiler.artifact.Rust)]
+            [emit_rust_compile_error_expr(message: concat("a call refused at inference reached emission: the caller did not establish every resource the callee requires; the emission evidence gate should have refused this graph"))]
         }
         let service_args = info.service_names |> map(sn => v1.compiler.emit_core_support.service_var_name(service_name: sn))
         concat(resource_args, service_args)

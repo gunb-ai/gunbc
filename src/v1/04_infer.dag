@@ -1161,8 +1161,7 @@ fn call_admission_judge(
   span: std.types.SourceSpan,
   scope: InferScope,
   registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-  caller_identity: String,
-  args: List<v1.std.core.Node>
+  caller_identity: String
 ) -> AdmissionJudgement {
   match target {
     v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
@@ -1308,22 +1307,28 @@ fn call_admission_visit(
       visited_transport.diagnostics)
   let visited_all = concat(concat(visited_params, visited_properties), visited_children)
   let children_changed = (visited_all |> any(r => r.changed)) || visited_body.changed || visited_annotation.changed || visited_transport.changed
-  let rebuild_self = admission_rebuild_node(n: n, children: children, params: params, properties: properties, body: visited_body.node, type_annotation: visited_annotation.node, transport: visited_transport.node, expr_data: n.expr_data)
+  let rebuild_self = match children_changed {
+    true => admission_rebuild_node(n: n, children: children, params: params, properties: properties, body: visited_body.node, type_annotation: visited_annotation.node, transport: visited_transport.node, expr_data: n.expr_data)
+    false => n
+  }
   match n.expr_data {
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: de } =>
       match cs {
         Present { value: v1.std.core.PlainCallSemantics { target: t, admission: stored } } =>
-          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, args: n.children)
+          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity)
           match admission_evidence_eq(left: judged.admission, right: stored) {
             true => AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, judged.diagnostics), changed: children_changed }
             false => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: params, properties: properties, body: visited_body.node, type_annotation: visited_annotation.node, transport: visited_transport.node, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: t, admission: judged.admission } }, descent_evidence: de }), diagnostics: concat(child_diags, judged.diagnostics), changed: true }
           }
         Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: stored } } =>
-          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, args: n.children)
+          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity)
           match admission_evidence_eq(left: judged.admission, right: stored) {
             true => AdmissionResult { node: rebuild_self, diagnostics: concat(child_diags, judged.diagnostics), changed: children_changed }
             false => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: params, properties: properties, body: visited_body.node, type_annotation: visited_annotation.node, transport: visited_transport.node, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: judged.admission } }, descent_evidence: de }), diagnostics: concat(child_diags, judged.diagnostics), changed: true }
           }
+        std.optional.Absent => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+        std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
+        std.optional.Present { value: v1.std.core.LookupCallSemantics { target: _ } } => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
         _ => AdmissionResult { node: rebuild_self, diagnostics: child_diags, changed: children_changed }
       }
     v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: stored } } } =>

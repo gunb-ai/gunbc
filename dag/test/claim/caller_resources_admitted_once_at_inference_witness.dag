@@ -307,3 +307,18 @@ test data a_bare_imported_zero_argument_call_without_the_binding_is_refused: gun
 
 test data a_bare_imported_zero_argument_call_with_the_binding_emits_the_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(imported_nullary_bound_fixture, "src/probe_ra_import_bound.rs", ["tick(&fs)"], ["compile_error!("])
+
+data data_value_source: String = "module probe.ra_data_value\nimport std.types { String }\ndata greeting: String = \"hi\"\nfn go() -> String {\n  greeting\n}\n"
+
+test data a_data_name_used_as_a_value_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_blocking_rows_single(data_value_source)
+
+data kernel_value_source: String = "module probe.ra_kernel_value\nimport std.types { String }\nimport std.resources { Filesystem }\nfn go(path: String) -> String uses fs: Filesystem {\n  let f = filesystem_read\n  filesystem_write(path, \"w\")\n}\n"
+
+test data a_kernel_name_used_as_a_value_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_value_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_admission_refused_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
