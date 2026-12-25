@@ -651,8 +651,19 @@ fn test_route_env_spells_local(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// request that names the default pair refuses. The emitted host body hands the answer to
 /// `gunbc.test_route` as that root's `governed` field, and the refusal below names the root as
 /// normalised here.
+fn test_route_root_normalized(candidate: &str) -> String {
+    candidate
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_string()
+}
+
+/// Whether one `--source-root` names a corpus root a serving host reads, asked of the
+/// normalised spelling. Both halves are the host's: the emitted body hands the answer to
+/// `gunbc.test_route` as that root's `governed` field, and the refusal names roots as
+/// `test_route_root_normalized` spells them.
 fn test_route_root_is_governed(candidate: &str) -> bool {
-    layout_root_is_governed(candidate.trim_start_matches("./").trim_end_matches('/'))
+    layout_root_is_governed(&test_route_root_normalized(candidate))
 }
 
 /// The route a request takes, read from the request and the environment only.
@@ -1047,6 +1058,18 @@ mod test_route_host_readings_tests {
                 "{name} is not a root a serving host reads"
             );
         }
+        // The spelling a refusal will carry, pinned beside the answer it produces: the emitted
+        // body hands THIS string to the module as the root's name, so an un-normalised name in
+        // a refusal is a fault here and not in the module.
+        for (spelled, named) in [
+            ("dag", "dag"),
+            ("./dag", "dag"),
+            ("./dag/", "dag"),
+            ("src/v2//", "src/v2"),
+            ("./src/v1/", "src/v1"),
+        ] {
+            assert_eq!(test_route_root_normalized(spelled), named);
+        }
     }
 }
 
@@ -1070,14 +1093,6 @@ mod test_route_emitted_entry_tests {
     /// return without running unless the parent asked for them by name (`--exact`).
     const CHILD: &str = "GUNBC_TEST_ROUTE_EMITTED_CHILD";
 
-    /// Run one child through the emitted entry and bring back what it ended with: the status it
-    /// exited with and everything it printed on stderr (`Verdict::apply` prints there).
-    ///
-    /// THE CHILD CANNOT MAKE A SERVICE CALL. With no identity file named and no `HOME` to fall
-    /// back on, the remote client refuses locally (`IdentityUnconfigured`) before it can reach a
-    /// host, so a route that wrongly chose Remote answers with that refusal where the row
-    /// expects another text. `GUNBC_TEST_ROUTE`, `GUNBC_WORKSPACE_ROOT` and `GITHUB_ACTIONS` are
-    /// cleared too: the environment must not answer the place for a request under test.
     /// How long a child may take before the row calls it a hang. A refusal costs the client's
     /// startup and nothing else, so anything past this is a route that went past its refusal
     /// into work.
@@ -1109,7 +1124,7 @@ mod test_route_emitted_entry_tests {
         std::fs::create_dir_all(&dir).expect("the child gets a directory of its own");
         let mut command = std::process::Command::new(std::env::current_exe().expect("test exe"));
         command
-            .args(["--exact", child, "--nocapture", "--test-threads=1"])
+            .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
             .current_dir(&dir)
             .env(CHILD, "1")
             .env("CARGO_TARGET_DIR", dir.join("target"))

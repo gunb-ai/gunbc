@@ -17879,9 +17879,12 @@ fn test_producer_kernel_options_path(method: String) -> String {
   }
 }
 
+/// The route the emitted body asks, by the MODULE's path: the decision lives in
+/// `gunbc.test_route`, and the body reaches for the module's entry and its own arms, so the
+/// seed keeps no second route enum to keep in step with the first.
 fn test_producer_route_call(method: String) -> String {
   if method == "invoke_bound_target_producer" {
-    "super::test_route"
+    "super::gunbc_test_route::test_route"
   } else {
     ""
   }
@@ -17913,7 +17916,7 @@ fn test_producer_refusal_prefix(method: String) -> String {
 
 fn test_producer_route_argument_slots(method: String) -> List<String> {
   if method == "invoke_bound_target_producer" {
-    ["operands", "local", "wet", "record", "@host.dry_run", "fixture_store", "source_roots", "host", "@env_reader"]
+    ["@route_operands", "local", "wet", "record", "@host.dry_run", "fixture_store", "@route_source_roots", "host", "@env_spells_local", "@env_places_here"]
   } else {
     []
   }
@@ -17922,8 +17925,23 @@ fn test_producer_route_argument_slots(method: String) -> List<String> {
 fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
   if slot == "@host.dry_run" {
     "        cli_host.dry_run,\n"
-  } else if slot == "@env_reader" {
-    "        &|name| std::env::var(name).ok(),\n"
+  } else if slot == "@route_operands" {
+    // An operand is a record: its text as the row spelled it, and the declared-label answer the
+    // host reads from the instrument registry. The module never reaches for the registry; the
+    // claim question is the module's own, read from the text.
+    concat("        &operands\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteOperand {\n                text: name.clone(),\n                declared_operation_label: v1_compiler::cli_run::target_invocation_host::operand_is_declared_operation_label(name),\n            })\n, collect_route_list(element: "TestRouteOperand"))
+  } else if slot == "@route_source_roots" {
+    // A corpus root is a record too: named as the host normalises it (a refusal names roots that
+    // way) and governed by the host's answer, which is an exact membership test only after that
+    // normalisation.
+    concat("        &source_roots\n            .iter()\n            .map(|name| super::gunbc_test_route::TestRouteSourceRoot {\n                name: super::test_route_root_normalized(name),\n                governed: super::test_route_root_is_governed(name),\n            })\n, collect_route_list(element: "TestRouteSourceRoot"))
+  } else if slot == "@env_spells_local" {
+    // The word this host's environment spells for the local route, read by the host's own body.
+    "        super::test_route_env_spells_local(&|name| std::env::var(name).ok()),\n"
+  } else if slot == "@env_places_here" {
+    // The served unit and CI, the same question the compile route asks, answered before the
+    // module is entered: the module takes the fact, not the environment.
+    "        super::runs_here_by_environment(&|name| std::env::var(name).ok()),\n"
   } else {
     let ty = cli_dispatch_field_type(sub: sub, field: slot)
     let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
@@ -17933,6 +17951,13 @@ fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomma
       concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ", concat(slot, "\"),\n"))
     }
   }
+}
+
+/// The one way the emitted body closes a `map` into the list type a mirrored module takes: a
+/// mirrored `std.types.List<T>` is `im::Vector<T>` whatever alias the calling file has for `Vec`,
+/// so the type is named rather than inherited.
+fn collect_route_list(element: String) -> String {
+  "            .collect::<::im::Vector<super::gunbc_test_route::" + element + ">>(),\n"
 }
 
 fn route_slot_argument_text(ty: String, field: String) -> String {
@@ -17984,16 +18009,16 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
       "    match ", test_producer_route_call(method: method), "(\n",
       route_args,
       "    ) {\n",
-      "        super::TestRoute::Local => {}\n",
-      "        super::TestRoute::Remote => ", test_producer_remote_dispatch_call(method: method), "(\n",
+      "        super::gunbc_test_route::TestRoute::TestRouteLocal => {}\n",
+      "        super::gunbc_test_route::TestRoute::TestRouteRemote => ", test_producer_remote_dispatch_call(method: method), "(\n",
       "            ", test_producer_remote_verb(method: method), ",\n",
       "            &operands,\n",
       "            host.as_deref().unwrap_or(\"\"),\n",
       "        )\n",
       "        .apply(),\n",
-      "        super::TestRoute::Refused(why) => super::Verdict {\n",
+      "        super::gunbc_test_route::TestRoute::TestRouteRefused { cause } => super::Verdict {\n",
       "            status: 2,\n",
-      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{why\}\")),\n",
+      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{super::gunbc_test_route::test_route_refusal_rendered(cause)\}\")),\n",
       "        }\n",
       "        .apply(),\n",
       "    }\n",
