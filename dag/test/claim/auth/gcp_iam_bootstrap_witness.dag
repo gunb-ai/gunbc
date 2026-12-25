@@ -382,3 +382,45 @@ test fn a_journal_written_before_not_sent_reads_exactly_as_before() -> Bool {
     && creates(st: absent_step(names: [mark(op: "op1", m: gunbc.auth.gcp_iam_bootstrap_journal.JournalElection), mark(op: "op1", m: gunbc.auth.gcp_iam_bootstrap_journal.JournalDisposal)]))
     && refuses(st: absent_step(names: [mark(op: "op1", m: gunbc.auth.gcp_iam_bootstrap_journal.JournalElection)]))
 }
+
+fn condition_approval_text(title: String?, expression: String) -> String {
+  let cell = extdeps.cloud.gcp.iam.GcpIamBindingCell {
+    role: "roles/viewer", member: "example", condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
+      title: title, expression: expression, description: none, location: none
+    } }
+  }
+  gunbc.auth.gcp_iam_converge.effect_sentence(e: gunbc.auth.gcp_iam_converge.AddPolicyCells {
+    subject: gunbc.auth.gcp_iam_converge.SecretPolicy { secret: "example" as std.types.NonEmptyStr },
+    observed_etag: "etag", cells: [cell]
+  })
+}
+
+test fn a_title_cannot_stand_in_for_the_expression_in_approval_text() -> Bool {
+  let a = condition_approval_text(title: none, expression: "false")
+  let b = condition_approval_text(title: std.optional.Present { value: "false" }, expression: "true")
+  a != b && a.ends_with(" when expression=\"false\"") && b.ends_with(" when expression=\"true\" title=\"false\"")
+}
+
+test fn approval_text_keeps_empty_titles_and_quotes_the_expression() -> Bool {
+  let text = condition_approval_text(title: std.optional.Present { value: "" }, expression: "x == \"y\"")
+  text.ends_with(" when expression=\"x == \\\"y\\\"\" title=\"\"")
+}
+
+fn condition_denial_text(description: String, location: String?) -> String {
+  let condition = extdeps.cloud.gcp.iam.IamCondition {
+    title: none, expression: "true", description: std.optional.Present { value: description }, location: location
+  }
+  let rule = extdeps.cloud.gcp.iam_deny.GcpDenyRule {
+    denied_principals: none, denied_permissions: none, exception_principals: none, exception_permissions: none,
+    denial_condition: std.optional.Present { value: condition }
+  }
+  gunbc.auth.gcp_iam_bootstrap_model.deny_rules_text(rules: std.optional.Present { value: [
+    extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: std.optional.Present { value: rule } }
+  ] })
+}
+
+test fn denial_text_separates_a_description_from_a_location() -> Bool {
+  let a = condition_denial_text(description: "x location=y", location: none)
+  let b = condition_denial_text(description: "x", location: std.optional.Present { value: "y" })
+  a != b && a.contains("description=\"x location=y\"") && b.contains("description=\"x\" location=\"y\"")
+}

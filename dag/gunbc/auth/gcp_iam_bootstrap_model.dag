@@ -323,10 +323,9 @@ fn deny_rules_text(rules: std.types.List<extdeps.cloud.gcp.iam_deny.GcpDenyPolic
         " condition=", match d.denial_condition {
           Absent => "absent"
           Present { value: c } => join([
-            "(", match c.title { Absent => ""  Present { value: t } => concat("title=", concat(t, " ")) },
-            "expression=", c.expression,
-            match c.description { Absent => ""  Present { value: d } => concat(" description=", d) },
-            match c.location { Absent => ""  Present { value: l } => concat(" location=", l) }, ")"
+            "(", gunbc.auth.gcp_iam_converge.condition_label(c: c),
+            gunbc.auth.gcp_iam_converge.condition_label_field(name: "description", value: c.description),
+            gunbc.auth.gcp_iam_converge.condition_label_field(name: "location", value: c.location), ")"
           ], "")
         }
       ], "")

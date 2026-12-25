@@ -702,13 +702,22 @@ data gcp_iam_converge_scope: std.scoped_authorization.AuthorizationScope = std.s
   action: "gunbc.gcp-iam-converge.apply" as std.scoped_authorization.AuthorizedAction,
 }
 
+fn condition_label_field(name: String, value: String?) -> String {
+  match value {
+    std.optional.Absent => ""
+    std.optional.Present { value: text } => join([" ", name, "=", extdeps.languages.json.emit.quote_json_string(s: text)], "")
+  }
+}
+
+fn condition_label(c: extdeps.cloud.gcp.iam.IamCondition) -> String {
+  join(["expression=", extdeps.languages.json.emit.quote_json_string(s: c.expression),
+    condition_label_field(name: "title", value: c.title)], "")
+}
+
 fn condition_sentence(c: extdeps.cloud.gcp.iam.IamCondition?) -> String {
   match c {
     std.optional.Absent => ""
-    std.optional.Present { value: k } => match k.title {
-      std.optional.Present { value: t } => concat(" when ", t)
-      std.optional.Absent => concat(" when ", k.expression)
-    }
+    std.optional.Present { value: k } => concat(" when ", condition_label(c: k))
   }
 }
 
