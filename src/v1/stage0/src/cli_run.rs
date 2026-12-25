@@ -7831,7 +7831,7 @@ impl WitnessRuntimeCause {
     pub fn of_interp_error(err: &v1_interpreter::InterpError) -> Self {
         use v1_interpreter::InterpError as E;
         match err {
-            E::NoSuchFunction { .. } | E::MissingInterpreterOperation { .. } => WitnessRuntimeCause::NoSuchFunction,
+            E::NoSuchFunction { .. } => WitnessRuntimeCause::NoSuchFunction,
             E::NoSuchVariable { .. } => WitnessRuntimeCause::NoSuchVariable,
             E::NoSuchField { .. } => WitnessRuntimeCause::NoSuchField,
             E::TypeError { .. } => WitnessRuntimeCause::TypeError,
@@ -12346,6 +12346,12 @@ pub fn resolved_program_store_beside_running_binary(
 /// bootstrap operation row (`run_bootstrap_dag_operation`) reach evaluation through here and
 /// nowhere else, so there is one resolve for executing a function, not one per verb.
 ///
+/// `functions` are the designations the caller will execute, bare (`main`) or qualified
+/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
+/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
+/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
+/// the qualified spelling would match no declaration and realize nothing the function demands.
+///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
@@ -12386,7 +12392,6 @@ pub fn load_entry_for_functions(
         .map(|function| function.as_ref().to_owned())
         .collect();
     let load_started = std::time::Instant::now();
-    let entry_path = workspace_relative_entry_path(entry.spelling());
     let loaded = match load_program(
         session,
         entry,
@@ -12402,24 +12407,7 @@ pub fn load_entry_for_functions(
         Err(refusal) => return Err(refusal),
     };
     let subject = loaded.subject.clone();
-    let (graph, mut ctx) =
-        enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
-    if requested.iter().any(|name| !name.contains('.')) {
-        let owner = graph
-            .modules
-            .iter()
-            .find(|module| module.module.span.file.as_str() == entry_path)
-            .map(|module| &module.type_env.module_path)
-            .ok_or_else(|| {
-                LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
-                    message: format!("entry {entry_path} has no module in the resolved program"),
-                })
-            })?;
-        for name in requested.into_iter().filter(|name| !name.contains('.')) {
-            let qualified = demand_acquire::entry_function_identity(owner, &name);
-            ctx.entry_functions.insert(name, qualified);
-        }
-    }
+    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
     Ok((graph, ctx, subject))
 }
 
@@ -12436,13 +12424,12 @@ fn enter_loaded_program(
     v1_interpreter::InterpContext,
 ) {
     let started = std::time::Instant::now();
-    let mut ctx = make_eval_context_with_fixture_store(
+    let ctx = make_eval_context_with_fixture_store(
         loaded.graph.as_ref(),
         loaded.source_indices.clone(),
         execution_mode,
         fixture_store,
     );
-    ctx.service_coverage = loaded.service_coverage;
     match loaded.route {
         LoadRoute::Stored { lookup, .. } => report_reuse_pre_entry_phases(
             lookup,
@@ -12555,7 +12542,6 @@ pub(crate) enum LoadRoute {
 }
 
 pub(crate) struct LoadedProgram {
-    service_coverage: v1_interpreter::ServiceCoverageByFile,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
@@ -12565,6 +12551,12 @@ pub(crate) struct LoadedProgram {
 /// THE ONE LOAD OF A NAMED ENTRY, for `gunbc run`, every bootstrap operation row and every entry a
 /// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
 /// SCOPED to the requested functions, which the store then holds.
+///
+/// `functions` are the designations the caller will execute, bare (`main`) or qualified
+/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
+/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
+/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
+/// the qualified spelling would match no declaration and realize nothing the function demands.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
@@ -12626,7 +12618,6 @@ pub(crate) fn load_program(
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
-                    service_coverage: record.service_coverage,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -12671,7 +12662,6 @@ pub(crate) fn load_program(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
-        service_coverage: resolved.service_coverage,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
@@ -12690,7 +12680,6 @@ pub(crate) fn load_program(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
-        service_coverage: record.service_coverage,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -12817,7 +12806,6 @@ fn load_entry_from_binary_slice(
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
-                    service_coverage: record.service_coverage,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -12964,7 +12952,6 @@ fn resolve_and_commit_binary_slice(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
-        service_coverage: resolved.service_coverage,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
@@ -12980,7 +12967,6 @@ fn resolve_and_commit_binary_slice(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
-        service_coverage: record.service_coverage,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -17562,7 +17548,6 @@ struct ExprVarClassification<'a> {
 /// plain value read would not.
 #[derive(Default)]
 pub(crate) struct BarePositions {
-    pub(crate) free_variables: BTreeSet<i64>,
     /// Free names at any position OTHER than a dotted head: a free variable, an unbound callee, a
     /// record literal's type, a variant pattern's constructor, a type annotation.
     pub(crate) undotted: BTreeSet<String>,
@@ -17860,7 +17845,6 @@ fn collect_node_refs_inner(
                         bare.insert(node.name.clone());
                         let dotted_head = classify.dotted_head_nodes.contains(&Rc::as_ptr(node));
                         let positions = &mut classify.bare_positions;
-                        positions.free_variables.insert(node.span.start);
                         if dotted_head {
                             positions.dotted_heads.insert(node.name.clone());
                         } else {
@@ -19998,60 +19982,36 @@ pub fn resolve_coproduct_wire_policy(
     modules: &[Rc<TypedModule>],
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    use crate::v1_compiler_emit_rust as emit;
+    use crate::v1_compiler_emit_rust::resolve_local_coproduct_wire_policy;
+    use crate::v1_std_core::module_imports;
     let si = Rc::new(source_indices.clone());
-    let typed = Rc::new(modules.iter().cloned().collect::<im::Vector<_>>());
-    let index = std::cell::OnceCell::new();
-    let data = std::cell::OnceCell::new();
-    let mut selected = None;
-    let mut owner = None;
+    let mut matches: Vec<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> = Vec::new();
     for tm in modules {
-        let declaration = tm.items.iter().find(|item| {
-            item.connective == crate::v1_std_core::Connective::Disj
-                && crate::v1_compiler_emit_core_support::is_type_def_item((*item).clone())
-                && crate::v1_std_core::authored_name_at(si.clone(), (*item).clone())
-                    == coproduct_name
-        });
-        let Some(item) = declaration else {
-            continue;
-        };
-        let wire = emit::coproduct_wire_context(
-            tm.clone(),
-            typed.clone(),
-            data.get_or_init(|| emit::build_data_item_index(typed.clone()))
-                .clone(),
-            index
-                .get_or_init(|| {
-                    emit::build_module_index(typed.clone(), Rc::new(im::HashMap::new()))
-                })
-                .clone(),
+        let imports = module_imports(tm.module.clone());
+        if let Some(local) = resolve_local_coproduct_wire_policy(
+            coproduct_name.to_string(),
+            false,
+            tm.items.clone(),
+            imports,
             si.clone(),
-        );
-        let policy = emit::resolve_local_coproduct_wire_policy(
-            coproduct_name.to_owned(),
-            item.children.iter().all(|arm| arm.children.is_empty()),
-            wire,
-            si.clone(),
-        )
-        .unwrap_or_else(emit::rust_tagged_object_policy);
-        if policy.error_message.is_some() {
-            return Some(policy);
-        }
-        if let (Some(previous), Some(first)) = (&selected, owner) {
-            if previous != &policy {
-                return Some(crate::v1_compiler_emit_rust::rust_serde_error_policy(
-                    format!(
-                        "conflicting wire policies for {coproduct_name} in {first} and {}",
-                        tm.module.span.file
-                    ),
-                ));
+        ) {
+            if local.error_message.is_none() {
+                matches.push(local);
             }
-        } else {
-            selected = Some(policy);
-            owner = Some(tm.module.span.file.as_str());
         }
     }
-    selected
+    if matches.is_empty() {
+        None
+    } else if matches.len() == 1 {
+        Some(matches[0].clone())
+    } else {
+        let first = &matches[0];
+        if matches.iter().all(|m| m == first) {
+            Some(first.clone())
+        } else {
+            None
+        }
+    }
 }
 
 fn wire_resolve_sym(ctx: &v1_interpreter::InterpContext, sym: v1_interpreter::Symbol) -> String {
@@ -20162,7 +20122,7 @@ pub fn value_to_wire_json(
                         ctx,
                         &record_type,
                         &wire_resolve_sym(ctx, *k),
-                    )?;
+                    );
                     obj.insert(key, encoded);
                 }
                 Ok(serde_json::Value::Object(obj))
@@ -20188,21 +20148,18 @@ fn serialize_variant_to_wire_json(
         data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
         policy_serde_tag_field, rust_tagged_object_policy,
     };
-    let policy = ctx
-        .wire_policies
-        .borrow_mut()
-        .entry(type_name.to_owned())
-        .or_insert_with(|| {
-            resolve_coproduct_wire_policy(
-                type_name,
-                &ctx.modules.iter().cloned().collect::<std::vec::Vec<_>>(),
-                ctx.source_indices.as_ref(),
-            )
-            .unwrap_or_else(rust_tagged_object_policy)
-        })
-        .clone();
-    if let Some(error) = &policy.error_message {
-        return Err(error.clone());
+    let policy = resolve_coproduct_wire_policy(
+        type_name,
+        &ctx.modules.iter().cloned().collect::<std::vec::Vec<_>>(),
+        ctx.source_indices.as_ref(),
+    )
+    .unwrap_or_else(|| rust_tagged_object_policy());
+
+    if policy.error_message.is_some() {
+        return Err(policy
+            .error_message
+            .clone()
+            .unwrap_or_else(|| format!("wire policy error for coproduct {type_name}")));
     }
 
     if policy_is_untagged(policy.clone()) {

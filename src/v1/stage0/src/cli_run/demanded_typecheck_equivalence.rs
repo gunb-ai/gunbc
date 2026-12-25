@@ -553,11 +553,7 @@ fn realization_edges_producer_body() {
     // THE PRODUCER, exercised FIRST and asserted on its own output -- before realization_of -- so a
     // regression in the deep-walk producer goes RED here, at the producer-output boundary, rather
     // than incidentally downstream. No hand-built edge vector anywhere.
-    let home = modules
-        .iter()
-        .find(|m| m.module.span.file == carrier.span.file)
-        .unwrap();
-    let edges = infer::realization_edges(home.module.clone(), carrier.clone(), si.clone());
+    let edges = infer::realization_edges(carrier.clone(), si.clone());
 
     // (1) The deep-only name is reached by the seven-family block: read by exactly the seven reader
     // families, compared as a SET (never list order), and by NO row-edge reader -- that is what
@@ -2284,15 +2280,20 @@ fn with_frame_reference_run(
             // workspace-relative filename, so the declaring-path identity admission checks
             // (`dag/extdeps/shell.dag`) is the one the run route sees from any directory.
             let entry = corpus_root().join(FRAME_REFERENCE_FIXTURE);
-            let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
-                &crate::cli_run::EntrySession::per_entry(&frame_reference_roots()),
-                crate::cli_run::ProgramEntry::Path(&entry.to_string_lossy()),
-                &[root],
+            let (graph, source_indices) =
+                match crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
+                    &frame_reference_roots(),
+                    &entry.to_string_lossy(),
+                    &[root.to_string()],
+                ) {
+                    Ok(pair) => pair,
+                    Err(cause) => panic!("the run route resolves {root}: {cause}"),
+                };
+            let ctx = crate::cli_run::make_eval_context(
+                graph.as_ref(),
+                source_indices.clone(),
                 crate::v1_interpreter::ExecutionMode::Hermetic,
-                None,
-                None,
-            )
-            .unwrap_or_else(|cause| panic!("the run route resolves {root}: {cause}"));
+            );
             check(crate::v1_interpreter::evaluate_entry(&ctx, root, &[]));
         })
         .unwrap()

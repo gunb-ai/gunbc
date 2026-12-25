@@ -1,7 +1,7 @@
 module test.claim.claim_run_loads_through_the_run_route_wet_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data load_route_population_marker: String = "[pre-entry] population "
 
@@ -191,10 +191,19 @@ test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
     std.algebra.length(xs: control_rows) == 1 &&
     std.algebra.length(xs: subject_claim_rows) == 2 &&
     std.algebra.length(xs: control_claim_rows) == 2 &&
-    field_of(row: subject_selected, key: "closure_files=") == "1" &&
-    field_of(row: sole_row(rows: subject_rows), key: "closure_files=") == "2" &&
-    same_loaded_closure(left: sole_row(rows: subject_rows), right: control_selected) &&
-    same_loaded_closure(left: sole_row(rows: control_rows), right: control_selected) &&
+    same_loaded_closure(
+      left: sole_row(rows: subject_rows),
+      right: subject_selected
+    ) &&
+    same_loaded_closure(
+      left: sole_row(rows: control_rows),
+      right: control_selected
+    ) &&
+    !same_loaded_closure(left: subject_selected, right: control_selected) &&
+    field_of(row: subject_selected, key: "closure_files=") !=
+      field_of(row: control_selected, key: "closure_files=") &&
+    field_of(row: sole_row(rows: subject_rows), key: "closure_files=") !=
+      field_of(row: sole_row(rows: control_rows), key: "closure_files=") &&
     settled_a_closure(row: subject_selected) &&
     settled_a_closure(row: control_selected) &&
     acquisition_ran(row: sole_row(rows: subject_rows)) &&
@@ -213,8 +222,8 @@ test fn both_verbs_derive_the_same_store_beside_the_same_binary() -> Bool {
     bin_path: seed_bin_path(),
     args: [
       "run",
-      "--entry", control_entry,
-      "--function", control_run_function,
+      "--entry", subject_entry,
+      "--function", subject_run_function,
       "--source-root", "dag",
       "--source-root", "src/v2"
     ],
@@ -229,7 +238,7 @@ test fn both_verbs_derive_the_same_store_beside_the_same_binary() -> Bool {
       "--wet",
       "--source-root", "dag",
       "--source-root", "src/v2",
-      control_claim_label
+      subject_claim_label
     ],
     stderr_capture: std.shell_stream_capture.Complete
   )
