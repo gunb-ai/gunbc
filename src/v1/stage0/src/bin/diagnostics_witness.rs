@@ -418,6 +418,46 @@ fn constructor_owner_ruling_walls() {
     );
 }
 
+fn assert_ambiguous_refusal_at_own_token(
+    label: &str,
+    refusal: &ErrorNode,
+    entry: &str,
+    authored: &[(i64, i64)],
+    message: &str,
+) -> (i64, i64) {
+    let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+    assert_ne!(
+        (line, col),
+        (1, 1),
+        "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire: {message}"
+    );
+    let (name, span) = match &*refusal.diagnostic {
+        CompilerDiagnostic::AmbiguousReference { name, span, .. } => (name.clone(), span.clone()),
+        other => panic!("{label}: filtered for AmbiguousReference, found: {other:?}"),
+    };
+    assert_eq!(
+        name, "Leaf",
+        "{label}: the refusal must name the ambiguous spelling it refuses; named {name:?} for the token at ({line}, {col}): {message}"
+    );
+    assert_eq!(
+        span.file.as_str(),
+        "ambloc/entry.dag",
+        "{label}: the refusal must name the entry file as the file of the occurrence, not another module; named {:?} for the token at ({line}, {col}): {message}",
+        span.file
+    );
+    let sited = &entry[span.start as usize..span.end as usize];
+    assert_eq!(
+        sited, "Leaf",
+        "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?} sited at ({line}, {col}): {message}",
+        span.file, span.start, span.end, sited
+    );
+    assert!(
+        authored.contains(&(line, col)),
+        "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {authored:?}: {message}"
+    );
+    (line, col)
+}
+
 fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -472,23 +512,7 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
                 && message.contains("ambloc.b"),
             "{label}: the refusal must name the spelling and both declarers: {message}"
         );
-        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
-        assert_ne!(
-            (line, col),
-            (1, 1),
-            "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire: {message}"
-        );
-        let refusal_span = diagnostic_to_span(refusal.diagnostic.clone());
-        let sited = &entry[refusal_span.start as usize..refusal_span.end as usize];
-        assert_eq!(
-            sited, "Leaf",
-            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?}: {}",
-            refusal_span.file, refusal_span.start, refusal_span.end, sited, message
-        );
-        assert!(
-            sites.contains(&(line, col)),
-            "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
-        );
+        assert_ambiguous_refusal_at_own_token(label, refusal, entry, &sites, &message);
     }
 }
 
@@ -645,23 +669,9 @@ fn position_siting_assertions(
     );
     let mut got_sites = Vec::new();
     for refusal in refusals {
-        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
-        assert_ne!(
-            (line, col),
-            (1, 1),
-            "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire"
-        );
-        let refusal_span = diagnostic_to_span(refusal.diagnostic.clone());
-        let sited = &entry[refusal_span.start as usize..refusal_span.end as usize];
-        assert_eq!(
-            sited, "Leaf",
-            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?} sited at ({line}, {col})",
-            refusal_span.file, refusal_span.start, refusal_span.end, sited
-        );
-        assert!(
-            sites.contains(&(line, col)),
-            "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}"
-        );
+        let message = diagnostic_to_message(refusal.diagnostic.clone());
+        let (line, col) =
+            assert_ambiguous_refusal_at_own_token(label, refusal, entry, &sites, &message);
         got_sites.push((line, col));
     }
     let problems = check_refusal_sites(expected, &got_sites);
@@ -707,25 +717,12 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
     let mut got_sites = Vec::new();
     for refusal in refusals.iter() {
         let message = diagnostic_to_message(refusal.diagnostic.clone());
-        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
-        assert_ne!(
-            (line, col),
-            (1, 1),
-            "a refusal sited at the module head is the defect this case retires: {message}"
-        );
-        let span = diagnostic_to_span(refusal.diagnostic.clone());
-        assert_eq!(
-            &entry[span.start as usize..span.end as usize],
-            "Leaf",
-            "every refusal must be sited on the bare spelling's own bytes, got ({:?}, {}, {}) -> {:?}: {message}",
-            span.file,
-            span.start,
-            span.end,
-            &entry[span.start as usize..span.end as usize]
-        );
-        assert!(
-            sites.contains(&(line, col)),
-            "every refusal must sit at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
+        let (line, col) = assert_ambiguous_refusal_at_own_token(
+            "ambiguous_reference_refusals_are_sited_per_token",
+            refusal,
+            entry,
+            &sites,
+            &message,
         );
         got_sites.push((line, col));
     }
@@ -751,6 +748,16 @@ fn refusal_site_controls_are_exact() {
     assert!(
         !red3.is_empty(),
         "RED-3 must bite: two refusals on the token at (5,19) leave the token at (7,20) uncovered, and coverage is per token, not per refusal; checker said clean"
+    );
+    let red4 = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37), (8, 7)]);
+    assert!(
+        !red4.is_empty(),
+        "RED-4 must bite: both expected sites PLUS a refusal planted at the local let-binder (8,7) is not the exact multiset; the binder must not refuse and the extra refusal must be reported; checker said clean"
+    );
+    let red5 = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37), (12, 37)]);
+    assert!(
+        !red5.is_empty(),
+        "RED-5 must bite: both expected sites with the token at (12,37) refused twice is not the exact multiset of one refusal per token; the duplicate must be reported; checker said clean"
     );
     let green = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37)]);
     assert!(
