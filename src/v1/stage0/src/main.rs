@@ -1166,6 +1166,7 @@ mod test_route_emitted_entry_tests {
                 "//gunbc/instruments:self-host",
             ],
             false,
+            false,
             &["dag", "src/v2"],
             None,
             false,
@@ -1182,6 +1183,7 @@ mod test_route_emitted_entry_tests {
                 "//gunbc/instruments:self-host",
                 "//test/claim/compute/declared_operation_witness:all",
             ],
+            false,
             false,
             &["dag", "src/v2"],
             None,
@@ -1203,6 +1205,7 @@ mod test_route_emitted_entry_tests {
         run_entry(
             &["//test/claim/compute/declared_operation_witness:all"],
             true,
+            false,
             &named.iter().map(String::as_str).collect::<Vec<_>>(),
             None,
             false,
