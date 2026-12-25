@@ -128,11 +128,7 @@ pub(crate) fn run_fixture_row_claim(
 }
 
 /// Main's two refusals of a vacuous row, kept here because the declared types admit both:
-/// `NonEmptyStr` is emitted as `String`, and a sequence of length zero is a valid `Vec<String>`. A
-/// presence obligation that names no path holds on every clean compile without observing one, and an
-/// empty needle matches every subject while the row says `SubjectContains`. Each answers once the row
-/// has decoded and before any check runs, check by check in the order the checks are read, in main's
-/// words; the walkers name every declared variant so that a new one has to answer too.
+/// `NonEmptyStr` is emitted as `String`, and a sequence of length zero is a valid `Vec<String>`.
 fn row_refusal(row: &CompileFixtureRow) -> Option<String> {
     for check in row.checks.iter() {
         if let Some(detail) = expectation_refusal(check_expectation(check)) {
