@@ -10718,7 +10718,7 @@ fn record_lit_expansion_declares_union(decl: v1.std.core.Node, scope: InferScope
 
 fn type_has_sole_constructor(type_name: String, scope: InferScope) -> Bool {
   match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: type_name) {
-    Present { value: decl } => decl.properties |> any(p => p.name == "sole_constructor")
+    Present { value: decl } => v1.compiler.infer_env.declaration_has_sole_constructor(decl: decl)
     Absent => false
   }
 }
@@ -10730,7 +10730,7 @@ fn sole_constructor_construction_diags(
 ) -> List<v1.std.core.ErrorNode> {
   let sealed_decl = match variant_owner_node(scope: scope, name: type_name) {
     Present { value: owner } =>
-      if owner.properties |> any(p => p.name == "sole_constructor") { Present { value: owner } } else { none }
+      if v1.compiler.infer_env.declaration_has_sole_constructor(decl: owner) { Present { value: owner } } else { none }
     Absent =>
       if type_has_sole_constructor(type_name: type_name, scope: scope) {
         v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: type_name)

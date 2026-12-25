@@ -12413,6 +12413,210 @@ pub fn load_entry_for_functions(
 
 #[cfg(test)]
 #[test]
+fn a_transparent_alias_preserves_the_restriction_in_its_defining_scope() {
+    use crate::v1_std_core::{self as core, InferredNode};
+    let compile = |consumer: &str| {
+        let files = [
+            (
+                "pc/x.dag",
+                r#"module pc.x
+type Secret nominal_opaque = String
+type Credential = Secret
+type Hidden sole_constructor = String
+type Pass = Hidden
+type Closed sole_constructor { text: String }
+fn direct() -> String { ("abc" as Hidden) as String }
+fn indirect() -> String { ("abc" as Pass) as String }
+fn credential() -> Credential { "abc" as Credential }
+fn original() -> Secret { "abc" as Secret }
+"#,
+            ),
+            ("pc/mid.dag", "module pc.mid\ntype Next = pc.x.Credential\n"),
+            ("pc/m.dag", consumer),
+        ]
+        .into_iter()
+        .map(|(path, content)| {
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        })
+        .collect();
+        v1_compiler_compile::compile_to_resolved(Rc::new(files))
+    };
+    let rejected = compile(
+        "module pc.m\nimport pc.x { Closed }\nfn bad() -> Closed { Closed { text: \"abc\" } }\n",
+    );
+    assert!(rejected.diagnostics.iter().any(|d| matches!(
+        &*d.diagnostic,
+        core::CompilerDiagnostic::SoleConstructorViolation { .. }
+    )));
+    let result = compile(
+        r#"module pc.m
+import pc.x { Hidden }
+type Secret nominal_opaque = Int
+fn outside() -> String { ("abc" as Hidden) as String }
+fn qualified() -> String { ("abc" as pc.x.Hidden) as String }
+fn across() -> String { ("abc" as pc.mid.Next) as String }
+"#,
+    );
+    assert!(!result
+        .diagnostics
+        .iter()
+        .any(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+    let graph = result.graph.as_ref().unwrap();
+    let owner = graph
+        .modules
+        .iter()
+        .find(|m| m.type_env.module_path == "pc.x")
+        .unwrap();
+    let mut failures = Vec::new();
+    for (alias, expected) in [("Credential", "Secret"), ("Pass", "Hidden")] {
+        let item = owner.items.iter().find(|it| it.name == alias).unwrap();
+        let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() else {
+            panic!("{alias}")
+        };
+        if !node
+            .declaration
+            .as_ref()
+            .is_some_and(|d| d.module_path == "pc.x" && d.decl_name == expected)
+        {
+            failures.push(format!("{alias} lost pc.x.{expected}"));
+        }
+    }
+    let indices = Rc::new(
+        result
+            .source_indices
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    let ctx =
+        v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
+    for f in [
+        "pc.x.direct",
+        "pc.x.indirect",
+        "pc.x.credential",
+        "pc.x.original",
+        "pc.m.outside",
+        "pc.m.qualified",
+        "pc.m.across",
+    ] {
+        match run_named_function(&ctx, f, &[]) {
+            Ok(answer) => assert_eq!(value_to_wire_json(&answer, &ctx).unwrap(), "abc", "{f}"),
+            Err(e) => failures.push(format!("{f} {e:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_kernel_cast_and_an_alias_keep_the_type_the_checker_selected() {
+    use crate::v1_std_core::{self as core, InferredNode};
+    let mut failures = Vec::new();
+    for (header, name, owner, text) in [
+        ("", "String", None, true),
+        ("import pc.x", "String", None, true),
+        ("import pc.x { String }", "String", None, true),
+        ("type String { code: Int }", "String", Some("pc.y"), false),
+        (
+            "type Secret nominal_opaque = String",
+            "Secret",
+            Some("pc.y"),
+            true,
+        ),
+        (
+            "type Visibility = Secret | Public",
+            "Secret",
+            Some("std.types"),
+            false,
+        ),
+        ("", "Secret", Some("std.types"), false),
+        ("", "Int", None, false),
+    ] {
+        let compile = |body: &str| {
+            let files = [
+                (
+                    "pc/x.dag",
+                    "module pc.x\ntype String { code: Int }\n".to_owned(),
+                ),
+                (
+                    "pc/y.dag",
+                    format!("module pc.y\n{header}\ntype N = {name}\n{body}\n"),
+                ),
+            ]
+            .into_iter()
+            .map(|(path, content)| {
+                Rc::new(v1_compiler_compile::SourceFile {
+                    path: path.into(),
+                    content,
+                })
+            })
+            .collect();
+            v1_compiler_compile::compile_to_resolved(Rc::new(files))
+        };
+        let result = compile(if text && name == "String" {
+            "fn literal() -> N { \"abc\" }\nfn main() -> String { (\"abc\" as N) as String }"
+        } else if text {
+            "fn main() -> String { (\"abc\" as N) as String }"
+        } else {
+            ""
+        });
+        let blocked = |r: &v1_compiler_compile::ResolvedPipelineResult| {
+            r.diagnostics
+                .iter()
+                .any(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+        };
+        assert!(!blocked(&result), "{header} {name}");
+        let graph = result.graph.as_ref().unwrap();
+        let y = graph
+            .modules
+            .iter()
+            .find(|m| m.type_env.module_path == "pc.y")
+            .unwrap();
+        let alias = y.items.iter().find(|t| t.name == "N").unwrap();
+        let Some(InferredNode::Resolved { node }) = alias.inferred.as_deref() else {
+            panic!("{header} {name}")
+        };
+        let minted = core::resolved_node_is_kernel_identity_for_name(node.clone(), name.to_owned());
+        let declaration = node
+            .declaration
+            .as_ref()
+            .map(|d| (d.module_path.as_str(), d.decl_name.as_str()));
+        if declaration != owner.map(|m| (m, name)) || minted != (owner != Some("pc.y")) {
+            failures.push(format!(
+                "{header} N={name} declaration={declaration:?} minted={minted}"
+            ));
+        }
+        if name == "String" {
+            let field = compile("fn code(a: N) -> Int { a.code }");
+            assert_eq!(blocked(&field), text, "{header} N={name}");
+        }
+        if text {
+            let indices = Rc::new(
+                result
+                    .source_indices
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            );
+            let ctx = v1_interpreter::InterpContext::new(
+                graph,
+                indices,
+                v1_interpreter::ExecutionMode::Hermetic,
+            );
+            let answer = run_named_function(&ctx, "pc.y.main", &[]);
+            if !matches!(&answer,Ok(v1_interpreter::Value::Str(s)) if s.as_str()=="abc") {
+                failures.push(format!("{header} N={name} {answer:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
 fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
     let workspace = workspace_root();
     let dir = workspace
@@ -12430,6 +12634,13 @@ fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
 type Secret nominal_opaque = String
 type Credential = Secret
 type Ticket nominal_opaque = String
+type NonEmptyStr = String where brand("NonEmptyStr")
+type PathSegment = NonEmptyStr where brand("PathSegment")
+type PhysicalMachineObservationIdentity = NonEmptyStr where brand("PhysicalMachineObservationIdentity")
+type SelSnapshotReading = SelSnapshotRead {{ raw: String }} | SelSnapshotNotTaken
+type FlexOccupancySum = OccupancyComputed {{ raw: String }} | OccupancyIncomplete
+fn snapshot() -> SelSnapshotReading {{ SelSnapshotRead {{ raw: "abc" }} }}
+fn occupancy() -> FlexOccupancySum {{ OccupancyComputed {{ raw: "abc" }} }}
 fn through_alias() -> String {{ ("abc" as Credential) as String }}
 fn ticket() -> String {{ ("abc" as Ticket) as String }}
 fn read_value() -> String {{ ("abc" as Secret) as String }}
@@ -12438,7 +12649,7 @@ fn read_value() -> String {{ ("abc" as Secret) as String }}
             std::fs::write(root.join(format!("pc/{owner}.dag")), actual).unwrap();
             let extra = if wide {
                 let decoy = format!(
-                    "module pc.{other}\ntype Secret nominal_opaque = Int\ntype Ticket nominal_opaque = Int\n"
+                    "module pc.{other}\ntype Secret nominal_opaque = Int\ntype Ticket nominal_opaque = Int\ntype NonEmptyStr = Int\ntype PathSegment = Int\ntype PhysicalMachineObservationIdentity = Int\ntype SelSnapshotReading = OtherSnapshot | MissingSnapshot\ntype FlexOccupancySum = OtherCount | MissingCount\n"
                 );
                 std::fs::write(root.join(format!("pc/{other}.dag")), decoy).unwrap();
                 format!("import pc.{other}\n")
@@ -12451,6 +12662,23 @@ fn read_value() -> String {{ ("abc" as Secret) as String }}
 import pc.{owner}
 {extra}
 type LocalToken = pc.{owner}.Credential
+type EntryName = pc.{owner}.NonEmptyStr where brand("EntryName")
+type WalkAttempt = pc.{owner}.PathSegment where brand("WalkAttempt")
+fn name() -> String {{ ("abc" as EntryName) as String }}
+fn segment() -> String {{ ("abc" as WalkAttempt) as String }}
+fn physical() -> String {{ ("abc" as pc.{owner}.PhysicalMachineObservationIdentity) as String }}
+fn read_snapshot() -> String {{
+  match pc.{owner}.snapshot() {{
+    pc.{owner}.SelSnapshotRead {{ raw: text }} => text
+    pc.{owner}.SelSnapshotNotTaken => "missing"
+  }}
+}}
+fn read_occupancy() -> String {{
+  match pc.{owner}.occupancy() {{
+    pc.{owner}.OccupancyComputed {{ raw: text }} => text
+    pc.{owner}.OccupancyIncomplete => "missing"
+  }}
+}}
 fn external() -> String {{ ("abc" as LocalToken) as String }}
 fn explicit() -> String {{ ("abc" as pc.{owner}.Secret) as String }}
 fn main() -> String {{ pc.{owner}.read_value() }}
@@ -12483,6 +12711,11 @@ fn main() -> String {{ pc.{owner}.read_value() }}
                 assert_eq!(owners.len(), if wide { 2 } else { 1 });
                 for function in [
                     "pc.m.main".to_owned(),
+                    "pc.m.name".to_owned(),
+                    "pc.m.segment".to_owned(),
+                    "pc.m.physical".to_owned(),
+                    "pc.m.read_snapshot".to_owned(),
+                    "pc.m.read_occupancy".to_owned(),
                     "pc.m.external".to_owned(),
                     "pc.m.explicit".to_owned(),
                     format!("pc.{owner}.through_alias"),

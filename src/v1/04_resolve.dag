@@ -1235,8 +1235,10 @@ fn reference_tree_with_declaration(n: v1.std.core.Node, binders: List<String>, e
   let name = v1.compiler.infer_env.authored_name(env: env, node: n)
   let is_binder_reference = n.children |> count == 0 && n.params |> count == 0 && binders |> any(b => b == name)
   let is_declaration = match n.module_item_kind { v1.std.core.ModuleItemTypeDeclaration => true  _ => false }
-  if is_binder_reference || is_declaration || std.types.is_kernel_type(name: name) {
+  if is_binder_reference || is_declaration {
     n
+  } else if std.types.is_kernel_type(name: name) {
+    reference_with_declaration(n: n, env: env)
   } else {
     let is_arrow = match n.connective { v1.std.core.Arrow => true  _ => false }
     let children = map(n.children, c => reference_argument_with_declaration(argument: c, binders: binders, env: env))
@@ -1278,42 +1280,100 @@ fn reference_param_with_declaration(param: v1.std.core.Node, binders: List<Strin
   }
 }
 
-fn scoped_type_reference(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  if n.declaration != none || n.connective != v1.std.core.NoConnective || arg_is_env_bound_type_parameter(arg: n, env: env) { return n }
+fn stored_kernel_reference(n: v1.std.core.Node, name: String) -> v1.std.core.Node {
+  match std.kernel_spelling.kernel_spelling_admission_optional(name: name) {
+    Present { value: row } =>
+      match std.kernel_spelling.kernel_declaration_home(kernel: row) {
+        std.kernel_spelling.KernelDeclarationHomeDeclared { declaration: d, spelling: _ } => node_with_declaration(n: n, declaration: d)
+        std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: primitive, candidate_count: _ } =>
+          with(n, { name: primitive, ident_span: Present { value: v1.std.core.kernel_span(name: primitive) } })
+        std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: _ } => n
+      }
+    Absent => n
+  }
+}
+
+fn kernel_spelling_has_scoped_type(name: String, d: std.decl_ref.DeclarationRef, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  let owner = d.module_path as String
+  if (d.decl_name as String) != name { return false }
+  let in_scope = owner == env.module_path ||
+    match v1.compiler.infer_env.declaration_named_in_module(name: name, module_path: env.module_path, env: env) {
+      Present { value: imported } => std.decl_ref.declaration_ref_eq(a: d, b: imported)
+      Absent => false
+    }
+  if !in_scope { return false }
+  match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: concat(owner, ".", name)) {
+    Present { value: item } =>
+      item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
+        && v1.compiler.infer_env.authored_name(env: env, node: item) == name
+        && map_get(env.symbol_index.file_modules, item.span.file) == Present { value: owner }
+    Absent => false
+  }
+}
+
+fn expanded_type_reference(n: v1.std.core.Node, bound: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, remaining: Int) -> v1.std.core.Node {
   let name = v1.compiler.infer_env.authored_name(env: env, node: n)
-  if name == "" { return n }
-  match v1.compiler.infer_env.declaration_named_in_module(name: name, module_path: env.module_path, env: env) {
-    Present { value: d } => node_with_declaration(n: n, declaration: d)
-    Absent =>
-      if v1.compiler.infer_env.qualified_all_but_last(name: name) != "" || v1.compiler.infer_env.global_bare_is_ambiguous(env: env, name: name) { n }
+  if remaining <= 0 || !is_transparent_primitive_alias_rhs(structural: bound, source_indices: env.source_indices) || name == v1.compiler.infer_env.authored_name(env: env, node: bound) { return n }
+  let owner = match map_get(env.symbol_index.file_modules, bound.span.file) {
+    Present { value: module_path } =>
+      if module_path == env.module_path { Present { value: env } }
+      else { env.parents |> filter(p => p.module_path == module_path) |> first }
+    Absent => none
+  }
+  match owner {
+    Absent => n
+    Present { value: scope } =>
+      let prefix = v1.compiler.infer_env.qualified_all_but_last(name: name)
+      let stated = if prefix != "" { prefix == scope.module_path }
+      else if env.module_path == scope.module_path { true }
       else {
-        let bound = match v1.compiler.infer_env.global_bare_lookup(env: env, name: name) {
-          Present { value: binding } =>
-            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: binding.resolved, source_indices: env.source_indices, env: env) {
-              Present { value: d } => node_with_declaration(n: n, declaration: d)
-              Absent => reference_with_declaration(n: n, env: env)
-            }
-          Absent => reference_with_declaration(n: n, env: env)
-        }
-        if bound.declaration != none { bound }
-        else {
-          match v1.compiler.infer_env.bare_occurrence_binding(index: env.symbol_index, name: name, reference: n) {
-            v1.compiler.infer_env.BareOccurrenceIsKernelName =>
-              match std.kernel_spelling.kernel_spelling_admission_optional(name: name) {
-                Present { value: row } =>
-                  match std.kernel_spelling.kernel_declaration_home(kernel: row) {
-                    std.kernel_spelling.KernelDeclarationHomeDeclared { declaration: home, spelling: _ } => node_with_declaration(n: n, declaration: home)
-                    std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: primitive, candidate_count: _ } =>
-                      with(n, { name: primitive, ident_span: Present { value: v1.std.core.kernel_span(name: primitive) } })
-                    std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: _ } => n
-                  }
-                Absent => n
-              }
-            _ => n
-          }
+        match v1.compiler.infer_env.census_owner_import_decl(census: env.symbol_index, owner_module_path: env.module_path, name: name) {
+          v1.compiler.infer_env.OwnerImportFound { declaring_module: source, node: _ } => source == scope.module_path
+          _ => false
         }
       }
+      if !stated { return n }
+      let leaf = v1.std.core.qualified_last_segment(name: name)
+      match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: concat(scope.module_path, ".", leaf)) {
+        Present { value: item } =>
+          if item.module_item_kind != v1.std.core.ModuleItemTypeDeclaration || v1.compiler.infer_env.authored_name(env: scope, node: item) != leaf { n }
+          else if v1.compiler.infer_env.declaration_is_nominal_opaque(decl: item) || v1.compiler.infer_env.declaration_has_sole_constructor(decl: item) {
+            node_with_declaration(n: n, declaration: std.decl_ref.decl_ref(module_path: scope.module_path, decl_name: leaf))
+          } else {
+            let target = bound_type_reference(n: bound, env: scope, store_kernel: true, remaining: remaining - 1)
+            if target.declaration != none || v1.compiler.infer_env.node_is_kernel_mint(n: target) { target } else { n }
+          }
+        Absent => n
+      }
   }
+}
+
+fn bound_type_reference(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, store_kernel: Bool, remaining: Int) -> v1.std.core.Node {
+  if n.declaration != none { return n }
+  let name = v1.compiler.infer_env.authored_name(env: env, node: n)
+  if name == "" { return n }
+  match v1.compiler.infer_env.lookup_type_for(env: env, node: n) {
+    Present { value: bound } =>
+      if v1.compiler.infer_env.node_is_kernel_mint_named(n: bound, name: name) {
+        if store_kernel { stored_kernel_reference(n: n, name: name) } else { n }
+      } else {
+        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
+          Present { value: d } =>
+            if std.types.is_kernel_type(name: name) && !kernel_spelling_has_scoped_type(name: name, d: d, env: env) { n }
+            else { node_with_declaration(n: n, declaration: d) }
+          Absent => if store_kernel { expanded_type_reference(n: n, bound: bound, env: env, remaining: remaining) } else { n }
+        }
+      }
+    Absent =>
+      if store_kernel && reference_names_kernel_container(n: n, env: env) && v1.compiler.infer_types.node_is_collection(n: n, source_indices: env.source_indices) {
+        stored_kernel_reference(n: n, name: name)
+      } else { n }
+  }
+}
+
+fn scoped_type_reference(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  if n.connective != v1.std.core.NoConnective { n }
+  else { bound_type_reference(n: n, env: env, store_kernel: true, remaining: 100) }
 }
 
 fn alias_target_with_binding(authored: v1.std.core.Node, resolved: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
@@ -1335,18 +1395,7 @@ fn alias_target_with_binding(authored: v1.std.core.Node, resolved: v1.std.core.N
 }
 
 fn reference_with_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  if n.declaration != none || std.types.is_kernel_type(name: v1.compiler.infer_env.authored_name(env: env, node: n)) {
-    n
-  } else {
-    match v1.compiler.infer_env.lookup_type_for(env: env, node: n) {
-      Present { value: bound } =>
-        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
-          Present { value: d } => node_with_declaration(n: n, declaration: d)
-          Absent => n
-        }
-      Absent => n
-    }
-  }
+  bound_type_reference(n: n, env: env, store_kernel: false, remaining: 0)
 }
 
 fn qualified_reference_with_declaration(n: v1.std.core.Node, type_name: String, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {

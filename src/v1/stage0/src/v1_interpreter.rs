@@ -903,7 +903,9 @@ fn runtime_type_head(
             return Ok(RuntimeTypeHead::Structural(item));
         };
         let mut rhs = node;
-        while crate::v1_compiler_infer_env::is_where_refinement_node(rhs.clone()) {
+        while runtime_type_identity(rhs) == RuntimeTypeIdentity::Deferred
+            && crate::v1_compiler_infer_env::is_where_refinement_node(rhs.clone())
+        {
             rhs = rhs.children.iter().next().ok_or_else(|| key.clone())?;
         }
         identity = runtime_type_identity(rhs);
