@@ -7,6 +7,7 @@ use v1_compiler::cli_run::stage0_command;
 use im::HashMap;
 use std::rc::Rc;
 use v1_compiler::cli_run;
+use v1_compiler::source_layout_seed_projection_generated::layout_root_is_governed;
 use v1_compiler::v1_compiler_compile::PipelineResult;
 use v1_compiler::v1_std_core::{
     byte_to_line_col, diagnostic_to_message, diagnostic_to_span, source_line_at, NewlineIndex,
@@ -604,58 +605,18 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         local: bool,
         host: Option<String>,
     ) -> ! {
-        // Where the run happens is decided first, from what was asked and the process
-        // environment alone (`test_route`): a hermetic //test/claim request runs on a
-        // remote-build serving host through the same operation `gunbc remote test` invokes,
-        // and a remote refusal is the answer -- nothing falls back to this host.
-        // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
-        // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
-        // a service call, so a mocked request never leaves this host: `test_route` refuses it before
-        // `run_remotely` is reached, which is the point where no ssh, bundle or host walk has
-        // started.
-        match test_route(
-            &operands,
-            local,
+        gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(
+            self,
+            operands,
+            hermetic,
             wet,
             record,
-            self.dry_run,
-            &fixture_store,
-            &source_roots,
-            &host,
-            &|name| std::env::var(name).ok(),
-        ) {
-            TestRoute::Local => {}
-            TestRoute::Remote => {
-                run_remotely(RemoteVerb::TEST, &operands, host.as_deref().unwrap_or("")).apply()
-            }
-            TestRoute::Refused(why) => Verdict {
-                status: 2,
-                message: Some(format!("gunbc test: REFUSED: {why}")),
-            }
-            .apply(),
-        }
-        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
-        // added to a request that named none (the route applies the default pair), and no mode
-        // word is spelled for a request that named none (the route's default is hermetic).
-        let outcome = cli_run::target_invocation_host::test_verb_checked(
-            &cli_run::target_invocation_host::TestInvocationOptions {
-                operands,
-                hermetic,
-                wet,
-                record,
-                fixture_store,
-                source_roots,
-                eval_step_standing,
-                dry_run: self.dry_run,
-            },
-        );
-        Verdict {
-            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
-                outcome.termination,
-            ) as i32,
-            message: Some(outcome.message),
-        }
-        .apply()
+            fixture_store,
+            source_roots,
+            eval_step_standing,
+            local,
+            host,
+        )
     }
 }
 
@@ -670,11 +631,6 @@ enum TestRoute {
     /// Neither: the request cannot be honoured remotely and did not ask to run here.
     Refused(String),
 }
-
-/// The corpus roots a remote-build serving host reads claims from
-/// (gunbc.compute.remote_build_wire / restricted_compile_units: `--source-root dag
-/// --source-root src/v2`). A request naming any other root cannot be honoured remotely.
-const REMOTE_TEST_SOURCE_ROOTS: [&str; 2] = ["dag", "src/v2"];
 
 /// Set to `local` to run every `gunbc test` here (the scripted spelling of `--local`).
 const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
@@ -775,7 +731,7 @@ fn test_route_unpinned(
     let unserved: Vec<&str> = source_roots
         .iter()
         .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
-        .filter(|r| !REMOTE_TEST_SOURCE_ROOTS.contains(r))
+        .filter(|r| !layout_root_is_governed(*r))
         .collect();
     if !unserved.is_empty() {
         return TestRoute::Refused(format!(
@@ -953,7 +909,7 @@ fn compile_route_unpinned(
         .source_roots
         .iter()
         .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
-        .filter(|r| !REMOTE_TEST_SOURCE_ROOTS.contains(r))
+        .filter(|r| !layout_root_is_governed(*r))
         .collect();
     if !unserved.is_empty() {
         return CompileRoute::Refused(format!(

@@ -9,11 +9,11 @@ test fn the_user_session_row_names_srv4_and_not_srv1() -> Bool {
 }
 
 test fn the_converge_admits_a_row_host_and_refuses_any_other() -> Bool {
-  let admitted = match gunbc.runner.runner_user_session.user_session_host_admission(host: "srv4" as std.types.NonEmptyStr, spec: gunbc.runner.runner_host_deploy.srv4_runner_host_spec) {
+  let admitted = match gunbc.runner.runner_user_session.user_session_host_admission(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as std.types.NonEmptyStr, spec: gunbc.runner.runner_host_deploy.srv4_runner_host_spec) {
     gunbc.runner.runner_user_session.UserSessionHostAdmitted { job_user: u } => (u as String) == "ghrunner"
     gunbc.runner.runner_user_session.UserSessionHostRefused { cause: _ } => false
   }
-  let refused = match gunbc.runner.runner_user_session.user_session_host_admission(host: "srv1" as std.types.NonEmptyStr, spec: gunbc.runner.runner_host_deploy.srv1_runner_host_spec) {
+  let refused = match gunbc.runner.runner_user_session.user_session_host_admission(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr, spec: gunbc.runner.runner_host_deploy.srv1_runner_host_spec) {
     gunbc.runner.runner_user_session.UserSessionHostAdmitted { job_user: _ } => false
     gunbc.runner.runner_user_session.UserSessionHostRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "runner_job_user_session_hosts")
   }
@@ -84,7 +84,7 @@ test fn an_unknown_account_reads_disabled_and_anything_else_unread() -> Bool {
 
 test fn a_refused_path_writes_its_receipt_and_refuses() -> Bool {
   let _made = extdeps.shell.shell.Mkdir.Parents(path: "target" as std.types.FilePath)
-  let exit = gunbc.runner.runner_user_session.user_session_receipt_then(host: "srv4" as std.types.NonEmptyStr, job_user: "ghrunner" as std.types.NonEmptyStr, lines: ["refused: the fleet SSH context: witness"], holds: false)
+  let exit = gunbc.runner.runner_user_session.user_session_receipt_then(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as std.types.NonEmptyStr, job_user: "ghrunner" as std.types.NonEmptyStr, lines: ["refused: the fleet SSH context: witness"], holds: false)
   let written = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_path)
   let refused = match exit { std.process.ExitSuccess => false  std.process.ExitFailure { code: _, reason: _ } => true }
   refused && written.success && std.algebra.string_contains(s: written.content, pattern: "refused: the fleet SSH context: witness")
