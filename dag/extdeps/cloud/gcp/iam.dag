@@ -117,7 +117,7 @@ type GcpPolicyReconciliation
       preserved: std.types.List<GcpIamBindingCell>
     }
 
-fn gcp_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
+fn gcp_binding_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
   match a {
     std.optional.Absent => std.optional.optional_is_absent(opt: b)
     std.optional.Present { value: ca } => match b {
@@ -125,24 +125,14 @@ fn gcp_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
       std.optional.Present { value: cb } =>
         ca.expression == cb.expression
           && std.optional.optional_eq(a: ca.title, b: cb.title, eq: (x, y) => x == y)
-    }
-  }
-}
-
-fn gcp_binding_condition_eq(a: IamCondition?, b: IamCondition?) -> Bool {
-  gcp_condition_eq(a: a, b: b) && match a {
-    std.optional.Absent => true
-    std.optional.Present { value: ca } => match b {
-      std.optional.Absent => false
-      std.optional.Present { value: cb } =>
-        std.optional.optional_eq(a: ca.description, b: cb.description, eq: (x, y) => x == y)
+          && std.optional.optional_eq(a: ca.description, b: cb.description, eq: (x, y) => x == y)
           && std.optional.optional_eq(a: ca.location, b: cb.location, eq: (x, y) => x == y)
     }
   }
 }
 
 fn gcp_cell_eq(a: GcpIamBindingCell, b: GcpIamBindingCell) -> Bool {
-  a.role == b.role && a.member == b.member && gcp_condition_eq(a: a.condition, b: b.condition)
+  a.role == b.role && a.member == b.member && gcp_binding_condition_eq(a: a.condition, b: b.condition)
 }
 
 fn gcp_cell_in(c: GcpIamBindingCell, xs: std.types.List<GcpIamBindingCell>) -> Bool {
@@ -152,6 +142,34 @@ fn gcp_cell_in(c: GcpIamBindingCell, xs: std.types.List<GcpIamBindingCell>) -> B
 data no_gcp_cells: std.types.List<GcpIamBindingCell> = []
 
 data no_gcp_bindings: std.types.List<GcpBinding> = []
+
+type GcpRemovalReadback
+  = SameRuleRemains
+  | UnconditionalEntryRemains
+  | OtherExpressionRemains
+  | NoOtherEntry
+
+fn gcp_same_rule(a: IamCondition?, b: IamCondition?) -> Bool {
+  match a {
+    std.optional.Absent => std.optional.optional_is_absent(opt: b)
+    std.optional.Present { value: ca } => match b {
+      std.optional.Absent => false
+      std.optional.Present { value: cb } => ca.expression == cb.expression
+    }
+  }
+}
+
+fn gcp_removal_readback(c: GcpIamBindingCell, xs: std.types.List<GcpIamBindingCell>) -> GcpRemovalReadback {
+  let entries = filter(xs, x => x.role == c.role && x.member == c.member)
+  if any(entries, x => gcp_same_rule(a: x.condition, b: c.condition)) { SameRuleRemains }
+  else if any(entries, x => !gcp_cell_is_conditioned(c: x)) { UnconditionalEntryRemains }
+  else if entries.length() > 0 { OtherExpressionRemains }
+  else { NoOtherEntry }
+}
+
+fn gcp_cell_count_matches(c: GcpIamBindingCell, expected: std.types.List<GcpIamBindingCell>, actual: std.types.List<GcpIamBindingCell>) -> Bool {
+  filter(expected, x => gcp_cell_eq(a: c, b: x)).length() == filter(actual, x => gcp_cell_eq(a: c, b: x)).length()
+}
 
 fn gcp_binding_cells(b: GcpBinding) -> std.types.List<GcpIamBindingCell> {
   fold(b.members, init: no_gcp_cells, f: (acc, m) =>

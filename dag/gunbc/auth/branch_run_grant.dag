@@ -98,6 +98,13 @@ fn plan_against_policy(f: gunbc.auth.dedicated_federation_provision.DedicatedFed
   }
 }
 
+fn grant_readback_matches(g: BranchRunGrant, expected: extdeps.cloud.gcp.iam.GcpPolicy, observed: extdeps.cloud.gcp.iam.GcpPolicy) -> Bool {
+  let sent = extdeps.cloud.gcp.iam.gcp_policy_cells(p: expected)
+  let seen = extdeps.cloud.gcp.iam.gcp_policy_cells(p: observed)
+  extdeps.cloud.gcp.iam.gcp_cell_in(c: g.cell, xs: seen)
+    && all(g.pruned, c => extdeps.cloud.gcp.iam.gcp_cell_count_matches(c: c, expected: sent, actual: seen))
+}
+
 fn approved_grant_policy(g: BranchRunGrant, reading: gunbc.auth.gcp_iam_converge.PolicyReading) -> extdeps.cloud.gcp.iam.GcpPolicy? {
   match reading {
     gunbc.auth.gcp_iam_converge.PolicyObserved { policy: p } =>
@@ -105,7 +112,10 @@ fn approved_grant_policy(g: BranchRunGrant, reading: gunbc.auth.gcp_iam_converge
         let owned = filter(extdeps.cloud.gcp.iam.gcp_policy_cells(p: p), c => is_branch_run_cell(c: c))
         let kept = filter(owned, c => !extdeps.cloud.gcp.iam.gcp_cell_in(c: c, xs: g.pruned))
         match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: p, desired_owned: concat(kept, [g.cell]), owned_universe: (extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: concat(owned, [g.cell]) })) {
-          extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: next, added: _, removed: _, preserved: _ } => std.optional.Present { value: next }
+          extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: next, added: _, removed, preserved: _ } =>
+            if removed.length() == g.pruned.length() && all(g.pruned, c => extdeps.cloud.gcp.iam.gcp_cell_count_matches(c: c, expected: g.pruned, actual: removed)) {
+              std.optional.Present { value: next }
+            } else { none }
           extdeps.cloud.gcp.iam.GcpPolicyAlreadyConverged { policy: _ } => none
           extdeps.cloud.gcp.iam.GcpPolicyRepresentationLossy { conditional_roles: _ } => none
         }
@@ -284,7 +294,7 @@ fn branch_run_grant_apply_wet() -> std.process.ProcessExit {
                         gunbc.auth.gcp_iam_converge.PolicyWriteRefused { cause: c } => std.process.exit_failure(reason: concat("branch run grant: the fenced write was refused: ", c))
                         gunbc.auth.gcp_iam_converge.PolicyWritten { returned: _ } => match gunbc.auth.gcp_iam_converge.policy_subject_reading(s: subject, token: observe) {
                           gunbc.auth.gcp_iam_converge.PolicyObserved { policy: p } =>
-                            if extdeps.cloud.gcp.iam.gcp_cell_in(c: g.cell, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: p)) && !any(g.pruned, c => extdeps.cloud.gcp.iam.gcp_cell_in(c: c, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: p))) { std.process.ExitSuccess }
+                            if grant_readback_matches(g: g, expected: next, observed: p) { std.process.ExitSuccess }
                             else { std.process.exit_failure(reason: "branch run grant: the write returned, but the readback does not hold the cell, or still holds a lapsed one") }
                           gunbc.auth.gcp_iam_converge.PolicyResourceAbsent => std.process.exit_failure(reason: "branch run grant: the account is absent on readback")
                           gunbc.auth.gcp_iam_converge.PolicyUnreadable { cause: c } => std.process.exit_failure(reason: concat("branch run grant: readback unreadable: ", c))

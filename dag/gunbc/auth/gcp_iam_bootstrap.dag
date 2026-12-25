@@ -1027,15 +1027,18 @@ fn iam_bootstrap_cell_authority_reconcile(intent: gunbc.auth.gcp_iam_bootstrap_a
     if !owned && (elected || closed || retired) { "authority intent missing beside publication history; recovery evidence unavailable" }
     else { match iam_bootstrap_authority_resource_read(resource: resource, token: token) {
       gunbc.auth.gcp_iam_converge.PolicyObserved { policy } => {
-        let present = extdeps.cloud.gcp.iam.gcp_cell_in(c: cell, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: policy))
-        if !owned && present { "existing authority cell has no ownership journal; refusing adoption or removal" }
-        else if !owned && withdrawing { "" }
+        let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: policy)
+        if !owned && (match extdeps.cloud.gcp.iam.gcp_removal_readback(c: cell, xs: cells) { extdeps.cloud.gcp.iam.SameRuleRemains => true  _ => false }) {
+          "existing authority cell has no ownership journal; refusing adoption or removal"
+        }
+        else if !owned && withdrawing { gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_failure(cell: cell, cells: cells) }
         else if !owned && !iam_authority_pin(name: intent_name, wire: wire) { "authority intent could not be durably pinned" }
         else {
           let live = match gunbc.auth.approval_gate.approval_instant_now() { Present { value: now } => gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_may_grant(intent: intent, now: now) Absent => false }
-          let action = gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_action(observed: if present { gunbc.auth.gcp_iam_bootstrap_authority.AuthorityPresent } else { gunbc.auth.gcp_iam_bootstrap_authority.AuthorityAbsent },
+          let action = gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_policy_action(cell: cell, cells: cells,
             publication_elected: elected, publication_closed: closed, retired: retired, withdrawing: withdrawing, live: live)
           match action {
+            gunbc.auth.gcp_iam_bootstrap_authority.AuthorityReadbackBlocked { reason } => reason
             gunbc.auth.gcp_iam_bootstrap_authority.AuthorityRefused => "authority dependency unresolved: expired, unowned, or publication may still commit; no grant retry or renewal"
             gunbc.auth.gcp_iam_bootstrap_authority.AuthoritySettled => if withdrawing && iam_authority_pin(name: retired_name, wire: wire) { "" }
               else { "authority operation is retired; a new authorized intent is required to grant again" }
@@ -1073,8 +1076,11 @@ fn iam_bootstrap_authority_policy_change(cell: extdeps.cloud.gcp.iam.GcpIamBindi
           if !removing && !iam_authority_pin(name: closed_name, wire: wire) { "acknowledged authority publication could not be recorded; recovery remains owed" }
           else { match iam_bootstrap_authority_resource_read(resource: resource, token: token) {
             gunbc.auth.gcp_iam_converge.PolicyObserved { policy: checked } => {
-              let present = extdeps.cloud.gcp.iam.gcp_cell_in(c: cell, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: checked))
-              if present == removing { "authority mutation lacks the required independent readback" }
+              let cells = extdeps.cloud.gcp.iam.gcp_policy_cells(p: checked)
+              let failure = if removing { gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_failure(cell: cell, cells: cells) }
+                else if extdeps.cloud.gcp.iam.gcp_cell_in(c: cell, xs: cells) { "" }
+                else { "authority mutation lacks the required independent readback" }
+              if failure != "" { failure }
               else if !iam_authority_pin(name: if removing { retired_name } else { closed_name }, wire: wire) { "authority readback receipt failed; reconverge from journal" }
               else { "" }
             }

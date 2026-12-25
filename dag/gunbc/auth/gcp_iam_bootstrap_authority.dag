@@ -53,7 +53,38 @@ fn bootstrap_authority_intent_wire(intent: BootstrapAuthorityIntent) -> String {
 
 type BootstrapAuthorityObservation = AuthorityAbsent | AuthorityPresent | AuthorityUnreadable
 
-type BootstrapAuthorityAction = PublishAuthority | UseAuthority | RemoveAuthority | AuthoritySettled | AuthorityRefused
+type BootstrapAuthorityAction = PublishAuthority | UseAuthority | RemoveAuthority | AuthoritySettled | AuthorityRefused | AuthorityReadbackBlocked { reason: String }
+
+fn authority_removal_failure(cell: extdeps.cloud.gcp.iam.GcpIamBindingCell, cells: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>) -> String {
+  let reason = match extdeps.cloud.gcp.iam.gcp_removal_readback(c: cell, xs: cells) {
+    extdeps.cloud.gcp.iam.SameRuleRemains =>
+      if extdeps.cloud.gcp.iam.gcp_cell_in(c: cell, xs: cells) {
+        "the entry selected for removal is still present on this resource"
+      } else {
+        "the member still holds this role here through another entry with the same rule"
+      }
+    extdeps.cloud.gcp.iam.UnconditionalEntryRemains =>
+      "the member still holds this role here through another entry that is unconditional"
+    extdeps.cloud.gcp.iam.OtherExpressionRemains => ""
+    extdeps.cloud.gcp.iam.NoOtherEntry => ""
+  }
+  if reason == "" { "" } else { concat(reason, ". This check excludes groups and parent resources.") }
+}
+
+fn bootstrap_authority_policy_action(
+  cell: extdeps.cloud.gcp.iam.GcpIamBindingCell,
+  cells: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>,
+  publication_elected: Bool, publication_closed: Bool, retired: Bool, withdrawing: Bool, live: Bool
+) -> BootstrapAuthorityAction {
+  let present = extdeps.cloud.gcp.iam.gcp_cell_in(c: cell, xs: cells)
+  let reason = if withdrawing && !present { authority_removal_failure(cell: cell, cells: cells) } else { "" }
+  if reason != "" { AuthorityReadbackBlocked { reason: reason } }
+  else {
+    bootstrap_authority_action(observed: if present { AuthorityPresent } else { AuthorityAbsent },
+      publication_elected: publication_elected, publication_closed: publication_closed,
+      retired: retired, withdrawing: withdrawing, live: live)
+  }
+}
 
 fn bootstrap_authority_action(observed: BootstrapAuthorityObservation, publication_elected: Bool, publication_closed: Bool, retired: Bool, withdrawing: Bool, live: Bool) -> BootstrapAuthorityAction {
   match observed {
