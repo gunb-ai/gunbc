@@ -379,6 +379,8 @@ fn dashboard_reuse_seed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostD
     match dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
       HoldRefused { detail: detail } =>
         gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: concat("could not move the installed receipt to its slot — the reused pair is left whole (fail-closed); ", detail))
+      ReceiptMovedNotEstablished { slot: slot_name, detail: detail } =>
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: concat("the installed receipt was moved into the slot ", slot_name, " but its identity could not be established there — it stands in the slot, nothing was removed, and no replacement receipt was published (fail-closed); ", detail))
       held => {
         let published = dashboard_publish_pair_receipt(
           instance: instance, build: build, built_sum: previous.artifact_digest as String,
@@ -635,7 +637,8 @@ fn dashboard_held_entry_of_read(
 }
 
 type DashboardPairHold
-  = ReceiptMovedAside { slot: String, displaced_slot_entry: DashboardSlotEntryRelease, held: std.optional.Optional<DashboardHeldEntry> }
+  = ReceiptMovedAside { slot: String, displaced_slot_entry: DashboardSlotEntryRelease, held: DashboardHeldEntry }
+  | ReceiptMovedNotEstablished { slot: String, detail: String }
   | NoReceiptAtDestination
   | HoldRefused { detail: String }
 
@@ -644,7 +647,6 @@ type DashboardBinaryAside
   | BinaryMovedAside { previous: String, backup: DashboardEntryIdentity, backup_digest: String, install_before: DashboardEntryIdentity, installed: DashboardEntryIdentity }
   | NoBinaryAtInstall
   | KeepRefused { detail: String }
-  | BinaryMoveBlocked { detail: String }
   | ReusedSeedInPlace { seed: DashboardEntryIdentity, seed_digest: String }
 
 type DashboardLocusWrite
@@ -668,31 +670,11 @@ fn dashboard_locus_write_established(
   }
 }
 
-fn dashboard_binary_install_renamed(binary: DashboardBinaryAside, installed: DashboardEntryIdentityAdmission) -> DashboardBinaryAside {
+fn dashboard_binary_install_renamed(binary: DashboardBinaryAside, installed: DashboardEntryIdentity) -> DashboardBinaryAside {
   match binary {
-    BinaryBackupMade { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before } => match installed {
-      EntryAdmitted { identity: established } => BinaryMovedAside { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before, installed: established }
-      EntryIdentityUnreadable { detail: why } => BinaryMoveBlocked { detail: concat("the renamed entry at the install path could not be established without following links: ", why) }
-    }
+    BinaryBackupMade { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before } =>
+      BinaryMovedAside { previous: previous, backup: backup, backup_digest: backup_digest, install_before: install_before, installed: installed }
     other => other
-  }
-}
-
-fn dashboard_carried_installed(binary: DashboardBinaryAside) -> std.optional.Optional<DashboardEntryIdentity> {
-  match binary {
-    BinaryMovedAside { installed: installed } => std.optional.Present { value: installed }
-    _ => std.optional.Absent
-  }
-}
-
-fn gate_carried_installed(binary: DashboardBinaryAside) -> DashboardEntryIdentity {
-  match binary {
-    BinaryMovedAside { installed: installed } => installed
-    BinaryBackupMade { install_before: install_before } => install_before
-    ReusedSeedInPlace { seed: seed } => seed
-    NoBinaryAtInstall => EntryIdentity { device_inode: "0:0" as std.types.NonEmptyStr, kind: "carried of no binary" as std.types.NonEmptyStr, regular: false }
-    KeepRefused { detail: _ } => EntryIdentity { device_inode: "0:0" as std.types.NonEmptyStr, kind: "carried of a refused keep" as std.types.NonEmptyStr, regular: false }
-    BinaryMoveBlocked { detail: _ } => EntryIdentity { device_inode: "0:0" as std.types.NonEmptyStr, kind: "carried of a blocked move" as std.types.NonEmptyStr, regular: false }
   }
 }
 
@@ -707,6 +689,15 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
         published: NothingWrittenAtLocus,
         refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: concat("the current sibling receipt could not be kept in its slot — no replacement is installed (fail-closed); ", detail) },
       )
+    moved_not_established =>
+      dashboard_restore_previous_after_refused_install(
+        instance: instance,
+        build: build,
+        held: moved_not_established,
+        binary: NoBinaryAtInstall,
+        published: NothingWrittenAtLocus,
+        refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the current sibling receipt was moved into the previous-receipt slot but its identity could not be established there — nothing is replaced and nothing is removed (fail-closed)" },
+      )
     held => {
       match dashboard_keep_previous_serve_binary(instance: instance, build: build) {
         KeepRefused { detail: detail } =>
@@ -718,7 +709,27 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
             published: NothingWrittenAtLocus,
             refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: detail },
           )
-        binary_aside => {
+        binary_aside => match dashboard_target_entry_identity(instance: instance, path: gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build) as std.types.FilePath) {
+          EntryIdentityUnreadable { detail: why } =>
+            dashboard_restore_previous_after_refused_install(
+              instance: instance,
+              build: build,
+              held: held,
+              binary: binary_aside,
+              published: NothingWrittenAtLocus,
+              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: concat("the staged binary could not be established at its identity without following links — the install rename is refused (fail-closed); ", why) },
+            )
+          EntryAdmitted { identity: staged_identity } => {
+          if !dashboard_identity_is_regular(identity: staged_identity) {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance,
+              build: build,
+              held: held,
+              binary: binary_aside,
+              published: NothingWrittenAtLocus,
+              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: "the staged binary is not a regular file — the install rename is refused (fail-closed)" },
+            )
+          } else {
           let renamed = dashboard_target_exec(
             instance: instance,
             program: "/usr/bin/mv" as std.types.FilePath,
@@ -739,7 +750,7 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
               installed_sha256: dashboard_target_digest(instance: instance, path: build.install_path),
             ) {
               gunbc.live_deploy.serve_binary_build.ServeBinaryDigestsAgree => {
-                let published = dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: dashboard_binary_install_renamed(binary: binary_aside, installed: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath)))
+                let published = dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: dashboard_binary_install_renamed(binary: binary_aside, installed: staged_identity))
                 if !published.success {
                   published
                 } else {
@@ -751,14 +762,16 @@ fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashbo
                   instance: instance,
                   build: build,
                   held: held,
-                  binary: dashboard_binary_install_renamed(binary: binary_aside, installed: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath)),
+                  binary: dashboard_binary_install_renamed(binary: binary_aside, installed: staged_identity),
                   published: NothingWrittenAtLocus,
                   refusal: gunbc.live_deploy.serve_binary_build.serve_binary_digest_refusal(fault: fault),
                 )
             }
           }
+          }
         }
       }
+    }
     }
   }
 }
@@ -820,7 +833,7 @@ fn dashboard_move_receipt_into_previous_slot(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
   displaced_slot_entry: DashboardSlotEntryRelease,
-  carried: std.optional.Optional<DashboardHeldEntry>,
+  carried: DashboardHeldEntry,
 ) -> DashboardPairHold {
   let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   let previous_slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
@@ -828,18 +841,15 @@ fn dashboard_move_receipt_into_previous_slot(
   if !moved.success {
     HoldRefused { detail: std.algebra.trim(moved.stderr) }
   } else {
-    match carried {
-      std.optional.Present { value: held_entry } => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
-        EntryAdmitted { identity: slot_now } =>
-          if dashboard_identity_is_carried(carried: held_entry.identity, now: slot_now) {
-            ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: displaced_slot_entry, held: carried }
-          } else {
-            HoldRefused { detail: "the previous-receipt slot does not show the receipt entry this run moved aside — a foreign entry stands there; the swap is refused (fail-closed)" }
-          }
-        EntryIdentityUnreadable { detail: detail } =>
-          HoldRefused { detail: concat("the previous-receipt slot could not be read after the move — this run cannot establish its own held entry (fail-closed); ", detail) }
-      }
-      std.optional.Absent => ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: displaced_slot_entry, held: carried }
+    match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
+      EntryAdmitted { identity: slot_now } =>
+        if dashboard_identity_is_carried(carried: carried.identity, now: slot_now) {
+          ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: displaced_slot_entry, held: carried }
+        } else {
+          ReceiptMovedNotEstablished { slot: previous_slot, detail: "the previous-receipt slot does not show the receipt entry this run moved aside — a foreign entry stands there" }
+        }
+      EntryIdentityUnreadable { detail: detail } =>
+        ReceiptMovedNotEstablished { slot: previous_slot, detail: concat("the previous-receipt slot could not be read after the move — this run cannot establish its own held entry; ", detail) }
     }
   }
 }
@@ -861,6 +871,7 @@ fn dashboard_slot_displaced_report(held: DashboardPairHold) -> String {
       "); its retention declaration (class PairPreviousReceiptSlot: one generation, the receipt the current run moved aside) released it, and this run replaced it (RULED by gunbc.design_ruling::pair_previous_receipt_slot_retention_is_one_generation_operator_ruled_2026_12_22)",
     )
     ReceiptMovedAside { displaced_slot_entry: NoSlotEntry, held: _ } => "nothing stood in the previous-receipt slot"
+    ReceiptMovedNotEstablished { detail: detail } => concat("the current sibling receipt was moved into the previous-receipt slot by this run but its identity could not be established there — it stands in the slot and nothing was removed (fail-closed; ", detail, ")")
     NoReceiptAtDestination => "no sibling receipt stood at the destination, so this run moved nothing into the previous-receipt slot and the slot was not inspected"
     HoldRefused { detail: _ } => "this run moved nothing into the previous-receipt slot"
   }
@@ -895,12 +906,16 @@ fn dashboard_hold_previous_pair_receipt(
           HoldRefused { detail: concat("this run refuses to move a current pair receipt whose entry or declaration it cannot establish (fail-closed; the entry stands untouched at the receipt locus): ", detail) }
         HeldEntryEstablished { entry: carried } => match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: previous_slot as std.types.FilePath) {
         gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-e", path: previous_slot as std.types.FilePath) {
-          gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => dashboard_move_receipt_into_previous_slot(
-            instance: instance,
-            build: build,
-            displaced_slot_entry: NoSlotEntry,
-            carried: std.optional.Present { value: carried },
-          )
+          gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
+            EntryAdmitted { identity: _ } =>
+              HoldRefused { detail: "an entry appeared in the previous-receipt slot between its observation and the move — this run refuses to displace what it never admitted (fail-closed)" }
+            EntryIdentityUnreadable { detail: _ } => dashboard_move_receipt_into_previous_slot(
+              instance: instance,
+              build: build,
+              displaced_slot_entry: NoSlotEntry,
+              carried: carried,
+            )
+          }
           gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
             HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
           gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent =>
@@ -909,12 +924,25 @@ fn dashboard_hold_previous_pair_receipt(
         gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
           HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
         gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match dashboard_pair_slot_entry_admission(instance: instance, build: build) {
-          EntryReleased { entry } => dashboard_move_receipt_into_previous_slot(
-            instance: instance,
-            build: build,
-            displaced_slot_entry: entry,
-            carried: std.optional.Present { value: carried },
-          )
+          EntryReleased { entry } => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
+            EntryIdentityUnreadable { detail: why } =>
+              HoldRefused { detail: concat("the released slot entry could not be established at its identity — this run refuses to replace what it cannot read (fail-closed); ", why) }
+            EntryAdmitted { identity: old_slot_at_admission } => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
+              EntryIdentityUnreadable { detail: why } =>
+                HoldRefused { detail: concat("the slot entry could not be re-read directly before the move — this run refuses to replace what it cannot read (fail-closed); ", why) }
+              EntryAdmitted { identity: old_slot_before_move } =>
+                if dashboard_identity_is_carried(carried: old_slot_at_admission, now: old_slot_before_move) {
+                  dashboard_move_receipt_into_previous_slot(
+                    instance: instance,
+                    build: build,
+                    displaced_slot_entry: entry,
+                    carried: carried,
+                  )
+                } else {
+                  HoldRefused { detail: "the slot entry changed between its admission read and the move — this run refuses to replace an entry it did not read in place (fail-closed)" }
+                }
+            }
+          }
           EntryHeldByRetention { detail } => HoldRefused { detail: detail }
           EntryUnreadable { detail } => HoldRefused {
             detail: concat("this run refuses to replace state whose age or identity it cannot establish (fail-closed; an operator step is required): ", detail),
@@ -1010,7 +1038,7 @@ fn dashboard_restore_previous_after_refused_install(
     _ => std.optional.Absent
   }
   let held_entry: std.optional.Optional<DashboardHeldEntry> = match held {
-    ReceiptMovedAside { held: std.optional.Present { value: entry } } => std.optional.Present { value: entry }
+    ReceiptMovedAside { held: entry } => std.optional.Present { value: entry }
     _ => std.optional.Absent
   }
   let overwrote_a_stale_slot_entry = match held {
@@ -1079,7 +1107,42 @@ fn dashboard_restore_previous_after_refused_install(
       admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
     )
   }
-  let install_now_digest = dashboard_target_digest(instance: instance, path: build.install_path as String)
+  let backup_made_present = match binary {
+    BinaryBackupMade { previous: _ } => true
+    _ => false
+  }
+  let install_before_carried: std.optional.Optional<DashboardEntryIdentity> = match binary {
+    BinaryBackupMade { install_before: install_before } => std.optional.Present { value: install_before }
+    _ => std.optional.Absent
+  }
+  let backup_made_install_is_before = match install_before_carried {
+    std.optional.Absent => false
+    std.optional.Present { value: carried } => dashboard_identity_matches_carried(
+      carried: carried,
+      admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
+    )
+  }
+  let reused_seed_present = match binary {
+    ReusedSeedInPlace { seed: _ } => true
+    _ => false
+  }
+  let reused_seed_carried: std.optional.Optional<DashboardEntryIdentity> = match binary {
+    ReusedSeedInPlace { seed: seed } => std.optional.Present { value: seed }
+    _ => std.optional.Absent
+  }
+  let reused_seed_digest_carried = match binary {
+    ReusedSeedInPlace { seed_digest: seed_digest } => seed_digest
+    _ => ""
+  }
+  let reused_seed_is_in_place = match reused_seed_carried {
+    std.optional.Absent => false
+    std.optional.Present { value: seed } => dashboard_identity_matches_carried(
+      carried: seed,
+      admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
+    )
+      && reused_seed_digest_carried != ""
+      && dashboard_target_digest(instance: instance, path: build.install_path as String) == reused_seed_digest_carried
+  }
   let binary_restored = if moved_previous == "" {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "no previous binary was moved aside by this run")
   } else if !backup_identity_established {
@@ -1091,7 +1154,27 @@ fn dashboard_restore_previous_after_refused_install(
   } else {
     dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-T", moved_previous, build.install_path])
   }
-  let binary_is_ours = moved_previous == "" || (backup_identity_established && backup_content_established && install_now_established && binary_restored.success)
+  let install_entry_moved_back = match carried_backup {
+    std.optional.Absent => false
+    std.optional.Present { value: carried } => dashboard_identity_matches_carried(
+      carried: carried,
+      admission: dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath),
+    )
+  }
+  let binary_move_restored = moved_previous != ""
+    && binary_restored.success
+    && install_entry_moved_back
+    && carried_backup_digest != ""
+    && dashboard_target_digest(instance: instance, path: build.install_path as String) == carried_backup_digest
+  let binary_is_ours = if moved_previous != "" {
+    backup_identity_established && backup_content_established && install_now_established && binary_move_restored
+  } else if backup_made_present {
+    backup_made_install_is_before
+  } else if reused_seed_present {
+    reused_seed_is_in_place
+  } else {
+    true
+  }
   let slot_identity_read = match held_entry {
     std.optional.Absent => EntryIdentityUnreadable { detail: "this run carried no established entry for the slot" }
     std.optional.Present { value: entry } => dashboard_target_entry_identity(instance: instance, path: slot as std.types.FilePath)
@@ -1138,8 +1221,12 @@ fn dashboard_restore_previous_after_refused_install(
       admission: dashboard_target_entry_identity(instance: instance, path: slot as std.types.FilePath),
     )
   }
-  let slot_removed = if restore_attempted && linked.success && slot_still_carried_before_removal {
+  let slot_removal_ran = restore_attempted && linked.success && slot_still_carried_before_removal
+  let slot_entry_left_behind = restore_attempted && linked.success && !slot_still_carried_before_removal
+  let slot_removed = if slot_removal_ran {
     dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as std.types.FilePath, args: ["-f", slot])
+  } else if restore_attempted && linked.success {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the slot entry no longer reads as the entry this run moved aside — it is kept (fail-closed)")
   } else {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "the slot entry is kept")
   }
@@ -1161,40 +1248,85 @@ fn dashboard_restore_previous_after_refused_install(
       }
       std.optional.Absent => false
     }
-  let receipt_restored = restore_attempted && linked.success && slot_removed.success && readback_agrees
+  let receipt_restored = restore_attempted && linked.success && slot_removal_ran && slot_removed.success && readback_agrees
   let link_succeeded_removal_failed = restore_attempted && linked.success && !slot_removed.success
   let restored_together = receipt_restored
-  let pair_detail = if link_succeeded_removal_failed {
-    "; the restored link stands at the receipt locus and the slot entry was NOT removed — its removal failed; the belt's own read of the locus names the release it read when this run moved it aside"
+  let locus_present_now = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(
+    instance: instance, flag: "-e", path: destination as std.types.FilePath,
+  )
+  let pair_detail = if link_succeeded_removal_failed && slot_entry_left_behind {
+    "; the restored link stands at the receipt locus and the slot entry was NOT removed — the entry now standing in the slot is not the one this run moved aside; this run leaves both standing"
+  } else if link_succeeded_removal_failed {
+    concat("; the restored link stands at the receipt locus and the slot entry was NOT removed: ", std.algebra.trim(slot_removed.stderr))
   } else if restored_together {
     "; the restored sibling receipt names the binary standing at the locus (the belt's own read admits it, at the entry identity this run carried): the pair was restored together"
-  } else if slot_read_ran && slot_read.success && admitted && entry_names_carried {
-    "; the entry at the receipt locus is the held receipt by identity, but the restore is not credited (readback, slot removal, or pair agreement failed); both entries are left standing for the next run"
+  } else if destination_shows_held_entry && admitted && entry_names_carried {
+    "; the entry at the receipt locus is the held receipt by identity and declaration, but the restore is not credited (readback or slot removal failed); both entries are left standing for the next run"
+  } else if destination_shows_held_entry {
+    "; an entry at the receipt locus carries the identity of the held receipt, but its declaration no longer names what this run recorded when it moved the entry aside — it is reported, never removed"
+  } else if match pair_record { std.optional.Present { value: locus_record } => true std.optional.Absent => false } {
+    match pair_record {
+      std.optional.Present { value: locus_record } =>
+        concat("; a receipt this run neither wrote nor moved stands at the receipt locus — it was read and names artifact ", locus_record.artifact_digest as String, " from revision ", locus_record.source_revision as String, "; it is left standing")
+      std.optional.Absent => ""
+    }
+  } else if locus_present_now == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent && gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(
+    ran: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
+      instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", destination],
+      mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec,
+    ),
+  ).success {
+    "; an entry stands at the receipt locus, was read, and is not a valid receipt — it is reported, never removed"
+  } else if locus_present_now == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
+    "; an entry stands at the receipt locus and could not be read — it is reported, never removed"
   } else {
     "; the receipt locus is left with NO receipt this run can credit — the belt reads unreadable rather than naming a release it cannot prove, and the next run converges forward"
   }
-  let binary_detail = if moved_previous == "" {
-    if backup_only {
-      "; the backup this run made stands at the previous path; the install rename never completed, so this run restores nothing over the binary standing at the install path"
+  let binary_detail = if moved_previous != "" {
+    if !backup_identity_established {
+      "; the previous path does not show the backup entry this run made — nothing was moved from it"
+    } else if !backup_content_established {
+      "; the backup at the previous path no longer reads as the binary this run backed up — it was not moved"
+    } else if !install_now_established {
+      "; the install path does not hold the binary this run renamed in — this run restored nothing over it, and no receipt is restored beside it"
+    } else if !binary_restored.success {
+      if dashboard_target_digest(instance: instance, path: build.install_path as String) == "" {
+        concat("; RESTORING the previous binary FAILED, and the binary standing at the install path could not be read: ", std.algebra.trim(binary_restored.stderr))
+      } else {
+        concat("; RESTORING the previous binary FAILED, the refused binary is live (its digest was just read: ", dashboard_target_digest(instance: instance, path: build.install_path as String), "): ", std.algebra.trim(binary_restored.stderr))
+      }
+    } else if !binary_move_restored {
+      "; the restore did not read back as the entry this run backed up (identity or digest at the install path differ) — the install path is left standing and no receipt is restored beside it"
     } else {
-      "; there was no previous binary to restore"
+      "; the previous binary was restored (the install path reads back as the entry this run backed up, by identity and digest)"
     }
-  } else if !backup_identity_established {
-    "; the entry this run carried is no longer at the previous path — nothing was moved from it; the backup entry stands untouched"
-  } else if !backup_content_established {
-    "; the backup at the previous path no longer reads as the binary this run backed up — it was not moved"
-  } else if !install_now_established {
-    "; the install path does not hold the binary this run renamed in — this run restored nothing over it, and no receipt is restored beside it"
-  } else if !binary_restored.success {
-    if install_now_digest == "" {
-      concat("; RESTORING the previous binary FAILED, and the binary standing at the install path could not be read: ", std.algebra.trim(binary_restored.stderr))
+  } else if backup_made_present {
+    if backup_made_install_is_before {
+      "; the backup this run made stands at the previous path; the install rename never completed and the original binary still stands at the install path (its identity was read against the one this run recorded before the link), so this run restores nothing over it"
     } else {
-      concat("; RESTORING the previous binary FAILED, the refused binary is live (its digest was read: ", install_now_digest, "): ", std.algebra.trim(binary_restored.stderr))
+      "; the install path no longer holds the binary this run linked its backup from — this run restores nothing, and no receipt is restored beside it"
+    }
+  } else if reused_seed_present {
+    if reused_seed_is_in_place {
+      "; the reused seed stands at the install path (identity and digest read against the ones this run recorded before the hold)"
+    } else {
+      "; the install path no longer holds the seed this run admitted — no receipt is restored beside it"
     }
   } else {
-    "; the previous binary was restored"
+    "; there was no previous binary to restore"
   }
-  let receipt_detail = if slot != "" {
+  let moved_not_established_sentence = match held {
+    ReceiptMovedNotEstablished { slot: slot_name, detail: detail } => std.optional.Present {
+      value: concat("; the current sibling receipt was moved by this run into the slot ", slot_name, ", but its identity could not be established there — it stands in the slot; this run removes nothing and restores nothing (fail-closed; ", detail, ")"),
+    }
+    _ => std.optional.Absent
+  }
+  let receipt_detail = if match moved_not_established_sentence { std.optional.Present { value: _ } => true std.optional.Absent => false } {
+    match moved_not_established_sentence {
+      std.optional.Present { value: sentence } => sentence
+      std.optional.Absent => ""
+    }
+  } else if slot != "" {
     if locus_ownership_lost {
       "; the receipt locus does not read as the entry this run wrote — this run removes nothing it cannot prove its own and keeps the held-aside slot entry: ownership of the locus receipt could not be established"
     } else if !cleared.success {
@@ -1273,44 +1405,56 @@ fn dashboard_publish_pair_receipt(
         let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: destination as std.types.FilePath, content: body)
         match outcome {
           gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => {
-            let readback = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
-              instance: instance,
-              program: "/usr/bin/cmp" as std.types.FilePath,
-              args: ["-", destination],
-              mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
-            )
-            if !gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(ran: readback).success {
-              dashboard_restore_previous_after_refused_install(
-                instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
-                refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body — nothing at the locus is this run's; it is left standing (fail-closed: the swap is not credited)" },
-              )
-            } else {
-              match dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath) {
-                EntryIdentityUnreadable { detail: detail } =>
+            match dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath) {
+              EntryIdentityUnreadable { detail: detail } =>
+                dashboard_restore_previous_after_refused_install(
+                  instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+                  refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: concat("the receipt published at the locus could not be established at its identity without following links — nothing at the locus is this run's; it is left standing (fail-closed); ", detail) },
+                )
+              EntryAdmitted { identity: established } => {
+                let readback = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
+                  instance: instance,
+                  program: "/usr/bin/cmp" as std.types.FilePath,
+                  args: ["-", destination],
+                  mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
+                )
+                if !gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(ran: readback).success {
                   dashboard_restore_previous_after_refused_install(
                     instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
-                    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: concat("the receipt published at the locus could not be established at its identity without following links — nothing at the locus is this run's; it is left standing (fail-closed); ", detail) },
+                    refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body — nothing at the locus is this run's; it is left standing (fail-closed: the swap is not credited)" },
                   )
-                EntryAdmitted { identity: established } => {
+                } else {
                   let gate_installed_identity = dashboard_target_entry_identity(instance: instance, path: build.install_path as std.types.FilePath)
                   let gate_installed_digest = dashboard_target_digest(instance: instance, path: build.install_path as String)
-                  let gate_destination_identity = dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath)
-                  match binary {
-                    BinaryMoveBlocked { detail: detail } =>
-                      dashboard_restore_previous_after_refused_install(
-                        instance: instance, build: build, held: held, binary: binary, published: dashboard_locus_write_established(outcome: outcome, body: body, identity: EntryAdmitted { identity: established }),
-                        refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: detail },
-                      )
-                    _ => if dashboard_identity_matches_carried(carried: gate_carried_installed(binary: binary), admission: gate_installed_identity)
+                  let gate_install_is_ours = match binary {
+                    NoBinaryAtInstall => gate_installed_digest == built_sum
+                    BinaryMovedAside { installed: carried_installed } =>
+                      dashboard_identity_matches_carried(carried: carried_installed, admission: gate_installed_identity)
                       && gate_installed_digest == built_sum
-                      && dashboard_identity_matches_carried(carried: established, admission: gate_destination_identity) {
-                      renamed
-                    } else {
-                      dashboard_restore_previous_after_refused_install(
-                        instance: instance, build: build, held: held, binary: binary, published: dashboard_locus_write_established(outcome: outcome, body: body, identity: EntryAdmitted { identity: established }),
-                        refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: "between the publish and the success report the installed binary or its receipt stopped being the entries this run established (identity, digest, or bytes) — success is not credited (fail-closed)" },
-                      )
-                    }
+                    ReusedSeedInPlace { seed: carried_seed, seed_digest: carried_seed_digest } =>
+                      dashboard_identity_matches_carried(carried: carried_seed, admission: gate_installed_identity)
+                      && gate_installed_digest == built_sum
+                      && carried_seed_digest == built_sum
+                    _ => false
+                  }
+                  let gate_destination_identity = dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath)
+                  let gate_destination_bytes = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(
+                    ran: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
+                      instance: instance,
+                      program: "/usr/bin/cmp" as std.types.FilePath,
+                      args: ["-", destination],
+                      mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
+                    ),
+                  ).success
+                  if gate_install_is_ours
+                    && dashboard_identity_matches_carried(carried: established, admission: gate_destination_identity)
+                    && gate_destination_bytes {
+                    renamed
+                  } else {
+                    dashboard_restore_previous_after_refused_install(
+                      instance: instance, build: build, held: held, binary: binary, published: dashboard_locus_write_established(outcome: outcome, body: body, identity: EntryAdmitted { identity: established }),
+                      refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedBinaryMove { detail: "between the publish and the success report the installed binary or its receipt stopped being the entries this run established (identity, digest, or bytes) — success is not credited (fail-closed)" },
+                    )
                   }
                 }
               }
