@@ -1155,8 +1155,17 @@ fn resolve_expr_types(texpr: v1.std.core.Node, env: v1.compiler.infer_env.TypeEn
     v1.std.core.ExprCast =>
       let ch = texpr.children
       let r = match ch |> first { Present { value: inner } => resolve_expr_types(texpr: inner, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let tr = match ch |> skip(1) |> first { Present { value: target } => resolve_node_in_declaration(n: target, env: env, module_name: module_name, binders: binders)  Absent => NodeResolveResult { resolved: v1.std.core.unit_type, diagnostics: [] } }
-      ExprResolveResult { expr: v1.std.core.make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: v1.std.core.ExprCast, children: [r.expr, tr.resolved], inferred: texpr.inferred, span: texpr.span), diagnostics: concat(r.diagnostics, tr.diagnostics) }
+      let target = ch |> skip(1) |> first
+      let written = match target {
+        Present { value: t } => Present { value: scoped_type_reference(n: t, env: env) }
+        Absent => none
+      }
+      let tr = match target {
+        Present { value: t } => resolve_node_in_declaration(n: t, env: env, module_name: module_name, binders: binders)
+        Absent => NodeResolveResult { resolved: v1.std.core.unit_type, diagnostics: [] }
+      }
+      let resolved_cast = v1.std.core.make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: v1.std.core.ExprCast, children: [r.expr, tr.resolved], inferred: texpr.inferred, span: texpr.span)
+      ExprResolveResult { expr: with(resolved_cast, { type_annotation: written }), diagnostics: concat(r.diagnostics, tr.diagnostics) }
     v1.std.core.ExprForEach =>
       let ch = texpr.children
       let cr = match ch |> first { Present { value: c } => resolve_expr_types(texpr: c, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
@@ -1266,6 +1275,62 @@ fn reference_param_with_declaration(param: v1.std.core.Node, binders: List<Strin
         inferred: param.inferred
       )
     Absent => param
+  }
+}
+
+fn scoped_type_reference(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  if n.declaration != none || n.connective != v1.std.core.NoConnective || arg_is_env_bound_type_parameter(arg: n, env: env) { return n }
+  let name = v1.compiler.infer_env.authored_name(env: env, node: n)
+  if name == "" { return n }
+  match v1.compiler.infer_env.declaration_named_in_module(name: name, module_path: env.module_path, env: env) {
+    Present { value: d } => node_with_declaration(n: n, declaration: d)
+    Absent =>
+      if v1.compiler.infer_env.qualified_all_but_last(name: name) != "" || v1.compiler.infer_env.global_bare_is_ambiguous(env: env, name: name) { n }
+      else {
+        let bound = match v1.compiler.infer_env.global_bare_lookup(env: env, name: name) {
+          Present { value: binding } =>
+            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: binding.resolved, source_indices: env.source_indices, env: env) {
+              Present { value: d } => node_with_declaration(n: n, declaration: d)
+              Absent => reference_with_declaration(n: n, env: env)
+            }
+          Absent => reference_with_declaration(n: n, env: env)
+        }
+        if bound.declaration != none { bound }
+        else {
+          match v1.compiler.infer_env.bare_occurrence_binding(index: env.symbol_index, name: name, reference: n) {
+            v1.compiler.infer_env.BareOccurrenceIsKernelName =>
+              match std.kernel_spelling.kernel_spelling_admission_optional(name: name) {
+                Present { value: row } =>
+                  match std.kernel_spelling.kernel_declaration_home(kernel: row) {
+                    std.kernel_spelling.KernelDeclarationHomeDeclared { declaration: home, spelling: _ } => node_with_declaration(n: n, declaration: home)
+                    std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: primitive, candidate_count: _ } =>
+                      with(n, { name: primitive, ident_span: Present { value: v1.std.core.kernel_span(name: primitive) } })
+                    std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: _ } => n
+                  }
+                Absent => n
+              }
+            _ => n
+          }
+        }
+      }
+  }
+}
+
+fn alias_target_with_binding(authored: v1.std.core.Node, resolved: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  if v1.compiler.infer_env.is_where_refinement_node(n: authored) && v1.compiler.infer_env.is_where_refinement_node(n: resolved) {
+    match authored.children |> first {
+      Present { value: base } =>
+        with(resolved, { children: resolved.children |> map(child => alias_target_with_binding(authored: base, resolved: child, env: env)) })
+      Absent => resolved
+    }
+  } else {
+    let target = scoped_type_reference(n: authored, env: env)
+    match target.declaration {
+      Present { value: d } => node_with_declaration(n: resolved, declaration: d)
+      Absent => if v1.compiler.infer_env.node_is_kernel_mint(n: target) {
+        with(resolved, { name: target.name, ident_span: target.ident_span })
+      } else { resolved }
+    }
   }
 }
 
@@ -1381,7 +1446,14 @@ fn resolve_item_types(item: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv
   } else {
     resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
   }
-  let ret_resolved = ret_result.resolved
+  let ret_resolved = match item.module_item_kind {
+    v1.std.core.ModuleItemTypeDeclaration =>
+      match item.inferred {
+        Present { value: v1.std.core.Resolved { node: rhs } } => alias_target_with_binding(authored: rhs, resolved: ret_result.resolved, env: env)
+        _ => ret_result.resolved
+      }
+    _ => ret_result.resolved
+  }
   let ret_diags = ret_result.diagnostics
   let resolved_ret = if item.inferred == none { none } else { Present { value: v1.std.core.Resolved { node: ret_resolved } } }
 

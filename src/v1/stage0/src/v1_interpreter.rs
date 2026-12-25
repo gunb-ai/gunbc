@@ -825,23 +825,100 @@ fn last_qualified_segment(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
 
-fn coproduct_disj_node(ctx: &InterpContext, item: &Rc<Node>) -> Option<Rc<Node>> {
-    if item.connective == Connective::Disj && !item.children.is_empty() {
-        return Some(item.clone());
-    }
-    if let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() {
-        if node.connective == Connective::Disj && !node.children.is_empty() {
-            return Some(node.clone());
-        }
-    }
-    if let Some(rhs) = type_item_alias_rhs_name(ctx, item) {
-        return resolve_coproduct_type_node(ctx, &rhs);
-    }
-    None
+#[derive(Clone, Debug, PartialEq)]
+enum RuntimeTypeIdentity {
+    Declared(Rc<crate::std_decl_ref::DeclarationRef>),
+    Kernel(String),
+    Deferred,
 }
 
-/// The NODE-LOCAL half of [`coproduct_disj_node`]: the coproduct THIS ITEM ITSELF IS.
-///
+fn runtime_type_identity(node: &Rc<Node>) -> RuntimeTypeIdentity {
+    if let Some(d) = &node.declaration {
+        return match d.field.as_ref() {
+            crate::std_decl_ref::DeclField::WholeDeclaration => {
+                RuntimeTypeIdentity::Declared(d.clone())
+            }
+            _ => RuntimeTypeIdentity::Deferred,
+        };
+    }
+    if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+        node.clone(),
+        node.name.clone(),
+    ) {
+        return RuntimeTypeIdentity::Kernel(node.name.clone());
+    }
+    RuntimeTypeIdentity::Deferred
+}
+
+fn kernel_of_identity(identity: &RuntimeTypeIdentity) -> Option<&str> {
+    match identity {
+        RuntimeTypeIdentity::Kernel(name) => Some(name),
+        RuntimeTypeIdentity::Declared(d)
+            if crate::std_kernel_spelling::kernel_spelling_holds_home(
+                d.module_path.clone(),
+                d.decl_name.clone(),
+            ) =>
+        {
+            Some(&d.decl_name)
+        }
+        _ => None,
+    }
+}
+
+enum RuntimeTypeHead {
+    Kernel(String),
+    Structural(Rc<Node>),
+}
+
+fn runtime_type_head(
+    ctx: &InterpContext,
+    mut identity: RuntimeTypeIdentity,
+    reference: &str,
+) -> Result<RuntimeTypeHead, String> {
+    let mut visited = BTreeSet::new();
+    loop {
+        let d = match &identity {
+            RuntimeTypeIdentity::Declared(d) => d,
+            RuntimeTypeIdentity::Kernel(name) => return Ok(RuntimeTypeHead::Kernel(name.clone())),
+            RuntimeTypeIdentity::Deferred => return Err(reference.to_owned()),
+        };
+        if matches!(
+            kernel_of_identity(&identity),
+            Some("Int" | "Float" | "String")
+        ) {
+            return Ok(RuntimeTypeHead::Kernel(d.decl_name.clone()));
+        }
+        let key = format!("{}.{}", d.module_path, d.decl_name);
+        if !visited.insert(key.clone()) {
+            return Err(key);
+        }
+        let item = ctx
+            .lookup_fn_node(&key)
+            .filter(|item| item_kind(item.clone()) == ItemKind::TypeItem)
+            .ok_or_else(|| key.clone())?;
+        if item.connective != Connective::NoConnective {
+            return Ok(RuntimeTypeHead::Structural(item));
+        }
+        let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() else {
+            return Ok(RuntimeTypeHead::Structural(item));
+        };
+        let mut rhs = node;
+        while crate::v1_compiler_infer_env::is_where_refinement_node(rhs.clone()) {
+            rhs = rhs.children.iter().next().ok_or_else(|| key.clone())?;
+        }
+        identity = runtime_type_identity(rhs);
+        if identity == RuntimeTypeIdentity::Deferred {
+            if rhs.connective != Connective::NoConnective {
+                return Ok(RuntimeTypeHead::Structural(rhs.clone()));
+            }
+            return Err(format!(
+                "{key} -> {}",
+                authored_name_at(ctx.si(), rhs.clone())
+            ));
+        }
+    }
+}
+
 /// Deliberately does NOT follow an alias right-hand side, because that tier needs an
 /// `InterpContext` and this runs during index construction, before any scope exists. Missing
 /// such an arm is the safe direction -- the read stays in the ambiguous population rather than
@@ -863,26 +940,33 @@ fn fragment_coproduct_disj_node(item: &Rc<Node>) -> Option<Rc<Node>> {
     None
 }
 
-fn resolve_coproduct_type_node(ctx: &InterpContext, parent_enum: &str) -> Option<Rc<Node>> {
-    let bare = qualified_last_segment(parent_enum.to_string());
-    if let Some(item) = lookup_type_item_across_modules(ctx, parent_enum)
-        .or_else(|| lookup_type_item_across_modules(ctx, &bare))
-    {
-        if let Some(disj) = coproduct_disj_node(ctx, &item) {
-            return Some(disj);
+fn resolve_coproduct_type_node(
+    ctx: &InterpContext,
+    parent_enum: &str,
+    parent: &crate::std_target_representation::VariantParentIdentity,
+) -> Option<Rc<Node>> {
+    use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+    let identity = match parent {
+        VariantParentIdentity::VariantParentIdentified { key } => match key.as_ref() {
+            VariantParentKey::VariantParentDeclaration { declaration } => {
+                RuntimeTypeIdentity::Declared(declaration.clone())
+            }
+            VariantParentKey::VariantParentKernelType { kernel_name } => {
+                RuntimeTypeIdentity::Kernel(kernel_name.name.clone())
+            }
+        },
+        _ => RuntimeTypeIdentity::Deferred,
+    };
+    let missing = match runtime_type_head(ctx, identity, parent_enum) {
+        Ok(RuntimeTypeHead::Structural(item)) if item.connective == Connective::Disj => {
+            return Some(item)
         }
-        return Some(item);
-    }
-    // A coproduct no declaration in the prepared scope names cannot be read as "no coproduct":
-    // every caller would then answer "this arm does not match" and the match would fall through
-    // to a later arm on a question it never decided. The name is recorded and the match that owns
-    // this read refuses, located (`InterpError::CoproductTypeUnresolved`). The per-module type
-    // environments this used to fall back to are not carried by a prepared program
-    // (`cli_run::prepared_graph_without_typecheck_caches`).
-    let mut refusal = ctx.coproduct_type_refusal.borrow_mut();
-    if refusal.is_none() {
-        *refusal = Some(parent_enum.to_string());
-    }
+        Ok(_) => parent_enum.to_owned(),
+        Err(missing) => missing,
+    };
+    ctx.coproduct_type_refusal
+        .borrow_mut()
+        .get_or_insert(missing);
     None
 }
 
@@ -890,58 +974,35 @@ fn coproduct_parent_spellings_match(
     ctx: &InterpContext,
     value_parent: &str,
     pattern_parent: &str,
+    parent: &crate::std_target_representation::VariantParentIdentity,
 ) -> bool {
     if value_parent == pattern_parent {
         return true;
     }
-    let value_parent = value_parent.to_string();
-    if qualified_last_segment(value_parent.clone())
-        == qualified_last_segment(pattern_parent.to_string())
-    {
-        if let (Some(value_coproduct), Some(pattern_coproduct)) = (
-            resolve_coproduct_type_node(ctx, &value_parent),
-            resolve_coproduct_type_node(ctx, pattern_parent),
-        ) {
-            if Rc::ptr_eq(&value_coproduct, &pattern_coproduct) {
-                return true;
-            }
-            let value_authored = authored_name_at(ctx.si(), value_coproduct);
-            let pattern_authored = authored_name_at(ctx.si(), pattern_coproduct);
-            if value_authored == pattern_authored {
-                return true;
-            }
-        }
+    let Some(owner) = resolve_coproduct_type_node(ctx, pattern_parent, parent) else {
+        return false;
+    };
+    let name = authored_name_at(ctx.si(), owner.clone());
+    if value_parent.contains('.') {
+        return ctx
+            .lookup_fn_node(value_parent)
+            .is_some_and(|item| Rc::ptr_eq(&item, &owner));
     }
-    let coproduct = resolve_coproduct_type_node(ctx, pattern_parent);
-    match coproduct {
-        Some(coproduct_node) => {
-            let authored = authored_name_at(ctx.si(), coproduct_node.clone());
-            authored == value_parent
-                || qualified_last_segment(authored) == qualified_last_segment(value_parent.clone())
-        }
-        None => false,
-    }
+    name == value_parent || last_qualified_segment(&name) == value_parent
 }
 
 fn variant_arm_is_declared_in_coproduct(
     ctx: &InterpContext,
     variant_name: Symbol,
     pattern_parent: &str,
+    parent: &crate::std_target_representation::VariantParentIdentity,
 ) -> bool {
-    let coproduct = match resolve_coproduct_type_node(ctx, pattern_parent) {
-        Some(node) => node,
-        None => return false,
-    };
-    if coproduct.connective != Connective::Disj {
+    let Some(coproduct) = resolve_coproduct_type_node(ctx, pattern_parent, parent) else {
         return false;
-    }
-    let variant_last = qualified_last_segment(resolve_sym(variant_name));
-    for child in coproduct.children.iter() {
-        if qualified_last_segment(authored_name_at(ctx.si(), child.clone())) == variant_last {
-            return true;
-        }
-    }
-    false
+    };
+    coproduct.children.iter().any(|child| {
+        coproduct_arm_name_matches(variant_name.0, &authored_name_at(ctx.si(), child.clone()))
+    })
 }
 
 fn kernel_raw_payload_constructor(name: &str, parent: Option<&String>) -> bool {
@@ -961,41 +1022,16 @@ fn record_pattern_type_name_matches(
     record_type_name: Symbol,
     pattern_name: &str,
     parent_enum: Option<&String>,
+    parent_identity: &crate::std_target_representation::VariantParentIdentity,
 ) -> bool {
     let resolved = resolve_sym(record_type_name);
     let name_matches = record_type_name == ctx.sym(pattern_name)
         || resolved == pattern_name
         || type_name_compatible(resolved.clone(), pattern_name.to_string());
-    match parent_enum {
-        Some(parent) => {
-            record_nominal_is_declared_variant_of_coproduct(ctx, resolved.clone(), parent)
-                || variant_arm_is_declared_in_coproduct(ctx, record_type_name, parent)
-                || name_matches
-        }
-        None => name_matches,
-    }
-}
-
-fn record_nominal_is_declared_variant_of_coproduct(
-    ctx: &InterpContext,
-    record_nominal: String,
-    pattern_parent: &str,
-) -> bool {
-    let coproduct = match resolve_coproduct_type_node(ctx, pattern_parent) {
-        Some(node) => node,
-        None => return false,
-    };
-    if coproduct.connective != Connective::Disj {
-        return false;
-    }
-    let record_last = qualified_last_segment(record_nominal.clone());
-    for child in coproduct.children.iter() {
-        let child_name = authored_name_at(ctx.si(), child.clone());
-        if child_name == record_nominal || qualified_last_segment(child_name) == record_last {
-            return true;
-        }
-    }
-    false
+    name_matches
+        || parent_enum.is_some_and(|parent| {
+            variant_arm_is_declared_in_coproduct(ctx, record_type_name, parent, parent_identity)
+        })
 }
 
 pub fn free_monoid_symbol_value_to_dotted_string(value: &Value) -> String {
@@ -2157,6 +2193,10 @@ pub enum InterpError {
     VariantRealizationRefused {
         detail: String,
     },
+    CastTypeUnresolved {
+        name: String,
+        at: String,
+    },
     /// A match arm's pattern named a coproduct that no declaration in the prepared scope carries,
     /// so whether the scrutinee is one of its arms is undecided; the match refuses at `at` rather
     /// than falling through to a later arm.
@@ -2347,6 +2387,16 @@ pub enum InterpError {
 }
 
 impl InterpError {
+    fn escapes_witness_frame(&self) -> bool {
+        matches!(
+            self,
+            Self::HostEffectRefused { .. }
+                | Self::NoSuchFunction { .. }
+                | Self::CastTypeUnresolved { .. }
+                | Self::CoproductTypeUnresolved { .. }
+        )
+    }
+
     /// The one constructor for `HostIoFailed`, so every effect site maps the host error the same
     /// way.
     pub fn host_io(operation: &'static str, path: &std::path::Path, e: &std::io::Error) -> Self {
@@ -2471,6 +2521,10 @@ impl fmt::Display for InterpError {
             InterpError::VariantRealizationRefused { detail } => {
                 write!(f, "{}", detail)
             }
+            InterpError::CastTypeUnresolved { name, at } => write!(
+                f,
+                "cast at {at} needs the type identity of `{name}`, which is unavailable in this program",
+            ),
             InterpError::CoproductTypeUnresolved { parent, at } => write!(
                 f,
                 "match at {}: the pattern names coproduct `{}`, which no declaration in this program's scope carries, so whether the value is one of its arms is undecided",
@@ -11887,6 +11941,7 @@ fn dispatch_modeled_operation(
                         Err(FileProjectionFault::Malformed(reason)) => Err(reason),
                         Err(FileProjectionFault::Unloaded(error)) => return Err(error),
                     },
+                    Err(e) if e.escapes_witness_frame() => return Err(e),
                     Err(e) => Err(format!(
                         "a file operation's transport path did not resolve: {e}"
                     )),
@@ -11997,7 +12052,7 @@ fn file_result_of_observation(
                 &[(Some("bytes".to_string()), bytes)],
             ) {
                 Ok(Value::Int(n)) => n,
-                Err(error @ InterpError::NoSuchFunction { .. }) => {
+                Err(error) if error.escapes_witness_frame() => {
                     return Err(FileProjectionFault::Unloaded(error))
                 }
                 _ => return Err("the file observation's byte_count is not a byte size".into()),
@@ -12022,7 +12077,7 @@ fn file_result_of_observation(
                 &[(Some("kind".to_string()), kind)],
             ) {
                 Ok(Value::Str(ref s)) => s.to_string(),
-                Err(error @ InterpError::NoSuchFunction { .. }) => {
+                Err(error) if error.escapes_witness_frame() => {
                     return Err(FileProjectionFault::Unloaded(error))
                 }
                 _ => return Err("the file observation's kind has no name".into()),
@@ -12166,10 +12221,7 @@ fn try_witness_evaluation_dispatch(
             // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
             let admitted = match admit_modeled_realization(&frame, env, ctx) {
                 Ok(slot) => slot,
-                Err(
-                    error @ (InterpError::HostEffectRefused { .. }
-                    | InterpError::NoSuchFunction { .. }),
-                ) => return Some(Err(error)),
+                Err(error) if error.escapes_witness_frame() => return Some(Err(error)),
                 Err(error) => {
                     return Some(Ok(variant_value(
                         ctx,
@@ -12197,12 +12249,11 @@ fn try_witness_evaluation_dispatch(
             };
             // A route gap or an unloaded declaration raised inside the subject is no observation
             // either, so it leaves the frame as the error and never as a `WitnessRefused` value.
-            if let Err(
-                error
-                @ (InterpError::HostEffectRefused { .. } | InterpError::NoSuchFunction { .. }),
-            ) = evaluated
+            if evaluated
+                .as_ref()
+                .is_err_and(|error| error.escapes_witness_frame())
             {
-                return Some(Err(error));
+                return Some(evaluated);
             }
             let (route, state, interrupted, clock) = match slot {
                 Some(slot) => (
@@ -12460,13 +12511,17 @@ fn match_pattern(
                             if !coproduct_arm_name_matches(variant_name.0, name) {
                                 None
                             } else if let Some(parent) = parent_enum.as_ref() {
-                                if coproduct_parent_spellings_match(ctx, type_name.0, parent)
-                                    || variant_arm_is_declared_in_coproduct(
-                                        ctx,
-                                        *variant_name,
-                                        parent,
-                                    )
-                                {
+                                if coproduct_parent_spellings_match(
+                                    ctx,
+                                    type_name.0,
+                                    parent,
+                                    parent_identity,
+                                ) || variant_arm_is_declared_in_coproduct(
+                                    ctx,
+                                    *variant_name,
+                                    parent,
+                                    parent_identity,
+                                ) {
                                     Some(EnvBindings::new())
                                 } else {
                                     None
@@ -12485,7 +12540,12 @@ fn match_pattern(
                         fields,
                     } => {
                         if let Some(parent) = parent_enum.as_ref() {
-                            if !coproduct_parent_spellings_match(ctx, type_name.0, parent) {
+                            if !coproduct_parent_spellings_match(
+                                ctx,
+                                type_name.0,
+                                parent,
+                                parent_identity,
+                            ) {
                                 return None;
                             }
                         }
@@ -12510,6 +12570,7 @@ fn match_pattern(
                             *type_name,
                             name_last,
                             parent_enum.as_ref(),
+                            parent_identity,
                         ) {
                             return None;
                         }
@@ -16882,82 +16943,32 @@ mod cast_scope_index_tests {
     }
 }
 
-fn alias_rhs_next_name(ctx: &InterpContext, rhs: Rc<Node>) -> Option<String> {
-    let direct = authored_name_at(ctx.si(), rhs.clone());
-    if !direct.is_empty() {
-        return Some(direct);
-    }
-    if rhs.connective == Connective::Conj {
-        for child in rhs.children.iter() {
-            let base = authored_name_at(ctx.si(), child.clone());
-            if !base.is_empty() {
-                return Some(base);
-            }
-        }
-    }
-    match rhs.inferred.as_deref() {
-        Some(InferredNode::Resolved { node }) => {
-            let inner = authored_name_at(ctx.si(), node.clone());
-            if inner.is_empty() {
-                None
-            } else {
-                Some(inner)
-            }
-        }
-        _ => None,
-    }
-}
-
-fn type_item_alias_rhs_name(ctx: &InterpContext, item: &Rc<Node>) -> Option<String> {
-    let rhs = match item.inferred.as_deref()? {
-        InferredNode::Resolved { node } => node.clone(),
-        _ => return None,
-    };
-    alias_rhs_next_name(ctx, rhs)
-}
-
-/// Both authored names a cast needs for its target, resolved once per target node.
 struct CastTargetNames {
     seed: String,
-    kernel: String,
+    identity: RuntimeTypeIdentity,
+    kernel: Option<String>,
+    head: std::cell::OnceCell<Result<RuntimeTypeHead, String>>,
 }
 
-/// Resolve-and-memoize the cast target's authored names. Sound because both are functions of
-/// the target node and `ctx.modules` / `ctx.source_indices`, all fixed for the ctx's lifetime.
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
     let key = Rc::as_ptr(&target) as usize;
     let existing = ctx.cast_kernel_cache.borrow().get(&key).cloned();
     if let Some(hit) = existing {
-        // A pointer-keyed memo's one silent-wrongness class is address reuse: a freed cached
-        // node replaced at the same address would answer a cast with ANOTHER type's name — no
-        // crash, wrong type. Unreachable on the normal path (cast_target returns an AST-owned
-        // child alive for the ctx's lifetime), but expr_child_at SYNTHESIZES a temporary error
-        // node when a child is missing. Rather than imitate the keepalive discipline,
-        // GUNBC_MEMO_VERIFY=1 recomputes on every hit and REFUSES on divergence, so the class is
-        // checked by execution over the real corpus.
         if memo_verify_enabled() {
-            let recomputed_seed = cast_target_seed_name_uncached(ctx, target.clone());
-            if recomputed_seed != hit.seed {
-                panic!(
-                    "cast memo divergence at key {key:#x}: cached seed {:?} != recomputed {:?} \
-                     — pointer-keyed cache collision (keepalive failed to retain the node)",
-                    hit.seed, recomputed_seed
-                );
-            }
+            assert_eq!(hit.seed, authored_name_at(ctx.si(), target.clone()));
+            assert_eq!(hit.identity, runtime_type_identity(&target));
         }
         return hit;
     }
-    let seed = cast_target_seed_name_uncached(ctx, target.clone());
-    let kernel = cast_target_underlying_kernel_uncached(ctx, seed.clone());
-    let fresh = Rc::new(CastTargetNames { seed, kernel });
-    // DEGENERATE RESOLUTIONS ARE NEVER CACHED, and the bound is load-bearing. expr_child_at
-    // falls back to make_expr_error_node for a malformed cast, Rc::new-ing a FRESH node per
-    // call (name "", ident_span None, inferred CompilerError). That resolves to an empty seed,
-    // eval_cast's identity arm returns the Value::Str unchanged, the run continues, and a
-    // malformed cast in a loop allocates a new address per iteration: permanent miss, unbounded
-    // keepalive growth. Skipping the insert bounds the cache by the AST's real cast nodes, at
-    // the cost of recomputing a path that short-circuits before any module scan; an empty seed
-    // is exactly the signature of a target with no resolvable authored name.
+    let seed = authored_name_at(ctx.si(), target.clone());
+    let identity = runtime_type_identity(&target);
+    let kernel = kernel_of_identity(&identity).map(str::to_owned);
+    let fresh = Rc::new(CastTargetNames {
+        seed,
+        identity,
+        kernel,
+        head: std::cell::OnceCell::new(),
+    });
     if fresh.seed.is_empty() {
         return fresh;
     }
@@ -16968,72 +16979,6 @@ fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetName
         .borrow_mut()
         .insert(key, fresh.clone());
     fresh
-}
-
-fn cast_target_seed_name(ctx: &InterpContext, target: Rc<Node>) -> String {
-    cast_target_names(ctx, target).seed.clone()
-}
-
-fn cast_target_underlying_kernel(ctx: &InterpContext, target: Rc<Node>) -> String {
-    cast_target_names(ctx, target).kernel.clone()
-}
-
-fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> String {
-    let from_span = authored_name_at(ctx.si(), target.clone());
-    if !from_span.is_empty() {
-        return from_span;
-    }
-    if !target.name.is_empty() {
-        return target.name.clone();
-    }
-    if let Some(name) = alias_rhs_next_name(ctx, target.clone()) {
-        return name;
-    }
-    if let Some(InferredNode::Resolved { node }) = target.inferred.as_deref() {
-        let from_inferred = authored_name_at(ctx.si(), node.clone());
-        if !from_inferred.is_empty() {
-            return from_inferred;
-        }
-        if !node.name.is_empty() {
-            return node.name.clone();
-        }
-        if let Some(name) = alias_rhs_next_name(ctx, node.clone()) {
-            return name;
-        }
-    }
-    String::new()
-}
-
-fn cast_target_underlying_kernel_uncached(ctx: &InterpContext, seed: String) -> String {
-    let mut current = seed;
-    let mut seen = BTreeSet::new();
-
-    for _ in 0..32 {
-        if current.is_empty() {
-            return String::new();
-        }
-        if !seen.insert(current.clone()) {
-            return current;
-        }
-        if current == "String" {
-            return "String".to_string();
-        }
-
-        let Some(item) = lookup_type_item_across_modules(ctx, &current) else {
-            return current;
-        };
-
-        let Some(rhs_name) = type_item_alias_rhs_name(ctx, &item) else {
-            return current;
-        };
-
-        if rhs_name == current {
-            return current;
-        }
-        current = rhs_name;
-    }
-
-    current
 }
 
 /// The cast's SOURCE type name. Same defect and repair as the target side: a pure function of
@@ -17080,68 +17025,48 @@ fn cast_expr_inferred_type_name_uncached(ctx: &InterpContext, expr: Rc<Node>) ->
     }
 }
 
-/// Runtime identity casts mirror `validate_cast`'s `source_name == target_name` arm,
-/// plus String-valued casts to types whose alias chain grounds on `String`.
-///
-/// node://adhoc-897a90b6-a9c item 1: this also used to treat an EMPTY resolved kernel as
-/// identity -- answering "the target's alias chain could not be resolved" with a value instead
-/// of falling through to `eval_cast`'s typed `TypeError` arm (gunbc.design_argument::fail_closed, ⊥-as-ignorance as an
-/// answer). Measured by execution (an unconditional counter, a positive/negative-control unit
-/// test proving the counter wired, then 1507 requested witnesses across every
-/// `*cast*`/`*refinement*`-named file in `dag/test/claim` plus a sixth-sample of the rest):
-/// zero hits, `kernel_calls=19` real resolutions. The arm is reachable only when the target AST
-/// node is itself a `CompilerError` node (malformed, missing-child target) -- a resolve-time
-/// defect elsewhere, and resolve already refuses before such a node reaches eval on any real
-/// program. Clean deletion; the fallthrough below answers instead.
 fn cast_identity_result(
     val: &Value,
     ctx: &InterpContext,
-    source_name: &str,
-    target_node: Rc<Node>,
-    target_name: &str,
-) -> Option<Value> {
-    // List literals infer the kernel spelling even when the cast names its
-    // declaration. Only std.types owns that spelling. A foreign List is distinct.
-    if matches!(val, Value::List(_))
-        && matches!(
-            (source_name, target_name),
-            ("List", "std.types.List") | ("std.types.List", "List")
-        )
+    source: &RuntimeTypeIdentity,
+    target: &CastTargetNames,
+) -> Result<Option<Value>, String> {
+    if target.identity == RuntimeTypeIdentity::Deferred {
+        return Err(target.seed.clone());
+    }
+    if source == &target.identity
+        || target
+            .kernel
+            .as_deref()
+            .is_some_and(|name| kernel_of_identity(source) == Some(name))
     {
-        return Some(val.clone());
+        return Ok(Some(val.clone()));
     }
-    if !source_name.is_empty() && source_name == target_name {
-        return Some(val.clone());
-    }
-    if let Value::Str(s) = val {
-        let kernel = cast_target_underlying_kernel(ctx, target_node);
-        if kernel == "String" {
-            return Some(Value::Str(s.clone()));
+    if matches!(val, Value::Str(_)) {
+        let head = target
+            .head
+            .get_or_init(|| runtime_type_head(ctx, target.identity.clone(), &target.seed));
+        match head {
+            Ok(RuntimeTypeHead::Kernel(name)) if name == "String" => return Ok(Some(val.clone())),
+            Err(name) => return Err(name.clone()),
+            _ => {}
         }
     }
-    None
+    Ok(None)
 }
 
 #[cfg(test)]
 mod cast_identity_empty_kernel_tests {
-    //! Regression control for node://adhoc-897a90b6-a9c item 1: a cast target with an
-    //! unresolvable alias chain (empty kernel) must NOT get silent Str identity. A malformed
-    //! target node -- the shape `expr_child_at`'s fallback produces for a cast missing its
-    //! target child -- makes `cast_identity_result` return `None`, so `eval_cast` falls through
-    //! to its typed `TypeError` arm.
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
 
-    use super::{cast_identity_result, fresh_ctx, Value};
+    use super::{cast_identity_result, cast_target_names, fresh_ctx, RuntimeTypeIdentity, Value};
 
     #[test]
     fn malformed_cast_target_no_longer_returns_silent_identity() {
         let ctx = fresh_ctx();
-        // Exactly the node `expr_child_at`/`make_expr_error_node` produce for a cast whose
-        // target child is missing: name "", inferred CompilerError (not Resolved) — the only
-        // shape `cast_target_seed_name_uncached` returns "" for, i.e. an empty kernel.
         let malformed_target = make_expr_error_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             ExprErrorKind::InternalExprError,
@@ -17149,33 +17074,26 @@ mod cast_identity_empty_kernel_tests {
             no_span(),
         );
         let val = Value::Str(RcStr::from("payload"));
-        let result = cast_identity_result(&val, &ctx, "", malformed_target, "");
-        assert_eq!(
-            result, None,
-            "an unresolvable cast target must fall through to eval_cast's typed TypeError arm, \
-             not return silent Str identity"
-        );
+        let target = cast_target_names(&ctx, malformed_target);
+        assert!(cast_identity_result(&val, &ctx, &RuntimeTypeIdentity::Deferred, &target).is_err());
     }
 
     #[test]
     fn well_formed_string_kernel_cast_still_returns_identity() {
         let ctx = fresh_ctx();
-        // A target node named "String" resolves the seed directly (no alias walk), so the
-        // kernel is non-empty and lands on the `kernel == "String"` arm. Negative control: the
-        // deletion above did not remove the legitimate String-kernel identity case.
-        let string_target = make_expr_error_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            ExprErrorKind::InternalExprError,
-            "unused".to_string(),
-            no_span(),
-        );
-        let string_target = Rc::new(crate::v1_std_core::Node {
-            name: "String".to_string(),
-            ..(*string_target).clone()
+        let minted = crate::v1_std_core::string_type();
+        let unstamped = Rc::new(crate::v1_std_core::Node {
+            ident_span: None,
+            ..(*minted).clone()
         });
         let val = Value::Str(RcStr::from("payload"));
-        let result = cast_identity_result(&val, &ctx, "", string_target, "");
-        assert_eq!(result, Some(Value::Str(RcStr::from("payload"))));
+        let target = cast_target_names(&ctx, unstamped);
+        assert!(cast_identity_result(&val, &ctx, &RuntimeTypeIdentity::Deferred, &target).is_err());
+        let target = cast_target_names(&ctx, minted);
+        assert_eq!(
+            cast_identity_result(&val, &ctx, &RuntimeTypeIdentity::Deferred, &target).unwrap(),
+            Some(val)
+        );
     }
 }
 
@@ -17183,14 +17101,24 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     let inner = cast_expr(node.clone());
     let source_name = cast_expr_inferred_type_name(ctx, inner.clone());
     let val = eval_expr(&inner, env, ctx)?;
-    let target_node = cast_target(node.clone());
-    let target_name = cast_target_seed_name(ctx, target_node.clone());
-
-    if let Some(v) =
-        cast_identity_result(&val, ctx, &source_name, target_node.clone(), &target_name)
-    {
-        return Ok(v);
+    let unresolved = |name| InterpError::CastTypeUnresolved {
+        name,
+        at: format!("{}:{}", node.span.file, node.span.start),
+    };
+    let resolved = cast_target(node.clone());
+    let written = node
+        .type_annotation
+        .as_ref()
+        .ok_or_else(|| unresolved(authored_name_at(ctx.si(), resolved.clone())))?;
+    let target = cast_target_names(ctx, written.clone());
+    let source = match inner.inferred.as_deref() {
+        Some(InferredNode::Resolved { node }) => runtime_type_identity(node),
+        _ => RuntimeTypeIdentity::Deferred,
+    };
+    if let Some(value) = cast_identity_result(&val, ctx, &source, &target).map_err(unresolved)? {
+        return Ok(value);
     }
+    let target_name = authored_name_at(ctx.si(), resolved.clone());
 
     // A refused cast names the DECLARED source type the typechecker admitted, beside the runtime
     // carrier the interpreter actually holds. Printing only the carrier made `Nat as Int` read as
@@ -17223,25 +17151,31 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             ),
         });
     }
-    match target_name.as_str() {
-        "Float" => match val {
+    let conversion = runtime_type_identity(&resolved);
+    match target
+        .kernel
+        .as_deref()
+        .or_else(|| kernel_of_identity(&conversion))
+    {
+        Some("Float") => match val {
             Value::Float(n) => Ok(Value::Float(n)),
             Value::Int(n) => Ok(Value::Float(n as f64)),
             v => Err(refused(&v, "Float")),
         },
-        "Int" => match val {
+        Some("Int") => match val {
             Value::Int(n) => Ok(Value::Int(n)),
             Value::Float(n) => Ok(Value::Int(n as i64)),
             v => Err(refused(&v, "Int")),
         },
-        "String" => match val {
+        Some("String") => match val {
             Value::Int(n) => Ok(str_value(n.to_string())),
             Value::Float(n) => Ok(str_value(n.to_string())),
             Value::Bool(b) => Ok(str_value(b.to_string())),
             Value::Str(ref s) => Ok(Value::Str(s.clone())),
             v => Err(refused(&v, "String")),
         },
-        t => Err(refused(&val, t)),
+        _ if source == RuntimeTypeIdentity::Deferred => Err(unresolved(source_name)),
+        _ => Err(refused(&val, &target.seed)),
     }
 }
 
@@ -33230,7 +33164,11 @@ mod demand_share_tests {
 
     #[test]
     fn a_cast_with_a_missing_owner_escapes_a_witness_frame() {
-        let authority = "module v2.std.witness_evaluation\ntype WitnessEvaluationFrame { label: Int }\ntype WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }\nfn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }\n";
+        let authority = r#"module v2.std.witness_evaluation
+type WitnessEvaluationFrame { label: Int }
+type WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }
+fn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }
+"#;
         let consumer = r#"module frame_cast
 import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessEvaluation, WitnessReturned, WitnessRefused, evaluate_in_witness_frame }
 fn convert() -> Bool { (("abc" as Secret) as String) == "abc" }
@@ -33249,9 +33187,7 @@ fn inside() -> Bool {
             |ctx| {
                 let result = run_in_context_with_args(ctx, "frame_cast.inside", &[]);
                 assert!(
-                    result
-                        .as_ref()
-                        .is_err_and(|e| e.to_string().contains("Secret")),
+                    matches!(&result, Err(InterpError::CastTypeUnresolved { name, at }) if name.contains("Secret") && at.starts_with("frame_cast.dag:")),
                     "{result:?}"
                 );
             },
@@ -35282,7 +35218,7 @@ mod coproduct_scope_refusal_tests {
         assert!(!bare_arm_read(&missing));
         assert_eq!(
             missing.coproduct_type_refusal.borrow().as_deref(),
-            Some("Tree"),
+            Some("fixture.coproduct_scope.Tree"),
             "an unresolved coproduct is recorded for the owning match, not read as no coproduct"
         );
     }

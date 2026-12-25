@@ -7842,7 +7842,7 @@ impl WitnessRuntimeCause {
             }
             E::StringRealizationStraddle { .. } => WitnessRuntimeCause::StringRealizationStraddle,
             E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
-            E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
+            E::CastTypeUnresolved { .. } | E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
             E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
             E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
             E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
@@ -12425,25 +12425,38 @@ fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
             let store = dir.join(format!("store-{owner}-{wide}"));
             std::fs::create_dir_all(root.join("pc")).unwrap();
             std::fs::create_dir(&store).unwrap();
-            std::fs::write(
-            root.join(format!("pc/{owner}.dag")),
-            format!("module pc.{owner}\ntype Secret nominal_opaque = String\ntype Credential = Secret\ntype Ticket nominal_opaque = String\nfn through_alias() -> String {{ (\"abc\" as Credential) as String }}\nfn ticket() -> String {{ (\"abc\" as Ticket) as String }}\nfn read_value() -> String {{ (\"abc\" as Secret) as String }}\n"),
-        ).unwrap();
+            let actual = format!(
+                r#"module pc.{owner}
+type Secret nominal_opaque = String
+type Credential = Secret
+type Ticket nominal_opaque = String
+fn through_alias() -> String {{ ("abc" as Credential) as String }}
+fn ticket() -> String {{ ("abc" as Ticket) as String }}
+fn read_value() -> String {{ ("abc" as Secret) as String }}
+"#
+            );
+            std::fs::write(root.join(format!("pc/{owner}.dag")), actual).unwrap();
             let extra = if wide {
-                std::fs::write(
-            root.join(format!("pc/{other}.dag")),
-            format!("module pc.{other}\ntype Secret nominal_opaque = Int\ntype Ticket nominal_opaque = Int\n"),
-        )
-        .unwrap();
+                let decoy = format!(
+                    "module pc.{other}\ntype Secret nominal_opaque = Int\ntype Ticket nominal_opaque = Int\n"
+                );
+                std::fs::write(root.join(format!("pc/{other}.dag")), decoy).unwrap();
                 format!("import pc.{other}\n")
             } else {
                 String::new()
             };
             let entry = root.join("pc/m.dag");
-            std::fs::write(
-            &entry,
-            format!("module pc.m\nimport pc.{owner}\n{extra}fn main() -> String {{ pc.{owner}.read_value() }}\n"),
-        ).unwrap();
+            let source = format!(
+                r#"module pc.m
+import pc.{owner}
+{extra}
+type LocalToken = pc.{owner}.Credential
+fn external() -> String {{ ("abc" as LocalToken) as String }}
+fn explicit() -> String {{ ("abc" as pc.{owner}.Secret) as String }}
+fn main() -> String {{ pc.{owner}.read_value() }}
+"#
+            );
+            std::fs::write(&entry, source).unwrap();
             let roots = [root.to_string_lossy().into_owned()];
             for stored in [false, true] {
                 let loaded = load_program(
@@ -12470,11 +12483,14 @@ fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
                 assert_eq!(owners.len(), if wide { 2 } else { 1 });
                 for function in [
                     "pc.m.main".to_owned(),
+                    "pc.m.external".to_owned(),
+                    "pc.m.explicit".to_owned(),
                     format!("pc.{owner}.through_alias"),
                     format!("pc.{owner}.ticket"),
                 ] {
                     let result = run_named_function(&ctx, &function, &[]);
-                    if !matches!(&result, Ok(v1_interpreter::Value::Str(v)) if v.as_str()=="abc") {
+                    if !matches!(&result, Ok(v1_interpreter::Value::Str(v)) if v.as_str() == "abc")
+                    {
                         differences
                             .push(format!("{function} {owners:?} stored={stored} {result:?}"));
                     }
