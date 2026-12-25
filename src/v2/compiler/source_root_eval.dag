@@ -2533,8 +2533,8 @@ type NativeCensusCauseMember {
   path: v2.std.node.Symbol
   module: std.optional.Optional<v2.std.qualified_name.QualifiedName>
   head_reason: v2.std.node.Symbol
-  at: v2.compiler.native_test_vocabulary.FileRefusalAt
-  occurrence: std.optional.Optional<std.occurrence_identity.OccurrenceId>
+  fatal_at: v2.compiler.native_test_vocabulary.FileRefusalAt
+  fatal_occurrence: std.optional.Optional<std.occurrence_identity.OccurrenceId>
   cascade: NativeCensusCascade
 }
 
@@ -2701,8 +2701,8 @@ fn native_census_cause_groups_add_file_refusal(
       path: refusal.path,
       module: refusal.module,
       head_reason: v2.compiler.native_test_vocabulary.native_test_file_refusal_head_reason(fr: refusal),
-      at: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_link(fr: refusal).at,
-      occurrence: std.optional.optional_absent(),
+      fatal_at: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_link(fr: refusal).at,
+      fatal_occurrence: std.optional.optional_absent(),
       cascade: NativeCensusCascadeRoot {
         closure_fan_out: native_census_closure_fan_out(index: closure, root: refusal),
         resolve_refused_importers: std.optional.optional_absent()
@@ -2724,8 +2724,8 @@ fn native_census_cause_groups_add_residual(
       path: row.path,
       module: std.optional.optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: row.module)),
       head_reason: row.chain.head.reason,
-      at: row.at,
-      occurrence: census_occurrence_from_locus(at: v2.std.diagnostic.diagnostics_fatal(d: row.chain).at),
+      fatal_at: row.at,
+      fatal_occurrence: census_occurrence_from_locus(at: v2.std.diagnostic.diagnostics_fatal(d: row.chain).at),
       cascade: cascade
     }
   )
@@ -2747,8 +2747,8 @@ fn native_census_cause_groups_add_cascade_member(
       path: entry.path,
       module: std.optional.optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: entry.module)),
       head_reason: member_diagnostic.reason,
-      at: native_census_locate(at: member_diagnostic.at, path: entry.path, positions: positions),
-      occurrence: census_occurrence_from_locus(at: member_diagnostic.at),
+      fatal_at: native_census_locate(at: member_diagnostic.at, path: entry.path, positions: positions),
+      fatal_occurrence: census_occurrence_from_locus(at: member_diagnostic.at),
       cascade: NativeCensusCascadeMemberOf { root: root, root_reason: root_reason }
     }
   )
@@ -3023,8 +3023,8 @@ fn native_census_infer_member(
       path: entry.path,
       module: std.optional.optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: entry.module)),
       head_reason: chain.head.reason,
-      at: native_census_locate_fatal(chain: chain, path: entry.path, positions: positions),
-      occurrence: census_occurrence_from_locus(at: v2.std.diagnostic.diagnostics_fatal(d: chain).at),
+      fatal_at: native_census_locate_fatal(chain: chain, path: entry.path, positions: positions),
+      fatal_occurrence: census_occurrence_from_locus(at: v2.std.diagnostic.diagnostics_fatal(d: chain).at),
       cascade: cascade
     }
   )
@@ -3269,8 +3269,8 @@ fn native_census_cause_member_read(groups: NativeCensusCauseGroups, member: Nati
         path: member.path,
         module: member.module,
         head_reason: member.head_reason,
-        at: member.at,
-        occurrence: member.occurrence,
+        fatal_at: member.fatal_at,
+        fatal_occurrence: member.fatal_occurrence,
         cascade: NativeCensusCascadeRoot {
           closure_fan_out: fan_out,
           resolve_refused_importers: match groups.importers {
@@ -4603,7 +4603,7 @@ fn census_refused_from_file_refusal(fr: v2.compiler.native_test_vocabulary.Nativ
 fn census_file_refused_without_chain() -> CensusObligationOutcome {
   CensusObligationRefused {
     reason: ^census_obligation_file_refused,
-    at: v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile,
+    at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
     evidence: CensusRefusalUnlocated,
     occurrence: std.optional.optional_absent()
   }
