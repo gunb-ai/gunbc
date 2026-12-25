@@ -738,7 +738,7 @@ fn modeled_only_trim_seam_rows() -> List<std.primitive_projection.PrimitiveProje
 test fn a_declaration_whose_only_seam_row_is_modeled_gets_no_emitter_literal() -> std.types.Bool {
   match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
     declaration: trim_emitter_declaration(),
-    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+    kind: extdeps.languages.rust.emit.BareSelfCall,
     projection_rows: modeled_only_trim_seam_rows(),
     literal_rows: extdeps.languages.rust.emit.native_emitter_literals
   ) {
@@ -750,12 +750,41 @@ test fn a_declaration_whose_only_seam_row_is_modeled_gets_no_emitter_literal() -
             declaration: trim_emitter_declaration(),
             decision: extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
               declaration: trim_emitter_declaration(),
-              kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+              kind: extdeps.languages.rust.emit.BareSelfCall,
               projection_rows: modeled_only_trim_seam_rows(),
               literal_rows: extdeps.languages.rust.emit.native_emitter_literals
             )
           )
         ) == ""
+        && extdeps.languages.rust.emit.native_emitter_route_literal_text(
+          output: extdeps.languages.rust.emit.native_emitter_route_output(
+            declaration: trim_emitter_declaration(),
+            decision: extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+              declaration: trim_emitter_declaration(),
+              kind: extdeps.languages.rust.emit.BareSelfCall,
+              projection_rows: modeled_only_trim_seam_rows(),
+              literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+            )
+          )
+        ) == ""
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+  }
+}
+
+test fn a_declaration_whose_only_seam_row_is_modeled_refuses_a_marker_body() -> std.types.Bool {
+  match extdeps.languages.rust.emit.native_emitter_definition_decision_with_rows(
+    declaration: trim_emitter_declaration(),
+    kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker,
+    projection_rows: modeled_only_trim_seam_rows(),
+    literal_rows: extdeps.languages.rust.emit.native_emitter_literals
+  ) {
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: refused, primitive: _, refusal: rows_refusal } =>
+      refused.module_path == "std.algebra"
+        && refused.decl_name == "trim"
+        && std.algebra.string_contains(s: rows_refusal, pattern: "std.algebra.trim")
+        && std.algebra.string_contains(s: rows_refusal, pattern: "classifies as 'declared_unreachable_marker'")
         && extdeps.languages.rust.emit.native_emitter_route_literal_text(
           output: extdeps.languages.rust.emit.native_emitter_route_output(
             declaration: trim_emitter_declaration(),
@@ -768,7 +797,7 @@ test fn a_declaration_whose_only_seam_row_is_modeled_gets_no_emitter_literal() -
           )
         ) == ""
     extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
-    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
     extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
   }
 }

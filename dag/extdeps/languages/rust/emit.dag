@@ -600,9 +600,9 @@ fn native_emitter_literal_rows_refusal_message(
   concat(concat(concat(concat("literal-backed host seam '", declaration.module_path), "."), declaration.decl_name),
     concat("' is rostered with the emitter literal for primitive '", std.primitive_projection.primitive_identity_runtime_name(identity: primitive)),
     concat(concat("', but ", observation),
-      concat(". One primitive names one literal row, one arm identity is claimed by one row, and the row dispatch selects ",
-        "must be the row the emitter renders, so the emitter refuses to author its definition. This is a refusal, ",
-        "not a realization.")))
+      concat(". One primitive names one literal row, one arm identity is claimed by one row, and the row the row ",
+        "dispatch selects must be the row the emitter renders, so the emitter refuses to author its definition. ",
+        "This is a refusal, not a realization.")))
 }
 
 fn native_emitter_literal_boundary_with_rows(
@@ -692,8 +692,19 @@ fn native_emitter_definition_decision_with_rows(
           kind: kind
         }
       }
-    LiteralRowsForeign { declaration: unrostered, primitive: _ } =>
-      NoEmitterLiteral { declaration: unrostered }
+    LiteralRowsForeign { declaration: unrostered, primitive: unrostered_primitive } =>
+      match kind {
+        DeclaredUnreachableMarker => InadmissibleLiteralRows {
+          declaration: unrostered,
+          primitive: unrostered_primitive,
+          refusal: native_emitter_marker_without_literal_refusal_message(
+            declaration: unrostered,
+            kind: kind
+          )
+        }
+        BareSelfCall => NoEmitterLiteral { declaration: unrostered }
+        CarriesProgram => NoEmitterLiteral { declaration: unrostered }
+      }
     LiteralRowsDuplicated { declaration: refused, primitive: refused_primitive, row_count: _ } =>
       InadmissibleLiteralRows {
         declaration: refused,
@@ -757,6 +768,15 @@ fn native_emitter_definition_refusal_message(declaration: std.decl_ref.Declarati
       "its definition rather than quietly emitting the authored body. Give the declaration one admitted body ",
       "form (a bare self-call, or a match with no arms on std.error_primitives pure_dag_seam_unreachable), or ",
       "drop its roster row. This is a refusal, not a realization."))
+}
+
+fn native_emitter_marker_without_literal_refusal_message(declaration: std.decl_ref.DeclarationRef, kind: NativeEmitterBodyKind) -> String {
+  concat(concat(concat(concat("marker-bodied host seam candidate '", declaration.module_path), "."), declaration.decl_name),
+    concat("' has a body that classifies as '", native_emitter_body_kind_name(kind: kind)),
+    concat("' while no row in native_emitter_literals names a primitive realized for it, so nothing realizes the ",
+      "declaration: the emitter refuses to author its definition rather than emit a function whose only statement ",
+      "is the bottom panic. Give the declaration one row in extdeps.languages.rust.emit native_emitter_literals, ",
+      "or give it a body that carries a program. This is a refusal, not a realization."))
 }
 
 type RustHostSeamBridgeDecision
