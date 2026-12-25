@@ -103,12 +103,9 @@ fn admitted_equals(expected_main_hex: String, admitted: extdeps.git.object_store
 
 fn env_words(base: String) -> std.types.List<String> {
   [
-    "-u",
-    "GIT_DIR",
-    "-u",
-    "GIT_WORK_TREE",
-    "-u",
-    "GIT_INDEX_FILE",
+    "-i",
+    "PATH=/usr/local/bin:/usr/bin:/bin",
+    concat("HOME=", base),
     concat("GIT_AUTHOR_NAME=", git_author_name),
     concat("GIT_AUTHOR_EMAIL=", git_author_email),
     concat("GIT_COMMITTER_NAME=", git_author_name),
@@ -117,8 +114,8 @@ fn env_words(base: String) -> std.types.List<String> {
     concat("GIT_COMMITTER_DATE=", git_commit_date),
     "GIT_CONFIG_GLOBAL=/dev/null",
     "GIT_CONFIG_NOSYSTEM=1",
-    concat("GIT_CEILING_DIRECTORIES=", base),
-    concat("HOME=", base)
+    "GIT_CONFIG_COUNT=0",
+    concat("GIT_CEILING_DIRECTORIES=", base)
   ]
 }
 
@@ -213,7 +210,7 @@ fn make_repo_dir(base: String) -> std.process.ProcessExit {
 fn build_repository(base: String) -> std.process.ProcessExit {
   let repo = join([base, "/repo"], "")
   and_then(first: make_repo_dir(base: base), next: fn() {
-    and_then(first: git_step(base: base, repo: repo, argv: ["init", "-q", "-b", "main"], named: "init"), next: fn() {
+    and_then(first: git_step(base: base, repo: repo, argv: ["init", "-q", "-b", "main", "--template="], named: "init"), next: fn() {
       and_then(first: commit_via(base: base, repo: repo, content: "a\n", message: "A"), next: fn() {
         and_then(first: git_step(base: base, repo: repo, argv: ["branch", "base-a"], named: "branch base-a"), next: fn() {
           and_then(first: commit_via(base: base, repo: repo, content: "b\n", message: "B"), next: fn() {
@@ -245,12 +242,40 @@ fn create_non_repository(base: String) -> std.process.ProcessExit {
   holds(ok: extdeps.shell.shell.Mkdir.Parents(path: join([base, "/not-a-repository"], "")).success, failing: "the non-repository fixture directory could not be created")
 }
 
+fn preflight_git_env() -> std.process.ProcessExit {
+  let look = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: "/" as std.types.FilePath,
+    bin_path: "/bin/bash" as std.types.FilePath,
+    args: ["-c", "compgen -e | grep ^GIT_"]
+  )
+  if look.exit_code == 1 {
+    std.process.ExitSuccess
+  } else if look.exit_code == 0 {
+    std.process.exit_failure(reason: join(["the claim process carries GIT_ variables, refusing before any git runs: ", std.algebra.trim(s: look.stdout)], ""))
+  } else {
+    std.process.exit_failure(reason: "could not inspect the process environment for GIT_ variables")
+  }
+}
+
+fn paths_inside_temp(base: String, repo: String) -> std.process.ProcessExit {
+  let git_dir = env_git_stdout(base: base, repo: repo, argv: ["rev-parse", "--absolute-git-dir"])
+  let objects = env_git_stdout(base: base, repo: repo, argv: ["rev-parse", "--git-path", "objects"])
+  let git_dir_inside = std.algebra.string_contains(s: git_dir, pattern: base)
+  let objects_absolute = std.algebra.string_contains(s: objects, pattern: "/")
+  let objects_inside = !objects_absolute || std.algebra.string_contains(s: objects, pattern: base)
+  holds(ok: git_dir != "" && git_dir_inside && objects_inside, failing: join(["the git directory or objects path does not lie inside the temporary folder: git_dir=", git_dir, " objects=", objects], ""))
+}
+
 fn with_built_repository(judge: fn(String, String) -> std.process.ProcessExit) -> std.process.ProcessExit {
-  with_temp_dir(scenario: fn(base) {
-    and_then(first: not_in_repository(base: base), next: fn() {
-      and_then(first: build_repository(base: base), next: fn() {
-        and_then(first: create_non_repository(base: base), next: fn() {
-          judge(join([base, "/repo"], ""), join([base, "/not-a-repository"], ""))
+  and_then(first: preflight_git_env(), next: fn() {
+    with_temp_dir(scenario: fn(base) {
+      and_then(first: not_in_repository(base: base), next: fn() {
+        and_then(first: build_repository(base: base), next: fn() {
+          and_then(first: paths_inside_temp(base: base, repo: join([base, "/repo"], "")), next: fn() {
+            and_then(first: create_non_repository(base: base), next: fn() {
+              judge(join([base, "/repo"], ""), join([base, "/not-a-repository"], ""))
+            })
+          })
         })
       })
     })
