@@ -2293,17 +2293,9 @@ fn declaration_is_nominal_opaque(decl: v1.std.core.Node) -> Bool {
 }
 
 fn transparent_alias_rhs(pre: v1.std.core.Node) -> v1.std.core.Node? {
-  if pre.connective != v1.std.core.NoConnective || (pre.params |> count) > 0 || pre.type_annotation != none
-    || (pre.children |> count) > 0 || pre.return_cardinality != v1.std.core.Required
-    || type_declaration_has_implicit_self_leaf(decl: pre) {
-    none
-  } else {
-    match pre.inferred {
-      Present { value: v1.std.core.Resolved { node: rhs } } =>
-        if rhs.connective != v1.std.core.NoConnective || rhs.return_cardinality != v1.std.core.Required || rhs.type_annotation != none { none }
-        else { Present { value: rhs } }
-      _ => none
-    }
+  match alias_body_from_item(item: pre) {
+    Absent => none
+    Present { value: rhs } => if alias_rhs_written_shape_ok(pre: pre, rhs: rhs) { Present { value: rhs } } else { none }
   }
 }
 
