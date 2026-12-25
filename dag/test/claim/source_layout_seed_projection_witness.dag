@@ -316,3 +316,77 @@ test fn each_identifier_reader_delegates_to_its_own_projected_class() -> Bool {
     )
     && !std.algebra.string_contains(s: gunbc.source_layout_seed_projection_emit.reader_section(), pattern: "first_code_point: 65")
 }
+
+fn forward_answers(module: String, path: String) -> Bool {
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Present { value: answered } => answered == path
+    std.optional.Absent => false
+  }
+}
+
+fn inverse_answers(path: String, module: String) -> Bool {
+  match gunbc.source_layout.layout_module_name_for_storage_path(path: path) {
+    std.optional.Present { value: answered } => answered == module
+    std.optional.Absent => false
+  }
+}
+
+fn forward_refuses(module: String) -> Bool {
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn inverse_refuses(path: String) -> Bool {
+  match gunbc.source_layout.layout_module_name_for_storage_path(path: path) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn the_module_name_round_trip_is_emitted_over_the_authoritys_own_words() -> Bool {
+  let section = gunbc.source_layout_seed_projection_emit.module_path_reader_section()
+  std.algebra.string_contains(s: section, pattern: "pub fn gunbc.source_layout.layout_module_storage_path(module: &str) -> Option<String> \{\n")
+    && std.algebra.string_contains(
+      s: section,
+      pattern: "pub fn gunbc.source_layout.layout_module_name_for_storage_path(path: &str) -> Option<String> \{\n"
+    )
+    && std.algebra.string_contains(
+      s: section,
+      pattern: concat(
+        "pub const LAYOUT_STORAGE_EXTENSION: &str = ", concat(quoted(value: gunbc.source_layout.layout_storage_extension), ";\n\n")
+      )
+    )
+    && std.algebra.string_contains(
+      s: section,
+      pattern: concat(
+        "pub const LAYOUT_NAMESPACE_SEPARATOR: &str = ",
+        concat(quoted(value: gunbc.source_layout.layout_namespace_separator), ";\n\n")
+      )
+    )
+    && std.algebra.string_contains(
+      s: section,
+      pattern: concat(
+        "pub const LAYOUT_PATH_SEPARATOR: &str = ", concat(quoted(value: gunbc.source_layout.layout_path_separator), ";\n\n")
+      )
+    )
+    && !std.algebra.string_contains(s: section, pattern: "\"src/v2\"")
+    && !std.algebra.string_contains(s: section, pattern: "\"dag\"")
+    && !std.algebra.string_contains(s: section, pattern: "pub const LAYOUT_DEFAULT_TREE_DIRECTORY")
+}
+
+test fn the_layout_round_trips_the_paths_the_seed_reads_and_refuses_the_rest() -> Bool {
+  forward_answers(module: "v2.compiler.tokenize", path: "src/v2/compiler/tokenize.dag")
+    && inverse_answers(path: "src/v2/compiler/tokenize.dag", module: "v2.compiler.tokenize")
+    && forward_answers(module: "gunbc.parse_verdict_schema", path: "dag/gunbc/parse_verdict_schema.dag")
+    && inverse_answers(path: "dag/gunbc/parse_verdict_schema.dag", module: "gunbc.parse_verdict_schema")
+    && forward_refuses(module: "v2")
+    && forward_refuses(module: "")
+    && forward_refuses(module: "gunbc.1x")
+    && forward_refuses(module: "/../../../dag/gunbc/source_layout.dag")
+    && inverse_refuses(path: "dag/x.dag")
+    && inverse_refuses(path: "dag/")
+    && inverse_refuses(path: "/../../../dag/gunbc/source_layout.dag")
+    && inverse_refuses(path: "src/v2/compiler/tokenize.rs")
+}
