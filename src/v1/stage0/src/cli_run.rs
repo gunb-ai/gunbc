@@ -19977,40 +19977,27 @@ pub fn collect_rest_transport_operations(
 
 type WireSerializeResult<T> = Result<T, String>;
 
-pub fn resolve_coproduct_wire_policy(
-    coproduct_name: &str,
-    modules: &[Rc<TypedModule>],
-    source_indices: &HashMap<String, Rc<NewlineIndex>>,
-) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    use crate::v1_compiler_emit_rust::resolve_local_coproduct_wire_policy;
-    use crate::v1_std_core::module_imports;
-    let si = Rc::new(source_indices.clone());
-    let mut matches: Vec<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> = Vec::new();
-    for tm in modules {
-        let imports = module_imports(tm.module.clone());
-        if let Some(local) = resolve_local_coproduct_wire_policy(
-            coproduct_name.to_string(),
-            false,
-            tm.items.clone(),
-            imports,
-            si.clone(),
-        ) {
-            if local.error_message.is_none() {
-                matches.push(local);
-            }
+/// The wire policy a coproduct VALUE is sent under, taken from its DECLARATION: the
+/// `CoproductWireContract` row naming that declaration, else its declaring module's `wire_contract`
+/// — the same resolution `05_emit_rust` applies to the emitted crate, so one row decides both
+/// directions in both executors. A value whose declaration is not loaded, or whose leaf is declared
+/// by two modules, is refused with the type named: defaulting there would send the default form for
+/// a type that declares something else (gunbc.design_argument::fail_closed).
+pub fn wire_coproduct_policy_for_value(
+    type_name: &str,
+    ctx: &v1_interpreter::InterpContext,
+) -> WireSerializeResult<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
+    match v1_interpreter::wire_type_declaration(ctx, type_name) {
+        v1_interpreter::WireTypeDeclaration::Found { module, item } => {
+            let leaf = type_name.rsplit('.').next().unwrap_or(type_name);
+            Ok(v1_interpreter::wire_coproduct_policy(ctx, &module, leaf, &item))
         }
-    }
-    if matches.is_empty() {
-        None
-    } else if matches.len() == 1 {
-        Some(matches[0].clone())
-    } else {
-        let first = &matches[0];
-        if matches.iter().all(|m| m == first) {
-            Some(first.clone())
-        } else {
-            None
-        }
+        v1_interpreter::WireTypeDeclaration::Ambiguous { leaf } => Err(format!(
+            "the coproduct `{leaf}` is declared by more than one module in this closure; its declared wire encoding cannot be applied until the module is named"
+        )),
+        v1_interpreter::WireTypeDeclaration::NotFound { written } => Err(format!(
+            "no declaration of `{written}` is loaded, so its declared wire encoding cannot be applied"
+        )),
     }
 }
 
@@ -20125,7 +20112,8 @@ pub fn value_to_wire_json(
                         ctx,
                         &record_type,
                         &wire_resolve_sym(ctx, *k),
-                    );
+                    )
+                    .map_err(|reason| format!("cannot serialize record {record_type}: {reason}"))?;
                     obj.insert(key, encoded);
                 }
                 Ok(serde_json::Value::Object(obj))
@@ -20149,14 +20137,9 @@ fn serialize_variant_to_wire_json(
 ) -> WireSerializeResult<serde_json::Value> {
     use crate::v1_compiler_emit_rust::{
         data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
-        policy_serde_tag_field, rust_tagged_object_policy,
+        policy_serde_tag_field,
     };
-    let policy = resolve_coproduct_wire_policy(
-        type_name,
-        &ctx.modules.iter().cloned().collect::<std::vec::Vec<_>>(),
-        ctx.source_indices.as_ref(),
-    )
-    .unwrap_or_else(|| rust_tagged_object_policy());
+    let policy = wire_coproduct_policy_for_value(type_name, ctx)?;
 
     if policy.error_message.is_some() {
         return Err(policy

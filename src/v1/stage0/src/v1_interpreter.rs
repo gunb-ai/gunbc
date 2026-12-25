@@ -7796,10 +7796,11 @@ pub struct InterpContext {
     // Resolve a type declaration to its owning module without rescanning the closure.
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
-    // Every `CoproductWireContract` row in the loaded closure, keyed by the declaration identity
-    // its `coproduct` field names. Built once per ctx on the first REST response that reaches a
-    // coproduct-typed field; see `decode_json_by_declared_type`.
-    coproduct_wire_contract_index: std::cell::RefCell<Option<Rc<CoproductWireContractIndex>>>,
+    // The loaded closure's type declarations keyed by authored leaf name, each with the module
+    // that declares it. Built once per ctx on the first wire encode/decode that asks which
+    // declaration a written type name denotes; see `wire_type_declaration`.
+    wire_type_index:
+        std::cell::RefCell<Option<Rc<std::collections::HashMap<String, Vec<(String, Rc<Node>)>>>>>,
     // Parameter-name derivation is invariant per fn_node but was re-sliced from source spans
     // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
     // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
@@ -7996,17 +7997,6 @@ impl InterpContext {
     }
 
     /// The coproduct wire-contract index, built once per ctx on first ask.
-    fn coproduct_wire_contract_index(&self) -> Rc<CoproductWireContractIndex> {
-        let cached = self.coproduct_wire_contract_index.borrow().clone();
-        match cached {
-            Some(index) => index,
-            None => {
-                let built = Rc::new(build_coproduct_wire_contract_index(self));
-                *self.coproduct_wire_contract_index.borrow_mut() = Some(Rc::clone(&built));
-                built
-            }
-        }
-    }
 
     pub fn sym(&self, s: &str) -> Symbol {
         self.symbols.borrow_mut().intern(s)
@@ -8305,7 +8295,7 @@ impl InterpContext {
             typed_module_by_path: std::cell::RefCell::new(None),
             typed_module_by_path_fills: std::cell::Cell::new(0),
             type_decl_index: std::cell::RefCell::new(None),
-            coproduct_wire_contract_index: std::cell::RefCell::new(None),
+            wire_type_index: std::cell::RefCell::new(None),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             match_arm_facts: std::cell::RefCell::new(HashMap::new()),
@@ -16684,6 +16674,18 @@ fn eval_record_lit(
         }
     }
 
+    // A context-typed brace literal carries no written type name, yet its wire form is still
+    // decided by its declaration. The inferred type supplies the module-qualified name, so the
+    // encoder never has a bare leaf to guess an owner from.
+    let type_name = if type_name.is_empty() {
+        match node.inferred.as_deref() {
+            Some(InferredNode::Resolved { node: ty, .. }) => declared_type_wire_name(ctx, ty),
+            _ => type_name,
+        }
+    } else {
+        type_name
+    };
+
     let mut fields: Vec<(Symbol, Value)> = Vec::new();
     for child in node.children.iter() {
         let fname = field_init_node_name_at(child.clone(), ctx.si());
@@ -16725,18 +16727,44 @@ fn eval_string_interp(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> In
     Ok(str_value(result))
 }
 
-/// The wire key a record field is encoded under: its declared `from` key when the record's type
-/// declares one for that field, else the authored name. The encode-side twin of the lookup
-/// `decode_json_by_declared_type` performs, so one declaration governs both directions.
-pub(crate) fn record_field_wire_key(ctx: &InterpContext, type_name: &str, field: &str) -> String {
-    lookup_type_item_across_modules(ctx, type_name)
-        .and_then(|ty| {
-            ty.children
+/// The wire key a record field is encoded under: the field's declared `from` key when the
+/// record's DECLARATION declares one, else the authored name. The declaration is found by module
+/// and name, not by the spelling written at the use site — a full-path literal, a bare literal in
+/// the type's own module, and a context-typed literal all reach the same declaration. A name that
+/// resolves to no declaration, or to two modules, is refused with both named: picking one would
+/// send one type's keys for another's silently (gunbc.design_argument::fail_closed).
+pub(crate) fn record_field_wire_key(
+    ctx: &InterpContext,
+    type_name: &str,
+    field: &str,
+) -> Result<String, String> {
+    match wire_type_declaration(ctx, type_name) {
+        WireTypeDeclaration::Found { item, .. } => {
+            let si = ctx.si();
+            let declared = item
+                .children
                 .iter()
-                .find(|f| authored_name_at(ctx.si(), (*f).clone()) == field)
-                .and_then(|f| extract_from_key(f, ctx))
-        })
-        .unwrap_or_else(|| field.to_string())
+                .find(|f| authored_name_at(si.clone(), Rc::clone(f)) == field)
+                .and_then(|f| extract_from_key(f, ctx));
+            Ok(declared.unwrap_or_else(|| field.to_string()))
+        }
+        WireTypeDeclaration::Ambiguous { leaf } => Err(format!(
+            "the record type `{leaf}` is declared by more than one module in this closure; the wire key of field `{field}` is undeclared until the module is named"
+        )),
+        WireTypeDeclaration::NotFound { written } => Err(format!(
+            "no declaration of the record type `{written}` is loaded, so the wire key of field `{field}` is undeclared"
+        )),
+    }
+}
+
+/// The module-qualified authored name of a type declaration, when its module is known.
+fn declared_type_wire_name(ctx: &InterpContext, ty: &Rc<Node>) -> String {
+    let si = ctx.si();
+    let leaf = authored_name_at(si.clone(), ty.clone());
+    match crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &si) {
+        Some(module) => format!("{module}.{leaf}"),
+        std::option::Option::None => leaf,
+    }
 }
 
 fn lookup_type_item_across_modules(ctx: &InterpContext, type_name: &str) -> Option<Rc<Node>> {
@@ -24156,6 +24184,17 @@ pub enum RestResponseDecodeCause {
     /// The contract's encoding is not `StringVariant`, the only encoding a nullary JSON string
     /// can inhabit.
     UnsupportedEncoding { encoding: String },
+    /// A contract row was found for this coproduct but cannot be applied — it declares an encoding
+    /// this build gives no behaviour to, it names an arm shape the encoding cannot carry, or more
+    /// than one row names the coproduct. Refused AT THE CONTRACT: the default form is never
+    /// substituted for a declaration that says otherwise (gunbc.design_argument::fail_closed).
+    ContractUnusable { message: String },
+    /// The member arrived in a shape the coproduct's wire form is not: a string where the form is
+    /// the tagged object, or an object where the form is a string. Both names are declared-side.
+    NotTheDeclaredWireForm {
+        expected: String,
+        json_kind: &'static str,
+    },
     /// The contract's naming policy has no realization here.
     UnsupportedNaming { naming: String },
     /// The JSON value is not a string.
@@ -24291,6 +24330,13 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         RestResponseDecodeCause::ModuleWireContractUnresolved { .. } => "the declaring module's wire_contract does not resolve to an encoding".to_string(),
         RestResponseDecodeCause::AmbiguousWireContract { count } => format!("{} CoproductWireContract rows name this coproduct", count),
         RestResponseDecodeCause::UnsupportedEncoding { encoding } => format!("the contract's encoding {} is not a nullary JSON string encoding", encoding),
+        // DECLARED, not presented: the message is minted from the contract row and the coproduct's
+        // own arms, never from the body.
+        RestResponseDecodeCause::ContractUnusable { message } => message.clone(),
+        RestResponseDecodeCause::NotTheDeclaredWireForm { expected, json_kind } => format!(
+            "the member is a {} where the wire form is {}",
+            json_kind, expected
+        ),
         RestResponseDecodeCause::UnsupportedNaming { naming } => format!("the contract's naming policy {} has no realization here", naming),
         RestResponseDecodeCause::NotAString { json_kind } => format!("the member is a {} where a string was declared", json_kind),
         RestResponseDecodeCause::UnknownSpelling { .. } => "the presented string names no arm of the declared coproduct".to_string(),
@@ -24339,6 +24385,14 @@ impl fmt::Display for RestResponseDecodeRefusal {
                 "encoding {} cannot carry a nullary coproduct as a JSON string",
                 encoding
             ),
+            RestResponseDecodeCause::ContractUnusable { message } => {
+                write!(f, "the declared wire contract cannot be applied: {}", message)
+            }
+            RestResponseDecodeCause::NotTheDeclaredWireForm { expected, json_kind } => write!(
+                f,
+                "the member is a {} where the wire form is {}",
+                json_kind, expected
+            ),
             RestResponseDecodeCause::UnsupportedNaming { naming } => {
                 write!(f, "naming policy {} has no interpreter realization", naming)
             }
@@ -24367,163 +24421,115 @@ impl fmt::Display for RestResponseDecodeRefusal {
     }
 }
 
-/// The two declared forms of a coproduct's wire encoding, in the precedence the Rust emitter
-/// applies them: a `CoproductWireContract` row naming the declaration, else the declaring
-/// module's `wire_contract: VariantEncoding` (declared there or imported, alias chains followed).
-/// (declaring module path, coproduct name) -> every contract row's encoding node naming it.
-pub(crate) struct CoproductWireContractIndex {
-    pub(crate) encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>>,
-    pub(crate) module_defaults: std::collections::HashMap<String, Result<Rc<Node>, String>>,
+/// Where a written type name's DECLARATION is. A value's wire form is decided by its
+/// declaration, never by the spelling written at the use site: a full path names one module, and
+/// a bare name is owned by the one module that declares it. Two modules declaring the same leaf
+/// is not resolved by picking one — that would send one type's keys for another's — it is refused
+/// with both named (gunbc.design_argument::fail_closed).
+#[derive(Debug)]
+pub(crate) enum WireTypeDeclaration {
+    Found { module: String, item: Rc<Node> },
+    Ambiguous { leaf: String },
+    NotFound { written: String },
 }
 
-const MODULE_WIRE_CONTRACT_NAME: &str = "wire_contract";
-
-/// The `VariantEncoding` node a module's data item `name` denotes: declared in the module, or
-/// imported by name, following `data x: VariantEncoding = other` aliases. `None` when the module
-/// neither declares nor imports the name; `Err` on a chain that does not end in an encoding.
-fn resolve_module_encoding(
-    modules: &std::collections::HashMap<String, Rc<TypedModule>>,
-    module_path: &str,
-    name: &str,
-    fuel: usize,
-    ctx: &InterpContext,
-) -> Option<Result<Rc<Node>, String>> {
-    if fuel == 0 {
-        return Some(Err(format!(
-            "alias chain through {}.{} exceeds its bound",
-            module_path, name
-        )));
-    }
-    let tm = modules.get(module_path)?;
-    let si = ctx.si();
-    for item in tm.items.iter() {
-        if item_kind(Rc::clone(item)) != ItemKind::DataItem
-            || authored_name_at(si.clone(), Rc::clone(item)) != name
-        {
-            continue;
-        }
-        let Some(body) = item.body.clone() else {
-            return Some(Err(format!("{}.{} has no initializer", module_path, name)));
-        };
-        if let ExprData::ExprVar { .. } = &*body.expr_data {
-            let alias = crate::v1_std_core::expr_var_name_at(body.clone(), si.clone());
-            return Some(
-                resolve_module_encoding(modules, module_path, &alias, fuel - 1, ctx)
-                    .unwrap_or_else(|| {
-                        Err(format!(
-                            "{}.{} aliases {}, which resolves nowhere",
-                            module_path, name, alias
-                        ))
-                    }),
-            );
-        }
-        return Some(Ok(body));
-    }
-    for imp in crate::v1_std_core::module_imports(tm.module.clone()).iter() {
-        if import_is_all(imp.clone()) {
-            continue;
-        }
-        if import_specific_names_at(imp.clone(), si.clone())
-            .iter()
-            .any(|imported| imported == name)
-        {
-            let source = authored_name_at(si.clone(), imp.clone());
-            return Some(
-                resolve_module_encoding(modules, &source, name, fuel - 1, ctx).unwrap_or_else(
-                    || {
-                        Err(format!(
-                            "{} imports {} from {}, which does not declare it",
-                            module_path, name, source
-                        ))
-                    },
-                ),
-            );
-        }
-    }
-    None
-}
-
-pub(crate) fn build_coproduct_wire_contract_index(
-    ctx: &InterpContext,
-) -> CoproductWireContractIndex {
-    // Row admission and target reading are the emitter's predicates, not a second copy:
-    // `is_coproduct_wire_contract_row` (typed CoproductWireContract imported from
-    // std.serialization, not a local homonym, both fields present) and
-    // `coproduct_decl_ref_decl_name`. The DeclarationRef's module_path is the one field the
-    // emitter has no reader for, because it only ever matches rows in the declaring module.
-    use crate::v1_compiler_emit_rust::{
-        coproduct_decl_ref_decl_name, coproduct_wire_contract_encoding, field_value_by_name,
-        is_coproduct_wire_contract_row, record_string_field,
-    };
-    let si = ctx.si();
-    let mut encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>> =
-        std::collections::HashMap::new();
-    for tm in ctx.modules.iter() {
-        let imports = crate::v1_std_core::module_imports(tm.module.clone());
-        for item in tm.items.iter() {
-            if !is_coproduct_wire_contract_row(
-                Rc::clone(item),
-                tm.items.clone(),
-                imports.clone(),
-                si.clone(),
-            ) {
-                continue;
+impl InterpContext {
+    /// The loaded closure's type declarations keyed by their authored leaf name, each paired with
+    /// the module that declares it. Built once per ctx on the first ask, like
+    /// `typed_module_by_path`: the question "which declaration is this name?" must be answered per
+    /// encoded field, and answering it by rescanning the corpus per field is the cost-shape defect
+    /// that index exists to avoid.
+    pub(crate) fn wire_type_index(
+        &self,
+    ) -> Rc<std::collections::HashMap<String, Vec<(String, Rc<Node>)>>> {
+        let cached = self.wire_type_index.borrow().clone();
+        match cached {
+            Some(index) => index,
+            None => {
+                use crate::v1_compiler_infer_items::{item_kind, ItemKind};
+                let si = self.si();
+                let mut built: std::collections::HashMap<String, Vec<(String, Rc<Node>)>> =
+                    std::collections::HashMap::new();
+                for tm in self.modules.iter() {
+                    let module = authored_name_at(si.clone(), tm.module.clone());
+                    for item in tm.items.iter() {
+                        if item_kind(Rc::clone(item)) != ItemKind::TypeItem {
+                            continue;
+                        }
+                        let leaf = authored_name_at(si.clone(), Rc::clone(item));
+                        if leaf.is_empty() {
+                            continue;
+                        }
+                        built
+                            .entry(leaf)
+                            .or_default()
+                            .push((module.clone(), Rc::clone(item)));
+                    }
+                }
+                let built = Rc::new(built);
+                *self.wire_type_index.borrow_mut() = Some(Rc::clone(&built));
+                built
             }
-            let Some(body) = item.body.clone() else {
-                continue;
-            };
-            let Some(decl_name) = coproduct_decl_ref_decl_name(body.clone(), si.clone()) else {
-                continue;
-            };
-            let Some(module_path) = field_value_by_name(body, "coproduct".to_string(), si.clone())
-                .and_then(|r| record_string_field(r, "module_path".to_string(), si.clone()))
-            else {
-                continue;
-            };
-            let Some(encoding) = coproduct_wire_contract_encoding(Rc::clone(item), si.clone())
-            else {
-                continue;
-            };
-            encodings
-                .entry((module_path, decl_name))
-                .or_default()
-                .push(encoding);
         }
-    }
-    let modules: std::collections::HashMap<String, Rc<TypedModule>> = ctx
-        .modules
-        .iter()
-        .map(|tm| {
-            (
-                authored_name_at(si.clone(), tm.module.clone()),
-                Rc::clone(tm),
-            )
-        })
-        .collect();
-    let module_defaults = modules
-        .keys()
-        .filter_map(|path| {
-            resolve_module_encoding(&modules, path, MODULE_WIRE_CONTRACT_NAME, 32, ctx)
-                .map(|resolved| (path.clone(), resolved))
-        })
-        .collect();
-    CoproductWireContractIndex {
-        encodings,
-        module_defaults,
     }
 }
 
-/// The wire spelling of `arm` under a `VariantNaming`, through the emitter's own spelling
-/// authority (`v1.compiler.emit_core_support` `to_snake` / `to_screaming_snake`), so the
-/// interpreter and the emitted crate read one contract row to one spelling.
-fn variant_wire_spelling(naming: &str, arm: &str) -> Option<String> {
-    use crate::v1_compiler_emit_core_support::{to_screaming_snake, to_snake};
-    match naming {
-        "AsAuthored" => Some(arm.to_string()),
-        "SnakeCase" => Some(to_snake(arm.to_string())),
-        "ScreamingSnakeCase" => Some(to_screaming_snake(arm.to_string())),
-        _ => None,
+/// Find the declaration a written type name denotes: `mod.path.Type` (or `mod.path::Type`) only
+/// matches a declaration in that module; a bare name matches the single module that declares it.
+pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireTypeDeclaration {
+    let not_found = || WireTypeDeclaration::NotFound {
+        written: written.to_string(),
+    };
+    let spelled = written.replace("::", ".");
+    let (owner, leaf) = match spelled.rfind('.') {
+        Some(at) if at + 1 < spelled.len() => (&spelled[..at], &spelled[at + 1..]),
+        _ => ("", spelled.as_str()),
+    };
+    let index = ctx.wire_type_index();
+    let entries = match index.get(leaf) {
+        Some(entries) => entries,
+        std::option::Option::None => return not_found(),
+    };
+    if !owner.is_empty() {
+        return match entries.iter().find(|(module, _)| module == owner) {
+            Some((module, item)) => WireTypeDeclaration::Found {
+                module: module.clone(),
+                item: Rc::clone(item),
+            },
+            std::option::Option::None => not_found(),
+        };
     }
+    match entries.as_slice() {
+        [(module, item)] => WireTypeDeclaration::Found {
+            module: module.clone(),
+            item: Rc::clone(item),
+        },
+        _ => WireTypeDeclaration::Ambiguous {
+            leaf: leaf.to_string(),
+        },
+    }
+}
+
+/// The wire policy a coproduct declaration is SENT and READ under: the emitter's own resolution
+/// of that declaration's `CoproductWireContract` row, else its declaring module's
+/// `wire_contract` — one contract row decides the emitted crate's serde attributes and the
+/// interpreter's bytes in both directions.
+pub(crate) fn wire_coproduct_policy(
+    ctx: &InterpContext,
+    declaring_module: &str,
+    coproduct_name: &str,
+    coproduct: &Rc<Node>,
+) -> Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde> {
+    use crate::v1_compiler_emit_rust::coproduct_wire_policy_for_declaration;
+    let module_nodes: im::Vector<Rc<Node>> =
+        ctx.modules.iter().map(|tm| tm.module.clone()).collect();
+    coproduct_wire_policy_for_declaration(
+        coproduct_name.to_string(),
+        Rc::clone(coproduct),
+        declaring_module.to_string(),
+        Rc::new(module_nodes),
+        ctx.si(),
+    )
 }
 
 fn json_kind(json: &serde_json::Value) -> &'static str {
@@ -24706,6 +24712,14 @@ fn decode_json_by_declared_type(
     Ok(json_to_value(json, ctx))
 }
 
+/// READ a nullary coproduct member under the encoding its DECLARATION declares — the same
+/// `RustEnumWireSerde` the emitter writes into the generated enum's serde attributes, so a declared
+/// `StringVariant` answers as a JSON string spelled by the declared naming, and the default form
+/// answers as `{"_variant": "Arm"}`. Before this the reader compared the encoding and naming nodes
+/// by their SHORT names, so a row written with its full path (`std.serialization.StringVariant`,
+/// which is how main authors them) matched nothing and every declared coproduct refused.
+/// A contract that cannot be applied refuses at the contract, naming it; it never falls back to the
+/// default form (gunbc.design_argument::fail_closed).
 fn decode_nullary_coproduct(
     json: &serde_json::Value,
     ty: &Rc<Node>,
@@ -24713,74 +24727,84 @@ fn decode_nullary_coproduct(
     path: &str,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    use crate::v1_compiler_emit_rust::naming_policy_node;
+    use crate::v1_compiler_emit_rust::{
+        data_path_wire_variant_tag, policy_is_string_variant, policy_serde_tag_field,
+    };
     let refuse = |cause| RestResponseDecodeRefusal {
         field_path: path.to_string(),
         coproduct: name.to_string(),
         cause,
     };
-    let serde_json::Value::String(spelling) = json else {
-        return Err(refuse(RestResponseDecodeCause::NotAString {
-            json_kind: json_kind(json),
-        }));
+    let arm_of = |arm_name: &str| Value::Variant {
+        type_name: ctx.sym(name),
+        variant_name: ctx.sym(arm_name),
+        fields: Rc::new(vec![]),
     };
     let Some(module_path) =
         crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &ctx.si())
     else {
         return Err(refuse(RestResponseDecodeCause::DeclarationUnresolved));
     };
-    let index = ctx.coproduct_wire_contract_index();
-    let encoding = match index
-        .encodings
-        .get(&(module_path.clone(), name.to_string()))
-    {
-        None => match index.module_defaults.get(&module_path) {
-            Some(Ok(encoding)) => Rc::clone(encoding),
-            Some(Err(cause)) => {
-                return Err(refuse(
-                    RestResponseDecodeCause::ModuleWireContractUnresolved {
-                        cause: cause.clone(),
-                    },
-                ))
-            }
-            None => return Err(refuse(RestResponseDecodeCause::NoWireContract)),
-        },
-        Some(rows) if rows.len() == 1 => Rc::clone(&rows[0]),
-        Some(rows) => {
-            return Err(refuse(RestResponseDecodeCause::AmbiguousWireContract {
-                count: rows.len(),
-            }))
-        }
-    };
-    let encoding_name = authored_name_at(ctx.si(), encoding.clone());
-    if encoding_name != "StringVariant" {
-        return Err(refuse(RestResponseDecodeCause::UnsupportedEncoding {
-            encoding: encoding_name,
+    let policy = wire_coproduct_policy(ctx, &module_path, name, ty);
+    if let Some(message) = policy.error_message.clone() {
+        return Err(refuse(RestResponseDecodeCause::ContractUnusable {
+            message,
         }));
     }
-    let naming = naming_policy_node(encoding, ctx.si())
-        .map(|n| authored_name_at(ctx.si(), n))
-        .unwrap_or_default();
-    for arm in ty.children.iter() {
-        let arm_name = authored_name_at(ctx.si(), arm.clone());
-        let Some(wire) = variant_wire_spelling(&naming, &arm_name) else {
-            return Err(refuse(RestResponseDecodeCause::UnsupportedNaming {
-                naming,
+    let arm_names: std::vec::Vec<String> = ty
+        .children
+        .iter()
+        .map(|arm| authored_name_at(ctx.si(), arm.clone()))
+        .collect();
+    if policy_is_string_variant(policy.clone()) {
+        let serde_json::Value::String(spelling) = json else {
+            return Err(refuse(RestResponseDecodeCause::NotTheDeclaredWireForm {
+                expected: "a string spelled by the declared naming".to_string(),
+                json_kind: json_kind(json),
             }));
         };
-        if wire == *spelling {
-            return Ok(Value::Variant {
-                type_name: ctx.sym(name),
-                variant_name: ctx.sym(&arm_name),
-                fields: Rc::new(vec![]),
-            });
+        for arm_name in arm_names {
+            if data_path_wire_variant_tag(arm_name.clone(), policy.clone())
+                == Some(spelling.clone())
+            {
+                return Ok(arm_of(&arm_name));
+            }
         }
+        return Err(refuse(RestResponseDecodeCause::UnknownSpelling {
+            spelling: spelling.clone(),
+        }));
     }
-    Err(refuse(RestResponseDecodeCause::UnknownSpelling {
-        spelling: spelling.clone(),
+    if let Some(tag_field) = policy_serde_tag_field(policy.clone()) {
+        let serde_json::Value::Object(object) = json else {
+            return Err(refuse(RestResponseDecodeCause::NotTheDeclaredWireForm {
+                expected: format!("an object tagged under `{tag_field}`"),
+                json_kind: json_kind(json),
+            }));
+        };
+        let spelling = object.get(&tag_field).and_then(|v| v.as_str());
+        let Some(spelling) = spelling else {
+            return Err(refuse(RestResponseDecodeCause::UnknownSpelling {
+                spelling: format!("<no `{tag_field}` member>"),
+            }));
+        };
+        for arm_name in arm_names {
+            if data_path_wire_variant_tag(arm_name.clone(), policy.clone())
+                == Some(spelling.to_string())
+            {
+                return Ok(arm_of(&arm_name));
+            }
+        }
+        return Err(refuse(RestResponseDecodeCause::UnknownSpelling {
+            spelling: spelling.to_string(),
+        }));
+    }
+    Err(refuse(RestResponseDecodeCause::ContractUnusable {
+        message: format!(
+            "the declared encoding `{}` is one this reader gives no behaviour to",
+            policy.enum_attr
+        ),
     }))
 }
-
 /// THE DEPTH A JSON ENCODING MAY REACH, DERIVED FROM THE READER RATHER THAN RESTATED. Every serde_json
 /// text reader in this build parses with the crate's default recursion limit (no `unbounded_depth`
 /// feature is enabled), and serde_json exports that limit as no symbol -- so it is PROBED, once, as the
