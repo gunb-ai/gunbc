@@ -215,11 +215,13 @@ test data a_module_wire_contract_row_decides_every_coproduct_of_that_module: gun
 
 data decl_ref_source: String = "module std.decl_ref\n\ntype DeclField = WholeDeclaration | NamedField { field_name: String }\n\ntype DeclarationRef {\n  module_path: String\n  decl_name: String\n  field: DeclField\n}\n"
 
+data serialization_source: String = "module std.serialization\n\ntype VariantNaming = AsAuthored | SnakeCase | ScreamingSnakeCase\n\ntype VariantEncoding\n  = StringVariant { naming: VariantNaming }\n  | UntaggedVariant\n  | TaggedVariant\n\ntype CoproductWireContract {\n  coproduct: std.decl_ref.DeclarationRef\n  encoding: VariantEncoding\n}\n"
+
 fn with_wire_contract_types(modules: std.types.List<gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule>, entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     concat(modules, [
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/decl_ref.dag", decl_ref_source),
-      gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule { path: "std/serialization.dag" as std.types.NonEmptyStr, body: gunbc.instruments.multi_module_compile_fixture.TreeFileFixtureContent { read_from: "dag/std/serialization.dag" as std.types.NonEmptyStr } }
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/serialization.dag", serialization_source)
     ]),
     entry
   )
