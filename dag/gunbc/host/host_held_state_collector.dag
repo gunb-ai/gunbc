@@ -342,7 +342,7 @@ fn host_held_state_done_store(instance_root: String) -> gunbc.spool_queue.SpoolS
 
 fn host_held_state_entry_time(entry_path: String, name: String, label: String) -> HostHeldStateEntryReading {
   let cmd = extdeps.tools.stat.stat_mtime_epoch_command(path: entry_path)
-  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  let run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program, cause } =>
       HostHeldStateEntryUnreadable {
@@ -378,7 +378,7 @@ fn host_held_state_entry_time(entry_path: String, name: String, label: String) -
 
 fn host_held_state_remove_entry(entry_path: String) -> HostStateEffect {
   let cmd = extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: entry_path)
-  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  let run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program, cause } =>
       HostStateEffectRefused { cause: join([program as String, " could not be spawned: ", cause as String], "") }
@@ -709,7 +709,7 @@ type HostHeldStateUnitListing
   | HostHeldStateUnitsUnreadable { reason: String }
 
 fn host_held_state_user_unit_listing() -> HostHeldStateUnitListing {
-  let read = shell.Exec.RunArgvOutcome(
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: extdeps.systemd.systemctl.systemctl_path_resolved_program().invocation as String,
     arguments: extdeps.systemd.systemctl.systemctl_list_all_user_service_units_argv(),
   )
@@ -786,7 +786,7 @@ type HostHeldStatePrincipal
 
 fn host_held_state_running_principal() -> HostHeldStatePrincipal {
   let cmd = extdeps.tools.gnu_coreutils.whoami_command()
-  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  let run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program, cause } => HostHeldStatePrincipalUnreadable {
       reason: join([program as String, " could not be spawned (", cause as String, ")"], ""),
