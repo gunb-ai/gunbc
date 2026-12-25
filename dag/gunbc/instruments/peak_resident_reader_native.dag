@@ -1,0 +1,34 @@
+module gunbc.instruments.peak_resident_reader_native
+
+
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
+
+data peak_block_bytes: Int = 67108864
+
+data peak_double_count: Int = 26
+
+fn grow_times(n: Int, acc: String) -> String {
+  if n <= 0 { acc } else { grow_times(n: n - 1, acc: concat(acc, acc)) }
+}
+
+fn block_head_is_p() -> Int {
+  let block = grow_times(n: peak_double_count, acc: "P")
+  if std.host_text.starts_with(text: block, prefix: "P") { 1 } else { 0 }
+}
+
+fn peak_after_block_released() -> Int {
+  let marker = block_head_is_p()
+  if marker == 1 { std.realization_measurement.observed_peak_resident_bytes() } else { -1 }
+}
+
+fn arm_identity() -> String { "peak_block_released_lower_bound" }
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
+  let peak = peak_after_block_released()
+  let held = peak >= peak_block_bytes
+  let case_line = concat("case ", arm_identity(), " ", verdict_word(held: held), " observed=peak_after_release=", to_string(value: peak), ",block=", to_string(value: peak_block_bytes), "\n")
+  let terminal = if held { std.compiler_entry.NativeClaimHeld } else { std.compiler_entry.NativeClaimNotHeld { reason: concat("peak after release read ", to_string(value: peak), " below block ", to_string(value: peak_block_bytes)) } }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", arm_identity(), "\n", case_line), terminal: terminal }
+}
