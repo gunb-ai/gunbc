@@ -569,6 +569,39 @@ fn dashboard_identity_matches_carried(carried: DashboardEntryIdentity, admission
   }
 }
 
+fn dashboard_stat_line_admission(line: String) -> DashboardEntryIdentityAdmission {
+  let fields = split(s: std.algebra.trim(s: line), delimiter: "|")
+  let device_inode = match fields.first() {
+    std.optional.Absent => ""
+    std.optional.Present { value: w } => w
+  }
+  let kind = match std.algebra.skip(xs: fields, n: 1).first() {
+    std.optional.Absent => ""
+    std.optional.Present { value: w } => w
+  }
+  let halves = split(s: device_inode, delimiter: ":")
+  let dev_text = match halves.first() {
+    std.optional.Absent => ""
+    std.optional.Present { value: w } => w
+  }
+  let ino_text = match std.algebra.skip(xs: halves, n: 1).first() {
+    std.optional.Absent => ""
+    std.optional.Present { value: w } => w
+  }
+  if std.algebra.length(xs: fields) != 2
+    || std.algebra.length(xs: halves) != 2
+    || !dashboard_all_digits(text: dev_text)
+    || !dashboard_all_digits(text: ino_text) {
+    EntryIdentityUnreadable { detail: concat("the stat line reads outside the dev:inode|type shape: ", line) }
+  } else if kind == "" {
+    EntryIdentityUnreadable { detail: concat("the stat line carries no type word: ", line) }
+  } else if kind == "regular file" || kind == "regular empty file" {
+    EntryAdmitted { identity: EntryIdentity { device_inode: device_inode as std.types.NonEmptyStr, kind: "regular file" as std.types.NonEmptyStr, regular: true } }
+  } else {
+    EntryAdmitted { identity: EntryIdentity { device_inode: device_inode as std.types.NonEmptyStr, kind: kind as std.types.NonEmptyStr, regular: false } }
+  }
+}
+
 fn dashboard_target_entry_identity(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   path: std.types.FilePath,

@@ -1,0 +1,30 @@
+module test.claim.roadmap.dashboard_identity_report_witness
+
+
+fn stat_admits(line: String, inode: String, kind: String, regular: Bool) -> Bool {
+  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stat_line_admission(line: line) {
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: identity } => match identity {
+      gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentity { device_inode: device_inode, kind: reported_kind, regular: reported_regular } =>
+        (device_inode as String) == inode && (reported_kind as String) == kind && reported_regular == regular
+    }
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: _ } => false
+  }
+}
+
+fn stat_refuses(line: String) -> Bool {
+  match gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_stat_line_admission(line: line) {
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance_apply.EntryIdentityUnreadable { detail: _ } => true
+  }
+}
+
+test fn the_stat_line_reader_admits_regular_files_and_refuses_the_rest() -> Bool {
+  stat_admits(line: "2049:1234|regular file", inode: "2049:1234", kind: "regular file", regular: true)
+    && stat_admits(line: "2049:1234|regular empty file", inode: "2049:1234", kind: "regular file", regular: true)
+    && stat_admits(line: "2049:1234|fifo", inode: "2049:1234", kind: "fifo", regular: false)
+    && stat_refuses(line: "")
+    && stat_refuses(line: "2049|regular file")
+    && stat_refuses(line: "a:1|regular file")
+    && stat_refuses(line: "1:2|x|y")
+}
+
