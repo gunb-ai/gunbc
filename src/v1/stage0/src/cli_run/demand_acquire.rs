@@ -1408,15 +1408,6 @@ fn custom_root_census_walk(
         std::collections::HashMap::new();
     for root in source_roots {
         if source_root_is_governed_layout(root) {
-            // THE SKIP RECORDS THE COMPARISON THAT MADE IT. Whether a root is a governed layout
-            // tree is answered from the disk -- its canonical place, which must be a governed
-            // directory -- so a root reached through a link, or a directory put in its place,
-            // changes the answer. Recorded before the skip, the fact makes the next resolve see
-            // the move instead of replaying the walk that did not make it.
-            let skipped = super::anchor_source_root_typed(root);
-            if let Ok(skipped) = skipped {
-                read_set_record("file", &workspace_relative_repo_path(&skipped));
-            }
             continue;
         }
         // A ROOT THAT IS NOT A DIRECTORY REFUSES; IT IS NOT SKIPPED. Skipping dropped a typo'd or

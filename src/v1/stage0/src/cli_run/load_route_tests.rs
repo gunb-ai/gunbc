@@ -1299,7 +1299,7 @@ fn a_link_whose_referent_name_carries_a_backslash_accounts_for_no_other_file_s_b
         folded_referent_key, other_key,
         "the fixture is the reviewer's case: the referent's key names the other file"
     );
-    let codes: Rc<Vec<i64>> = Rc::new(bytes.chars().map(|c| c as i64).collect());
+    let codes: Rc<im::Vector<i64>> = Rc::new(bytes.chars().map(|c| c as i64).collect());
     let mut recorded = super::demand_acquire::AcquiredReads {
         facts: std::collections::BTreeSet::new(),
         observed: std::collections::BTreeMap::new(),
@@ -1307,7 +1307,7 @@ fn a_link_whose_referent_name_carries_a_backslash_accounts_for_no_other_file_s_b
     for path in [link_key.clone(), other_key.clone()] {
         recorded.facts.insert(("file".to_string(), path));
     }
-    let mut indices = std::collections::HashMap::new();
+    let mut indices = im::HashMap::new();
     indices.insert(
         link_key.clone(),
         crate::v1_std_core::newline_index_from_chars(link_key.clone(), codes),

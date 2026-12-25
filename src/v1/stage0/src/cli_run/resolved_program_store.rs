@@ -660,7 +660,6 @@ pub(super) fn parse_manifest(
     Ok(facts)
 }
 
-/// Observe the recorded facts at commit. `Err` names why this resolve's read set cannot key a program:
 /// The read of a path that is not the file its key names -- a link, or a spelling the index folds --
 /// is accounted for by the file it was read through, and only when the key leads BACK to that same
 /// canonical file. `module_index_path_key` is a name, not a place: it folds a backslash in a file's
@@ -691,6 +690,7 @@ fn accounted_link_read(
     observe(workspace_root, "file", &at).ok()
 }
 
+/// Observe the recorded facts at commit. `Err` names why this resolve's read set cannot key a program:
 /// a fact that could not be observed, or a file whose bytes on disk are not the bytes the resolve read
 /// (the tree moved under the resolve), or a probe that now finds a regular file where the resolve
 /// found none. A program keyed by facts the resolve did not see would be served for a tree it never
