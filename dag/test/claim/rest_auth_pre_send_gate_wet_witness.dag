@@ -43,11 +43,11 @@ data gate_transport_exit: Int = 5
 
 data gate_auth_unwired_marker: String = "AuthDeclaredButUnwired"
 
-data gate_input_reason_marker: String = "auth_input `token`"
+data gate_input_reason_marker: String = "reason: \"auth_input `token` is unresolved, empty or not a String; there is no ambient fallback\""
 
 data gate_no_fallback_marker: String = "no ambient fallback"
 
-data gate_source_absent_reason_marker: String = "auth_source env var absent or empty"
+data gate_source_absent_reason_marker: String = "reason: \"auth declared but no token resolved (auth_source env var absent or empty)\""
 
 data gate_endpoint_key_marker: String = "key: \"endpoint\""
 
@@ -63,13 +63,13 @@ data gate_dns_failure_marker: String = "resolve dns name"
 
 data gate_gate_host: String = "unreachable.invalid.example"
 
-data gate_endpoint_value_marker: String = "https://unreachable.invalid.example"
+data gate_service_field_host_marker: String = "service: \"https://unreachable.invalid.example\""
 
-data gate_empty_reference_spelling: String = "gate_base_empty"
+data gate_empty_reference_spelling: String = "spelled: \"gate_base_empty\""
 
-data gate_int_reference_spelling: String = "gate_base_port"
+data gate_int_reference_spelling: String = "spelled: \"gate_base_port\""
 
-data gate_absent_service_marker: String = "GateEndpointAbsent"
+data gate_absent_service_marker: String = "service: \"GateEndpointAbsent\""
 
 data gate_probe_auth_no_source: String = "probe_auth_declared_without_source"
 
@@ -125,13 +125,14 @@ test fn auth_declared_without_source_or_input_refuses_before_the_send() -> Bool 
   let out = extdeps.shell.exec.shell.Exec.RunArgv(program: gate_env_program, arguments: gate_argv(function_name: gate_probe_auth_no_source, extra_env: gate_no_extra_env))
   out.exit_code == gate_guard_exit
     && std.algebra.string_contains(s: out.stderr, pattern: gate_auth_unwired_marker)
+    && std.algebra.string_contains(s: out.stderr, pattern: gate_source_absent_reason_marker)
 }
 
 test fn auth_declared_without_source_with_literal_endpoint_refuses_naming_the_host_in_the_service_field() -> Bool {
   let out = extdeps.shell.exec.shell.Exec.RunArgv(program: gate_env_program, arguments: gate_argv(function_name: gate_probe_literal_endpoint, extra_env: gate_no_extra_env))
   out.exit_code == gate_guard_exit
     && std.algebra.string_contains(s: out.stderr, pattern: gate_auth_unwired_marker)
-    && std.algebra.string_contains(s: out.stderr, pattern: gate_gate_host)
+    && std.algebra.string_contains(s: out.stderr, pattern: gate_service_field_host_marker)
 }
 
 test fn auth_input_empty_refuses_before_the_send() -> Bool {
@@ -183,7 +184,7 @@ test fn endpoint_resolved_from_a_reference_shows_its_value_and_not_its_spelling_
   let out = extdeps.shell.exec.shell.Exec.RunArgv(program: gate_env_program, arguments: gate_argv(function_name: gate_probe_endpoint_shown, extra_env: gate_no_extra_env))
   out.exit_code == gate_guard_exit
     && std.algebra.string_contains(s: out.stderr, pattern: gate_auth_unwired_marker)
-    && std.algebra.string_contains(s: out.stderr, pattern: gate_endpoint_value_marker)
+    && std.algebra.string_contains(s: out.stderr, pattern: gate_service_field_host_marker)
     && !std.algebra.string_contains(s: out.stderr, pattern: gate_reference_spelling_marker)
 }
 
