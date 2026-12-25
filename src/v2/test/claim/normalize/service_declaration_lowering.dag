@@ -315,16 +315,16 @@ test fn a_clean_service_is_admitted_in_the_full_lane_holds() -> Bool {
   }
 }
 
-test fn a_repeated_config_key_admits_in_the_full_lane_RED() -> Bool {
+test fn a_repeated_config_key_refuses_in_the_full_lane_RED() -> Bool {
   match full_of_text(text: full_repeated_config_key_source) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^service_realization_config_malformed
   }
 }
 
-test fn a_repeated_input_field_name_admits_in_the_full_lane_RED() -> Bool {
+test fn a_repeated_input_field_name_refuses_in_the_full_lane_RED() -> Bool {
   match full_of_text(text: full_repeated_input_field_source) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^normalize_reason_post_normalize_not_well_formed
   }
 }
