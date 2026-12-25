@@ -1,24 +1,16 @@
 module test.claim.witty_hawk_640_service_full_path_binding_probe
 
 import std.types { Bool, String }
-import std.value { Value }
-import std.value.prelude { nat_to_string }
-import std.value.text { text_from }
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
-  let timestamp: Value = extdeps.clock.Clock.TimestampToUnixSecs(at: "2026-12-24T00:00:00Z");
-  let shown: String = render_value(value: timestamp);
-  match value_to_text_opt(value: timestamp) {
-    Some(text) -> {
-      if text == "1798070400" then
-        Held(label: "clock full path grounds 1798070400", evidence: [text])
-      else
-        Failed(finding: "clock full path did not ground the fixed value: " + shown, evidence: [shown])
-    }
-    None -> Failed(finding: "clock full path did not ground a text value: " + shown, evidence: [shown])
-  }
+  let result = extdeps.clock.Clock.TimestampToUnixSecs(timestamp: "2026-12-24T00:00:00Z")
+  let shown: String = std.algebra.trim(s: result.unix_secs)
+  if shown == "1798070400" then
+    Held(label: "clock full path grounds 1798070400", evidence: [shown])
+  else
+    Failed(finding: "clock full path did not ground the fixed value: " + shown, evidence: [shown])
 
 test data env_full_and_short_present_and_equal: ClaimOutcome =
   match extdeps.shell.shell.Env.Get(name: "HOME") {
