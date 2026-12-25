@@ -126,7 +126,7 @@ test fn a_realistic_answer_of_a_hundred_fifteen_compiling_lines_keeps_its_first_
   let text = concat(concat(concat(body, "\n"), concat(w_first_refusal, "\n")), w_pad_until(target: 30000, current: "padding line\n"))
   let report = w_report(text: text, head_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_head_bytes, last_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_last_received_bytes)
   std.algebra.string_contains(s: report, pattern: concat("cut answer | head | ", w_first_refusal))
-    && std.algebra.string_contains(s: report, pattern: "cut answer | last received | ")
+    && std.algebra.string_contains(s: report, pattern: "cut answer | last received | padding line")
     && w_no_line_begins_like_a_receipt_summary(report: report)
 }
 
@@ -136,8 +136,8 @@ test fn a_refusal_line_beyond_both_excerpts_is_reported_and_not_invented() -> Bo
   let report = w_report(text: text, head_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_head_bytes, last_bound: gunbc.compute.restricted_compile_serve.restricted_compile_cut_answer_last_received_bytes)
   !std.algebra.string_contains(s: report, pattern: w_deep_refusal)
     && std.algebra.string_contains(s: report, pattern: "was never received")
-    && std.algebra.string_contains(s: report, pattern: "cut answer | head | ")
-    && std.algebra.string_contains(s: report, pattern: "cut answer | last received | ")
+    && std.algebra.string_contains(s: report, pattern: "cut answer | head | Compiling cut-answer-front-crate")
+    && std.algebra.string_contains(s: report, pattern: "cut answer | last received | padding line")
 }
 
 test fn a_cut_answer_whose_last_line_says_zero_did_not_hold_never_reads_as_a_receipt_summary() -> Bool {
