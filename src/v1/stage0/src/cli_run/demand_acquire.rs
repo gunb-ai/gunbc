@@ -1369,7 +1369,7 @@ enum CustomRootPopulation {
 /// read_derived_roster_module_under both answer through admit, and admit records under_source_roots.
 fn recorded_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
     let located = workspace_anchored(&workspace_root(), Path::new(rel));
-    recorded_containment_against(std::iter::once(walked_identity.to_path_buf()), &located)
+    located_directory_identity(&located).starts_with(normalize_spelling(walked_identity))
 }
 
 fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
