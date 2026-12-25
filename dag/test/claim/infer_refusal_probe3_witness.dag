@@ -1,0 +1,45 @@
+module test.claim.infer_refusal_probe3_witness
+
+data p3_body: String = "fn f(b: Bool) -> Int {\n  let g = fn(x) { x }\n  if g(b) { 1 } else { 0 }\n}\n"
+
+fn p3_grounding_entries() -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  match test.claim.infer_refusal_carries_its_cause_witness.irc_infer_fatal(
+    o: v2.test.claim.compiler.infer_arm_close_witness.ers_assemble(body: p3_body)
+  ) {
+    std.optional.Absent => []
+    std.optional.Present { value: nds } => filter(concat([nds.head], nds.tail), x => x.reason == ^infer_grounding_not_derived)
+  }
+}
+
+fn p3_locus_in(at: v2.std.diagnostic.Locus, xs: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
+  match xs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } => v2.std.diagnostic.locus_eq(a: at, b: h.at) || p3_locus_in(at: at, xs: t)
+  }
+}
+
+fn p3_places_distinct(xs: std.types.List<v2.std.diagnostic.Diagnostic>) -> Bool {
+  match xs {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: h, tail: t } => !p3_locus_in(at: h.at, xs: t) && p3_places_distinct(xs: t)
+  }
+}
+
+fn p3_at_call_entries() -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  filter(
+    p3_grounding_entries(),
+    x => test.claim.infer_refusal_carries_the_grounding_site_witness.irc2_locus_is_a_computation_mentioning(at: x.at, atom: ^g)
+  )
+}
+
+test fn p3_grounding_at_least_three() -> Bool { count(p3_grounding_entries()) > 2 }
+
+test fn p3_grounding_exactly_three() -> Bool { count(p3_grounding_entries()) == 3 }
+
+test fn p3_every_place_distinct() -> Bool { p3_places_distinct(xs: p3_grounding_entries()) }
+
+test fn p3_at_the_call_zero() -> Bool { count(p3_at_call_entries()) == 0 }
+
+test fn p3_at_the_call_once() -> Bool { count(p3_at_call_entries()) == 1 }
+
+test fn p3_at_the_call_two_or_more() -> Bool { count(p3_at_call_entries()) > 1 }
