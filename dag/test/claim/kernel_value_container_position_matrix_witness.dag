@@ -1,0 +1,558 @@
+module test.claim.kernel_value_container_position_matrix_witness
+
+fn container_fixture(use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\ntype FinitePowerSet<T> = | PowersetEmpty | PowersetInsert { element: T, rest: FinitePowerSet<T> }\n\ntype FinitelySupportedFunction<key, value> = | MapEmpty | MapEntry { key: key, value: value, rest: FinitelySupportedFunction<key, value> }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\nimport std.algebra { FreeMonoid, FinitePowerSet, FinitelySupportedFunction }\n\ntype List<element> = FreeMonoid<element>\n\ntype Set<element> = FinitePowerSet<element>\n\ntype Map<key, value> = FinitelySupportedFunction<key, value>\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: "module k.a\n\ntype Row { code: Int }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: use)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+fn kernel_fixture(use: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/constructors.dag", content: "module std.constructors\n\ntype Phantom\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/nat.dag", content: "module std.nat\n\ntype Nat = Zero | Succ { predecessor: Nat }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/machine_constraints.dag", content: "module std.machine_constraints\n\ntype WidthResolution = StaticWidthIndex | PointerWidth\n\ntype MachineWidth<bits: WidthResolution>\n\ntype Compose<Algebra, MachineConstraint> = std.constructors.Phantom\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/integer.dag", content: "module std.integer\n\ntype UInt = std.nat.Nat\n\ntype UInt8 = std.machine_constraints.Compose<UInt, std.machine_constraints.MachineWidth<8>>\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: "module k.a\n\ntype Row { code: Int }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: use)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
+test data scalar_int_at_std_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"))
+
+test data scalar_int_at_std_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.types.List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.types.List<Int> { x }\n"))
+
+test data scalar_int_at_std_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.types.List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.types.List<Int> = x\n1 }\n"))
+
+test data scalar_int_at_std_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"))
+
+test data scalar_int_at_std_set_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_set_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"))
+
+test data scalar_int_at_std_set_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.types.Set<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_set_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.types.Set<Int> { x }\n"))
+
+test data scalar_int_at_std_set_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.types.Set<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_set_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.types.Set<Int> = x\n1 }\n"))
+
+test data scalar_int_at_std_set_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_set_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"))
+
+test data scalar_int_at_std_map_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_map_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"))
+
+test data scalar_int_at_std_map_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.types.Map<String, Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_map_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.types.Map<String, Int> { x }\n"))
+
+test data scalar_int_at_std_map_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_map_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"))
+
+test data scalar_int_at_std_map_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: Int) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_std_map_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: Int) -> H { H { f: x } }\n"))
+
+test data scalar_int_at_bare_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_bare_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"))
+
+test data scalar_int_at_bare_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_bare_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> List<Int> { x }\n"))
+
+test data scalar_int_at_bare_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_bare_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: List<Int> = x\n1 }\n"))
+
+test data scalar_int_at_bare_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_bare_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"))
+
+test data scalar_int_at_kernel_free_monoid_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_kernel_free_monoid_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"))
+
+test data scalar_int_at_kernel_free_monoid_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.algebra.FreeMonoid<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_kernel_free_monoid_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> std.algebra.FreeMonoid<Int> { x }\n"))
+
+test data scalar_int_at_kernel_free_monoid_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_kernel_free_monoid_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Int) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"))
+
+test data scalar_int_at_kernel_free_monoid_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", count: 1)])
+
+test data scalar_int_at_kernel_free_monoid_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: Int) -> H { H { f: x } }\n"))
+
+test data scalar_bool_at_std_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"))
+
+test data scalar_bool_at_std_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.types.List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.types.List<Int> { x }\n"))
+
+test data scalar_bool_at_std_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.types.List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.types.List<Int> = x\n1 }\n"))
+
+test data scalar_bool_at_std_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"))
+
+test data scalar_bool_at_std_set_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_set_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"))
+
+test data scalar_bool_at_std_set_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.types.Set<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_set_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.types.Set<Int> { x }\n"))
+
+test data scalar_bool_at_std_set_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.types.Set<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_set_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.types.Set<Int> = x\n1 }\n"))
+
+test data scalar_bool_at_std_set_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_set_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"))
+
+test data scalar_bool_at_std_map_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_map_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"))
+
+test data scalar_bool_at_std_map_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.types.Map<String, Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_map_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.types.Map<String, Int> { x }\n"))
+
+test data scalar_bool_at_std_map_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_map_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"))
+
+test data scalar_bool_at_std_map_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_std_map_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"))
+
+test data scalar_bool_at_bare_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_bare_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"))
+
+test data scalar_bool_at_bare_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_bare_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> List<Int> { x }\n"))
+
+test data scalar_bool_at_bare_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_bare_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: List<Int> = x\n1 }\n"))
+
+test data scalar_bool_at_bare_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_bare_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"))
+
+test data scalar_bool_at_kernel_free_monoid_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_kernel_free_monoid_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: Bool) -> Int { w(r: x) }\n"))
+
+test data scalar_bool_at_kernel_free_monoid_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.algebra.FreeMonoid<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_kernel_free_monoid_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> std.algebra.FreeMonoid<Int> { x }\n"))
+
+test data scalar_bool_at_kernel_free_monoid_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_kernel_free_monoid_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: Bool) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"))
+
+test data scalar_bool_at_kernel_free_monoid_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Coproduct(Bool)", count: 1)])
+
+test data scalar_bool_at_kernel_free_monoid_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: Bool) -> H { H { f: x } }\n"))
+
+test data scalar_string_at_std_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"))
+
+test data scalar_string_at_std_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.types.List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.types.List<Int> { x }\n"))
+
+test data scalar_string_at_std_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.types.List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.types.List<Int> = x\n1 }\n"))
+
+test data scalar_string_at_std_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: String) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: String) -> H { H { f: x } }\n"))
+
+test data scalar_string_at_std_set_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_set_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"))
+
+test data scalar_string_at_std_set_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.types.Set<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_set_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.types.Set<Int> { x }\n"))
+
+test data scalar_string_at_std_set_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.types.Set<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_set_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.types.Set<Int> = x\n1 }\n"))
+
+test data scalar_string_at_std_set_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: String) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_set_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: String) -> H { H { f: x } }\n"))
+
+test data scalar_string_at_std_map_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_map_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"))
+
+test data scalar_string_at_std_map_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.types.Map<String, Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_map_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.types.Map<String, Int> { x }\n"))
+
+test data scalar_string_at_std_map_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_map_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"))
+
+test data scalar_string_at_std_map_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: String) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_std_map_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: String) -> H { H { f: x } }\n"))
+
+test data scalar_string_at_bare_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_bare_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"))
+
+test data scalar_string_at_bare_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_bare_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> List<Int> { x }\n"))
+
+test data scalar_string_at_bare_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_bare_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: List<Int> = x\n1 }\n"))
+
+test data scalar_string_at_bare_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: String) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_bare_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: String) -> H { H { f: x } }\n"))
+
+test data scalar_string_at_kernel_free_monoid_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_kernel_free_monoid_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"))
+
+test data scalar_string_at_kernel_free_monoid_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.algebra.FreeMonoid<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_kernel_free_monoid_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> std.algebra.FreeMonoid<Int> { x }\n"))
+
+test data scalar_string_at_kernel_free_monoid_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_kernel_free_monoid_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: String) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"))
+
+test data scalar_string_at_kernel_free_monoid_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: String) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)])
+
+test data scalar_string_at_kernel_free_monoid_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: String) -> H { H { f: x } }\n"))
+
+test data scalar_row_at_std_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"))
+
+test data scalar_row_at_std_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.types.List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.types.List<Int> { x }\n"))
+
+test data scalar_row_at_std_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.types.List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.types.List<Int> = x\n1 }\n"))
+
+test data scalar_row_at_std_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.List<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"))
+
+test data scalar_row_at_std_set_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_set_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"))
+
+test data scalar_row_at_std_set_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.types.Set<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_set_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.types.Set<Int> { x }\n"))
+
+test data scalar_row_at_std_set_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.types.Set<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_set_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.types.Set<Int> = x\n1 }\n"))
+
+test data scalar_row_at_std_set_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_set_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Set<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"))
+
+test data scalar_row_at_std_map_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_map_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"))
+
+test data scalar_row_at_std_map_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.types.Map<String, Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_map_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.types.Map<String, Int> { x }\n"))
+
+test data scalar_row_at_std_map_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_map_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.types.Map<String, Int> = x\n1 }\n"))
+
+test data scalar_row_at_std_map_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_std_map_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.types.Map<String, Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"))
+
+test data scalar_row_at_bare_list_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_bare_list_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: List<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"))
+
+test data scalar_row_at_bare_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> List<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_bare_list_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> List<Int> { x }\n"))
+
+test data scalar_row_at_bare_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: List<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_bare_list_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: List<Int> = x\n1 }\n"))
+
+test data scalar_row_at_bare_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_bare_list_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: List<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"))
+
+test data scalar_row_at_kernel_free_monoid_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_kernel_free_monoid_argument_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: k.a.Row) -> Int { w(r: x) }\n"))
+
+test data scalar_row_at_kernel_free_monoid_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.algebra.FreeMonoid<Int> { x }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_kernel_free_monoid_return_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> std.algebra.FreeMonoid<Int> { x }\n"))
+
+test data scalar_row_at_kernel_free_monoid_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_kernel_free_monoid_let_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: k.a.Row) -> Int { let y: std.algebra.FreeMonoid<Int> = x\n1 }\n"))
+
+test data scalar_row_at_kernel_free_monoid_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"), rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "k.a.Row", count: 1)])
+
+test data scalar_row_at_kernel_free_monoid_field_accepted_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\ntype H { f: std.algebra.FreeMonoid<Int> }\nfn t(x: k.a.Row) -> H { H { f: x } }\n"))
+
+test data container_free_monoid_int_at_std_list_argument_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List<Int>) -> Int { 1 }\nfn t(x: std.algebra.FreeMonoid<Int>) -> Int { w(r: x) }\n"))
+
+test data container_free_monoid_int_at_std_list_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: std.algebra.FreeMonoid<Int>) -> std.types.List<Int> { x }\n"))
+
+test data container_std_list_int_at_free_monoid_argument_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FreeMonoid<Int>) -> Int { 1 }\nfn t(x: std.types.List<Int>) -> Int { w(r: x) }\n"))
+
+test data container_std_list_int_at_free_monoid_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: std.types.List<Int>) -> std.algebra.FreeMonoid<Int> { x }\n"))
+
+test data container_finite_power_set_int_at_std_set_argument_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Set<Int>) -> Int { 1 }\nfn t(x: std.algebra.FinitePowerSet<Int>) -> Int { w(r: x) }\n"))
+
+test data container_finite_power_set_int_at_std_set_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: std.algebra.FinitePowerSet<Int>) -> std.types.Set<Int> { x }\n"))
+
+test data container_std_set_int_at_finite_power_set_argument_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FinitePowerSet<Int>) -> Int { 1 }\nfn t(x: std.types.Set<Int>) -> Int { w(r: x) }\n"))
+
+test data container_std_set_int_at_finite_power_set_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: std.types.Set<Int>) -> std.algebra.FinitePowerSet<Int> { x }\n"))
+
+test data container_finitely_supported_function_at_std_map_argument_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.Map<String, Int>) -> Int { 1 }\nfn t(x: std.algebra.FinitelySupportedFunction<String, Int>) -> Int { w(r: x) }\n"))
+
+test data container_finitely_supported_function_at_std_map_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: std.algebra.FinitelySupportedFunction<String, Int>) -> std.types.Map<String, Int> { x }\n"))
+
+test data container_std_map_at_finitely_supported_function_argument_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.algebra.FinitelySupportedFunction<String, Int>) -> Int { 1 }\nfn t(x: std.types.Map<String, Int>) -> Int { w(r: x) }\n"))
+
+test data container_std_map_at_finitely_supported_function_return_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: std.types.Map<String, Int>) -> std.algebra.FinitelySupportedFunction<String, Int> { x }\n"))
+
+test data transparent_alias_int_at_count_argument_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: kernel_fixture(use: "module k.z\ntype Count = Int\ntype Label = String where brand(\"named\")\nfn w(r: Count) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"))
+
+test data where_over_string_argument_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: kernel_fixture(use: "module k.z\ntype Count = Int\ntype Label = String where brand(\"named\")\nfn w(r: Label) -> Int { 1 }\nfn t(x: String) -> Int { w(r: x) }\n"))
+
+test data int_at_uint8_argument_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: kernel_fixture(use: "module k.z\ntype Count = Int\ntype Label = String where brand(\"named\")\nfn w(r: std.integer.UInt8) -> Int { 1 }\nfn t(x: Int) -> Int { w(r: x) }\n"))
+
+test data bare_list_at_bare_list_return_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn t(x: std.types.List) -> std.types.List { x }\n"))
+
+test data bare_list_at_bare_list_argument_probe: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: container_fixture(use: "module k.z\nfn w(r: std.types.List) -> Int { 1 }\nfn t(x: std.types.List) -> Int { w(r: x) }\n"))
