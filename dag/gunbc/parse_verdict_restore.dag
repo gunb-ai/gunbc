@@ -13,7 +13,7 @@ fn parse_verdict_restore_if() -> String {
 fn parse_verdict_lookup_guard() -> extdeps.github.expressions.Expression {
   extdeps.github.expressions.LogicalOr {
     left: gunbc.parse_verdict_publish.materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope),
-    right: gunbc.parse_verdict_publish.materialization_audit_publish_guard()
+    right: gunbc.parse_verdict_publish.materialization_scope_guard(scope: gunbc.parse_verdict_publish.materialization_publish_scope())
   }
 }
 
@@ -172,13 +172,17 @@ fn materialization_restore_chain_condition(id_prefix: String, ordinal: Int) -> e
   )
 }
 
-fn parse_verdict_cache_restore_step(name: String, id: std.optional.Optional<String>, path: String, cache_key: String, restore_keys: std.optional.Optional<String>, condition: extdeps.github.expressions.Expression) -> extdeps.github.actions.Step {
+type CacheMissStanding
+  = CacheMissContinues
+  | CacheMissRefuses
+
+fn parse_verdict_cache_restore_step(name: String, id: std.optional.Optional<String>, path: String, cache_key: String, restore_keys: std.optional.Optional<String>, miss: CacheMissStanding, condition: extdeps.github.expressions.Expression) -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: name },
     id: id,
     uses: gunbc.action_use_admission.cache_restore_action,
     with: std.optional.Present {
-      value: concat(
+      value: concat(concat(
         [
           extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: path)),
           extdeps.languages.yaml.types.kv(key: "key", value: extdeps.languages.yaml.types.yaml_string(s: cache_key))
@@ -187,7 +191,10 @@ fn parse_verdict_cache_restore_step(name: String, id: std.optional.Optional<Stri
           std.optional.Present { value: keys } => [extdeps.languages.yaml.types.kv(key: "restore-keys", value: extdeps.languages.yaml.types.yaml_string(s: keys))]
           Absent => []
         }
-      )
+      ), match miss {
+        CacheMissContinues => []
+        CacheMissRefuses => [extdeps.languages.yaml.types.kv(key: "fail-on-cache-miss", value: extdeps.languages.yaml.types.yaml_bool(b: true))]
+      })
     },
     env: none,
     if_condition: std.optional.Present { value: extdeps.github.expressions.serialize_expression(expression: condition) },
@@ -207,6 +214,7 @@ fn parse_verdict_receipts_restore_step() -> extdeps.github.actions.Step {
     path: gunbc.parse_verdict_publish.parse_verdict_unit_path(),
     cache_key: parse_verdict_restore_receipts_key(),
     restore_keys: std.optional.Present { value: parse_verdict_restore_receipts_restore_keys() },
+    miss: CacheMissContinues,
     condition: parse_verdict_lookup_guard()
   )
 }
@@ -218,10 +226,80 @@ fn parse_verdict_restored_publication_expression() -> extdeps.github.expressions
   }
 }
 
+data parse_verdict_usable_step_id: String = "parse_receipts_usable"
+data parse_verdict_usable_step_name: String = "Check that the restored parse-verdict unit matches this compiler"
+data parse_verdict_usable_output: String = "usable"
+data parse_verdict_usable_true: String = "true"
+data parse_verdict_usable_false: String = "false"
+data parse_verdict_usable_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_USABLE_UNEMITTABLE__"
+
+fn parse_verdict_usable_expression() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [parse_verdict_usable_step_id, "outputs", parse_verdict_usable_output] }
+}
+
+fn parse_verdict_unit_is_this_compilers_test(restored: v2.std.node.Node, restored_value: String) -> v2.std.node.Node {
+  let identity = parse_verdict_lit(t: gunbc.parse_verdict_publish.parse_verdict_identity_blob_file())
+  v2.extdeps.languages.bash_build.bash_build_and_then(
+    left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [parse_verdict_lit(t: "test"), restored, parse_verdict_lit(t: "="), parse_verdict_lit(t: restored_value)]),
+    right: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [parse_verdict_lit(t: "test"), parse_verdict_lit(t: "-s"), parse_verdict_lit(t: gunbc.parse_verdict_publish.parse_verdict_receipts_file())]),
+      right: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+        parse_verdict_lit(t: "test"),
+        v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [parse_verdict_lit(t: "cat"), identity])),
+        parse_verdict_lit(t: "="),
+        parse_verdict_var(n: "COMPILER")
+      ])
+    )
+  )
+}
+
+fn parse_verdict_unit_env(restored: extdeps.github.expressions.Expression) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  [
+    extdeps.languages.yaml.types.kv(key: "RESTORED", value: extdeps.languages.yaml.types.yaml_string(s: extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+      segments: [extdeps.github.expressions.Interpolation { expression: restored }]
+    }))),
+    extdeps.languages.yaml.types.kv(key: "COMPILER", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.parse_verdict_publish.parse_verdict_compiler_expr())),
+  ]
+}
+
+fn parse_verdict_usable_script() -> String {
+  let answer = fn(value) {
+    parse_verdict_tee_append(line: parse_verdict_lit(t: join([parse_verdict_usable_output, "=", value], "")), path: parse_verdict_var(n: "GITHUB_OUTPUT"))
+  }
+  match v2.workflow.bash_emit.bash_emit_stmts(
+    statements: [v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
+      cond: parse_verdict_unit_is_this_compilers_test(restored: parse_verdict_var(n: "RESTORED"), restored_value: parse_verdict_usable_true),
+      then_stmts: [answer(parse_verdict_usable_true)],
+      else_stmts: [answer(parse_verdict_usable_false)]
+    )],
+    set_e: true
+  ) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => parse_verdict_usable_unemittable_marker
+  }
+}
+
+fn parse_verdict_usable_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: parse_verdict_usable_step_name },
+    id: std.optional.Present { value: parse_verdict_usable_step_id },
+    run: parse_verdict_usable_script(),
+    shell: none,
+    env: std.optional.Present { value: parse_verdict_unit_env(restored: extdeps.github.expressions.NotEquals {
+      left: parse_verdict_restored_publication_expression(),
+      right: extdeps.github.expressions.StringLiteral { value: "" }
+    }) },
+    working_directory: none,
+    if_condition: std.optional.Present { value: extdeps.github.expressions.serialize_expression(expression: parse_verdict_lookup_guard()) },
+    continue_on_error: none,
+    timeout_minutes: none
+  }
+}
+
 fn parse_verdict_pull_request_publish_guard() -> extdeps.github.expressions.Expression {
   extdeps.github.expressions.LogicalAnd {
     left: gunbc.parse_verdict_publish.materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope),
-    right: extdeps.github.expressions.Equals { left: parse_verdict_restored_publication_expression(), right: extdeps.github.expressions.StringLiteral { value: "" } }
+    right: extdeps.github.expressions.NotEquals { left: parse_verdict_usable_expression(), right: extdeps.github.expressions.StringLiteral { value: parse_verdict_usable_true } }
   }
 }
 
@@ -232,29 +310,99 @@ fn parse_verdict_pull_request_publish_if() -> String {
 fn parse_verdict_reuse_walk_if() -> String {
   extdeps.github.expressions.serialize_expression(expression: extdeps.github.expressions.LogicalAnd {
     left: gunbc.parse_verdict_publish.materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope),
-    right: extdeps.github.expressions.NotEquals { left: parse_verdict_restored_publication_expression(), right: extdeps.github.expressions.StringLiteral { value: "" } }
+    right: extdeps.github.expressions.Equals { left: parse_verdict_usable_expression(), right: extdeps.github.expressions.StringLiteral { value: parse_verdict_usable_true } }
   })
 }
 
 data parse_verdict_published_output: String = "parse_verdict_published"
 
-fn parse_verdict_published_job_output() -> extdeps.languages.yaml.types.YamlKeyValue {
+fn parse_verdict_job_output(name: String, expression: extdeps.github.expressions.Expression) -> extdeps.languages.yaml.types.YamlKeyValue {
   extdeps.languages.yaml.types.kv(
-    key: parse_verdict_published_output,
+    key: name,
     value: extdeps.languages.yaml.types.yaml_string(s: extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
-      segments: [extdeps.github.expressions.Interpolation { expression: parse_verdict_restored_publication_expression() }]
+      segments: [extdeps.github.expressions.Interpolation { expression: expression }]
     }))
   )
 }
 
-fn parse_verdict_audit_job_if(required_job: String) -> String {
+fn parse_verdict_required_job_outputs() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  [
+    parse_verdict_job_output(name: parse_verdict_published_output, expression: parse_verdict_usable_expression()),
+    parse_verdict_job_output(name: gunbc.parse_verdict_publish.parse_verdict_compiler_output, expression: gunbc.parse_verdict_publish.parse_verdict_compiler_output_expression()),
+  ]
+}
+
+fn parse_verdict_required_job_output(required_job: String, name: String) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Needs, path: [required_job, "outputs", name] }
+}
+
+fn parse_verdict_audit_after_push_guard(required_job: String, called_input: String) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
+    left: extdeps.github.expressions.LogicalAnd {
+      left: gunbc.parse_verdict_publish.materialization_scope_guard(scope: gunbc.parse_verdict_publish.materialization_publish_scope()),
+      right: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: [called_input] } }
+    },
+    right: extdeps.github.expressions.LogicalAnd {
+      left: extdeps.github.expressions.Equals {
+        left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Needs, path: [required_job, "result"] },
+        right: extdeps.github.expressions.StringLiteral { value: "success" }
+      },
+      right: extdeps.github.expressions.NotEquals {
+        left: parse_verdict_required_job_output(required_job: required_job, name: parse_verdict_published_output),
+        right: extdeps.github.expressions.StringLiteral { value: parse_verdict_usable_true }
+      }
+    }
+  }
+}
+
+fn parse_verdict_audit_job_if(required_job: String, called_input: String) -> String {
   extdeps.github.expressions.serialize_expression(expression: extdeps.github.expressions.LogicalAnd {
-    left: gunbc.parse_verdict_publish.materialization_audit_publish_guard(),
-    right: extdeps.github.expressions.Equals {
-      left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Needs, path: [required_job, "outputs", parse_verdict_published_output] },
-      right: extdeps.github.expressions.StringLiteral { value: "" }
+    left: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.FunctionCall { function: extdeps.github.expressions.Cancelled, args: [] } },
+    right: extdeps.github.expressions.LogicalOr {
+      left: gunbc.parse_verdict_publish.materialization_audit_schedule_guard(),
+      right: parse_verdict_audit_after_push_guard(required_job: required_job, called_input: called_input)
     }
   })
+}
+
+data parse_verdict_readback_restore_step_id: String = "parse_receipts_readback"
+data parse_verdict_readback_restore_step_name: String = "Restore the parse-verdict unit this audit saved"
+data parse_verdict_readback_step_name: String = "Refuse unless the saved parse-verdict unit reads back"
+
+fn parse_verdict_readback_restore_step() -> extdeps.github.actions.Step {
+  parse_verdict_cache_restore_step(
+    name: parse_verdict_readback_restore_step_name,
+    id: std.optional.Present { value: parse_verdict_readback_restore_step_id },
+    path: gunbc.parse_verdict_publish.parse_verdict_unit_path(),
+    cache_key: gunbc.parse_verdict_publish.parse_verdict_publish_cache_key(),
+    restore_keys: std.optional.Absent,
+    miss: CacheMissRefuses,
+    condition: gunbc.parse_verdict_publish.materialization_audit_publish_guard()
+  )
+}
+
+fn parse_verdict_readback_script() -> String {
+  match v2.workflow.bash_emit.bash_emit_stmts(
+    statements: [parse_verdict_unit_is_this_compilers_test(restored: parse_verdict_var(n: "RESTORED"), restored_value: parse_verdict_usable_true)],
+    set_e: true
+  ) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => parse_verdict_usable_unemittable_marker
+  }
+}
+
+fn parse_verdict_readback_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: parse_verdict_readback_step_name },
+    id: none,
+    run: parse_verdict_readback_script(),
+    shell: none,
+    env: std.optional.Present { value: parse_verdict_unit_env(restored: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [parse_verdict_readback_restore_step_id, "outputs", "cache-hit"] }) },
+    working_directory: none,
+    if_condition: none,
+    continue_on_error: none,
+    timeout_minutes: none
+  }
 }
 
 fn parse_verdict_root_present_test(index: Int) -> v2.std.node.Node {

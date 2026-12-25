@@ -5,7 +5,7 @@ data parse_verdict_audit_workflow_file: String = ".github/workflows/witnesses.ym
 
 data parse_verdict_audit_field_separator: String = " @~@ "
 
-data parse_verdict_audit_step_scan_program: String = "BEGIN{ injob=0; REC=\"\"; TGT=0; SH=0; NC=0; COE=0 } /^  [A-Za-z0-9_.-]+:/ { if(injob && TGT){ print REC } injob = ($0 ~ /^  parse-verdict-audit:/); REC=\"\"; TGT=0 } injob && /^      - name: / { if(TGT){ print REC } nm=$0; sub(/^      - name: /,\"\",nm); sub(/[ ]+$/,\"\",nm); TGT = (nm==T1||nm==T2||nm==T3||nm==T4||nm==T5); REC=nm SEP \"ID=\" SEP \"IF=\" SEP \"COE=\" } injob && /^        id: emit_build_self_host[ ]*$/ { SH++ } injob && /^        id: emit_build_v2_native_cli[ ]*$/ { NC++ } injob && /^        continue-on-error: [^ ]/ { COE++ } injob && TGT && /^        id: / { v=$0; sub(/^        id: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP \"ID=\" v SEP p[3] SEP p[4] } injob && TGT && /^        if: / { v=$0; sub(/^        if: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP \"IF=\" v SEP p[4] } injob && TGT && /^        continue-on-error: / { v=$0; sub(/^        continue-on-error: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP p[3] SEP \"COE=\" v } END{ if(injob && TGT){ print REC } print \"SH=\" SH; print \"NC=\" NC; print \"COE=\" COE }"
+data parse_verdict_audit_step_scan_program: String = "BEGIN{ injob=0; REC=\"\"; TGT=0; SH=0; NC=0; COE=0 } /^  [A-Za-z0-9_.-]+:/ { if(injob && TGT){ print REC } injob = ($0 ~ /^  parse-verdict-audit:/); REC=\"\"; TGT=0 } injob && /^      - name: / { if(TGT){ print REC } nm=$0; sub(/^      - name: /,\"\",nm); sub(/[ ]+$/,\"\",nm); TGT = (nm==T1||nm==T2||nm==T3||nm==T4||nm==T5||nm==T6||nm==T7); REC=nm SEP \"ID=\" SEP \"IF=\" SEP \"COE=\" } injob && /^        id: emit_build_self_host[ ]*$/ { SH++ } injob && /^        id: emit_build_v2_native_cli[ ]*$/ { NC++ } injob && /^        continue-on-error: [^ ]/ { COE++ } injob && TGT && /^        id: / { v=$0; sub(/^        id: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP \"ID=\" v SEP p[3] SEP p[4] } injob && TGT && /^        if: / { v=$0; sub(/^        if: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP \"IF=\" v SEP p[4] } injob && TGT && /^        continue-on-error: / { v=$0; sub(/^        continue-on-error: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP p[3] SEP \"COE=\" v } END{ if(injob && TGT){ print REC } print \"SH=\" SH; print \"NC=\" NC; print \"COE=\" COE }"
 
 fn parse_verdict_audit_expected_record(name: String, id: String, if_text: String, coe: String) -> String {
   join([name, parse_verdict_audit_field_separator, "ID=", id, parse_verdict_audit_field_separator, "IF=", if_text, parse_verdict_audit_field_separator, "COE=", coe], "")
@@ -15,20 +15,24 @@ fn parse_verdict_audit_expected_block() -> String {
   let g = gunbc.parse_verdict_publish.materialization_audit_publish_if()
   let gate = gunbc.parse_verdict_publish.parse_verdict_publish_save_guard_if(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())
   join([
-    parse_verdict_audit_expected_record(name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "", if_text: g, coe: ""),
+    parse_verdict_audit_expected_record(name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: gunbc.read_set_restore.fast_lane_published_unit_restore_step_id, if_text: gunbc.parse_verdict_publish.materialization_publish_if(), coe: ""),
     "\n",
-    parse_verdict_audit_expected_record(name: gunbc.read_set_restore.fast_lane_published_unit_step_name, id: gunbc.read_set_schema.fast_lane_decision_step_id, if_text: "", coe: ""),
+    parse_verdict_audit_expected_record(name: gunbc.read_set_restore.fast_lane_published_unit_step_name, id: gunbc.read_set_schema.fast_lane_decision_step_id, if_text: gunbc.parse_verdict_publish.materialization_publish_if(), coe: ""),
     "\n",
     parse_verdict_audit_expected_record(name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name, id: gunbc.parse_verdict_publish.parse_verdict_walk_step_id, if_text: g, coe: ""),
     "\n",
     parse_verdict_audit_expected_record(name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id, if_text: "", coe: ""),
     "\n",
     parse_verdict_audit_expected_record(name: gunbc.parse_verdict_publish.parse_verdict_save_step_name(), id: "", if_text: gate, coe: ""),
+    "\n",
+    parse_verdict_audit_expected_record(name: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step_name, id: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step_id, if_text: g, coe: ""),
+    "\n",
+    parse_verdict_audit_expected_record(name: gunbc.parse_verdict_restore.parse_verdict_readback_step_name, id: "", if_text: "", coe: ""),
   ], "")
 }
 
 fn parse_verdict_audit_expected_output() -> String {
-  join([parse_verdict_audit_expected_block(), "\nSH=0\nNC=0\nCOE=0"], "")
+  join([parse_verdict_audit_expected_block(), "\nSH=0\nNC=1\nCOE=0"], "")
 }
 
 fn parse_verdict_string_eq(a: String, b: String) -> Bool {
@@ -43,6 +47,8 @@ fn parse_verdict_audit_awk_arguments() -> std.types.List<String> {
     "-v", join(["T3=", gunbc.parse_verdict_publish.parse_verdict_publish_step_name], ""),
     "-v", join(["T4=", gunbc.parse_verdict_publish.parse_verdict_digest_step_name], ""),
     "-v", join(["T5=", gunbc.parse_verdict_publish.parse_verdict_save_step_name()], ""),
+    "-v", join(["T6=", gunbc.parse_verdict_restore.parse_verdict_readback_restore_step_name], ""),
+    "-v", join(["T7=", gunbc.parse_verdict_restore.parse_verdict_readback_step_name], ""),
     parse_verdict_audit_step_scan_program,
     parse_verdict_audit_workflow_file,
   ]

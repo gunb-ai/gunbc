@@ -130,6 +130,7 @@ fn fast_lane_restore_step(ordinal: Int) -> extdeps.github.actions.Step {
     path: gunbc.read_set_publish.fast_lane_unit_path(),
     cache_key: fast_lane_restore_key(ordinal: ordinal),
     restore_keys: std.optional.Absent,
+    miss: gunbc.parse_verdict_restore.CacheMissContinues,
     condition: gunbc.parse_verdict_restore.materialization_restore_chain_condition(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal)
   )
 }
@@ -525,14 +526,17 @@ data fast_lane_published_unit_restore_step_name: String = "Restore the compiler 
 data fast_lane_published_unit_step_name: String = "Admit the compiler this main run published"
 data fast_lane_published_unit_unemittable_marker: String = "__GUNBC_FAST_LANE_PUBLISHED_UNIT_UNEMITTABLE__"
 
+data fast_lane_published_unit_restore_step_id: String = "published_compiler"
+
 fn fast_lane_published_unit_restore_step() -> extdeps.github.actions.Step {
   gunbc.parse_verdict_restore.parse_verdict_cache_restore_step(
     name: fast_lane_published_unit_restore_step_name,
-    id: std.optional.Absent,
+    id: std.optional.Present { value: fast_lane_published_unit_restore_step_id },
     path: gunbc.read_set_publish.fast_lane_unit_path(),
     cache_key: gunbc.read_set_publish.read_set_publish_cache_key(),
     restore_keys: std.optional.Absent,
-    condition: gunbc.parse_verdict_publish.materialization_audit_publish_guard()
+    miss: gunbc.parse_verdict_restore.CacheMissRefuses,
+    condition: gunbc.parse_verdict_publish.materialization_scope_guard(scope: gunbc.parse_verdict_publish.materialization_publish_scope())
   )
 }
 
@@ -540,13 +544,16 @@ fn fast_lane_published_unit_script() -> String {
   let identity = fl_lit(t: gunbc.read_set_schema.fast_lane_compiler_identity_basename)
   match v2.workflow.bash_emit.bash_emit_stmts(
     statements: [
+      fl_cmd(ws: [fl_lit(t: "test"), fl_var(n: "RESTORED"), fl_lit(t: "="), fl_lit(t: gunbc.read_set_schema.fast_lane_skip_true)]),
       fl_cmd(ws: [fl_lit(t: "test"), fl_lit(t: "-x"), fl_lit(t: gunbc.read_set_schema.fast_lane_native_cli_basename)]),
       fl_cmd(ws: [fl_lit(t: "grep"), fl_lit(t: "-qxE"), fl_lit(t: fast_lane_identity_regex()), identity]),
-      v2.extdeps.languages.bash_build.bash_build_assign(
-        name: "IDENTITY",
-        value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: fl_cmd(ws: [fl_lit(t: "cat"), identity]))
-      ),
-      fl_output(name: gunbc.read_set_schema.fast_lane_compiler_identity_output, value: fl_var(n: "IDENTITY")),
+      fl_cmd(ws: [
+        fl_lit(t: "test"),
+        v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: fl_cmd(ws: [fl_lit(t: "cat"), identity])),
+        fl_lit(t: "="),
+        fl_var(n: "REQUIRED_JOB_COMPILER")
+      ]),
+      fl_output(name: gunbc.read_set_schema.fast_lane_compiler_identity_output, value: fl_var(n: "REQUIRED_JOB_COMPILER")),
       fl_output(name: gunbc.read_set_schema.fast_lane_skip_output, value: fl_lit(t: gunbc.read_set_schema.fast_lane_skip_true)),
     ],
     set_e: true
@@ -556,15 +563,24 @@ fn fast_lane_published_unit_script() -> String {
   }
 }
 
-fn fast_lane_published_unit_step() -> extdeps.github.actions.Step {
+fn fast_lane_published_unit_env(name: String, expression: extdeps.github.expressions.Expression) -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: name, value: extdeps.languages.yaml.types.yaml_string(s: extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation { expression: expression }]
+  })))
+}
+
+fn fast_lane_published_unit_step(required_job: String) -> extdeps.github.actions.Step {
   extdeps.github.actions.RunStep {
     name: std.optional.Present { value: fast_lane_published_unit_step_name },
     id: std.optional.Present { value: gunbc.read_set_schema.fast_lane_decision_step_id },
     run: fast_lane_published_unit_script(),
     shell: none,
-    env: none,
+    env: std.optional.Present { value: [
+      fast_lane_published_unit_env(name: "RESTORED", expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [fast_lane_published_unit_restore_step_id, "outputs", "cache-hit"] }),
+      fast_lane_published_unit_env(name: "REQUIRED_JOB_COMPILER", expression: gunbc.parse_verdict_restore.parse_verdict_required_job_output(required_job: required_job, name: gunbc.parse_verdict_publish.parse_verdict_compiler_output)),
+    ] },
     working_directory: none,
-    if_condition: none,
+    if_condition: std.optional.Present { value: gunbc.parse_verdict_publish.materialization_publish_if() },
     continue_on_error: none,
     timeout_minutes: none
   }

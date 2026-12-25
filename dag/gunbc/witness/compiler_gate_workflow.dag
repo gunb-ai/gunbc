@@ -76,7 +76,7 @@ data compiler_gate_permissions: extdeps.github.actions.WorkflowPermissions = ext
 }
 
 fn compiler_gate_fleet_job_condition() -> String {
-  join(["github.event_name != 'pull_request' || ", gunbc.heal_workflow.heal_same_repository_clause], "")
+  join(["github.event_name != 'schedule' && (github.event_name != 'pull_request' || ", gunbc.heal_workflow.heal_same_repository_clause, ")"], "")
 }
 
 fn compiler_gate_fleet_checkout_step() -> extdeps.github.actions.Step {
@@ -389,9 +389,9 @@ fn compiler_gate_emit_build_notice_step() -> extdeps.github.actions.Step {
 fn compiler_gate_parse_verdict_audit_notice_lines() -> std.types.List<String> {
   std.algebra.list_append(
     left: [
-      "parse-verdict-audit walks parse-population with the compiler this main run published, only when no receipts are published for that compiler (gunbc.design_ruling::parse_results_are_published_on_demand_not_nightly_2026_12_17).",
-      "It is NOT a required check: a red here blocks no merge, and the required lane `v2-bootstrap` of the same run has already passed.",
-      "What a red means: the published compiler could not be restored, a module of this main revision failed the walk, or the receipt save failed.",
+      "parse-verdict-audit walks parse-population on main. After a push it uses the compiler this run published, only when no usable receipts are published for that compiler (gunbc.design_ruling::parse_results_are_published_on_demand_not_nightly_2026_12_17); on the daily schedule it builds its own.",
+      "It is NOT a required check: a red here blocks no merge, and no pull-request author owns this run.",
+      "What a red means: the compiler could not be restored or built, a module of this main revision failed the walk, or the saved receipts did not read back.",
       "Consequence of leaving it red: the next main push tries again, and until one succeeds a pull request walks every module and saves receipts only its own later runs restore.",
     ],
     right: gunbc.emitted_subject_build_gate.emit_build_memory_envelope_lines(ownership: gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership)
@@ -420,6 +420,22 @@ fn compiler_gate_emit_build_subject_bound_steps() -> std.types.List<CompilerGate
       step_name: gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: subject.row),
     }
   })
+}
+
+fn compiler_gate_audit_emit_build_subject_bound_steps() -> std.types.List<CompilerGateBoundStep> {
+  std.algebra.list_map(
+    xs: filter(
+      gunbc.required_ci_contract_epoch.required_ci_emitted_subject_obligations(),
+      subject => subject.row.step_id != gunbc.emitted_subject_build_gate.emitted_subject_self_host_step_id,
+    ),
+    f: fn(subject) {
+      CompilerGateBoundStep {
+        step: compiler_gate_emit_build_step(subject: subject),
+        role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
+        step_name: gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: subject.row),
+      }
+    },
+  )
 }
 
 data compiler_gate_v1_unit_test_step_id: String = "typecheck_v1_unit_tests"
@@ -620,6 +636,11 @@ fn compiler_gate_parse_verdict_restore_bound_steps() -> std.types.List<CompilerG
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step_name(),
     },
+    CompilerGateBoundStep {
+      step: gunbc.parse_verdict_restore.parse_verdict_usable_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.parse_verdict_restore.parse_verdict_usable_step_name,
+    },
   ]
 }
 
@@ -656,20 +677,33 @@ fn compiler_gate_emit_build_tail_bound_steps() -> std.types.List<CompilerGateBou
   )
 }
 
+data parse_verdict_audit_cron: extdeps.cron.schedule_model.CronSchedule = extdeps.cron.schedule_model.CronSchedule {
+  minute: extdeps.cron.schedule_model.Exact { value: 37 },
+  hour: extdeps.cron.schedule_model.Exact { value: 3 },
+  day_of_month: extdeps.cron.schedule_model.Wildcard,
+  month: extdeps.cron.schedule_model.Wildcard,
+  day_of_week: extdeps.cron.schedule_model.Wildcard
+}
+
 data parse_verdict_audit_job_id: String = "parse-verdict-audit"
 
-fn compiler_gate_parse_verdict_audit_bound_steps() -> std.types.List<CompilerGateBoundStep> {
-  concat(compiler_gate_fleet_judged_head_bound_steps(), [
+fn compiler_gate_audit_published_compiler_bound_steps(required_job: String) -> std.types.List<CompilerGateBoundStep> {
+  [
     CompilerGateBoundStep {
       step: gunbc.read_set_restore.fast_lane_published_unit_restore_step(),
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name,
     },
     CompilerGateBoundStep {
-      step: gunbc.read_set_restore.fast_lane_published_unit_step(),
+      step: gunbc.read_set_restore.fast_lane_published_unit_step(required_job: required_job),
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: gunbc.read_set_restore.fast_lane_published_unit_step_name,
     },
+  ]
+}
+
+fn compiler_gate_audit_tail_bound_steps() -> std.types.List<CompilerGateBoundStep> {
+  [
     CompilerGateBoundStep {
       step: gunbc.parse_verdict_publish.parse_verdict_publish_walk_step_guarded(if_value: gunbc.parse_verdict_publish.materialization_audit_publish_if()),
       role: gunbc.workflow_capability_closure.capability_neutral,
@@ -686,29 +720,66 @@ fn compiler_gate_parse_verdict_audit_bound_steps() -> std.types.List<CompilerGat
       step_name: gunbc.parse_verdict_publish.parse_verdict_save_step_name(),
     },
     CompilerGateBoundStep {
+      step: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.parse_verdict_restore.parse_verdict_readback_restore_step_name,
+    },
+    CompilerGateBoundStep {
+      step: gunbc.parse_verdict_restore.parse_verdict_readback_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: gunbc.parse_verdict_restore.parse_verdict_readback_step_name,
+    },
+    CompilerGateBoundStep {
       step: compiler_gate_parse_verdict_audit_notice_step(),
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Why this parse-verdict audit is red, and what a red here means",
     },
-  ])
+  ]
+}
+
+fn compiler_gate_parse_verdict_audit_bound_steps(required_job: String) -> v2.std.diagnostic.Outcome<std.types.List<CompilerGateBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
+    o: compiler_gate_fleet_toolchain_bound_steps(),
+    f: fn(toolchain) {
+      v2.std.diagnostic.outcome_accepted(value: concat(
+        concat(compiler_gate_fleet_judged_head_bound_steps(), compiler_gate_audit_published_compiler_bound_steps(required_job: required_job)),
+        concat(
+          concat(
+            concat(toolchain, [
+              compiler_gate_cache_cargo_bound_step(),
+              compiler_gate_fast_lane_guarded(b: compiler_gate_seed_build_bound_step()),
+              compiler_gate_homes_guard_bound_step(),
+            ]),
+            std.algebra.list_map(xs: compiler_gate_audit_emit_build_subject_bound_steps(), f: fn(b) { compiler_gate_fast_lane_guarded(b: b) })
+          ),
+          compiler_gate_audit_tail_bound_steps()
+        )
+      ))
+    }
+  )
 }
 
 fn compiler_gate_parse_verdict_audit_job_of(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
-  v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.diagnostic.bind_outcome(o: compiler_gate_parse_verdict_audit_bound_steps(required_job: profile.roster.required_context as String), f: fn(bound) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_map(xs: bound, f: fn(b) { b.step })) }),
+    f: fn(steps) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
       id: parse_verdict_audit_job_id,
       name: none,
       runner: gunbc.ci.ci_runner_target.ci_runner_target_spec(target: profile.roster.runner),
       environment: none,
-      steps: std.algebra.list_map(xs: compiler_gate_parse_verdict_audit_bound_steps(), f: fn(b) { b.step }),
+      steps: steps,
       needs: [profile.roster.required_context as String],
       env: std.optional.Present { value: compiler_gate_required_job_env() },
       outputs: none,
-      if_condition: std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: profile.roster.required_context as String) },
+      if_condition: std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_audit_job_if(required_job: profile.roster.required_context as String, called_input: compiler_gate_compose_caller_input_name) },
       timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: profile.roster.timeout) },
       continue_on_error: none,
       concurrency: none,
       permissions: std.optional.Present { value: compiler_gate_permissions }
-  })
+    })
+    }
+  )
 }
 
 fn compiler_gate_parse_verdict_audit_job() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
@@ -761,7 +832,7 @@ fn compiler_gate_required_job_of(profile: gunbc.ci.repository_ci_profile.Reposit
       steps: steps,
       needs: [],
       env: std.optional.Present { value: compiler_gate_required_job_env() },
-      outputs: std.optional.Present { value: [gunbc.parse_verdict_restore.parse_verdict_published_job_output()] },
+      outputs: std.optional.Present { value: gunbc.parse_verdict_restore.parse_verdict_required_job_outputs() },
       if_condition: std.optional.Present { value: compiler_gate_fleet_job_condition() },
       timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: profile.roster.timeout) },
       continue_on_error: none,
@@ -842,7 +913,10 @@ fn compiler_gate_workflow_of(profile: gunbc.ci.repository_ci_profile.RepositoryC
       v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Workflow {
       name: gunbc.witness.witness_floor_workflow.witness_floor_workflow_name,
       run_name: none,
-      on: std.algebra.list_append(left: gunbc.witness.witness_floor_workflow.witness_floor_triggers(), right: [extdeps.github.actions.WorkflowCall { inputs: [compiler_gate_compose_caller_input] }]),
+      on: std.algebra.list_append(
+        left: std.algebra.list_append(left: gunbc.witness.witness_floor_workflow.witness_floor_triggers(), right: [extdeps.github.actions.WorkflowCall { inputs: [compiler_gate_compose_caller_input] }]),
+        right: [extdeps.github.actions.Schedule { cron: parse_verdict_audit_cron }]
+      ),
       concurrency: std.optional.Present {
         value: gunbc.witness.witness_floor_workflow.concurrency_of_policy(policy: compiler_gate_concurrency_policy, group: gunbc.witness.witness_floor_workflow.witness_floor_concurrency_group())
       },

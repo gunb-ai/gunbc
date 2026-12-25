@@ -7,21 +7,20 @@
 #   the_guard_authorizes_a_push_to_main                   red (a push to main no longer truthy)
 #   w_RED_a_non_main_branch_never_authorizes_the_save      red (a wrong branch is now truthy)
 # while the real builder keeps both green. The mutant is the negation of the ref conjunct in
-# gunbc.parse_verdict_publish::materialization_audit_publish_if — the very guard the audit save step
-# carries — which is the trust the dependency proof says rests on the implicit success() prepend.
+# gunbc.parse_verdict_publish::materialization_scope_guard — the guard the audit save step carries — which is the trust the dependency proof says rests on the implicit success() prepend.
 
 --- a/dag/gunbc/parse_verdict_publish.dag
 +++ b/dag/gunbc/parse_verdict_publish.dag
-@@ fn materialization_audit_publish_if() -> String {
-   serialize_expression(expression: LogicalAnd {
-     left: Equals { left: github_context_value(name: "event_name"), right: StringLiteral { value: github_event_name_push } },
--    right: Equals { left: github_context_value(name: "ref"), right: StringLiteral { value: materialization_default_branch_ref } }
-+    right: LogicalNot { operand: Equals { left: github_context_value(name: "ref"), right: StringLiteral { value: materialization_default_branch_ref } } }
-   })
- }
+@@ -18,5 +18,5 @@ fn materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCacheEntry
+     extdeps.cache.github_actions.GhaCacheDefaultBranchScope =>
+       extdeps.github.expressions.LogicalAnd {
+         left: extdeps.github.expressions.Equals { left: github_context_value(name: "event_name"), right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_push } },
+-        right: extdeps.github.expressions.Equals { left: github_context_value(name: "ref"), right: extdeps.github.expressions.StringLiteral { value: materialization_default_branch_ref } }
++        right: extdeps.github.expressions.LogicalNot { operand: extdeps.github.expressions.Equals { left: github_context_value(name: "ref"), right: extdeps.github.expressions.StringLiteral { value: materialization_default_branch_ref } } }
+       }
 
 # Modeled in the witness by audit_guard_mutant_tree() (the ref Equals wrapped in LogicalNot); the real
-# guard is audit_guard_tree(). w_RED_a_negated_ref_guard_mutant... asserts: serialize_expression(mutant)
+# guard is read by audit_guard_tree() from materialization_audit_publish_guard, so applying this diff turns the two rows above red. w_RED_a_negated_ref_guard_mutant... asserts: serialize_expression(mutant)
 # != materialization_audit_publish_if(), and under the mutant push+refs/heads/other is truthy while
 # push+refs/heads/main is falsy (and a pull request is still falsy) — the inversion that proves the
 # evaluated refusal rows are not vacuous.

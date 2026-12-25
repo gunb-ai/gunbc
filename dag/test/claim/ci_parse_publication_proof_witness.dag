@@ -2,16 +2,7 @@ module test.claim.ci_parse_publication_proof_witness
 
 
 fn audit_guard_tree() -> extdeps.github.expressions.Expression {
-  extdeps.github.expressions.LogicalAnd {
-    left: extdeps.github.expressions.Equals {
-      left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event_name"] },
-      right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_push }
-    },
-    right: extdeps.github.expressions.Equals {
-      left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["ref"] },
-      right: extdeps.github.expressions.StringLiteral { value: gunbc.parse_verdict_publish.materialization_default_branch_ref }
-    }
-  }
+  gunbc.parse_verdict_publish.materialization_audit_publish_guard()
 }
 
 fn audit_guard_mutant_tree() -> extdeps.github.expressions.Expression {
@@ -371,6 +362,11 @@ test fn the_save_guard_states_the_walk_outcome_and_digest_trust() -> Bool {
 
 test fn the_guard_authorizes_a_push_to_main() -> Bool {
   guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_push, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true"
+}
+
+test fn the_guard_authorizes_the_clock_on_main_only() -> Bool {
+  guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_schedule, branch_ref: gunbc.parse_verdict_publish.materialization_default_branch_ref) == "true"
+    && (guard_value_under(tree: audit_guard_tree(), event: extdeps.github.actions.github_event_name_schedule, branch_ref: "refs/heads/other") == "true") == false
 }
 
 test fn the_save_key_binds_the_trusted_producing_step_outputs() -> Bool {

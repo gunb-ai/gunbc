@@ -27,8 +27,18 @@ fn materialization_publish_if() -> String {
   extdeps.github.expressions.serialize_expression(expression: materialization_scope_guard(scope: materialization_publish_scope()))
 }
 
+fn materialization_audit_schedule_guard() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
+    left: extdeps.github.expressions.Equals { left: github_context_value(name: "event_name"), right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_schedule } },
+    right: extdeps.github.expressions.Equals { left: github_context_value(name: "ref"), right: extdeps.github.expressions.StringLiteral { value: materialization_default_branch_ref } }
+  }
+}
+
 fn materialization_audit_publish_guard() -> extdeps.github.expressions.Expression {
-  materialization_scope_guard(scope: materialization_publish_scope())
+  extdeps.github.expressions.LogicalOr {
+    left: materialization_audit_schedule_guard(),
+    right: materialization_scope_guard(scope: materialization_publish_scope())
+  }
 }
 
 fn materialization_audit_publish_if() -> String {
