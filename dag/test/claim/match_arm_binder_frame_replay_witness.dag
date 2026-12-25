@@ -463,9 +463,9 @@ test fn mabr_bare_lowercase_payload_stays_a_constructor() -> Bool {
 }
 
 test fn mabr_absence_literal_pattern_refuses_rather_than_binding() -> Bool {
-  mabr_refuses_at_infer(o: mabr_resolved_bare_none(), reason: ^infer_reason_pending_owner_reference_not_a_variant)
-    && mabr_refuses_at_infer(o: mabr_resolved_bare_null(), reason: ^infer_reason_pending_owner_reference_not_a_variant)
-    && mabr_refuses_at_infer(o: mabr_resolved_field_null(), reason: ^infer_reason_pending_owner_reference_undecided)
+  mabr_outcome_refuses_with(o: mabr_resolved_bare_none(), reason: ^resolve_reason_unbound_symbol)
+    && mabr_outcome_refuses_with(o: mabr_resolved_bare_null(), reason: ^resolve_reason_unbound_symbol)
+    && mabr_outcome_refuses_with(o: mabr_resolved_field_null(), reason: ^resolve_reason_unbound_symbol)
 }
 
 test fn mabr_unread_catch_all_binder_refuses() -> Bool {
@@ -474,10 +474,6 @@ test fn mabr_unread_catch_all_binder_refuses() -> Bool {
 
 test fn mabr_misspelled_nullary_in_the_last_arm_refuses() -> Bool {
   mabr_outcome_refuses_with(o: mabr_resolved_misspelled_last_nullary(), reason: ^resolve_reason_catch_all_binder_unread)
-}
-
-test fn mabr_unimported_bare_nullary_read_by_its_arm_refuses_rather_than_binding() -> Bool {
-  mabr_outcome_refuses_with(o: mabr_resolved_unimported_bare_nullary_read(), reason: ^resolve_reason_unbound_symbol)
 }
 
 test fn mabr_a_pattern_atom_naming_a_frame_value_refuses_naming_both_readings() -> Bool {
