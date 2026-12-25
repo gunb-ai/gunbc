@@ -5206,6 +5206,195 @@ fn plain() -> B<String> { "abc" as B<String> }
     }
 
     #[test]
+    fn cast_binders_survive_a_second_cast_a_let_and_parameter_defaults() {
+        use super::*;
+        let result = compile_fixture(
+            "pc/m.dag",
+            r#"module pc.m
+fn twice<T>(x: T) -> T { (x as T) as T }
+fn via_let<T>(x: T) -> T {
+  let y = x as T
+  y as T
+}
+fn number<Int>(example: Int, x: Int = 7.25 as Int) -> Int { x }
+fn plain(x: Int = 7.25 as Int) -> Int { x }
+fn keep<T>(x: T, y: String = "abc" as String) -> String { y }
+fn nested() -> String { twice(x: "abc") }
+fn bound() -> String { via_let(x: "def") }
+fn omitted() -> Int { number(example: 1) }
+fn explicit() -> Int { number(example: 1, x: 8) }
+fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
+"#
+            .into(),
+        );
+        assert!(
+            !result.diagnostics.iter().any(|d| {
+                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+            }),
+            "{:?}",
+            result.diagnostics
+        );
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        let mut failures = Vec::new();
+        for (f, expected) in [
+            ("nested", "abc"),
+            ("bound", "def"),
+            ("omitted", "7"),
+            ("explicit", "8"),
+            ("ordinary", "7abc"),
+        ] {
+            let answer = run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
+            if !matches!(&answer, Ok(v) if v.to_string() == expected) {
+                failures.push(format!("{f}: {answer:?}"));
+            }
+        }
+        for (f, parameter) in [("number", "Int"), ("twice", "T"), ("via_let", "T")] {
+            let item = ctx.lookup_fn_node(&format!("pc.m.{f}")).unwrap();
+            let binder = crate::std_decl_ref::decl_type_parameter_ref(
+                "pc.m".into(),
+                f.into(),
+                parameter.into(),
+            );
+            let mut work = vec![item];
+            let mut casts = 0;
+            while let Some(n) = work.pop() {
+                work.extend(
+                    n.children
+                        .iter()
+                        .chain(n.params.iter())
+                        .chain(n.body.iter())
+                        .cloned(),
+                );
+                if !matches!(&*n.expr_data, ExprData::ExprCast) {
+                    continue;
+                }
+                casts += 1;
+                let target = n.type_annotation.as_ref().map(runtime_type_identity);
+                if target != Some(RuntimeTypeIdentity::TypeVariable(binder.clone())) {
+                    failures.push(format!("{f} target: {target:?}"));
+                }
+                if let Some(InferredNode::Resolved { node }) = n.inferred.as_deref() {
+                    let answer = runtime_type_identity(node);
+                    if answer != RuntimeTypeIdentity::TypeVariable(binder.clone()) {
+                        failures.push(format!("{f} result: {answer:?}"));
+                    }
+                }
+            }
+            assert_eq!(casts, if f == "number" { 1 } else { 2 });
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_foreign_alias_and_a_service_cannot_replace_a_checked_type() {
+        use super::*;
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        let mut failures = Vec::new();
+        let service = r#"module pc
+service x.Ticket {
+  operation Ping {
+    input { tag: String }
+    output { line: String from "stdout" }
+    readonly
+    transport shell { argv: ["echo", "{tag}"] }
+    exit { 0 => Unit }
+  }
+}
+fn touch() -> Int { 1 }
+"#;
+        for first in [true, false] {
+            let mut inputs = [
+                ("pc.dag", service),
+                (
+                    "pc/x.dag",
+                    "module pc.x\ntype Ticket nominal_opaque = String\n",
+                ),
+                ("pc/a.dag", "module pc.a\ntype String { code: Int }\n"),
+                (
+                    "pc/b.dag",
+                    "module pc.b\nimport pc.a { String }\ntype S = String\n",
+                ),
+                (
+                    "pc/m.dag",
+                    r#"module pc.m
+fn text() -> pc.b.S { "abc" as pc.b.S }
+fn ticket() -> pc.x.Ticket { "abc" as pc.x.Ticket }
+"#,
+                ),
+            ];
+            if !first {
+                inputs.swap(0, 1);
+            }
+            let files = inputs
+                .into_iter()
+                .map(|(path, content)| {
+                    Rc::new(SourceFile {
+                        path: path.into(),
+                        content: content.into(),
+                    })
+                })
+                .collect();
+            let result = compile_to_resolved(Rc::new(files));
+            assert!(
+                !result.diagnostics.iter().any(|d| {
+                    crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+                }),
+                "{:?}",
+                result.diagnostics
+            );
+            let graph = result.graph.as_ref().unwrap();
+            let mut order: Vec<_> = graph
+                .modules
+                .iter()
+                .map(|m| m.func_env.name.clone())
+                .collect();
+            order.sort();
+            if !first {
+                order.reverse();
+            }
+            let indexes = InterpContext::build_scope_indexes_with_module_order(
+                graph,
+                result.source_indices.clone(),
+                Some(&order),
+            );
+            let ctx = InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None);
+            for (f, expected) in [
+                ("text", RuntimeTypeIdentity::Kernel("String".into())),
+                (
+                    "ticket",
+                    RuntimeTypeIdentity::Declared(crate::std_decl_ref::decl_ref(
+                        "pc.x".into(),
+                        "Ticket".into(),
+                    )),
+                ),
+            ] {
+                let key = format!("pc.m.{f}");
+                let mut work = vec![ctx.lookup_fn_node(&key).unwrap().body.clone().unwrap()];
+                let target = loop {
+                    let n = work.pop().unwrap();
+                    if matches!(&*n.expr_data, ExprData::ExprCast) {
+                        break n.type_annotation.clone().unwrap();
+                    }
+                    work.extend(n.children.iter().cloned());
+                };
+                let id = runtime_type_identity(&target);
+                if id != expected {
+                    failures.push(format!("{f}: {id:?}"));
+                }
+                let answer = run_in_context_with_args(&ctx, &key, &[]);
+                if !matches!(&answer,Ok(Value::Str(v)) if v.as_str()=="abc") {
+                    failures.push(format!("{f}: {answer:?}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
     fn a_qualified_numeric_alias_converts_by_the_checked_kernel() {
         use super::*;
         use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
