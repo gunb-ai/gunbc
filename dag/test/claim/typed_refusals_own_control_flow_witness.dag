@@ -68,12 +68,30 @@ test fn a_carrier_with_no_realization_row_still_gets_its_bare_form() -> Bool {
   }
 }
 
-test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
-  match v2.compiler.translate.translate_optional_target_atom_realization_for_carrier(
+fn realization_row_for_bool() -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetAtomRealization> {
+  match v2.compiler.target_serialize.target_bundle_optional_child(
     target: realization_catalog_target_model(),
-    source_carrier: v2.std.logic.bool_node()
+    edge_name: ^target_model_edge_atom_realizations
   ) {
-    v2.std.diagnostic.Accepted { value: std.optional.Present { value: row }, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: catalog }, diagnostics: _ } =>
+      v2.std.compilers.target_model.target_atom_realization_lookup_in_catalog_node(
+        catalog: catalog,
+        source_carrier: v2.std.logic.bool_node(),
+        host_target_model: realization_catalog_target_model()
+      )
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_rejected(
+        d: v2.std.compilers.target_model.target_atom_realization_lookup_miss_diagnostic(
+          source_carrier: v2.std.logic.bool_node()
+        )
+      )
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+  }
+}
+
+test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
+  match realization_row_for_bool() {
+    v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
       match v2.compiler.translate.translate_coerced_shell_base(
         coerced: v2.std.logic.bool_node(),
         target: realization_catalog_target_model()
@@ -82,7 +100,6 @@ test fn a_carrier_with_a_realization_row_gets_the_rows_type_form() -> Bool {
           same_node(a: emitted, b: row.type_form.node)
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -154,6 +171,10 @@ test fn a_boundary_whose_target_carries_no_signature_catalog_is_accepted_as_abse
     v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
+}
+
+fn typed_refusals_positional_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
 fn signature_catalog_target_model() -> v2.std.compilers.target_model.TargetModel {
