@@ -485,3 +485,62 @@ fn tailnet_device_tags_readback(desired: std.types.List<String>, read_back: std.
     TailnetTagsReadBackMismatch { desired: desired, read_back: read_back }
   }
 }
+
+fn tailnet_receipt_text(plan: std.types.List<String>, outcome: std.types.List<String>, succeeded: Bool) -> String {
+  let lines = if succeeded { concat(plan, outcome) } else { outcome }
+  concat(join(lines, "\n"), "\n")
+}
+
+fn tailnet_receipt_unwritten_reason(path: String, outcome: std.types.List<String>) -> String {
+  join(["tailnet converge: the receipt could not be written at ", path, "; outcome: ", join(outcome, "\n")], "")
+}
+
+fn tailnet_approval_plan_line(prefix: String, escalation_id: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr) -> String {
+  join([prefix, "escalation_id=", escalation_id as String, " decided_by=", decided_by as String], "")
+}
+
+fn tailnet_policy_apply_outcome_line(written_line: String, escalation_id: std.types.NonEmptyStr) -> String {
+  join([written_line, " escalation_id=", escalation_id as String], "")
+}
+
+fn tailnet_device_tags_apply_outcome_line(escalation_id: std.types.NonEmptyStr) -> String {
+  join(["tailnet-tags-apply escalation_id=", escalation_id as String], "")
+}
+
+fn tailnet_gate_refusal_line(cause: gunbc.auth.approval_gate.ApprovalGateRefusal) -> String {
+  match cause {
+    gunbc.auth.approval_gate.ApprovalPending { escalation_id: _ } => gunbc.auth.approval_gate.approval_refusal_text(cause: cause)
+    gunbc.auth.approval_gate.ApprovalNotFiled { escalation_id: _ } => gunbc.auth.approval_gate.approval_refusal_text(cause: cause)
+    gunbc.auth.approval_gate.ApprovalExpired => gunbc.auth.approval_gate.approval_refusal_text(cause: cause)
+    gunbc.auth.approval_gate.ApprovalDenied { reason: _ } => "the operator denied the request; the reason is not shown"
+    gunbc.auth.approval_gate.ApprovalIntentMismatch { requested_revision: _, decided_revision: _ } => "the approval was not admitted; its cause is not shown"
+    gunbc.auth.approval_gate.ApprovalStoreUnreadable { detail: _ } => "the approval was not admitted; its cause is not shown"
+    gunbc.auth.approval_gate.ApprovalAuthorizeRefused { detail: _ } => "the approval was not admitted; its cause is not shown"
+  }
+}
+
+fn tailnet_authorization_refusal_line() -> String {
+  "the authorization does not permit this write; its cause is not shown"
+}
+
+fn tailnet_approval_filing_refusal_line() -> String {
+  "the approval request was not filed; the approval route's message is not shown"
+}
+
+fn tailnet_device_tags_plan_count_line(plans: std.types.List<TailnetHostTagsPlan>) -> String {
+  join(["tailnet-tags hosts=", to_string(count(plans)), " changes=", to_string(count(tailnet_tag_changes(plans: plans))), " refused=", to_string(count(filter(plans, p => tailnet_host_tags_plan_refused(p: p))))], "")
+}
+
+fn tailnet_device_tags_plan_failure_lines(plans: std.types.List<TailnetHostTagsPlan>) -> std.types.List<String> {
+  concat(
+    map(filter(plans, p => tailnet_host_tags_plan_refused(p: p)), p => tailnet_host_tags_plan_line(p: p)),
+    [tailnet_device_tags_plan_count_line(plans: plans)],
+  )
+}
+
+fn tailnet_device_tags_plan_lines(plans: std.types.List<TailnetHostTagsPlan>) -> std.types.List<String> {
+  concat(
+    map(plans, p => tailnet_host_tags_plan_line(p: p)),
+    [tailnet_device_tags_plan_count_line(plans: plans)],
+  )
+}
