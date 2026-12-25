@@ -9,51 +9,43 @@ fn probe_clock_secs() -> String {
   std.algebra.trim(s: result.unix_secs)
 }
 
-fn probe_env_pair_agree() -> Bool {
+fn probe_env_full_secs() -> String {
   let full = extdeps.shell.shell.Env.Get(name: "HOME")
-  let short = shell.Env.Get(name: "HOME")
   match full.value {
-    Present { value: fh } =>
-      match short.value {
-        Present { value: sh } => fh == sh && fh != ""
-        Absent => false
-      }
-    Absent => false
+    Present { value: fh } => fh
+    Absent => ""
   }
 }
 
-fn probe_env_both_present() -> Bool {
-  let full = extdeps.shell.shell.Env.Get(name: "HOME")
-  match full.value {
-    Present { value: fh } => fh != "" && probe_env_short_present()
-    Absent => false
-  }
-}
-
-fn probe_env_short_present() -> Bool {
+fn probe_env_short_secs() -> String {
   let short = shell.Env.Get(name: "HOME")
   match short.value {
-    Present { value: sh } => sh != ""
-    Absent => false
+    Present { value: sh } => sh
+    Absent => ""
   }
 }
 
-fn probe_posix_command_v() -> Bool {
+fn probe_posix_command_v_exists() -> Bool {
   let r = extdeps.shell.shell.PosixCommandV.Check(command: "git" as std.types.NonEmptyStr)
   r.exists
 }
 
 test data clock_full_path_grounds_fixed_secs: ClaimOutcome =
-  if probe_clock_secs() == "1798070400" then
-    Held(label: "clock full path grounds 1798070400", evidence: [probe_clock_secs()])
-  else
-    Failed(finding: "clock full path did not ground the fixed value: " + probe_clock_secs(), evidence: [probe_clock_secs()])
+  let shown = probe_clock_secs()
+  if shown == "1798070400" {
+    Held(label: "clock full path grounds 1798070400", evidence: [shown])
+  } else {
+    Failed(finding: "clock full path did not ground the fixed value: " + shown, evidence: [shown])
+  }
 
 test data env_full_and_short_present_and_equal: ClaimOutcome =
-  if probe_env_both_present() && probe_env_pair_agree() then
+  let full_home = probe_env_full_secs()
+  let short_home = probe_env_short_secs()
+  if full_home != "" && full_home == short_home {
     Held(label: "HOME present via full and short path, equal", evidence: ["present", "equal"])
-  else
+  } else {
     Failed(finding: "HOME missing via some spelling or spellings disagree", evidence: ["present_or_equal"])
+  }
 
 test data right_module_full_path_accepted: Bool =
-  probe_posix_command_v()
+  probe_posix_command_v_exists()
