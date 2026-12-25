@@ -680,13 +680,6 @@ fn accounted_link_read(
     {
         return None;
     }
-    if std::fs::canonicalize(workspace_root.join(&at))
-        .ok()
-        .as_deref()
-        != Some(referent.as_path())
-    {
-        return None;
-    }
     observe(workspace_root, "file", &at).ok()
 }
 
