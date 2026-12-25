@@ -20158,10 +20158,11 @@ pub fn policy_is_untagged(policy: Rc<RustEnumWireSerde>) -> bool {
 }
 
 pub fn policy_is_string_variant(policy: Rc<RustEnumWireSerde>) -> bool {
-    (((!v1_rt::contains(policy.enum_attr.clone(), "tag =".to_string())
-        && (policy.rename_prefix.clone() == std::option::Option::None))
-        && (policy.rename_suffix.clone() == std::option::Option::None))
-        && (policy.rename_style.clone() == std::option::Option::None))
+    // LOCAL-VERIFY ONLY: mirrors the .dag rule (wire_form == WireFormBareString) from the fields
+    // this stale mirror still has. The regeneration replaces this function wholesale.
+    policy.error_message.is_none()
+        && !v1_rt::contains(policy.enum_attr.clone(), "untagged".to_string())
+        && !v1_rt::contains(policy.enum_attr.clone(), "tag =".to_string())
 }
 
 pub fn wire_variant_rename_attr_for_policy(
@@ -54656,3 +54657,41 @@ pub struct NativeIngressIntArgument;
 pub struct NativeIngressTextShape;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NativeIngressHeadersShape;
+
+// LOCAL-VERIFY STUB (not pushed): mirrors the dag functions
+// v1.compiler.emit_rust.coproduct_wire_policy_for_declaration and
+// v1.compiler.emit_rust.declared_coproduct_wire_policy_for_declaration, which land with the
+// regeneration. Bodies stand in for the generated ones so the interpreter compiles for checking.
+pub fn coproduct_wire_policy_for_declaration(
+    coproduct_name: String,
+    coproduct: std::rc::Rc<Node>,
+    declaring_module: String,
+    module_nodes: std::rc::Rc<im::Vector<std::rc::Rc<Node>>>,
+    si: Rc<im::HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<RustEnumWireSerde> {
+    let _ = (
+        coproduct_name,
+        coproduct,
+        declaring_module,
+        module_nodes,
+        si,
+    );
+    rust_tagged_object_policy()
+}
+
+pub fn declared_coproduct_wire_policy_for_declaration(
+    coproduct_name: String,
+    coproduct: std::rc::Rc<Node>,
+    declaring_module: String,
+    module_nodes: std::rc::Rc<im::Vector<std::rc::Rc<Node>>>,
+    si: Rc<im::HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<RustEnumWireSerde>> {
+    let _ = (
+        coproduct_name,
+        coproduct,
+        declaring_module,
+        module_nodes,
+        si,
+    );
+    None
+}

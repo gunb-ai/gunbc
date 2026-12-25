@@ -47,7 +47,7 @@ use im::HashMap as HamtMap;
 use im::OrdSet;
 use im::Vector as RrbVector;
 
-use crate::cli_run::value_to_wire_json;
+use crate::cli_run::{value_to_wire_json, value_to_wire_json_at};
 pub use crate::std_execution_mode::{
     execution_mode_is_hermetic, execution_mode_is_record, execution_mode_is_wet_dispatch,
     ExecutionMode,
@@ -7801,6 +7801,17 @@ pub struct InterpContext {
     // declaration a written type name denotes; see `wire_type_declaration`.
     wire_type_index:
         std::cell::RefCell<Option<Rc<std::collections::HashMap<String, Vec<(String, Rc<Node>)>>>>>,
+    // The wire policy of a coproduct DECLARATION, resolved once per type: the emitter's policy
+    // function walks every module node of the closure to find the contract row that names it, so
+    // calling it per encoded value re-did that walk per value (on main the equivalent work was one
+    // index build per context). Keyed by "declaring.module::Coproduct". `None` = the declaration
+    // names no wire spelling at all.
+    wire_policy_index: std::cell::RefCell<
+        std::collections::HashMap<
+            String,
+            Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>>,
+        >,
+    >,
     // Parameter-name derivation is invariant per fn_node but was re-sliced from source spans
     // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
     // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
@@ -8296,6 +8307,7 @@ impl InterpContext {
             typed_module_by_path_fills: std::cell::Cell::new(0),
             type_decl_index: std::cell::RefCell::new(None),
             wire_type_index: std::cell::RefCell::new(None),
+            wire_policy_index: std::cell::RefCell::new(std::collections::HashMap::new()),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             match_arm_facts: std::cell::RefCell::new(HashMap::new()),
@@ -16682,21 +16694,14 @@ fn eval_record_lit(
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
 
-    // A context-typed brace literal carries no written type name, yet its wire form is still
-    // decided by its declaration. The inferred type supplies the module-qualified name, so the
-    // encoder never has a bare leaf to guess an owner from. (The root piece "a value carries its
-    // declaration's identity from the moment it is built" widens this to every literal; until it
-    // lands, this is the only place a record value learns its owner, and it changes the printed
-    // form and the portable digest of context-typed literals only.)
-    let type_name = if type_name.is_empty() {
-        match node.inferred.as_deref() {
-            Some(InferredNode::Resolved { node: ty, .. }) => declared_type_wire_name(ctx, ty),
-            _ => type_name,
-        }
-    } else {
-        type_name
-    };
-
+    // NO LABEL IS INVENTED HERE. The label a record literal carries is the name the program wrote
+    // (empty for a context-typed brace literal), exactly as on main: a value's printed form, its
+    // portable digest and `__type` in recorded fixtures are main's. What the WIRE form of a value
+    // is stays the business of the DECLARED TYPE at the place it is encoded, which the encoder
+    // threads down from the operation's declared parameter or response type
+    // (cli_run::value_to_wire_json_at); the root piece
+    // "a-value-carries-the-declaration-it-was-built-from" (#18761) is what would give the VALUE its
+    // declaration, and that is not this piece's call to make.
     if let Some(pe) = parent_enum {
         Ok(Value::Variant {
             type_name: ctx.sym(pe),
@@ -16771,8 +16776,255 @@ pub(crate) fn record_field_wire_key(
     }
 }
 
+/// THE DECLARED TYPE AT THE PLACE A VALUE IS ENCODED. THE RULE OF THIS PIECE: a place that declares
+/// a type decides that value's wire form — each field's `from` key and each coproduct's encoding come
+/// from THAT declaration, and the value's own label is consulted only where the place declares nothing
+/// (an anonymous operation output, a value a host built, a position no annotation names). Values
+/// therefore carry no invented labels: what a program wrote is what a value holds, so printing, the
+/// portable digest and `__type` in recorded fixtures are main's, byte for byte
+/// (gunbc.planning.piece.declared_wire_encodings_are_the_encodings_used).
+///
+/// It is a TYPE NODE — what an annotation or a declared field's resolved type says, which may be
+/// `T?` or `std.types.List<T>` — not the declaration item; `item` looks the declaration up by module
+/// and name, so a bare name never selects a declaration on its own.
+#[derive(Clone)]
+pub enum WirePlace {
+    Declared(Rc<Node>),
+    Undeclared,
+}
+
+/// The type constructors that carry their payload as a child type node and are not themselves the
+/// type whose fields or arms decide a wire form.
+const WIRE_STRUCTURED_LEAVES: [&str; 5] = ["Optional", "List", "Set", "Map", "Dict"];
+
+impl WirePlace {
+    /// The place whose DECLARATION is already in hand, resolved by module and name by the caller:
+    /// the same decision as a written type annotation, without a second look-up that could pick a
+    /// twin. `item`'s children are the type's fields, or its arms.
+    pub(crate) fn at_declaration(item: &Rc<Node>) -> Self {
+        WirePlace::Declared(item.clone())
+    }
+
+    /// The place an expression occupies: its resolved type, kept only when that type names something
+    /// the encoder can read a wire form from — a loaded declaration, or one of the structured
+    /// constructors around such a declaration. A place whose type this build cannot resolve declares
+    /// nothing usable, so it stays `Undeclared` rather than refusing a program that merely sends a
+    /// value; the encoder then falls back to the value's label, as main's did.
+    pub(crate) fn at_expr(node: &Rc<Node>, ctx: &InterpContext) -> Self {
+        match node.inferred.as_deref() {
+            Some(InferredNode::Resolved { node: ty }) => WirePlace::from_type_node(ty, ctx),
+            _ => WirePlace::Undeclared,
+        }
+    }
+
+    /// The place a program DECLARES BY SHAPE: a transport's `body:` property or an operation's
+    /// `output { ... }` block, whose own children are the fields written there. Each field's key is
+    /// the one written on it (`from` renames it, as everywhere), and each field's declared type is
+    /// what inference resolved for it — so a body field carrying a coproduct is encoded under that
+    /// coproduct's declaration even though the body itself names no type. A place that writes no
+    /// fields declares nothing.
+    pub(crate) fn at_shape(node: &Rc<Node>) -> Self {
+        if node.children.is_empty() {
+            return WirePlace::Undeclared;
+        }
+        WirePlace::Declared(node.clone())
+    }
+
+    fn from_type_node(ty: &Rc<Node>, ctx: &InterpContext) -> Self {
+        let leaf = authored_name_at(ctx.si(), ty.clone())
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if WIRE_STRUCTURED_LEAVES.contains(&leaf.as_str()) {
+            return WirePlace::Declared(ty.clone());
+        }
+        // A node that writes its own fields or arms declares them, whoever it is named after: an
+        // operation's inferred output node is named after the OPERATION, and a `type` of that name
+        // elsewhere in the closure must not supply the keys (see `field_owner`).
+        if !ty.children.is_empty() {
+            return WirePlace::Declared(ty.clone());
+        }
+        match wire_type_declaration(ctx, &declared_type_wire_name(ctx, ty)) {
+            WireTypeDeclaration::Found { .. } => WirePlace::Declared(ty.clone()),
+            // The annotation names no declaration this closure loads: nothing to decide, and no
+            // ground to refuse a program on. `record_field_wire_key` refuses when a VALUE claims a
+            // type that is not there; an unresolvable annotation is the program's own business.
+            _ => WirePlace::Undeclared,
+        }
+    }
+
+    /// The node whose CHILDREN are the fields (or arms) of this place: the declaration the place
+    /// names, when it names one; else the node itself, when the place declares its fields by shape
+    /// (a `body:` property, an `output { }` block, a written record literal). One place, one owner:
+    /// nothing here ever searches the closure by a short name.
+    fn field_owner(&self, ctx: &InterpContext) -> Option<Rc<Node>> {
+        // THE PLACE'S OWN FIELDS FIRST. A place that writes its fields (an `output { }` block, a
+        // `body:` property, a written literal) declares them itself; going out to a NAME first could
+        // hand the decision to an unrelated type that happens to share the name -- an operation's
+        // inferred output node is named after the operation, and `type Fetch` beside it must not
+        // supply the keys. Only a place that writes nothing (a bare type reference) asks its
+        // declaration.
+        if let WirePlace::Declared(node) = self {
+            if !node.children.is_empty() {
+                return Some(node.clone());
+            }
+        }
+        match self.declaration(ctx) {
+            Some((_, _, item)) => Some(item),
+            std::option::Option::None => None,
+        }
+    }
+
+    /// The declaration this place denotes, by module and name. `Undeclared`, and a place naming a
+    /// structured constructor or no loaded declaration, give `None`.
+    pub(crate) fn declaration(&self, ctx: &InterpContext) -> Option<(String, String, Rc<Node>)> {
+        let ty = match self {
+            WirePlace::Declared(ty) => ty,
+            WirePlace::Undeclared => return None,
+        };
+        let leaf = authored_name_at(ctx.si(), ty.clone())
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if WIRE_STRUCTURED_LEAVES.contains(&leaf.as_str()) {
+            return None;
+        }
+        match wire_type_declaration(ctx, &declared_type_wire_name(ctx, ty)) {
+            WireTypeDeclaration::Found { module, item } => Some((module, leaf, item)),
+            _ => None,
+        }
+    }
+
+    /// `T?` at a place puts its payload's declaration around the present value.
+    pub(crate) fn optional_payload(&self, ctx: &InterpContext) -> WirePlace {
+        if self.declares_optional(ctx) {
+            self_under_leaf(self, "Optional", ctx, |ty| ty.children.first())
+        } else {
+            // Resolution has flattened the `?` already, so this place's own type IS the
+            // payload: the place passes through rather than being dropped to no place.
+            self.clone()
+        }
+    }
+
+    /// The element of `std.types.List<T>` / `Set<T>`, or the value of `Map<K, V>`: whatever this
+    /// place puts inside a JSON array or object as a whole.
+    pub(crate) fn element(&self, ctx: &InterpContext) -> WirePlace {
+        match self {
+            WirePlace::Declared(ty) => {
+                let leaf = authored_name_at(ctx.si(), ty.clone())
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                let child = if leaf == "Map" || leaf == "Dict" {
+                    ty.children.last()
+                } else if leaf == "List" || leaf == "Set" {
+                    ty.children.first()
+                } else {
+                    None
+                };
+                match child {
+                    Some(node) => WirePlace::Declared(node.clone()),
+                    std::option::Option::None => WirePlace::Undeclared,
+                }
+            }
+            WirePlace::Undeclared => WirePlace::Undeclared,
+        }
+    }
+
+    /// The place a FIELD of this declared type occupies, with the key its declaration gives it:
+    /// `Some` when this place DECLARES the field (its type, and its `from` key if it writes one —
+    /// without one, the name written at the place IS the key), `None` when it does not name the
+    /// field at all. The distinction matters: a field the place declares but does not rename must
+    /// keep the place's name, and must not fall back to the value's label, which could name another
+    /// type with a rename of its own.
+    pub(crate) fn field(
+        &self,
+        field: &str,
+        ctx: &InterpContext,
+    ) -> Option<(WirePlace, Option<String>)> {
+        let item = self.field_owner(ctx)?;
+        let si = ctx.si();
+        let f = item
+            .children
+            .iter()
+            .find(|f| authored_name_at(si.clone(), (*f).clone()) == field)?;
+        Some((
+            match f.inferred.as_deref() {
+                Some(InferredNode::Resolved { node }) => WirePlace::from_type_node(node, ctx),
+                _ => WirePlace::Undeclared,
+            },
+            extract_from_key(f, ctx),
+        ))
+    }
+
+    /// Does this place declare `T?`, i.e. is the value at it an Optional whatever its label says?
+    pub(crate) fn declares_optional(&self, ctx: &InterpContext) -> bool {
+        match self {
+            WirePlace::Declared(node) => {
+                authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("Optional")
+            }
+            WirePlace::Undeclared => false,
+        }
+    }
+
+    /// The place a PAYLOAD field of arm `arm` of this declared coproduct occupies, with its key.
+    pub(crate) fn arm_field(
+        &self,
+        arm: &str,
+        field: &str,
+        ctx: &InterpContext,
+    ) -> Option<(WirePlace, Option<String>)> {
+        let item = self.field_owner(ctx)?;
+        let si = ctx.si();
+        let arm_node = item
+            .children
+            .iter()
+            .find(|a| authored_name_at(si.clone(), (*a).clone()) == arm)?;
+        let f = arm_node
+            .children
+            .iter()
+            .find(|f| authored_name_at(si.clone(), (*f).clone()) == field)?;
+        Some((
+            match f.inferred.as_deref() {
+                Some(InferredNode::Resolved { node }) => WirePlace::from_type_node(node, ctx),
+                _ => WirePlace::Undeclared,
+            },
+            extract_from_key(f, ctx),
+        ))
+    }
+}
+
+/// `T?`-shaped places hand their child to the payload; every other place declares nothing here.
+fn self_under_leaf(
+    place: &WirePlace,
+    leaf_wanted: &str,
+    ctx: &InterpContext,
+    pick: impl Fn(&Rc<Node>) -> Option<&Rc<Node>>,
+) -> WirePlace {
+    match place {
+        WirePlace::Declared(ty) => {
+            let leaf = authored_name_at(ctx.si(), ty.clone())
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            if leaf != leaf_wanted {
+                return WirePlace::Undeclared;
+            }
+            match pick(ty) {
+                Some(node) => WirePlace::Declared(node.clone()),
+                std::option::Option::None => WirePlace::Undeclared,
+            }
+        }
+        WirePlace::Undeclared => WirePlace::Undeclared,
+    }
+}
+
 /// The module-qualified authored name of a type declaration, when its module is known.
-fn declared_type_wire_name(ctx: &InterpContext, ty: &Rc<Node>) -> String {
+pub(crate) fn declared_type_wire_name(ctx: &InterpContext, ty: &Rc<Node>) -> String {
     let si = ctx.si();
     let leaf = authored_name_at(si.clone(), ty.clone());
     match crate::data_initializer_identity::module_path_for_type_decl_node(ctx, ty, &si) {
@@ -23272,8 +23524,16 @@ fn dispatch_rest(
         match find_property(transport.properties.clone(), "body".to_string(), si.clone()) {
             Some(body_node) => {
                 let body_val = eval_expr(&body_node, param_env, ctx)?;
+                // THE BODY IS ENCODED AT THE PLACE IT OCCUPIES: where the transport declares the
+                // body's type, that declaration gives every field key and every coproduct encoding
+                // down the whole tree; where it declares none, the value's own label decides, as on
+                // main (cli_run::value_to_wire_json_at).
+                let place = match WirePlace::at_expr(&body_node, ctx) {
+                    WirePlace::Undeclared => WirePlace::at_shape(&body_node),
+                    declared => declared,
+                };
                 Some(
-                    value_to_wire_json(&body_val, ctx)
+                    value_to_wire_json_at(&body_val, ctx, place)
                         .map_err(|msg| InterpError::TypeError { msg })?,
                 )
             }
@@ -24527,16 +24787,10 @@ pub(crate) fn wire_coproduct_policy(
     coproduct_name: &str,
     coproduct: &Rc<Node>,
 ) -> Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde> {
-    use crate::v1_compiler_emit_rust::coproduct_wire_policy_for_declaration;
-    let module_nodes: im::Vector<Rc<Node>> =
-        ctx.modules.iter().map(|tm| tm.module.clone()).collect();
-    coproduct_wire_policy_for_declaration(
-        coproduct_name.to_string(),
-        Rc::clone(coproduct),
-        declaring_module.to_string(),
-        Rc::new(module_nodes),
-        ctx.si(),
-    )
+    match wire_declared_coproduct_policy(ctx, declaring_module, coproduct_name, coproduct) {
+        Some(policy) => policy,
+        std::option::Option::None => crate::v1_compiler_emit_rust::rust_tagged_object_policy(),
+    }
 }
 
 /// The policy ONLY when a contract declares one — the row naming this coproduct, or its declaring
@@ -24550,15 +24804,24 @@ pub(crate) fn wire_declared_coproduct_policy(
     coproduct: &Rc<Node>,
 ) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
     use crate::v1_compiler_emit_rust::declared_coproduct_wire_policy_for_declaration;
+    let key = format!("{declaring_module}::{coproduct_name}");
+    if let Some(found) = ctx.wire_policy_index.borrow().get(&key) {
+        return found.clone();
+    }
     let module_nodes: im::Vector<Rc<Node>> =
         ctx.modules.iter().map(|tm| tm.module.clone()).collect();
-    declared_coproduct_wire_policy_for_declaration(
+    let policy = declared_coproduct_wire_policy_for_declaration(
         coproduct_name.to_string(),
         Rc::clone(coproduct),
         declaring_module.to_string(),
         Rc::new(module_nodes),
         ctx.si(),
-    )
+    );
+    // The one cache: a second ask for the same type never re-walks the closure.
+    ctx.wire_policy_index
+        .borrow_mut()
+        .insert(key, policy.clone());
+    policy
 }
 
 fn json_kind(json: &serde_json::Value) -> &'static str {
@@ -24735,36 +24998,17 @@ fn decode_json_by_declared_type(
                     fields.insert(ck, decoded);
                 }
             }
-            // A nested record of a DECLARED type keeps its declaration. Stored as an anonymous map
-            // it lost the owner, so a program that reads an answer and sends it on re-encoded every
-            // renamed field under its AUTHORED name: gunbc.auth.dedicated_federation_provision
-            // forwarded a WifOidcWire and sent `issuer_uri` where the declaration says `issuerUri`.
-            let label = declared_type_wire_name(ctx, ty);
-            let mut pairs: Vec<(Symbol, Value)> = fields
-                .iter()
-                .filter_map(|(k, v)| match k.value_ref() {
-                    Value::Str(text) => Some((ctx.sym(text), v.clone())),
-                    _ => None,
-                })
-                .collect();
-            pairs.sort_unstable_by_key(|(k, _)| k.0);
-            return Ok(Value::Record {
-                type_name: ctx.sym(&label),
-                fields: Rc::new(pairs),
-            });
+            // A nested record of a declared reply stays an anonymous MAP, as on main. The encoder,
+            // not the value, owns the wire form: a program that reads an answer and sends it on gets
+            // its keys from the DECLARED TYPE at the place it sends (cli_run::value_to_wire_json_at),
+            // so `issuer_uri` in the map comes out as `issuerUri` without the value gaining a label
+            // it never had.
+            return Ok(map_value(fields));
         }
     }
     Ok(json_to_value(json, ctx))
 }
 
-/// READ a nullary coproduct member under the encoding its DECLARATION declares — the same
-/// `RustEnumWireSerde` the emitter writes into the generated enum's serde attributes, so a declared
-/// `StringVariant` answers as a JSON string spelled by the declared naming, and the default form
-/// answers as `{"_variant": "Arm"}`. Before this the reader compared the encoding and naming nodes
-/// by their SHORT names, so a row written with its full path (`std.serialization.StringVariant`,
-/// which is how main authors them) matched nothing and every declared coproduct refused.
-/// A contract that cannot be applied refuses at the contract, naming it; it never falls back to the
-/// default form (gunbc.design_argument::fail_closed).
 /// READ a nullary coproduct member under the encoding its DECLARATION declares — the same
 /// `RustEnumWireSerde` the emitter writes into the generated enum's serde attributes, so a declared
 /// `StringVariant` answers as a JSON string spelled by the declared naming. Before this the reader
@@ -35715,14 +35959,149 @@ mod forwarded_answer_wire_key_tests {
             }
             other => panic!("the exchange answered, got {other:?}"),
         };
-        let json = crate::cli_run::value_to_wire_json(answer, &ctx).expect("forward the answer");
+        // THE PLACE DECIDES. `Fetch`'s `output { oidc: FetchedOidc }` block is the place this answer
+        // occupies: it names the field's type, so `oidc` is keyed by what is written there and the
+        // nested map is keyed by `FetchedOidc`'s own declaration. The fixture also declares an
+        // UNRELATED `type Fetch` whose `oidc` renames to `oidcRenamed` and whose nested type renames
+        // to `wrongIssuer` -- the answer is labelled with the operation's NAME (as on main), so if the
+        // label were allowed to decide, that other type's keys would go out silently.
+        // The place IS the operation's declared output type: the `output { oidc: FetchedOidc }`
+        // block, as inference resolved it -- the same route the interpreter takes when it DECODES the
+        // answer, so reading and sending ask the same declaration. Its name is the operation's name,
+        // which is exactly why the place's own fields win over any look-up by name.
+        let json =
+            crate::cli_run::value_to_wire_json_at(&answer, &ctx, WirePlace::at_expr(&op, &ctx))
+                .expect("forward the answer");
         assert_eq!(
             json,
             serde_json::json!({
                 "oidc": { "issuerUri": "https://issuer.example", "name": "n" }
             }),
-            "the nested record keeps the keys its own declaration renames, and the operation name's \
-             type contributes nothing: `oidc`, not `oidcRenamed`; `issuerUri`, not `issuer_uri`"
+            "the place's declaration gives both keys: `oidc`, not `oidcRenamed`; `issuerUri`, not \
+             `issuer_uri` (the shape gunbc.auth.dedicated_federation_provision forwards)"
+        );
+        // AN OPERATION'S NAME IS NO TYPE, AND THE PLACE OUTRANKS IT. The same value, labelled with
+        // the OPERATION's name `Fetch` (which is what an answer built by a host can carry, and what
+        // `type Fetch` is named after): at the operation's declared place the keys still come from the
+        // `output { }` block -- `oidc`, `issuerUri` -- because the place's own fields outrank any
+        // look-up by name. Where nothing is declared the label decides, as on main: that is the gap
+        // the root piece `a-value-carries-the-declaration-it-was-built-from` (#18761) closes, pinned
+        // here so that it is visible rather than silent.
+        let nested = match &answer {
+            Value::Record { fields, .. } => fields
+                .iter()
+                .find(|(k, _)| ctx.resolve(*k) == "oidc")
+                .expect("the answer carries its oidc field")
+                .1
+                .clone(),
+            other => panic!("the answer is a record, got {other:?}"),
+        };
+        let mislabelled = Value::Record {
+            type_name: ctx.sym("Fetch"),
+            fields: Rc::new(vec![(ctx.sym("oidc"), nested)]),
+        };
+        assert_eq!(
+            crate::cli_run::value_to_wire_json_at(
+                &mislabelled,
+                &ctx,
+                WirePlace::at_expr(&op, &ctx),
+            )
+            .expect("the place still decides over a misleading label"),
+            serde_json::json!({
+                "oidc": { "issuerUri": "https://issuer.example", "name": "n" }
+            }),
+            "the place outranks the label: an unrelated `type Fetch` supplies nothing"
+        );
+        assert_eq!(
+            crate::cli_run::value_to_wire_json(&mislabelled, &ctx)
+                .expect("the same value from an undeclared place"),
+            serde_json::json!({
+                "oidcRenamed": { "issuer_uri": "https://issuer.example", "name": "n" }
+            }),
+            "with no place nothing is invented: a forwarded map keeps its keys, as on main \
+             -- the gap the root piece a-value-carries-the-declaration-it-was-built-from closes"
+        );
+    }
+}
+
+#[cfg(test)]
+mod unnamed_literal_printing_tests {
+    use super::{list_value, value_depth_guarded, InterpContext, Value};
+    use std::rc::Rc;
+
+    // THE VALUE IS MAIN'S. A record built from a literal WITHOUT a written type name keeps the empty
+    // label main gave it: nothing is invented at construction, so the printed form, the portable
+    // digest (`PortableValue::Record` digests `type_name`) and `__type` in a recorded fixture are
+    // byte for byte what main produced. What the WIRE form of that value is gets decided at the place
+    // it is encoded, by the declaration there (cli_run::value_to_wire_json_at). Labelling a
+    // context-typed literal at construction -- the first attempt at this piece -- turns this red.
+    fn strip_labels(value: &Value, ctx: &InterpContext) -> Value {
+        value_depth_guarded(|| match value {
+            Value::Record { fields, .. } => Value::Record {
+                type_name: ctx.sym(""),
+                fields: Rc::new(
+                    fields
+                        .iter()
+                        .map(|(k, v)| (*k, strip_labels(v, ctx)))
+                        .collect(),
+                ),
+            },
+            Value::Variant {
+                variant_name,
+                fields,
+                ..
+            } => Value::Variant {
+                type_name: ctx.sym(""),
+                variant_name: *variant_name,
+                fields: Rc::new(
+                    fields
+                        .iter()
+                        .map(|(k, v)| (*k, strip_labels(v, ctx)))
+                        .collect(),
+                ),
+            },
+            Value::List(items) => {
+                let kept: Vec<Value> = items.iter().map(|v| strip_labels(v, ctx)).collect();
+                list_value(kept)
+            }
+            other => other.clone(),
+        })
+    }
+
+    #[test]
+    fn a_context_typed_literal_is_printed_as_main_printed_it() {
+        let root = crate::cli_run::workspace_root();
+        let roots = vec![
+            root.join("dag").display().to_string(),
+            root.join("src/v2").display().to_string(),
+        ];
+        let entry = root
+            .join("dag/test/fixture/wire_body_encoding_types.dag")
+            .display()
+            .to_string();
+        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &["w_context_typed_deny_rule"],
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("the fixture resolves");
+        let built = crate::cli_run::run_named_function(&ctx, "w_context_typed_deny_rule", &[])
+            .expect("the fixture function runs");
+        // The same value with every label emptied is exactly the value main built
+        // (`record_lit_type_name_at(..).unwrap_or_default()`), so equality says: this piece changed
+        // nothing about the value.
+        assert_eq!(
+            format!("{built}"),
+            format!("{}", strip_labels(&built, &ctx)),
+            "a context-typed literal carries no invented label: what is printed is what main printed"
+        );
+        assert_eq!(
+            format!("{built:?}"),
+            format!("{:?}", strip_labels(&built, &ctx)),
+            "and the same for the form a recorded fixture or a portable digest sees"
         );
     }
 }

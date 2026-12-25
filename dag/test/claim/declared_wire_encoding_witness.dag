@@ -173,8 +173,8 @@ fn uncontracted_refusal_cause(body: String) -> String {
 }
 
 test fn a_coproduct_that_declares_no_wire_spelling_refuses_whatever_the_shape() -> Bool {
-  let as_string = uncontracted_refusal_cause(body: "{\"which\":\"Alpha\"}")
-  let as_default_object = uncontracted_refusal_cause(body: "{\"which\":{\"_variant\":\"Alpha\"}}")
+  let as_string = uncontracted_refusal_cause(body: "{\"which\":\"First\"}")
+  let as_default_object = uncontracted_refusal_cause(body: "{\"which\":{\"_variant\":\"First\"}}")
   string_contains(s: as_string, pattern: "wire spelling is undeclared")
     && string_contains(s: as_default_object, pattern: "wire spelling is undeclared")
 }
@@ -326,3 +326,63 @@ fn hand_mapped_conclusion_labels_agree() -> Bool {
 test fn the_hand_mapped_check_labels_are_the_declared_naming_and_are_not_encoded_twice() -> Bool {
   hand_mapped_status_labels_agree() && hand_mapped_conclusion_labels_agree()
 }
+
+fn read_message_kind(body: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: [fixture_for(operation: "ReadMessageKind", body: body)]),
+    subject: fn(_scope) {
+      match test.fixture.declared_wire_encoding_probe.test.DeclaredWireProbe.ReadMessageKind() {
+        extdeps.transports.rest.RestAnswered { answer } =>
+          test.fixture.declared_wire_encoding_probe.message_kind_label(k: answer.kind)
+        extdeps.transports.rest.RestRefused { refusal: _ } => "refused"
+      }
+    }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => "witness-refused"
+    WitnessInterrupted { at: _, route: _, state: _ } => "witness-interrupted"
+  }
+}
+
+test fn a_strip_prefix_naming_reads_the_spelling_it_strips_to() -> Bool {
+  read_message_kind(body: "{\"kind\":\"text\"}") == "text"
+}
+
+data strip_affix_row_source: String = "module dw_strip_affix\n\ntype MessageKind = MessageKindText | MessageKindImage\n\ndata message_kind_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_strip_affix\", decl_name: \"MessageKind\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: \"MessageKind\" } }\n}\n"
+
+test data a_strip_affix_naming_is_the_rename_the_emitted_variant_carries: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(strip_affix_row_source)),
+    "src/dw_strip_affix.rs",
+    ["#[serde(rename = \"text\")]", "#[serde(rename = \"image\")]"],
+    ["tag = \"_variant\""]
+  )
+
+data tagged_payload_row_source: String = "module dw_tagged_payload\n\ntype Tagged = TextArm { text: String } | NumberArm { number: Int }\n\ndata tagged_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_tagged_payload\", decl_name: \"Tagged\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.InternallyTaggedObject { tag_field: \"kind\", naming: std.serialization.SnakeCase }\n}\n"
+
+test data an_internally_tagged_row_tags_with_the_declared_field_and_names_as_declared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(tagged_payload_row_source)),
+    "src/dw_tagged_payload.rs",
+    ["#[serde(tag = \"kind\")]", "rename_all = \"snake_case\""],
+    ["tag = \"_variant\""]
+  )
+
+data tagged_nullary_row_source: String = "module dw_tagged_nullary\n\ntype Marker = Present | Absent\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: std.decl_ref.DeclarationRef { module_path: \"dw_tagged_nullary\", decl_name: \"Marker\", field: std.decl_ref.WholeDeclaration },\n  encoding: std.serialization.InternallyTaggedObject { tag_field: \"kind\", naming: std.serialization.SnakeCase }\n}\n"
+
+test data an_internally_tagged_row_over_a_nullary_coproduct_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(tagged_nullary_row_source)),
+    "src/dw_tagged_nullary.rs",
+    ["compile_error!(\"CoproductWireContract InternallyTaggedObject carries no payload for the nullary coproduct: Marker\")"],
+    ["#[serde(tag = \"kind\")]"]
+  )
+
+data row_names_by_reference_source: String = "module dw_row_reference\n\ntype Marker = Here | Gone\n\ndata marker_target: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: \"dw_row_reference\", decl_name: \"Marker\", field: std.decl_ref.WholeDeclaration)\n\ndata marker_wire_contract: std.serialization.CoproductWireContract = {\n  coproduct: marker_target,\n  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }\n}\n"
+
+test data a_row_whose_coproduct_is_a_reference_refuses_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(row_names_by_reference_source)),
+    "src/dw_row_reference.rs",
+    ["compile_error!(\"the CoproductWireContract row data marker_wire_contract in module dw_row_reference does not name its coproduct with a literal DeclarationRef\")"],
+    ["#[serde(rename_all = \"snake_case\")]"]
+  )

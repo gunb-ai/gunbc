@@ -1841,8 +1841,20 @@ fn wire_policy_internally_tagged(coproduct_name: String, arm_names: List<String>
   if naming_policy.error_message != none {
     naming_policy
   } else {
+    // The tag attribute and the naming attribute are SEPARATE facts of the same declaration, and
+    // both have to reach the emitted enum: an InternallyTaggedObject whose naming is SnakeCase
+    // spells its tag values snake_cased ("user", not "UserMessage"), which is what the Anthropic
+    // and OpenAI message rows declare. Dropping the naming attribute here left the tag values at
+    // their authored spelling for every internally tagged row.
+    let tag_attr = concat("#[serde(tag = \"", concat(tag_field, "\")]"))
+    let enum_attr =
+      if naming_policy.enum_attr == "" {
+        tag_attr
+      } else {
+        concat(tag_attr, concat(" ", naming_policy.enum_attr))
+      }
     let policy = rust_serde_policy_with_form(
-      enum_attr: concat("#[serde(tag = \"", concat(tag_field, "\")]")),
+      enum_attr: enum_attr,
       rename_prefix: naming_policy.rename_prefix,
       rename_suffix: naming_policy.rename_suffix,
       rename_style: naming_policy.rename_style,

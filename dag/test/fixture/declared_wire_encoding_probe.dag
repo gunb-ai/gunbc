@@ -19,7 +19,19 @@ data unshaped_wire_contract: std.serialization.CoproductWireContract = {
   encoding: std.serialization.UntaggedVariant
 }
 
-type Uncontracted = Alpha | Beta
+type MessageKind = MessageKindText | MessageKindImage
+
+data message_kind_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.declared_wire_encoding_probe", decl_name: "MessageKind", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "MessageKind" } }
+}
+
+type Tagged = TextArm { text: String } | NumberArm { number: Int }
+
+data tagged_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.declared_wire_encoding_probe", decl_name: "Tagged", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "kind", naming: std.serialization.SnakeCase }
+}
 
 type SameName = Alpha | Beta
 
@@ -41,7 +53,11 @@ type UnshapedShape {
 }
 
 type UncontractedShape {
-  which: Uncontracted
+  which: test.fixture.declared_wire_encoding_probe_uncontracted.Uncontracted
+}
+
+type MessageKindShape {
+  kind: MessageKind
 }
 
 type SameNameShape {
@@ -67,11 +83,30 @@ fn build_state_label(s: BuildState) -> String {
   }
 }
 
-fn uncontracted_label(u: Uncontracted) -> String {
+fn uncontracted_label(u: test.fixture.declared_wire_encoding_probe_uncontracted.Uncontracted) -> String {
   match u {
-    Alpha => "alpha"
-    Beta => "beta"
+    test.fixture.declared_wire_encoding_probe_uncontracted.First => "first"
+    test.fixture.declared_wire_encoding_probe_uncontracted.Second => "second"
   }
+}
+
+fn message_kind_label(k: MessageKind) -> String {
+  match k {
+    MessageKindText => "text"
+    MessageKindImage => "image"
+  }
+}
+
+fn w_verdict_sent() -> Verdict {
+  Approve
+}
+
+fn w_message_kind_sent() -> MessageKind {
+  MessageKindText
+}
+
+fn w_tagged_sent() -> Tagged {
+  TextArm { text: "hi" }
 }
 
 fn same_name_label(s: SameName) -> String {
@@ -124,7 +159,7 @@ service test.DeclaredWireProbe {
 
   operation ReadUncontracted {
     output {
-      which: Uncontracted
+      which: test.fixture.declared_wire_encoding_probe_uncontracted.Uncontracted
     }
     readonly
     transport rest { method: GET, path: "/answer" }
@@ -138,6 +173,15 @@ service test.DeclaredWireProbe {
     readonly
     transport rest { method: GET, path: "/answer" }
     response { 200 => SameNameShape }
+  }
+
+  operation ReadMessageKind {
+    output {
+      kind: MessageKind
+    }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => MessageKindShape }
   }
 
   operation ReadIssueState {

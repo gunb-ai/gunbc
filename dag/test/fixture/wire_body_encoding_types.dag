@@ -101,3 +101,36 @@ fn w_fetch_answer() -> String {
     extdeps.transports.rest.RestRefused { refusal: _ } => "refused"
   }
 }
+
+type WireLeafRenamed {
+  inner_value: String from "innerValue"
+  note: String?
+}
+
+type WireBranchRenamed {
+  leaves: std.types.List<WireLeafRenamed> from "leafList"
+  head: WireLeafRenamed? from "theHead"
+}
+
+fn w_renamed_places() -> WireBranchRenamed {
+  {
+    leaves: [{ inner_value: "a", note: "n" }],
+    head: std.optional.Present { value: { inner_value: "b", note: none } }
+  }
+}
+
+type WireRegistryEntry {
+  id: String from ".id"
+  registry_url: String from "registry-url"
+}
+
+data registry_entry: WireRegistryEntry = { id: "i", registry_url: "u" }
+
+data branch_renamed: WireBranchRenamed = {
+  leaves: [{ inner_value: "a", note: "n" }],
+  head: std.optional.Present { value: { inner_value: "b", note: none } }
+}
+
+fn w_data_registry_entry() -> WireRegistryEntry { registry_entry }
+
+fn w_data_renamed_places() -> WireBranchRenamed { branch_renamed }
