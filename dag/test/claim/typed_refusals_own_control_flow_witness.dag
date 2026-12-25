@@ -409,6 +409,23 @@ test fn a_carrier_with_no_realization_row_gives_the_use_site_no_value() -> Bool 
   }
 }
 
+fn typed_refusals_expected_bool_value_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_bool_literal_atom } },
+    children: [
+      authored_edge(
+        name: ^target_value_expression_field_value,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_bool_true } },
+          children: [],
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+        }
+      )
+    ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
 test fn a_carrier_with_a_realization_row_gives_the_use_site_a_value() -> Bool {
   match v2.compiler.translate.translate_atom_realization_value_from_source_at_use_site(
     source: v2.std.compilers.target_model.target_value_expression_bool_atom(value: true),
@@ -416,7 +433,8 @@ test fn a_carrier_with_a_realization_row_gives_the_use_site_a_value() -> Bool {
     target: realization_catalog_target_model(),
     use_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   ) {
-    v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: value }, diagnostics: _ } =>
+      same_node(a: value, b: typed_refusals_expected_bool_value_node())
     v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
