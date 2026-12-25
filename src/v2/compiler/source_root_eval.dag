@@ -1880,10 +1880,18 @@ fn native_import_target_attribution(context: NativeTestContext, module: v2.std.q
   }
 }
 
+fn native_import_target_refused_diagnostic(file: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^native_prepare_reason_import_target_file_refused,
+    at: v2.std.diagnostic.Textual { file: file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+  }
+}
+
 fn native_import_target_refusal_diagnostics(target: v2.compiler.native_test_vocabulary.NativeTestFileRefusal, resolver: v2.std.diagnostic.NonEmptyDiagnostics) -> v2.std.diagnostic.NonEmptyDiagnostics {
   let at = v2.std.diagnostic.Textual { file: target.path, extent: v2.std.diagnostic.WholeFile }
   v2.std.diagnostic.NonEmptyDiagnostics {
-    head: v2.std.diagnostic.Diagnostic { reason: ^native_prepare_reason_import_target_file_refused, at: at, correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary } },
+    head: native_import_target_refused_diagnostic(file: target.path),
     tail: std.algebra.list_append(
       left: [v2.std.diagnostic.Diagnostic { reason: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: target), at: at, correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary } }, resolver.head],
       right: resolver.tail
@@ -2956,7 +2964,7 @@ fn native_census_cause_groups_add_resolve_refused(
 ) -> NativeCensusCauseGroups {
   match cascade {
     NativeCensusCascadeMemberOf { root: root, root_reason: root_reason } =>
-      native_census_cause_groups_add_cascade_member(groups: groups, entry: entry, root: root, root_reason: root_reason, positions: positions, member_diagnostic: first.head)
+      native_census_cause_groups_add_cascade_member(groups: groups, entry: entry, root: root, root_reason: root_reason, positions: positions, member_diagnostic: native_import_target_refused_diagnostic(file: root))
     NativeCensusCascadeNone =>
       if native_census_chain_ends_at_declarer(chain: first) && std.algebra.fold_list(xs: rest, empty: true, cons: fn(all, c) { all && native_census_chain_ends_at_declarer(chain: c) }) {
         match native_census_chain_cascade(closure: closure, chain: first, attribution: attribution) {
