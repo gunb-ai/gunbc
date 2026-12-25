@@ -97,11 +97,10 @@ fn unchanged_except_row(source_plus: String, source_base: String, diagnostic_cla
   )
 }
 
-fn admitted_with_no_diagnostic_change(source: String, census_valid_src: String, inserted_field: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn refused_with_exactly_one_fieldnotfound_row(source: String, census_valid_src: String, inserted_field: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: fx(source: source), source_b: census_valid_src, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_histograms_equal()),
-    gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: fx(source: source), source_b: census_valid_src, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()),
-    field_not_found_row(source: source, field: inserted_field, k: 0),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: fx(source: source), source_b: census_valid_src, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_differ_by_exactly_key(diagnostic_class: "FieldNotFound", subject_name: inserted_field)),
+    field_not_found_row(source: source, field: inserted_field, k: 1),
   ])
 }
 
@@ -142,38 +141,39 @@ test fn the_admissible_payload_arm_constructor_is_accepted() -> gunbc.instrument
   ])
 }
 
-test fn a_payload_arm_literal_carrying_one_excess_field_is_admitted_with_no_diagnostic_change() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admitted_with_no_diagnostic_change(source: census_one_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_alpha")
+test fn a_payload_arm_literal_carrying_one_excess_field_is_refused_with_exactly_one_fieldnotfound_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refused_with_exactly_one_fieldnotfound_row(source: census_one_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_alpha")
 }
 
-test fn a_second_distinct_excess_field_name_is_admitted_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admitted_with_no_diagnostic_change(source: census_second_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_beta")
+test fn a_second_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refused_with_exactly_one_fieldnotfound_row(source: census_second_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_beta")
 }
 
-test fn a_third_distinct_excess_field_name_is_admitted_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admitted_with_no_diagnostic_change(source: census_third_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_gamma")
+test fn a_third_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refused_with_exactly_one_fieldnotfound_row(source: census_third_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_gamma")
 }
 
-test fn a_fourth_distinct_excess_field_name_is_admitted_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admitted_with_no_diagnostic_change(source: census_fourth_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_delta")
+test fn a_fourth_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refused_with_exactly_one_fieldnotfound_row(source: census_fourth_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_delta")
 }
 
-test fn four_excess_fields_at_once_are_admitted_with_no_diagnostic_change() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn four_excess_fields_at_once_are_refused_one_fieldnotfound_row_each() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    admitted_with_no_diagnostic_change(source: census_four_at_once_src, census_valid_src: census_valid_src, inserted_field: "excess_alpha"),
-    field_not_found_row(source: census_four_at_once_src, field: "excess_beta", k: 0),
-    field_not_found_row(source: census_four_at_once_src, field: "excess_gamma", k: 0),
-    field_not_found_row(source: census_four_at_once_src, field: "excess_delta", k: 0),
+    refused_with_exactly_one_fieldnotfound_row(source: census_four_at_once_src, census_valid_src: census_valid_src, inserted_field: "excess_alpha"),
+    field_not_found_row(source: census_four_at_once_src, field: "excess_beta", k: 1),
+    field_not_found_row(source: census_four_at_once_src, field: "excess_gamma", k: 1),
+    field_not_found_row(source: census_four_at_once_src, field: "excess_delta", k: 1),
+    total_delta_row(source_a: census_four_at_once_src, source_b: census_valid_src, k: 4),
   ])
 }
 
-test fn an_arbitrary_nowhere_declared_field_on_the_payload_arm_is_also_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admitted_with_no_diagnostic_change(source: census_sentinel_src, census_valid_src: census_valid_src, inserted_field: "__payload_arm_excess_field_probe")
+test fn an_arbitrary_nowhere_declared_field_on_the_payload_arm_is_also_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refused_with_exactly_one_fieldnotfound_row(source: census_sentinel_src, census_valid_src: census_valid_src, inserted_field: "__payload_arm_excess_field_probe")
 }
 
-test fn an_excess_field_initializer_is_analysed_even_though_the_field_is_discarded() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn an_excess_field_initializer_is_analysed_although_the_field_itself_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    field_not_found_row(source: census_undefined_initializer_src, field: sentinel_field, k: 0),
+    field_not_found_row(source: census_undefined_initializer_src, field: sentinel_field, k: 1),
     located_blocking_row(
       source: census_valid_src,
       diagnostic_class: "InternalError",
@@ -186,14 +186,8 @@ test fn an_excess_field_initializer_is_analysed_even_though_the_field_is_discard
       subject_name: "function:totally_undefined_fn_zz",
       k: 1
     ),
-    total_delta_row(source_a: census_undefined_initializer_src, source_b: census_valid_src, k: 1),
-    blocking_delta_row(source_a: census_undefined_initializer_src, source_b: census_valid_src, k: 1),
-    unchanged_except_row(
-      source_plus: census_undefined_initializer_src,
-      source_base: census_valid_src,
-      diagnostic_class: "InternalError",
-      subject_name: "function:totally_undefined_fn_zz"
-    ),
+    total_delta_row(source_a: census_undefined_initializer_src, source_b: census_valid_src, k: 2),
+    blocking_delta_row(source_a: census_undefined_initializer_src, source_b: census_valid_src, k: 2),
   ])
 }
 
