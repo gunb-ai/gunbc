@@ -1,6 +1,6 @@
 module test.claim.np903_mock_probe
 
-import v2.test.claim.bare_primitive_head_witness
+import test.claim.bare_primitive_head_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
@@ -9,15 +9,15 @@ data probe_algebra_with_roster_rows: String = "module std.algebra\n\nfn collecti
 data probe_subject_mock_payload_concat: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    mock_response {\n      0 => { stdout: concat(\"a\", \"b\") } \"ok\"\n    }\n  }\n}\n"
 
 test fn np903_main_mock_payload_refuses_unbound() -> Bool {
-  v2.test.claim.bare_primitive_head_witness.bph_resolve_reason(
+  test.claim.bare_primitive_head_witness.bph_resolve_reason(
     subject_src: probe_subject_mock_payload_concat,
-    peers: v2.test.claim.bare_primitive_head_witness.bph_peers(contract_src: probe_algebra_with_roster_rows)
+    peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: probe_algebra_with_roster_rows)
   ) == ^resolve_reason_unbound_symbol
 }
 
 test fn np903_main_exit_payload_refuses_unbound() -> Bool {
-  v2.test.claim.bare_primitive_head_witness.bph_resolve_reason(
+  test.claim.bare_primitive_head_witness.bph_resolve_reason(
     subject_src: "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    exit {\n      0 => concat\n    }\n  }\n}\n",
-    peers: v2.test.claim.bare_primitive_head_witness.bph_peers(contract_src: probe_algebra_with_roster_rows)
+    peers: test.claim.bare_primitive_head_witness.bph_peers(contract_src: probe_algebra_with_roster_rows)
   ) == ^resolve_reason_unbound_symbol
 }
