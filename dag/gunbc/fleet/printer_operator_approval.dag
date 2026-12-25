@@ -33,7 +33,7 @@ fn printer_approval_step_timeout_minutes() -> std.measure.Minute {
   )
 }
 
-fn approve_and_print(claims: gunbc.fleet.printer_actuation.PrinterStartClaims, evidence: gunbc.fleet.printer_start_evidence_store.StartEvidenceStore, printer: String, path: String, digest: String, version: String, attempt: String, credential_source: PrinterCredentialSource, ams_tray: extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> std.process.ProcessExit {
+fn approve_and_print(claims: gunbc.fleet.printer_actuation.PrinterStartClaims, evidence: gunbc.fleet.printer_start_evidence_store.StartEvidenceStore, printer: String, path: String, digest: String, version: String, attempt: String, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource, ams_tray: extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> std.process.ProcessExit {
   let host=extdeps.tools.hostname.os.Hostname.ReadShort()
   if !host.success || std.algebra.trim(s:host.value)!=(gunbc.fleet.printer_federation.printer_lan_host_identity() as String) {
     return std.process.exit_failure(reason:"Print starts must run on the modeled printer LAN host so approvals share one durable claim store")

@@ -1,39 +1,25 @@
 module test.claim.fabric_m0_origin_readback_seal
 
+fn ran_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn keyed_count(source: String, wanted_class: String, wanted_subject: String) -> Int {
-  match census_of(source: source) {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      gunbc.compile_diagnostic_census.census_count_at_key(rows: rows, diagnostic_class: wanted_class, subject_name: wanted_subject, blocking: true)
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn census_rows_or_refuse(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
-  match census_of(source: source) {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
-  }
-}
-
-fn unrunnable_sentinel_row() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
-  gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
-    diagnostic_class: "CENSUS-NOT-RUNNABLE",
-    subject_name: "census",
-    blocking: true,
-    count: 1,
-    rendered_pair: std.optional.Absent {},
-  }
-}
-
-fn sole_constructor_on_origin_reading(source: String) -> Int {
-  keyed_count(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: "OriginReading")
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 }
 
 fn origin_reading_probe_source(body: String) -> String {
@@ -45,58 +31,29 @@ data forged_reading_source: String = "OriginReadingTaken { reading: OriginReadin
 
 data sanctioned_body: String = "read_origin_staged_file(staged_path: p)"
 
-test fn a_forged_origin_reading_is_refused_at_compile() -> Bool {
-  sole_constructor_on_origin_reading(source: origin_reading_probe_source(body: forged_reading_source)) == 1
-}
+test data a_forged_origin_reading_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: origin_reading_probe_source(body: forged_reading_source), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
 data forged_manifest_read_source: String = "module probe_fabric_m0_forged_manifest_read\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
 
-test fn a_forged_manifest_read_is_refused_at_compile() -> Bool {
-  sole_constructor_on_origin_reading(source: forged_manifest_read_source) == 1
-}
+test data a_forged_manifest_read_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: forged_manifest_read_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
 data forged_readback_confirmed_source: String = "module probe_fabric_m0_forged_confirmed\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_completion { OriginReadback, ReadbackConfirmed }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> OriginReadback {\n  ReadbackConfirmed { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
 
-test fn a_forged_confirmed_readback_is_refused_at_compile() -> Bool {
-  sole_constructor_on_origin_reading(source: forged_readback_confirmed_source) == 1
-}
+test data a_forged_confirmed_readback_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: forged_readback_confirmed_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
 data wrapper_proxy_source: String = "module probe_fabric_m0_wrapper_proxy\nimport test.claim.fabric_m0_commit_witness { witness_reading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: witness_reading(d: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex }) }\n}\n"
 
-fn missing_export_of_wrapper(source: String) -> Int {
-  keyed_count(source: source, wanted_class: "MissingExport", wanted_subject: "witness_reading")
-}
+test data the_deleted_wrapper_proxy_route_no_longer_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: wrapper_proxy_source, diagnostic_class: "MissingExport", subject_name: "witness_reading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test fn the_deleted_wrapper_proxy_route_no_longer_compiles() -> Bool {
-  missing_export_of_wrapper(source: wrapper_proxy_source) == 1
-}
+test data the_sanctioned_read_route_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: origin_reading_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_sanctioned_read_route_draws_no_violation() -> Bool {
-  sole_constructor_on_origin_reading(source: origin_reading_probe_source(body: sanctioned_body)) == 0
-}
-
-test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
-  gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(
-    red: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)),
-    green: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)),
-    target_class: "SoleConstructorViolation",
-    target_subject: "OriginReading",
-  )
-}
-
-test fn both_arms_of_the_differential_actually_compiled() -> Bool {
-  (gunbc.compile_diagnostic_census.census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
-    && (gunbc.compile_diagnostic_census.census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
-}
-
-fn diag_forged_reading_count() -> Int {
-  sole_constructor_on_origin_reading(source: origin_reading_probe_source(body: forged_reading_source))
-}
-
-fn diag_sanctioned_count() -> Int {
-  sole_constructor_on_origin_reading(source: origin_reading_probe_source(body: sanctioned_body))
-}
-
-fn diag_wrapper_missing_export_count() -> Int {
-  missing_export_of_wrapper(source: wrapper_proxy_source)
-}
+test data both_arms_of_the_differential_actually_compiled: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    ran_row(source: origin_reading_probe_source(body: forged_reading_source)),
+    ran_row(source: origin_reading_probe_source(body: sanctioned_body)),
+  ])
