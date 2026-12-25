@@ -1,7 +1,7 @@
 module test.claim.github_issues_create_comment_declaration_witness
 
 
-data claim_subject: String = "the CreateComment operation of github.Issues is declared exactly once, and its declared transport path is the issue comments collection: the repositories issues path carrying the issue_number placeholder"
+data claim_subject: String = "the CreateComment operation of github.Issues is declared exactly once; inside its own declaration block, from its opening line to the next operation, there is exactly one method line and it is POST, and exactly one path line and it is the issue comments collection: the repositories issues path carrying the issue_number placeholder"
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
@@ -15,20 +15,50 @@ fn issues_dag_text() -> String {
   if read.success { read.content } else { "" }
 }
 
+fn create_comment_block(lines: std.types.List<String>, acc: std.types.List<String>) -> std.types.List<String> {
+  match lines {
+    Empty => acc
+    Cons { head: h, tail: t } =>
+      if contains(h, "operation CreateComment {") {
+        create_comment_block_until_next(t, std.algebra.list_push(xs: acc, item: h))
+      } else {
+        create_comment_block(t, acc)
+      }
+  }
+}
+
+fn create_comment_block_until_next(lines: std.types.List<String>, acc: std.types.List<String>) -> std.types.List<String> {
+  match lines {
+    Empty => acc
+    Cons { head: h, tail: t } =>
+      if contains(h, "operation ") {
+        acc
+      } else {
+        create_comment_block_until_next(t, std.algebra.list_push(xs: acc, item: h))
+      }
+  }
+}
+
 test fn create_comment_is_declared_once_posting_to_the_issue_comments_path() -> Bool {
   let text = issues_dag_text()
   let lines = split(s: text, delimiter: "\n")
   let declared_once = std.algebra.count_where(xs: lines, predicate: fn(l) { contains(l, "operation CreateComment {") }) == 1
-  let comments_paths = filter(lines, l => contains(l, "path:") && contains(l, "/comments"))
-  let path_is_the_issue_comments_collection = std.algebra.count_where(
-    xs: comments_paths,
-    predicate: fn(p) {
-      contains(p, "/repos/")
-        && contains(p, "/issues/")
-        && contains(p, "issue_number")
-        && contains(p, "/comments")
-    }
-  ) == 1
-  let posts_declared = std.algebra.count_where(xs: lines, predicate: fn(l) { contains(l, "method: extdeps.ietf.http_semantics.POST,") }) > 0
-  declared_once && path_is_the_issue_comments_collection && posts_declared
+  let block = create_comment_block(lines: lines, acc: [])
+  let method_lines = filter(block, l => contains(l, "method:"))
+  let path_lines = filter(block, l => contains(l, "path:"))
+  let exactly_one_method_post =
+    std.algebra.count_where(xs: method_lines, predicate: fn(l) { contains(l, "extdeps.ietf.http_semantics.POST,") }) == 1
+      && std.algebra.count_where(xs: method_lines, predicate: fn(l) { true }) == 1
+  let exactly_one_path_comments_collection =
+    std.algebra.count_where(
+      xs: path_lines,
+      predicate: fn(p) {
+        contains(p, "/repos/")
+          && contains(p, "/issues/")
+          && contains(p, "issue_number")
+          && contains(p, "/comments")
+      }
+    ) == 1
+      && std.algebra.count_where(xs: path_lines, predicate: fn(p) { true }) == 1
+  declared_once && exactly_one_method_post && exactly_one_path_comments_collection
 }
