@@ -641,18 +641,19 @@ fn dashboard_held_entry_of_read(
 type DashboardLinkedSlotKeptWhy
   = EntryNoLongerCarried
   | RemovalFailed { detail: String }
-  | ReadbackDiffered
 
 type DashboardNotAttempted
   = LocusNotOurs
   | ClearingFailed { detail: String }
   | BinaryNotOurs
   | SlotNotReadableOrNotHeld
+  | SlotNotAReceipt
   | SlotNamesOtherBinary
   | SlotNeverFilled
 
 type DashboardRestoreOutcome
   = RestoredTogether
+  | RestoredNotCredited
   | LinkedSlotKept { why: DashboardLinkedSlotKeptWhy }
   | LinkRefused { detail: String }
   | NotAttempted { reason: DashboardNotAttempted }
@@ -666,12 +667,13 @@ fn dashboard_restore_outcome_sentence(outcome: DashboardRestoreOutcome, restored
     }
     LinkedSlotKept { why: EntryNoLongerCarried } => "; the slot entry no longer reads as the entry this run moved aside — it is kept (fail-closed); the link at the locus is reported and both entries stand for the next run"
     LinkedSlotKept { why: RemovalFailed { detail: detail } } => concat("; RESTORING the sibling receipt FAILED: the slot entry was not removed after the link: ", detail)
-    LinkedSlotKept { why: ReadbackDiffered } => "; the restore is not credited (the destination readback does not agree); the slot entry was removed and the link stands — both entries are reported as they stand and this run removes nothing further"
+    RestoredNotCredited => "; the restore is not credited (the destination readback does not agree); the slot entry was removed and the link stands — both entries are reported as they stand and this run removes nothing further"
     LinkRefused { detail: detail } => concat("; the held-aside receipt is left in its slot: the exclusive restore refused to displace an entry at the destination that this run does not own (", detail, ")")
     NotAttempted { reason: LocusNotOurs } => "; the receipt locus does not read as the entry this run wrote — this run removes nothing it cannot prove its own and keeps the held-aside slot entry: ownership of the locus receipt could not be established"
     NotAttempted { reason: ClearingFailed { detail: detail } } => concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", detail)
     NotAttempted { reason: BinaryNotOurs } => "; the held-aside receipt stands in its slot: the binary at the install path was not this run's own, so the restore was never attempted"
     NotAttempted { reason: SlotNotReadableOrNotHeld } => "; the slot entry could not be read, or its identity is not the entry this run moved aside — it is reported, never restored and never removed"
+    NotAttempted { reason: SlotNotAReceipt } => "; the slot entry was read and is not a valid receipt — it is reported, never restored and never removed"
     NotAttempted { reason: SlotNamesOtherBinary } => "; the slot entry was read and its own declaration does not name the entry this run held aside (revision or digest differ) — it is never restored beside that binary; it stands untouched in its slot"
     NotAttempted { reason: SlotNeverFilled } => "; this run moved no receipt into the previous-receipt slot and restores nothing from it"
   }
@@ -1024,45 +1026,47 @@ fn dashboard_hold_previous_pair_receipt(
       ) {
         HeldEntryUnreadable { detail: detail } =>
           HoldRefused { detail: concat("this run refuses to move a current pair receipt whose entry or declaration it cannot establish (fail-closed; the entry stands untouched at the receipt locus): ", detail) }
-        HeldEntryEstablished { entry: carried } => match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: previous_slot as std.types.FilePath) {
-        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => dashboard_move_receipt_into_previous_slot(
-          instance: instance,
-          build: build,
-          displaced_slot_entry: NoSlotEntry,
-          carried: carried,
-        )
-        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
-          HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
-        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent =>
-          HoldRefused { detail: "an entry of an unexpected kind stands in the previous-receipt slot — it is neither a directory, a link, nor a regular file; this run refuses to read or replace it before an operator step (fail-closed)" }
-        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
-          HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
-        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
-          EntryIdentityUnreadable { detail: why } =>
-            HoldRefused { detail: concat("the slot entry could not be established at its identity before its age was read — this run refuses to replace what it cannot read (fail-closed); ", why) }
-          EntryAdmitted { identity: old_slot_at_identity_1 } => match dashboard_pair_slot_entry_admission(instance: instance, build: build) {
-          EntryReleased { entry } => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
-            EntryIdentityUnreadable { detail: why } =>
-              HoldRefused { detail: concat("the released slot entry could not be re-established at its identity after its age was read — this run refuses to replace what it cannot read (fail-closed); ", why) }
-            EntryAdmitted { identity: old_slot_before_move } =>
-              if dashboard_identity_is_carried(carried: old_slot_at_identity_1, now: old_slot_before_move) {
-                dashboard_move_receipt_into_previous_slot(
-                  instance: instance,
-                  build: build,
-                  displaced_slot_entry: entry,
-                  carried: carried,
-                )
-              } else {
-                HoldRefused { detail: "the slot entry changed between its identity read and the move — this run refuses to replace an entry it did not read in place (fail-closed)" }
+        HeldEntryEstablished { entry: carried } => match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-e", path: previous_slot as std.types.FilePath) {
+          gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => dashboard_move_receipt_into_previous_slot(
+            instance: instance,
+            build: build,
+            displaced_slot_entry: NoSlotEntry,
+            carried: carried,
+          )
+          gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
+            HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
+          gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: previous_slot as std.types.FilePath) {
+            gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
+              EntryIdentityUnreadable { detail: why } =>
+                HoldRefused { detail: concat("the slot entry could not be established at its identity before its age was read — this run refuses to replace what it cannot read (fail-closed); ", why) }
+              EntryAdmitted { identity: old_slot_at_identity_1 } => match dashboard_pair_slot_entry_admission(instance: instance, build: build) {
+                EntryReleased { entry } => match dashboard_target_entry_identity(instance: instance, path: previous_slot as std.types.FilePath) {
+                  EntryIdentityUnreadable { detail: why } =>
+                    HoldRefused { detail: concat("the released slot entry could not be re-established at its identity after its age was read — this run refuses to replace what it cannot read (fail-closed); ", why) }
+                  EntryAdmitted { identity: old_slot_before_move } =>
+                    if dashboard_identity_is_carried(carried: old_slot_at_identity_1, now: old_slot_before_move) {
+                      dashboard_move_receipt_into_previous_slot(
+                        instance: instance,
+                        build: build,
+                        displaced_slot_entry: entry,
+                        carried: carried,
+                      )
+                    } else {
+                      HoldRefused { detail: "the slot entry changed between its identity read and the move — this run refuses to replace an entry it did not read in place (fail-closed)" }
+                    }
+                }
+                EntryHeldByRetention { detail } => HoldRefused { detail: detail }
+                EntryUnreadable { detail } => HoldRefused {
+                  detail: concat("this run refuses to replace state whose age or identity it cannot establish (fail-closed; an operator step is required): ", detail),
+                }
               }
-          }
-          EntryHeldByRetention { detail } => HoldRefused { detail: detail }
-          EntryUnreadable { detail } => HoldRefused {
-            detail: concat("this run refuses to replace state whose age or identity it cannot establish (fail-closed; an operator step is required): ", detail),
+            }
+            gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent =>
+              HoldRefused { detail: "an entry of an unexpected kind stands in the previous-receipt slot — it is neither a directory, a link, nor a regular file; this run refuses to read or replace it before an operator step (fail-closed)" }
+            gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
+              HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
           }
         }
-      }
-      }
       }
     }
   }
@@ -1328,55 +1332,27 @@ fn dashboard_restore_previous_after_refused_install(
       std.optional.Absent => false
       std.optional.Present { value: entry } => dashboard_identity_matches_carried(carried: entry.identity, admission: slot_identity_read)
     }
-  let slot_read_ran = slot != "" && !locus_ownership_lost && cleared.success && slot_regular
-  let slot_read = if slot_read_ran {
+  let slot_read = if slot != "" && !locus_ownership_lost && cleared.success && slot_regular {
     dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", slot])
   } else {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "this run reads nothing from the previous-receipt slot")
   }
-  let admitted_record = if slot_read_ran && slot_read.success {
-    gunbc.live_deploy.release_locus.instance_release_record(body: slot_read.stdout, observed_digest: dashboard_target_digest(instance: instance, path: build.install_path as String))
-  } else {
-    std.optional.Absent
-  }
-  let admitted = slot_read.success
-    && (match admitted_record {
-      std.optional.Present { value: _ } => true
-      std.optional.Absent => false
-    })
-  let entry_names_carried = match held_entry {
-    std.optional.Absent => false
-    std.optional.Present { value: entry } => match admitted_record {
-      std.optional.Present { value: record } =>
-        entry.declared_revision == (record.source_revision as String) && entry.artifact_digest == (record.artifact_digest as String)
-      std.optional.Absent => false
+  let slot_parses = slot_read.success
+    && match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: slot_read.stdout) {
+      gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision: _, installed_digest: _, metadata_digest: _ } => true
+      gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _ } => false
     }
-  }
-  let slot_still_carried_before_removal = match held_entry {
+  let slot_names_the_restored_binary = match held_entry {
     std.optional.Absent => false
-    std.optional.Present { value: entry } => dashboard_identity_matches_carried(
-      carried: entry.identity,
-      admission: dashboard_target_entry_identity(instance: instance, path: slot as std.types.FilePath),
-    )
-  }
-  let destination_shows_held_entry = match held_entry {
-    std.optional.Absent => false
-    std.optional.Present { value: entry } => dashboard_identity_matches_carried(
-      carried: entry.identity,
-      admission: dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath),
-    )
-  }
-  let pair_record = dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: "")
-  let readback_agrees = destination_shows_held_entry
-    && match pair_record {
-      std.optional.Present { value } => match admitted_record {
-        std.optional.Present { value: held_record } =>
-          value.source_revision == held_record.source_revision
-            && value.artifact_digest == held_record.artifact_digest
-        std.optional.Absent => false
+    std.optional.Present { value: entry } =>
+      match gunbc.live_deploy.release_locus.release_locus_parse_receipt(body: slot_read.stdout) {
+        gunbc.live_deploy.release_locus.ReceiptParseAdmitted { revision: revision, installed_digest: installed_digest, metadata_digest: _ } =>
+          (revision as String) == entry.declared_revision
+            && (installed_digest as String) == entry.artifact_digest
+            && (installed_digest as String) == dashboard_target_digest(instance: instance, path: build.install_path as String)
+        gunbc.live_deploy.release_locus.ReceiptParseRefused { cause: _ } => false
       }
-      std.optional.Absent => false
-    }
+  }
   let restore_outcome: DashboardRestoreOutcome =
     if slot == "" {
       NotAttempted { reason: SlotNeverFilled }
@@ -1386,24 +1362,51 @@ fn dashboard_restore_previous_after_refused_install(
       NotAttempted { reason: ClearingFailed { detail: std.algebra.trim(s: cleared.stderr) } }
     } else if !binary_is_ours {
       NotAttempted { reason: BinaryNotOurs }
-    } else if !slot_regular || !admitted {
+    } else if !slot_regular || !slot_read.success {
       NotAttempted { reason: SlotNotReadableOrNotHeld }
-    } else if !entry_names_carried {
+    } else if !slot_parses {
+      NotAttempted { reason: SlotNotAReceipt }
+    } else if !slot_names_the_restored_binary {
       NotAttempted { reason: SlotNamesOtherBinary }
     } else {
       let linked = dashboard_target_exec(instance: instance, program: "/usr/bin/ln" as std.types.FilePath, args: ["-T", "--", slot, destination])
       if !linked.success {
         LinkRefused { detail: std.algebra.trim(s: linked.stderr) }
-      } else if !slot_still_carried_before_removal {
-        LinkedSlotKept { why: EntryNoLongerCarried }
       } else {
-        let slot_removed = dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as std.types.FilePath, args: ["-f", slot])
-        if !slot_removed.success {
-          LinkedSlotKept { why: RemovalFailed { detail: std.algebra.trim(s: slot_removed.stderr) } }
-        } else if !readback_agrees {
-          LinkedSlotKept { why: ReadbackDiffered }
+        let slot_still_carried = match held_entry {
+          std.optional.Absent => false
+          std.optional.Present { value: entry } => dashboard_identity_matches_carried(
+            carried: entry.identity,
+            admission: dashboard_target_entry_identity(instance: instance, path: slot as std.types.FilePath),
+          )
+        }
+        if !slot_still_carried {
+          LinkedSlotKept { why: EntryNoLongerCarried }
         } else {
-          RestoredTogether
+          let slot_removed = dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as std.types.FilePath, args: ["-f", slot])
+          if !slot_removed.success {
+            LinkedSlotKept { why: RemovalFailed { detail: std.algebra.trim(s: slot_removed.stderr) } }
+          } else {
+            let destination_held = match held_entry {
+              std.optional.Absent => false
+              std.optional.Present { value: entry } => dashboard_identity_matches_carried(
+                carried: entry.identity,
+                admission: dashboard_target_entry_identity(instance: instance, path: destination as std.types.FilePath),
+              )
+            }
+            let destination_record = dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: "")
+            let readback_agrees = destination_held
+              && match destination_record {
+                std.optional.Present { value: record } => match held_entry {
+                  std.optional.Present { value: entry } =>
+                    (record.source_revision as String) == entry.declared_revision
+                      && (record.artifact_digest as String) == entry.artifact_digest
+                  std.optional.Absent => false
+                }
+                std.optional.Absent => false
+              }
+            if !readback_agrees { RestoredNotCredited } else { RestoredTogether }
+          }
         }
       }
     }
@@ -1411,17 +1414,10 @@ fn dashboard_restore_previous_after_refused_install(
     RestoredTogether => true
     _ => false
   }
-  let locus_reading = dashboard_read_path(
-    instance: instance,
-    path: destination as std.types.FilePath,
-    written_body: wrote_body,
-    written_identity: carried_written_identity,
-    held: held_entry,
-  )
   let pair_detail = match restore_outcome {
     LinkedSlotKept { why: EntryNoLongerCarried } => "; the restored link stands at the receipt locus and the slot entry was NOT removed — the entry now standing in the slot is not the one this run moved aside; this run leaves both standing"
     LinkedSlotKept { why: RemovalFailed { detail: detail } } => concat("; the restored link stands at the receipt locus and the slot entry was NOT removed: ", detail)
-    LinkedSlotKept { why: ReadbackDiffered } => "; the restored sibling receipt stands at the receipt locus and the slot entry was removed, but the readback does not agree — the restore is not credited; both entries are reported as they stand"
+    RestoredNotCredited => "; the restored sibling receipt stands at the receipt locus and the slot entry was removed, but the readback does not agree — the restore is not credited; both entries are reported as they stand"
     _ => if restored_together {
     "; the restored sibling receipt names the binary standing at the locus (the belt's own read admits it, at the entry identity this run carried): the pair was restored together"
   } else {
