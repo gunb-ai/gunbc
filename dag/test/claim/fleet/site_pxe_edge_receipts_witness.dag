@@ -1,5 +1,14 @@
 module test.claim.fleet.site_pxe_edge_receipts_witness
 
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
@@ -392,33 +401,18 @@ data probe_control_source: String = probe_header + "fn lawful(c: SuppliedClientE
 data probe_attempt_source: String = probe_header + "fn outside(e: SuppliedEdgeOffer, c: SuppliedClientExchange) -> SuppliedExchangeBinding { bind_matched_attempt(edge: e, client: c) }\n"
 data probe_digests_source: String = probe_header + "fn outside(e: SuppliedEdgeOffer, c: SuppliedClientExchange) -> SuppliedExchangeBinding { bind_matched_digests(edge: e, client: c) }\n"
 
-fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
+test data the_lawful_entry_is_not_refused_by_any_seal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    located_row(source: probe_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_supplied_netboot_exchange", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+    located_row(source: probe_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_attempt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+    located_row(source: probe_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_digests", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])
 
-fn blocking_count_for_class_and_subject(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
+test data an_outside_caller_cannot_reach_the_attempt_check_directly: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_attempt_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_attempt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn the_lawful_entry_is_not_refused_by_any_seal() -> Bool {
-  blocking_count_for_class_and_subject(c: census_of(source: probe_control_source), wanted: "ConstructorCallAdmissionRefused", subject: "bind_supplied_netboot_exchange") == 0
-    && blocking_count_for_class_and_subject(c: census_of(source: probe_control_source), wanted: "ConstructorCallAdmissionRefused", subject: "bind_matched_attempt") == 0
-    && blocking_count_for_class_and_subject(c: census_of(source: probe_control_source), wanted: "ConstructorCallAdmissionRefused", subject: "bind_matched_digests") == 0
-}
-
-test fn an_outside_caller_cannot_reach_the_attempt_check_directly() -> Bool {
-  blocking_count_for_class_and_subject(c: census_of(source: probe_attempt_source), wanted: "ConstructorCallAdmissionRefused", subject: "bind_matched_attempt") >= 1
-}
-
-test fn an_outside_caller_cannot_mint_agreement_from_the_digest_compare_alone() -> Bool {
-  blocking_count_for_class_and_subject(c: census_of(source: probe_digests_source), wanted: "ConstructorCallAdmissionRefused", subject: "bind_matched_digests") >= 1
-}
+test data an_outside_caller_cannot_mint_agreement_from_the_digest_compare_alone: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_digests_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_digests", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 fn lone_offer_to_other_server() -> std.types.List<gunbc.fleet.site_pxe_edge_receipts.SuppliedEdgeOffer> {
   offer_from(server_last: 2, digest: none, at: 20)
@@ -433,3 +427,4 @@ test fn lone_offer_the_client_did_not_accept_is_refused_and_stays_untaken() -> B
     && length(gunbc.fleet.site_pxe_edge_receipts.untaken_offers(edges: lone_offer_to_other_server(), clients: client_accepting_from_nine())) == 1
     && length(gunbc.fleet.site_pxe_edge_receipts.selected_offers(edges: lone_offer_to_other_server(), clients: client_accepting_from_nine())) == 0
 }
+
